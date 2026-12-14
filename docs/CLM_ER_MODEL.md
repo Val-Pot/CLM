@@ -468,3 +468,158 @@ erDiagram
 2. На этих сценариях закрыть ER-01—ER-10 только там, где решение действительно влияет на структуру.
 3. Подготовить матрицу доступа и границы ответственности ролей.
 4. После этого подготовить физическую схему таблиц и ограничений.
+
+
+---
+
+## 14. Уточнение модели по результатам сценарной проверки
+
+Этот раздел имеет приоритет над противоречащими ему предварительными формулировками выше.
+
+### 14.1. Разделить регистрацию факта и измерение
+
+Проверка четырёх сценариев выявила, что MeasurementRecord не должен одновременно играть роль:
+- первичной регистрации факта внесения денег, предоставления ресурса или результата ИС;
+- результата применения измерительной методики;
+- основания признанного вклада.
+
+Вводится сущность **CONTRIBUTION_INPUT** — зарегистрированный участником факт или заявление о вкладе.
+
+CONTRIBUTION_INPUT:
+- contribution_input_id — PK;
+- project_id — FK → PROJECT;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- agreement_contribution_rule_id — FK → AGREEMENT_CONTRIBUTION_RULE, nullable только для явно разрешённого режима вне Agreement;
+- contribution_type_id — FK → CONTRIBUTION_TYPE;
+- input_kind — тип факта/заявления;
+- description;
+- occurred_at — дата факта;
+- submitted_at — дата регистрации;
+- submitted_by_user_id — FK → USER;
+- status.
+
+Величина исходного факта хранится отдельной строкой:
+
+**CONTRIBUTION_INPUT_VALUE**
+- contribution_input_value_id — PK;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- value;
+- unit;
+- value_role — например, исходное количество, денежная сумма, срок предоставления;
+- currency_code — nullable, если единица не денежная.
+
+Один CONTRIBUTION_INPUT может иметь несколько величин, если это требуется для описания одного факта (например, количество единиц и срок предоставления). Нельзя складывать значения с разными unit или value_role.
+
+### 14.2. MeasurementRecord становится необязательным результатом измерения
+
+MEASUREMENT_RECORD:
+- measurement_record_id — PK;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- method_version_id — FK → METHOD_VERSION;
+- measured_value;
+- unit;
+- measured_at;
+- recorded_at;
+- status;
+- created_by_user_id — FK → USER.
+
+MeasurementRecord создаётся, когда применима методика измерения. Для денежного поступления, передачи ресурса или результата ИС без методики ContributionInput может существовать без MeasurementRecord.
+
+Один ContributionInput может иметь 0..N MeasurementRecord, если выполняются разные измерения или пересчёты по разным версиям правил. Каждая запись сохраняет конкретную MethodVersion. Автоматическое перезаписывание результата запрещено.
+
+### 14.3. Типизированные сведения о факте
+
+Для фактов, которым недостаточно общей величины и описания, допускаются расширяющие сущности:
+
+**RESOURCE_PROVISION**
+- resource_provision_id — PK;
+- contribution_input_id — FK → CONTRIBUTION_INPUT, UNIQUE;
+- resource_description;
+- provision_mode — согласованный вид предоставления;
+- valid_from;
+- valid_to;
+- return_expected;
+- terms_reference.
+
+**IP_PROVISION**
+- ip_provision_id — PK;
+- contribution_input_id — FK → CONTRIBUTION_INPUT, UNIQUE;
+- result_name;
+- result_version;
+- result_description;
+- rights_mode — согласованный режим предоставления прав;
+- rights_scope;
+- rights_start_date;
+- rights_end_date;
+- rights_terms_reference.
+
+Эти таблицы не устанавливают юридическую квалификацию. Они фиксируют сведения, согласованные сторонами. В частности, нельзя автоматически трактовать предоставление ресурса как передачу собственности, а передачу результата ИС — как отчуждение исключительного права.
+
+Денежный вклад регистрируется через CONTRIBUTION_INPUT_VALUE с unit/currency и Evidence, содержащим подтверждение поступления или внешний идентификатор документа/операции. CLM не становится платёжным процессором.
+
+### 14.4. Связь подтверждений
+
+EVIDENCE остаётся самостоятельным объектом. Связь с фактом регистрации оформляется таблицей:
+
+**CONTRIBUTION_INPUT_EVIDENCE**
+- contribution_input_evidence_id — PK;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- evidence_id — FK → EVIDENCE;
+- relation_description.
+
+Evidence может подтверждать несколько фактов; факт может иметь несколько Evidence.
+
+Существующую MEASUREMENT_EVIDENCE следует трактовать как связь Evidence непосредственно с результатом измерения только в случаях, когда подтверждается именно расчёт/измерение. Основное подтверждение самого факта относится к ContributionInput.
+
+### 14.5. Приёмка и признание
+
+ACCEPTANCE должна ссылаться на CONTRIBUTION_INPUT, а не только на MeasurementRecord:
+- acceptance_id — PK;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- decision;
+- decided_by_participant_id — FK → PROJECT_PARTICIPANT;
+- decided_at;
+- comment;
+- supersedes_acceptance_id — FK → ACCEPTANCE, nullable.
+
+Если договорённость требует отдельной проверки измерения, такая проверка может быть представлена самостоятельным MeasurementReview в последующей детализации. Не смешивать её с признанием факта вклада.
+
+CONTRIBUTION_SOURCE теперь связывает признанный вклад с CONTRIBUTION_INPUT:
+- contribution_source_id — PK;
+- contribution_id — FK → CONTRIBUTION;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- allocated_value — nullable, если источник не имеет скалярного объёма;
+- unit — nullable при отсутствии количественной величины;
+- source_role.
+
+Таким образом:
+- один ContributionInput может быть основанием нескольких Contribution при частичном признании;
+- один Contribution может иметь несколько ContributionInput как основания;
+- исходные величины и распределённые признанные величины остаются различимыми.
+
+### 14.6. Разделение фактической величины и оценки
+
+- Фактическая величина хранится в CONTRIBUTION_INPUT_VALUE.
+- Результат измерения хранится в MEASUREMENT_RECORD.
+- Признанный вклад представлен CONTRIBUTION и CONTRIBUTION_SOURCE.
+- Денежная или иная оценка хранится в CONTRIBUTION_VALUATION.
+- Учётное отражение хранится в CONTRIBUTION_LEDGER_ENTRY.
+
+ContributionValuation не дублирует исходную сумму денежного вклада. Для денежного вклада исходная сумма и валюта являются фактом; отдельная оценка создаётся только при наличии самостоятельного основания для неё.
+
+CONTRIBUTION_LEDGER_ENTRY должен ссылаться на Contribution и хранить отражаемую величину в конкретной единице/валюте. Проводка не заменяет исходный ContributionInput.
+
+### 14.7. Обновлённая логическая последовательность
+
+1. ContributionInput — участник регистрирует факт/заявление о вкладе.
+2. ContributionInputValue и/или типизированные сведения — фиксируются величины и характеристики факта.
+3. Evidence — прикладываются подтверждения.
+4. MeasurementRecord — при необходимости применяется методика.
+5. Acceptance — фиксируется решение о признании факта.
+6. Contribution — создаётся признанный вклад.
+7. ContributionSource — связывает признанный вклад с одним или несколькими исходными фактами.
+8. ContributionValuation — при необходимости создаётся отдельная оценка.
+9. ContributionLedgerEntry — отражает учётное событие.
+
+Эта последовательность допускает пропуск измерения и/или оценки в соответствии с AgreementContributionRule.
+
