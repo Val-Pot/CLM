@@ -25,7 +25,7 @@
 - **Договорённости:** Agreement, AgreementParty, AgreementVersion, AgreementTerm, AgreementContributionRule.
 - **Регистрация фактов:** ContributionInput, ContributionInputValue, ResourceProvision, IPProvision, Evidence, ContributionInputEvidence.
 - **Измерение и признание:** WorkItem, WorkLog, MeasurementMethod, MethodVersion, MeasurementRecord, Acceptance, Contribution, ContributionSource.
-- **Оценка и учёт:** ContributionValuation, ContributionLedgerEntry, Balance, AuditEvent.
+- **Оценка и учёт:** ContributionValuation, ContributionLedgerEntry, LedgerCorrection, Balance, AuditEvent.
 
 SettlementPolicy, Settlement, Conversion и ProjectValuation остаются будущим контуром.
 
@@ -133,11 +133,12 @@ Contribution создаётся на основании принятого Contr
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
 | ContributionLedgerEntry | Неизменяемая по смыслу учётная запись | id, project_id, project_participant_id, contribution_id, entry_type, quantity, unit, amount, currency, occurred_at, recorded_at, source_reference, reason |
+| LedgerCorrection | Отдельная операция исправления записи реестра | id, project_id, source_entry_id, reversal_entry_id, replacement_entry_id (nullable), reason, created_by_user_id, created_at |
 | Balance | Производное представление накопленного состояния | project_id, project_participant_id, unit_or_currency, calculated_value, calculated_at |
 
 Правила:
 - LedgerEntry отражает факт включения вклада, корректировки или иного предусмотренного учётного события.
-- Исправление проводится отдельной операцией LedgerCorrection, которая ссылается на исходную запись и содержит причину, автора и время. Операция создаёт сторнирующую запись; если исправленный результат отличается от исходного, дополнительно создаётся заменяющая запись.
+- Исправление проводится отдельной операцией LedgerCorrection, которая ссылается на исходную запись и содержит причину, автора и время. Операция создаёт сторнирующую запись; если исправленный результат отличается от исходного, дополнительно создаётся заменяющая запись. Сущность LedgerCorrection связывает исходную, сторнирующую и заменяющую записи.
 - Исходная и созданные при исправлении записи не редактируются и не удаляются. Связь между ними должна позволять однозначно восстановить цепочку исправления.
 - Произвольные ручные записи в Ledger без допустимого основания и типа операции в MVP запрещены.
 - Balance рассчитывается по реестру и не заменяет его.
