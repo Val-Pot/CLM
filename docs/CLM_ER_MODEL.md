@@ -498,6 +498,20 @@ UNIQUE(project_id, version_no). Политика относится к одно�
 
 Каждая строка — отдельная неизменяемая версия; `governance_vote_id` является PK версии. Отдельный ID логического голоса не вводится: логическая запись определяется сочетанием `governance_decision_id + project_participant_id`. Ограничение: UNIQUE(governance_decision_id, project_participant_id, version_no). Для одной логической записи допускается не более одной версии с `valid_to IS NULL`. Интервалы полуоткрытые `[valid_from, valid_to)`, не пересекаются и образуют непрерывную последовательность: `valid_to > valid_from`, а `valid_from` каждой следующей версии равен `valid_to` предыдущей. Предыдущая версия закрывается, новая создаётся в одной серверной транзакции с общей временной границей; время задаёт сервер. Содержимое прежних версий не изменяется. `ACTIVE` требует `vote_value`; `WITHDRAWN` требует `vote_value IS NULL`. `applied_weight` каждой версии должен совпадать с весом соответствующей GovernanceElectorateEntry; вес из текущего VotingWeightAssignment повторно не берётся. Голосующий должен иметь `eligibility_status = ELIGIBLE` в неизменяемом снимке. Создание версии допускается только до voting_deadline и закрытия решения. Ограничения отсутствия пересечений и непрерывности должны обеспечиваться серверной транзакционной логикой; одной обычной UNIQUE-ограниченности недостаточно.
 
+### 10.6. GOVERNANCE_RANDOM_DRAW
+
+- governance_random_draw_id — PK;
+- governance_decision_id — FK → GOVERNANCE_DECISION;
+- draw_purpose — назначение выбора (выбор победителя при равенстве двух вариантов или снятие одного из связанных по максимальному весу вариантов);
+- candidates — канонический упорядоченный список кандидатов, участвующих в конкретной жеребьёвке;
+- algorithm_id;
+- algorithm_version;
+- seed — исходное значение генератора, достаточное для повторного вычисления;
+- selected_candidate — выбранный победитель или снимаемый вариант;
+- drawn_at — timestamp UTC.
+
+Каждая жеребьёвка создаёт отдельную неизменяемую запись. Порядок кандидатов, алгоритм и его версия фиксируются так, чтобы повторное вычисление с сохранённым seed давало тот же результат. Запись связана с GovernanceDecision и доступна для аудиторской проверки.
+
 ### 10.6. Временной контур и закрытие решения
 - opened_at фиксируется при публикации решения для голосования;
 - voting_deadline обязателен и должен быть позже opened_at, а также соответствовать GovernancePolicy;
@@ -556,6 +570,7 @@ erDiagram
     GOVERNANCE_DECISION ||--|{ GOVERNANCE_ELECTORATE_ENTRY : snapshots
     PROJECT_PARTICIPANT ||--o{ GOVERNANCE_ELECTORATE_ENTRY : evaluated_for
     GOVERNANCE_DECISION ||--o{ GOVERNANCE_VOTE : versions
+    GOVERNANCE_DECISION ||--o{ GOVERNANCE_RANDOM_DRAW : records
     PROJECT_PARTICIPANT ||--o{ GOVERNANCE_VOTE : casts
     PROJECT ||--o{ CONTRIBUTION : recognizes
     PROJECT_PARTICIPANT ||--o{ CONTRIBUTION : receives
