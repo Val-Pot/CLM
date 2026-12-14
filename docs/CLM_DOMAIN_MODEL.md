@@ -177,6 +177,11 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | User | участвует через | ProjectParticipant | 1 : 0..N |
 | Project | имеет участников | ProjectParticipant | 1 : 0..N |
 | ProjectParticipant | получает | ProjectRoleAssignment | 1 : 0..N |
+| Project | имеет | GovernancePolicy | 1 : 0..N |
+| ProjectParticipant | получает | VotingWeightAssignment | 1 : 0..N |
+| GovernancePolicy | регулирует | GovernanceDecision | 1 : 0..N |
+| GovernanceDecision | собирает | GovernanceVote | 1 : 0..N |
+| ProjectParticipant | подаёт | GovernanceVote | 1 : 0..N |
 | Project | имеет | Agreement | 1 : 0..N |
 | Agreement | имеет стороны/версии | AgreementParty / AgreementVersion | 1 : 1..N |
 | AgreementVersion | хранит тексты | raw_agreed_text / parameterized_agreed_text | 1 : 1 / 1 |
@@ -199,6 +204,10 @@ User
  ├── WorkspaceMember ── Workspace ── Project
  └── ProjectParticipant ───────────── Project
                                   ├── ProjectRoleAssignment / Delegation
+                                  ├── GovernancePolicy
+                                  │    └── GovernanceDecision
+                                  │         └── GovernanceVote
+                                  ├── VotingWeightAssignment
                                   ├── Agreement ── AgreementVersion ── AgreementContributionRule
                                   ├── ContributionInput
                                   │    ├── ContributionInputValue
@@ -257,6 +266,17 @@ User
 ## 9. Доступ, делегирование и аудит
 
 WorkspaceMember и ProjectParticipant — независимые отношения; ProjectParticipant не требует членства в Workspace. Несколько участников могут иметь роль Founder. Роли назначаются в контексте Workspace или Project и разворачиваются в permission-коды. Делегирование фиксирует делегирующего, исполнителя, действие, объектные ограничения, срок и отзыв. При делегированной регистрации ContributionInput сохраняет участника, которому относится факт, и submitted_by_user_id — фактического автора. Делегирование не передаёт другие права автоматически; субделегирование и делегирование приёмки в MVP не поддерживаются. Самоприёмка запрещена. Значимые действия фиксируются в AuditEvent; техническая роль администратора не даёт автоматического доступа к деловым данным.
+
+## 10. Открытые вопросы Governance
+
+1. Кто вправе назначать, изменять и отзывать VotingWeightAssignment?
+2. Какие категории решений существуют и кто допускается к голосованию по каждой категории?
+3. Как определяются кворум, порог принятия и равенство результатов?
+4. Допускаются ли изменение или отзыв голоса до закрытия решения?
+5. Может ли участник голосовать по вопросу, в котором имеет прямой конфликт интересов?
+6. Требуется ли отдельная процедура коллективного изменения GovernancePolicy?
+
+До согласования этих правил CLM хранит модель и историю назначений/голосов, но не предполагает универсального алгоритма принятия решений.
 
 ## 10. Следующий этап
 
