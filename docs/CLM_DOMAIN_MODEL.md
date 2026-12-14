@@ -153,10 +153,10 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 |---|---|---|
 | GovernancePolicy | Версионируемые правила коллективных решений в Project | id, project_id, version_no, status, valid_from, valid_to, decision_rules |
 | VotingWeightAssignment | Назначение участнику веса голоса на период | id, project_participant_id, weight, valid_from, valid_to, assigned_by_user_id, reason |
-| GovernanceDecision | Вопрос, вынесенный на коллективное решение | id, project_id, governance_policy_id, decision_type, subject, status, opened_at, voting_deadline, closed_at, result |
+| GovernanceDecision | Вопрос, вынесенный на коллективное решение | id, project_id, governance_policy_id, decision_type, subject, description, status, opened_at, voting_deadline, closed_at, result, close_reason, created_by_user_id, closed_by_user_id |
 | GovernanceElectorateEntry | Неизменяемый снимок допуска и веса участника для одного решения | id, governance_decision_id, project_participant_id, applied_weight, eligibility_status, eligibility_reason, captured_at |
 | GovernanceVote | Неизменяемая версия голоса участника по конкретному решению | governance_vote_id, governance_decision_id, project_participant_id, version_no, valid_from, valid_to, vote_status, vote_value, applied_weight, comment, created_by_user_id, created_at |
-| GovernanceRandomDraw | Протоколируемый случайный выбор при равенстве весов вариантов | id, governance_decision_id, draw_purpose, candidates, algorithm_id, algorithm_version, seed, selected_candidate, drawn_at |
+| GovernanceRandomDraw | Протоколируемый случайный выбор при равенстве весов вариантов | governance_random_draw_id, governance_decision_id, draw_purpose, candidates, algorithm_id, algorithm_version, seed, selected_candidate, drawn_at |
 
 Правила и ограничения:
 - Вес голоса — самостоятельное проектное право. Он не является долей собственности, акцией, денежным или трудовым вкладом.
@@ -226,7 +226,8 @@ User
                                   ├── GovernancePolicy
                                   │    └── GovernanceDecision
                                   │    ├── GovernanceElectorateEntry
-                                  │    └── GovernanceVote
+                                  │    ├── GovernanceVote
+                                  │    └── GovernanceRandomDraw
                                   ├── VotingWeightAssignment
                                   ├── Agreement ── AgreementVersion ── AgreementContributionRule
                                   ├── ContributionInput
