@@ -426,6 +426,65 @@ Balance — производное представление, не обязат
 
 Баланс должен быть восстанавливаем из Ledger.
 
+## 9. Управление проектом и голосование
+
+### 9.1. GOVERNANCE_POLICY
+- governance_policy_id — PK;
+- project_id — FK → PROJECT;
+- version_no;
+- status;
+- valid_from;
+- valid_to — nullable;
+- decision_rules — правила категорий решений, допуска участников, вариантов голосования, кворума/порогов и определения результата;
+- created_at;
+- created_by_user_id — FK → USER.
+
+UNIQUE(project_id, version_no). Политика относится к одному Project. Использованная версия сохраняется; изменение правил оформляется новой версией. Пока правила не согласованы, система не предполагает универсального большинства или кворума.
+
+### 9.2. VOTING_WEIGHT_ASSIGNMENT
+- voting_weight_assignment_id — PK;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- weight — положительное числовое значение;
+- valid_from;
+- valid_to — nullable;
+- assigned_by_user_id — FK → USER;
+- reason;
+- created_at.
+
+Назначение относится к одному участнику и периоду. Для участника не должно быть неоднозначных одновременно действующих назначений веса в одном Project. При изменении веса прежнее назначение закрывается, новое создаётся отдельной записью. Вес не выводится автоматически из вкладов, акций или роли. Назначение и отзыв требуют отдельного permission и аудита.
+
+### 9.3. GOVERNANCE_DECISION
+- governance_decision_id — PK;
+- project_id — FK → PROJECT;
+- governance_policy_id — FK → GOVERNANCE_POLICY;
+- decision_type;
+- subject;
+- description;
+- status;
+- opened_at;
+- voting_deadline — nullable;
+- closed_at — nullable;
+- result — nullable;
+- created_by_user_id — FK → USER.
+
+Решение фиксирует тип вопроса и версию политики, по которой проводится голосование. Допуск участников определяется типом решения и зафиксированной версией политики; наличие участия или веса само по себе не даёт права голосовать по любому вопросу.
+
+### 9.4. GOVERNANCE_VOTE
+- governance_vote_id — PK;
+- governance_decision_id — FK → GOVERNANCE_DECISION;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- vote_value;
+- applied_weight — вес, зафиксированный при подаче голоса;
+- cast_at;
+- comment — nullable.
+
+Голосующий должен быть участником того же Project, иметь допуск к соответствующему типу решения и действующее назначение веса на момент подачи голоса. applied_weight сохраняется как исторический факт и не меняется при последующих назначениях. Повторное голосование, изменение/отзыв голоса и анонимность пока не определены и требуют явного правила политики.
+
+### 9.5. Разделение голосования и приёмки
+GovernanceVote не заменяет Acceptance. Голосующий консультант не получает право принимать ContributionInput автоматически; Reviewer не получает вес голоса автоматически. Для приёмки действует отдельный permission acceptance.decide и запрет самоприёмки. Для голосования действует отдельный допуск к конкретному типу GovernanceDecision.
+
+
+
 ## 10. Обобщённая ER-связность
 
 ~~~mermaid
