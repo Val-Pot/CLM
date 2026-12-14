@@ -67,13 +67,13 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются б
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
 | Agreement | Самостоятельная договорённость в рамках Project | id, project_id, agreement_type, status, created_at |
-| AgreementParty | Участник-сторона договорённости | id, agreement_id, project_participant_id, party_role |
+| AgreementParty | Сторона договорённости; в MVP — участник-физическое лицо | id, agreement_id, project_participant_id, party_role |
 | AgreementVersion | Неизменяемая редакция условий и согласованного текста | id, agreement_id, version_no, status, valid_from, valid_to, raw_agreed_text, parameterized_agreed_text, text_hashes, created_at |
 | AgreementTerm | Структурированное условие редакции | id, agreement_version_id, term_type, value, unit, parameters |
 
 Назначение:
 - Agreement объединяет стороны и предмет договорённости.
-- AgreementParty определяет, кто участвует в конкретной договорённости и в каком качестве.
+- AgreementParty определяет, кто участвует в конкретной договорённости и в каком качестве. В MVP сторона представлена ProjectParticipant (физическим лицом). Модель не вводит LegalEntity; расширение для юридических лиц отложено, но Agreement и AgreementVersion не должны зависеть от предположения, что все будущие стороны обязательно являются ProjectParticipant.
 - AgreementVersion хранит редакцию условий, действовавшую в определённый период, а также два согласованных текстовых представления договора.
 - `raw_agreed_text` — исходный/сырой текст до подстановки значений параметров, включая обозначения или плейсхолдеры.
 - `parameterized_agreed_text` — полный текст той же редакции с подставленными конкретными согласованными значениями параметров.
@@ -90,12 +90,12 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются б
 |---|---|---|
 | ContributionType | Классификация вкладов | id, code, name, description |
 | AgreementContributionRule | Правила обработки типа вклада в версии Agreement | id, agreement_version_id, contribution_type_id, method_version_id, measurement_required, acceptance_required, valuation_required |
-| ContributionInput | Зарегистрированный факт/заявление о вкладе | id, project_id, project_participant_id, agreement_contribution_rule_id, contribution_type_id, input_kind, description, occurred_at, submitted_at, submitted_by_user_id, status |
+| ContributionInput | Зарегистрированный факт/заявление о вкладе | id, project_id, project_participant_id, agreement_contribution_rule_id (nullable), contribution_type_id, input_kind, description, occurred_at, submitted_at, submitted_by_user_id, status |
 | ContributionInputValue | Исходная величина факта | id, contribution_input_id, value, unit, value_role, currency_code |
 | MeasurementMethod / MethodVersion | Методика и её версия | id, code, version_no, definition, valid_from, valid_to |
 | MeasurementRecord | Результат применения методики | id, contribution_input_id, method_version_id, measured_value, unit, measured_at, recorded_at, created_by_user_id, status |
 
-ContributionInput является первичной регистрацией факта и существует независимо от измерения. MeasurementRecord создаётся только при необходимости применения методики; один ContributionInput может иметь 0..N результатов измерения. Исходные величины и результаты измерения не подменяют друг друга.
+ContributionInput является первичной регистрацией факта и существует независимо от измерения и наличия AgreementContributionRule. Исходный факт разрешено зарегистрировать без применимого правила; в этом случае он остаётся только зарегистрированным фактом. До появления применимого AgreementContributionRule запрещены измерение по правилам проекта, приёмка и признание Contribution. Отсутствие правила не означает автоматического разрешения на признание. Если правило появляется позднее, последующие операции выполняются по явно выбранной применимой версии AgreementContributionRule; задним числом факт автоматически не признаётся. MeasurementRecord создаётся только при необходимости применения методики; один ContributionInput может иметь 0..N результатов измерения. Исходные величины и результаты измерения не подменяют друг друга.
 
 ### 3.5. Работы, типизированные сведения и подтверждения
 
@@ -105,10 +105,10 @@ ContributionInput является первичной регистрацией �
 | WorkLog | Запись о выполненной работе | id, work_item_id, project_participant_id, started_at, ended_at, quantity, unit |
 | ResourceProvision | Типизированные сведения о ресурсе | id, contribution_input_id, resource_description, provision_mode, valid_from, valid_to, return_expected, terms_reference |
 | IPProvision | Результат ИС и режим предоставления прав | id, contribution_input_id, result_name, result_version, result_description, rights_mode, rights_scope, rights_start_date, rights_end_date, rights_terms_reference |
-| Evidence | Подтверждающий материал | id, project_id, owner_user_id, evidence_type, uri, description, created_at |
+| Evidence | Метаданные и ссылка на подтверждающий материал | id, project_id, owner_user_id, evidence_type, storage_provider, uri_or_storage_key, filename, mime_type, size_bytes, checksum, description, created_at |
 | ContributionInputEvidence | Связь подтверждения с фактом | id, contribution_input_id, evidence_id, relation_description |
 
-WorkItem может иметь несколько WorkLog. Evidence подтверждает исходный факт через ContributionInputEvidence или результат измерения через MeasurementEvidence. Доступ к метаданным и содержимому Evidence проверяется отдельно. ResourceProvision различает пользование и передачу ресурса; IPProvision фиксирует согласованный режим предоставления прав, не устанавливая юридическую квалификацию автоматически.
+WorkItem может иметь несколько WorkLog. Evidence подтверждает исходный факт через ContributionInputEvidence или результат измерения через MeasurementEvidence. В MVP бинарное содержимое хранится во внешнем защищённом хранилище; Evidence содержит источник хранения и защищённый URI. Модель допускает собственное хранилище CLM в будущем без изменения предметного смысла Evidence. Фиксируются имя файла, MIME-тип, размер и checksum, если доступны. Доступ к метаданным и к самому содержимому Evidence проверяется отдельно; знание URI само по себе не даёт права чтения. ResourceProvision различает пользование и передачу ресурса; IPProvision фиксирует согласованный режим предоставления прав, не устанавливая юридическую квалификацию автоматически.
 
 ### 3.6. Проверка и приёмка
 
@@ -137,7 +137,9 @@ Contribution создаётся на основании принятого Contr
 
 Правила:
 - LedgerEntry отражает факт включения вклада, корректировки или иного предусмотренного учётного события.
-- Исправление ранее внесённой записи выполняется новой компенсирующей или корректирующей записью.
+- Исправление проводится отдельной операцией LedgerCorrection, которая ссылается на исходную запись и содержит причину, автора и время. Операция создаёт сторнирующую запись; если исправленный результат отличается от исходного, дополнительно создаётся заменяющая запись.
+- Исходная и созданные при исправлении записи не редактируются и не удаляются. Связь между ними должна позволять однозначно восстановить цепочку исправления.
+- Произвольные ручные записи в Ledger без допустимого основания и типа операции в MVP запрещены.
 - Balance рассчитывается по реестру и не заменяет его.
 - Разные единицы измерения нельзя без отдельного правила суммировать в один баланс.
 - LedgerEntry должен иметь ссылку на основание: Contribution, Adjustment или иной допустимый источник.
