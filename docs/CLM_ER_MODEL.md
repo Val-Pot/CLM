@@ -474,302 +474,126 @@ erDiagram
 
 Изоляция Workspace должна обеспечиваться не только фильтрами интерфейса, но и обязательной проверкой контекста при чтении и изменении данных.
 
-## 12. Решения, которые остаются открытыми
+## 12. Решения по ER-01—ER-10
 
-| Код | Вопрос | Почему нельзя зафиксировать без сценария |
+Ниже зафиксированы решения логического уровня. Они не заменяют последующее уточнение бизнес-правил и физической реализации.
+
+| Код | Решение | Статус и основание |
 |---|---|---|
-| ER-01 | Повторное вступление User в Workspace или Project создаёт новую запись периода или реактивирует старую? | Влияет на уникальность и историю членства. |
-| ER-02 | Может ли Agreement иметь стороны, не являющиеся ProjectParticipant? | Текущая модель допускает только участников проекта. |
-| ER-03 | Может ли одна версия Agreement иметь несколько правил одного ContributionType? | Нужен критерий выбора правила. |
-| ER-04 | Может ли MeasurementRecord регистрироваться без Agreement? | В модели допускается nullable rule, но требуется определить допустимые сценарии. |
-| ER-05 | Частичное признание: допустимо ли деление одного MeasurementRecord? | Определяет правила CONTRIBUTION_SOURCE и контроль сумм. |
-| ER-06 | Может ли один Contribution собирать основания разных типов? | Влияет на проверку совместимости единиц и типов. |
-| ER-07 | Должны ли оценки иметь статусы «предварительная/утверждённая/отменённая»? | Влияет на расчёт учитываемой стоимости. |
-| ER-08 | Может ли LedgerEntry быть без Contribution? | Нужно для отдельных корректировок и событий; основания должны быть определены. |
-| ER-09 | Как учитывать вклад в неденежных единицах и несколько валют? | Нельзя агрегировать несопоставимые значения. |
-| ER-10 | Нужно ли хранить вложения внутри CLM или достаточно внешнего URI? | Влияет на хранение, доступ и срок жизни Evidence. |
+| ER-01 | Повторное вступление в Workspace или Project должно сохранять отдельные периоды членства/участия. Исторические строки не реактивируются и не перезаписываются. Одновременно допускается не более одной активной записи для пары User + Workspace или User + Project. | Зафиксировано для логической модели; физически потребуется условная уникальность активной строки либо эквивалентный механизм. |
+| ER-02 | AgreementParty в текущем контуре ссылается на ProjectParticipant. Стороны, не являющиеся участниками Project, не вводятся без конкретного сценария. | Ограничение MVP; при необходимости сторон-организаций или внешних контрагентов модель сторон расширяется отдельно. |
+| ER-03 | Для одной пары AgreementVersion + ContributionType действует не более одного AgreementContributionRule. | Зафиксировано. Добавить UNIQUE(agreement_version_id, contribution_type_id). Несколько методик внутри одного правила должны быть представлены параметрами/этапами самого правила, а не неоднозначными дублями. |
+| ER-04 | ContributionInput может быть зарегистрирован без AgreementContributionRule только в явно разрешённом проектом режиме. MeasurementRecord без ContributionInput не допускается. | Зафиксировано. Само отсутствие правила не означает автоматического разрешения: сервер проверяет настройку Project и фиксирует основание в AuditEvent. |
+| ER-05 | Частичное признание исходного факта допускается. | Зафиксировано. ContributionSource хранит allocated_value и unit; сумма распределений по одному ContributionInput не должна превышать признанную исходную величину в той же единице. Для неколичественных фактов допускается NULL. |
+| ER-06 | Один Contribution не объединяет основания разных ContributionType или разных ProjectParticipant. | Зафиксировано как ограничение целостности. Несколько ContributionInput одного типа и одного участника могут быть источниками одного Contribution, если единицы и смысл совместимы по правилу. |
+| ER-07 | История ContributionValuation сохраняется; status уже предусмотрен в модели. | Состав статусов и кто утверждает оценку пока не фиксируются: это зависит от AgreementContributionRule и не влияет на обязательный набор сущностей. |
+| ER-08 | LedgerEntry без Contribution допускается только для самостоятельной корректировки/учётного события с обязательными reason и source_reference. | Зафиксировано. Такая запись не может быть безымянной; конкретные типы корректировок и полномочия определяются правилами проекта. |
+| ER-09 | Балансы разделяются по ProjectParticipant, виду остатка, unit и currency. Автоматическое суммирование разных единиц и валют запрещено. | Зафиксировано. Пересчёт возможен только по отдельному согласованному правилу с сохранением исходной величины и использованного курса/методики. |
+| ER-10 | Evidence хранит метаданные и ссылку/указатель на содержимое; бинарные файлы не хранятся непосредственно в строке Evidence. | Зафиксировано для логической модели. URI может указывать на управляемое хранилище CLM или внешний ресурс. Доступ к метаданным и содержимому проверяется отдельно; способ хранения и срок жизни определяются платформенной инфраструктурой. |
 
-## 13. Следующий этап
+### 12.1. Уточнения к ограничениям сущностей
 
-1. Проверить модель на сквозных сценариях: труд по часам, учёт по иной методике, денежный вклад, передача ресурса или результата ИС.
-2. На этих сценариях закрыть ER-01—ER-10 только там, где решение действительно влияет на структуру.
-3. Подготовить матрицу доступа и границы ответственности ролей.
-4. После этого подготовить физическую схему таблиц и ограничений.
+1. WORKSPACE_MEMBER: допускаются несколько исторических периодов для одного User в одном Workspace; не более одного активного периода.
+2. PROJECT_PARTICIPANT: допускаются несколько исторических периодов для одного User в одном Project; не более одного активного периода.
+3. AGREEMENT_CONTRIBUTION_RULE: UNIQUE(agreement_version_id, contribution_type_id).
+4. CONTRIBUTION_INPUT: project_id должен совпадать с Project его ProjectParticipant и AgreementContributionRule, если правило указано; contribution_type_id должен совпадать с типом правила.
+5. MEASUREMENT_RECORD: всегда относится к одному CONTRIBUTION_INPUT и одной METHOD_VERSION.
+6. ACCEPTANCE: decided_by_participant_id относится к тому же Project; участник не может принимать собственный ContributionInput.
+7. CONTRIBUTION_SOURCE: Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. Для одного ContributionInput допускаются несколько строк распределения, но их суммарное признание контролируется.
+8. CONTRIBUTION_VALUATION: AgreementVersion, если указана, должна относиться к тому же Project, что и Contribution.
+9. CONTRIBUTION_LEDGER_ENTRY: ProjectParticipant и Contribution, если он указан, должны принадлежать указанному Project. При отсутствии Contribution обязательны reason и source_reference.
+10. EVIDENCE и строки связей с ContributionInput/MeasurementRecord должны иметь совпадающий Project.
 
+## 13. Минимальный ACL — сущности и ограничения
 
----
+### 13.1. Независимые отношения участия
 
-## 14. Уточнение модели по результатам сценарной проверки
-
-Этот раздел имеет приоритет над противоречащими ему предварительными формулировками выше.
-
-### 14.1. Разделить регистрацию факта и измерение
-
-Проверка четырёх сценариев выявила, что MeasurementRecord не должен одновременно играть роль:
-- первичной регистрации факта внесения денег, предоставления ресурса или результата ИС;
-- результата применения измерительной методики;
-- основания признанного вклада.
-
-Вводится сущность **CONTRIBUTION_INPUT** — зарегистрированный участником факт или заявление о вкладе.
-
-CONTRIBUTION_INPUT:
-- contribution_input_id — PK;
-- project_id — FK → PROJECT;
-- project_participant_id — FK → PROJECT_PARTICIPANT;
-- agreement_contribution_rule_id — FK → AGREEMENT_CONTRIBUTION_RULE, nullable только для явно разрешённого режима вне Agreement;
-- contribution_type_id — FK → CONTRIBUTION_TYPE;
-- input_kind — тип факта/заявления;
-- description;
-- occurred_at — дата факта;
-- submitted_at — дата регистрации;
-- submitted_by_user_id — FK → USER;
-- status.
-
-Величина исходного факта хранится отдельной строкой:
-
-**CONTRIBUTION_INPUT_VALUE**
-- contribution_input_value_id — PK;
-- contribution_input_id — FK → CONTRIBUTION_INPUT;
-- value;
-- unit;
-- value_role — например, исходное количество, денежная сумма, срок предоставления;
-- currency_code — nullable, если единица не денежная.
-
-Один CONTRIBUTION_INPUT может иметь несколько величин, если это требуется для описания одного факта (например, количество единиц и срок предоставления). Нельзя складывать значения с разными unit или value_role.
-
-### 14.2. MeasurementRecord становится необязательным результатом измерения
-
-MEASUREMENT_RECORD:
-- measurement_record_id — PK;
-- contribution_input_id — FK → CONTRIBUTION_INPUT;
-- method_version_id — FK → METHOD_VERSION;
-- measured_value;
-- unit;
-- measured_at;
-- recorded_at;
-- status;
-- created_by_user_id — FK → USER.
-
-MeasurementRecord создаётся, когда применима методика измерения. Для денежного поступления, передачи ресурса или результата ИС без методики ContributionInput может существовать без MeasurementRecord.
-
-Один ContributionInput может иметь 0..N MeasurementRecord, если выполняются разные измерения или пересчёты по разным версиям правил. Каждая запись сохраняет конкретную MethodVersion. Автоматическое перезаписывание результата запрещено.
-
-### 14.3. Типизированные сведения о факте
-
-Для фактов, которым недостаточно общей величины и описания, допускаются расширяющие сущности:
-
-**RESOURCE_PROVISION**
-- resource_provision_id — PK;
-- contribution_input_id — FK → CONTRIBUTION_INPUT, UNIQUE;
-- resource_description;
-- provision_mode — согласованный вид предоставления;
-- valid_from;
-- valid_to;
-- return_expected;
-- terms_reference.
-
-**IP_PROVISION**
-- ip_provision_id — PK;
-- contribution_input_id — FK → CONTRIBUTION_INPUT, UNIQUE;
-- result_name;
-- result_version;
-- result_description;
-- rights_mode — согласованный режим предоставления прав;
-- rights_scope;
-- rights_start_date;
-- rights_end_date;
-- rights_terms_reference.
-
-Эти таблицы не устанавливают юридическую квалификацию. Они фиксируют сведения, согласованные сторонами. В частности, нельзя автоматически трактовать предоставление ресурса как передачу собственности, а передачу результата ИС — как отчуждение исключительного права.
-
-Денежный вклад регистрируется через CONTRIBUTION_INPUT_VALUE с unit/currency и Evidence, содержащим подтверждение поступления или внешний идентификатор документа/операции. CLM не становится платёжным процессором.
-
-### 14.4. Связь подтверждений
-
-EVIDENCE остаётся самостоятельным объектом. Связь с фактом регистрации оформляется таблицей:
-
-**CONTRIBUTION_INPUT_EVIDENCE**
-- contribution_input_evidence_id — PK;
-- contribution_input_id — FK → CONTRIBUTION_INPUT;
-- evidence_id — FK → EVIDENCE;
-- relation_description.
-
-Evidence может подтверждать несколько фактов; факт может иметь несколько Evidence.
-
-Существующую MEASUREMENT_EVIDENCE следует трактовать как связь Evidence непосредственно с результатом измерения только в случаях, когда подтверждается именно расчёт/измерение. Основное подтверждение самого факта относится к ContributionInput.
-
-### 14.5. Приёмка и признание
-
-ACCEPTANCE должна ссылаться на CONTRIBUTION_INPUT, а не только на MeasurementRecord:
-- acceptance_id — PK;
-- contribution_input_id — FK → CONTRIBUTION_INPUT;
-- decision;
-- decided_by_participant_id — FK → PROJECT_PARTICIPANT;
-- decided_at;
-- comment;
-- supersedes_acceptance_id — FK → ACCEPTANCE, nullable.
-
-Если договорённость требует отдельной проверки измерения, такая проверка может быть представлена самостоятельным MeasurementReview в последующей детализации. Не смешивать её с признанием факта вклада.
-
-CONTRIBUTION_SOURCE теперь связывает признанный вклад с CONTRIBUTION_INPUT:
-- contribution_source_id — PK;
-- contribution_id — FK → CONTRIBUTION;
-- contribution_input_id — FK → CONTRIBUTION_INPUT;
-- allocated_value — nullable, если источник не имеет скалярного объёма;
-- unit — nullable при отсутствии количественной величины;
-- source_role.
-
-Таким образом:
-- один ContributionInput может быть основанием нескольких Contribution при частичном признании;
-- один Contribution может иметь несколько ContributionInput как основания;
-- исходные величины и распределённые признанные величины остаются различимыми.
-
-### 14.6. Разделение фактической величины и оценки
-
-- Фактическая величина хранится в CONTRIBUTION_INPUT_VALUE.
-- Результат измерения хранится в MEASUREMENT_RECORD.
-- Признанный вклад представлен CONTRIBUTION и CONTRIBUTION_SOURCE.
-- Денежная или иная оценка хранится в CONTRIBUTION_VALUATION.
-- Учётное отражение хранится в CONTRIBUTION_LEDGER_ENTRY.
-
-ContributionValuation не дублирует исходную сумму денежного вклада. Для денежного вклада исходная сумма и валюта являются фактом; отдельная оценка создаётся только при наличии самостоятельного основания для неё.
-
-CONTRIBUTION_LEDGER_ENTRY должен ссылаться на Contribution и хранить отражаемую величину в конкретной единице/валюте. Проводка не заменяет исходный ContributionInput.
-
-### 14.7. Обновлённая логическая последовательность
-
-1. ContributionInput — участник регистрирует факт/заявление о вкладе.
-2. ContributionInputValue и/или типизированные сведения — фиксируются величины и характеристики факта.
-3. Evidence — прикладываются подтверждения.
-4. MeasurementRecord — при необходимости применяется методика.
-5. Acceptance — фиксируется решение о признании факта.
-6. Contribution — создаётся признанный вклад.
-7. ContributionSource — связывает признанный вклад с одним или несколькими исходными фактами.
-8. ContributionValuation — при необходимости создаётся отдельная оценка.
-9. ContributionLedgerEntry — отражает учётное событие.
-
-Эта последовательность допускает пропуск измерения и/или оценки в соответствии с AgreementContributionRule.
-
-
-
----
-
-## 13. Уточнение ER-модели для минимального ACL
-
-Этот раздел дополняет предыдущие разделы и имеет приоритет в вопросах доступа, делегирования и авторства. Он не является физической схемой.
-
-### 13.1. Независимость WorkspaceMember и ProjectParticipant
-- WORKSPACE_MEMBER отражает членство User в Workspace.
-- PROJECT_PARTICIPANT отражает участие User в конкретном Project.
-- PROJECT_PARTICIPANT не имеет обязательного FK на WORKSPACE_MEMBER.
-- Допускается ProjectParticipant для User без WorkspaceMember.
-- Доступ внешнего участника ограничен его Project и назначенными полномочиями.
+WORKSPACE_MEMBER и PROJECT_PARTICIPANT независимы. ProjectParticipant не обязан ссылаться на WorkspaceMember. Для каждой сущности допускается история периодов членства/участия; активная запись для одной пары User + Workspace/Project может быть только одна.
 
 ### 13.2. Несколько Founder
-Несколько ProjectParticipant могут одновременно иметь роль Founder через PROJECT_ROLE_ASSIGNMENT. Единственный owner_user_id в PROJECT не вводится. Модель не закрепляет право одного Founder единолично менять назначение другого. До утверждения процедуры коллективного управления такое действие не разрешается одним лишь фактом наличия роли Founder.
+
+Несколько ProjectParticipant могут одновременно иметь роль Founder через PROJECT_ROLE_ASSIGNMENT. Единственный owner_user_id в PROJECT не вводится. Назначение/снятие роли Founder у другого Founder не разрешается только на основании собственной роли Founder; процедура коллективного управления остаётся отдельным решением.
 
 ### 13.3. DELEGATION
-Вводится сущность **DELEGATION**:
+
 - delegation_id — PK;
 - project_id — FK → PROJECT;
 - delegator_participant_id — FK → PROJECT_PARTICIPANT;
 - delegate_user_id — FK → USER;
-- permission_code — разрешённое действие;
-- object_type — необязательное ограничение типа объекта;
-- object_id — необязательное ограничение конкретным объектом;
-- valid_from;
-- valid_to;
-- status;
-- created_at;
-- revoked_at — nullable;
+- permission_code — конкретное разрешённое действие;
+- object_type, object_id — необязательное ограничение типа/экземпляра объекта;
+- valid_from, valid_to;
+- status, created_at, revoked_at;
 - reason;
 - created_by_user_id — FK → USER.
 
-Правила:
-- Делегирующий участник принадлежит указанному Project.
-- Делегирование ограничено действием, объектом и сроком.
-- Делегирование отзывное; отзыв не удаляет историю.
-- Субделегирование в MVP запрещено.
-- Делегирование регистрации не предоставляет права приёмки, признания или корректировки Ledger.
-- Для делегированной операции AuditEvent содержит delegation_id.
+Делегирование ограничено действием, объектом и сроком, может быть отозвано и не допускает субделегирования в MVP. Делегирование регистрации не передаёт право приёмки, признания, оценки или изменения Ledger.
 
-### 13.4. Авторство CONTRIBUTION_INPUT
-В CONTRIBUTION_INPUT сохраняются:
-- project_participant_id — участник, которому относится факт;
-- submitted_by_user_id — User, фактически выполнивший регистрацию.
+### 13.4. Авторство ContributionInput
 
-Если User автора не совпадает с User участника, требуется действующая Delegation с permission contribution_input.create_for_other. Автор действия не подменяет владельца факта.
+ContributionInput хранит project_participant_id — участника, которому относится факт, и submitted_by_user_id — фактического автора регистрации. Если User автора не совпадает с User участника, требуется действующая Delegation с permission contribution_input.create_for_other.
 
-### 13.5. ACCEPTANCE и конфликт интересов
-К ACCEPTANCE добавляются:
-- decided_by_user_id — FK → USER, фактический исполнитель решения;
-- delegation_id — FK → DELEGATION, nullable; в MVP делегирование приёмки не поддерживается, поле можно отложить до появления такого сценария.
+### 13.5. Приёмка и конфликт интересов
 
-Самоприёмка запрещена по идентичности ProjectParticipant, которому принадлежит ContributionInput. Совмещение Contributor и Reviewer разрешено для приёмки записей других участников.
+ACCEPTANCE хранит decided_by_participant_id и decided_by_user_id. Самоприёмка запрещена по ProjectParticipant. Совмещение Contributor и Reviewer допускается для приёмки вкладов других участников. Делегирование приёмки в MVP не поддерживается.
 
-### 13.6. WORKSPACE_ROLE_ASSIGNMENT
-Добавляются:
-**WORKSPACE_ROLE**
+### 13.6. Роли Workspace и разрешения
+
+WORKSPACE_ROLE:
 - workspace_role_id — PK;
 - code — уникальный код;
 - name;
 - description.
 
-**WORKSPACE_ROLE_ASSIGNMENT**
+WORKSPACE_ROLE_ASSIGNMENT:
 - workspace_role_assignment_id — PK;
 - workspace_member_id — FK → WORKSPACE_MEMBER;
 - workspace_role_id — FK → WORKSPACE_ROLE;
-- valid_from;
-- valid_to;
+- valid_from, valid_to;
 - assigned_by_user_id — FK → USER.
 
-Workspace Administrator не получает автоматически права просмотра Agreement, ContributionInput или Evidence проектов.
-
-### 13.7. Разрешения
-Для нормализованного варианта:
-**PERMISSION**
+PERMISSION:
 - permission_id — PK;
 - code — уникальный код;
 - description;
 - scope_type — WORKSPACE или PROJECT.
 
-**PROJECT_ROLE_PERMISSION**
-- project_role_id — FK → PROJECT_ROLE;
-- permission_id — FK → PERMISSION;
-- составной PK (project_role_id, permission_id).
+PROJECT_ROLE_PERMISSION связывает PROJECT_ROLE и PERMISSION; WORKSPACE_ROLE_PERMISSION связывает WORKSPACE_ROLE и PERMISSION. Обе таблицы имеют составной PK из двух FK. Для MVP допустим централизованный, версионируемый конфигурационный mapping role code → permission code; произвольный policy engine не требуется.
 
-**WORKSPACE_ROLE_PERMISSION**
-- workspace_role_id — FK → WORKSPACE_ROLE;
-- permission_id — FK → PERMISSION;
-- составной PK (workspace_role_id, permission_id).
+Workspace Administrator не получает автоматического доступа к деловым данным Project.
 
-Для MVP допустим фиксированный конфигурационный mapping role code → permission code, если он централизован, версионируется и покрыт тестами. Динамический policy engine не вводится.
+### 13.7. AUDIT_EVENT
 
-### 13.8. AUDIT_EVENT
-Вводится сущность **AUDIT_EVENT**:
 - audit_event_id — PK;
 - workspace_id — FK → WORKSPACE, nullable;
 - project_id — FK → PROJECT, nullable;
 - actor_user_id — FK → USER;
 - action_code;
-- object_type;
-- object_id;
+- object_type, object_id;
 - occurred_at;
 - result;
 - denial_reason — nullable;
 - delegation_id — FK → DELEGATION, nullable;
 - context_reference — nullable.
 
-Для делегированной регистрации actor_user_id — фактический исполнитель; ContributionInput отдельно хранит project_participant_id и submitted_by_user_id.
+Для делегированной операции фиксируется фактический actor_user_id и delegation_id. Изменение/отзыв ролей и Delegation аудируется. Неизвестное или истёкшее основание доступа трактуется как отсутствие разрешения.
 
-### 13.9. Ограничения
-1. ProjectParticipant должен принадлежать project_id всех связанных проектных объектов.
-2. Delegation.delegator_participant_id должен принадлежать Delegation.project_id.
-3. ContributionInput.project_participant_id должен принадлежать ContributionInput.project_id.
-4. При несовпадении submitted_by_user_id и User участника требуется действующая Delegation.
-5. Acceptance.decided_by_participant_id должен принадлежать тому же Project, что и ContributionInput.
-6. Самоприёмка проверяется по ProjectParticipant, а не только по User.
-7. Evidence и его содержимое проверяются раздельно.
-8. Изменение/отзыв ролей и Delegation создаёт AuditEvent.
-9. Истёкшее, отозванное или неоднозначное основание доступа трактуется как отсутствие разрешения.
+### 13.8. Серверные ограничения доступа
 
+1. WorkspaceMember не даёт автоматического доступа ко всем Project Workspace.
+2. ProjectParticipant даёт только базовую связь с конкретным Project; бизнес-операции требуют permission.
+3. Agreement-доступ проверяется по AgreementParty либо явно разрешённому проектному доступу.
+4. Создание ContributionInput от имени другого участника требует Delegation.
+5. Приёмка проверяет acceptance.decide и запрет самоприёмки.
+6. Доступ к Evidence проверяется отдельно для метаданных и содержимого.
+7. Platform Operator не получает автоматических деловых полномочий.
+
+## 14. Остаточные вопросы перед физической моделью
+
+1. Какой конкретный режим регистрации ContributionInput без AgreementContributionRule будет разрешён в MVP: полностью запрещён или разрешён отдельной настройкой Project? До выбора сервер должен трактовать отсутствие правила как запрет.
+2. Какие именно типы самостоятельных корректировок Ledger нужны в MVP и какие сущности могут быть их основанием?
+3. Требуется ли в MVP управляемое файловое хранилище CLM или достаточно ссылок на внешние URI с проверкой доступа?
+4. Нужна ли поддержка AgreementParty для юридических лиц/внешних контрагентов в первом релизе?
+5. Каков регламент коллективного управления несколькими Founder, включая назначение и снятие ролей?
+
+Физическую схему и DDL не начинать, пока эти вопросы не закрыты или явно не отложены из MVP.
