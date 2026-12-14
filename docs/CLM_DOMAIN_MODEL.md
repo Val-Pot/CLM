@@ -155,14 +155,17 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | VotingWeightAssignment | Назначение участнику веса голоса на период | id, project_participant_id, weight, valid_from, valid_to, assigned_by_user_id, reason |
 | GovernanceDecision | Вопрос, вынесенный на коллективное решение | id, project_id, governance_policy_id, decision_type, subject, status, opened_at, voting_deadline, closed_at, result |
 | GovernanceElectorateEntry | Неизменяемый снимок допуска и веса участника для одного решения | id, governance_decision_id, project_participant_id, applied_weight, eligibility_status, eligibility_reason, captured_at |
-| GovernanceVote | Голос участника по конкретному решению | id, governance_decision_id, project_participant_id, vote_value, applied_weight, cast_at |
+| GovernanceVote | Версия логической записи голоса с периодом действия | id, governance_decision_id, project_participant_id, version_no, valid_from, valid_to, vote_status, vote_value, applied_weight, comment, created_by_user_id, created_at |
 
 Правила и ограничения:
 - Вес голоса — самостоятельное проектное право. Он не является долей собственности, акцией, денежным или трудовым вкладом.
 - Вес может быть назначен привлечённому консультанту или иному ProjectParticipant независимо от его вклада и роли.
 - Участие в проекте и наличие веса сами по себе не означают право голосовать по любому вопросу. GovernancePolicy задаёт категории решений, круг допущенных участников, варианты голосования, кворум/порог и способ определения результата.
 - Право голоса определяется действующим назначением веса и допуском участника к конкретному типу решения.
-- GovernanceVote сохраняет вес, применённый в момент подачи голоса. Последующее изменение веса или политики не пересчитывает завершённое голосование.
+- GovernanceVote хранится последовательностью неизменяемых версий с непересекающимися полуоткрытыми интервалами [valid_from, valid_to); текущая версия имеет valid_to = NULL.
+- Изменение голоса закрывает предыдущую версию и создаёт следующую; отзыв создаёт версию со статусом WITHDRAWN. История не перезаписывается.
+- Для подсчёта используется последняя версия, действующая на момент закрытия решения; WITHDRAWN означает отсутствие действующего голоса.
+- Каждая версия сохраняет собственный applied_weight; исторические версии не пересчитываются при изменении назначения веса.
 - Изменение GovernancePolicy оформляется новой версией; история предыдущих версий и решений сохраняется.
 - Назначение веса не предоставляет автоматически полномочий на приёмку вкладов, изменение Agreement, управление финансами или другие операции.
 - Роль Reviewer и право голоса независимы. Голосующий консультант не становится Reviewer автоматически.
@@ -186,7 +189,7 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | ProjectParticipant | получает | VotingWeightAssignment | 1 : 0..N |
 | GovernancePolicy | регулирует | GovernanceDecision | 1 : 0..N |
 | GovernanceDecision | фиксирует снимок | GovernanceElectorateEntry | 1 : 1..N |
-| GovernanceDecision | собирает | GovernanceVote | 1 : 0..N |
+| GovernanceDecision | собирает версии | GovernanceVote | 1 : 0..N |
 | ProjectParticipant | подаёт | GovernanceVote | 1 : 0..N |
 | GovernanceDecision | собирает | GovernanceVote | 1 : 0..N |
 | ProjectParticipant | подаёт | GovernanceVote | 1 : 0..N |
