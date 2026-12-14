@@ -192,6 +192,7 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | ProjectParticipant | получает | VotingWeightAssignment | 1 : 0..N |
 | GovernancePolicy | регулирует | GovernanceDecision | 1 : 0..N |
 | GovernanceDecision | фиксирует снимок | GovernanceElectorateEntry | 1 : 1..N |
+| ProjectParticipant | включается в снимок | GovernanceElectorateEntry | 1 : 0..N |
 | GovernanceDecision | собирает версии голосов | GovernanceVote | 1 : 0..N |
 | ProjectParticipant | подаёт версии голоса | GovernanceVote | 1 : 0..N |
 | Project | имеет | Agreement | 1 : 0..N |
