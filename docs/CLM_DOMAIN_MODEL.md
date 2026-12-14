@@ -21,6 +21,7 @@
 
 - **Идентичность и доступ:** User, Workspace, WorkspaceMember, WorkspaceRole, WorkspaceRoleAssignment.
 - **Проекты и участие:** Project, ProjectParticipant, ProjectRole, ProjectRoleAssignment, Permission, Delegation.
+- **Управление проектом:** GovernancePolicy, VotingWeightAssignment, GovernanceDecision, GovernanceVote.
 - **Договорённости:** Agreement, AgreementParty, AgreementVersion, AgreementTerm, AgreementContributionRule.
 - **Регистрация фактов:** ContributionInput, ContributionInputValue, ResourceProvision, IPProvision, Evidence, ContributionInputEvidence.
 - **Измерение и признание:** WorkItem, WorkLog, MeasurementMethod, MethodVersion, MeasurementRecord, Acceptance, Contribution, ContributionSource.
