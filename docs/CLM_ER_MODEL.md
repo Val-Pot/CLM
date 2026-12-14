@@ -486,12 +486,17 @@ UNIQUE(project_id, version_no). Политика относится к одно�
 - governance_vote_id — PK;
 - governance_decision_id — FK → GOVERNANCE_DECISION;
 - project_participant_id — FK → PROJECT_PARTICIPANT;
-- vote_value;
-- applied_weight — вес, зафиксированный при подаче голоса;
-- cast_at;
-- comment — nullable.
+- version_no — порядковый номер версии внутри логического голоса;
+- valid_from — начало действия версии;
+- valid_to — конец действия версии, nullable для текущей версии;
+- vote_status — ACTIVE или WITHDRAWN;
+- vote_value — значение голоса, nullable для WITHDRAWN;
+- applied_weight — вес, зафиксированный в этой версии;
+- comment — nullable;
+- created_by_user_id — FK → USER;
+- created_at.
 
-Голосующий должен быть участником того же Project, иметь допуск к соответствующему типу решения и действующее назначение веса на момент подачи голоса. applied_weight сохраняется как исторический факт и не меняется при последующих назначениях. По предлагаемым правилам MVP изменение/отзыв допускается до закрытия с сохранением истории; после закрытия голос неизменяем. Голос принимается только при серверном времени в интервале [opened_at, voting_deadline).
+Одна логическая запись определяется сочетанием governance_decision_id + project_participant_id и имеет последовательность версий. UNIQUE(governance_decision_id, project_participant_id, version_no). Интервалы полуоткрытые [valid_from, valid_to), не пересекаются и образуют непрерывную последовательность; у текущей версии valid_to = NULL. Предыдущая версия закрывается, новая создаётся при изменении; отзыв создаёт новую версию со статусом WITHDRAWN. Содержание прежних версий не изменяется. Для результата используется версия, действующая непосредственно перед закрытием решения; если она WITHDRAWN, действующего голоса нет. Голосующий должен быть допущен к решению по снимку GovernanceElectorateEntry. Создание версии допускается только до voting_deadline и закрытия решения.
 
 ### 10.6. Временной контур и закрытие решения
 - opened_at фиксируется при публикации решения для голосования;
@@ -549,7 +554,7 @@ erDiagram
     GOVERNANCE_POLICY ||--o{ GOVERNANCE_DECISION : governs
     PROJECT ||--o{ GOVERNANCE_DECISION : considers
     GOVERNANCE_DECISION ||--|{ GOVERNANCE_ELECTORATE_ENTRY : snapshots
-    GOVERNANCE_DECISION ||--o{ GOVERNANCE_VOTE : collects
+    GOVERNANCE_DECISION ||--o{ GOVERNANCE_VOTE : versions
     PROJECT_PARTICIPANT ||--o{ GOVERNANCE_VOTE : casts
     PROJECT ||--o{ CONTRIBUTION : recognizes
     PROJECT_PARTICIPANT ||--o{ CONTRIBUTION : receives
