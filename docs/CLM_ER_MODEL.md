@@ -444,6 +444,20 @@ erDiagram
     CONTRIBUTION_TYPE ||--o{ CONTRIBUTION : classifies
     CONTRIBUTION ||--o{ CONTRIBUTION_VALUATION : valued
     CONTRIBUTION ||--o{ CONTRIBUTION_LEDGER_ENTRY : posted
+    CONTRIBUTION_INPUT ||--o| RESOURCE_PROVISION : describes
+    CONTRIBUTION_INPUT ||--o| IP_PROVISION : describes
+    PROJECT ||--o{ DELEGATION : scopes
+    PROJECT_PARTICIPANT ||--o{ DELEGATION : delegates
+    USER ||--o{ DELEGATION : receives
+    USER ||--o{ AUDIT_EVENT : acts
+    DELEGATION o|--o{ AUDIT_EVENT : authorizes
+    WORKSPACE ||--o{ WORKSPACE_ROLE_ASSIGNMENT : grants
+    WORKSPACE_MEMBER ||--o{ WORKSPACE_ROLE_ASSIGNMENT : receives
+    WORKSPACE_ROLE ||--o{ WORKSPACE_ROLE_ASSIGNMENT : assigned
+    PROJECT_ROLE ||--o{ PROJECT_ROLE_PERMISSION : maps
+    PERMISSION ||--o{ PROJECT_ROLE_PERMISSION : grants
+    WORKSPACE_ROLE ||--o{ WORKSPACE_ROLE_PERMISSION : maps
+    PERMISSION ||--o{ WORKSPACE_ROLE_PERMISSION : grants
 ~~~
 
 Диаграмма показывает основные связи; дополнительные проверки принадлежности одного Project и Workspace выполняются составными FK или иными ограничениями целостности.
