@@ -623,3 +623,126 @@ CONTRIBUTION_LEDGER_ENTRY должен ссылаться на Contribution и �
 
 Эта последовательность допускает пропуск измерения и/или оценки в соответствии с AgreementContributionRule.
 
+
+
+---
+
+## 13. Уточнение ER-модели для минимального ACL
+
+Этот раздел дополняет предыдущие разделы и имеет приоритет в вопросах доступа, делегирования и авторства. Он не является физической схемой.
+
+### 13.1. Независимость WorkspaceMember и ProjectParticipant
+- WORKSPACE_MEMBER отражает членство User в Workspace.
+- PROJECT_PARTICIPANT отражает участие User в конкретном Project.
+- PROJECT_PARTICIPANT не имеет обязательного FK на WORKSPACE_MEMBER.
+- Допускается ProjectParticipant для User без WorkspaceMember.
+- Доступ внешнего участника ограничен его Project и назначенными полномочиями.
+
+### 13.2. Несколько Founder
+Несколько ProjectParticipant могут одновременно иметь роль Founder через PROJECT_ROLE_ASSIGNMENT. Единственный owner_user_id в PROJECT не вводится. Модель не закрепляет право одного Founder единолично менять назначение другого. До утверждения процедуры коллективного управления такое действие не разрешается одним лишь фактом наличия роли Founder.
+
+### 13.3. DELEGATION
+Вводится сущность **DELEGATION**:
+- delegation_id — PK;
+- project_id — FK → PROJECT;
+- delegator_participant_id — FK → PROJECT_PARTICIPANT;
+- delegate_user_id — FK → USER;
+- permission_code — разрешённое действие;
+- object_type — необязательное ограничение типа объекта;
+- object_id — необязательное ограничение конкретным объектом;
+- valid_from;
+- valid_to;
+- status;
+- created_at;
+- revoked_at — nullable;
+- reason;
+- created_by_user_id — FK → USER.
+
+Правила:
+- Делегирующий участник принадлежит указанному Project.
+- Делегирование ограничено действием, объектом и сроком.
+- Делегирование отзывное; отзыв не удаляет историю.
+- Субделегирование в MVP запрещено.
+- Делегирование регистрации не предоставляет права приёмки, признания или корректировки Ledger.
+- Для делегированной операции AuditEvent содержит delegation_id.
+
+### 13.4. Авторство CONTRIBUTION_INPUT
+В CONTRIBUTION_INPUT сохраняются:
+- project_participant_id — участник, которому относится факт;
+- submitted_by_user_id — User, фактически выполнивший регистрацию.
+
+Если User автора не совпадает с User участника, требуется действующая Delegation с permission contribution_input.create_for_other. Автор действия не подменяет владельца факта.
+
+### 13.5. ACCEPTANCE и конфликт интересов
+К ACCEPTANCE добавляются:
+- decided_by_user_id — FK → USER, фактический исполнитель решения;
+- delegation_id — FK → DELEGATION, nullable; в MVP делегирование приёмки не поддерживается, поле можно отложить до появления такого сценария.
+
+Самоприёмка запрещена по идентичности ProjectParticipant, которому принадлежит ContributionInput. Совмещение Contributor и Reviewer разрешено для приёмки записей других участников.
+
+### 13.6. WORKSPACE_ROLE_ASSIGNMENT
+Добавляются:
+**WORKSPACE_ROLE**
+- workspace_role_id — PK;
+- code — уникальный код;
+- name;
+- description.
+
+**WORKSPACE_ROLE_ASSIGNMENT**
+- workspace_role_assignment_id — PK;
+- workspace_member_id — FK → WORKSPACE_MEMBER;
+- workspace_role_id — FK → WORKSPACE_ROLE;
+- valid_from;
+- valid_to;
+- assigned_by_user_id — FK → USER.
+
+Workspace Administrator не получает автоматически права просмотра Agreement, ContributionInput или Evidence проектов.
+
+### 13.7. Разрешения
+Для нормализованного варианта:
+**PERMISSION**
+- permission_id — PK;
+- code — уникальный код;
+- description;
+- scope_type — WORKSPACE или PROJECT.
+
+**PROJECT_ROLE_PERMISSION**
+- project_role_id — FK → PROJECT_ROLE;
+- permission_id — FK → PERMISSION;
+- составной PK (project_role_id, permission_id).
+
+**WORKSPACE_ROLE_PERMISSION**
+- workspace_role_id — FK → WORKSPACE_ROLE;
+- permission_id — FK → PERMISSION;
+- составной PK (workspace_role_id, permission_id).
+
+Для MVP допустим фиксированный конфигурационный mapping role code → permission code, если он централизован, версионируется и покрыт тестами. Динамический policy engine не вводится.
+
+### 13.8. AUDIT_EVENT
+Вводится сущность **AUDIT_EVENT**:
+- audit_event_id — PK;
+- workspace_id — FK → WORKSPACE, nullable;
+- project_id — FK → PROJECT, nullable;
+- actor_user_id — FK → USER;
+- action_code;
+- object_type;
+- object_id;
+- occurred_at;
+- result;
+- denial_reason — nullable;
+- delegation_id — FK → DELEGATION, nullable;
+- context_reference — nullable.
+
+Для делегированной регистрации actor_user_id — фактический исполнитель; ContributionInput отдельно хранит project_participant_id и submitted_by_user_id.
+
+### 13.9. Ограничения
+1. ProjectParticipant должен принадлежать project_id всех связанных проектных объектов.
+2. Delegation.delegator_participant_id должен принадлежать Delegation.project_id.
+3. ContributionInput.project_participant_id должен принадлежать ContributionInput.project_id.
+4. При несовпадении submitted_by_user_id и User участника требуется действующая Delegation.
+5. Acceptance.decided_by_participant_id должен принадлежать тому же Project, что и ContributionInput.
+6. Самоприёмка проверяется по ProjectParticipant, а не только по User.
+7. Evidence и его содержимое проверяются раздельно.
+8. Изменение/отзыв ролей и Delegation создаёт AuditEvent.
+9. Истёкшее, отозванное или неоднозначное основание доступа трактуется как отсутствие разрешения.
+
