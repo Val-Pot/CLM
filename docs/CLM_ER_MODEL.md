@@ -271,7 +271,7 @@ ContributionInput — первичная регистрация факта/за�
 
 MeasurementRecord — необязательный результат применения методики. Он создаётся только если измерение требуется. Один ContributionInput может иметь 0..N MeasurementRecord; каждый результат сохраняет конкретную MethodVersion. Автоматическая перезапись результатов запрещена.
 
-### 6.4. WORK_LOG_MEASUREMENT
+### 6.6. WORK_LOG_MEASUREMENT
 
 Связь M:N между WORK_LOG и MEASUREMENT_RECORD:
 
@@ -282,7 +282,7 @@ MeasurementRecord — необязательный результат приме
 
 Ограничение: UNIQUE(work_log_id, measurement_record_id), если одна пара не должна повторяться. При необходимости нескольких частей потребуется отдельная модель строк распределения.
 
-### 6.6. EVIDENCE
+### 6.7. EVIDENCE
 
 - evidence_id — PK;
 - project_id — FK → PROJECT;
@@ -293,7 +293,7 @@ MeasurementRecord — необязательный результат приме
 - created_at;
 - checksum — необязательный контроль целостности.
 
-### 6.7. CONTRIBUTION_INPUT_EVIDENCE
+### 6.8. CONTRIBUTION_INPUT_EVIDENCE
 
 - contribution_input_evidence_id — PK;
 - contribution_input_id — FK → CONTRIBUTION_INPUT;
@@ -302,7 +302,7 @@ MeasurementRecord — необязательный результат приме
 
 Связь M:N. Project у Evidence и ContributionInput должен совпадать.
 
-### 6.8. MEASUREMENT_EVIDENCE
+### 6.9. MEASUREMENT_EVIDENCE
 
 Связь M:N между MEASUREMENT_RECORD и EVIDENCE:
 - measurement_evidence_id — PK;
@@ -424,18 +424,23 @@ erDiagram
     PROJECT ||--o{ WORK_ITEM : contains
     WORK_ITEM o|--o{ WORK_LOG : records
     PROJECT_PARTICIPANT ||--o{ WORK_LOG : performs
-    PROJECT ||--o{ MEASUREMENT_RECORD : records
-    PROJECT_PARTICIPANT ||--o{ MEASUREMENT_RECORD : submits
-    AGREEMENT_CONTRIBUTION_RULE o|--o{ MEASUREMENT_RECORD : governs
+    PROJECT ||--o{ CONTRIBUTION_INPUT : records
+    PROJECT_PARTICIPANT ||--o{ CONTRIBUTION_INPUT : belongs_to
+    AGREEMENT_CONTRIBUTION_RULE o|--o{ CONTRIBUTION_INPUT : governs
+    CONTRIBUTION_INPUT ||--o{ CONTRIBUTION_INPUT_VALUE : quantifies
+    CONTRIBUTION_INPUT ||--o{ MEASUREMENT_RECORD : measured_as
+    METHOD_VERSION ||--o{ MEASUREMENT_RECORD : applied
     WORK_LOG ||--o{ WORK_LOG_MEASUREMENT : allocated
     MEASUREMENT_RECORD ||--o{ WORK_LOG_MEASUREMENT : uses
+    CONTRIBUTION_INPUT ||--o{ CONTRIBUTION_INPUT_EVIDENCE : supported
+    EVIDENCE ||--o{ CONTRIBUTION_INPUT_EVIDENCE : attached
     MEASUREMENT_RECORD ||--o{ MEASUREMENT_EVIDENCE : supported
     EVIDENCE ||--o{ MEASUREMENT_EVIDENCE : attached
-    MEASUREMENT_RECORD ||--o{ ACCEPTANCE : reviewed
+    CONTRIBUTION_INPUT ||--o{ ACCEPTANCE : reviewed
     PROJECT ||--o{ CONTRIBUTION : recognizes
     PROJECT_PARTICIPANT ||--o{ CONTRIBUTION : receives
     CONTRIBUTION ||--o{ CONTRIBUTION_SOURCE : based_on
-    MEASUREMENT_RECORD ||--o{ CONTRIBUTION_SOURCE : source
+    CONTRIBUTION_INPUT ||--o{ CONTRIBUTION_SOURCE : source
     CONTRIBUTION_TYPE ||--o{ CONTRIBUTION : classifies
     CONTRIBUTION ||--o{ CONTRIBUTION_VALUATION : valued
     CONTRIBUTION ||--o{ CONTRIBUTION_LEDGER_ENTRY : posted
