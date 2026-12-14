@@ -230,13 +230,38 @@ AGREEMENT_TERM хранит структурированные условия р
 
 ProjectParticipant должен относиться к тому же Project, что и WorkItem, если WorkItem указан.
 
-### 6.3. MEASUREMENT_RECORD
+### 6.3. CONTRIBUTION_INPUT
 
-- measurement_record_id — PK;
+- contribution_input_id — PK;
 - project_id — FK → PROJECT;
 - project_participant_id — FK → PROJECT_PARTICIPANT;
-- agreement_contribution_rule_id — FK → AGREEMENT_CONTRIBUTION_RULE, допускает NULL только для явно разрешённой регистрации вне Agreement;
-- method_version_id — FK → METHOD_VERSION, допускает NULL для регистрации факта без методики;
+- agreement_contribution_rule_id — FK → AGREEMENT_CONTRIBUTION_RULE, nullable только для явно разрешённого режима вне Agreement;
+- contribution_type_id — FK → CONTRIBUTION_TYPE;
+- input_kind;
+- description;
+- occurred_at;
+- submitted_at;
+- submitted_by_user_id — FK → USER;
+- status.
+
+ContributionInput — первичная регистрация факта/заявления о вкладе. project_participant_id указывает, кому относится факт; submitted_by_user_id — кто фактически выполнил регистрацию.
+
+### 6.4. CONTRIBUTION_INPUT_VALUE
+
+- contribution_input_value_id — PK;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- value;
+- unit;
+- value_role;
+- currency_code — nullable.
+
+Один факт может иметь несколько величин. Значения с разными unit или value_role не агрегируются.
+
+### 6.5. MEASUREMENT_RECORD
+
+- measurement_record_id — PK;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- method_version_id — FK → METHOD_VERSION;
 - measured_value;
 - unit;
 - measured_at;
@@ -244,13 +269,7 @@ ProjectParticipant должен относиться к тому же Project, �
 - status;
 - created_by_user_id — FK → USER.
 
-Правила целостности:
-- ProjectParticipant должен принадлежать project_id записи.
-- Rule должен вести к AgreementVersion того же Project.
-- Участник должен быть стороной соответствующего Agreement, если правило не предусматривает иной явно заданный режим.
-- method_version_id должен совпадать с методом, указанным в выбранном AgreementContributionRule.
-- Если методика не требуется, method_version_id может быть NULL.
-- Сохранить снимок применённых параметров либо гарантировать неизменность и доступность версии правил. Конкретный способ выбрать на физическом этапе.
+MeasurementRecord — необязательный результат применения методики. Он создаётся только если измерение требуется. Один ContributionInput может иметь 0..N MeasurementRecord; каждый результат сохраняет конкретную MethodVersion. Автоматическая перезапись результатов запрещена.
 
 ### 6.4. WORK_LOG_MEASUREMENT
 
@@ -263,7 +282,7 @@ ProjectParticipant должен относиться к тому же Project, �
 
 Ограничение: UNIQUE(work_log_id, measurement_record_id), если одна пара не должна повторяться. При необходимости нескольких частей потребуется отдельная модель строк распределения.
 
-### 6.5. EVIDENCE
+### 6.6. EVIDENCE
 
 - evidence_id — PK;
 - project_id — FK → PROJECT;
@@ -272,37 +291,41 @@ ProjectParticipant должен относиться к тому же Project, �
 - uri;
 - description;
 - created_at;
-- checksum — необязательный контроль целостности файла.
+- checksum — необязательный контроль целостности.
 
-### 6.6. MEASUREMENT_EVIDENCE
+### 6.7. CONTRIBUTION_INPUT_EVIDENCE
+
+- contribution_input_evidence_id — PK;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- evidence_id — FK → EVIDENCE;
+- relation_description.
+
+Связь M:N. Project у Evidence и ContributionInput должен совпадать.
+
+### 6.8. MEASUREMENT_EVIDENCE
 
 Связь M:N между MEASUREMENT_RECORD и EVIDENCE:
-
 - measurement_evidence_id — PK;
 - measurement_record_id — FK → MEASUREMENT_RECORD;
 - evidence_id — FK → EVIDENCE;
 - relation_description.
 
-Evidence может подтверждать несколько записей; одна запись может иметь несколько подтверждений. Project у Evidence и MeasurementRecord должен совпадать.
+Используется, когда Evidence подтверждает именно измерение, а не исходный факт.
 
 ## 7. Приёмка
 
 ### 7.1. ACCEPTANCE
 
 - acceptance_id — PK;
-- measurement_record_id — FK → MEASUREMENT_RECORD;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
 - decision;
 - decided_by_participant_id — FK → PROJECT_PARTICIPANT;
+- decided_by_user_id — FK → USER;
 - decided_at;
 - comment;
 - supersedes_acceptance_id — FK → ACCEPTANCE, nullable.
 
-Правила:
-- Решение не переписывается после фиксации.
-- Новое решение может ссылаться на заменяемое.
-- Участник, принявший решение, должен иметь право приёмки в рамках проекта и соответствующей договорённости.
-- Допустимые значения decision определяются жизненным циклом, а не произвольным текстом.
-- Модель допускает отсутствие Acceptance, когда приёмка не требуется.
+Решение относится к факту ContributionInput, а не к MeasurementRecord. История решений сохраняется. Самоприёмка запрещена: decided_by_participant_id не может совпадать с project_participant_id исходного ContributionInput. В MVP делегирование приёмки не поддерживается.
 
 ## 8. Признанный вклад и оценка
 
@@ -322,17 +345,12 @@ Contribution представляет признанный вклад. Связ�
 
 - contribution_source_id — PK;
 - contribution_id — FK → CONTRIBUTION;
-- measurement_record_id — FK → MEASUREMENT_RECORD;
-- allocated_value;
-- unit;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- allocated_value — nullable;
+- unit — nullable;
 - source_role.
 
-Это позволяет:
-- одному Contribution иметь несколько оснований;
-- одному MeasurementRecord быть распределённым между несколькими Contribution;
-- фиксировать объём, перенесённый из измерения в признанный вклад.
-
-Ограничение суммарного распределения не вводится без определения правил частичного признания. Проверка непревышения исходного объёма выполняется согласованным механизмом.
+Один ContributionInput может быть основанием нескольких Contribution при частичном признании; один Contribution может иметь несколько ContributionInput как основания. allocated_value отражает признанную долю/величину исходного факта, а не повторяет само исходное значение.
 
 ### 8.3. CONTRIBUTION_VALUATION
 
