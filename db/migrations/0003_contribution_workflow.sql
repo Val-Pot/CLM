@@ -201,3 +201,78 @@ WHEN
 BEGIN
   SELECT RAISE(ABORT, 'contribution and source must have the same project, participant and type');
 END;
+
+
+-- Mirror cross-project checks on UPDATE so existing rows cannot be moved across projects.
+CREATE TRIGGER trg_contribution_input_evidence_same_project_update
+BEFORE UPDATE OF contribution_input_id, evidence_id ON contribution_input_evidence
+FOR EACH ROW
+WHEN
+  (SELECT project_id FROM contribution_input WHERE contribution_input_id = NEW.contribution_input_id)
+  <>
+  (SELECT project_id FROM evidence WHERE evidence_id = NEW.evidence_id)
+BEGIN
+  SELECT RAISE(ABORT, 'evidence and contribution input must belong to the same project');
+END;
+
+-- Contribution itself must identify a participant in the stated project.
+CREATE TRIGGER trg_contribution_consistency_insert
+BEFORE INSERT ON contribution
+FOR EACH ROW
+WHEN
+  (SELECT project_id FROM project_participant
+   WHERE project_participant_id = NEW.project_participant_id) <> NEW.project_id
+BEGIN
+  SELECT RAISE(ABORT, 'contribution participant must belong to the contribution project');
+END;
+
+CREATE TRIGGER trg_contribution_consistency_update
+BEFORE UPDATE OF project_id, project_participant_id ON contribution
+FOR EACH ROW
+WHEN
+  (SELECT project_id FROM project_participant
+   WHERE project_participant_id = NEW.project_participant_id) <> NEW.project_id
+BEGIN
+  SELECT RAISE(ABORT, 'contribution participant must belong to the contribution project');
+END;
+
+CREATE TRIGGER trg_contribution_source_consistency_update
+BEFORE UPDATE OF contribution_id, contribution_input_id ON contribution_source
+FOR EACH ROW
+WHEN
+  (SELECT project_id FROM contribution WHERE contribution_id = NEW.contribution_id)
+  <>
+  (SELECT project_id FROM contribution_input WHERE contribution_input_id = NEW.contribution_input_id)
+  OR
+  (SELECT project_participant_id FROM contribution WHERE contribution_id = NEW.contribution_id)
+  <>
+  (SELECT project_participant_id FROM contribution_input WHERE contribution_input_id = NEW.contribution_input_id)
+  OR
+  (SELECT contribution_type_id FROM contribution WHERE contribution_id = NEW.contribution_id)
+  <>
+  (SELECT contribution_type_id FROM contribution_input WHERE contribution_input_id = NEW.contribution_input_id)
+BEGIN
+  SELECT RAISE(ABORT, 'contribution and source must have the same project, participant and type');
+END;
+
+CREATE TRIGGER trg_acceptance_valid_actor_update
+BEFORE UPDATE OF contribution_input_id, decided_by_participant_id, decided_by_user_id ON acceptance
+FOR EACH ROW
+WHEN
+  (SELECT project_id FROM project_participant
+   WHERE project_participant_id = NEW.decided_by_participant_id)
+  <>
+  (SELECT project_id FROM contribution_input
+   WHERE contribution_input_id = NEW.contribution_input_id)
+  OR
+  (SELECT user_id FROM project_participant
+   WHERE project_participant_id = NEW.decided_by_participant_id)
+  <>
+  NEW.decided_by_user_id
+  OR
+  NEW.decided_by_participant_id =
+  (SELECT project_participant_id FROM contribution_input
+   WHERE contribution_input_id = NEW.contribution_input_id)
+BEGIN
+  SELECT RAISE(ABORT, 'acceptance actor must be another participant in the same project');
+END;
