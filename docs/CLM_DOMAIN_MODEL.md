@@ -154,6 +154,7 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | GovernancePolicy | Версионируемые правила коллективных решений в Project | id, project_id, version_no, status, valid_from, valid_to, decision_rules |
 | VotingWeightAssignment | Назначение участнику веса голоса на период | id, project_participant_id, weight, valid_from, valid_to, assigned_by_user_id, reason |
 | GovernanceDecision | Вопрос, вынесенный на коллективное решение | id, project_id, governance_policy_id, decision_type, subject, status, opened_at, voting_deadline, closed_at, result |
+| GovernanceElectorateEntry | Неизменяемый снимок допуска и веса участника для одного решения | id, governance_decision_id, project_participant_id, applied_weight, eligibility_status, eligibility_reason, captured_at |
 | GovernanceVote | Голос участника по конкретному решению | id, governance_decision_id, project_participant_id, vote_value, applied_weight, cast_at |
 
 Правила и ограничения:
@@ -185,6 +186,8 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | ProjectParticipant | получает | VotingWeightAssignment | 1 : 0..N |
 | GovernancePolicy | регулирует | GovernanceDecision | 1 : 0..N |
 | GovernanceDecision | фиксирует снимок | GovernanceElectorateEntry | 1 : 1..N |
+| GovernanceDecision | собирает | GovernanceVote | 1 : 0..N |
+| ProjectParticipant | подаёт | GovernanceVote | 1 : 0..N |
 | GovernanceDecision | собирает | GovernanceVote | 1 : 0..N |
 | ProjectParticipant | подаёт | GovernanceVote | 1 : 0..N |
 | Project | имеет | Agreement | 1 : 0..N |
