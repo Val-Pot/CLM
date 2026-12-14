@@ -460,13 +460,17 @@ erDiagram
 1. AgreementParty → ProjectParticipant;
 2. AgreementVersion → Agreement;
 3. AgreementContributionRule → AgreementVersion;
-4. MeasurementRecord → ProjectParticipant и AgreementContributionRule;
-5. WorkLog → WorkItem и ProjectParticipant;
-6. Evidence → MeasurementRecord;
-7. Acceptance → MeasurementRecord и принимающий участник;
-8. ContributionSource → Contribution и MeasurementRecord;
-9. ContributionValuation → Contribution и AgreementVersion;
-10. LedgerEntry → Project, ProjectParticipant и Contribution.
+4. ContributionInput → ProjectParticipant, AgreementContributionRule и ContributionType;
+5. ContributionInputValue → ContributionInput;
+6. MeasurementRecord → ContributionInput и MethodVersion;
+7. WorkLog → WorkItem и ProjectParticipant;
+8. Evidence → ContributionInput / MeasurementRecord в соответствующей таблице-связи;
+9. Acceptance → ContributionInput и принимающий ProjectParticipant;
+10. ContributionSource → Contribution и ContributionInput;
+11. ContributionValuation → Contribution и AgreementVersion;
+12. LedgerEntry → Project, ProjectParticipant и Contribution;
+13. Delegation → Project и delegating ProjectParticipant;
+14. AuditEvent → соответствующий Workspace/Project и Delegation, если применимо.
 
 Изоляция Workspace должна обеспечиваться не только фильтрами интерфейса, но и обязательной проверкой контекста при чтении и изменении данных.
 
