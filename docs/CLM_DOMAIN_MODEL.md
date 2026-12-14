@@ -19,14 +19,14 @@
 
 ## 2. Слои предметной модели
 
-Модель разделена на шесть логических слоёв:
+- **Идентичность и доступ:** User, Workspace, WorkspaceMember, WorkspaceRole, WorkspaceRoleAssignment.
+- **Проекты и участие:** Project, ProjectParticipant, ProjectRole, ProjectRoleAssignment, Permission, Delegation.
+- **Договорённости:** Agreement, AgreementParty, AgreementVersion, AgreementTerm, AgreementContributionRule.
+- **Регистрация фактов:** ContributionInput, ContributionInputValue, ResourceProvision, IPProvision, Evidence, ContributionInputEvidence.
+- **Измерение и признание:** WorkItem, WorkLog, MeasurementMethod, MethodVersion, MeasurementRecord, Acceptance, Contribution, ContributionSource.
+- **Оценка и учёт:** ContributionValuation, ContributionLedgerEntry, Balance, AuditEvent.
 
-- **Идентичность и доступ:** User, Workspace, WorkspaceMember.
-- **Проекты и участие:** Project, ProjectParticipant, ProjectRoleAssignment.
-- **Договорённости:** Agreement, AgreementParty, AgreementVersion, AgreementTerm.
-- **Измерение:** ContributionType, MeasurementMethod, MethodVersion, WorkItem, WorkLog, MeasurementRecord, Evidence.
-- **Признание и учёт:** Acceptance, Contribution, ContributionValuation, ContributionLedgerEntry, Balance.
-- **Будущие расчёты:** SettlementPolicy, Settlement, Conversion, ProjectValuation.
+SettlementPolicy, Settlement, Conversion и ProjectValuation остаются будущим контуром.
 
 ## 3. Сущности и ответственность
 
@@ -78,62 +78,49 @@
 
 Внешний договор или иной документ не тождественен Agreement. В дальнейшем может быть добавлена сущность Document / AgreementEvidence для хранения файла и сведений о подписании.
 
-### 3.4. Типы вкладов и методики
+### 3.4. Типы вкладов, исходные факты и методики
 
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
 | ContributionType | Классификация вкладов | id, code, name, description |
-| MeasurementMethod | Методика измерения | id, code, name, description |
-| MethodVersion | Конкретная версия методики | id, measurement_method_id, version_no, status, definition, valid_from, valid_to |
-| MeasurementRecord | Результат применения методики или регистрации факта | id, project_id, project_participant_id, agreement_version_id, method_version_id, measured_value, unit, measured_at, status |
+| AgreementContributionRule | Правила обработки типа вклада в версии Agreement | id, agreement_version_id, contribution_type_id, method_version_id, measurement_required, acceptance_required, valuation_required |
+| ContributionInput | Зарегистрированный факт/заявление о вкладе | id, project_id, project_participant_id, agreement_contribution_rule_id, contribution_type_id, input_kind, description, occurred_at, submitted_at, submitted_by_user_id, status |
+| ContributionInputValue | Исходная величина факта | id, contribution_input_id, value, unit, value_role, currency_code |
+| MeasurementMethod / MethodVersion | Методика и её версия | id, code, version_no, definition, valid_from, valid_to |
+| MeasurementRecord | Результат применения методики | id, contribution_input_id, method_version_id, measured_value, unit, measured_at, recorded_at, created_by_user_id, status |
 
-Ограничения:
-- ContributionType задаёт вид вклада, но не формулу его оценки.
-- MeasurementMethod задаёт способ измерения; MethodVersion фиксирует конкретные правила.
-- MeasurementRecord хранит результат и ссылку на применённую версию методики.
-- Для вклада, которому измерительная методика не нужна, допускается регистрация факта с соответствующим способом фиксации.
-- Нельзя менять смысл ранее зарегистрированного MeasurementRecord заменой текущей версии методики.
+ContributionInput является первичной регистрацией факта и существует независимо от измерения. MeasurementRecord создаётся только при необходимости применения методики; один ContributionInput может иметь 0..N результатов измерения. Исходные величины и результаты измерения не подменяют друг друга.
 
-### 3.5. Работы и подтверждающие материалы
+### 3.5. Работы, типизированные сведения и подтверждения
 
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
-| WorkItem | Работа, задача или этап проекта | id, project_id, title, description, status, created_at |
-| WorkLog | Запись о выполненной работе | id, work_item_id, project_participant_id, started_at, ended_at, quantity, unit, description |
+| WorkItem | Работа/задача проекта | id, project_id, title, description, status |
+| WorkLog | Запись о выполненной работе | id, work_item_id, project_participant_id, started_at, ended_at, quantity, unit |
+| ResourceProvision | Типизированные сведения о ресурсе | id, contribution_input_id, resource_description, provision_mode, valid_from, valid_to, return_expected, terms_reference |
+| IPProvision | Результат ИС и режим предоставления прав | id, contribution_input_id, result_name, result_version, result_description, rights_mode, rights_scope, rights_start_date, rights_end_date, rights_terms_reference |
 | Evidence | Подтверждающий материал | id, project_id, owner_user_id, evidence_type, uri, description, created_at |
+| ContributionInputEvidence | Связь подтверждения с фактом | id, contribution_input_id, evidence_id, relation_description |
 
-Связи:
-- WorkItem может иметь несколько WorkLog.
-- WorkLog относится к одному участнику проекта.
-- MeasurementRecord может ссылаться на один или несколько WorkLog и Evidence.
-- Evidence может подтверждать не только труд, но и другой вид вклада.
-- Вклад не обязан иметь WorkItem или WorkLog.
+WorkItem может иметь несколько WorkLog. Evidence подтверждает исходный факт через ContributionInputEvidence или результат измерения через MeasurementEvidence. Доступ к метаданным и содержимому Evidence проверяется отдельно. ResourceProvision различает пользование и передачу ресурса; IPProvision фиксирует согласованный режим предоставления прав, не устанавливая юридическую квалификацию автоматически.
 
 ### 3.6. Проверка и приёмка
 
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
-| Acceptance | Решение по результату измерения или факту вклада | id, measurement_record_id, decision, decided_by_participant_id, decided_at, comment |
+| Acceptance | Решение о признании ContributionInput | id, contribution_input_id, decision, decided_by_participant_id, decided_by_user_id, decided_at, comment, supersedes_acceptance_id |
 
-Правила:
-- Для одного MeasurementRecord может существовать несколько решений, если это допускается процессом пересмотра; история решений сохраняется.
-- Последнее действующее решение определяется по правилам процесса, а не удалением предыдущего.
-- Приёмка должна фиксировать лицо, принятое решение, дату и основание.
-- Право принимать решение определяется настройками доступа и договорённостью.
+Acceptance относится к ContributionInput, а не к MeasurementRecord. История решений сохраняется. Самоприёмка запрещена: принимающий ProjectParticipant не может совпадать с участником, которому принадлежит ContributionInput. Совмещение Contributor и Reviewer допустимо для приёмки вкладов других участников.
 
 ### 3.7. Признанный вклад и оценка
 
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
-| Contribution | Признанный вклад в проекте | id, project_id, project_participant_id, measurement_record_id, contribution_type_id, recognized_at, status |
-| ContributionValuation | Оценка признанного вклада | id, contribution_id, amount, currency_or_unit, valuation_basis, valued_at, agreement_version_id |
+| Contribution | Признанный вклад | id, project_id, project_participant_id, contribution_type_id, recognized_at, status |
+| ContributionSource | Основание признанного вклада | id, contribution_id, contribution_input_id, allocated_value, unit, source_role |
+| ContributionValuation | Отдельная оценка | id, contribution_id, amount, currency_or_unit, valuation_basis, valued_at, agreement_version_id |
 
-Правила:
-- Contribution создаётся на основании принятого результата либо другого предусмотренного договорённостью основания.
-- Contribution не хранит вместо MeasurementRecord исходные измерения.
-- Денежная оценка необязательна: некоторые вклады могут учитываться в натуральных единицах или без денежной оценки.
-- Для одного Contribution допускается история нескольких оценок, если условия менялись или оценка пересматривалась. Старые оценки сохраняются.
-- Признание вклада не означает автоматического возникновения обязанности немедленно выплатить деньги.
+Contribution создаётся на основании принятого ContributionInput или другого основания, прямо предусмотренного Agreement. Один ContributionInput может быть основанием нескольких Contribution при частичном признании; один Contribution может иметь несколько ContributionInput как основания. Исходная величина хранится в ContributionInputValue, распределённая признанная величина — в ContributionSource, отдельная оценка — в ContributionValuation. Для денежного поступления исходная сумма и валюта являются фактом, а не оценкой. История оценок сохраняется.
 
 ### 3.8. Исторический реестр
 
@@ -164,24 +151,19 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | User | участвует через | ProjectParticipant | 1 : 0..N |
 | Project | имеет участников | ProjectParticipant | 1 : 0..N |
 | ProjectParticipant | получает | ProjectRoleAssignment | 1 : 0..N |
-| ProjectRole | назначается через | ProjectRoleAssignment | 1 : 0..N |
 | Project | имеет | Agreement | 1 : 0..N |
-| Agreement | имеет стороны | AgreementParty | 1 : 1..N |
-| ProjectParticipant | выступает стороной | AgreementParty | 1 : 0..N |
-| Agreement | имеет редакции | AgreementVersion | 1 : 1..N |
-| AgreementVersion | содержит | AgreementTerm | 1 : 0..N |
-| MeasurementMethod | имеет версии | MethodVersion | 1 : 1..N |
-| ProjectParticipant | регистрирует | MeasurementRecord | 1 : 0..N |
-| AgreementVersion | задаёт условия для | MeasurementRecord | 1 : 0..N |
-| MethodVersion | применяется в | MeasurementRecord | 1 : 0..N |
-| WorkItem | включает | WorkLog | 1 : 0..N |
-| MeasurementRecord | подтверждается | Evidence | M : N |
-| MeasurementRecord | имеет решения | Acceptance | 1 : 0..N |
-| MeasurementRecord | становится основанием | Contribution | 1 : 0..1 или 0..N* |
+| Agreement | имеет стороны/версии | AgreementParty / AgreementVersion | 1 : 1..N |
+| AgreementVersion | задаёт | AgreementContributionRule | 1 : 0..N |
+| ProjectParticipant | регистрирует | ContributionInput | 1 : 0..N |
+| ContributionInput | содержит величины | ContributionInputValue | 1 : 0..N |
+| ContributionInput | имеет измерения | MeasurementRecord | 1 : 0..N |
+| ContributionInput | подтверждается | Evidence через ContributionInputEvidence | M : N |
+| ContributionInput | имеет решения | Acceptance | 1 : 0..N |
+| ContributionInput | основание | Contribution через ContributionSource | M : N |
 | Contribution | имеет оценки | ContributionValuation | 1 : 0..N |
 | Contribution | отражается в | ContributionLedgerEntry | 1 : 0..N |
 
-*Кардинальность MeasurementRecord → Contribution требует проверки на реальных сценариях: одна запись измерения может быть признана целиком, частично или разделена на несколько признанных вкладов. До выбора правила физическое ограничение не фиксировать.*
+ProjectParticipant может существовать без WorkspaceMember. В одном Project могут быть несколько Founder.
 
 ## 5. Упрощённая логическая последовательность
 
@@ -189,26 +171,21 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 User
  ├── WorkspaceMember ── Workspace ── Project
  └── ProjectParticipant ───────────── Project
-                                  │
-                                  ├── ProjectRoleAssignment
-                                  │
-                                  ├── Agreement
-                                  │    ├── AgreementParty
-                                  │    └── AgreementVersion
-                                  │         └── AgreementTerm
-                                  │
-                                  ├── MeasurementRecord
-                                  │    ├── MethodVersion
-                                  │    ├── WorkLog
+                                  ├── ProjectRoleAssignment / Delegation
+                                  ├── Agreement ── AgreementVersion ── AgreementContributionRule
+                                  ├── ContributionInput
+                                  │    ├── ContributionInputValue
+                                  │    ├── ResourceProvision / IPProvision
                                   │    ├── Evidence
-                                  │    └── Acceptance
-                                  │
+                                  │    ├── MeasurementRecord (optional)
+                                  │    └── Acceptance (if required)
                                   └── Contribution
-                                       ├── ContributionValuation
+                                       ├── ContributionSource
+                                       ├── ContributionValuation (optional)
                                        └── ContributionLedgerEntry
 ```
 
-Схема показывает логические группы, а не полную диаграмму внешних ключей.
+Схема показывает логические группы, а не все внешние ключи.
 
 ## 6. Требования к идентификаторам и целостности
 
@@ -248,17 +225,13 @@ User
 - Предположение, что все вклады являются трудозатратами.
 - Предположение, что все результаты измерения обязательно принимаются.
 
-## 9. Следующий этап
+## 9. Доступ, делегирование и аудит
 
-На основе этой модели следует подготовить:
-1. Диаграмму ER с PK/FK и точными кардинальностями.
-2. Полный перечень атрибутов и ограничений уникальности.
-3. Матрицу доступа по Workspace, Project и Agreement.
-4. Сценарии жизненного цикла для нескольких видов вкладов.
-5. Физическую модель БД — только после фиксации предметных решений.
+WorkspaceMember и ProjectParticipant — независимые отношения; ProjectParticipant не требует членства в Workspace. Несколько участников могут иметь роль Founder. Роли назначаются в контексте Workspace или Project и разворачиваются в permission-коды. Делегирование фиксирует делегирующего, исполнителя, действие, объектные ограничения, срок и отзыв. При делегированной регистрации ContributionInput сохраняет участника, которому относится факт, и submitted_by_user_id — фактического автора. Делегирование не передаёт другие права автоматически; субделегирование и делегирование приёмки в MVP не поддерживаются. Самоприёмка запрещена. Значимые действия фиксируются в AuditEvent; техническая роль администратора не даёт автоматического доступа к деловым данным.
 
+## 10. Следующий этап
 
----
+Закрыть оставшиеся предметные вопросы, проверить сценарии и согласовать модель ролей и permissions с ER. Физическую схему готовить после фиксации логической модели.
 
 ## 10. Уточнение: факт вклада и результат измерения
 
