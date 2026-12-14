@@ -1,0 +1,470 @@
+# CLM — Логическая ER-модель
+
+**Статус:** проектная редакция  
+**Основа:** [CLM_PLATFORM_TZ.md](CLM_PLATFORM_TZ.md), [CLM_DOMAIN_MODEL.md](CLM_DOMAIN_MODEL.md)  
+**Назначение:** определить логические первичные ключи, внешние ключи, ограничения уникальности и кардинальности. Это логическая модель, не DDL и не привязка к конкретной СУБД.
+
+---
+
+## 1. Принципы построения
+
+1. Каждая сущность имеет собственный PK.
+2. Связи M:N реализуются самостоятельными сущностями-связками.
+3. Проектный контекст должен быть проверяемым по FK, а не только по прикладному коду.
+4. Исторические факты и версии не удаляются при изменении текущего состояния.
+5. Текущие статусы и вычисляемые балансы не заменяют историю событий.
+6. Для денежных и количественных величин всегда указываются единица измерения и, где применимо, валюта.
+7. Технические типы данных, индексы и конкретный синтаксис ограничений определяются на этапе физической модели.
+
+## 2. Идентичность и Workspace
+
+### 2.1. USER
+
+| Поле | Ключ | Обязательность | Назначение |
+|---|---|---|---|
+| user_id | PK | Да | Идентификатор пользователя |
+| status | — | Да | Состояние учётной записи |
+| created_at | — | Да | Дата создания |
+
+Контактные данные, способы аутентификации и профильные атрибуты будут уточнены отдельно. Не следует использовать email или телефон как PK.
+
+### 2.2. WORKSPACE
+
+| Поле | Ключ | Обязательность | Назначение |
+|---|---|---|---|
+| workspace_id | PK | Да | Идентификатор пространства |
+| name | — | Да | Название |
+| status | — | Да | Состояние |
+| created_at | — | Да | Дата создания |
+
+### 2.3. WORKSPACE_MEMBER
+
+| Поле | Ключ | Обязательность | Назначение |
+|---|---|---|---|
+| workspace_member_id | PK | Да | Идентификатор членства |
+| workspace_id | FK → WORKSPACE | Да | Пространство |
+| user_id | FK → USER | Да | Пользователь |
+| status | — | Да | Состояние членства |
+| joined_at | — | Да | Начало членства |
+| left_at | — | Нет | Окончание членства |
+
+Ограничения:
+- UNIQUE(workspace_id, user_id) для модели без повторного членства; повторное вступление отражается изменением истории членства либо отдельной исторической моделью.
+- Вопрос повторного вступления после выхода нужно решить до физической схемы. Если требуется несколько периодов членства, уникальность должна действовать на активную запись, а не на всю историю.
+
+## 3. Проекты и участие
+
+### 3.1. PROJECT
+
+| Поле | Ключ | Обязательность |
+|---|---|---|
+| project_id | PK | Да |
+| workspace_id | FK → WORKSPACE | Да |
+| name | — | Да |
+| description | — | Нет |
+| status | — | Да |
+| created_at | — | Да |
+
+Каждый Project относится ровно к одному Workspace.
+
+### 3.2. PROJECT_PARTICIPANT
+
+| Поле | Ключ | Обязательность |
+|---|---|---|
+| project_participant_id | PK | Да |
+| project_id | FK → PROJECT | Да |
+| user_id | FK → USER | Да |
+| status | — | Да |
+| joined_at | — | Да |
+| left_at | — | Нет |
+
+Ограничение: один пользователь имеет не более одного текущего участия в одном проекте. История повторных периодов участия требует отдельного решения. Не удалять завершённые записи.
+
+### 3.3. PROJECT_ROLE и PROJECT_ROLE_ASSIGNMENT
+
+PROJECT_ROLE:
+- project_role_id — PK;
+- code — уникальный код роли;
+- name;
+- description.
+
+PROJECT_ROLE_ASSIGNMENT:
+- role_assignment_id — PK;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- project_role_id — FK → PROJECT_ROLE;
+- valid_from;
+- valid_to;
+- assigned_by_user_id — FK → USER, если фиксируется автор назначения.
+
+Одна роль может назначаться многим участникам; у участника может быть несколько ролей, в том числе в разные периоды. Назначения не должны перекрываться для одной и той же роли, если бизнес-правила не допускают параллельные дубли.
+
+## 4. Договорённости и версии
+
+### 4.1. AGREEMENT
+
+- agreement_id — PK;
+- project_id — FK → PROJECT;
+- agreement_type;
+- status;
+- created_at;
+- created_by_user_id — FK → USER.
+
+Agreement всегда относится к одному Project.
+
+### 4.2. AGREEMENT_PARTY
+
+- agreement_party_id — PK;
+- agreement_id — FK → AGREEMENT;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- party_role.
+
+Ограничения:
+- UNIQUE(agreement_id, project_participant_id, party_role), если одна сторона не может иметь несколько одинаковых ролей в одной договорённости.
+- ProjectParticipant должен принадлежать тому же Project, что и Agreement.
+- У Agreement должна быть как минимум одна сторона; число и виды сторон не ограничиваются моделью.
+
+### 4.3. AGREEMENT_VERSION
+
+- agreement_version_id — PK;
+- agreement_id — FK → AGREEMENT;
+- version_no;
+- status;
+- valid_from;
+- valid_to;
+- created_at;
+- created_by_user_id — FK → USER;
+- change_reason.
+
+Ограничение: UNIQUE(agreement_id, version_no). Версия после вступления в силу не переписывается; изменения оформляются новой версией.
+
+### 4.4. AGREEMENT_TERM
+
+- agreement_term_id — PK;
+- agreement_version_id — FK → AGREEMENT_VERSION;
+- term_type;
+- value;
+- unit;
+- parameters;
+- description.
+
+AGREEMENT_TERM хранит структурированные условия редакции. Конкретный формат параметров зависит от типа условия. Не следует превращать произвольный JSON в единственный способ хранения всех важных условий: ключевые связи должны быть нормализованы.
+
+### 4.5. AGREEMENT_CONTRIBUTION_RULE — уточнение модели
+
+Добавляется как связующая сущность между версией договорённости, типом вклада и методикой.
+
+- agreement_contribution_rule_id — PK;
+- agreement_version_id — FK → AGREEMENT_VERSION;
+- contribution_type_id — FK → CONTRIBUTION_TYPE;
+- method_version_id — FK → METHOD_VERSION, допускает NULL, если методика не требуется;
+- measurement_required — признак необходимости измерения;
+- acceptance_required — признак необходимости приёмки;
+- valuation_required — признак необходимости оценки;
+- rule_parameters — дополнительные параметры правила.
+
+Ограничения:
+- Правило принадлежит одной версии Agreement.
+- В рамках одной версии можно задать разные правила для разных типов вкладов.
+- MethodVersion должна соответствовать типу вклада и правилам Agreement.
+- Неоднозначность нескольких правил для одной пары «версия договорённости + тип вклада» должна быть устранена ограничением уникальности либо явным механизмом выбора правила.
+
+Это не универсальная формула расчёта. Сущность фиксирует, какие правила применяются к конкретной договорённости.
+
+## 5. Типы и методики
+
+### 5.1. CONTRIBUTION_TYPE
+
+- contribution_type_id — PK;
+- code — уникальный код;
+- name;
+- description;
+- status.
+
+Справочник расширяемый. Список типов не фиксируется на уровне БД как закрытый enum.
+
+### 5.2. MEASUREMENT_METHOD
+
+- measurement_method_id — PK;
+- code;
+- name;
+- description;
+- status.
+
+### 5.3. METHOD_VERSION
+
+- method_version_id — PK;
+- measurement_method_id — FK → MEASUREMENT_METHOD;
+- version_no;
+- status;
+- definition;
+- valid_from;
+- valid_to;
+- created_at;
+- created_by_user_id — FK → USER.
+
+Ограничение: UNIQUE(measurement_method_id, version_no). После использования версия должна оставаться доступной для воспроизведения результата.
+
+## 6. Работы, измерения и подтверждения
+
+### 6.1. WORK_ITEM
+
+- work_item_id — PK;
+- project_id — FK → PROJECT;
+- title;
+- description;
+- status;
+- created_at;
+- created_by_user_id — FK → USER.
+
+### 6.2. WORK_LOG
+
+- work_log_id — PK;
+- work_item_id — FK → WORK_ITEM, допускает NULL, если запись не привязана к задаче;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- started_at;
+- ended_at;
+- quantity;
+- unit;
+- description;
+- created_at.
+
+ProjectParticipant должен относиться к тому же Project, что и WorkItem, если WorkItem указан.
+
+### 6.3. MEASUREMENT_RECORD
+
+- measurement_record_id — PK;
+- project_id — FK → PROJECT;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- agreement_contribution_rule_id — FK → AGREEMENT_CONTRIBUTION_RULE, допускает NULL только для явно разрешённой регистрации вне Agreement;
+- method_version_id — FK → METHOD_VERSION, допускает NULL для регистрации факта без методики;
+- measured_value;
+- unit;
+- measured_at;
+- recorded_at;
+- status;
+- created_by_user_id — FK → USER.
+
+Правила целостности:
+- ProjectParticipant должен принадлежать project_id записи.
+- Rule должен вести к AgreementVersion того же Project.
+- Участник должен быть стороной соответствующего Agreement, если правило не предусматривает иной явно заданный режим.
+- method_version_id должен совпадать с методом, указанным в выбранном AgreementContributionRule.
+- Если методика не требуется, method_version_id может быть NULL.
+- Сохранить снимок применённых параметров либо гарантировать неизменность и доступность версии правил. Конкретный способ выбрать на физическом этапе.
+
+### 6.4. WORK_LOG_MEASUREMENT
+
+Связь M:N между WORK_LOG и MEASUREMENT_RECORD:
+
+- work_log_measurement_id — PK;
+- work_log_id — FK → WORK_LOG;
+- measurement_record_id — FK → MEASUREMENT_RECORD;
+- included_quantity — количество, включённое в измерение, если требуется частичное включение.
+
+Ограничение: UNIQUE(work_log_id, measurement_record_id), если одна пара не должна повторяться. При необходимости нескольких частей потребуется отдельная модель строк распределения.
+
+### 6.5. EVIDENCE
+
+- evidence_id — PK;
+- project_id — FK → PROJECT;
+- owner_user_id — FK → USER;
+- evidence_type;
+- uri;
+- description;
+- created_at;
+- checksum — необязательный контроль целостности файла.
+
+### 6.6. MEASUREMENT_EVIDENCE
+
+Связь M:N между MEASUREMENT_RECORD и EVIDENCE:
+
+- measurement_evidence_id — PK;
+- measurement_record_id — FK → MEASUREMENT_RECORD;
+- evidence_id — FK → EVIDENCE;
+- relation_description.
+
+Evidence может подтверждать несколько записей; одна запись может иметь несколько подтверждений. Project у Evidence и MeasurementRecord должен совпадать.
+
+## 7. Приёмка
+
+### 7.1. ACCEPTANCE
+
+- acceptance_id — PK;
+- measurement_record_id — FK → MEASUREMENT_RECORD;
+- decision;
+- decided_by_participant_id — FK → PROJECT_PARTICIPANT;
+- decided_at;
+- comment;
+- supersedes_acceptance_id — FK → ACCEPTANCE, nullable.
+
+Правила:
+- Решение не переписывается после фиксации.
+- Новое решение может ссылаться на заменяемое.
+- Участник, принявший решение, должен иметь право приёмки в рамках проекта и соответствующей договорённости.
+- Допустимые значения decision определяются жизненным циклом, а не произвольным текстом.
+- Модель допускает отсутствие Acceptance, когда приёмка не требуется.
+
+## 8. Признанный вклад и оценка
+
+### 8.1. CONTRIBUTION
+
+- contribution_id — PK;
+- project_id — FK → PROJECT;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- contribution_type_id — FK → CONTRIBUTION_TYPE;
+- recognized_at;
+- status;
+- created_at.
+
+Contribution представляет признанный вклад. Связь с исходным MeasurementRecord вынесена в таблицу-основание, поскольку один результат измерения может быть признан целиком, частично или в нескольких частях.
+
+### 8.2. CONTRIBUTION_SOURCE
+
+- contribution_source_id — PK;
+- contribution_id — FK → CONTRIBUTION;
+- measurement_record_id — FK → MEASUREMENT_RECORD;
+- allocated_value;
+- unit;
+- source_role.
+
+Это позволяет:
+- одному Contribution иметь несколько оснований;
+- одному MeasurementRecord быть распределённым между несколькими Contribution;
+- фиксировать объём, перенесённый из измерения в признанный вклад.
+
+Ограничение суммарного распределения не вводится без определения правил частичного признания. Проверка непревышения исходного объёма выполняется согласованным механизмом.
+
+### 8.3. CONTRIBUTION_VALUATION
+
+- contribution_valuation_id — PK;
+- contribution_id — FK → CONTRIBUTION;
+- amount;
+- currency_or_unit;
+- valuation_basis;
+- valued_at;
+- agreement_version_id — FK → AGREEMENT_VERSION, nullable;
+- created_by_user_id — FK → USER;
+- status.
+
+Оценки исторические. Новая оценка не должна уничтожать предыдущую.
+
+## 9. Исторический реестр
+
+### 9.1. CONTRIBUTION_LEDGER_ENTRY
+
+- ledger_entry_id — PK;
+- project_id — FK → PROJECT;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- contribution_id — FK → CONTRIBUTION, nullable для корректирующих записей, не привязанных напрямую к одному Contribution;
+- entry_type;
+- quantity;
+- unit;
+- amount;
+- currency;
+- occurred_at;
+- recorded_at;
+- source_reference;
+- reason;
+- created_by_user_id — FK → USER;
+- reverses_entry_id — FK → CONTRIBUTION_LEDGER_ENTRY, nullable.
+
+Правила:
+- Запись после проведения не редактируется и не удаляется обычными операциями.
+- Ошибка исправляется новой записью с явной ссылкой на исходную.
+- Для каждой записи известны автор, дата регистрации, основание и тип операции.
+- Количественные и денежные значения не смешиваются.
+- Нельзя суммировать разные единицы измерения или валюты без отдельного правила пересчёта.
+
+### 9.2. BALANCE
+
+Balance — производное представление, не обязательная самостоятельная первичная сущность. Может быть представлено запросом, материализованным представлением или кешем.
+
+Логический ключ: project_id + project_participant_id + единица измерения/валюта + вид учитываемого остатка.
+
+Баланс должен быть восстанавливаем из Ledger.
+
+## 10. Обобщённая ER-связность
+
+~~~mermaid
+erDiagram
+    USER ||--o{ WORKSPACE_MEMBER : joins
+    WORKSPACE ||--o{ WORKSPACE_MEMBER : contains
+    WORKSPACE ||--o{ PROJECT : owns
+    PROJECT ||--o{ PROJECT_PARTICIPANT : has
+    USER ||--o{ PROJECT_PARTICIPANT : participates
+    PROJECT_PARTICIPANT ||--o{ PROJECT_ROLE_ASSIGNMENT : assigned
+    PROJECT_ROLE ||--o{ PROJECT_ROLE_ASSIGNMENT : defines
+    PROJECT ||--o{ AGREEMENT : has
+    AGREEMENT ||--|{ AGREEMENT_PARTY : includes
+    PROJECT_PARTICIPANT ||--o{ AGREEMENT_PARTY : signs
+    AGREEMENT ||--|{ AGREEMENT_VERSION : versions
+    AGREEMENT_VERSION ||--o{ AGREEMENT_TERM : defines
+    AGREEMENT_VERSION ||--o{ AGREEMENT_CONTRIBUTION_RULE : configures
+    CONTRIBUTION_TYPE ||--o{ AGREEMENT_CONTRIBUTION_RULE : classifies
+    METHOD_VERSION o|--o{ AGREEMENT_CONTRIBUTION_RULE : selects
+    MEASUREMENT_METHOD ||--|{ METHOD_VERSION : versions
+    PROJECT ||--o{ WORK_ITEM : contains
+    WORK_ITEM o|--o{ WORK_LOG : records
+    PROJECT_PARTICIPANT ||--o{ WORK_LOG : performs
+    PROJECT ||--o{ MEASUREMENT_RECORD : records
+    PROJECT_PARTICIPANT ||--o{ MEASUREMENT_RECORD : submits
+    AGREEMENT_CONTRIBUTION_RULE o|--o{ MEASUREMENT_RECORD : governs
+    WORK_LOG ||--o{ WORK_LOG_MEASUREMENT : allocated
+    MEASUREMENT_RECORD ||--o{ WORK_LOG_MEASUREMENT : uses
+    MEASUREMENT_RECORD ||--o{ MEASUREMENT_EVIDENCE : supported
+    EVIDENCE ||--o{ MEASUREMENT_EVIDENCE : attached
+    MEASUREMENT_RECORD ||--o{ ACCEPTANCE : reviewed
+    PROJECT ||--o{ CONTRIBUTION : recognizes
+    PROJECT_PARTICIPANT ||--o{ CONTRIBUTION : receives
+    CONTRIBUTION ||--o{ CONTRIBUTION_SOURCE : based_on
+    MEASUREMENT_RECORD ||--o{ CONTRIBUTION_SOURCE : source
+    CONTRIBUTION_TYPE ||--o{ CONTRIBUTION : classifies
+    CONTRIBUTION ||--o{ CONTRIBUTION_VALUATION : valued
+    CONTRIBUTION ||--o{ CONTRIBUTION_LEDGER_ENTRY : posted
+~~~
+
+Диаграмма показывает основные связи; дополнительные проверки принадлежности одного Project и Workspace выполняются составными FK или иными ограничениями целостности.
+
+## 11. Контроль мультитенантной целостности
+
+Одних одиночных FK недостаточно для защиты от ошибочной связи сущностей разных проектов.
+
+Требование: связи между проектными сущностями должны проверять совпадение project_id. В физической модели это может быть реализовано:
+- составными уникальными ключами и составными FK, включающими project_id;
+- либо эквивалентными ограничениями БД и транзакционными проверками.
+
+Проверять как минимум:
+1. AgreementParty → ProjectParticipant;
+2. AgreementVersion → Agreement;
+3. AgreementContributionRule → AgreementVersion;
+4. MeasurementRecord → ProjectParticipant и AgreementContributionRule;
+5. WorkLog → WorkItem и ProjectParticipant;
+6. Evidence → MeasurementRecord;
+7. Acceptance → MeasurementRecord и принимающий участник;
+8. ContributionSource → Contribution и MeasurementRecord;
+9. ContributionValuation → Contribution и AgreementVersion;
+10. LedgerEntry → Project, ProjectParticipant и Contribution.
+
+Изоляция Workspace должна обеспечиваться не только фильтрами интерфейса, но и обязательной проверкой контекста при чтении и изменении данных.
+
+## 12. Решения, которые остаются открытыми
+
+| Код | Вопрос | Почему нельзя зафиксировать без сценария |
+|---|---|---|
+| ER-01 | Повторное вступление User в Workspace или Project создаёт новую запись периода или реактивирует старую? | Влияет на уникальность и историю членства. |
+| ER-02 | Может ли Agreement иметь стороны, не являющиеся ProjectParticipant? | Текущая модель допускает только участников проекта. |
+| ER-03 | Может ли одна версия Agreement иметь несколько правил одного ContributionType? | Нужен критерий выбора правила. |
+| ER-04 | Может ли MeasurementRecord регистрироваться без Agreement? | В модели допускается nullable rule, но требуется определить допустимые сценарии. |
+| ER-05 | Частичное признание: допустимо ли деление одного MeasurementRecord? | Определяет правила CONTRIBUTION_SOURCE и контроль сумм. |
+| ER-06 | Может ли один Contribution собирать основания разных типов? | Влияет на проверку совместимости единиц и типов. |
+| ER-07 | Должны ли оценки иметь статусы «предварительная/утверждённая/отменённая»? | Влияет на расчёт учитываемой стоимости. |
+| ER-08 | Может ли LedgerEntry быть без Contribution? | Нужно для отдельных корректировок и событий; основания должны быть определены. |
+| ER-09 | Как учитывать вклад в неденежных единицах и несколько валют? | Нельзя агрегировать несопоставимые значения. |
+| ER-10 | Нужно ли хранить вложения внутри CLM или достаточно внешнего URI? | Влияет на хранение, доступ и срок жизни Evidence. |
+
+## 13. Следующий этап
+
+1. Проверить модель на сквозных сценариях: труд по часам, учёт по иной методике, денежный вклад, передача ресурса или результата ИС.
+2. На этих сценариях закрыть ER-01—ER-10 только там, где решение действительно влияет на структуру.
+3. Подготовить матрицу доступа и границы ответственности ролей.
+4. После этого подготовить физическую схему таблиц и ограничений.
