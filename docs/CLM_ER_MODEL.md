@@ -428,7 +428,7 @@ Balance — производное представление, не обязат
 
 ## 10. Управление проектом и голосование
 
-### 9.1. GOVERNANCE_POLICY
+### 10.1. GOVERNANCE_POLICY
 - governance_policy_id — PK;
 - project_id — FK → PROJECT;
 - version_no;
@@ -441,7 +441,7 @@ Balance — производное представление, не обязат
 
 UNIQUE(project_id, version_no). Политика относится к одному Project. Использованная версия сохраняется; изменение правил оформляется новой версией. Пока правила не согласованы, система не предполагает универсального большинства или кворума.
 
-### 9.2. VOTING_WEIGHT_ASSIGNMENT
+### 10.2. VOTING_WEIGHT_ASSIGNMENT
 - voting_weight_assignment_id — PK;
 - project_participant_id — FK → PROJECT_PARTICIPANT;
 - weight — положительное числовое значение;
@@ -453,7 +453,7 @@ UNIQUE(project_id, version_no). Политика относится к одно�
 
 Назначение относится к одному участнику и периоду. Для участника не должно быть неоднозначных одновременно действующих назначений веса в одном Project. При изменении веса прежнее назначение закрывается, новое создаётся отдельной записью. Вес не выводится автоматически из вкладов, акций или роли. Назначение и отзыв требуют отдельного permission и аудита.
 
-### 9.3. GOVERNANCE_DECISION
+### 10.3. GOVERNANCE_DECISION
 - governance_decision_id — PK;
 - project_id — FK → PROJECT;
 - governance_policy_id — FK → GOVERNANCE_POLICY;
@@ -462,14 +462,27 @@ UNIQUE(project_id, version_no). Политика относится к одно�
 - description;
 - status;
 - opened_at;
-- voting_deadline — nullable;
+- voting_deadline — обязательный для открытого голосования;
 - closed_at — nullable;
 - result — nullable;
-- created_by_user_id — FK → USER.
+- close_reason — nullable;
+- created_by_user_id — FK → USER;
+- closed_by_user_id — FK → USER, nullable (NULL для автоматического закрытия системой).
 
 Решение фиксирует тип вопроса и версию политики, по которой проводится голосование. Допуск участников определяется типом решения и зафиксированной версией политики; наличие участия или веса само по себе не даёт права голосовать по любому вопросу.
 
-### 9.4. GOVERNANCE_VOTE
+### 10.4. GOVERNANCE_ELECTORATE_ENTRY
+- governance_electorate_entry_id — PK;
+- governance_decision_id — FK → GOVERNANCE_DECISION;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- applied_weight — вес участника, зафиксированный при открытии решения;
+- eligibility_status — результат допуска к данному решению;
+- eligibility_reason — основание включения или исключения;
+- captured_at.
+
+Снимок создаётся при открытии решения и после открытия не изменяется. Он фиксирует состав электората и веса для воспроизводимого расчёта кворума. Уникальность: один участник на одно решение.
+
+### 10.5. GOVERNANCE_VOTE
 - governance_vote_id — PK;
 - governance_decision_id — FK → GOVERNANCE_DECISION;
 - project_participant_id — FK → PROJECT_PARTICIPANT;
@@ -478,9 +491,19 @@ UNIQUE(project_id, version_no). Политика относится к одно�
 - cast_at;
 - comment — nullable.
 
-Голосующий должен быть участником того же Project, иметь допуск к соответствующему типу решения и действующее назначение веса на момент подачи голоса. applied_weight сохраняется как исторический факт и не меняется при последующих назначениях. Повторное голосование, изменение/отзыв голоса и анонимность пока не определены и требуют явного правила политики.
+Голосующий должен быть участником того же Project, иметь допуск к соответствующему типу решения и действующее назначение веса на момент подачи голоса. applied_weight сохраняется как исторический факт и не меняется при последующих назначениях. По предлагаемым правилам MVP изменение/отзыв допускается до закрытия с сохранением истории; после закрытия голос неизменяем. Голос принимается только при серверном времени в интервале [opened_at, voting_deadline).
 
-### 9.5. Разделение голосования и приёмки
+### 10.6. Временной контур и закрытие решения
+- opened_at фиксируется при публикации решения для голосования;
+- voting_deadline обязателен и должен быть позже opened_at, а также соответствовать GovernancePolicy;
+- временные значения хранятся как абсолютные timestamps UTC;
+- при now >= voting_deadline сервер запрещает голосование, изменение и отзыв голоса;
+- автоматическое закрытие выполняется системным действием; closed_at фиксируется один раз;
+- досрочное закрытие требует permission governance.decision.close и причины;
+- продление до дедлайна требует governance.decision.extend, нового срока и причины; продление после истечения или закрытия запрещено;
+- операции голосования и закрытия должны быть атомарно согласованы на сервере.
+
+### 10.7. Разделение голосования и приёмки
 GovernanceVote не заменяет Acceptance. Голосующий консультант не получает право принимать ContributionInput автоматически; Reviewer не получает вес голоса автоматически. Для приёмки действует отдельный permission acceptance.decide и запрет самоприёмки. Для голосования действует отдельный допуск к конкретному типу GovernanceDecision.
 
 
@@ -525,6 +548,7 @@ erDiagram
     PROJECT_PARTICIPANT ||--o{ VOTING_WEIGHT_ASSIGNMENT : receives
     GOVERNANCE_POLICY ||--o{ GOVERNANCE_DECISION : governs
     PROJECT ||--o{ GOVERNANCE_DECISION : considers
+    GOVERNANCE_DECISION ||--|{ GOVERNANCE_ELECTORATE_ENTRY : snapshots
     GOVERNANCE_DECISION ||--o{ GOVERNANCE_VOTE : collects
     PROJECT_PARTICIPANT ||--o{ GOVERNANCE_VOTE : casts
     PROJECT ||--o{ CONTRIBUTION : recognizes
