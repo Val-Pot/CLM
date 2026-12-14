@@ -153,10 +153,10 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 |---|---|---|
 | GovernancePolicy | Версионируемые правила коллективных решений в Project | id, project_id, version_no, status, valid_from, valid_to, decision_rules |
 | VotingWeightAssignment | Назначение участнику веса голоса на период | id, project_participant_id, weight, valid_from, valid_to, assigned_by_user_id, reason |
-| GovernanceDecision | Вопрос, вынесенный на коллективное решение | id, project_id, governance_policy_id, decision_type, subject, description, status, opened_at, voting_deadline, closed_at, result, close_reason, created_by_user_id, closed_by_user_id |
+| GovernanceDecision | Вопрос, вынесенный на коллективное решение | id, project_id, governance_policy_id, decision_type, subject, description, options, current_round_no, status, opened_at, voting_deadline, closed_at, result, close_reason, created_by_user_id, closed_by_user_id |
 | GovernanceElectorateEntry | Неизменяемый снимок допуска и веса участника для одного решения | id, governance_decision_id, project_participant_id, applied_weight, eligibility_status, eligibility_reason, captured_at |
-| GovernanceVote | Неизменяемая версия голоса участника по конкретному решению | governance_vote_id, governance_decision_id, project_participant_id, version_no, valid_from, valid_to, vote_status, vote_value, applied_weight, comment, created_by_user_id, created_at |
-| GovernanceRandomDraw | Протоколируемый случайный выбор при равенстве весов вариантов | governance_random_draw_id, governance_decision_id, draw_purpose, candidates, algorithm_id, algorithm_version, seed, selected_candidate, drawn_at |
+| GovernanceVote | Неизменяемая версия голоса участника по конкретному решению | governance_vote_id, governance_decision_id, round_no, project_participant_id, version_no, valid_from, valid_to, vote_status, vote_value, applied_weight, comment, created_by_user_id, created_at |
+| GovernanceRandomDraw | Протоколируемый случайный выбор при равенстве весов вариантов | governance_random_draw_id, governance_decision_id, round_no, draw_purpose, candidates, algorithm_id, algorithm_version, seed, selected_candidate, drawn_at |
 
 Правила и ограничения:
 - Вес голоса — самостоятельное проектное право. Он не является долей собственности, акцией, денежным или трудовым вкладом.
@@ -167,13 +167,13 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 - Кворум не является обязательным условием для каждого решения: его применение и порог задаются GovernancePolicy. Если кворум применяется, знаменатель равен сумме базовых весов всех участников со статусом ELIGIBLE в неизменяемом снимке GovernanceElectorateEntry. Числитель равен сумме базовых весов этих участников, чья последняя действующая версия непосредственно перед закрытием имеет статус ACTIVE и значение ACTIVE или ABSTAIN. ABSTAIN считается участием, но не добавляет вес ни одному варианту при определении победителя. Отсутствие голоса не добавляет вес в числитель, но участник остаётся в знаменателе. Участники со статусом не ELIGIBLE не входят ни в числитель, ни в знаменатель.
 - Уполномоченный участник с permission `governance.policy.manage` инициирует и подготавливает проект новой версии GovernancePolicy. Новая версия подлежит одобрению участниками Project в рамках общей модели голосования; решение об одобрении проводится по действующей версии GovernancePolicy. После одобрения при публикации назначается отдельная дата вступления версии в силу; она не приравнивается автоматически к дате одобрения. Открытые решения завершаются по ранее зафиксированной версии.
 - Право голоса определяется действующим назначением веса и допуском участника к конкретному типу решения.
-- Каждая версия GovernanceVote — отдельная строка с собственным PK `governance_vote_id`. Отдельный идентификатор логического голоса не вводится: логическая запись определяется парой `governance_decision_id + project_participant_id`; `version_no` нумерует версии этой записи.
+- Каждая версия GovernanceVote — отдельная строка с собственным PK `governance_vote_id`. Отдельный идентификатор логического голоса не вводится: логическая запись определяется сочетанием `governance_decision_id + round_no + project_participant_id`; `version_no` нумерует версии этой записи.
 - Версии одной логической записи неизменяемы по содержанию и имеют последовательные непересекающиеся полуоткрытые интервалы `[valid_from, valid_to)`. У текущей версии `valid_to = NULL`; у каждой следующей версии `valid_from` равен `valid_to` предыдущей.
 - Изменение или отзыв выполняются одной серверной транзакцией: предыдущая версия закрывается, следующая создаётся с тем же временем границы. Время задаёт сервер; содержимое прежней версии не переписывается.
-- Для одной логической записи допускается не более одной текущей версии. Интервалы не пересекаются и не имеют разрывов; `valid_to`, если задан, строго больше `valid_from`.
+- Для одной логической записи в пределах одного раунда допускается не более одной текущей версии. Интервалы не пересекаются и не имеют разрывов; `valid_to`, если задан, строго больше `valid_from`.
 - `ACTIVE` требует непустого `vote_value`; `WITHDRAWN` требует `vote_value = NULL`. Голосовать и менять голос может только участник, допущенный снимком GovernanceElectorateEntry.
 - `applied_weight` каждой версии должен совпадать с `applied_weight` соответствующей GovernanceElectorateEntry. Снимок электората — источник веса для всех версий голоса; текущие назначения VotingWeightAssignment при изменении голоса повторно не читаются.
-- Для подсчёта берётся последняя версия, действовавшая непосредственно перед `closed_at`; `WITHDRAWN` означает отсутствие действующего голоса. Исторические версии и применённый вес не пересчитываются.
+- Для подсчёта каждого раунда берётся последняя версия, действовавшая непосредственно перед моментом завершения этого раунда; `WITHDRAWN` означает отсутствие действующего голоса. Исторические версии и применённый вес не пересчитываются.
 - Изменение GovernancePolicy оформляется новой версией; история предыдущих версий и решений сохраняется.
 - Назначение веса не предоставляет автоматически полномочий на приёмку вкладов, изменение Agreement, управление финансами или другие операции.
 - Роль Reviewer и право голоса независимы. Голосующий консультант не становится Reviewer автоматически.
@@ -292,7 +292,7 @@ WorkspaceMember и ProjectParticipant — независимые отношен�
 
 1. Конкретный перечень категорий решений и состав допущенных к каждой категории участников задаются политикой отдельного Project; универсальный каталог категорий в ядре не фиксируется.
 2. Специальное правило конфликта интересов пока не принято. Автоматическое исключение участника не вводится; вопрос должен решаться явно для соответствующей категории решения.
-3. Для G16 требуется уточнить модель раундов переголосования: текущая логическая запись GovernanceVote одна на пару GovernanceDecision + ProjectParticipant, а правила аннулирования/переноса голосов между раундами ещё не определены.
+3. G16 закрыт: GovernanceDecision хранит исходный список вариантов и current_round_no; GovernanceVote имеет round_no, поэтому каждый раунд получает отдельные голоса участников. Голоса предыдущих раундов сохраняются как история, но не переносятся и не учитываются в новом раунде. Все ELIGIBLE участники могут проголосовать заново. Снимок электората и знаменатель кворума остаются неизменными; числитель участия и веса вариантов считаются только по последним действующим голосам текущего раунда.
 
 Назначение веса, кворум и его расчёт, относительное большинство, разрешение равенства, ABSTAIN, отсутствие голоса, изменение/отзыв голоса и процедура утверждения новой GovernancePolicy определены в разделах Governance и не относятся к открытым вопросам.
 
