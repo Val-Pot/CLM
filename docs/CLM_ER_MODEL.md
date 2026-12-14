@@ -692,7 +692,7 @@ Workspace Administrator не получает автоматического д�
 6. Доступ к Evidence проверяется отдельно для метаданных и содержимого.
 7. Platform Operator не получает автоматических деловых полномочий.
 
-## 14.9. Ограничения Governance
+### 14.9. Ограничения Governance
 
 1. GOVERNANCE_POLICY, GOVERNANCE_DECISION и VOTING_WEIGHT_ASSIGNMENT должны относиться к одному и тому же Project через проверяемые связи.
 2. GovernanceDecision фиксирует конкретную версию GovernancePolicy; результат нельзя пересчитать по более поздней версии.
