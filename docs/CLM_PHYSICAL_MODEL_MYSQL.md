@@ -253,4 +253,4 @@ stage_code и decision ограничиваются согласованными
 
 ### Следующий этап
 
-Продолжить attribute-by-attribute сверку логической ER с физическими спецификациями. Приоритетные блокеры аудита: P-02 approval provenance GovernancePolicy, P-03 applied_weight для NOT_ELIGIBLE, P-09 balance_type в LedgerEntry, P-10 логическое определение ResourceProvision/IPProvision и P-11 valuation для Contribution с несколькими источниками/профилями. Затем закрыть остальные предметные и технические решения из реестра и представить Physical ER на утверждение. DDL не создавать до этого утверждения.
+Продолжить attribute-by-attribute сверку логической ER с физическими спецификациями. Приоритетные блокеры аудита: P-02 approval provenance GovernancePolicy, P-03 applied_weight для NOT_ELIGIBLE, P-09 balance_type в LedgerEntry, P-10 логическое определение ResourceProvision/IPProvision и P-11 valuation для Contribution с несколькими источниками/профилями и P-12 семантика GovernanceVote.vote_value. Затем закрыть остальные предметные и технические решения из реестра и представить Physical ER на утверждение. DDL не создавать до этого утверждения.
