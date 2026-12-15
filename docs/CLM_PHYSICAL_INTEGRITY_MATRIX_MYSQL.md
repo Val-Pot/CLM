@@ -112,12 +112,14 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 
 ### 3.6. Составные candidate keys и границы FK-гарантий
 
-Для составного FK в MySQL родительская комбинация должна иметь UNIQUE/PRIMARY KEY. В текущем наборе колонок непосредственно полезны следующие candidate keys:
+Для составного FK в MySQL родительская комбинация должна иметь UNIQUE/PRIMARY KEY. В текущем наборе колонок непосредственно используются следующие candidate keys:
 
 | Родитель | Candidate key | Дочерний FK / гарантия |
 |---|---|---|
-| project_participants | (project_id, project_participant_id) | contribution_inputs, contributions и contribution_ledger_entries могут ссылаться на участника только в указанном Project |
-| contribution_inputs | (project_participant_id, contribution_input_id) | work_logs гарантируют, что связанный Input принадлежит тому же ProjectParticipant; NULL input оставляет самостоятельный WorkLog вне этого FK |
+| projects | (workspace_id, project_id) | audit_events(workspace_id, project_id) подтверждает Workspace принадлежность Project, когда заданы оба ID |
+| project_participants | (project_id, project_participant_id) | contribution_inputs, contributions, contribution_ledger_entries и delegations подтверждают принадлежность Participant к Project |
+| contribution_inputs | (project_participant_id, contribution_input_id) | work_logs гарантируют, что связанный Input принадлежит тому же ProjectParticipant; NULL input оставляет standalone WorkLog вне этого FK |
+| contributions | (project_id, contribution_id) | contribution_ledger_entries гарантируют, что ссылка на Contribution относится к тому же Project |
 | governance_policies | (project_id, governance_policy_id) | governance_decisions фиксирует Policy того же Project |
 | governance_electorate_entries | (governance_decision_id, project_participant_id) | governance_votes ссылается только на участника snapshot данного Decision |
 | contribution_ledger_entries | (project_id, ledger_entry_id) | каждая source/reversal/replacement leg в contribution_ledger_corrections относится к тому же Project |
@@ -137,6 +139,10 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 Особые прямые связи:
 - ContributionInput(project_id, project_participant_id) → ProjectParticipant(project_id, project_participant_id).
 - WorkLog(project_participant_id, contribution_input_id) → ContributionInput(project_participant_id, contribution_input_id).
+- Delegation(project_id, delegator_participant_id) → ProjectParticipant(project_id, project_participant_id).
+- AuditEvent(workspace_id, project_id) → Project(workspace_id, project_id), при отдельном FK project_id для случая workspace_id IS NULL.
+- Contribution(project_id, project_participant_id) → ProjectParticipant(project_id, project_participant_id).
+- LedgerEntry(project_id, project_participant_id) → ProjectParticipant(project_id, project_participant_id); LedgerEntry(project_id, contribution_id) → Contribution(project_id, contribution_id), если contribution_id задан.
 - GovernanceDecision(project_id, governance_policy_id) → GovernancePolicy(project_id, governance_policy_id).
 - GovernanceVote(governance_decision_id, project_participant_id) → GovernanceElectorateEntry(governance_decision_id, project_participant_id).
 - ContributionLedgerCorrection(project_id, source_entry_id/reversal_entry_id/replacement_entry_id) → ContributionLedgerEntry(project_id, ledger_entry_id); nullable replacement FK пропускается, если replacement_entry_id IS NULL.
