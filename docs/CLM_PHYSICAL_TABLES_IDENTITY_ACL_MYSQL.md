@@ -257,6 +257,7 @@
 **Workspace / Project**
 - workspace.view
 - workspace.member.manage
+- workspace.role.assign
 - project.view
 - project.manage
 - project.process_profile.view
@@ -267,6 +268,7 @@
 - project.participant.manage
 - project.role.assign
 - project.archive
+- delegation.manage
 - project.restore
 - project.export
 
