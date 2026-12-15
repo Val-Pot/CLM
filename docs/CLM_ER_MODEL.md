@@ -278,6 +278,7 @@ AGREEMENT_TERM хранит структурированные условия р
 - work_log_id — PK;
 - work_item_id — FK → WORK_ITEM, допускает NULL, если запись не привязана к задаче;
 - project_participant_id — FK → PROJECT_PARTICIPANT;
+- contribution_input_id — FK → CONTRIBUTION_INPUT, nullable; один WorkLog связан не более чем с одним ContributionInput;
 - started_at;
 - ended_at;
 - quantity;
@@ -285,7 +286,7 @@ AGREEMENT_TERM хранит структурированные условия р
 - description;
 - created_at.
 
-ProjectParticipant определяет Project для WorkLog. Если work_item_id указан, ProjectParticipant должен относиться к тому же Project, что и WorkItem; NULL в work_item_id разрешён для записи работы без отдельной задачи.
+ProjectParticipant определяет Project для WorkLog. Если work_item_id указан, ProjectParticipant должен относиться к тому же Project, что и WorkItem; NULL в work_item_id разрешён для записи работы без отдельной задачи. Если contribution_input_id указан, WorkLog и ContributionInput должны относиться к одному Project и одному ProjectParticipant. Один ContributionInput может быть связан с несколькими WorkLog. WorkLog без contribution_input_id допускается как самостоятельная операционная запись, но не может участвовать в WORK_LOG_MEASUREMENT.
 
 ### 6.3. CONTRIBUTION_INPUT
 
@@ -736,8 +737,9 @@ erDiagram
 13. Delegation → Project и delegating ProjectParticipant;
 14. AuditEvent → соответствующий Workspace/Project и Delegation, если применимо.
 15. WORK_LOG_MEASUREMENT → WorkLog и MeasurementRecord одного Project и одного ProjectParticipant; ProjectParticipant у MeasurementRecord определяется через его ContributionInput.
-16. included_quantity в WORK_LOG_MEASUREMENT выражается в WorkLog.unit. При частичном распределении сумма included_quantity по одному WorkLog не превышает WorkLog.quantity. NULL означает полное включение WorkLog в одну MeasurementRecord; при наличии такой строки другие WORK_LOG_MEASUREMENT для этого WorkLog запрещены.
-17. MEASUREMENT_EVIDENCE → MeasurementRecord и Evidence одного Project; Project определяется через ContributionInput измерения.
+16. Если WorkLog участвует в WORK_LOG_MEASUREMENT, его contribution_input_id обязателен и должен совпадать с MeasurementRecord.contribution_input_id. WorkLog и ContributionInput должны иметь одинаковые Project и ProjectParticipant; ContributionInput и MeasurementRecord должны совпадать по FK.
+17. included_quantity в WORK_LOG_MEASUREMENT выражается в WorkLog.unit. При частичном распределении сумма included_quantity по одному WorkLog не превышает WorkLog.quantity. NULL означает полное включение WorkLog в одну MeasurementRecord; при наличии такой строки другие WORK_LOG_MEASUREMENT для этого WorkLog запрещены.
+18. MEASUREMENT_EVIDENCE → MeasurementRecord и Evidence одного Project; Project определяется через ContributionInput измерения.
 
 Изоляция Workspace должна обеспечиваться не только фильтрами интерфейса, но и обязательной проверкой контекста при чтении и изменении данных.
 
