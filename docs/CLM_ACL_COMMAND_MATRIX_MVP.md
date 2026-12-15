@@ -233,3 +233,53 @@
 - Логическая модель доступа требует синхронизации с принятыми ACL-AUD-01…12.
 - Следующий этап: разрешить W-01…W-03, P-01…P-03, U-01, D-01, R-01/R-02; затем продолжить ACL-матрицу для ProjectDecision/Profile, Agreements и ContributionInput.
 - MySQL DDL не создаётся до отдельного утверждения Physical ER.
+
+
+## 2.15. PROJECT_DECISIONS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание обычного ProjectDecision | project.decision.create | ProjectParticipant с действующим permission → ProjectDecision | Project | Не является GovernanceDecision; при изменении Agreement не заменяет AgreementVersion | Обязательный AuditEvent |
+| Просмотр одного решения/списка | project.decision.view | Project actor → ProjectDecision | Project | Только разрешённый Project; не открывает Agreement или Governance data сверх отдельных permissions | Аудировать значимые просмотры по политике |
+| Исправление/замена решения | project.decision.create — новая запись с supersedes_decision_id | Project actor → новая ProjectDecision | Project | Старое решение неизменно; self-supersedes запрещён; один predecessor не получает двух successor, если линейность подтверждена | Обязательный AuditEvent |
+| Изменение текста/основания существующей записи | Запрещено | — | — | Изменение только новой superseding записью | — |
+| Формирование списка ProjectDecisionParticipant | Системная часть команды project.decision.create | System → snapshot участников решения | Project | Связанные ProjectParticipant должны быть из того же Project | Аудировать вместе с созданием решения |
+| Физическое удаление | Запрещено | — | — | Сохранять историю решений и supersedes chain | — |
+
+## 2.16. PROJECT_DECISION_PARTICIPANTS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Просмотр списка участников и acknowledgement status | project.decision.view | Project actor → participants конкретного ProjectDecision | Project | Список доступен только при доступе к решению; не раскрывает данные других Project | По политике чтения |
+| Фиксация собственного acknowledgement / disagreement | project.decision.acknowledge | User → собственная строка ProjectDecisionParticipant | Project | Только собственная запись; не голос, не меняет decision_text и не изменяет чужие статусы | Обязательный AuditEvent |
+| Создание/изменение состава участников после фиксации | Не определено отдельной командой; в MVP считать частью создания ProjectDecision и не разрешать произвольное изменение | — | Project | Для изменения состава — новая запись/процедура, если отдельно определена | Audit |
+| Изменение participation_role / acknowledgement чужого участника | Запрещено обычному участнику | — | Project | Субъект не может ACK за другого | Отказ аудируется |
+| Физическое удаление | Запрещено | — | — | Сохранять подтверждения и историю | — |
+
+## 2.17. PROJECT_PROCESS_PROFILE_VERSIONS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Просмотр текущей/исторической версии профиля | project.process_profile.view | Project actor → ProfileVersion | Project | Только соответствующий Project; Contributor видит профиль в объёме, необходимом для разрешённого собственного процесса | По политике чтения |
+| Создание/публикация новой версии | project.process_profile.manage | Уполномоченный Project actor → новая ProfileVersion | Project | version_no уникален; версия неизменяема после публикации; обязательны author/time/reason; совместимость правил и стадий проверяется до публикации | Обязательный AuditEvent |
+| Изменение опубликованной версии | Запрещено | — | — | Только новая версия; нельзя UPDATE исторического profile definition | — |
+| Удаление версии | Запрещено, если версия опубликована или использована | — | — | История сохраняется | — |
+| Автоматическое переключение всех ContributionInput на новую версию | Запрещено | — | — | Изменение Project profile не переводит уже начатые процессы | — |
+
+## 2.18. CONTRIBUTION_INPUT_PROFILE_ASSIGNMENTS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Начальное назначение профиля при создании ContributionInput | Системная часть contribution_input.create_own / contribution_input.create_for_other | System → новый ContributionInput | Project | Используется версия, действующая на момент создания; Input и ProfileVersion должны принадлежать одному Project; assignment создаётся атомарно | Audit в составе создания Input |
+| Просмотр assignment/history | Наследуется от project.process_profile.view либо от разрешённого чтения parent ContributionInput (`contribution_input.view_own` / `contribution_input.view_project`) в объёме parent visibility | Actor → assignment | Project | Не открывать чужой Input или профиль другого Project | По политике чтения |
+| Явный перевод незавершённого ContributionInput на другую версию | project.process_profile.manage | Уполномоченный Project actor → новая assignment | Project | Обязательны reason/actor/time; закрыть прежний интервал и создать новый атомарно; проверять уже выполненные этапы, review locks и совместимость с AgreementContributionRule; один Project | Обязательный AuditEvent |
+| Изменение/удаление исторического assignment | Запрещено | — | — | Только закрытие текущего интервала и добавление новой строки; прошлые периоды неизменяемы | — |
+| Автоматический перевод при публикации нового Project profile | Запрещено | — | — | Новая версия действует для новых Input; существующие переводятся только явно | — |
+
+## 3. Обновлённое состояние первого прохода
+
+Первый сегмент Identity / Workspace / Project: 14 таблиц. Второй сегмент Project Decisions / Process Profiles: 4 таблицы. Итого первый пооперационный проход охватывает 18 из 51 предметной таблицы MVP.
+
+Операции с командами `project.decision.create/view/acknowledge` и `project.process_profile.view/manage` уже имеют permission-коды в существующем каталоге. Новые permission-коды для этих четырёх таблиц не вводились.
+
+Открытый вопрос для ProjectDecisionParticipant: кто и по какому правилу может менять состав адресатов после создания решения. До отдельного решения список участников считается снимком, создаваемым атомарно с ProjectDecision; ACK/ DISAGREED может изменить только сам участник.
