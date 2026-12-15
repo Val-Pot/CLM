@@ -206,6 +206,7 @@ Canonical machine-readable artifact:
 - Каждый role mapping помечен `approved` или `candidate`. В текущей версии approved только `evidence.view` → Contributor OWN (CON-01). Остальные 157 mappings являются candidate, включая AUTO/OWN seed candidates и EXPLICIT assignment candidates.
 - Раздельные счётчики: 41 candidate base seed mapping (AUTO/OWN), 116 candidate explicit mapping, 157 pending mappings.
 - FND-01 role assignment allowlists, REV-01 Reviewer assignment guards и DEL-01 transferable permission allowlist хранятся в том же manifest.
+- REV-01 lock order: Project anchor → WorkLogCorrection → ProjectParticipant/ProjectRoleAssignment. Reviewer action Actor должен совпадать с active assignment; role/membership loss атомарно закрывает assignment.
 - Markdown role matrix остаётся удобным human-readable представлением. Static validator сравнивает её с manifest и физическим permission catalog; расхождение блокирует validation.
 - Manifest не является runtime ACL implementation, SQL seed или разрешением включить grants. Изменение approved mapping требует отдельного решения, увеличения manifest_version и тестового обновления.
 
