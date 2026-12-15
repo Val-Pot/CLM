@@ -109,6 +109,17 @@ AgreementVersion.valid_from/valid_to зафиксированы как DATE: л�
 
 Логический Balance имеет обязательный ключ Project + ProjectParticipant + balance_type + unit/currency, а физические индексы и правила LedgerCorrection также ссылаются на balance_type. При этом логический перечень атрибутов ContributionLedgerEntry содержит entry_type, но не balance_type. Поколоночная спецификация теперь явно помечает balance_type как нерешённое поле/производное измерение. Нужно решить, является ли balance_type отдельным нормализованным атрибутом LedgerEntry или однозначно выводится из entry_type. Это влияет на ключ Balance, проверку совместимости correction legs и индексы; до решения DDL не утверждать.
 
+### P-11. Профиль и valuation для Contribution с несколькими источниками
+
+Contribution может иметь несколько ContributionSource, а каждый ContributionInput имеет собственный ProfileAssignment и применимое AgreementContributionRule. При этом ContributionValuation связана с Contribution, а не с отдельным ContributionInput. Не определено, как разрешать valuation, если источники одного Contribution имеют разные profile versions (например, BASIC и FULL) или разные AgreementContributionRule с различным valuation_required.
+
+До DDL нужно закрепить одно правило:
+- требовать одинаковый профиль и совместимое valuation_required у всех источников Contribution;
+- разрешать ContributionValuation только если все источники имеют FULL, а обязательность выводить по согласованному правилу источников;
+- либо изменить модель, чтобы valuation относилась к отдельному source/allocation.
+
+Не выводить решение из текущего профиля Project: проверять именно ProfileAssignment каждого ContributionInput.
+
 ## 4. Проверки MySQL, которые нужно выполнить до миграций
 
 1. Generated columns + UNIQUE для активных membership, profile assignments, vote versions и lock resources.
@@ -126,7 +137,7 @@ AgreementVersion.valid_from/valid_to зафиксированы как DATE: л�
 - Покрытие по именам: 53/53 таблиц; полная поатрибутная логическая основа подтверждена для 51/53. RESOURCE_PROVISION и IP_PROVISION пока определены только на диаграмме (P-10).
 - Несколько физико-логических формулировок уточнены и синхронизированы.
 - P-01 ContributionSource allocation закрыт согласованным решением и синхронизирован в логической ER, физической спецификации, каталоге и матрице.
-- Открытыми остаются P-02 GovernancePolicy approval provenance, P-03 applied_weight для NOT_ELIGIBLE, P-06 lock registry, P-09 balance_type в LedgerEntry и P-10 логическое определение ResourceProvision/IPProvision.
+- Открытыми остаются P-02 GovernancePolicy approval provenance, P-03 applied_weight для NOT_ELIGIBLE, P-06 lock registry, P-09 balance_type в LedgerEntry, P-10 логическое определение ResourceProvision/IPProvision и P-11 profile/valuation applicability для Contribution с несколькими источниками.
 - P-07 GovernanceRandomDraw закрыт: одна жеребьёвка на завершённый раунд, UNIQUE(decision_id, round_no).
 - Ещё решения требуют явного закрытия: GovernancePolicy approval provenance, applied_weight для NOT_ELIGIBLE и физическая сериализация review locks.
 - Типы, оставшиеся временные интервалы, каталоги кодов и DECIMAL остаются открытыми.
