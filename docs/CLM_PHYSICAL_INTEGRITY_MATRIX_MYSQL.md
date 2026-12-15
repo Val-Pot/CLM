@@ -219,7 +219,7 @@ CHECK не заменяет:
 | WorkLogCorrection close | Все шесть стадий, все items decided, reviewer/time | status/reviewer/time + release locks |
 | WorkLogMeasurement allocation | Совпадение Project/Participant/Input/unit; sum(included_quantity) по WorkLog <= quantity; NULL означает полное включение только в одну MeasurementRecord | WorkLog anchor lock + FK/UNIQUE + транзакционная проверка межстрочной суммы и NULL exclusivity |
 | Contribution recognition | Accepted source, Rule, same Project/Participant/Type, allocations | Contribution + ContributionSource rows |
-| ContributionSource allocation | Exact ContributionInputValue reference; matching unit/currency; sum allocated_value across ACTIVE Contributions <= selected source value | ContributionInputValue anchor lock + source rows |
+| ContributionSource allocation | Exact ContributionInputValue reference; unit matches; currency inherited through source FK; sum allocated_value across ACTIVE Contributions <= selected source value | ContributionInputValue anchor lock + source rows |
 | LedgerCorrection | Current source, signs, same balance dimensions | reversal + optional replacement + correction |
 | GovernanceDecision open | Policy, eligibility, weights, deadline | Decision + complete electorate snapshot |
 | GovernanceVote change | Eligibility, active options, deadline, version interval | Close old vote version + insert new version |
