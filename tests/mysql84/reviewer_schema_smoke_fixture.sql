@@ -17,8 +17,8 @@ CREATE DATABASE IF NOT EXISTS clm_mysql84_reviewer_smoke
 USE clm_mysql84_reviewer_smoke;
 
 SET SESSION time_zone = '+00:00';
+SET SESSION sql_mode = 'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION';
 SET SESSION foreign_key_checks = 1;
-SET SESSION check_constraint_checks = ON;
 
 CREATE TABLE projects (
   project_id BINARY(16) NOT NULL,
@@ -177,7 +177,6 @@ SELECT VERSION() AS mysql_version,
        @@version_comment AS version_comment,
        @@sql_mode AS sql_mode,
        @@foreign_key_checks AS foreign_key_checks,
-       @@check_constraint_checks AS check_constraint_checks,
        @@session.time_zone AS session_time_zone;
 
 -- Inspect actual definitions after successful creation.
