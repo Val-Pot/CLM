@@ -125,7 +125,12 @@ Founder/Owner не является единственной ролью и не 
 - workspace.view
 - workspace.member.manage
 - project.view
-- project.manage\n- project.process_profile.view\n- project.process_profile.manage\n- project.decision.create\n- project.decision.view\n- project.decision.acknowledge
+- project.manage
+- project.process_profile.view
+- project.process_profile.manage
+- project.decision.create
+- project.decision.view
+- project.decision.acknowledge
 - project.participant.manage
 - project.role.assign
 - agreement.create
