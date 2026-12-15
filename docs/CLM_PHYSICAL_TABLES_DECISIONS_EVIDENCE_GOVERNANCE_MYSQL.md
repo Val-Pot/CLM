@@ -249,7 +249,7 @@
 - UNIQUE(governance_decision_id, project_participant_id).
 - Participant принадлежит тому же Project, что и Decision.
 - Snapshot создаётся при открытии и после открытия неизменяем.
-- applied_weight фиксирует вес на момент открытия. Для NOT_ELIGIBLE логическая модель не уточняет, должна ли запись содержать назначенный вес, ноль или NULL при отсутствии активного VotingWeightAssignment; тип NOT NULL в этой редакции — кандидат, требующий отдельного решения.
+- applied_weight фиксирует вес на момент открытия. Для NOT_ELIGIBLE без действующего VotingWeightAssignment сохраняется `0`; запись остаётся в snapshot, но не входит ни в числитель, ни в знаменатель.
 - Кворум: denominator — сумма applied_weight ELIGIBLE; numerator — вес участников, чья последняя действующая версия текущего раунда перед закрытием имеет vote_status ACTIVE и vote_value равен option key либо ABSTAIN. ABSTAIN учитывается в участии, но не в вариантах. Это согласованная семантика PD-10/P-12.
 - Отсутствие голоса не добавляет вес в numerator. NOT_ELIGIBLE не входит в numerator/denominator.
 - Снимок общий для всех раундов одного решения.
