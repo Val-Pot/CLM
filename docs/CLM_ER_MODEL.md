@@ -374,7 +374,7 @@ ProjectParticipant определяет Project для WorkLog. Если work_it
 7. Замена Reviewer атомарно закрывает прежнее назначение и создаёт новое. Назначение Reviewer вне Founder/PM assigner allowlist запрещено.
 8. WorkLogCorrection с downstream_review_status=NOT_APPLICABLE не может иметь Reviewer assignment.
 9. При закрытии review reviewed_by_user_id должен соответствовать User назначенного Reviewer, который выполнил закрытие; assignment должен быть активен в момент решения/закрытия.
-10. Каждое назначение, отзыв и замена создают AuditEvent. Исторические assignment rows не удаляются и не переписываются, кроме закрытия active interval.
+10. Каждое назначение, отзыв и замена создают AuditEvent. Исторические assignment rows не удаляются и не переписываются, кроме закрытия active interval; после отзыва изменяются только revoked_at, revoked_by_project_participant_id и revocation_reason. Ранее принятые ReviewItem decisions сохраняются при замене Reviewer.
 
 ## 6.3. CONTRIBUTION_INPUT
 
