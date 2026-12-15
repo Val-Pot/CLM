@@ -576,3 +576,8 @@ Seed semantics:
 ## 17.7. Seed validation и authorization tests
 
 Алгоритм генерации seed, scope constraints и обязательные 40 authorization test cases определены в `docs/CLM_ACL_SEED_VALIDATION_AND_TESTS.md`. До реализации validator и runtime tests permission assignment считается design-only; DDL/seed migration не создавались.
+
+
+## 17.8. Статический validator artifact
+
+Статический валидатор документационной матрицы: `tools/acl/validate_seed_matrix.py`; unit tests: `tests/acl/test_seed_matrix.py`. Они проверяют полноту каталога/матрицы, scope compatibility, ограничения PM/Founder/Consultant/Platform Operator, elevated permissions и нумерацию 40 тестовых сценариев. Это не runtime authorization и не MySQL seed validation.
