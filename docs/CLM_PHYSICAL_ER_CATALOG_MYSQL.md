@@ -11,7 +11,7 @@
 - PK/FK и бизнес-ограничения должны сохранять смысл логической ER-модели.
 - Типы и nullable ниже задаются на следующем уровне детализации; этот каталог фиксирует полноту охвата.
 - Сущности будущего контура (SettlementPolicy, Settlement, Conversion, ProjectValuation) в таблицы MVP не включаются.
-- Balance — производное представление, не первичный журнал.
+- Balance — производное представление, не первичный журнал и не обязательная физическая таблица.
 - ContributionInput без AgreementContributionRule разрешён как сырой факт.
 - Любая физическая денормализация должна быть обоснована и не должна создавать второй источник истины.
 
@@ -93,7 +93,7 @@
 |---|---|---|
 | contribution_ledger_entries | ContributionLedgerEntry | project_id, project_participant_id, nullable contribution_id |
 | contribution_ledger_corrections | ContributionLedgerCorrection | source_entry_id, reversal_entry_id, nullable replacement_entry_id |
-| balances | Balance | project_id, project_participant_id, balance_type, unit_or_currency; derived/cache semantics to be finalized |
+| balances (VIEW or optional cache) | Balance | Derived from Ledger; not a primary business table or independent source of truth |
 
 ### 2.7. Governance и голосование
 
