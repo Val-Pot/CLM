@@ -29,7 +29,7 @@ CHECK не может обращаться к другим таблицам. UNI
 | Ledger | contribution_ledger_entries, contribution_ledger_corrections |
 | Governance | governance_policies, voting_weight_assignments, governance_decisions, governance_electorate_entries, governance_votes, governance_random_draws |
 
-Balance не является обязательной первичной таблицей: предпочтительно SQL VIEW до появления измеренной необходимости в cache/snapshot. Review lifecycle хранится в WorkLogCorrection; отдельной предметной таблицы WorkLogCorrectionReview логическая ER не содержит. Техническая lock registry допускается отдельно и не является бизнес-сущностью.
+Balance не является обязательной первичной таблицей: предпочтительно SQL VIEW до появления измеренной необходимости в cache/snapshot. Review lifecycle хранится в WorkLogCorrection; отдельной предметной таблицы WorkLogCorrectionReview логическая ER не содержит. Техническая lock registry допускается отдельно и не является бизнес-сущностью. ResourceProvision и IPProvision пока имеют только кардинальность 0..1 в общей ER-диаграмме; их физические атрибуты — гипотезы до отдельного определения в логической ER.
 
 Будущий контур SettlementPolicy, Settlement, Conversion и ProjectValuation в MVP не включается.
 
@@ -264,6 +264,8 @@ CHECK не заменяет:
 15. Реальный deployment topology, backup/PITR, migration runner и необходимость переноса существующих SQLite данных.
 16. Значение applied_weight для NOT_ELIGIBLE участника без действующего VotingWeightAssignment.
 17. Допустимо ли одновременное наличие quantity/unit и amount/currency в одной LedgerEntry или эти формы взаимоисключающие.
+18. GovernancePolicy approval provenance: достаточно ли AuditEvent и статуса или требуется явная ссылка на GovernanceDecision/результат одобрения; логическая ER пока не содержит такого FK.
+19. P-10: подтвердить включение ResourceProvision/IPProvision в MVP и определить их сущности, атрибуты и lifecycle в логической ER либо исключить их из Physical ER до согласования.
 
 ## 8. Контрольные расхождения и исправления, внесённые при сверке
 
@@ -279,6 +281,7 @@ CHECK не заменяет:
 10. Уточнена семантика DATETIME(6): MySQL не хранит timezone и не преобразует DATETIME; UTC нормализуется приложением, session time_zone применяется к session-dependent функциям.
 11. С LedgerEntry снята дополнительная обязательность reason при NULL contribution_id, не установленная логической ER; обязательная причина остаётся в LedgerCorrection.
 12. Для NOT_ELIGIBLE без действующего VotingWeightAssignment оставлена открытой семантика applied_weight; она не выдается за принятое правило.
+13. P-01 ContributionSource allocation синхронизирован с логической ER: количественное/денежное распределение ссылается на конкретный ContributionInputValue, качественное основание не содержит value FK/allocated_value/unit; межстрочная сумма контролируется транзакционно.
 
 Эти исправления не меняют логическую модель; они устраняют физические допущения, не подтверждённые логическими решениями, и конкретизируют реализацию уже согласованных инвариантов.
 
