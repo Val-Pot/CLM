@@ -126,7 +126,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
         self.assertTrue(reviewer["close_assignment_on_role_or_membership_loss"])
         self.assertFalse(reviewer["not_applicable_review_allowed"])
         self.assertTrue(reviewer["audit_event_required"])
-        self.assertEqual(reviewer["lock_order"], ["PROJECT", "WORK_LOG_CORRECTION", "PROJECT_PARTICIPANT_ROLE"])
+        self.assertEqual(reviewer["lock_order"], ["PROJECT","CONTRIBUTION_INPUT","CONTRIBUTION_INPUT_VALUE","WORK_LOG","MEASUREMENT_RECORD","VERIFICATION_RECORD","ACCEPTANCE","CONTRIBUTION","CONTRIBUTION_VALUATION","LEDGER_ENTRY","WORK_LOG_CORRECTION","WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT","WORK_LOG_CORRECTION_REVIEW_ITEM","REVIEW_LOCK_REGISTRY","PROJECT_PARTICIPANT","PROJECT_ROLE_ASSIGNMENT"])
         self.assertTrue(reviewer["role_loss_closes_assignment_atomically"])
         self.assertTrue(reviewer["assignment_record_immutable_except_revocation"])
         self.assertTrue(reviewer["previous_item_decisions_preserved_on_reassignment"])
