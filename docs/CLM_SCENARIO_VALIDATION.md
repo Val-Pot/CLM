@@ -29,7 +29,7 @@
 - ContributionInput регистрирует факт работы и участника.
 - ContributionInputValue хранит количество и единицу (часы).
 - MeasurementRecord создаётся по применимому правилу; WORK_LOG_MEASUREMENT связывает записи WorkLog только с измерением того же ProjectParticipant в том же Project.
-- included_quantity указывает объём WorkLog, включённый в MeasurementRecord; сумма распределённых количеств по WorkLog не может превышать исходное quantity. Единица included_quantity совпадает с WorkLog.unit.
+- included_quantity указывает объём WorkLog, включённый в MeasurementRecord; сумма частичных распределений по WorkLog не может превышать исходное quantity. Единица included_quantity совпадает с WorkLog.unit. NULL означает включение всей записи WorkLog в одно измерение и исключает её распределение по другим MeasurementRecord.
 - Evidence подтверждает факт или результат измерения.
 - Acceptance относится к ContributionInput.
 - ContributionSource связывает признанный вклад с исходным фактом и при необходимости хранит частично признанную величину.
