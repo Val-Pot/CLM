@@ -92,11 +92,130 @@ def parse_catalog(source: str) -> list[str]:
     ]
 
 
+
+def read_manifest(root: Path) -> dict[str, object]:
+    manifest_path = root / "config/acl/acl-manifest.v1.json"
+    return json.loads(manifest_path.read_text(encoding="utf-8"))
+
+
+def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], catalog_codes: list[str]) -> list[str]:
+    errors: list[str] = []
+    if manifest.get("manifest_id") != "clm-acl":
+        errors.append("Manifest id must be clm-acl")
+    if manifest.get("manifest_version") != "1.0.0":
+        errors.append("Unsupported ACL manifest version")
+    if manifest.get("manifest_status") != "candidate":
+        errors.append("Manifest must remain candidate until all role grants are approved")
+    if manifest.get("effective_seed_generation") is not False:
+        errors.append("Seed generation must remain disabled while grants are candidate")
+
+    permissions = manifest.get("permissions")
+    if not isinstance(permissions, list):
+        errors.append("Manifest permissions must be an array")
+        permissions = []
+    manifest_codes = [item.get("code") for item in permissions if isinstance(item, dict)]
+    if len(manifest_codes) != len(permissions) or len(set(manifest_codes)) != len(manifest_codes):
+        errors.append("Manifest permission codes must be valid and unique")
+    if set(manifest_codes) != set(catalog_codes):
+        errors.append("Manifest/physical catalog mismatch")
+
+    row_by_code = {row["code"]: row for row in rows}
+    manifest_by_code = {item.get("code"): item for item in permissions if isinstance(item, dict)}
+    role_code_by_column = {
+        0: "WORKSPACE_ADMINISTRATOR",
+        1: "FOUNDER",
+        2: "PROJECT_MANAGER",
+        3: "CONTRIBUTOR",
+        4: "REVIEWER",
+        5: "OBSERVER",
+        6: "CONSULTANT",
+        7: "PLATFORM_OPERATOR",
+    }
+    candidate_count = 0
+    approved_grants = []
+    for code, row in row_by_code.items():
+        item = manifest_by_code.get(code)
+        if not isinstance(item, dict):
+            errors.append(f"Manifest permission missing or malformed: {code}")
+            continue
+        if item.get("scope") != row["scope"]:
+            errors.append(f"{code}: manifest scope differs from role matrix")
+        grants = item.get("role_grants", {})
+        if not isinstance(grants, dict):
+            errors.append(f"{code}: role_grants must be an object")
+            continue
+        expected_roles = set()
+        for column, role_code in role_code_by_column.items():
+            cell = row[f"role_{column}"]
+            grant = grants.get(role_code)
+            if cell == "—":
+                if grant is not None:
+                    errors.append(f"{code}: unexpected manifest mapping for {role_code}")
+                continue
+            expected_roles.add(role_code)
+            if not isinstance(grant, dict):
+                errors.append(f"{code}: missing manifest mapping for {role_code}")
+                continue
+            if grant.get("grant_type") != cell:
+                errors.append(f"{code}: grant type mismatch for {role_code}")
+            approval = grant.get("approval_status")
+            if approval not in {"approved", "candidate"}:
+                errors.append(f"{code}: invalid approval status for {role_code}")
+            elif approval == "candidate":
+                candidate_count += 1
+            else:
+                approved_grants.append({
+                    "permission_code": code,
+                    "role_code": role_code,
+                    "grant_type": cell,
+                })
+        if set(grants) != expected_roles:
+            errors.append(f"{code}: manifest role mapping set differs from matrix")
+
+    approval_policy = manifest.get("approval_policy", {})
+    if not isinstance(approval_policy, dict):
+        errors.append("approval_policy must be an object")
+        approval_policy = {}
+    if approval_policy.get("pending_grant_count") != candidate_count:
+        errors.append("approval_policy.pending_grant_count does not match manifest")
+    approved_declared = approval_policy.get("approved_grants", [])
+    approved_actual = sorted(approved_grants, key=lambda x: (x["permission_code"], x["role_code"]))
+    approved_expected = sorted(
+        [
+            {"permission_code": x.get("permission_code"), "role_code": x.get("role_code"), "grant_type": x.get("grant_type")}
+            for x in approved_declared if isinstance(x, dict)
+        ],
+        key=lambda x: (x["permission_code"], x["role_code"]),
+    )
+    if approved_actual != approved_expected:
+        errors.append("approval_policy.approved_grants does not match approved role mappings")
+
+    role_codes = manifest.get("role_codes", {})
+    if not isinstance(role_codes, dict) or set(role_codes.get("workspace_roles", [])) != {"WORKSPACE_ADMINISTRATOR"} or set(role_codes.get("project_roles", [])) != {"FOUNDER", "PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"}:
+        errors.append("Manifest normative role codes are incomplete or unexpected")
+    allowlists = manifest.get("role_assignment_allowlists", {})
+    expected_allowlists = {
+        "FOUNDER": ["PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"],
+        "PROJECT_MANAGER": ["CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"],
+        "REVIEWER": [], "CONTRIBUTOR": [], "OBSERVER": [], "CONSULTANT": [],
+    }
+    if allowlists != expected_allowlists:
+        errors.append("Role assignment allowlists differ from approved FND-01 decision")
+    reviewer = manifest.get("reviewer_assignment", {})
+    if not isinstance(reviewer, dict) or reviewer.get("permission_code") != "contribution.review.work" or reviewer.get("command_guard") != "ASSIGN_REVIEWER" or reviewer.get("max_active_assignments_per_correction") != 1 or reviewer.get("co02_recheck_on_each_item_decision") is not True:
+        errors.append("Reviewer assignment constraints differ from approved REV-01 decision")
+    delegation = manifest.get("delegation", {})
+    if not isinstance(delegation, dict) or delegation.get("transferable_permission_codes") != ["contribution_input.create_for_other"] or delegation.get("subdelegation_allowed") is not False or delegation.get("self_delegation_allowed") is not False or delegation.get("delegator_must_hold_permission_directly") is not True:
+        errors.append("Delegation constraints differ from approved DEL-01 decision")
+    return errors
+
 def validate(root: Path) -> tuple[list[str], dict[str, object]]:
     matrix_text, catalog_text, tests_text = read_inputs(root)
     errors: list[str] = []
     rows = parse_matrix(matrix_text)
     catalog_codes = parse_catalog(catalog_text)
+    manifest = read_manifest(root)
+    errors.extend(validate_manifest(manifest, rows, catalog_codes))
     codes = [row["code"] for row in rows]
     by_code = {row["code"]: row for row in rows}
 
@@ -194,6 +313,11 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
         "matrix_unique": len(set(codes)),
         "role_codes": sorted(ROLE_CODES),
         "test_cases": len(test_ids),
+        "manifest_version": manifest.get("manifest_version"),
+        "manifest_status": manifest.get("manifest_status"),
+        "seed_generation_enabled": manifest.get("effective_seed_generation"),
+        "manifest_permissions": len(manifest.get("permissions", [])),
+        "pending_role_mappings": manifest.get("approval_policy", {}).get("pending_grant_count"),
         "pm_base_grants": sorted(pm_base),
         "errors": errors,
     }
