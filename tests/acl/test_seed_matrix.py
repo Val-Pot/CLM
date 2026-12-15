@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/acl"))
 
-from validate_seed_matrix import parse_matrix, parse_catalog, read_inputs, read_manifest, validate, validate_manifest
+from validate_seed_matrix import parse_matrix, parse_catalog, read_inputs, read_manifest, read_manifest_schema, validate, validate_manifest
 
 
 class ACLSeedMatrixTests(unittest.TestCase):
@@ -16,6 +16,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
         cls.catalog_codes = parse_catalog(cls.catalog)
         cls.by_code = {row["code"]: row for row in cls.rows}
         cls.manifest = read_manifest(ROOT)
+        cls.manifest_schema = read_manifest_schema(ROOT)
 
     def test_complete_design_validation(self):
         errors, report = validate(ROOT)
@@ -119,6 +120,17 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_matches_matrix_and_approved_constraints(self):
         self.assertEqual(validate_manifest(self.manifest, self.rows, self.catalog_codes), [])
+
+    def test_manifest_references_local_json_schema(self):
+        self.assertEqual(self.manifest["$schema"], "./acl-manifest.schema.json")
+        self.assertEqual(self.manifest_schema["$schema"], "https://json-schema.org/draft/2020-12/schema")
+        self.assertTrue(self.manifest_schema["properties"]["permissions"]["uniqueItems"])
+
+    def test_manifest_pending_mapping_counts_are_separated(self):
+        policy = self.manifest["approval_policy"]
+        self.assertEqual(policy["pending_mapping_count"], 157)
+        self.assertEqual(policy["candidate_base_seed_mapping_count"], 41)
+        self.assertEqual(policy["candidate_explicit_mapping_count"], 116)
 
 
 if __name__ == "__main__":
