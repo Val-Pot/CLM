@@ -260,7 +260,12 @@
         "not_applicable_review_allowed",
         "assignment_reason_required",
         "revocation_reason_required",
-        "audit_event_required"
+        "audit_event_required",
+        "project_anchor_lock_required",
+        "lock_order",
+        "role_loss_closes_assignment_atomically",
+        "assignment_record_immutable_except_revocation",
+        "previous_item_decisions_preserved_on_reassignment"
       ],
       "properties": {
         "entity": {
@@ -318,6 +323,25 @@
           "const": true
         },
         "audit_event_required": {
+          "const": true
+        },
+        "project_anchor_lock_required": {
+          "const": true
+        },
+        "lock_order": {
+          "const": [
+            "PROJECT",
+            "WORK_LOG_CORRECTION",
+            "PROJECT_PARTICIPANT_ROLE"
+          ]
+        },
+        "role_loss_closes_assignment_atomically": {
+          "const": true
+        },
+        "assignment_record_immutable_except_revocation": {
+          "const": true
+        },
+        "previous_item_decisions_preserved_on_reassignment": {
           "const": true
         }
       }
