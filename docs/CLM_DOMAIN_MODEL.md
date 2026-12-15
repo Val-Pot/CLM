@@ -268,8 +268,9 @@ User
                                   │    ├── ContributionInputValue
                                   │    ├── ResourceProvision / IPProvision
                                   │    ├── Evidence
-                                  │    ├── MeasurementRecord (optional)
-                                  │    └── Acceptance (if required)
+                                   │    ├── MeasurementRecord (EXTENDED/FULL, if required)
+                                   │    ├── VerificationRecord (if required)
+                                   │    └── Acceptance (if required)
                                   └── Contribution
                                        ├── ContributionSource
                                        ├── ContributionValuation (optional)
