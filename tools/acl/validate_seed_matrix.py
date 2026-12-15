@@ -98,8 +98,15 @@ def read_manifest(root: Path) -> dict[str, object]:
     return json.loads(manifest_path.read_text(encoding="utf-8"))
 
 
+def read_manifest_schema(root: Path) -> dict[str, object]:
+    schema_path = root / "config/acl/acl-manifest.schema.json"
+    return json.loads(schema_path.read_text(encoding="utf-8"))
+
+
 def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], catalog_codes: list[str]) -> list[str]:
     errors: list[str] = []
+    if manifest.get("$schema") != "./acl-manifest.schema.json":
+        errors.append("Manifest must reference the checked-in JSON schema")
     if manifest.get("manifest_id") != "clm-acl":
         errors.append("Manifest id must be clm-acl")
     if manifest.get("manifest_version") != "1.0.0":
@@ -201,7 +208,7 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
         errors.append("approval_policy.approved_grants does not match approved role mappings")
 
     role_codes = manifest.get("role_codes", {})
-    if not isinstance(role_codes, dict) or set(role_codes.get("workspace_roles", [])) != {"WORKSPACE_ADMINISTRATOR"} or set(role_codes.get("project_roles", [])) != {"FOUNDER", "PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"}:
+    if not isinstance(role_codes, dict) or set(role_codes.get("workspace_roles", [])) != {"WORKSPACE_ADMINISTRATOR"} or set(role_codes.get("project_roles", [])) != {"FOUNDER", "PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"} or set(role_codes.get("technical_principals", [])) != {"PLATFORM_OPERATOR"}:
         errors.append("Manifest normative role codes are incomplete or unexpected")
     allowlists = manifest.get("role_assignment_allowlists", {})
     expected_allowlists = {
