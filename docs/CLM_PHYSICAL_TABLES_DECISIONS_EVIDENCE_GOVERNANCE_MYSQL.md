@@ -1,13 +1,13 @@
 # CLM — Поколоночная физическая спецификация: Project Decisions, Profiles, Evidence и Governance
 
-**Статус:** рабочая редакция 0.1  
+**Статус:** рабочая редакция 0.2  
 **СУБД:** MySQL 8.4 LTS / InnoDB  
 **Основание:** CLM_ER_MODEL.md §§3.1.1–3.1.3, 6.3.2, 6.6–6.9, 10 и ограничения 14.10–14.11.  
 **Граница:** обычные решения Project, версии профиля процесса, связи доказательств и Governance. DDL не создаётся.
 
 ## 1. Общие соглашения
 
-- UUID PK/FK — BINARY(16); системные timestamps — DATETIME(6) UTC.
+- UUID PK/FK — UUIDv7 в BINARY(16), canonical RFC byte order, без time-part swapping; до DDL зафиксировать codec и golden vectors. Системные timestamps — DATETIME(6) UTC.
 - Опубликованные Policy/Profile/Agreement и исторические голосования неизменяемы по содержанию.
 - Кодовые значения хранятся VARCHAR с ASCII/binary collation и явными каталогами, не MySQL ENUM.
 - JSON применяется только для структурированных правил/вариантов, не заменяет реляционные связи.
@@ -26,13 +26,13 @@
 | recorded_by_user_id | BINARY(16) | NO | FK → users |
 | recorded_at | DATETIME(6) | NO | UTC |
 | status | VARCHAR(16) ASCII | NO | RECORDED или SUPERSEDED |
-| supersedes_decision_id | BINARY(16) | YES | Self-FK |
+| supersedes_decision_id | BINARY(16) | YES | Composite self-FK (project_id, supersedes_decision_id) → project_decisions(project_id, project_decision_id) |
 
 Ограничения:
 - UNIQUE(project_id, project_decision_id) — candidate key.
 - Изменение решения оформляется новой строкой с supersedes_decision_id; исходный текст не обновляется.
 - UNIQUE(supersedes_decision_id) исключает двух непосредственных преемников, если одна линейная цепочка подтверждена как правило.
-- Новая и предыдущая запись принадлежат одному Project; самоссылка запрещена.
+- Новая и предыдущая запись принадлежат одному Project; composite self-FK обеспечивает принадлежность, CHECK/command запрещает самоссылку.
 - Решение, изменяющее Agreement, не заменяет AgreementVersion.
 - ProjectDecision не является GovernanceDecision и не использует голоса/кворум.
 
@@ -50,7 +50,7 @@
 
 Ограничения:
 - UNIQUE(project_decision_id, project_participant_id).
-- Decision и Participant принадлежат одному Project.
+- Decision и Participant принадлежат одному Project. В текущем составе колонок project_id отсутствует, поэтому два одиночных FK не гарантируют совпадение Project; до DDL выбрать supporting project_id + composite FK либо транзакционную проверку/trigger.
 - acknowledged_at обязателен при ACKNOWLEDGED/DISAGREED и NULL до ответа; точные переходы статуса проверяются командой.
 - Acknowledgement фиксирует ознакомление/позицию, не является голосом или результатом Governance.
 
@@ -112,14 +112,14 @@
 | size_bytes | BIGINT UNSIGNED | YES | Неотрицательное |
 | description | TEXT | YES | |
 | created_at | DATETIME(6) | NO | UTC |
-| checksum | VARBINARY(64) | YES | Алгоритм и длина уточняются |
+| checksum | BINARY(32) | YES | SHA-256 digest в бинарном виде (PT-07) |
 
 Ограничения:
 - Evidence относится к одному Project.
 - Бинарный файл в MVP хранится во внешнем защищённом хранилище; в БД только метаданные и URI/key.
 - URI/key не даёт права чтения. Авторизация отдельно проверяется при выдаче метаданных и содержимого.
 - Проверить размер и MIME на уровне upload service; не считать клиентские значения доверенными.
-- Если checksum задан, алгоритм/формат должны быть известны и единообразны.
+- Если checksum задан, хранится 32-байтовый бинарный SHA-256 digest; hex-строка не хранится в этом поле.
 - Evidence не удаляется, пока используется связями; удаление/отзыв доступа к содержимому — отдельная аудируемая операция.
 
 Индексы: (project_id, created_at), (owner_user_id, created_at), (evidence_type, created_at). Candidate key UNIQUE(project_id, evidence_id) для project-scoped Evidence links.
@@ -135,7 +135,7 @@
 
 Ограничения:
 - UNIQUE(contribution_input_id, evidence_id).
-- Evidence и ContributionInput принадлежат одному Project.
+- Evidence и ContributionInput принадлежат одному Project. В текущем составе колонок project_id отсутствует, поэтому совпадение Project требует транзакционной проверки/trigger либо supporting project_id + composite FK.
 - M:N связь подтверждает исходный факт, не измерение.
 
 ## 8. MEASUREMENT_EVIDENCE
@@ -149,7 +149,7 @@
 
 Ограничения:
 - UNIQUE(measurement_record_id, evidence_id).
-- Evidence и MeasurementRecord принадлежат одному Project; Project измерения определяется через ContributionInput.
+- Evidence и MeasurementRecord принадлежат одному Project; Project измерения определяется через ContributionInput. В текущем составе колонок project_id отсутствует, поэтому совпадение Project требует транзакционной проверки/trigger либо supporting project_id + composite FK.
 - M:N связь подтверждает именно результат измерения и не заменяет ContributionInputEvidence.
 
 ## 9. GOVERNANCE_POLICIES
@@ -208,7 +208,7 @@
 |---|---|---:|---|
 | governance_decision_id | BINARY(16) | NO | PK |
 | project_id | BINARY(16) | NO | FK → projects |
-| governance_policy_id | BINARY(16) | NO | FK → governance_policies |
+| governance_policy_id | BINARY(16) | NO | Composite FK (project_id, governance_policy_id) → governance_policies(project_id, governance_policy_id) |
 | decision_type | VARCHAR(64) ASCII | NO | Код категории |
 | subject | VARCHAR(200) | NO | |
 | description | LONGTEXT | YES | |
@@ -224,7 +224,7 @@
 | closed_by_user_id | BINARY(16) | YES | FK → users; NULL для автоматического закрытия системой |
 
 Ограничения:
-- GovernancePolicy принадлежит тому же Project.
+- GovernancePolicy принадлежит тому же Project; составной FK по (project_id, governance_policy_id) обеспечивает это на уровне БД.
 - Открытое решение фиксирует конкретную версию Policy; более поздняя Policy не меняет расчёт.
 - opened_at и voting_deadline обязательны при открытом голосовании; deadline > opened_at.
 - options — исходный набор, не переписывается при переголосовании. Доступные варианты раунда вычисляются вычитанием снятых вариантов из журнала жеребьёвок.
@@ -248,7 +248,7 @@
 
 Ограничения:
 - UNIQUE(governance_decision_id, project_participant_id).
-- Participant принадлежит тому же Project, что и Decision.
+- Participant принадлежит тому же Project, что и Decision. В текущем составе колонок project_id отсутствует; UNIQUE(decision, participant) обеспечивает только уникальность пары, но не межпроектную принадлежность. До DDL выбрать supporting project_id + composite FK либо транзакционную проверку/trigger.
 - Snapshot создаётся при открытии и после открытия неизменяем.
 - applied_weight фиксирует вес на момент открытия. Для NOT_ELIGIBLE без действующего VotingWeightAssignment сохраняется `0`; запись остаётся в snapshot, но не входит ни в числитель, ни в знаменатель.
 - Кворум: denominator — сумма applied_weight ELIGIBLE; numerator — вес участников, чья последняя действующая версия текущего раунда перед закрытием имеет vote_status ACTIVE и vote_value равен option key либо ABSTAIN. ABSTAIN учитывается в участии, но не в вариантах. Это согласованная семантика PD-10/P-12.
@@ -353,12 +353,12 @@
 2. DECIMAL(p,s) для voting weight и политика округления/минимального шага.
 3. JSON schema и канонический формат decision_rules/options/result.
 4. Алгоритм жеребьёвки, генератор seed, источник энтропии и требования к независимому повторному вычислению.
-6. Формат хранения и валидации снятых вариантов.
-7. Точная семантика статусов GovernancePolicy и публикации после одобрения.
-8. Допускаются ли пересекающиеся периоды Policy при scheduled future publication.
-9. Условия уникальности и хранения versioned votes с generated active key.
-10. Сроки хранения AuditEvent и протоколов жеребьёвки.
-11. Семантика applied_weight для NOT_ELIGIBLE участника без действующего VotingWeightAssignment: ноль, NULL или отсутствие такой записи в snapshot.
+5. Формат хранения и валидации снятых вариантов.
+6. Точная семантика статусов GovernancePolicy и публикации после одобрения.
+7. Допускаются ли пересекающиеся периоды Policy при scheduled future publication.
+8. Условия уникальности и хранения versioned votes с generated active key.
+9. Сроки хранения AuditEvent и протоколов жеребьёвки.
+10. Межпроектная целостность для ProjectDecisionParticipant, ContributionInputProfileAssignment, ContributionInputEvidence, MeasurementEvidence и GovernanceElectorateEntry: определить supporting project_id + composite FK либо обязательную транзакционную проверку/trigger.
 
 ## 17. Проверка логических инвариантов
 
