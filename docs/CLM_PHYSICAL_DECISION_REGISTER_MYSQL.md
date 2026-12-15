@@ -22,6 +22,7 @@
 | PD-09 | Как применять профиль и valuation_required к Contribution с несколькими источниками? | ContributionValuation разрешена только если все source inputs имеют FULL; обязательность определяется согласованными правилами всех источников; конфликт блокирует операцию | Проверять ProfileAssignment каждого source ContributionInput, не текущий Project profile | USER APPROVED |
 
 | PD-10 | Что хранит GovernanceVote.vote_value? | Голос должен различать выбранный вариант, воздержание и отзыв | `vote_value` хранит стабильный option_id/key из GovernanceDecision.options либо `ABSTAIN`; `vote_status` отдельно хранит `ACTIVE/WITHDRAWN`. В подсчёте учитываются только ACTIVE-версии; option key участвует в сумме варианта, ABSTAIN — в участии/кворуме, но не в сумме вариантов | USER APPROVED; OPTION VALIDATION REQUIRED |
+| PD-11 | Как гарантировать межпроектную целостность простых association tables? | Только command checks; supporting project_id + composite FKs; гибрид | Для простых связей добавить физический supporting project_id и составные FK; сложные цепочки оставить транзакционным domain commands под Project anchor. Supporting columns не меняют логическую ER и заполняются из родительского объекта в одной транзакции | USER APPROVED; PHYSICAL SPECS SYNCED; DDL TEST PENDING |
 
 ## 2. Технические решения перед DDL
 
@@ -39,6 +40,8 @@
 | PT-10 | Deployment и migrations | MySQL 8.4 LTS, InnoDB, forward-only SQL migrations, backup/PITR; CI и production на согласованной версии | Уточнить hosting/topology, migration runner и backup policy до запуска | USER APPROVED; OPERATIONS DETAIL PENDING |
 
 ## 3. Решения, которые уже закрыты логической моделью
+
+- PD-11 межпроектная целостность: простые association tables используют supporting project_id + composite FK; сложные цепочки остаются транзакционными командами. Физические supporting columns не добавляются в логическую ER как бизнес-атрибуты. Реализация и DDL-тесты ожидают этапа после утверждения Physical ER.
 
 - P-01 ContributionSource allocation: количественное/денежное основание обязательно ссылается на конкретный ContributionInputValue через nullable FK contribution_input_value_id; качественное основание оставляет value FK, allocated_value и unit равными NULL; сумма allocated_value по ContributionSource, чьи родительские Contribution имеют status=ACTIVE, не превышает исходное value; проверка транзакционная с блокировкой ContributionInputValue. Исторические SUPERSEDED/WITHDRAWN версии не входят в текущую сумму.
 - Profile compatibility для каждого ContributionInput проверяется по его ProfileAssignment, а не по текущему Project profile. PD-09 закрыт: ContributionValuation разрешена только если все source ContributionInput имеют профиль FULL; valuation_required определяется согласованными AgreementContributionRule всех источников; конфликт правил блокирует операцию. Проверяется исторический ProfileAssignment каждого source input, не текущий Project profile.
