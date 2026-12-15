@@ -267,6 +267,7 @@ CHECK не заменяет:
 18. GovernancePolicy approval provenance: достаточно ли AuditEvent и статуса или требуется явная ссылка на GovernanceDecision/результат одобрения; логическая ER пока не содержит такого FK.
 19. P-10: подтвердить включение ResourceProvision/IPProvision в MVP и определить их сущности, атрибуты и lifecycle в логической ER либо исключить их из Physical ER до согласования.
 20. P-11: определить применимость ContributionValuation для Contribution, объединяющего ContributionInput с разными ProfileAssignment или AgreementContributionRule; не выводить её из текущего Project profile.
+21. P-12: уточнить, vote_value хранит option key/ABSTAIN или ACTIVE/ABSTAIN; если нет option key, требуется отдельное поле для выбора варианта.
 
 ## 8. Контрольные расхождения и исправления, внесённые при сверке
 
