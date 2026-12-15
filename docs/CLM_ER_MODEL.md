@@ -411,7 +411,7 @@ MeasurementRecord — необязательный результат приме
 
 ## 7. Приёмка
 
-### 7.1. ACCEPTANCE
+### 7.1. VERIFICATION_RECORD\n\n- verification_record_id — PK;\n- contribution_input_id — FK → CONTRIBUTION_INPUT;\n- result — VERIFIED, NOT_VERIFIED или NEEDS_CLARIFICATION;\n- verified_by_participant_id — FK → PROJECT_PARTICIPANT;\n- verified_by_user_id — FK → USER;\n- verified_at;\n- comment;\n- supersedes_verification_id — FK → VERIFICATION_RECORD, nullable.\n\nVerificationRecord фиксирует результат проверки исходного факта и представленных Evidence. Он не является решением о принятии, не создаёт Contribution и не заменяет Acceptance. История проверок неизменяема; повторная проверка оформляется новой записью с supersedes_verification_id. verified_by_participant_id должен относиться к тому же Project, что и ContributionInput. Правило самопроверки не задаётся универсально этой моделью и при необходимости определяется политикой/договорённостью проекта.\n\n### 7.2. ACCEPTANCE
 
 - acceptance_id — PK;
 - contribution_input_id — FK → CONTRIBUTION_INPUT;
@@ -618,7 +618,7 @@ UNIQUE(project_id, version_no). Политика относится к одно�
 - операции голосования и закрытия должны быть атомарно согласованы на сервере.
 
 ### 10.8. Разделение голосования и приёмки
-GovernanceVote не заменяет Acceptance. Голосующий консультант не получает право принимать ContributionInput автоматически; Reviewer не получает вес голоса автоматически. Для приёмки действует отдельный permission acceptance.decide и запрет самоприёмки. Для голосования действует отдельный допуск к конкретному типу GovernanceDecision.
+GovernanceVote не заменяет Acceptance. Голосующий консультант не получает право принимать ContributionInput автоматически; Reviewer не получает вес голоса автоматически. Для проверки действует отдельный permission contribution_input.verify. Для приёмки действует отдельный permission acceptance.decide и запрет самоприёмки. Для голосования действует отдельный допуск к конкретному типу GovernanceDecision.
 
 
 
@@ -748,7 +748,7 @@ erDiagram
 3. AGREEMENT_CONTRIBUTION_RULE: UNIQUE(agreement_version_id, contribution_type_id).
 4. CONTRIBUTION_INPUT: project_id должен совпадать с Project его ProjectParticipant и AgreementContributionRule, если правило указано; contribution_type_id должен совпадать с типом правила. Отсутствие правила допускает только регистрацию сырого факта; последующие стадии блокируются до появления применимого правила.
 5. MEASUREMENT_RECORD: всегда относится к одному CONTRIBUTION_INPUT и одной METHOD_VERSION.
-6. ACCEPTANCE: decided_by_participant_id относится к тому же Project; участник не может принимать собственный ContributionInput.
+6. VERIFICATION_RECORD: verified_by_participant_id относится к тому же Project, что и ContributionInput.\n7. ACCEPTANCE: decided_by_participant_id относится к тому же Project; участник не может принимать собственный ContributionInput.
 7. CONTRIBUTION_SOURCE: Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. Для одного ContributionInput допускаются несколько строк распределения, но их суммарное признание контролируется.
 8. CONTRIBUTION_VALUATION: AgreementVersion, если указана, должна относиться к тому же Project, что и Contribution.
 9. CONTRIBUTION_LEDGER_ENTRY: ProjectParticipant и Contribution, если он указан, должны принадлежать указанному Project. При отсутствии Contribution обязательны reason и source_reference.
@@ -785,7 +785,7 @@ ContributionInput хранит project_participant_id — участника, к
 
 ### 14.5. Приёмка и конфликт интересов
 
-ACCEPTANCE хранит decided_by_participant_id и decided_by_user_id. Самоприёмка запрещена по ProjectParticipant. Совмещение Contributor и Reviewer допускается для приёмки вкладов других участников. Делегирование приёмки в MVP не поддерживается.
+VERIFICATION_RECORD хранит verified_by_participant_id и verified_by_user_id; проверка не равна приёмке и не создаёт Contribution. ACCEPTANCE хранит decided_by_participant_id и decided_by_user_id. Самоприёмка запрещена по ProjectParticipant. Совмещение Contributor и Reviewer допускается для приёмки вкладов других участников. Делегирование приёмки в MVP не поддерживается.
 
 ### 14.6. Роли Workspace и разрешения
 
@@ -834,7 +834,7 @@ Workspace Administrator не получает автоматического д�
 2. ProjectParticipant даёт только базовую связь с конкретным Project; бизнес-операции требуют permission.
 3. Agreement-доступ проверяется по AgreementParty либо явно разрешённому проектному доступу.
 4. Создание ContributionInput от имени другого участника требует Delegation.
-5. Приёмка проверяет acceptance.decide и запрет самоприёмки.
+5. Проверка факта требует contribution_input.verify. Приёмка проверяет acceptance.decide и запрет самоприёмки.
 6. Доступ к Evidence проверяется отдельно для метаданных и содержимого.
 7. Platform Operator не получает автоматических деловых полномочий.
 
