@@ -612,3 +612,15 @@ ContributionValuation разрешена только если все source Con
 
 Независимая структурная сверка содержимого через GitHub API подтвердила: 57 строк матрицы, 57 уникальных permission codes каталога, полное совпадение множеств, 40 последовательных тестовых IDs ACL-SEED-001…040, корректное число ячеек матрицы и отсутствие обнаруженных scope violations. Python unit tests и CI ещё не запускались; этот результат не следует трактовать как PASS исполняемого валидатора.
 
+
+
+## 12. Post-audit delta: Reviewer assignment history
+
+После завершения первоначального аудита 51-table catalog добавлена новая логическая сущность WorkLogCorrectionReviewerAssignment по REV-01.
+
+- Предметный MVP catalog теперь содержит 52 таблицы; новая таблица — `work_log_correction_reviewer_assignments`.
+- Logical ER содержит assignment history relation к WorkLogCorrection и двум ProjectParticipant roles (назначенный Reviewer и назначивший Actor).
+- Поколоночная WorkLog/Review спецификация содержит candidate columns, generated active key, CHECK, indexes и транзакционные guards.
+- ACL command matrix описывает назначение, отзыв и замену; FND-01/REV-01 constraints отражены в ACL manifest.
+- Первоначальные результаты 51/51 в разделах 1–11 остаются историческим снимком на дату того аудита. Они не утверждают поатрибутную проверку новой 52-й таблицы.
+- Новая таблица требует отдельной проверки FK, generated UNIQUE semantics, same-Project consistency и concurrency tests. DDL не создавался; Physical ER в целом не утверждена.
