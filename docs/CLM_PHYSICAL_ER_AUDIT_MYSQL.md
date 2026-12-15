@@ -63,6 +63,27 @@
 
 Открытыми остаются каталоги статусов и action/result codes, окончательный role→permission mapping, active membership semantics, пересечения role assignments, Delegation uniqueness и AuditEvent retention.
 
+### 2.7. Agreements / ContributionInput / Measurement: первая поатрибутная сверка
+
+Сверены 11 таблиц поколоночной группы с логической ER и экономической моделью; также проверена отдельная таблица ContributionInputProfileAssignment.
+
+**Синхронизировано:**
+- AgreementVersion.valid_from / valid_to — DATE, как явно согласованные календарные даты. Устаревшая формулировка DATE или DATETIME(6) удалена из списка открытых вопросов.
+- UUID PK/FK — UUIDv7 в BINARY(16), canonical RFC byte order; codec и golden vectors остаются deliverable до DDL.
+- ResourceProvision и IPProvision исключены из MVP; открытый вопрос по их временным полям удалён.
+- Из ContributionInputProfileAssignment убран лишний created_at: логическая ER содержит valid_from, assigned_by_user_id и reason; отдельный created_at не является атрибутом этой сущности.
+
+**Открытые физические/предметные вопросы:**
+1. PD-04: в экономической модели для текущего MVP остаются два расчётных AgreementTerm — ставка за нормо-час и коэффициент риска. В поколоночной спецификации записан кандидат: rate_amount + currency_code либо risk_coefficient, с отдельными DECIMAL(p,s) и CHECK по term_type. Рабочие term_type codes HOURLY_RATE / RISK_COEFFICIENT и такое отображение требуют подтверждения пользователя; универсальный JSON не является источником расчётных значений.
+2. MethodVersion.valid_from / valid_to: DATE или DATETIME(6) определяется после фиксации смысла периода; MethodVersion.definition также требует выбора между структурированным JSON и документированным текстом/DSL.
+3. AgreementParty, AgreementContributionRule и ContributionInputProfileAssignment содержат связи к объектам, которые должны принадлежать одному Project, но текущие колонки не дают полного composite FK. Нужно выбрать supporting project_id + составные FK либо транзакционные проверки/trigger; для ContributionInput дополнительно проверяется, что Rule принадлежит тому же Project и contribution_type совпадает.
+4. ContributionInput.occurred_at физически nullable, но логическая модель не фиксирует nullability по input_kind. Нужна таблица правил обязательности для каждого input_kind.
+5. AgreementVersion raw_text_hash / parameterized_text_hash: формат и алгоритм хеша не утверждены; максимальный размер обоих текстов также требует эксплуатационного лимита.
+6. ContributionInputValue: точность DECIMAL, каталог unit/value_role и условие обязательности currency_code должны быть определены; разные unit/value_role не агрегируются.
+7. AgreementVersion: допустимость открытых и пересекающихся периодов, а также полные каталоги статусов/типов остаются открытыми.
+
+Сверка выявила отсутствие прямой гарантии некоторых cross-project отношений в текущем наборе FK. До DDL эти инварианты должны получить конкретный механизм, а не оставаться только текстовыми замечаниями в спецификации.
+
 ## 3. Решения и оставшиеся вопросы, блокирующие утверждение Physical ER
 
 ### P-01. ContributionSource allocation — ЗАКРЫТО
@@ -129,4 +150,4 @@ ContributionValuation разрешена только если все source Con
 
 ## 6. Следующий шаг
 
-Следующий шаг: выполнить поатрибутную сверку Agreement / ContributionInput / Measurement group по logical ER ↔ physical column specs; затем проверить PK/FK, UNIQUE, CHECK, индексы, temporal rules и транзакционные границы. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
+Следующий шаг: закрыть перечисленные вопросы Agreements/Input/Measurement и продолжить поатрибутную сверку Decisions/Evidence/Governance; затем проверить PK/FK, UNIQUE, CHECK, индексы, temporal rules и транзакционные границы. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
