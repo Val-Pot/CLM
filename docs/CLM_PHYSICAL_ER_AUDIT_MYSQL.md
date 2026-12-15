@@ -355,3 +355,24 @@ ContributionValuation разрешена только если все source Con
 Открытый вопрос: изменение состава ProjectDecisionParticipant после фиксации решения. До отдельного решения участники считаются снимком при создании ProjectDecision; acknowledgement может менять только сам участник.
 
 **Итого:** документированный пооперационный проход охватывает 18/51 предметных таблиц. Для этих 18 таблиц это документальный аудит, не реализационные ACL-тесты. DDL не создавался.
+
+
+### 2.17. Третий проход ACL: Agreements, Types и Methods
+
+Реестр `docs/CLM_ACL_COMMAND_MATRIX_MVP.md` дополнен восемью таблицами:
+`agreements`, `agreement_parties`, `agreement_versions`, `agreement_terms`, `contribution_types`, `measurement_methods`, `method_versions`, `agreement_contribution_rules`.
+
+Сопоставлены:
+- `agreement.create`, `agreement.edit_draft`, `agreement.publish_version`, `agreement.confirm_party`;
+- Agreement visibility по AgreementParty либо явно разрешённому Project access (ACL-06);
+- immutable published AgreementVersion/AgreementTerm/AgreementContributionRule;
+- создание и подтверждение только собственной AgreementParty;
+- проверка совместимости AgreementContributionRule с ContributionType, MethodVersion и ProjectProcessProfileVersion.
+
+Новые permission-коды для этого сегмента не добавлялись.
+
+Открытые вопросы:
+- A-01: полный Agreement status lifecycle, включая закрытие/отмену, не определён; `agreement.edit_draft` не расширяется автоматически на произвольные переходы.
+- M-01/M-02: владелец и полномочия на изменение глобальных справочников ContributionType, MeasurementMethod и MethodVersion не определены. Проектные permissions не дают права менять общие каталоги.
+
+**Итого:** пооперационный документальный проход охватывает 26/51 предметных таблиц. DDL и исполняемые ACL tests не запускались.
