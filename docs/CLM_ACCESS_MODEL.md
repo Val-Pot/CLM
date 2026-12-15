@@ -402,3 +402,101 @@ ACL-01…ACL-11 закрыты для текущей редакции модел
 
 Единый реестр решений и открытых вопросов находится в разделе 10. Все пункты ACL-01…ACL-11 имеют зафиксированные решения.
 
+
+
+## 14. Дополнение: утверждённые решения ACL-AUD-01…ACL-AUD-12
+
+Пользователь принял пакет решений целиком. Это дополнение имеет приоритет над более ранними формулировками этой матрицы, если они расходятся с ним. Оно не означает, что пооперационная ACL-матрица или реализация уже завершены.
+
+### 14.1. Дополнительные permissions
+
+Добавить в централизованный permission catalog:
+
+| Код | Scope | Назначение |
+|---|---|---|
+| `delegation.manage` | PROJECT | Создание и отзыв Delegation в пределах передаваемых полномочий |
+| `evidence.upload` | PROJECT | Загрузка нового Evidence |
+| `measurement.evidence.attach` | PROJECT | Привязка Evidence к MeasurementRecord |
+| `audit.view` | WORKSPACE и PROJECT | Чтение и экспорт AuditEvent в конкретном разрешённом scope |
+| `workspace.role.assign` | WORKSPACE | Назначение и отзыв WorkspaceRoleAssignment |
+| `project.restore` | PROJECT | Восстановление архивного Project после проверки целостности |
+| `project.export` | PROJECT | Экспорт разрешённых данных Project |
+
+Существующие `evidence.attach_own`, `evidence.view`, `ledger.adjust`, `project.participant.manage`, `project.role.assign` и `project.archive` сохраняют назначение. `evidence.attach_own` применяется к собственному Evidence и собственному ContributionInput; для MeasurementRecord действует отдельный `measurement.evidence.attach`.
+
+Не вводить в MVP отдельные `evidence.metadata.view`, `contribution.view`, `valuation.view`, отдельные permissions чтения WorkLogCorrection и LedgerCorrection. Их чтение определяется доступом к родительскому объекту и правилами ниже.
+
+### 14.2. Delegation
+
+- `delegation.manage` требуется для создания и отзыва Delegation.
+- Делегировать можно только конкретные permissions, которые делегатор вправе передать; scope не шире собственного.
+- Обязательны Project, permission, применимый object scope и конечный срок.
+- Self-delegation, self-escalation и субделегирование запрещены.
+- Отзыв немедленно прекращает использование Delegation; история сохраняется.
+- Делегированные операции аудируются с фактическим actor и delegation_id.
+
+### 14.3. Evidence
+
+- Метаданные Evidence доступны через родительскую запись, к которой есть право чтения, либо через разрешённую операцию управления Evidence; общего самостоятельного каталога/поиска нет.
+- Бинарное содержимое дополнительно требует `evidence.view`.
+- `evidence.upload` создаёт новый Evidence; `evidence.attach_own` связывает собственный Evidence с собственным ContributionInput; `measurement.evidence.attach` связывает Evidence с MeasurementRecord при разрешённом доступе к ней.
+- Проверяются owner и Project; знание ID чужого Evidence не даёт права привязки.
+- Пользователь не удаляет бинарный объект; отвязка/отзыв доступа — отдельная аудируемая операция.
+
+### 14.4. AuditEvent
+
+- `audit.view` открывает только указанный Workspace либо Project scope; общего глобального доступа не создаёт.
+- Founder и Project Manager не получают `audit.view` автоматически из названия роли.
+- Platform Operator не получает деловой доступ автоматически.
+- Просмотр и экспорт аудита сами аудируются.
+- AuditEvent остаётся append-only.
+
+### 14.5. WorkLog history и Ledger
+
+- Автор при активном ProjectParticipant видит собственные WorkLog и историю corrections/revisions.
+- `work_log.view_project` даёт чтение WorkLog и correction history в Project; Reviewer видит только назначенный review и dependency closure.
+- После выхода из Project доступ прекращается, включая own history; исторические данные сохраняются.
+- `ledger.view_own` и `ledger.view_project` сохраняют разные области чтения.
+- `ledger.adjust` разрешает только LedgerCorrection с полным reversal и необязательным replacement; произвольный CRUD LedgerEntry запрещён.
+- Первичная Ledger posting при recognition — системная часть `contribution.recognize`; другие системные записи выполняются только соответствующей доменной командой.
+- Чтение LedgerCorrection и её причин наследуется от чтения соответствующего Ledger.
+- Чтение Contribution/Valuation наследуется от разрешённого Project/object visibility; оно не даёт права recognize/value/correct.
+
+### 14.6. Управление ролями
+
+- `workspace.member.manage` управляет членством Workspace; `workspace.role.assign` отдельно управляет WorkspaceRoleAssignment.
+- `project.participant.manage` управляет участием в Project; `project.role.assign` отдельно управляет ProjectRoleAssignment.
+- Self-escalation и назначение полномочий шире собственных запрещены.
+- Изменение состава Founder — только через существующую коллективную процедуру ProjectDecision.
+- Workspace Administrator не получает Project access автоматически.
+- История назначений сохраняется; выход прекращает доступ, но не удаляет факты.
+
+### 14.7. Archive, restore, export и retention
+
+- `project.archive` — архивирование; `project.restore` — восстановление после проверки целостности; `project.export` — экспорт.
+- Retention — отдельная административная процедура с отдельным техническим principal и обязательным audit trail, не обычное Project permission.
+- Архивирование не удаляет исторические факты, UUID, связи, Evidence metadata или AuditEvent.
+- Restore не возвращает автоматически права ранее вышедшим участникам.
+- Platform Operator не получает автоматически права чтения деловых данных.
+
+### 14.8. Role → permission mapping
+
+Базовые границы seed mapping:
+- Workspace Administrator — только Workspace scope.
+- Founder — базовые Project management/governance permissions; без автоматических `audit.view`, `ledger.adjust`, `delegation.manage`, `project.restore`.
+- Project Manager — только явно назначенные project-management permissions; без автоматического Founder governance, `audit.view`, `ledger.adjust`, `project.restore`.
+- Contributor — own WorkLog/Input operations и разрешённые собственные сведения.
+- Reviewer — review permissions и только необходимые stage-specific permissions по назначению; самоприёмка запрещена.
+- Observer — read-only в явно разрешённом Project scope.
+- Platform Operator — техническая эксплуатация без деловых Workspace/Project permissions по умолчанию.
+- Consultant — отдельный автоматический grant не определён; только явные назначения, голосование при отдельном допуске и назначенном весе.
+
+Не перечисленные права не выдаются автоматически. Реестр фактических role.code и полная исполняемая таблица seed mapping должны быть подтверждены до seed migration.
+
+### 14.9. Own-read
+
+Пока ProjectParticipant активен, own permissions позволяют читать собственные WorkLog, ContributionInput, статусы и разрешённые сведения Ledger. После выхода доступ прекращается, включая собственную историю. Повторное вступление даёт доступ только по текущим permissions. Исторические факты сохраняются. По истечении Delegation доступ, основанный только на ней, прекращается.
+
+### 14.10. Неопределённые команды
+
+В исходном каталоге нет отдельного permission для создания Workspace и Project. Также не определены permissions на изменение Workspace metadata, Project metadata и часть lifecycle transitions. Нельзя автоматически расширять `workspace.member.manage` или `project.manage` на эти операции. До отдельного решения такие команды считаются неразрешёнными (deny by default).
