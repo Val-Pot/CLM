@@ -256,6 +256,9 @@
 
 **Workspace / Project**
 - workspace.view
+- workspace.manage
+- project.create
+- project.metadata.manage
 - workspace.member.manage
 - workspace.role.assign
 - project.view
@@ -295,6 +298,7 @@
 - evidence.attach_own
 - evidence.view
 - measurement.evidence.attach
+- audit.view
 - measurement.create
 - measurement.view
 - contribution_input.verify
