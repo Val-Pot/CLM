@@ -1,6 +1,6 @@
 # CLM — Поколоночная физическая спецификация: Identity, Workspace, Project и ACL
 
-**Статус:** рабочая редакция 0.1  
+**Статус:** рабочая редакция 0.2  
 **СУБД:** MySQL 8.4 LTS / InnoDB  
 **Зависимость:** CLM_PHYSICAL_MODEL_MYSQL.md, CLM_PHYSICAL_ER_CATALOG_MYSQL.md  
 **Граница:** первая группа таблиц; DDL не создаётся.
@@ -9,7 +9,7 @@
 
 | Логический атрибут | Физический кандидат | Правило |
 |---|---|---|
-| Все UUID PK/FK | BINARY(16) | Одна функция преобразования и один byte order во всём приложении |
+| Все UUID PK/FK | BINARY(16) | UUIDv7; canonical RFC byte order; без time-part swapping; один codec во всех сервисах и миграциях |
 | Моменты времени | DATETIME(6) | Хранить нормализованное UTC; DATETIME не выполняет timezone conversion; session time_zone = '+00:00' для session-dependent функций |
 | Код статуса | VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin | Допустимые значения должны быть перечислены по сущности до DDL |
 | Бизнес-код | VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin | Уникальность регистрозависимая; длина уточняется |
@@ -17,7 +17,7 @@
 | Описание | TEXT | NULL согласно логической обязательности |
 | Флаг | BOOLEAN | Не использовать NULL, если логика не задаёт третье состояние |
 
-Все длины VARCHAR в этой редакции — кандидаты, а не утверждённые продуктовые лимиты. UUIDv4/v7 и окончательный byte order ещё должны быть выбраны. До этого DDL не выпускать.
+Все длины VARCHAR в этой редакции — кандидаты, а не утверждённые продуктовые лимиты. UUIDv7 и canonical RFC byte order согласованы; до DDL требуется зафиксировать codec implementation и тестовые векторы для преобразования UUID ↔ BINARY(16).
 
 ## 2. USERS
 
@@ -230,24 +230,109 @@
 - (object_type, object_id, occurred_at);
 - (delegation_id, occurred_at).
 
-## 16. Открытые решения этой группы
+## 16. Оставшиеся параметры до DDL
 
-1. UUIDv4 или UUIDv7 и единый BINARY(16) byte order.
-2. Точные длины name, code, object_type, context_reference и свободного текста.
-3. Полные каталоги статусов для User, Workspace, WorkspaceMember, Project, ProjectParticipant и Delegation.
-4. Единое определение активного членства/участия: статус, left_at или строго согласованная комбинация.
-5. Разрешены ли перекрывающиеся назначения одинаковой роли в исключительных случаях.
-6. Нужно ли ограничивать Delegation уникальностью для совпадающего делегатора/делегата/permission/object scope/периода.
-7. Как seed-данные Permission и role mappings версионируются и изменяются без потери истории.
-8. Политика хранения/архивации AuditEvent и допустимый объём индексов.
-9. Должен ли object_id в Delegation/AuditEvent быть BINARY(16) универсально или поддерживать иные форматы идентификаторов.
+Согласованные технические решения не считаются открытыми повторно:
+- UUIDv7 в BINARY(16), canonical RFC byte order, без time-part swapping (PT-01).
+- MySQL ENUM не использовать; закрытые коды — VARCHAR + CHECK, расширяемые каталоги — справочники (PT-05).
+- Все абсолютные моменты — DATETIME(6) UTC; календарные даты не заменять timestamp.
 
-## 17. Контроль соответствия логической модели
+До DDL остаётся определить:
+1. Точные длины name, code, object_type, context_reference и свободного текста.
+2. Полные каталоги статусов User, Workspace, WorkspaceMember, Project, ProjectParticipant и Delegation; также result/action_code для AuditEvent.
+3. Единое определение активного членства/участия: статус, left_at или строго согласованная комбинация; соответствующие CHECK и active-key механизм.
+4. Разрешены ли перекрывающиеся назначения одинаковой роли в исключительных случаях.
+5. Нужна ли уникальность Delegation для одинаковых delegator/delegate/permission/object scope/period.
+6. Как seed-данные Permission и role mappings версионируются и изменяются без потери истории; утвердить конкретный mapping ролей на permissions.
+7. Политика хранения/архивации AuditEvent и допустимый объём индексов.
+8. Codec implementation и golden test vectors для UUIDv7 ↔ BINARY(16).
 
-- WorkspaceMember и ProjectParticipant независимы.
-- Несколько Founder допускаются; единственный владелец Project не вводится.
-- Workspace Administrator не получает автоматического доступа к Project.
-- Delegation не передаёт полномочия приёмки/признания/оценки/Ledger.
-- AuditEvent хранит фактического пользователя и delegation provenance.
-- Все временные назначения сохраняют историю; пересечения проверяются транзакционно.
-- В этой редакции нет DDL, миграций и изменений логической модели.
+Серверные транзакционные проверки перечислены в разделе 17; они не заменяются DDL-ограничениями.
+## 17. Контроль соответствия логической модели и ACL
+
+### 17.1. Состав permission-каталога
+
+Физический seed-каталог permissions должен содержать коды из CLM_ACCESS_MODEL.md. Отсутствие permission в каталоге означает отказ по умолчанию.
+
+**Workspace / Project**
+- workspace.view
+- workspace.member.manage
+- project.view
+- project.manage
+- project.process_profile.view
+- project.process_profile.manage
+- project.decision.create
+- project.decision.view
+- project.decision.acknowledge
+- project.participant.manage
+- project.role.assign
+- project.archive
+
+**WorkLog / review**
+- work_log.create_own
+- work_log.edit_own
+- work_log.cancel_own
+- work_log.correct_own
+- work_log.view_project
+- contribution.review.view
+- contribution.review.work
+- contribution.review.close
+
+**Agreement / Contribution / Evidence**
+- agreement.create
+- agreement.edit_draft
+- agreement.publish_version
+- agreement.confirm_party
+- contribution_input.create_own
+- contribution_input.create_for_other
+- contribution_input.view_own
+- contribution_input.view_project
+- evidence.attach_own
+- evidence.view
+- measurement.create
+- measurement.view
+- contribution_input.verify
+- acceptance.decide
+- contribution.recognize
+- valuation.create
+- ledger.view_own
+- ledger.view_project
+- ledger.adjust
+
+**Governance**
+- governance.policy.manage
+- governance.weight.assign
+- governance.decision.create
+- governance.decision.view
+- governance.vote.view_individual
+- governance.vote.cast
+- governance.decision.close
+- governance.decision.extend
+
+Точное назначение кодов ролям не выводится из названия роли и не должно быть реализовано как безусловный доступ. project_role_permissions содержит только permission со scope_type=PROJECT; workspace_role_permissions — только scope_type=WORKSPACE. Согласованность scope проверяется seed validator/command service; обычный CHECK не может проверить значение из другой таблицы. Пустое или неизвестное назначение не даёт права.
+
+### 17.2. Обязательные серверные ACL-инварианты
+
+1. **Изоляция Project (ACL-02/07).** WorkspaceMember или Workspace Administrator сами по себе не дают доступ к данным Project. Для Project-команды обязательны активный ProjectParticipant либо другое явно разрешённое основание и соответствующий permission. Все связанные объекты проверяются на совпадение project_id.
+2. **Коллективное управление Founder (ACL-01).** Ни один Founder не может единолично назначить или снять другого Founder. Команда изменения состава Founder проверяет ProjectDecision/коллективное подтверждение по применимой процедуре; при неопределённом составе или пороге операция блокируется. Прямое изменение role assignment в обход команды запрещено.
+3. **Delegation (ACL-03).** Делегированное действие требует действующей Delegation на тот же Project, permission, object scope и временной интервал. Делегат не может получить полномочие шире передаваемого делегатором. Субделегирование запрещено. Фактический actor и delegation_id записываются в AuditEvent.
+4. **Разделение Reviewer/Contributor (ACL-04).** Совмещение ролей допустимо, но принимающий ProjectParticipant не может принять собственный ContributionInput. Проверка выполняется по идентификаторам ProjectParticipant, не только по User.
+5. **Выход участника (ACL-05).** С даты left_at/неактивного статуса доступ участника к Project и его историческим данным прекращается; записи и история сохраняются. Исторический доступ не предоставляется автоматически даже к собственным записям.
+6. **Agreement (ACL-06).** AgreementParty или явно предоставленный проектный доступ — основание чтения/действия в Agreement; само членство Workspace не является основанием. Отдельная AgreementPermissionAssignment в MVP не обязательна.
+7. **Конфиденциальность голосования (ACL-08).** governance.decision.view предоставляет карточку и агрегированный результат, но не чужие голоса. Чужие индивидуальные голоса доступны только с governance.vote.view_individual; собственный голос доступен его автору при доступе к Project.
+8. **WorkItem/WorkLog (ACL-09).** project.manage покрывает WorkItem. work_log.create_own разрешает создание только для собственного ProjectParticipant; work_log.view_project даёт чтение в Project, но не изменение.
+9. **WorkLog correction (ACL-10).** До downstream-блокировки edit/cancel допускаются только с соответствующими own-permissions. После блокировки изменение только через WorkLogCorrection с причиной, автором и временем; физическое удаление запрещено.
+10. **Downstream review (ACL-11).** contribution.review.view/work/close разделены. Закрытие возможно после фиксации исходов всех применимых review items. Для изменения/создания Measurement, Verification, Acceptance, Contribution, Valuation и Ledger сохраняются отдельные stage-specific permissions. Пока review открыт, обычные downstream-команды блокируются по полному dependency closure независимо от наличия stage-specific permissions; исключение — операции внутри этого review.
+11. **Evidence.** Право видеть строку ContributionInput/MeasurementRecord не даёт автоматического права читать бинарное содержимое Evidence. Метаданные и содержимое проверяются отдельно; для содержимого требуется evidence.view.
+12. **Audit.** Значимые операции, отказы, изменения ролей и Delegation аудируются. Для делегированной операции фиксируются actor_user_id и delegation_id. AuditEvent append-only; секреты аутентификации и избыточные копии Evidence не сохраняются.
+
+### 17.3. Ограничения реализации
+
+- permissions.code — UNIQUE; коды seed-каталога стабильны и не переименовываются после использования.
+- Составные PK: (project_role_id, permission_id) и (workspace_role_id, permission_id).
+- Scope mismatch блокируется при seed/deployment и при каждой изменяющей mapping команде.
+- Временные роли и Delegation проверяются по полуоткрытым интервалам [valid_from, valid_to); отсутствие или неоднозначность основания означает отказ.
+- Для операций с периодическими назначениями проверка пересечения выполняется в транзакции под блокировкой соответствующего WorkspaceMember/ProjectParticipant anchor.
+- Полиморфные object_type/object_id в Delegation и AuditEvent не являются обычными FK; принадлежность и тип проверяются command service.
+- ACL не должен реализовываться как произвольный policy engine в MVP; используется централизованная проверка permission + scope + membership/party/delegation + object/project consistency.
+
