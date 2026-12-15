@@ -87,6 +87,7 @@
 - UNIQUE(supersedes_contribution_id) исключает ветвление.
 - Предыдущая версия получает SUPERSEDED; WITHDRAWN — отдельный отзыв с основанием и аудитом.
 - Contribution создаётся только при наличии применимого AgreementContributionRule и принятого основания согласно соответствующим правилам.
+- Acceptance должна существовать и быть положительной, если acceptance_required = TRUE; если FALSE, отсутствие Acceptance само по себе не блокирует признание. Проверка выполняется в транзакционной recognition command.
 - Contribution нельзя физически удалить или переписывать после фиксации.
 
 Индексы: (project_id, project_participant_id, recognized_at), (project_id, contribution_type_id, status), UNIQUE(supersedes_contribution_id). Candidate key UNIQUE(project_id, contribution_id) для составных FK.
@@ -104,6 +105,7 @@
 
 Ограничения:
 - Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType.
+- Открытый вопрос: ContributionInputValue допускает несколько значений с одинаковой unit, но разным value_role; текущая ContributionSource (allocated_value + unit + source_role) не всегда однозначно указывает, какое именно исходное значение распределяется. До DDL нужно либо добавить value_role в ContributionSource, либо FK на ContributionInputValue, либо закрепить правило однозначности в логической модели.
 - Один ContributionInput может быть основанием нескольких Contribution при частичном признании.
 - Один Contribution может иметь несколько ContributionInput как основания.
 - allocated_value отражает признанную долю, не повторяет исходное значение.
@@ -129,7 +131,7 @@
 | supersedes_valuation_id | BINARY(16) | YES | Self-FK |
 
 Ограничения:
-- Допускается только профиль FULL и применимое договорное основание.
+- Допускается только профиль FULL. Если valuation_required = TRUE, ContributionValuation обязателен для завершения договорного процесса; если FALSE, автоматическое требование оценки не возникает. Возможность добровольной оценки не должна выводиться физической схемой без отдельного правила.
 - agreement_version_id, если задан, относится к тому же Project, что и Contribution.
 - Содержание оценки неизменяемо; изменение/отзыв — новая запись или статусный переход, предусмотренный логикой.
 - При пересмотре новая запись и перевод предыдущей в SUPERSEDED атомарны.
