@@ -294,38 +294,20 @@ ContributionValuation разрешена только если все source Con
 - физические спецификации Evidence/Governance, Agreement/Input/Measurement и Recognition/Ledger.
 
 **Что подтверждено**
-- Все 47 permission-кодов, перечисленные в физической ACL-спецификации, совпадают с каталогом `CLM_ACCESS_MODEL.md`. Отсутствующий/неизвестный permission должен приводить к отказу.
-- Scope разделён на WORKSPACE и PROJECT; mapping роли к permission должен проверяться seed/deployment validator, а не выводиться из названия роли.
-- Workspace membership не даёт Project access; ProjectParticipant может существовать без WorkspaceMember.
+- Все 47 исходных permission-кодов физической ACL-спецификации совпадали с каталогом доступа.
+- Scope разделён на WORKSPACE и PROJECT; Workspace membership не даёт Project access.
 - Делегированная регистрация ContributionInput требует отдельного `contribution_input.create_for_other`, действующей Delegation, object/project/time scope и аудита фактического actor.
-- Приёмка, verification, recognition, valuation и Ledger adjustment разделены отдельными permission-кодами; самоприёмка запрещена.
-- `evidence.view` не выводится из права видеть родительскую запись; доступ к бинарному содержимому проверяется отдельно.
-- Индивидуальные голоса защищены отдельным `governance.vote.view_individual`; агрегированный результат доступен через `governance.decision.view`.
-- WorkLogCorrection review не расширяет stage permissions; обычные downstream-команды блокируются на dependency closure, пока review открыт.
-- Append-only AuditEvent, actor/delegation provenance и безопасный отказ описаны как обязательные инварианты.
+- Приёмка, verification, recognition, valuation и Ledger adjustment разделены; самоприёмка запрещена.
+- Доступ к бинарному содержимому Evidence отделён от доступа к родительской записи.
+- Индивидуальные голоса защищены отдельным permission; агрегированный результат доступен отдельно.
+- WorkLogCorrection review не расширяет stage permissions; downstream-команды блокируются на dependency closure.
+- AuditEvent append-only; actor/delegation provenance обязателен.
 
-**Найденные пробелы / неоднозначности, блокирующие заключение «ACL полон для каждой операции»**
+**Решение пользователя: все ACL-AUD-01…ACL-AUD-12 приняты целиком.** Утверждённые правила и новые permissions перечислены в разделе 17.4 физической ACL-спецификации. Это закрывает предметные варианты аудита, но не означает, что полная матрица команд для всех 51 MVP-таблиц уже проверена или что ACL реализован и протестирован.
 
-| ID | Область | Наблюдение | Что требуется определить |
-|---|---|---|---|
-| ACL-AUD-01 | Delegation lifecycle | Есть `contribution_input.create_for_other`, но нет явного permission на создание, изменение/отзыв Delegation как самостоятельные операции. | Кто и при каких условиях может выдавать/отзывать делегирование; отдельный код или точное включение в существующий permission; запрет self-escalation. |
-| ACL-AUD-02 | Evidence metadata/content | Разделение метаданных и бинарного содержимого заявлено, но не определено, какое основание открывает метаданные Evidence и его связи. `evidence.view` описан для содержимого, а отдельного metadata permission нет. | Зафиксировать: метаданные доступны только через уже доступную родительскую запись либо вводится отдельное permission; отдельно определить листинг/поиск Evidence. |
-| ACL-AUD-03 | Evidence attach/link | `evidence.attach_own` описан как добавление Evidence к собственной записи, но физически существуют два разных link-процесса: ContributionInputEvidence и MeasurementEvidence. Не определено, покрывает ли код оба процесса и может ли пользователь прикрепить чужой Evidence или повторно связать его. | Развести upload/create Evidence, link к ContributionInput и link к MeasurementRecord; определить owner/project checks и допустимые роли для каждого действия. |
-| ACL-AUD-04 | AuditEvent read | AuditEvent записывает значимые действия, но permission на просмотр/экспорт журнала и круг читателей не определены. | Определить отдельное право чтения аудита, scope и доступ к denial/context/delegation полям; Platform Operator не должен получать деловой доступ автоматически. |
-| ACL-AUD-05 | WorkLog history | Правила дают автору просмотр собственной WorkLogCorrection и её review status, но не задают точное permission-основание для чтения WorkLogRevision и полного correction history; `work_log.view_project` не тождественен own-history access. | Установить точные правила чтения own/project history, включая видимость причин и прежних значений. |
-| ACL-AUD-06 | Ledger / correction | `ledger.adjust` указан для корректировки, но не разведены ручное создание корректирующей записи, создание reversal/replacement через LedgerCorrection и системная запись при признании Contribution. Не определено право чтения Correction и её причин. | Зафиксировать команду и permission для каждой операции; system-generated posting должен иметь отдельное доверенное основание, не выдаваемое обычной роли. |
-| ACL-AUD-07 | Contribution / Valuation read | Каталог содержит `contribution.recognize` и `valuation.create`, но нет явных read permissions для Contribution и ContributionValuation. | Определить, наследуется ли чтение от Project/Agreement/Review либо нужны отдельные `contribution.view` / `valuation.view`; отдельно ограничить поля/историю, если требуется. |
-| ACL-AUD-08 | Workspace role administration | Есть `workspace.member.manage`, но не указано явно, включает ли он назначение/отзыв WorkspaceRoleAssignment; отдельного `workspace.role.assign` нет. | Уточнить полный набор операций, допустимые роли и запрет повышения собственных полномочий. |
-| ACL-AUD-09 | Project role administration | `project.role.assign` и `project.participant.manage` существуют, но границы управления участником, статусом/выходом, приглашением и назначением/отзывом ролей не сведены в таблицу команд. | Разложить CRUD/lifecycle операции и определить, какие требуют обоих permissions; сохранить коллективное правило Founder. |
-| ACL-AUD-10 | Archive / restore / retention | `project.archive` покрывает архивирование, но восстановление, экспорт, retention и административное архивирование не имеют явной ACL-матрицы. | Определить restore/export и retention principal/role, audit trail и запрет физического удаления исторических фактов. |
-| ACL-AUD-11 | Role → permission mapping | Сам физический документ правильно не выводит права из названия роли, однако конкретный mapping базовых ролей к permission-кодам отсутствует. Матрица ролей содержит «условно» и не является исполняемой конфигурацией. | Утвердить seed mapping для Workspace Administrator, Founder, Project Manager, Contributor, Reviewer, Observer; Platform Operator оставить без деловых permissions по умолчанию. |
-| ACL-AUD-12 | Own-read semantics | Для некоторых own-операций (WorkLog, ContributionInput, Ledger) есть `*_own`, но нет полного перечня читаемых собственных сущностей/истории и условий после выхода из Project. | Зафиксировать, какие own-read права действуют только при активном ProjectParticipant и как это согласуется с ACL-05 (после выхода исторический доступ прекращается). |
+**Оставшаяся работа**
+1. Составить полный реестр команд по всем 51 MVP-таблицам: операция, permission, субъект/объект, scope, self/conflict rules, delegation, audit, system/user origin.
+2. Проверить role→permission seed mapping на соответствие существующим ролям и permission-кодам; выполнить seed validator.
+3. Сверить logical access model с принятыми уточнениями и физической спецификацией.
+4. После появления реализации выполнить ACL negative/positive tests; до DDL исполняемые MySQL ACL tests не запускались.
 
-**Вывод аудита**
-1. Permission catalog синхронизирован на уровне кодов, а ACL-01…ACL-11 описывают важные межоперационные ограничения.
-2. Это ещё не полная ACL-матрица: отсутствует конкретный role→permission seed mapping и остаются перечисленные пробелы в lifecycle/read операциях.
-3. Нельзя считать отсутствие отдельного permission ошибкой автоматически: часть операций может быть системной или покрываться родительским доступом. Но это должно быть явно записано для каждой команды, а не оставлено на усмотрение реализации.
-4. Никакие новые permission-коды и полномочия в этом аудите не утверждены; перечислены вопросы для согласования.
-5. Реальные endpoint/command ACL tests невозможны до реализации команд и DDL; текущая проверка документальная.
-
-**Следующий этап ACL-аудита:** составить полный реестр команд по всем 51 MVP-таблицам (read/list/create/update/status transition/archive/correct/link/upload), для каждой указать permission, субъект/объект, scope, self/conflict rules, delegation, audit и системный/пользовательский характер. Затем предложить пользователю варианты закрытия ACL-AUD-01…ACL-AUD-12. До этого ACL не считать закрытым.
