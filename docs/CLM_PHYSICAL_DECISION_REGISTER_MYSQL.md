@@ -88,3 +88,23 @@
 - **PT-10 Migrations:** versioned forward-only migration runner; history version/checksum/time/result; запуск отдельным deployment step, не при старте приложения; backup перед migration; CI clean-install/upgrade и restore tests до production.
 
 Статусы PENDING в таблицах выше означают только оставшуюся техническую детализацию (precision, ranges, code inventory, schema field definitions, closure validation, legal retention period, infrastructure details), а не отсутствие согласия с выбранным вариантом.
+
+
+## 2.1. Дополнение: пользователь согласовал предложенные решения
+
+Это дополнение фиксирует согласие пользователя со всеми предложенными вариантами. Оно уточняет соответствующие статусы выше и не означает утверждение всей Physical ER.
+
+- **PD-04 AgreementTerm:** MVP mapping: `HOURLY_RATE` → `rate_amount` + `currency_code`; `RISK_COEFFICIENT` → `risk_coefficient`. Наборы взаимоисключающие через CHECK. JSON — только дополнительные параметры. p/s и диапазоны остаются до DDL.
+- **PD-05 MethodVersion:** `valid_from` / `valid_to` — DATE для календарного периода, полуоткрытый интервал `[valid_from, valid_to)`; после использования версия неизменяема.
+- **PD-08 GovernancePolicy:** будущая версия допускается без пересечения интервалов; одна действующая Policy на Project; новая версия одобряется по действующей ранее Policy; GovernanceDecision сохраняет ссылку на конкретную Policy version.
+- **LedgerCorrection:** MVP — полное сторно source в той же форме (quantity+unit либо amount+currency) и с теми же Project, Participant, balance_type, unit/currency. Replacement необязателен. Следующая correction может исправлять только текущую replacement leg. Матрица entry_type и знаков остаётся до DDL.
+- **PT-02 DECIMAL:** отдельные p/s по группам money, quantities, measured_value, included_quantity/allocated_value, valuation, voting weight, risk_coefficient. Промежуточное округление запрещено; округление только на явной границе результата. Точные p/s/ranges — до DDL.
+- **PT-03 Lock Registry:** typed whitelist: CONTRIBUTION_INPUT, WORK_LOG, MEASUREMENT_RECORD, VERIFICATION_RECORD, ACCEPTANCE, CONTRIBUTION, CONTRIBUTION_VALUATION, LEDGER_ENTRY. Evidence не отдельный lock resource. Порядок: Project anchor → ContributionInput → ContributionInputValue → WorkLog → MeasurementRecord → VerificationRecord → Acceptance → Contribution → ContributionValuation → LedgerEntry; внутри типа — PK BINARY(16) по возрастанию. Полнота closure подлежит проверке.
+- **PT-04 JSON:** каждый JSON root — object с обязательным `schema_version`; фиксируются required keys/types/enums и backward compatibility. Readers поддерживают старые версии, новые записи используют текущую; исторический JSON автоматически не переписывается.
+- **PT-05 Codes:** VARCHAR+CHECK для малых закрытых технических кодов; lookup tables для расширяемых бизнес-каталогов. Использованные коды не переименовываются/не удаляются, только RETIRED.
+- **PT-07 Evidence:** начальный лимит 25 MiB на файл; allowlist PDF/JPEG/PNG/WebP; server-side content sniffing; архивы и исполняемые файлы запрещены; SHA-256 и URI/key normalization обязательны.
+- **PT-08 Random draw:** CSPRNG, algorithm_id/version, canonical candidate order, context-bound seed commitment, сохранённый результат; seed раскрывается после завершения, если безопасно.
+- **PT-09 Retention:** закрытые проекты архивируются без удаления исторических фактов, UUID, связей, Evidence metadata и AuditEvent; восстановление с проверкой целостности. Срок хранения отдельно.
+- **PT-10 Migrations:** versioned forward-only migration runner; history version/checksum/time/result; запуск отдельным deployment step, не при старте приложения; backup перед migration; CI clean-install/upgrade и restore tests до production.
+
+Статусы PENDING в таблицах выше означают только оставшуюся техническую детализацию (precision, ranges, code inventory, schema field definitions, closure validation, legal retention period, infrastructure details), а не отсутствие согласия с выбранным вариантом.
