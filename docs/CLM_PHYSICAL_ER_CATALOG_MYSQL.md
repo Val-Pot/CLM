@@ -13,7 +13,8 @@
 - Сущности будущего контура (SettlementPolicy, Settlement, Conversion, ProjectValuation) в таблицы MVP не включаются.
 - Balance — производное представление, не первичный журнал и не обязательная физическая таблица.
 - ContributionInput без AgreementContributionRule разрешён как сырой факт.
-- Любая физическая денормализация должна быть обоснована и не должна создавать второй источник истины.\n- ResourceProvision и IPProvision исключены из MVP (DEFERRED) и в каталог таблиц MVP не входят.
+- Любая физическая денормализация должна быть обоснована и не должна создавать второй источник истины.
+- ResourceProvision и IPProvision исключены из MVP решением P-10 и не входят в каталог таблиц MVP.\n- ResourceProvision и IPProvision исключены из MVP (DEFERRED) и в каталог таблиц MVP не входят.
 
 ## 2. Полный каталог таблиц MVP
 
@@ -67,8 +68,6 @@
 | work_log_revisions | WorkLogRevision | work_log_id; неизменяемые снимки изменений до блокировки |
 | work_log_corrections | WorkLogCorrection | source_work_log_id, optional replacement_work_log_id |
 | work_log_correction_review_items | WorkLogCorrectionReviewItem | correction_id; typed source/replacement FK по стадиям |
-| resource_provisions | ResourceProvision | provisional: только 0..1 связь в ER-диаграмме; атрибуты не определены логически |
-| ip_provisions | IPProvision | provisional: только 0..1 связь в ER-диаграмме; атрибуты не определены логически |
 | evidence | Evidence | project_id, owner_user_id; метаданные и URI/key внешнего содержимого |
 | contribution_input_evidence | ContributionInputEvidence | contribution_input_id, evidence_id |
 | measurement_methods | MeasurementMethod | Каталог методик |
