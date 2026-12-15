@@ -9,9 +9,9 @@
 | ID | Вопрос | Варианты / последствия | Рабочая рекомендация | Статус |
 |---|---|---|---|---|
 | PD-01 | Как задаётся balance_type для LedgerEntry? | Отдельное поле `balance_type` в LedgerEntry с FK на справочник типов баланса | Хранить явный `balance_type` snapshot; не выводить его через `entry_type` | USER APPROVED |
-| PD-02 | Допускаются ли одновременно quantity/unit и amount/currency в LedgerEntry? | Взаимоисключающие формы или оба набора в одной записи | Логическая формулировка «количественные и денежные значения не смешиваются» склоняет к взаимоисключению; рекомендуемый CHECK — ровно одна форма, если не существует реального сценария одновременной записи | USER CONFIRMATION |
+| PD-02 | Допускаются ли одновременно quantity/unit и amount/currency в LedgerEntry? | Взаимоисключающие формы или оба набора в одной записи | Ровно одна форма на запись: quantity + unit либо amount + currency; одновременное заполнение обеих форм запрещено | USER APPROVED; PHYSICAL CHECK REQUIRED |
 | PD-03 | Как трактовать applied_weight у NOT_ELIGIBLE без активного VotingWeightAssignment? | Хранить `0`, сохраняя участника в electorate snapshot | Нулевой вес означает «вес не применён»; NOT_ELIGIBLE исключается из числителя и знаменателя | USER APPROVED |
-| PD-04 | Как физически хранить AgreementTerm.value? | Универсальный TEXT/JSON; типизированные колонки; subtype tables по term_type | Не делать универсальный JSON единственным источником договорных значений. Сначала закрыть каталог term_type; затем выбрать typed columns или subtype tables для расчётно значимых типов | USER / DOMAIN REVIEW |
+| PD-04 | Как физически хранить AgreementTerm.value? | Универсальный TEXT/JSON; типизированные колонки; subtype tables по term_type | Расчётно значимые значения хранятся типизированно, не только в универсальном TEXT/JSON. Конкретные typed columns или subtype tables выбираются после сверки полного каталога term_type и доменных правил | USER APPROVED; PHYSICAL MAPPING PENDING |
 | PD-05 | Какие временные типы у ResourceProvision и MethodVersion? | DATE для календарной даты; DATETIME(6) для момента | Выбирать по смыслу каждого поля. AgreementVersion и IPProvision rights dates уже зафиксированы как DATE. Не переводить календарные даты в timestamps без необходимости | USER CONFIRMATION |
 
 | PD-06 | Как фиксировать approval provenance GovernancePolicy? | Явная ссылка на GovernanceDecision, которым одобрена новая версия | Добавить `approved_by_decision_id` (nullable до одобрения) с FK; перед физической реализацией синхронизировать атрибут и правило с логической ER | USER APPROVED; LOGICAL ER UPDATE REQUIRED |
@@ -21,7 +21,7 @@
 
 | PD-09 | Как применять профиль и valuation_required к Contribution с несколькими источниками? | ContributionValuation разрешена только если все source inputs имеют FULL; обязательность определяется согласованными правилами всех источников; конфликт блокирует операцию | Проверять ProfileAssignment каждого source ContributionInput, не текущий Project profile | USER APPROVED |
 
-| PD-10 | Что хранит GovernanceVote.vote_value? | В логике фигурируют vote_status ACTIVE/WITHDRAWN и vote_value ACTIVE/ABSTAIN, но подсчёт победителя требует идентификатора выбранного варианта из options | Рекомендация: vote_value хранит option_id/key либо ABSTAIN; vote_status отдельно ACTIVE/WITHDRAWN. Для кворума ACTIVE + (option key или ABSTAIN). Если ACTIVE — самостоятельное значение vote_value, потребуется отдельное поле выбранного варианта | USER / DOMAIN REVIEW |
+| PD-10 | Что хранит GovernanceVote.vote_value? | Голос должен различать выбранный вариант, воздержание и отзыв | `vote_value` хранит стабильный option_id/key из GovernanceDecision.options либо `ABSTAIN`; `vote_status` отдельно хранит `ACTIVE/WITHDRAWN`. В подсчёте учитываются только ACTIVE-версии; option key участвует в сумме варианта, ABSTAIN — в участии/кворуме, но не в сумме вариантов | USER APPROVED; OPTION VALIDATION REQUIRED |
 
 ## 2. Технические решения перед DDL
 
@@ -45,7 +45,7 @@
 - AgreementVersion.valid_from / valid_to — календарные DATE, явно согласованные сторонами.
 - IPProvision.rights_start_date / rights_end_date — DATE.
 - GovernanceRandomDraw: не более одной жеребьёвки на один завершённый round_no; round либо снимает вариант, либо выбирает победителя.
-- GovernanceVote разделяет vote_status (ACTIVE/WITHDRAWN) и vote_value (выбор/ABSTAIN), но точное значение vote_value требует подтверждения (PD-10).
+- GovernanceVote разделяет `vote_status` (ACTIVE/WITHDRAWN) и `vote_value` (stable option_id/key либо ABSTAIN); допустимость option key проверяется по сохранённому набору options с учётом завершённых Draw.
 - IPProvision.rights_start_date / rights_end_date — DATE.
 - WorkLogMeasurement: M:N; UNIQUE(work_log_id, measurement_record_id); NULL included_quantity означает полное включение WorkLog только в одну MeasurementRecord; сумма частичных included_quantity по WorkLog не превышает WorkLog.quantity.
 - WorkLogRevision.previous_values содержит только значения изменяемых полей, достаточные для восстановления состояния до изменения.
@@ -55,11 +55,11 @@
 - GovernanceRandomDraw: не более одной жеребьёвки на один завершённый round_no; round либо снимает вариант, либо выбирает победителя.
 - Один GovernanceDecision допускает не более одной GovernanceRandomDraw на round_no: раунд либо снимает вариант, либо выбирает победителя.
 - Все review и связанные downstream write commands используют общий краткоживущий Project serialization anchor; постоянные review locks действуют только на dependency closure.
-- DDL и миграции не создаются до утверждения Physical ER.
+- MySQL DDL и миграции не создаются до утверждения Physical ER. Наличие ранних SQLite-прототипов в db/migrations не означает утверждение MySQL Physical ER.
 
 ## 4. Порядок закрытия
 
-1. Сначала решить PD-01…PD-05, поскольку они влияют на логический смысл и состав колонок.
+1. Предметные решения PD-01…PD-10 согласованы; PD-04 требует завершить физическое отображение после инвентаризации term_type.
 2. Затем закрыть PT-01…PT-10 и зафиксировать технические соглашения.
 3. После этого обновить поколоночные спецификации и матрицу целостности.
 4. Провести повторную сверку всех 53 base tables, candidate keys, FK, CHECK, generated keys, индексов, history и транзакций.
