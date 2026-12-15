@@ -60,7 +60,10 @@ class ACLSeedMatrixTests(unittest.TestCase):
     def test_founder_does_not_inherit_contributor_own_grants(self):
         self.assertFalse(any(row["role_1"] == "OWN" for row in self.rows))
 
-    def test_contributor_evidence_view_is_own(self):\n        self.assertEqual(self.by_code["evidence.view"]["role_3"], "OWN")\n\n    def test_observer_work_log_project_read_is_explicit(self):
+    def test_contributor_evidence_view_is_own(self):
+        self.assertEqual(self.by_code["evidence.view"]["role_3"], "OWN")
+
+    def test_observer_work_log_project_read_is_explicit(self):
         self.assertEqual(self.by_code["work_log.view_project"]["role_5"], "EXPLICIT")
 
     def test_conditional_project_wide_reads_are_explicit(self):
