@@ -159,7 +159,8 @@ CHECK применяется только к значениям одной ст�
 | workspace_members, project_participants | left_at IS NULL OR left_at > joined_at; согласованность status/left_at остаётся отдельным решением |
 | workspace_role_assignments, project_role_assignments, contribution_input_profile_assignments, voting_weight_assignments | valid_to IS NULL OR valid_to > valid_from |
 | delegations | valid_to IS NULL OR valid_to > valid_from; revoked_at IS NULL OR revoked_at >= created_at; object_type/object_id либо оба NULL, либо оба NOT NULL |
-| agreement_versions, method_versions, resource_provisions | valid_to IS NULL OR valid_to >= valid_from; DATE/DATETIME semantics уточнить |
+| agreement_versions | valid_to IS NULL OR valid_to >= valid_from; DATE зафиксирован как календарный тип |
+| method_versions, resource_provisions | valid_to IS NULL OR valid_to >= valid_from; DATE/DATETIME semantics уточнить |
 | ip_provisions | rights_end_date IS NULL OR rights_start_date IS NULL OR rights_end_date >= rights_start_date |
 | project_process_profile_versions | version_no > 0; profile_code IN (BASIC, EXTENDED, FULL) |
 | project_decisions | supersedes_decision_id IS NULL OR supersedes_decision_id <> project_decision_id |
@@ -249,20 +250,20 @@ CHECK не заменяет:
 1. UUIDv4 или UUIDv7, canonical byte order и единый codec.
 2. DECIMAL(p,s) по каждому количеству, сумме, весу, allocation и измерению.
 3. Полные enum-like каталоги и CHECK для status/result/decision/action codes.
-4. Точные DATE vs DATETIME(6) для AgreementVersion, ResourceProvision, IPProvision и MethodVersion.
-5. Физическая форма AgreementTerm.value.
-6. Полная схема JSON и schema version для parameters_json, decision_rules, options, result.
-7. Определение ACTIVE для Membership/Participant/Assignments и conditional unique keys.
-8. Разрешённость интервалов AgreementVersion и GovernancePolicy; порядок публикации будущей версии.
+4. Физическая форма AgreementTerm.value.
+5. Полная схема JSON и schema version для parameters_json, decision_rules, options, result.
+6. Определение ACTIVE для Membership/Participant/Assignments и conditional unique keys.
+7. Разрешённость интервалов AgreementVersion и GovernancePolicy; порядок публикации будущей версии.
+8. Тип DATE или DATETIME(6) для ResourceProvision и MethodVersion; IPProvision уже использует календарные DATE по логической семантике.
 9. WorkLogCorrection lock registry: общий, typed или гибридный; FK на WorkLogCorrection; полный whitelist resource types; DDL-тесты Project anchor serialization, deterministic anchor-lock ordering и generated unique keys.
-10. Уникальность GovernanceRandomDraw: нужен ли sequence_no для повторных жеребьёвок в одном раунде.
-11. Согласованность ResourceProvision/IPProvision cardinality (0..1) — физически обеспечивается UNIQUE(contribution_input_id).
-12. Balance: SQL VIEW в MVP или cache/snapshot после нагрузочного измерения.
-13. Как определяется balance_type из LedgerEntry: отдельная колонка логической ER не предусмотрена; требуется versioned mapping entry_type → balance_type либо отдельное согласование изменения модели.
-14. Ограничение чисел WorkLog.quantity и included_quantity; поведение NULL и частичного распределения.
-15. Формат hash/checksum и MIME/size limits Evidence.
-16. Стратегия audit retention и DB principal/trigger для append-only.
-17. Реальный deployment topology, backup/PITR, migration runner и необходимость переноса существующих SQLite данных.
+10. Balance: SQL VIEW в MVP или cache/snapshot после нагрузочного измерения.
+11. Как определяется balance_type из LedgerEntry: отдельная колонка логической ER не предусмотрена; требуется versioned mapping entry_type → balance_type либо отдельное согласование изменения модели.
+12. Ограничение чисел WorkLog.quantity и included_quantity; поведение NULL и частичного распределения.
+13. Формат hash/checksum и MIME/size limits Evidence.
+14. Стратегия audit retention и DB principal/trigger для append-only.
+15. Реальный deployment topology, backup/PITR, migration runner и необходимость переноса существующих SQLite данных.
+16. Значение applied_weight для NOT_ELIGIBLE участника без действующего VotingWeightAssignment.
+17. Допустимо ли одновременное наличие quantity/unit и amount/currency в одной LedgerEntry или эти формы взаимоисключающие.
 
 ## 8. Контрольные расхождения и исправления, внесённые при сверке
 
