@@ -119,3 +119,13 @@
 - Assignment history не создаёт отдельную сущность WorkLogCorrectionReview: lifecycle и ReviewItem остаются в существующих таблицах.
 - Потеря роли REVIEWER или active ProjectParticipant должна атомарно закрыть активное назначение, иначе уникальный active key будет блокировать последующее назначение.
 - MySQL 8.4 generated-column UNIQUE feasibility и транзакционные гонки требуется подтвердить интеграционными тестами до DDL.
+
+
+### PT-11 — результат проверки composite scope
+
+- Обнаружен исходный пробел: FK на Correction и ProjectParticipant по отдельности не гарантировали same-Project relationship.
+- Кандидатное исправление: добавить NOT NULL project_id в work_logs, work_log_corrections и work_log_correction_reviewer_assignments; в каждой таблице объявить необходимые UNIQUE(project_id, id) candidate keys и составные FK.
+- WorkLog project_id связан с ProjectParticipant; Correction project_id связан с source и replacement WorkLog; assignment project_id связан с Correction и reviewer/assigner/revoker ProjectParticipant.
+- Это контролируемая денормализация scope key, согласованность которой обеспечивается FK-цепочкой. Это предпочтительнее оставить same-Project только на уровне приложения.
+- Остались DDL gates: точная MySQL 8.4 patch, generated STORED column + UNIQUE, CHECK и nullable composite FK; cross-project negative tests; concurrency/deadlock tests; combined lock order PT-03 + Reviewer lifecycle.
+- PT-11 остаётся COLUMN/INDEX/FK DESIGN CANDIDATE. Никакого DDL или migration не создавать до прохождения gates и утверждения Physical ER.
