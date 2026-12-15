@@ -939,7 +939,7 @@ PERMISSION:
 - permission_id — PK;
 - code — уникальный код;
 - description;
-- scope_type — WORKSPACE или PROJECT.
+- scope_type — WORKSPACE, PROJECT или BOTH; BOTH допустим только для явно cross-scope permissions, в текущем MVP — audit.view.
 
 PROJECT_ROLE_PERMISSION связывает PROJECT_ROLE и PERMISSION; WORKSPACE_ROLE_PERMISSION связывает WORKSPACE_ROLE и PERMISSION. Обе таблицы имеют составной PK из двух FK. Для MVP допустим централизованный, версионируемый конфигурационный mapping role code → permission code; произвольный policy engine не требуется.
 
@@ -1021,3 +1021,31 @@ Workspace Administrator не получает автоматического д�
 Сквозная проверка Domain Model, ER Model, Scenario Validation, Access Model, MVP Scope и Process Depth Spec завершена. Известных противоречий, блокирующих логическое закрытие текущего MVP, не осталось. Намеренно открытыми остаются перечень balance_type, будущий экономический контур, возможное отдельное утверждение оценки по договорённости и расширение на юридические лица. Эти вопросы не блокируют текущую логическую модель и не считаются решениями о физической реализации.
 
 Физическая модель, DDL и миграции не входят в эту редакцию. Переход к ним требует отдельного решения.
+
+
+### 14.12. Утверждённые дополнения к логической ACL-модели
+
+Пользователь принял ACL-AUD-01…ACL-AUD-12 целиком. В логическую модель включаются следующие дополнительные permissions:
+- `delegation.manage` (PROJECT);
+- `evidence.upload` (PROJECT);
+- `measurement.evidence.attach` (PROJECT);
+- `audit.view` (WORKSPACE и PROJECT; scope конкретного запроса обязателен);
+- `workspace.role.assign` (WORKSPACE);
+- `project.restore` (PROJECT);
+- `project.export` (PROJECT).
+
+Сохраняются без изменения назначения `evidence.attach_own`, `evidence.view`, `ledger.adjust`, `project.participant.manage`, `project.role.assign`, `project.archive`. Отдельные `evidence.metadata.view`, `contribution.view`, `valuation.view`, WorkLogCorrection read и LedgerCorrection read permissions не вводятся.
+
+Правила:
+1. Delegation создаётся/отзывается только при `delegation.manage`; делегируются только передаваемые полномочия в собственном Project/object/time scope; self-delegation, self-escalation и субделегирование запрещены.
+2. Evidence metadata читается через разрешённый parent object или операцию управления Evidence; бинарное содержимое требует `evidence.view`. Upload и две операции attach разделены: `evidence.upload`, `evidence.attach_own`, `measurement.evidence.attach`.
+3. `audit.view` ограничен конкретным Workspace или Project. Чтение и экспорт журнала аудируются; Platform Operator не получает деловой доступ автоматически.
+4. WorkLog history и LedgerCorrection read наследуются от разрешённого чтения родительского объекта; после выхода из Project own history недоступна, факты сохраняются.
+5. Системная Ledger posting при recognition является частью `contribution.recognize`; пользовательский `ledger.adjust` разрешает только LedgerCorrection, не произвольный CRUD LedgerEntry.
+6. Workspace membership и Project participation независимы. Назначение WorkspaceRole требует `workspace.role.assign`; ProjectRole — `project.role.assign`; членство/участие управляется отдельными permissions.
+7. Archive/restore/export разделены: `project.archive`, `project.restore`, `project.export`. Retention — отдельная административная процедура, не обычный пользовательский permission.
+8. Role seed mapping следует утверждённым границам ACL-AUD-11; отсутствующие фактические role.code и полный список grants должны быть подтверждены отдельно. Consultant не получает автоматических grants.
+9. Неизвестное основание, permission или scope означает отказ. Изменения ролей, Delegation, audit read/export и lifecycle actions аудируются.
+10. Создание Workspace/Project и изменение их метаданных не получают permission автоматически: исходный каталог таких полномочий не содержит; команды остаются закрыты до отдельного решения.
+
+Это логическое уточнение не добавляет новых бизнес-сущностей и не меняет границу 51 MVP-таблицы.
