@@ -27,16 +27,16 @@
 
 | ID | Вопрос | Рабочая рекомендация | Что требуется |
 |---|---|---|---|
-| PT-01 | UUID и BINARY(16) byte order | UUIDv7 в каноническом RFC byte order; не применять time-part swapping поверх UUIDv7 | Подтвердить UUIDv7 либо UUIDv4; зафиксировать единый codec в приложении и миграциях |
+| PT-01 | UUID и BINARY(16) byte order | UUIDv7 в каноническом RFC byte order; без time-part swapping | Зафиксировать единый codec в приложении и миграциях | USER APPROVED; CODEC SPECIFICATION PENDING |
 | PT-02 | Точность DECIMAL | Отдельные p/s для WorkLog quantity, included_quantity, ContributionInputValue, MeasurementRecord, allocations, valuation, Ledger, voting weight | Указать диапазоны, максимальную точность, scale и правила округления; не выбирать одну точность для всех смыслов |
-| PT-03 | WorkLogCorrection lock registry | Предпочтителен typed FK вариант или гибрид, сохраняющий FK на каждый resource type; общий Project anchor остаётся короткоживущим serialization lock | Утвердить whitelist ресурсов closure и выбрать общий polymorphic registry, typed lock table или набор typed tables |
+| PT-03 | WorkLogCorrection lock registry | Гибрид: общий краткоживущий Project anchor и typed FK для блокируемых ресурсов dependency closure | Утвердить whitelist ресурсов closure и deterministic lock order | USER APPROVED; RESOURCE WHITELIST PENDING |
 | PT-04 | JSON schema/version | Для каждого JSON поля определить schema version, root type, обязательные ключи и правила обратной совместимости | Подготовить схемы для parameters_json, AgreementTerm.parameters, GovernancePolicy.decision_rules, GovernanceDecision.options/result и WorkLogRevision.previous_values |
 | PT-05 | Каталоги кодов | Не использовать MySQL ENUM; использовать VARCHAR + CHECK либо справочники | Зафиксировать полный список кодов и правила добавления/устаревания для статусов, ролей, результатов, типов событий и Ledger |
-| PT-06 | Balance implementation | SQL VIEW в MVP; cache/snapshot только после измерения производительности и с обязательной сверкой с Ledger | Подтвердить отсутствие потребности в cache на старте |
-| PT-07 | Evidence checksum и upload limits | Один фиксированный алгоритм checksum, MIME allowlist, максимальный размер и единая нормализация URI/key | Выбрать алгоритм и лимиты; не принимать MIME/size от клиента как доверенные |
-| PT-08 | Governance random draw | CSPRNG с фиксированными algorithm_id/version, каноническим порядком candidates и сохраняемым seed/протоколом | Утвердить механизм энтропии и воспроизводимости; отдельно оценить риск предсказуемости/манипуляции seed |
-| PT-09 | Audit retention и append-only | Запрет UPDATE/DELETE для приложения, отдельный DB principal/trigger; retention не должен разрушать обязательную историю | Установить срок хранения, архивирование и роль, имеющую право на retention operations |
-| PT-10 | Deployment и migrations | MySQL 8.4 LTS, InnoDB, forward-only migrations, автоматизированные backup/PITR и одинаковая major/minor линия в CI/production | Уточнить hosting/topology, migration runner, backup policy и необходимость переноса существующих данных |
+| PT-06 | Balance implementation | SQL VIEW в MVP; без cache/snapshot до подтверждённой потребности по результатам измерений | Balance остаётся производным от Ledger | USER APPROVED |
+| PT-07 | Evidence checksum и upload limits | SHA-256; серверный MIME allowlist, лимит размера и единая нормализация URI/key | MIME allowlist и числовые лимиты определить в эксплуатационной спецификации; клиентские MIME/size не считать доверенными | USER APPROVED; LIMIT VALUES PENDING |
+| PT-08 | Governance random draw | CSPRNG; фиксированные `algorithm_id/version`, канонический порядок candidates и сохраняемый проверяемый протокол | Детализировать безопасное хранение/раскрытие seed и воспроизводимость | USER APPROVED; PROTOCOL DETAIL PENDING |
+| PT-09 | Audit retention и append-only | Для приложения — append-only; ограниченные lifecycle updates только по явно разрешённым переходам; retention — отдельная административная процедура/роль | Сроки хранения и архивирования определить отдельно; обязательную историю не удалять | USER APPROVED; RETENTION PERIOD PENDING |
+| PT-10 | Deployment и migrations | MySQL 8.4 LTS, InnoDB, forward-only SQL migrations, backup/PITR; CI и production на согласованной версии | Уточнить hosting/topology, migration runner и backup policy до запуска | USER APPROVED; OPERATIONS DETAIL PENDING |
 
 ## 3. Решения, которые уже закрыты логической моделью
 
