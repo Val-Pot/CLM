@@ -1,13 +1,13 @@
 # CLM — Поколоночная физическая спецификация: Verification, Acceptance, Contribution и Ledger
 
-**Статус:** рабочая редакция 0.1  
+**Статус:** рабочая редакция 0.2  
 **СУБД:** MySQL 8.4 LTS / InnoDB  
 **Основание:** CLM_ER_MODEL.md §§7–9 и ER-05—ER-16, ER-19—ER-20.  
 **Граница:** проверка, приёмка, признание, оценка, учёт и Balance. DDL не создаётся.
 
 ## 1. Общие соглашения
 
-- UUID PK/FK: BINARY(16).
+- UUID PK/FK: UUIDv7 в BINARY(16), canonical RFC byte order, без time-part swapping (PT-01); до DDL зафиксировать codec и golden vectors.
 - Моменты: DATETIME(6) UTC.
 - Денежные и количественные значения: DECIMAL(p,s); точность отдельно по смыслу и единице.
 - Валюта и unit хранятся отдельно от числа.
@@ -27,12 +27,12 @@
 | verified_by_user_id | BINARY(16) | NO | FK → users |
 | verified_at | DATETIME(6) | NO | UTC |
 | comment | TEXT | YES | |
-| supersedes_verification_id | BINARY(16) | YES | Self-FK |
+| supersedes_verification_id | BINARY(16) | YES | Composite self-FK (contribution_input_id, supersedes_verification_id) → verification_records(contribution_input_id, verification_record_id) |
 
 Ограничения:
 - verified_by_participant_id относится к тому же Project, что и ContributionInput.
 - verified_by_user_id соответствует User этого ProjectParticipant.
-- Повторная проверка — новая запись, ссылающаяся на предыдущую; обе записи относятся к одному ContributionInput.
+- UNIQUE(contribution_input_id, verification_record_id) — candidate key; повторная проверка — новая запись, ссылающаяся на предыдущую через composite self-FK, поэтому обе записи относятся к одному ContributionInput.
 - UNIQUE(supersedes_verification_id) исключает разветвление линейной истории.
 - Самоссылка запрещена CHECK; identity/Project и циклы контролируются серверной транзакцией.
 - Проверка не является Acceptance и не создаёт Contribution.
@@ -53,7 +53,7 @@
 | decided_by_user_id | BINARY(16) | NO | FK → users |
 | decided_at | DATETIME(6) | NO | UTC |
 | comment | TEXT | YES | |
-| supersedes_acceptance_id | BINARY(16) | YES | Self-FK |
+| supersedes_acceptance_id | BINARY(16) | YES | Composite self-FK (contribution_input_id, supersedes_acceptance_id) → acceptances(contribution_input_id, acceptance_id) |
 | parameters_json | JSON | NO | JSON object; пустой объект при отсутствии параметров |
 
 Ограничения:
@@ -61,7 +61,7 @@
 - Самоприёмка запрещена: decided_by_participant_id не совпадает с project_participant_id исходного ContributionInput.
 - decided_by_user_id соответствует User принимающего ProjectParticipant.
 - Делегирование приёмки в MVP не поддерживается.
-- Пересмотр — новая Acceptance с supersedes ссылкой; UNIQUE(supersedes_acceptance_id) исключает разветвление.
+- UNIQUE(contribution_input_id, acceptance_id) — candidate key; пересмотр — новая Acceptance с composite supersedes ссылкой, поэтому обе записи относятся к одному ContributionInput. UNIQUE(supersedes_acceptance_id) исключает разветвление.
 - Обе записи относятся к одному ContributionInput; прежняя получает SUPERSEDED.
 - parameters_json хранит параметры процедуры/группировки, не заменяет отдельные решения по каждому ContributionInput и не превращает голосование в Acceptance.
 - Создание/замена Acceptance и фиксация review item REVISED выполняются атомарно, когда операция вызвана WorkLogCorrection review.
@@ -77,13 +77,13 @@
 | recognized_at | DATETIME(6) | NO | UTC |
 | status | VARCHAR(16) ASCII | NO | ACTIVE, SUPERSEDED, WITHDRAWN |
 | created_at | DATETIME(6) | NO | UTC |
-| supersedes_contribution_id | BINARY(16) | YES | Self-FK |
+| supersedes_contribution_id | BINARY(16) | YES | Composite self-FK (project_id, project_participant_id, contribution_type_id, supersedes_contribution_id) → contributions(project_id, project_participant_id, contribution_type_id, contribution_id) |
 
 Ограничения:
 - ProjectParticipant относится к project_id.
 - Contribution не объединяет разные Project, ProjectParticipant или ContributionType.
 - Частичное признание и основания хранятся в ContributionSource.
-- Пересмотр создаёт новую Contribution, ссылающуюся на одну предыдущую; обе имеют тот же Project, ProjectParticipant и ContributionType.
+- Candidate key UNIQUE(project_id, project_participant_id, contribution_type_id, contribution_id) поддерживает composite self-FK; пересмотр создаёт новую Contribution того же Project, ProjectParticipant и ContributionType.
 - UNIQUE(supersedes_contribution_id) исключает ветвление.
 - Предыдущая версия получает SUPERSEDED; WITHDRAWN — отдельный отзыв с основанием и аудитом.
 - Contribution создаётся только при наличии применимого AgreementContributionRule и принятого основания согласно соответствующим правилам.
@@ -105,7 +105,7 @@
 | source_role | VARCHAR(64) ASCII | NO | Каталог роли основания уточнить |
 
 Ограничения:
-- Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType.
+- Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. Текущая таблица ContributionSource не содержит project_id/participant/type для composite FK; согласованность обеспечивается recognition command под блокировкой либо требует supporting columns + composite FK.
 - Для количественного/денежного распределения contribution_input_value_id обязателен и идентифицирует точное исходное ContributionInputValue; для качественного основания он NULL. contribution_input_id остаётся обязательным и всегда указывает на исходный факт.
 - Составной FK гарантирует, что выбранное ContributionInputValue принадлежит тому же ContributionInput. Для поддержки FK добавить UNIQUE(contribution_input_id, contribution_input_value_id) в contribution_input_values, сохранив PK по contribution_input_value_id.
 - Если contribution_input_value_id IS NOT NULL, allocated_value и unit обязательны; unit должен совпадать с ContributionInputValue.unit, а currency_code наследуется через FK на выбранный ContributionInputValue и не дублируется в ContributionSource. Если FK NULL, allocated_value и unit также NULL.
@@ -134,8 +134,8 @@
 
 Ограничения:
 - ContributionValuation допускается только для процесса FULL; ProfileAssignment проверяется по каждому source ContributionInput, а не по текущему Project profile. Если valuation_required = TRUE, ContributionValuation обязателен для завершения договорного процесса; если FALSE, автоматическое требование оценки не возникает. Возможность добровольной оценки не должна выводиться физической схемой без отдельного правила.
-- Открытое ограничение PD-09: если один Contribution объединяет ContributionInput с разными ProfileAssignment или AgreementContributionRule, нельзя автоматически вывести разрешённость/обязательность одной общей ContributionValuation. До отдельного решения такой смешанный случай блокируется от valuation.
-- agreement_version_id, если задан, относится к тому же Project, что и Contribution.
+- PD-09 USER APPROVED: ContributionValuation разрешена только если все source ContributionInput имеют ProfileAssignment FULL. valuation_required определяется согласованными AgreementContributionRule всех источников; конфликт правил блокирует операцию. Проверяется исторический ProfileAssignment каждого source input, не текущий Project profile.
+- agreement_version_id, если задан, относится к тому же Project, что и Contribution. В текущем составе колонок это обеспечивается recognition command; для FK-гарантии потребуется supporting project_id + composite FK.
 - Содержание оценки неизменяемо; изменение/отзыв — новая запись или статусный переход, предусмотренный логикой.
 - При пересмотре новая запись и перевод предыдущей в SUPERSEDED атомарны.
 - ACTIVE означает текущую запись, не approval.
@@ -228,17 +228,9 @@
 
 Логический ключ: project_id + project_participant_id + balance_type + unit_or_currency. Значение вычисляется из Ledger.
 
-Варианты физической реализации:
-1. SQL VIEW — наиболее простая и прозрачная реализация, всегда вычисляет актуальное состояние из Ledger.
-2. Таблица cache/snapshot — только после измерения производительности; требует версии/времени расчёта, атомарного обновления и периодической сверки с полным Ledger.
-3. Materialized summary через отдельный агрегирующий процесс — не вводить в MVP без доказанной необходимости.
+В MVP не создавать таблицу balances и не вводить cache/snapshot. Любое последующее кеширование требует измеренной потребности, отдельного решения и механизма сверки с полным Ledger.
 
-Если таблица используется:
-- calculated_value — DECIMAL(p,s);
-- calculated_at — DATETIME(6);
-- уникальный ключ по project_id, project_participant_id, balance_type, unit_or_currency;
-- значение должно быть восстанавливаемо из Ledger;
-- cache не может быть источником финансово-учётной истины.
+Если в будущем появится cache, он не может стать источником финансово-учётной истины и должен полностью восстанавливаться из Ledger.
 
 Не закрывать список balance_type до согласования. Разные balance_type, unit и currency не объединяются автоматически.
 
@@ -274,16 +266,14 @@
 ## 12. Открытые решения до DDL
 
 1. Полные каталоги decision, record_status, contribution.status, valuation_basis, entry_type, balance_type и source_role.
-2. DECIMAL(p,s) для allocated_value, valuation amount, ledger quantity/amount и balance.
+2. DECIMAL(p,s), знак, диапазон и округление для allocated_value, valuation amount, Ledger quantity/amount и voting/balance aggregates.
 3. Правило знаков и формулы сторно для разных entry_type.
-4. Нужно ли UNIQUE(source_entry_id) навсегда ограничивать одну correction на запись; повторная коррекция replacement leg допускается как новая цепочка.
-5. Как определяется balance_type из LedgerEntry, поскольку отдельное поле в логической ER не задано; требуется mapping entry_type → balance_type или отдельное согласование изменения ER.
-6. Как валидировать соответствие Ledger legs одному participant и balance_type при разных типах записей.
-7. Нужна ли таблица balances в MVP или достаточно SQL VIEW.
-8. Как хранить source_reference и какие reference types допустимы.
-9. Политика retention/архивации append-only Ledger и audit.
-10. Нужна ли отдельная reason сущность для отзыва Valuation или достаточно обязательного AuditEvent.
-11. Точные правила, позволяющие ContributionInput быть источником нескольких Contribution и суммировать allocations без превышения исходной величины.
+4. Проверка согласованности Project/Participant/ContributionType между Contribution и ContributionInput в ContributionSource; Project для AgreementVersion в ContributionValuation; same-Project checks для Verification/Acceptance; same-participant/unit/currency/balance_type для LedgerCorrection. Утвердить supporting columns + composite FK либо command-level transactional checks.
+5. Как хранить source_reference и какие reference types допустимы.
+6. Политика retention/архивации append-only Ledger и audit.
+7. Нужна ли отдельная reason сущность для отзыва Valuation или достаточно обязательного AuditEvent.
+8. Допускаются ли несколько ContributionSource для одной пары Contribution + ContributionInput + source_role; если нет — включить соответствующий UNIQUE.
+9. Каталог BalanceType и правила добавления/устаревания кодов.
 
 ## 13. Проверка логических инвариантов
 
