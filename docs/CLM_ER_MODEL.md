@@ -371,7 +371,7 @@ ProjectParticipant определяет Project для WorkLog. Если work_it
 4. Reviewer не может быть автором WorkLogCorrection или владельцем исходной WorkLog (CO-02).
 5. CO-02 проверяется повторно при каждом решении WORK_LOG_CORRECTION_REVIEW_ITEM, а не только при назначении.
 6. При отзыве назначения, потере Reviewer role или завершении ProjectParticipant доступ прекращается. Закрытие assignment и изменение role/membership выполняются атомарно, чтобы не оставлять блокирующее active назначение.
-7. Замена Reviewer атомарно закрывает прежнее назначение и создаёт новое. Self-assignment и назначение Reviewer вне Founder/PM assigner allowlist запрещены.
+7. Замена Reviewer атомарно закрывает прежнее назначение и создаёт новое. Назначение Reviewer вне Founder/PM assigner allowlist запрещено.
 8. WorkLogCorrection с downstream_review_status=NOT_APPLICABLE не может иметь Reviewer assignment.
 9. При закрытии review reviewed_by_user_id должен соответствовать User назначенного Reviewer, который выполнил закрытие; assignment должен быть активен в момент решения/закрытия.
 10. Каждое назначение, отзыв и замена создают AuditEvent. Исторические assignment rows не удаляются и не переписываются, кроме закрытия active interval.
