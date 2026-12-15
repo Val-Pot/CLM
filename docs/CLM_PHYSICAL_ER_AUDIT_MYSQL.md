@@ -539,3 +539,32 @@ ContributionValuation разрешена только если все source Con
 Предлагается добавить только три новых permissions сверх уже принятых ACL-AUD-01…12: `workspace.manage`, `project.create`, `project.metadata.manage`. Это предложение не утверждено и не внесено в Access Model/ER.
 
 **Статус:** пакет решений подготовлен для согласования. Неутверждённые команды остаются deny-by-default; Physical ER и DDL не утверждены/не создавались.
+
+
+### 2.24. Утверждение и синхронизация пакета ACL open decisions
+
+Пользователь утвердил целиком `docs/CLM_ACL_OPEN_DECISIONS.md`, включая все 25 ACL gap IDs и CO-01/CO-02. Решения синхронизированы в:
+- `docs/CLM_ACCESS_MODEL.md` — раздел 15;
+- `docs/CLM_ACL_COMMAND_MATRIX_MVP.md` — раздел 4;
+- `docs/CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md` — раздел 17.5;
+- `docs/CLM_ER_MODEL.md` — уточнение VerificationRecord и WorkLogCorrection conflict rules;
+- `docs/CLM_ACL_OPEN_DECISIONS.md` — статус пакета изменён на УТВЕРЖДЕНО.
+
+Утверждены три новых permission codes:
+- `workspace.manage` — WORKSPACE;
+- `project.create` — WORKSPACE;
+- `project.metadata.manage` — PROJECT.
+
+Утверждены role codes:
+- WorkspaceRole: `WORKSPACE_ADMINISTRATOR`;
+- ProjectRole: `FOUNDER`, `PROJECT_MANAGER`, `CONTRIBUTOR`, `REVIEWER`, `OBSERVER`, `CONSULTANT`;
+- Project Owner — alias `FOUNDER`;
+- Platform Operator — технический principal вне WorkspaceRole/ProjectRole.
+
+Утверждены ограничения: Workspace создаётся trusted onboarding; Workspace archive/close и Project CLOSED status не входят в MVP; Agreement/Policy early termination отсутствует; ContributionInput/Value immutable после регистрации; Evidence metadata/links immutable; catalogs управляются versioned deployment; MeasurementRecord revision — новая запись; self-verification запрещена; автор WorkLogCorrection и владелец исходной WorkLog не могут участвовать в review decisions.
+
+**ACL gap register:** все 25 IDs и два conflict rules закрыты на уровне design decisions. Это не означает, что исполняемая role→permission seed matrix уже создана. Следующий обязательный этап — точное отображение каждого существующего permission на нормативные role codes, проверка scope и подготовка validator/tests. До завершения этого этапа ACL runtime readiness не подтверждена.
+
+**ER impact:** новые permissions и роли не требуют новых предметных сущностей/бизнес-атрибутов. В ER уточнены только серверные инварианты CO-01/CO-02.
+
+**Статус:** MySQL DDL не создавался; миграции, seed и runtime tests не запускались. Physical ER остаётся неутверждённой до завершения полной сверки атрибутов, FK/constraints и ACL implementation design.
