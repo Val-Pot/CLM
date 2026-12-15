@@ -150,7 +150,7 @@
 | permission_id | BINARY(16) | NO | PK |
 | code | VARCHAR(96) ASCII | NO | UNIQUE |
 | description | TEXT | YES | |
-| scope_type | VARCHAR(16) ASCII | NO | CHECK: WORKSPACE или PROJECT |
+| scope_type | VARCHAR(16) ASCII | NO | CHECK: WORKSPACE, PROJECT или BOTH (только для permissions, явно действующих в обоих scope) |
 
 Каталог permission_code — управляемая конфигурация. Добавление/изменение кодов требует миграции/seed и проверки совместимости серверных команд. Не хранить произвольные пользовательские permissions.
 
@@ -161,7 +161,7 @@
 | project_role_id | BINARY(16) | NO | PK part; FK → project_roles |
 | permission_id | BINARY(16) | NO | PK part; FK → permissions |
 
-Составной PK (project_role_id, permission_id). Для permission.scope_type должен быть PROJECT. Межтабличное правило scope_type проверяется seed/конфигурационным валидатором либо триггером; не полагаться на простой CHECK.
+Составной PK (project_role_id, permission_id). Для permission.scope_type должен быть PROJECT или BOTH. Межтабличное правило scope_type проверяется seed/конфигурационным валидатором либо триггером; не полагаться на простой CHECK.
 
 ## 13. WORKSPACE_ROLE_PERMISSIONS
 
@@ -170,7 +170,7 @@
 | workspace_role_id | BINARY(16) | NO | PK part; FK → workspace_roles |
 | permission_id | BINARY(16) | NO | PK part; FK → permissions |
 
-Составной PK (workspace_role_id, permission_id). Для permission.scope_type должен быть WORKSPACE. Workspace Administrator не получает автоматического доступа к деловым данным Project.
+Составной PK (workspace_role_id, permission_id). Для permission.scope_type должен быть WORKSPACE или BOTH. Workspace Administrator не получает автоматического доступа к деловым данным Project.
 
 ## 14. DELEGATIONS
 
@@ -243,7 +243,7 @@
 3. Единое определение активного членства/участия: статус, left_at или строго согласованная комбинация; соответствующие CHECK и active-key механизм.
 4. Разрешены ли перекрывающиеся назначения одинаковой роли в исключительных случаях.
 5. Нужна ли уникальность Delegation для одинаковых delegator/delegate/permission/object scope/period.
-6. Как seed-данные Permission и role mappings версионируются и изменяются без потери истории; утвердить конкретный mapping ролей на permissions.
+6. Как seed-данные Permission и role mappings версионируются и изменяются без потери истории; сформировать исполняемую таблицу seed mapping по утверждённым границам ACL-AUD-11.
 7. Политика хранения/архивации AuditEvent и допустимый объём индексов.
 8. Codec implementation и golden test vectors для UUIDv7 ↔ BINARY(16).
 
@@ -267,6 +267,8 @@
 - project.participant.manage
 - project.role.assign
 - project.archive
+- project.restore
+- project.export
 
 **WorkLog / review**
 - work_log.create_own
@@ -287,8 +289,10 @@
 - contribution_input.create_for_other
 - contribution_input.view_own
 - contribution_input.view_project
+- evidence.upload
 - evidence.attach_own
 - evidence.view
+- measurement.evidence.attach
 - measurement.create
 - measurement.view
 - contribution_input.verify
@@ -298,6 +302,7 @@
 - ledger.view_own
 - ledger.view_project
 - ledger.adjust
+- audit.view
 
 **Governance**
 - governance.policy.manage
@@ -481,3 +486,6 @@
 - Значимые успехи и отказы аудируются; события аудита неизменяемы.
 - Новые permissions должны быть добавлены в seed-каталог с точным scope и проверены на отсутствие конфликтов.
 - Утверждение этих правил не заменяет пооперационный реестр команд по 51 MVP-таблице и не означает готовность Physical ER к утверждению.
+
+
+**Уточнение к scope:** `BOTH` — техническая классификация permission, разрешённая только для явно cross-scope прав (в текущем MVP — `audit.view`). Она не означает глобальный доступ: каждый вызов всё равно обязан назвать и проверить конкретный Workspace или Project scope. Seed validator запрещает использовать `BOTH` как обход tenant/project isolation.
