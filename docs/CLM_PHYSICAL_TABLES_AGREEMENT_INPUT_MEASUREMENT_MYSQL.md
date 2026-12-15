@@ -1,0 +1,266 @@
+# CLM — Поколоночная физическая спецификация: Agreements, ContributionInput и Measurement
+
+**Статус:** рабочая редакция 0.1  
+**СУБД:** MySQL 8.4 LTS / InnoDB  
+**Основание:** CLM_ER_MODEL.md §§4–6, CLM_DOMAIN_MODEL.md, CLM_PROCESS_DEPTH_SPEC.md.  
+**Граница:** договорённости, правила вкладов, регистрация фактов, типизированные сведения, методики и измерения. DDL не создаётся.
+
+## 1. Общие правила этой группы
+
+- UUID PK/FK: BINARY(16), пока не закрыт выбор UUIDv4/v7 и byte order.
+- Системные моменты: DATETIME(6), UTC.
+- JSON object: нативный MySQL JSON, NOT NULL с приложением, передающим пустой объект при отсутствии параметров.
+- Числа, влияющие на расчёты: DECIMAL(p,s), не FLOAT/DOUBLE. p/s задаются после анализа диапазонов и единиц.
+- Кодовые значения: VARCHAR с ASCII/binary collation и явным каталогом допустимых кодов; MySQL ENUM не вводить автоматически.
+- Ссылки между Project-scoped сущностями должны по возможности включать project_id в составной FK.
+- Ни одна запись исторической версии/результата не должна перезаписываться при пересмотре.
+
+## 2. AGREEMENTS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| agreement_id | BINARY(16) | NO | PK |
+| project_id | BINARY(16) | NO | FK → projects |
+| agreement_type | VARCHAR(64) ASCII | NO | Каталог типов уточнить |
+| status | VARCHAR(32) ASCII | NO | Каталог статусов уточнить |
+| created_at | DATETIME(6) | NO | UTC |
+| created_by_user_id | BINARY(16) | NO | FK → users |
+
+Agreement принадлежит одному Project. Добавить UNIQUE(project_id, agreement_id) как candidate key для составных FK от project-scoped children.
+
+## 3. AGREEMENT_PARTIES
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| agreement_party_id | BINARY(16) | NO | PK |
+| agreement_id | BINARY(16) | NO | FK → agreements |
+| project_participant_id | BINARY(16) | NO | FK → project_participants |
+| party_role | VARCHAR(64) ASCII | NO | Каталог ролей стороны уточнить |
+
+Ограничение-кандидат UNIQUE(agreement_id, project_participant_id, party_role). ProjectParticipant должен относиться к тому же Project, что и Agreement. В MVP сторона — физическое лицо через ProjectParticipant; LegalEntity не добавлять.
+
+## 4. AGREEMENT_VERSIONS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| agreement_version_id | BINARY(16) | NO | PK |
+| agreement_id | BINARY(16) | NO | FK → agreements |
+| version_no | INT UNSIGNED | NO | UNIQUE(agreement_id, version_no), > 0 |
+| status | VARCHAR(32) ASCII | NO | Каталог статусов уточнить |
+| valid_from | DATE или DATETIME(6) | NO | Явно согласованное начало; семантику DATE vs instant подтвердить |
+| valid_to | DATE или DATETIME(6) | YES | Явно согласованное окончание; не вычислять из текста |
+| raw_agreed_text | LONGTEXT | NO | Полный исходный текст |
+| parameterized_agreed_text | LONGTEXT | NO | Полный текст с согласованными значениями |
+| raw_text_hash | VARBINARY(64) | YES | Алгоритм/формат хеша уточнить |
+| parameterized_text_hash | VARBINARY(64) | YES | Алгоритм/формат хеша уточнить |
+| created_at | DATETIME(6) | NO | UTC |
+| created_by_user_id | BINARY(16) | NO | FK → users |
+| change_reason | TEXT | YES | Основание изменения |
+
+Правила:
+- UNIQUE(agreement_id, version_no).
+- Оба текста обязательны и хранятся в БД.
+- valid_from/valid_to — явно согласованные сторонами значения. CLM не вычисляет период из текста или других событий.
+- Если valid_to задан, он должен быть не раньше valid_from; точный CHECK зависит от выбранного временного типа.
+- После вступления версии в силу содержимое не переписывается; изменения оформляются новой AgreementVersion.
+- Для candidate key составных связей: UNIQUE(agreement_id, agreement_version_id).
+
+Открыто: DATE или DATETIME(6) для периода; допустимость открытых/пересекающихся периодов; перечень status; алгоритм хеширования; максимальный размер текста.
+
+## 5. AGREEMENT_TERMS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| agreement_term_id | BINARY(16) | NO | PK |
+| agreement_version_id | BINARY(16) | NO | FK → agreement_versions |
+| term_type | VARCHAR(64) ASCII | NO | Код типа условия |
+| value | тип не утверждён | NO | Должен поддерживать машинное применение |
+| unit | VARCHAR(64) ASCII | YES | Единица, если применимо |
+| parameters | JSON | YES | Дополнительные параметры |
+| description | TEXT | YES | Пояснение |
+
+Не фиксировать value как один универсальный DECIMAL или TEXT без классификации term_type. До DDL определить каталог term_type и физическую форму значений: типизированные колонки, отдельные subtype tables либо ограниченный JSON для действительно разнородных значений. Ключевые FK и условия, требующие индексации, не прятать в JSON.
+
+## 6. CONTRIBUTION_TYPES
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| contribution_type_id | BINARY(16) | NO | PK |
+| code | VARCHAR(64) ASCII | NO | UNIQUE |
+| name | VARCHAR(200) | NO | |
+| description | TEXT | YES | |
+| status | VARCHAR(32) ASCII | NO | Каталог статусов уточнить |
+
+Справочник расширяемый. Не задавать закрытый MySQL ENUM.
+
+## 7. AGREEMENT_CONTRIBUTION_RULES
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| agreement_contribution_rule_id | BINARY(16) | NO | PK |
+| agreement_version_id | BINARY(16) | NO | FK → agreement_versions |
+| contribution_type_id | BINARY(16) | NO | FK → contribution_types |
+| method_version_id | BINARY(16) | YES | FK → method_versions |
+| measurement_required | BOOLEAN | NO | |
+| acceptance_required | BOOLEAN | NO | |
+| valuation_required | BOOLEAN | NO | |
+| rule_parameters | JSON | YES | Дополнительные параметры правила |
+
+Ограничения:
+- UNIQUE(agreement_version_id, contribution_type_id).
+- MethodVersion должна соответствовать типу вклада и правилам Agreement.
+- method_version_id допускает NULL, если методика не требуется.
+- Правило не может требовать этап, недоступный выбранному профилю Project.
+- Сырой ContributionInput без правила разрешён; правило не обязательно для создания факта.
+- Проверка соответствия Project, профиля и применимости MethodVersion выполняется серверной командой; составные FK добавляются там, где дают реальную гарантию без дублирования неоднозначного контекста.
+
+## 8. CONTRIBUTION_INPUTS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| contribution_input_id | BINARY(16) | NO | PK |
+| project_id | BINARY(16) | NO | FK → projects |
+| project_participant_id | BINARY(16) | NO | FK → project_participants; тот же Project |
+| agreement_contribution_rule_id | BINARY(16) | YES | FK → agreement_contribution_rules; nullable для сырого факта |
+| contribution_type_id | BINARY(16) | NO | FK → contribution_types |
+| input_kind | VARCHAR(64) ASCII | NO | Каталог кодов уточнить |
+| description | TEXT | YES | |
+| occurred_at | DATETIME(6) | YES | UTC; обязательность отдельно уточнить по сценарию |
+| submitted_at | DATETIME(6) | NO | UTC |
+| submitted_by_user_id | BINARY(16) | NO | FK → users |
+| status | VARCHAR(32) ASCII | NO | Каталог статусов уточнить |
+| parameters_json | JSON | NO | Корень — объект; пустой объект при отсутствии параметров |
+
+Ограничения:
+- project_participant_id должен относиться к project_id.
+- Если agreement_contribution_rule_id задан, его AgreementVersion должен принадлежать тому же Project, а contribution_type_id должен совпадать с типом правила.
+- Если правило отсутствует, разрешена только регистрация сырого факта. MeasurementRecord, VerificationRecord, Acceptance и Contribution на его основании запрещены до появления применимого правила.
+- После появления правила последующие операции явно ссылаются на применимое правило; автоматическое ретроактивное признание запрещено.
+- submitted_by_user_id фиксирует фактического автора. Если он не совпадает с User участника, нужна действующая Delegation с permission contribution_input.create_for_other.
+- parameters_json — JSON object; JSON не заменяет нормализованные связи, статусы, даты и ключевые атрибуты.
+- Создание ContributionInput требует действующей версии ProjectProcessProfileVersion и атомарного создания начального ContributionInputProfileAssignment.
+
+Индексы-кандидаты: (project_id, submitted_at), (project_participant_id, occurred_at), (agreement_contribution_rule_id), (contribution_type_id, status).
+
+## 9. CONTRIBUTION_INPUT_VALUES
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| contribution_input_value_id | BINARY(16) | NO | PK |
+| contribution_input_id | BINARY(16) | NO | FK → contribution_inputs |
+| value | DECIMAL(p,s) | NO | p/s не выбраны |
+| unit | VARCHAR(64) ASCII | NO | Код единицы; каталог/стандарт уточнить |
+| value_role | VARCHAR(64) ASCII | NO | Роль величины; каталог уточнить |
+| currency_code | CHAR(3) ASCII | YES | ISO 4217, если это валюта |
+
+Один факт может иметь несколько величин. Значения с разными unit или value_role не агрегируются. Денежные суммы не хранить в FLOAT/DOUBLE. Для одного ContributionInput могут быть разные значения с разными ролями и единицами; уникальность по тройке input/value_role/unit требует отдельной проверки бизнес-сценариев.
+
+## 10. RESOURCE_PROVISIONS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| resource_provision_id | BINARY(16) | NO | PK |
+| contribution_input_id | BINARY(16) | NO | FK → contribution_inputs |
+| resource_description | TEXT | NO | |
+| provision_mode | VARCHAR(64) ASCII | NO | Каталог режимов уточнить |
+| valid_from | DATE или DATETIME(6) | YES | Семантика даты/момента уточнить |
+| valid_to | DATE или DATETIME(6) | YES | Семантика даты/момента уточнить |
+| return_expected | BOOLEAN | NO | |
+| terms_reference | TEXT | YES | Ссылка/пояснение договорных условий |
+
+Типы периода выбираются по предметному смыслу, не автоматически. Если обе границы заданы, valid_to не может быть раньше valid_from. Подробные условия договора остаются в Agreement/AgreementTerm; terms_reference не заменяет их.
+
+## 11. IP_PROVISIONS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| ip_provision_id | BINARY(16) | NO | PK |
+| contribution_input_id | BINARY(16) | NO | FK → contribution_inputs |
+| result_name | VARCHAR(200) | NO | |
+| result_version | VARCHAR(100) | YES | |
+| result_description | TEXT | YES | |
+| rights_mode | VARCHAR(64) ASCII | NO | Каталог режима прав уточнить |
+| rights_scope | TEXT | YES | |
+| rights_start_date | DATE | YES | Календарная дата |
+| rights_end_date | DATE | YES | Календарная дата |
+| rights_terms_reference | TEXT | YES | Ссылка/пояснение договорных условий |
+
+Если обе даты заданы, rights_end_date не раньше rights_start_date. Физические поля не заменяют юридическую формулировку AgreementVersion.
+
+## 12. MEASUREMENT_METHODS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| measurement_method_id | BINARY(16) | NO | PK |
+| code | VARCHAR(64) ASCII | NO | UNIQUE |
+| name | VARCHAR(200) | NO | |
+| description | TEXT | YES | |
+| status | VARCHAR(32) ASCII | NO | Каталог статусов уточнить |
+
+## 13. METHOD_VERSIONS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| method_version_id | BINARY(16) | NO | PK |
+| measurement_method_id | BINARY(16) | NO | FK → measurement_methods |
+| version_no | INT UNSIGNED | NO | > 0 |
+| status | VARCHAR(32) ASCII | NO | Каталог статусов уточнить |
+| definition | LONGTEXT или JSON | NO | Структура определения методики не уточнена |
+| valid_from | DATE или DATETIME(6) | NO | Семантика начала действия уточняется |
+| valid_to | DATE или DATETIME(6) | YES | Семантика окончания действия уточняется |
+| created_at | DATETIME(6) | NO | UTC |
+| created_by_user_id | BINARY(16) | NO | FK → users |
+
+Ограничения:
+- UNIQUE(measurement_method_id, version_no).
+- Использованная версия должна оставаться доступной для воспроизведения результата.
+- После использования определение версии неизменяемо.
+- MethodVersion должна соответствовать ContributionType/AgreementContributionRule; межтабличная совместимость проверяется при публикации правила и создании MeasurementRecord.
+
+## 14. MEASUREMENT_RECORDS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| measurement_record_id | BINARY(16) | NO | PK |
+| contribution_input_id | BINARY(16) | NO | FK → contribution_inputs |
+| method_version_id | BINARY(16) | NO | FK → method_versions |
+| measured_value | DECIMAL(p,s) | NO | p/s не выбраны |
+| unit | VARCHAR(64) ASCII | NO | Единица измерения |
+| measured_at | DATETIME(6) | NO | UTC |
+| recorded_at | DATETIME(6) | NO | UTC |
+| status | VARCHAR(32) ASCII | NO | Включает ACTIVE и SUPERSEDED |
+| created_by_user_id | BINARY(16) | NO | FK → users |
+| supersedes_measurement_record_id | BINARY(16) | YES | Self-FK; одна линейная цепочка |
+
+Ограничения:
+- BASIC запрещает MeasurementRecord; EXTENDED/FULL допускают его только при measurement_required и наличии применимой MethodVersion.
+- При пересмотре создаётся новая запись; старая получает SUPERSEDED.
+- UNIQUE(supersedes_measurement_record_id) исключает двух непосредственных преемников; MySQL допускает несколько NULL.
+- Новая и предыдущая записи относятся к одному ContributionInput.
+- Самоссылка запрещена CHECK; совпадение ContributionInput и корректность цепочки — серверная транзакция/триггер.
+- После фиксации запись неизменяема по измеренному результату и основанию.
+
+## 15. Открытые решения до DDL
+
+1. Тип периода AgreementVersion: DATE или DATETIME(6), и разрешённые правила пересечения/смены версий.
+2. Полный каталог agreement_type, status, party_role, term_type, input_kind, contribution_type status и measurement status.
+3. Физическая модель AgreementTerm.value для разных term_type.
+4. Алгоритм и физический формат текстовых хешей AgreementVersion.
+5. Точные p/s для ContributionInputValue и MeasurementRecord; полный каталог единиц.
+6. Семантика occurred_at: обязательно ли для каждого input_kind.
+7. Семантика ResourceProvision.valid_from/valid_to и rights mode.
+8. Формат MethodVersion.definition: JSON object или документированный текст/DSL.
+9. Точность, знак и допустимый диапазон measured_value; правила округления.
+10. Какие поля MeasurementRecord должны быть защищены от UPDATE/DELETE на уровне БД.
+11. Составной FK для project_id, participant, rule и contribution_type без дублирования избыточных ссылок.
+
+## 16. Проверка логических инвариантов
+
+- ContributionInput без правила разрешён как сырой факт.
+- Применимое правило связывает тип вклада, версию Agreement и методику.
+- Сырой факт не проходит downstream стадии без правила.
+- Профиль процесса назначается каждому новому ContributionInput; профиль не заменяет договорное правило.
+- BASIC не создаёт измерение; EXTENDED/FULL допускают его по правилу; FULL — единственный профиль, допускающий ContributionValuation.
+- MeasurementRecord хранит точную MethodVersion и историю пересмотра.
+- Исходные величины, измеренные значения и оценки остаются разными сущностями.
+- Ни один исторический текст, параметр или результат не переписывается при выпуске новой версии.
