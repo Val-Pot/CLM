@@ -131,7 +131,7 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 |---|---|---|
 | Создание ContributionInput | Rule/Project/type, profile version, ACL/delegation | Input + начальная ProfileAssignment + audit |
 | WorkLog revision | Автор, редактируемость, previous_values | Revision + WorkLog update |
-| WorkLogCorrection open | Freeze state, dependency closure, отсутствие пересечения | Correction + review items + lock rows |
+| WorkLogCorrection open | Сначала общие anchor locks в детерминированном порядке; затем повторное построение dependency closure, lock conflict check и отсутствие пересечения | Correction + review items + persistent lock rows |
 | WorkLogCorrection REVISED | source current, replacement lineage, stage compatibility | replacement result/correction + ReviewItem decision |
 | WorkLogCorrection close | Все шесть стадий, все items decided, reviewer/time | status/reviewer/time + release locks |
 | WorkLogMeasurement link | Совпадение Project/Participant/Input; UNIQUE пары; семантика NULL и межстрочных сумм included_quantity пока не определена | FK/UNIQUE + проверка совместимости в команде; не вводить общий лимит суммы до решения |
@@ -141,6 +141,8 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 | GovernanceDecision open | Policy, eligibility, weights, deadline | Decision + complete electorate snapshot |
 | GovernanceVote change | Eligibility, active options, deadline, version interval | Close old vote version + insert new version |
 | GovernanceDecision close | Quorum, tally, draw/revote state | result + draw + next round or close |
+
+Для review-open и всех downstream write commands обязателен общий протокол anchor locking: Project → ContributionInput → WorkLog → Contribution → прочие ресурсы. Любая команда, создающая downstream child, сначала блокирует соответствующий ContributionInput anchor; иначе невозможно гарантировать отсутствие phantom dependency при построении closure. После получения locks closure пересчитывается и проверяется lock registry.
 
 Для каждой команды нужно определить idempotency key/поведение повторного запроса на уровне application API. Это не заменяет DB constraints.
 
@@ -170,7 +172,7 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 6. Полная схема JSON и schema version для parameters_json, decision_rules, options, result.
 7. Определение ACTIVE для Membership/Participant/Assignments и conditional unique keys.
 8. Разрешённость интервалов AgreementVersion и GovernancePolicy; порядок публикации будущей версии.
-9. WorkLogCorrection lock registry: общий, typed или гибридный; FK на WorkLogCorrection; полный whitelist resource types; deterministic lock ordering.
+9. WorkLogCorrection lock registry: общий, typed или гибридный; FK на WorkLogCorrection; полный whitelist resource types; deterministic anchor-lock ordering и обязательность общего протокола для всех downstream writes.
 10. Уникальность GovernanceRandomDraw: нужен ли sequence_no для повторных жеребьёвок в одном раунде.
 11. Согласованность ResourceProvision/IPProvision cardinality (0..1) — физически обеспечивается UNIQUE(contribution_input_id).
 12. Balance: SQL VIEW в MVP или cache/snapshot после нагрузочного измерения.
