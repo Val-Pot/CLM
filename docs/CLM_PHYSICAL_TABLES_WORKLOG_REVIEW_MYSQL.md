@@ -232,7 +232,7 @@ CHECK constraints должны гарантировать, что ровно о�
 6. Создать AuditEvent с Actor, Correction, старым/новым Reviewer, action, reason и correlation id.
 7. COMMIT. Уникальный active_correction_id — окончательный конкурентный guard; конфликт уникальности означает отказ/повтор чтения, не разрешение второго активного назначения.
 
-Каждый ReviewItem decision и закрытие review повторно проверяют активное назначение, membership, role и CO-02. Не полагаться только на проверку при создании assignment.
+Каждый ReviewItem decision и закрытие review повторно проверяют активное назначение, membership, role и CO-02. Actor должен совпадать с reviewer_project_participant_id активного assignment; reviewed_by_user_id — с User этого ProjectParticipant. Не полагаться только на проверку при создании assignment.
 
 ### 6.3.4. Role/membership termination и история
 
