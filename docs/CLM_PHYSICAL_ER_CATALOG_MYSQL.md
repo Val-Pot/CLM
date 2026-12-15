@@ -264,6 +264,6 @@ RESOURCE_PROVISION и IP_PROVISION исключены из MVP решением 
 
 ## 8. Следующий шаг
 
-Каталог и пять поколоночных спецификаций содержат 52 предметные таблицы MVP после добавления work_log_correction_reviewer_assignments. Следующий этап — завершить поатрибутную сверку логической ER ↔ physical column specs, закрыть межпроектные FK/command guarantees, AgreementTerm.value, MethodVersion temporal semantics, DECIMAL precision, code catalogs, JSON schemas и WorkLog review lock whitelist.
+Каталог и пять поколоночных спецификаций содержат 52 предметные таблицы MVP после добавления work_log_correction_reviewer_assignments. Следующий этап — завершить поатрибутную сверку логической ER ↔ physical column specs, закрыть межпроектные FK/command guarantees, AgreementTerm.value, MethodVersion temporal semantics, DECIMAL precision, code catalogs, JSON schemas и полноту dependency closure относительно утверждённого WorkLog review lock whitelist.
 
 Supporting reference table balance_types и техническая Review Lock Registry не увеличивают число предметных таблиц. Balance в MVP реализуется SQL VIEW. DDL не создавать, пока Physical ER и матрица ограничений не пройдут полную сверку и не будут явно утверждены.
