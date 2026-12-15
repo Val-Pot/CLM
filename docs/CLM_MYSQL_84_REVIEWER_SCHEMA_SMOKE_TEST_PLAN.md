@@ -2,7 +2,7 @@
 
 **Status:** test specification only; not executable approval and not a production migration.  
 **Target:** exact pinned MySQL 8.4 patch release, InnoDB, strict SQL mode, `foreign_key_checks=1`, `check_constraint_checks=ON`.  
-**Branch baseline audited:** `physical/mysql-design`, HEAD `d0d7ac46fd76a2413076b9d9e5fa416a0a3b890b`.  
+**Schema-design baseline:** `physical/mysql-design`, commit `33d4ddbddaec2913f37b3755e621a5ddfda050b1`. Fixture files were added in subsequent test-only commits.  
 **Execution status:** NOT RUN. No MySQL server was available in this work session.
 
 ## 1. Purpose and boundaries
@@ -154,3 +154,100 @@ This smoke-test gate passes only when:
 6. exact patch version, SQL mode, test output and schema dump are retained as evidence.
 
 Until then, PT-11 remains **LOGICAL ENTITY APPROVED; COLUMN/INDEX/FK DESIGN CANDIDATE; DDL PENDING**. No production DDL, migration, or runtime-readiness claim follows from this specification.
+
+
+## 8. Test fixture files and run procedure
+
+The isolated fixture is stored separately from production schema documentation:
+
+- `tests/mysql84/reviewer_schema_smoke_fixture.sql` — creates the dedicated `clm_mysql84_reviewer_smoke` schema and six minimal InnoDB tables with candidate keys, composite FKs, CHECK constraints, and the STORED generated UNIQUE key.
+- `tests/mysql84/reviewer_schema_smoke_seed.sql` — inserts only valid positive-path data: two Projects, four Participants, four WorkLogs, three Corrections, two revoked assignment history rows, and two active assignments.
+
+The fixture deliberately omits unrelated business columns and tables. It is a narrow executable probe of the FK and generated-key mechanism, not a faithful complete production schema. The fixture uses a dedicated schema and contains no DROP statements. It is not safe to run against a production database. For a fresh repeat, remove the disposable test schema manually after retaining test output.
+
+Run from a shell with the MySQL 8.4 client:
+
+```sh
+mysql --default-character-set=utf8mb4 --show-warnings < tests/mysql84/reviewer_schema_smoke_fixture.sql
+mysql --default-character-set=utf8mb4 --show-warnings < tests/mysql84/reviewer_schema_smoke_seed.sql
+```
+
+Expected seed summary:
+- project_count = 2
+- participant_count = 4
+- work_log_count = 4
+- correction_count = 3
+- assignment_count = 4
+- active_assignment_count = 2
+- revoked_history_count = 2
+
+The grouped active-assignment query should return two Correction IDs, each with count 1. Save the initial server metadata row, all five `SHOW CREATE TABLE` outputs, and the seed summary with the exact MySQL patch version.
+
+### 8.1. Manual negative probes
+
+Run each statement separately after the positive seed. Each statement below is expected to fail; verify the error class/code and confirm the original fixture rows remain unchanged.
+
+Cross-Project Participant FK rejection:
+
+```sql
+INSERT INTO work_logs
+  (work_log_id, project_id, project_participant_id, work_item_id, started_at)
+VALUES
+  (UNHEX('00000000000000000000000000003001'),
+   UNHEX('00000000000000000000000000000001'),
+   UNHEX('00000000000000000000000000000021'),
+   NULL, '2026-12-15 13:00:00.000000');
+```
+
+Cross-Project WorkItem FK rejection:
+
+```sql
+INSERT INTO work_logs
+  (work_log_id, project_id, project_participant_id, work_item_id, started_at)
+VALUES
+  (UNHEX('00000000000000000000000000003002'),
+   UNHEX('00000000000000000000000000000001'),
+   UNHEX('00000000000000000000000000000011'),
+   UNHEX('00000000000000000000000000000201'),
+   '2026-12-15 13:01:00.000000');
+```
+
+Second active assignment for the same Correction (duplicate-key rejection):
+
+```sql
+INSERT INTO work_log_correction_reviewer_assignments
+  (work_log_correction_reviewer_assignment_id, project_id,
+   work_log_correction_id, reviewer_project_participant_id,
+   assigned_by_project_participant_id, assigned_at, assignment_reason)
+VALUES
+  (UNHEX('0000000000000000000000000000A005'),
+   UNHEX('00000000000000000000000000000001'),
+   UNHEX('0000000000000000000000000000C001'),
+   UNHEX('00000000000000000000000000000011'),
+   UNHEX('00000000000000000000000000000012'),
+   '2026-12-15 13:02:00.000000', 'Must be rejected');
+```
+
+Partial revocation metadata (CHECK rejection):
+
+```sql
+INSERT INTO work_log_correction_reviewer_assignments
+  (work_log_correction_reviewer_assignment_id, project_id,
+   work_log_correction_id, reviewer_project_participant_id,
+   assigned_by_project_participant_id, assigned_at, assignment_reason,
+   revoked_at, revoked_by_project_participant_id, revocation_reason)
+VALUES
+  (UNHEX('0000000000000000000000000000A006'),
+   UNHEX('00000000000000000000000000000001'),
+   UNHEX('0000000000000000000000000000C002'),
+   UNHEX('00000000000000000000000000000011'),
+   UNHEX('00000000000000000000000000000012'),
+   '2026-12-15 13:03:00.000000', 'Must be rejected',
+   '2026-12-15 13:04:00.000000', NULL, 'Missing revoker');
+```
+
+A full test run must add the remaining cases from Section 5 (Correction cross-Project source/replacement, Reviewer/assigner/revoker cross-Project references, invalid timestamp order, valid revoke-and-reassign, and RESTRICT deletes). Do not interpret the positive seed alone as a passing smoke test.
+
+## 9. Current execution state
+
+The fixture and positive seed were committed as test-only SQL. Static inspection confirmed that every `UNHEX(...)` literal in the seed has 32 hexadecimal characters. The local environment has no MySQL or MariaDB client, so SQL syntax, CREATE TABLE execution, FK enforcement, CHECK enforcement, generated-column indexing, and seed inserts have **not** been executed. The fixture remains unverified until run on the pinned MySQL 8.4 patch.
