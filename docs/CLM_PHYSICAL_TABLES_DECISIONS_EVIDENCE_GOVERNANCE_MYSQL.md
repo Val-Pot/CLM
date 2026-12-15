@@ -87,7 +87,6 @@
 | valid_to | DATETIME(6) | YES | UTC; > valid_from |
 | assigned_by_user_id | BINARY(16) | NO | FK → users |
 | reason | TEXT | NO | Основание назначения/перевода |
-| created_at | DATETIME(6) | NO | UTC |
 
 Ограничения:
 - ContributionInput и ProfileVersion принадлежат одному Project.
