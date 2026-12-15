@@ -548,6 +548,7 @@ Contribution представляет признанный вклад. Связ�
 - supersedes_valuation_id — FK → CONTRIBUTION_VALUATION, nullable.
 
 Оценки исторические и неизменяемые по содержанию. status имеет значения ACTIVE, SUPERSEDED, WITHDRAWN: новая запись создаётся ACTIVE; при пересмотре новая оценка и перевод предыдущей в SUPERSEDED выполняются атомарно; WITHDRAWN означает отзыв без замены. Смена статуса аудируется, а причина отзыва фиксируется в AuditEvent. ACTIVE означает текущую зафиксированную оценку, но не её утверждение или приёмку. Универсальный workflow утверждения оценки в MVP отсутствует; если AgreementContributionRule требует отдельного утверждения, его порядок должен быть прямо задан договорённостью и не выводится из статуса ContributionValuation. При supersedes_valuation_id обе оценки должны относиться к одному Contribution либо к непосредственно связанным версиям Contribution (новая Contribution supersedes прежнюю), иметь одинаковую currency_or_unit и одинаковый valuation_basis. Изменение valuation_basis или currency_or_unit создаёт отдельную серию оценки без supersedes-связи. UNIQUE(supersedes_valuation_id) исключает разветвление одной серии оценки.
+Для Contribution с несколькими ContributionSource оценка допускается только если каждый исходный ContributionInput имеет историческую ProfileAssignment со значением FULL. Обязательность оценки определяется по AgreementContributionRule каждого source input: все правила должны согласованно задавать одно значение valuation_required. Если значения конфликтуют, создание ContributionValuation и завершение соответствующей операции блокируются до устранения конфликта. Проверяется ProfileAssignment каждого источника, действовавший для соответствующего процесса; текущий Project profile не используется для ретроспективной оценки.
 
 ## 9. Исторический реестр
 
@@ -984,9 +985,11 @@ Workspace Administrator не получает автоматического д�
 3. Исторические назначения одного ContributionInput не пересекаются; одновременно действует не более одного назначения.
 4. Перевод процесса на новую версию — явная аудируемая операция; изменение текущей версии Project не меняет начатые процессы.
 5. BASIC запрещает MEASUREMENT_RECORD; EXTENDED и FULL допускают его только при требовании применимого правила и наличии MethodVersion.
-6. CONTRIBUTION_VALUATION допускается только в FULL и при наличии договорного основания.
-7. AGREEMENT_CONTRIBUTION_RULE не может требовать этап, недоступный текущему профилю.
-8. Профиль не заменяет AgreementContributionRule и не создаёт прав доступа.
+6. CONTRIBUTION_VALUATION допускается только если все source ContributionInput имеют историческую ProfileAssignment FULL и есть договорное основание.
+7. Для Contribution с несколькими источниками valuation_required должен совпадать во всех применимых AgreementContributionRule; конфликт блокирует оценку и завершение операции.
+8. Для каждого источника проверяется его историческая ProfileAssignment, а не текущий Project profile.
+9. AGREEMENT_CONTRIBUTION_RULE не может требовать этап, недоступный текущему профилю.
+10. Профиль не заменяет AgreementContributionRule и не создаёт прав доступа.
 
 ## 14.11. Ограничения Governance
 
