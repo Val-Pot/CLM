@@ -214,7 +214,7 @@ CHECK constraints должны гарантировать, что ровно о�
 
 Это позволяет хранить историю снятых блокировок и гарантировать не более одной активной блокировки на ресурс. Технически проверить поддержку generated columns и индексируемых выражений в выбранном MySQL 8.4 patch до DDL.
 
-Ограничение: resource_type/resource_id — полиморфная ссылка без обычного FK и не является окончательной реализацией. По PT-03 утверждён гибрид: общий краткоживущий Project serialization anchor плюс persistent resource locks с typed FK. До DDL определить whitelist ресурсов и соответствующие nullable typed FK columns; CHECK должен гарантировать ровно один typed FK на lock row и соответствие resource_type. Общие active resource keys должны исключать две активные блокировки одного объекта.
+Ограничение: resource_type/resource_id — полиморфная ссылка без обычного FK и не является окончательной реализацией. По PT-03 утверждён гибрид: общий краткоживущий Project serialization anchor плюс persistent resource locks с typed FK. Whitelist и typed FK columns согласованы пользователем (PT-03): CONTRIBUTION_INPUT, WORK_LOG, MEASUREMENT_RECORD, VERIFICATION_RECORD, ACCEPTANCE, CONTRIBUTION, CONTRIBUTION_VALUATION, LEDGER_ENTRY. CHECK гарантирует ровно один typed FK на lock row и соответствие resource_type; resource_id равен ID typed FK. Evidence не является отдельным lock resource. Общие active resource keys должны исключать две активные блокировки одного объекта.
 
 ### 7.2. Открытие review — транзакционный алгоритм
 
@@ -234,7 +234,7 @@ CHECK constraints должны гарантировать, что ровно о�
 
 Единый протокол сериализации обязателен для review-open и для любой команды, способной изменить dependency graph или содержимое ресурса closure:
 1. В начале транзакции команда блокирует Project anchor через SELECT ... FOR UPDATE. Для всех таких команд это обязательный первый anchor lock; Project-scoped write без него запрещён.
-2. Команда блокирует остальные необходимые anchor rows в порядке ContributionInput → WorkLog → Contribution → прочие типы; внутри типа — по бинарному UUID.
+2. Команда блокирует остальные необходимые anchor rows в порядке ContributionInput → ContributionInputValue → WorkLog → MeasurementRecord → VerificationRecord → Acceptance → Contribution → ContributionValuation → LedgerEntry; внутри типа — PK BINARY(16) по возрастанию.
 3. После получения locks команда проверяет active lock rows для всех ресурсов, которые собирается изменить или создать.
 4. Обычная команда отказывает при наличии lock чужого review. Команда с review context допускается только если correction совпадает с владельцем всех relevant locks и review открыт.
 5. Выполнить запись и audit в той же транзакции; commit освобождает краткоживущие InnoDB row locks, но не persistent review locks.
