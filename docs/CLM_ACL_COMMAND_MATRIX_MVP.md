@@ -823,3 +823,82 @@
 Balance остаётся SQL VIEW в MVP и не считается отдельной предметной таблицей.
 
 Итого документированный пооперационный проход: 46/51 предметных таблиц. Открытый вопрос L-01: владелец и permission для управления справочником BalanceType. Также нужно подтвердить project-level self-verification policy; логическая модель не устанавливает универсальный запрет самопроверки, в отличие от самоприёмки.
+
+
+## 2.47. GOVERNANCE_POLICIES
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Просмотр опубликованной/исторической Policy | governance.decision.view для Policy, связанной с доступным Decision; либо явно разрешённое Project read | Actor → GovernancePolicy | Project | Только Project scope; не открывает individual votes | По политике чтения |
+| Подготовка draft новой версии | governance.policy.manage | Уполномоченный Project actor → новая GovernancePolicy | Project | Новая версия; существующая Policy immutable; version_no уникален | Обязательный AuditEvent |
+| Одобрение новой Policy | governance.decision.create в рамках отдельного GovernanceDecision по действующей Policy | Участники, допущенные к этой категории решения → GovernanceDecision | Project | Policy не может одобрить сама себя; решение использует ранее действовавшую Policy | Audit vote/decision |
+| Публикация одобренной Policy | governance.policy.manage | Уполномоченный actor → GovernancePolicy | Project | approved_by_decision_id обязателен и ссылается на закрытое положительное Decision того же Project; valid_from может быть будущим; интервалы не пересекаются | Обязательный AuditEvent |
+| Изменение опубликованной Policy | Запрещено | — | — | Только новая версия; исторические Decision сохраняют ссылку на конкретную Policy | — |
+| Досрочное прекращение/отзыв Policy | **GAP G-01:** отдельный permission/переход не определён | Actor → Policy | Project | Не переписывать историю; до решения — deny | — |
+
+## 2.48. VOTING_WEIGHT_ASSIGNMENTS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Назначение веса | governance.weight.assign | Уполномоченный Project actor → ProjectParticipant | Project | Вес не выводится из роли, вклада, оценки или доли; обязателен reason; интервалы не перекрываются | Обязательный AuditEvent |
+| Изменение веса | governance.weight.assign | Actor → новая VotingWeightAssignment | Project | Закрыть прежний интервал и создать новый; не UPDATE истории | Обязательный AuditEvent |
+| Отзыв/закрытие назначения | governance.weight.assign | Actor → active assignment | Project | Закрыть valid_to; уже открытый Decision сохраняет свой electorate snapshot и applied_weight | Обязательный AuditEvent |
+| Просмотр собственного веса | Собственный ProjectParticipant + разрешённый Project read | User → собственные assignments | Project | Не раскрывает чужие назначения | По политике чтения |
+| Просмотр/листинг всех весов | governance.weight.assign либо явно назначенное governance read basis | Actor → assignments | Project | Только конкретный Project; не смешивать с индивидуальными голосами | Аудировать административный листинг |
+| Физическое удаление/перезапись | Запрещено | — | — | Исторические интервалы сохраняются | — |
+
+## 2.49. GOVERNANCE_DECISIONS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание draft Decision | governance.decision.create | Уполномоченный Project actor → GovernanceDecision | Project | Зафиксировать точную GovernancePolicy, category, subject, description, immutable options; допуск задаётся Policy, не ролью автоматически | Обязательный AuditEvent |
+| Открытие голосования | governance.decision.create | Уполномоченный actor → Decision + electorate snapshot | Project | Снимок создаётся атомарно; если snapshot не сформирован полностью, Decision не открывается; участник допускается только по decision_rules | Обязательный AuditEvent |
+| Просмотр Decision и агрегированного результата | governance.decision.view | Project actor → Decision | Project | Не раскрывает индивидуальные чужие голоса; random draw protocol входит в агрегированный audit view | По политике чтения |
+| Досрочное закрытие | governance.decision.close | Явно уполномоченный actor → open Decision | Project | До обычного deadline; обязательная причина; закрытый результат не редактируется | Обязательный AuditEvent |
+| Продление срока | governance.decision.extend | Явно уполномоченный actor → open Decision | Project | Только до текущего deadline; новый срок и причина обязательны; после истечения/закрытия запрещено | Обязательный AuditEvent |
+| Автоматическое закрытие/подсчёт | Trusted Governance system | System → Decision | Project | Атомарно с голосами/раундами; closed_by_user_id NULL для system close | System AuditEvent |
+| Изменение options/policy после открытия | Запрещено | — | — | Исходные options и pinned Policy immutable; исключение — вычисляемый список вариантов раунда из Draw history | — |
+
+## 2.50. GOVERNANCE_ELECTORATE_ENTRIES
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание electorate snapshot | Системная часть governance.decision.create при открытии | System → полный electorate set | Project | Один участник на Decision; фиксировать eligibility, reason, weight и captured_at; NOT_ELIGIBLE остаётся в snapshot, weight=0 если нет assignment | Audit в составе открытия |
+| Просмотр собственного snapshot entry | Собственный ProjectParticipant + governance.decision.view | User → собственная запись | Project | Участник видит собственную eligibility/weight, не чужие индивидуальные данные | По политике чтения |
+| Просмотр полного electorate snapshot | governance.decision.view | Project actor → snapshot | Project | Показывать состав/eligibility согласно Policy; не раскрывать individual votes | По политике чтения |
+| Изменение/удаление snapshot | Запрещено после открытия Decision | — | — | Snapshot общий для всех раундов и immutable | — |
+
+## 2.51. GOVERNANCE_VOTES
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Подача собственного голоса | governance.vote.cast + ELIGIBLE snapshot entry | User → собственный логический голос | Project/Decision/round | Только собственный ProjectParticipant; только до deadline; только активный option key текущего раунда либо ABSTAIN | Обязательный AuditEvent |
+| Изменение собственного голоса | governance.vote.cast | User → новая immutable vote version | Project/Decision/round | Закрыть предыдущую версию и создать новую атомарно; вес брать из snapshot, не из текущего assignment | Обязательный AuditEvent |
+| Отзыв собственного голоса | governance.vote.cast | User → новая version со статусом WITHDRAWN и vote_value NULL | Project/Decision/round | Только собственный голос до deadline; история сохраняется | Обязательный AuditEvent |
+| Просмотр собственного голоса/history | Собственный ProjectParticipant + governance.decision.view | User → собственные Vote versions | Project/Decision | Участник всегда видит собственные волеизъявления в доступном Decision | По политике чтения |
+| Просмотр чужих индивидуальных голосов | governance.vote.view_individual | Явно уполномоченный actor → чужие Vote versions | Project/Decision | Не выдаётся автоматически Founder/PM/Reviewer/Observer/Platform Operator; scope конкретного Decision; аудит обязателен | Обязательный AuditEvent |
+| Просмотр агрегированного результата | governance.decision.view | Project actor → aggregated tally | Project/Decision | Не раскрывать индивидуальные голоса | По политике чтения |
+| Изменение/удаление старой vote version | Запрещено | — | — | Только новая version; intervals non-overlapping and contiguous | — |
+
+## 2.52. GOVERNANCE_RANDOM_DRAWS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Проведение жеребьёвки | Trusted Governance system внутри close/count/next-round command | System → GovernanceRandomDraw | Project/Decision/round | CSPRNG; canonical candidate order; commitment/context; algorithm id/version; result immutable; seed disclosure per PT-08 | System AuditEvent |
+| Просмотр протокола жеребьёвки | governance.decision.view | Project actor → Draw | Project/Decision | Доступ к protocol не раскрывает индивидуальные голоса | По политике чтения |
+| Независимая проверка результата | governance.decision.view + доступ к завершённому protocol/revealed seed, когда раскрытие безопасно | Authorized auditor/Project actor → Draw evidence | Project/Decision | Повторное вычисление по сохранённым candidate order/algorithm/version/seed; не менять исход | Проверка аудируется |
+| Изменение/повторная запись Draw | Запрещено | — | — | Ошибка требует отдельной корректирующей governance procedure; исходная запись immutable | — |
+
+## 3. Финальный охват ACL command matrix
+
+Добавлены последние 6 предметных таблиц Governance:
+- governance_policies;
+- voting_weight_assignments;
+- governance_decisions;
+- governance_electorate_entries;
+- governance_votes;
+- governance_random_draws.
+
+В сумме с ранее документированными 45 предметными таблицами получается 51/51 предметная таблица MVP. BALANCE — SQL VIEW; BALANCE_TYPES — supporting reference catalog и не входит в 51. Review Lock Registry — техническая таблица, не предметная сущность.
+
+Открытый ACL gap G-01: досрочное прекращение GovernancePolicy. Операция остаётся deny-by-default до решения. Остальные Governance operations сопоставлены с существующими permissions или системными действиями; individual vote read остаётся отдельным `governance.vote.view_individual`.
