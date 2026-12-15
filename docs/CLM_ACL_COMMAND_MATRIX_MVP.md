@@ -508,6 +508,7 @@
 - work_log_revisions;
 - work_log_corrections;
 - work_log_correction_review_items;
+- work_log_correction_reviewer_assignments;
 - work_log_measurements;
 - evidence;
 - contribution_input_evidence;
@@ -684,7 +685,7 @@ Balance остаётся SQL VIEW в MVP и не считается отдель
 - governance_votes;
 - governance_random_draws.
 
-В сумме с ранее документированными 45 предметными таблицами получается 51/51 предметная таблица MVP. BALANCE — SQL VIEW; BALANCE_TYPES — supporting reference catalog и не входит в 51. Review Lock Registry — техническая таблица, не предметная сущность.
+В сумме с ранее документированными предметными таблицами и новой work_log_correction_reviewer_assignments command matrix охватывает 52/52 предметные таблицы MVP. BALANCE — SQL VIEW; BALANCE_TYPES — supporting reference catalog и не входит в предметный счёт. Review Lock Registry — техническая таблица, не предметная сущность.
 
 Открытый ACL gap G-01: досрочное прекращение GovernancePolicy. Операция остаётся deny-by-default до решения. Остальные Governance operations сопоставлены с существующими permissions или системными действиями; individual vote read остаётся отдельным `governance.vote.view_individual`.
 
