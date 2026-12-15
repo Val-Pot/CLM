@@ -1,6 +1,6 @@
 # CLM — Физическая модель MySQL
 
-**Статус:** рабочая редакция 0.1  
+**Статус:** рабочая редакция 0.2  
 **Целевая СУБД:** MySQL 8.4 LTS, InnoDB  
 **Основание:** утверждённые Domain Model, ER Model, Access Model, Scenario Validation, MVP Scope и Process Depth Spec.  
 **Назначение:** определить физические соглашения MySQL и стратегию реализации ограничений. Это не готовый DDL и не production-миграция.
@@ -45,7 +45,7 @@ MySQL 8.4 выбран как LTS-линейка: Oracle описывает LTS 
 - единые функции преобразования UUID ↔ BINARY(16);
 - в API и логах идентификаторы представляются канонической строкой;
 - не смешивать UUID_TO_BIN с разными параметрами byte order;
-- окончательно подтвердить UUIDv4 или UUIDv7 до выпуска DDL.
+- использовать UUIDv7 в BINARY(16), canonical RFC byte order без time-part swapping; до DDL зафиксировать codec implementation и golden test vectors.
 
 ### 3.2. Время и даты
 
@@ -218,7 +218,7 @@ stage_code и decision ограничиваются согласованными
 - SQLite-черновик не включён в эту ветку; действующая физическая спецификация разрабатывается для MySQL.
 - SQLite migrations 0001–0004 не применимы к MySQL и не изменялись.
 - MySQL DDL и миграции пока не создавались.
-- В логическую ER внесено одно согласованное уточнение P-01: ContributionSource теперь может ссылаться на конкретный ContributionInputValue; остальные логические правила в этой ветке не менялись.
+- Логическая ER синхронизирована с согласованными решениями: P-01 ContributionSource allocation, P-02 GovernancePolicy.approved_by_decision_id, P-09 BalanceType/balance_type_id, PD-02 Ledger value XOR, PD-09 mixed-source valuation, P-12 GovernanceVote.vote_value и другие утверждённые уточнения. Это изменения логической модели, не только физического отображения.
 - Следующий этап — полный Physical ER и матрица ограничений, не генерация непроверенного DDL.
 
 
@@ -236,21 +236,20 @@ stage_code и decision ограничиваются согласованными
 6. [Project Decisions, Process Profiles, Evidence и Governance](CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md).
 7. [Матрица физической целостности и межтабличных ограничений](CLM_PHYSICAL_INTEGRITY_MATRIX_MYSQL.md).
 8. [Реестр решений перед утверждением Physical ER](CLM_PHYSICAL_DECISION_REGISTER_MYSQL.md).
-9. [Результат первого аудита Physical ER](CLM_PHYSICAL_ER_AUDIT_MYSQL.md).
-8. [Первый аудит Physical ER и открытые вопросы](CLM_PHYSICAL_ER_AUDIT_MYSQL.md).
+9. [Результат аудита Physical ER](CLM_PHYSICAL_ER_AUDIT_MYSQL.md).
 
 ### Прогресс
 
-- Каталог охватывает 53 предметные base tables MVP; Balance отражён отдельно как производный VIEW/опциональный cache.
-- Поколоночные спецификации подготовлены для всех групп предметной модели, включая Project Decisions, Profile Assignments, Evidence и Governance; все 53 base table names сопоставлены с поколоночными разделами, дубликатов headings не обнаружено.
-- Первый проход независимой сверки выполнен: все 53 base table names сопоставлены с поколоночными разделами без пропусков/дубликатов; устранены расхождения по WorkLogCorrectionReview, stage codes, Ledger correction naming, Balance, WorkLogMeasurement и транзакционному review locking; уточнена UTC-семантика MySQL DATETIME.
-- Добавлен реестр продуктовых и технических решений PD-01…PD-05 и PT-01…PT-10 с рабочими рекомендациями; ни одно из них не считается утверждённым без подтверждения.
-- Технический механизм review lock registry описан как кандидат; его окончательная форма (общий/typed/hybrid) и whitelist resource types не утверждены.
+- Каталог охватывает 51 предметную MVP-таблицу; supporting reference table balance_types и техническая lock registry учитываются отдельно. Balance в MVP — SQL VIEW.
+- Поколоночные спецификации подготовлены для всех групп предметной модели; все 51 предметное имя сопоставлено с поколоночными разделами, дубликатов headings не обнаружено.
+- Выполнена документальная сверка Identity/ACL, Agreements/Input/Measurement, Project Decisions/Evidence/Governance, Recognition/Ledger и WorkLog/Review. Обнаруженные cross-project FK gaps, open typed locks, AgreementTerm mapping и DECIMAL/catalog details зафиксированы в аудите.
+- Реестр PD-01…PD-10 и PT-01…PT-10 отражает согласованные решения и параметры, остающиеся PENDING. Согласованные решения не должны повторно показываться как открытые.
+- Для review locks согласован гибрид: краткоживущий Project serialization anchor + persistent resource locks с typed FK. Whitelist resource types и полный deterministic lock order ещё не закрыты.
 - Открытые типы, длины, каталоги кодов, точности DECIMAL, интервальные правила и оставшиеся вопросы перечислены в матрице целостности и поколоночных документах.
 - DDL, MySQL migrations и тесты пока не создавались.
 - SQLite migrations 0001–0004 остаются историческими и не переносятся механически.
-- Логическая модель не менялась.
+- Логическая ER обновлялась только для явно согласованных решений; изменения синхронизируются с каталогом, поколоночными спецификациями и integrity matrix.
 
 ### Следующий этап
 
-Продолжить attribute-by-attribute сверку логической ER с физическими спецификациями. Приоритетные блокеры аудита: P-02 approval provenance GovernancePolicy, P-03 applied_weight для NOT_ELIGIBLE, P-09 balance_type в LedgerEntry, P-10 логическое определение ResourceProvision/IPProvision и P-11 valuation для Contribution с несколькими источниками/профилями и P-12 семантика GovernanceVote.vote_value. Затем закрыть остальные предметные и технические решения из реестра и представить Physical ER на утверждение. DDL не создавать до этого утверждения.
+Следующий проход: закрыть межпроектную целостность association tables, подтвердить физическое отображение AgreementTerm.value, определить whitelist typed locks, затем завершить DECIMAL/code catalogs/JSON schemas и провести независимую повторную проверку всех 51 таблиц и supporting tables. После этого представить Physical ER на явное утверждение. DDL и MySQL migrations не создавать до этого утверждения.
