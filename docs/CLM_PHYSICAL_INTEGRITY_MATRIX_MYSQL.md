@@ -236,7 +236,7 @@ CHECK применяется только к значениям одной ст�
 | work_log_revisions | JSON_TYPE(previous_values) = 'OBJECT' |
 | work_log_corrections | correction_type=REPLACE требует replacement_work_log_id, отличающийся от source; CANCEL требует NULL; COMPLETED/NO_CHANGE_REQUIRED требуют reviewer/time; NOT_APPLICABLE требует NULL reviewer/time |
 | work_log_correction_review_items | stage_code ↔ typed source/replacement FK matrix; rationale обязателен для NO_CHANGE_REQUIRED/NOT_APPLICABLE; reviewer/time при принятом decision |
-| work_log_correction_reviewer_assignments | revoked_at/by/reason all NULL or all NOT NULL; revoked_at > assigned_at; generated active_correction_id = correction_id iff active |
+| work_log_correction_reviewer_assignments | revoked_at/by/reason all NULL or all NOT NULL; revoked_at > assigned_at; generated active_correction_id = correction_id iff active; after revoke only revocation fields mutable |
 | work_log_measurements | included_quantity IS NULL OR included_quantity > 0; generated unique key для не более одной NULL/full row на WorkLog; запрет partial rows вместе с full row и sum(included_quantity) <= WorkLog.quantity — транзакционные проверки |
 | evidence | size_bytes IS NULL OR size_bytes >= 0; checksum — NULL либо 32-byte SHA-256 digest (BINARY(32)) |
 | measurement_records, verification_records, acceptances, contributions, contribution_valuations | запрет self-supersedes; статусы ограничены каталогом; UNIQUE(predecessor) обеспечивает линейность |
