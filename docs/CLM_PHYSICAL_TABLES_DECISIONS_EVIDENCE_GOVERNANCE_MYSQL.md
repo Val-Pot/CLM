@@ -305,7 +305,8 @@
 | candidates | JSON | NO | Канонический упорядоченный список |
 | algorithm_id | VARCHAR(64) ASCII | NO | |
 | algorithm_version | VARCHAR(32) ASCII | NO | |
-| seed | VARBINARY(128) | NO | Достаточный для воспроизведения |
+| seed_commitment | BINARY(32) | NO | SHA-256 commitment с domain separation и Project/Decision/round context |
+| revealed_seed | VARBINARY(128) | YES | Заполняется после завершения Draw, когда раскрытие безопасно |
 | selected_candidate | VARCHAR(128) ASCII | NO | Выбранный вариант |
 | drawn_at | DATETIME(6) | NO | UTC |
 
