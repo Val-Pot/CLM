@@ -232,7 +232,7 @@ CHECK constraints должны гарантировать, что ровно о�
 
 ### 6.3.3. Транзакционный алгоритм назначения/замены
 
-1. START TRANSACTION; lock Project serialization anchor (SELECT projects ... FOR UPDATE), then SELECT WorkLogCorrection FOR UPDATE. All Reviewer assignment, reassignment, review decision/closure and ProjectRole/ProjectParticipant termination commands use the same lock order.
+1. START TRANSACTION; lock Project serialization anchor (SELECT projects ... FOR UPDATE). If the command touches downstream closure resources, lock every required typed resource anchor first in the PT-03 order. Then lock WorkLogCorrection FOR UPDATE, followed as needed by ReviewerAssignment/ReviewItem/ReviewLockRegistry rows, ProjectParticipant and ProjectRoleAssignment. Commands skip resource classes they do not touch but never acquire an earlier class after a later one.
 2. Проверить, что downstream_review_status не NOT_APPLICABLE и review ещё открыт.
 3. Проверить Actor: active ProjectParticipant, активная роль FOUNDER/PROJECT_MANAGER, contribution.review.work и ASSIGN_REVIEWER guard.
 4. Проверить target: active ProjectParticipant того же Project, active ProjectRole REVIEWER, отсутствие CO-02.
@@ -245,7 +245,8 @@ CHECK constraints должны гарантировать, что ровно о�
 ### 6.3.4. Role/membership termination и история
 
 - Команда потери ProjectRole REVIEWER или завершения ProjectParticipant начинает с Project serialization anchor.
-- Затем блокирует все WorkLogCorrection rows с активными assignment данного ProjectParticipant в порядке work_log_correction_id (BINARY(16) ascending), после чего блокирует ProjectParticipant и соответствующие ProjectRoleAssignment/membership rows.
+- После anchor выполняется current read списка затрагиваемых Correction IDs (не блокирующее чтение только для построения lock set); затем блокируются соответствующие WorkLogCorrection rows в порядке work_log_correction_id (BINARY(16) ascending), связанные ReviewerAssignment rows, ProjectParticipant, затем ProjectRoleAssignment/membership rows.
+- Если одна транзакция одновременно меняет downstream closure resources и Reviewer lifecycle, она сначала блокирует все необходимые PT-03 typed resource rows в глобальном порядке, затем Correction/ReviewerAssignment/ReviewItem/ReviewLockRegistry, затем Participant и RoleAssignment. Запрещено сначала блокировать Correction/Participant/Role и позднее брать PT-03 resource lock.
 - В той же транзакции закрывает все активные assignment rows (revoked_at/by/reason) и выполняет изменение роли/участия. При конфликте транзакция откатывается целиком.
 - Назначение/отзыв/замена не переписывают reviewer, assigning actor, assigned_at или assignment_reason. После закрытия разрешено заполнить только revoked_at, revoked_by_project_participant_id и revocation_reason.
 - Ранее принятые ReviewItem decisions остаются immutable и сохраняются; новый Reviewer продолжает только undecided items. Если replacement не назначен, review остаётся открытым.
@@ -310,14 +311,15 @@ CHECK constraints должны гарантировать, что ровно о�
 
 ### 7.4. Закрытие review
 
-1. START TRANSACTION.
-2. SELECT WorkLogCorrection FOR UPDATE.
-3. Проверить, что каждый item получил допустимое решение и обязательное rationale.
-4. Проверить полный охват всех шести стадий.
-5. Проверить reviewer и reviewed_at.
-6. Установить released_at для всех lock rows данной WorkLogCorrection.
-7. Перевести downstream_review_status в COMPLETED или NO_CHANGE_REQUIRED.
-8. COMMIT.
+1. START TRANSACTION; lock Project serialization anchor первым.
+2. Прочитать typed resource IDs из lock registry для данной Correction; если закрытие сопровождается записью/пересмотром downstream resources, заблокировать их в PT-03 порядке. При чистом закрытии без изменения ресурсов typed resource locks не требуются.
+3. SELECT WorkLogCorrection FOR UPDATE, затем active ReviewerAssignment, ReviewItems и lock registry rows.
+4. Проверить, что каждый item получил допустимое решение и обязательное rationale.
+5. Проверить полный охват всех шести стадий.
+6. Проверить reviewer и reviewed_at.
+7. Установить released_at для всех lock rows данной WorkLogCorrection.
+8. Перевести downstream_review_status в COMPLETED или NO_CHANGE_REQUIRED.
+9. COMMIT.
 
 Снятие блокировок и закрытие review атомарны. Повторное закрытие должно быть идемпотентно либо возвращать однозначный конфликт статуса.
 
@@ -392,3 +394,28 @@ CHECK constraints должны гарантировать, что ровно о�
 - CHECK may reference columns of the same row, including generated columns, but cannot use subqueries or columns from other tables. Therefore same-Project constraints belong in composite FK, while role status/CO-02 remain command-level checks. См. [CHECK Constraints](https://dev.mysql.com/doc/refman/8.4/en/create-table-check-constraints.html).
 
 Документация подтверждает допустимость выбранных механизмов в общем виде; она не доказывает успешность конкретного CREATE TABLE набора. DDL smoke test на MySQL 8.4 LTS остаётся обязательным gate.
+
+
+## 7.6. Единый глобальный порядок блокировок PT-03 + Reviewer lifecycle
+
+Для всех команд, работающих внутри одного Project, Project serialization anchor является первой блокировкой. После него применяется единый полный порядок ниже. Команда берёт только те классы строк, которые ей нужны, но не вправе переходить к более раннему классу после захвата более позднего.
+
+1. `PROJECT` — serialization anchor.
+2. PT-03 typed resources в следующем порядке, внутри каждого типа PK BINARY(16) ascending: `CONTRIBUTION_INPUT` → `CONTRIBUTION_INPUT_VALUE` → `WORK_LOG` → `MEASUREMENT_RECORD` → `VERIFICATION_RECORD` → `ACCEPTANCE` → `CONTRIBUTION` → `CONTRIBUTION_VALUATION` → `LEDGER_ENTRY`.
+3. `WORK_LOG_CORRECTION` — correction rows, внутри типа PK ascending.
+4. `WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT` — assignment history rows.
+5. `WORK_LOG_CORRECTION_REVIEW_ITEM` — item rows.
+6. `REVIEW_LOCK_REGISTRY` — persistent lock rows.
+7. `PROJECT_PARTICIPANT`.
+8. `PROJECT_ROLE_ASSIGNMENT` (и membership/role rows, если они меняются; внутри типа — PK ascending).
+
+Правила применения:
+- Review-open: Project → полный PT-03 closure → создание Correction/ReviewItems/lock rows; новые строки ещё не требуют row lock до вставки.
+- Reviewer assign/reassign и ReviewItem metadata decision: Project → Correction → ReviewerAssignment → ReviewItem (если меняется) → AuditEvent.
+- ReviewItem decision, создающий/изменяющий downstream typed resource: Project → все затрагиваемые typed resources в PT-03 порядке → Correction → ReviewerAssignment → ReviewItem → lock registry.
+- Review close: Project → при необходимости PT-03 resources (только если они изменяются) → Correction → ReviewerAssignment → ReviewItems → ReviewLockRegistry.
+- Reviewer role/membership loss: Project → список Correction IDs получить current read → Correction rows sorted → ReviewerAssignment rows → ProjectParticipant → ProjectRoleAssignment/membership. Если команда также меняет downstream typed resources, их блокировки должны предшествовать Correction.
+- До получения Project anchor нельзя выполнять обычные consistent reads, влияющие на решение. После anchor использовать locking/current reads. Deadlock/timeout означает rollback всей транзакции и ограниченный retry с повторным получением anchor и повторной проверкой.
+- Project anchor сериализует все согласованные Project-scoped commands; обход command service/anchor запрещён. Межпроектные команды должны брать несколько Project anchors в порядке project_id BINARY(16) ascending до любых дочерних locks.
+
+Этот порядок заменяет прежнюю неполную формулу `PROJECT → WORK_LOG_CORRECTION → PROJECT_PARTICIPANT_ROLE`. Он не меняет PT-03 whitelist; он добавляет Reviewer lifecycle после PT-03 resource classes.
