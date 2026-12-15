@@ -752,7 +752,7 @@ Seed policy:
 
 | ID | Обязательная проверка | Результат при конфликте |
 |---|---|---|
-| CO-01 Self-verification | `VerificationRecord.verifier_project_participant_id` не совпадает с `ContributionInput.project_participant_id` | Deny; self-verification запрещена безусловно |
+| CO-01 Self-verification | `VerificationRecord.verified_by_participant_id` не совпадает с `ContributionInput.project_participant_id` | Deny; self-verification запрещена безусловно |
 | CO-02 WorkLogCorrection review | Actor, принимающий решение по review item, не является автором WorkLogCorrection и не является владельцем исходного WorkLog | Deny; нужен независимый Reviewer; без него review остаётся открытым |
 
 Обе проверки выполняются по immutable ProjectParticipant identity. Совпадение User display name/alias не является критерием.
@@ -763,3 +763,11 @@ Seed policy:
 `U-01`, `W-01…W-03`, `P-01…P-03`, `D-01`, `R-01/R-02`, `A-01/A-02`, `C-01`, `M-01…M-04`, `I-01…I-03`, `E-01…E-03`, `L-01`, `G-01`, а также CO-01/CO-02.
 
 Это закрывает design decisions, но не завершает реализацию. Остаются артефакты исполнения: точная role→permission seed mapping, scope validator, command-level authorization tests и transaction/conflict tests. До их создания и прохождения нельзя заявлять ACL runtime readiness.
+
+
+### 4.6. Нормативная серверная проверка self-verification и correction review
+
+- При создании VerificationRecord сравнивать `verified_by_participant_id` с `contribution_inputs.project_participant_id`; совпадение запрещено.
+- При открытии/назначении WorkLogCorrection review исключить `corrected_by_user_id` и User исходного WorkLog из списка Reviewer; существующая ER связывает автора correction с автором исходного WorkLog.
+- При каждой фиксации ReviewItem decision повторно проверять, что Actor не является автором Correction/исходного WorkLog. Не полагаться только на первоначальное назначение Reviewer.
+- Если независимый Reviewer не назначен, не принимать review decisions и не закрывать review; состояние остаётся PENDING/IN_PROGRESS.
