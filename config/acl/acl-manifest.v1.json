@@ -1055,8 +1055,21 @@
     "project_anchor_lock_required": true,
     "lock_order": [
       "PROJECT",
+      "CONTRIBUTION_INPUT",
+      "CONTRIBUTION_INPUT_VALUE",
+      "WORK_LOG",
+      "MEASUREMENT_RECORD",
+      "VERIFICATION_RECORD",
+      "ACCEPTANCE",
+      "CONTRIBUTION",
+      "CONTRIBUTION_VALUATION",
+      "LEDGER_ENTRY",
       "WORK_LOG_CORRECTION",
-      "PROJECT_PARTICIPANT_ROLE"
+      "WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT",
+      "WORK_LOG_CORRECTION_REVIEW_ITEM",
+      "REVIEW_LOCK_REGISTRY",
+      "PROJECT_PARTICIPANT",
+      "PROJECT_ROLE_ASSIGNMENT"
     ],
     "role_loss_closes_assignment_atomically": true,
     "assignment_record_immutable_except_revocation": true,
