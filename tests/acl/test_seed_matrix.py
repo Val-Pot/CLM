@@ -41,10 +41,10 @@ class ACLSeedMatrixTests(unittest.TestCase):
     def test_workspace_and_project_scope_are_not_crossed(self):
         for row in self.rows:
             if row["scope"] == "PROJECT":
-                self.assertNotIn(row["role_0"], {"AUTO", "OWN"}, row["code"])
+                self.assertEqual(row["role_0"], "—", row["code"])
             if row["scope"] == "WORKSPACE":
                 for i in range(1, 7):
-                    self.assertNotIn(row[f"role_{i}"], {"AUTO", "OWN"}, row["code"])
+                    self.assertEqual(row[f"role_{i}"], "—", row["code"])
 
     def test_only_audit_view_uses_both_scope(self):
         both = {row["code"] for row in self.rows if row["scope"] == "BOTH"}
