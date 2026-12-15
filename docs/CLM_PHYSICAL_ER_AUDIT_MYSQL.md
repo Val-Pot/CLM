@@ -265,3 +265,22 @@ ContributionValuation разрешена только если все source Con
 ## 6. Следующий шаг
 
 Следующий шаг: закрыть оставшиеся предметные решения (PD-04 AgreementTerm, DECIMAL, каталоги, JSON schemas, MethodVersion temporal semantics и Ledger reversal rules), определить whitelist/lock order Review Lock Registry и выполнить полную поатрибутную повторную сверку всех 51 предметных таблиц и supporting tables. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
+
+
+## 1.1. Согласованные решения, не означающие утверждение Physical ER
+
+Пользователь согласовал все предложенные варианты по PD-04, PD-05, PD-08, LedgerCorrection и PT-02…PT-10. Они зафиксированы в Decision Register и соответствующих физических спецификациях.
+
+- AgreementTerm: HOURLY_RATE → rate_amount + currency_code; RISK_COEFFICIENT → risk_coefficient; CHECK исключает смешанное заполнение.
+- MethodVersion validity — DATE и [valid_from, valid_to); GovernancePolicy — future scheduling без пересечений и approval по ранее действующей Policy.
+- LedgerCorrection — полное сторно, same measurement form and balance dimensions; replacement optional; entry_type/sign mapping открыт.
+- DECIMAL — отдельные смысловые группы без промежуточного округления; точные p/s/ranges открыты.
+- Review Lock Registry — утверждены typed whitelist и глобальный lock order; полнота closure и MySQL 8.4 DDL tests открыты.
+- JSON — object + schema_version и backward-compatible readers; concrete schemas открыты.
+- Codes — VARCHAR+CHECK для закрытых кодов, lookup tables для расширяемых; полный inventory открыт.
+- Evidence — 25 MiB initial limit, PDF/JPEG/PNG/WebP, server-side sniffing, SHA-256.
+- Random draw — context-bound seed commitment and safe reveal.
+- Retention — archive without deleting historical facts; legal retention period open.
+- Migrations — versioned forward-only runner, history/checksum, separate deployment, backup and clean-install/upgrade/restore tests.
+
+Аудит остаётся незавершённым: эти решения не утверждают полную поатрибутную сверку 51 предметной таблицы, ACL по каждой операции, физические ограничения и транзакционные тесты. MySQL DDL не создаётся до отдельного явного утверждения Physical ER.
