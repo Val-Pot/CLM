@@ -1,6 +1,6 @@
 # CLM — Матрица физической целостности MySQL
 
-**Статус:** рабочая редакция 0.2  
+**Статус:** рабочая редакция 0.3  
 **Целевая СУБД:** MySQL 8.4 LTS / InnoDB  
 **Назначение:** междокументная сверка каталога и поколоночных спецификаций с логической ER-моделью. Это контрольный документ перед утверждением Physical ER; не DDL.
 
@@ -305,7 +305,8 @@ CHECK не заменяет:
 13. WorkLog review lock architecture приведена к согласованному гибриду Project anchor + persistent typed FK; whitelist typed resources остаётся открытым.
 14. PD-11: простые association tables используют supporting project_id + composite FK; сложные цепочки остаются transactional domain commands под Project anchor.
 15. PD-11 не меняет логическую ER: supporting project_id — физические integrity columns, не новые бизнес-атрибуты.
-16. В открытых списках удалены уже согласованные вопросы: UUID version/byte order, Balance implementation, applied_weight for NOT_ELIGIBLE, quantity/amount XOR, GovernancePolicy approval provenance, Resource/IP provisioning scope и mixed-source valuation.
+16. PD-11 добавляет project_id в agreement_parties, project_decision_participants, contribution_input_profile_assignments, contribution_input_evidence, measurement_evidence, governance_electorate_entries и measurement_records как supporting integrity columns.
+17. В открытых списках удалены уже согласованные вопросы: UUID version/byte order, Balance implementation, applied_weight for NOT_ELIGIBLE, quantity/amount XOR, GovernancePolicy approval provenance, Resource/IP provisioning scope и mixed-source valuation.
 
 ## 9. Следующий шаг
 
