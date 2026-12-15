@@ -789,7 +789,7 @@ Seed policy:
 | Назначение Reviewer | contribution.review.work + ASSIGN_REVIEWER | Founder/PM → Reviewer assignment | Project/Correction | Active membership; target active ProjectParticipant с ProjectRole REVIEWER; CO-02 исключает автора Correction и владельца исходного WorkLog; один active assignment | Обязательный AuditEvent |
 | Отзыв Reviewer | contribution.review.work + ASSIGN_REVIEWER | Founder/PM → active assignment | Project/Correction | Причина обязательна; отзыв немедленно прекращает доступ; history retained | Обязательный AuditEvent |
 | Замена Reviewer | contribution.review.work + ASSIGN_REVIEWER | Founder/PM → assignment history | Project/Correction | Закрыть старое и создать новое назначение в одной транзакции; не более одного active assignment | Обязательный AuditEvent |
-| Просмотр/ведение review | contribution.review.view / contribution.review.work | Assigned Reviewer → Correction closure / ReviewItems | Project/Correction | Проверять active assignment и dependency closure при каждом запросе; CO-02 повторно при каждом item decision | Read audit / обязательный AuditEvent |
+| Просмотр/ведение review | contribution.review.view / contribution.review.work | Assigned Reviewer → Correction closure / ReviewItems | Project/Correction | Проверять active assignment, same Project, active membership/role и dependency closure при каждом запросе; Actor каждого item decision/close должен совпадать с назначенным ProjectParticipant/User; CO-02 повторно при каждом item decision | Read audit / обязательный AuditEvent |
 
 ### 2.53.3. Логическая модель assignment history
 
