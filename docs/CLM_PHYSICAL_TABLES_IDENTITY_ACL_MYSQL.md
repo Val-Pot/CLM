@@ -180,7 +180,7 @@
 | project_id | BINARY(16) | NO | FK → projects |
 | delegator_participant_id | BINARY(16) | NO | FK → project_participants; должен относиться к project_id |
 | delegate_user_id | BINARY(16) | NO | FK → users |
-| permission_code | VARCHAR(96) ASCII | NO | Должен ссылаться на разрешённый project permission code |
+| permission_code | VARCHAR(96) ASCII | NO | FK → permissions(code); дополнительно scope_type должен быть PROJECT |
 | object_type | VARCHAR(64) ASCII | YES | Ограничение области делегирования |
 | object_id | BINARY(16) | YES | Nullable; полиморфная ссылка без обычного FK |
 | valid_from | DATETIME(6) | NO | UTC |
@@ -195,7 +195,7 @@
 
 Проверки:
 - delegator_participant_id относится к тому же project_id;
-- permission_code существует и имеет scope PROJECT;
+- permission_code ссылается на permissions.code и имеет scope PROJECT;
 - object_type и object_id либо оба NULL, либо оба заданы;
 - valid_to > valid_from, если задан;
 - revoked_at не раньше created_at;
@@ -219,7 +219,7 @@
 | delegation_id | BINARY(16) | YES | FK → delegations |
 | context_reference | VARCHAR(255) | YES | Внешняя/внутренняя корреляционная ссылка |
 
-AUDIT_EVENTS append-only. Изменение и удаление записей запрещено приложению; дополнительная защита — BEFORE UPDATE/DELETE triggers и отдельный DB principal без прав UPDATE/DELETE, если это совместимо с миграциями и retention policy.
+Если одновременно заданы workspace_id и project_id, Project должен принадлежать указанному Workspace; это проверяется составным FK/транзакционной командой. AUDIT_EVENTS append-only. Изменение и удаление записей запрещено приложению; дополнительная защита — BEFORE UPDATE/DELETE triggers и отдельный DB principal без прав UPDATE/DELETE, если это совместимо с миграциями и retention policy.
 
 Для делегированной операции фиксируются фактический actor_user_id и delegation_id. AuditEvent не заменяет журнал бизнес-версий.
 
