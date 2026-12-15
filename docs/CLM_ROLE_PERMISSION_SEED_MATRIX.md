@@ -56,7 +56,7 @@
 | `contribution_input.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | EXPLICIT | — | — | Founder baseline; PM, Reviewer, Observer — explicit read assignment. |
 | `evidence.upload` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Upload permission не даёт права attach к чужому parent. |
 | `evidence.attach_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Только к собственному ContributionInput. |
-| `evidence.view` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | EXPLICIT | — | — | Отдельный доступ к binary; не выводится автоматически из metadata read. |
+| `evidence.view` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | EXPLICIT | EXPLICIT | — | — | Contributor OWN только для собственного Evidence при owner + parent visibility + Project scope + active membership; остальные grants — explicit. |
 | `measurement.evidence.attach` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Отдельное право на Evidence→MeasurementRecord. |
 | `measurement.create` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | — | — | — | Stage-specific; Reviewer получает только отдельным назначением. |
 | `measurement.view` | PROJECT | — | AUTO | EXPLICIT | OWN | EXPLICIT | EXPLICIT | — | — | Founder baseline; Contributor own; PM, Reviewer, Observer explicit. |
@@ -111,3 +111,22 @@
 - Новые permissions: 0.
 - Новые сущности/атрибуты ER: 0.
 - MySQL DDL/seed migration: не создавались.
+
+
+## 6. Утверждённые ACL decision constraints
+
+### 6.1. Role assignment allowlists
+
+| Assigning role | Allowed target ProjectRole codes |
+|---|---|
+| FOUNDER | PROJECT_MANAGER, CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT |
+| PROJECT_MANAGER | CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT |
+| REVIEWER / CONTRIBUTOR / OBSERVER / CONSULTANT | none |
+
+FOUNDER нельзя назначить/отозвать обычной role assignment command; изменение состава Founder — только collective ProjectDecision. Self-assignment запрещён. Target должен быть active ProjectParticipant того же Project.
+
+### 6.2. Reviewer assignment
+Reviewer назначается на конкретную WorkLogCorrection, не на весь Project. Хранится отдельная assignment history entity; максимум одно active assignment. Назначение выполняется Founder/PM через contribution.review.work + ASSIGN_REVIEWER guard. Reviewer должен иметь active ProjectRole REVIEWER и active ProjectParticipant. CO-02 проверяется при назначении и каждом item decision. Reassignment атомарно закрывает прежнее назначение и создаёт новое.
+
+### 6.3. Delegation transferability
+Единственный transferable permission: contribution_input.create_for_other. Все остальные permission codes non-transferable. Делегатор обязан иметь исходный grant напрямую; delegated grant нельзя передавать дальше. Scope и срок не расширяются.
