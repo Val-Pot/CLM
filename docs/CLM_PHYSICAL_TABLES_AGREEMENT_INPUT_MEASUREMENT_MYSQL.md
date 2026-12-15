@@ -206,14 +206,14 @@ PD-04 согласовано: расчётно значимые значения
 | recorded_at | DATETIME(6) | NO | UTC |
 | status | VARCHAR(32) ASCII | NO | Включает ACTIVE и SUPERSEDED |
 | created_by_user_id | BINARY(16) | NO | FK → users |
-| supersedes_measurement_record_id | BINARY(16) | YES | Self-FK; одна линейная цепочка |
+| supersedes_measurement_record_id | BINARY(16) | YES | Composite self-FK (contribution_input_id, supersedes_measurement_record_id) → measurement_records(contribution_input_id, measurement_record_id) |
 
 Ограничения:
 - BASIC, EXTENDED и FULL определяются по действующей для конкретного ContributionInput записи ContributionInputProfileAssignment: BASIC запрещает MeasurementRecord; EXTENDED/FULL допускают его только при measurement_required и наличии применимой MethodVersion.
 - При пересмотре создаётся новая запись; старая получает SUPERSEDED.
-- UNIQUE(supersedes_measurement_record_id) исключает двух непосредственных преемников; MySQL допускает несколько NULL.
-- Новая и предыдущая записи относятся к одному ContributionInput.
-- Самоссылка запрещена CHECK; совпадение ContributionInput и корректность цепочки — серверная транзакция/триггер.
+- UNIQUE(contribution_input_id, measurement_record_id) — candidate key для composite self-FK; UNIQUE(supersedes_measurement_record_id) исключает двух непосредственных преемников; MySQL допускает несколько NULL.
+- Composite self-FK гарантирует, что новая и предыдущая записи относятся к одному ContributionInput.
+- Самоссылка запрещена CHECK; корректность цепочки и циклы — серверная транзакция/триггер.
 - После фиксации запись неизменяема по измеренному результату и основанию.
 
 ## 15. Открытые решения до DDL
