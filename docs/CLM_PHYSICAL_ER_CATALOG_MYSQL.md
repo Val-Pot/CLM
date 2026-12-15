@@ -163,7 +163,7 @@ WorkLogRevision, WorkLogCorrectionReviewItem, GovernanceVote и LedgerCorrection
 2. VERIFICATION;
 3. ACCEPTANCE;
 4. CONTRIBUTION;
-5. CONTRIBUTION_VALUATION;
+5. VALUATION;
 6. LEDGER.
 
 Для каждой стадии отдельно определить nullable source FK и nullable replacement FK; для LEDGER replacement-ссылкой является LedgerCorrection. CHECK-ограничения связывают stage_code с разрешённой комбинацией FK. Для одного correction и одного логического source result допускается один item.
