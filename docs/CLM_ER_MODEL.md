@@ -316,15 +316,40 @@ ProjectParticipant определяет Project для WorkLog. Если work_it
 - corrected_by_user_id — FK → USER;
 - corrected_at;
 - downstream_review_status — NOT_APPLICABLE, PENDING, IN_PROGRESS, COMPLETED или NO_CHANGE_REQUIRED;
-- review_summary — структурированный итог по применимым downstream-стадиям, NULL до закрытия review;
 - reviewed_by_user_id — FK → USER, nullable до закрытия review;
 - reviewed_at — nullable до закрытия review.
 
-Для REPLACE создаётся новая WorkLog с теми же Project, ProjectParticipant и contribution_input_id (включая NULL); created_by_user_id новой записи совпадает с автором исходной. Исходная запись получает статус SUPERSEDED. Для CANCEL без замены исходная запись получает статус CANCELLED. На одну исходную WorkLog допускается не более одной непосредственной WorkLogCorrection; replacement_work_log_id также уникален, чтобы одна WorkLog не имела нескольких исходных записей-родителей. Цепочка дальнейших исправлений строится от новой записи. Записи со статусами CANCELLED и SUPERSEDED терминальны и не редактируются повторно. Если contribution_input_id не NULL, создание WorkLogCorrection атомарно открывает downstream review со статусом PENDING; review нельзя закрыть до фиксации исхода каждой применимой стадии. Для WorkLog без ContributionInput устанавливается NOT_APPLICABLE. Review может перейти в IN_PROGRESS, COMPLETED или NO_CHANGE_REQUIRED; NO_CHANGE_REQUIRED допустим только при явном обосновании отсутствия влияния. review_summary фиксирует для каждой существующей стадии исходный результат, решение (REVISED или NO_CHANGE_REQUIRED), созданную замену/коррекцию либо причину отсутствия изменений. Стадии, отсутствующие по профилю или AgreementContributionRule, явно отмечаются как NOT_APPLICABLE. Пока review открыт, связанные downstream-результаты сохраняются, но получают вычисляемую семантическую пометку review_pending и не отображаются как окончательно подтверждённые; для Contribution, объединяющего несколько ContributionInput, пометка действует, если затронут хотя бы один источник. Для затронутого ContributionInput новые обычные downstream-операции блокируются до закрытия review; разрешены только действия самого review. Пометка вычисляется по незакрытой WorkLogCorrection и не хранится как изменяемый статус каждой исторической записи. reviewed_by_user_id и reviewed_at обязательны при закрытии.
+Для REPLACE создаётся новая WorkLog с теми же Project, ProjectParticipant и contribution_input_id (включая NULL); created_by_user_id новой записи совпадает с автором исходной. Исходная запись получает статус SUPERSEDED. Для CANCEL без замены исходная запись получает статус CANCELLED. На одну исходную WorkLog допускается не более одной непосредственной WorkLogCorrection; replacement_work_log_id также уникален, чтобы одна WorkLog не имела нескольких исходных записей-родителей. Цепочка дальнейших исправлений строится от новой записи. Записи со статусами CANCELLED и SUPERSEDED терминальны и не редактируются повторно. Если contribution_input_id не NULL, создание WorkLogCorrection атомарно открывает downstream review со статусом PENDING; review нельзя закрыть до фиксации исхода каждой применимой стадии. Для WorkLog без ContributionInput устанавливается NOT_APPLICABLE; review items не создаются, reviewed_by_user_id и reviewed_at остаются NULL. Review может перейти PENDING → IN_PROGRESS → COMPLETED или NO_CHANGE_REQUIRED; NO_CHANGE_REQUIRED допустим только если ни один item не получил REVISED и все решения имеют обоснование. Для каждого существующего downstream-результата создаётся отдельный WORK_LOG_CORRECTION_REVIEW_ITEM с типизированной ссылкой на исходную запись и, при REVISED, на новую версию или LedgerCorrection. Для стадии без предыдущих результатов создаётся один stage-level item: NOT_APPLICABLE, если стадия не предусмотрена профилем/AgreementContributionRule; NO_EXISTING_RESULT, если стадия применима, но ещё не выполнялась. Для существующей записи допустимы REVISED или NO_CHANGE_REQUIRED; последнее требует rationale. Сводка review строится из review items и не хранится отдельным свободным полем. Пока review открыт, связанные downstream-результаты сохраняются, но получают вычисляемую пометку review_pending и не отображаются как окончательно подтверждённые; для Contribution, объединяющего несколько ContributionInput, пометка действует, если затронут хотя бы один источник. Для затронутого ContributionInput новые обычные downstream-операции блокируются до закрытия review; разрешены только действия самого review. Один источник или зависимый downstream-объект не может одновременно входить в два открытых review: пересекающаяся WorkLogCorrection отклоняется до закрытия предыдущего review. reviewed_by_user_id и reviewed_at обязательны при закрытии COMPLETED или NO_CHANGE_REQUIRED; для NOT_APPLICABLE они остаются NULL.
 
 Само исправление не изменяет автоматически MeasurementRecord, VerificationRecord, Acceptance, Contribution, ContributionValuation или ContributionLedgerEntry. Если требуется пересчёт, создаётся новая MeasurementRecord, supersedes_measurement_record_id которой указывает на прежний результат; новые WorkLogMeasurement связывают новую WorkLog только с новой MeasurementRecord. Добавлять новые WorkLogMeasurement к уже существующей MeasurementRecord после её фиксации запрещено. Проверка и приёмка пересматриваются новыми записями с supersedes-ссылками; Contribution и ContributionValuation — новыми версиями с lineage-ссылками; Ledger — только через CONTRIBUTION_LEDGER_CORRECTION с обязательным сторно и необязательной заменой. Все прежние записи и связи сохраняются.
 
-### 6.3. CONTRIBUTION_INPUT
+#### 6.2.3. WORK_LOG_CORRECTION_REVIEW_ITEM
+
+Нормализованная фиксация результата проверки одной downstream-стадии в рамках WorkLogCorrection:
+
+- work_log_correction_review_item_id — PK;
+- work_log_correction_id — FK → WORK_LOG_CORRECTION;
+- stage_code — MEASUREMENT, VERIFICATION, ACCEPTANCE, CONTRIBUTION, VALUATION или LEDGER;
+- source_measurement_record_id — FK → MEASUREMENT_RECORD, nullable;
+- replacement_measurement_record_id — FK → MEASUREMENT_RECORD, nullable;
+- source_verification_record_id — FK → VERIFICATION_RECORD, nullable;
+- replacement_verification_record_id — FK → VERIFICATION_RECORD, nullable;
+- source_acceptance_id — FK → ACCEPTANCE, nullable;
+- replacement_acceptance_id — FK → ACCEPTANCE, nullable;
+- source_contribution_id — FK → CONTRIBUTION, nullable;
+- replacement_contribution_id — FK → CONTRIBUTION, nullable;
+- source_contribution_valuation_id — FK → CONTRIBUTION_VALUATION, nullable;
+- replacement_contribution_valuation_id — FK → CONTRIBUTION_VALUATION, nullable;
+- source_ledger_entry_id — FK → CONTRIBUTION_LEDGER_ENTRY, nullable;
+- ledger_correction_id — FK → CONTRIBUTION_LEDGER_CORRECTION, nullable;
+- decision — NULL до рассмотрения; REVISED, NO_CHANGE_REQUIRED, NOT_APPLICABLE или NO_EXISTING_RESULT;
+- rationale — nullable; обязательно для NO_CHANGE_REQUIRED и NOT_APPLICABLE;
+- reviewed_by_user_id — FK → USER, nullable до принятия решения по item;
+- reviewed_at — nullable до принятия решения по item.
+
+Для REVISED и NO_CHANGE_REQUIRED item ссылается ровно на одну исходную запись соответствующего stage_code; для REVISED дополнительно обязателен ровно один соответствующий replacement FK (для LEDGER — ledger_correction_id). Replacement MeasurementRecord, VerificationRecord, Acceptance, Contribution и ContributionValuation обязаны иметь supersedes-FK на исходную запись; LedgerCorrection.source_entry_id обязан совпадать с source_ledger_entry_id. Для NO_CHANGE_REQUIRED replacement FK отсутствует и rationale обязателен. Для NOT_APPLICABLE и NO_EXISTING_RESULT все source/replacement FK отсутствуют; rationale обязателен для NOT_APPLICABLE. Для каждой стадии создаётся item на каждую существующую исходную запись; если исходных записей нет, создаётся ровно один stage-level item с NOT_APPLICABLE или NO_EXISTING_RESULT. Решение item неизменяемо после фиксации.
+
+## 6.3. CONTRIBUTION_INPUT
 
 - contribution_input_id — PK;
 - project_id — FK → PROJECT;
@@ -707,6 +732,7 @@ erDiagram
     USER ||--o{ WORK_LOG : creates
     WORK_LOG ||--o{ WORK_LOG_REVISION : revision_history
     WORK_LOG ||--o| WORK_LOG_CORRECTION : source
+    WORK_LOG_CORRECTION ||--o{ WORK_LOG_CORRECTION_REVIEW_ITEM : reviews
     WORK_LOG o|--o| WORK_LOG_CORRECTION : replacement
     MEASUREMENT_RECORD o|--o| MEASUREMENT_RECORD : supersedes
     PROJECT ||--o{ CONTRIBUTION_INPUT : records
@@ -791,7 +817,7 @@ erDiagram
 
 Изоляция Workspace должна обеспечиваться не только фильтрами интерфейса, но и обязательной проверкой контекста при чтении и изменении данных.
 
-## 13. Решения по ER-01—ER-19
+## 13. Решения по ER-01—ER-20
 
 Ниже зафиксированы решения логического уровня. Они не заменяют последующее уточнение бизнес-правил и физической реализации.
 
@@ -816,6 +842,7 @@ erDiagram
 | ER-17 | WORK_LOG получает nullable FK на CONTRIBUTION_INPUT; если WORK_LOG участвует в WORK_LOG_MEASUREMENT, прямая связь обязательна и должна вести к тому же CONTRIBUTION_INPUT, что и MEASUREMENT_RECORD. | Зафиксировано. Один WorkLog связан максимум с одним ContributionInput; один ContributionInput может объединять несколько WorkLog. Для WorkLog без прямой связи WORK_LOG_MEASUREMENT запрещён. |
 | ER-18 | Исправление WORK_LOG использует историю WORK_LOG_REVISION до блокировки и отдельную WORK_LOG_CORRECTION после блокировки. | Зафиксировано: до первой downstream-записи автор может исправлять/отменять WorkLog с аудитом; после блокировки — только REPLACE/CANCEL с обязательной причиной. Физическое удаление и автоматическое переписывание связанных результатов запрещены. |
 | ER-19 | WorkLogCorrection запускает обязательный пересмотр всех затронутых downstream-результатов, а не только измерения. | Зафиксировано: новые VerificationRecord, MeasurementRecord, Acceptance, Contribution и ContributionValuation связываются с предыдущими версиями; учётное влияние исправляется через LedgerCorrection. Для каждой применимой стадии фиксируется изменение либо обоснованное отсутствие изменения; review обязателен к закрытию. |
+| ER-20 | Результат downstream review нормализован по каждой стадии; пересекающиеся review сериализуются. | Зафиксировано: WORK_LOG_CORRECTION_REVIEW_ITEM фиксирует исходную запись, решение, обоснование и замену; для отсутствующих стадий используется NOT_APPLICABLE или NO_EXISTING_RESULT. Один ContributionInput и любой зависимый downstream-объект не могут одновременно входить в два открытых review. |
 
 ### 13.1. Уточнения к ограничениям сущностей
 
@@ -836,7 +863,9 @@ erDiagram
 15. VERIFICATION_RECORD.supersedes_verification_id и ACCEPTANCE.supersedes_acceptance_id, если указаны, должны ссылаться на запись того же ContributionInput; UNIQUE по каждому supersedes-FK исключает разветвление истории.
 16. CONTRIBUTION.supersedes_contribution_id, если указан, должен ссылаться на Contribution того же Project, ProjectParticipant и ContributionType; UNIQUE(supersedes_contribution_id) исключает разветвление. Предыдущая версия получает SUPERSEDED.
 17. CONTRIBUTION_VALUATION.supersedes_valuation_id, если указан, должен ссылаться на сопоставимую оценку того же Contribution либо непосредственно предыдущей версии Contribution; валюта/единица и basis должны быть сопоставимы. UNIQUE(supersedes_valuation_id) исключает разветвление серии оценок.
-18. WORK_LOG_CORRECTION с ненулевым contribution_input_id открывает обязательный downstream review; review_summary может быть NULL до закрытия, но обязателен при закрытии вместе с исходом всех применимых стадий. Пока review открыт, затронутые downstream-результаты отображаются как review_pending, а новые обычные downstream-операции по этому ContributionInput блокируются. WorkLogCorrection без ContributionInput имеет downstream_review_status=NOT_APPLICABLE. Для закрытого review обязательны reviewed_by_user_id и reviewed_at.
+18. WORK_LOG_CORRECTION с ненулевым contribution_input_id открывает обязательный downstream review; каждый существующий downstream-результат и каждая из шести стадий покрываются WORK_LOG_CORRECTION_REVIEW_ITEM. Для стадии без записей используется один item NOT_APPLICABLE или NO_EXISTING_RESULT. Review закрывается только после фиксации решений по всем items. Пока review открыт, затронутые downstream-результаты отображаются как review_pending, а новые обычные downstream-операции по этому ContributionInput блокируются. WorkLogCorrection без ContributionInput имеет downstream_review_status=NOT_APPLICABLE, без review items и без reviewed_by_user_id/reviewed_at. Для закрытого review обязательны reviewed_by_user_id и reviewed_at.
+19. WORK_LOG_CORRECTION_REVIEW_ITEM: stage_code соответствует ровно одной typed source/replacement паре. Для REVISED обязателен source и replacement соответствующего типа; replacement должен ссылаться на source через supersedes-FK, а для LEDGER — LedgerCorrection.source_entry_id должен совпадать с source_ledger_entry_id. Для NO_CHANGE_REQUIRED обязателен source, replacement отсутствует, rationale обязателен. Для NOT_APPLICABLE и NO_EXISTING_RESULT все source/replacement FK отсутствуют; rationale обязателен для NOT_APPLICABLE. Каждый существующий downstream source record включается в один item review; если записей по стадии нет, создаётся один stage-level item. Решение item после фиксации неизменно.
+20. Открытие review атомарно фиксирует полный набор downstream-записей, связанных с ContributionInput, включая все зависимые Contribution, ContributionValuation и LedgerEntry. Один ContributionInput и любой source downstream-объект могут входить не более чем в один открытый review. Создание WorkLogCorrection с пересекающейся областью блокируется до закрытия существующего review; проверка пересечения и создание review выполняются в одной сериализуемой транзакции.
 ## 14. Минимальный ACL — сущности и ограничения
 
 ### 14.1. Независимые отношения участия
@@ -964,4 +993,4 @@ Workspace Administrator не получает автоматического д�
 6. **ACL-01 — изменение состава Founder:** один Founder не может единолично назначить или снять другого; изменение состава требует коллективной процедуры по GovernancePolicy. ACL-01…ACL-08 закрыты в Access Model.
 7. **Downstream review после WorkLogCorrection:** для связанного ContributionInput обязателен пересмотр каждой существующей downstream-стадии; новые результаты версионируются через supersedes-связи, Ledger исправляется через LedgerCorrection, а закрытие review требует полного stage-by-stage итога. ACL-11 разделяет просмотр/закрытие review и права на создание результатов.
 
-Сквозная проверка Domain Model, ER Model, Scenario Validation и Access Model выполнена. Перед окончательным закрытием логической модели остаётся определить порядок пересмотра уже проверенных, принятых или признанных вкладов при WorkLogCorrection, если меняется основание ранее выполненных операций. Остальные открытые вопросы Governance и расчётного контура не блокируют MVP и остаются явно отложенными. Физическую схему и DDL не начинать до закрытия downstream-пересмотра и отдельного решения о переходе к физическому проектированию.
+Сквозная проверка Domain Model, ER Model, Scenario Validation и Access Model выполнена. Полный downstream review включён в MVP и нормализован через WORK_LOG_CORRECTION_REVIEW_ITEM; до физического проектирования остаётся финальная проверка логической согласованности и отдельное решение о переходе к DDL. Вопросы Governance и расчётного контура, явно отложенные за пределы MVP, не блокируют текущую логическую модель.
