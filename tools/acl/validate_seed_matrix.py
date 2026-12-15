@@ -152,6 +152,10 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
     # Founder is column 1: own-only operational rights require the Contributor role.
     if any(row["role_1"] == "OWN" for row in rows):
         errors.append("Founder inherits OWN grants; require Contributor role or explicit grant")
+    # Access Model requires explicit work_log.view_project for Observer.
+    observer_worklog = by_code.get("work_log.view_project")
+    if observer_worklog and observer_worklog["role_5"] != "EXPLICIT":
+        errors.append("Observer work_log.view_project must be EXPLICIT per Access Model")
     for code in ELEVATED:
         row = by_code.get(code)
         if row is None:
