@@ -369,7 +369,7 @@ ProjectParticipant определяет Project для WorkLog. Если work_it
 2. Reviewer должен быть active ProjectParticipant того же Project и иметь действующий ProjectRole REVIEWER на момент назначения и при каждом действии в review.
 3. Назначающий должен быть active ProjectParticipant с ролью FOUNDER или PROJECT_MANAGER, иметь contribution.review.work и пройти command action guard ASSIGN_REVIEWER. Allowlist target role не заменяет permission check.
 4. Reviewer не может быть автором WorkLogCorrection или владельцем исходной WorkLog (CO-02).
-5. CO-02 проверяется повторно при каждом решении WORK_LOG_CORRECTION_REVIEW_ITEM, а не только при назначении.
+5. Каждый ReviewItem decision выполняется только назначенным reviewer_project_participant_id; reviewed_by_user_id должен соответствовать его User. CO-02 проверяется повторно при каждом решении, а не только при назначении.
 6. При отзыве назначения, потере Reviewer role или завершении ProjectParticipant доступ прекращается. Закрытие assignment и изменение role/membership выполняются атомарно, чтобы не оставлять блокирующее active назначение.
 7. Замена Reviewer атомарно закрывает прежнее назначение и создаёт новое. Назначение Reviewer вне Founder/PM assigner allowlist запрещено.
 8. WorkLogCorrection с downstream_review_status=NOT_APPLICABLE не может иметь Reviewer assignment.
