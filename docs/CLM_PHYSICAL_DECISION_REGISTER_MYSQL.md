@@ -114,7 +114,7 @@
 
 | ID | Область | Кандидатное решение | Статус |
 |---|---|---|---|
-| PT-11 | `work_log_correction_reviewer_assignments` | Отдельная предметная history table; FK на WorkLogCorrection и ProjectParticipant reviewer/assigner; generated active_correction_id + UNIQUE для одного активного назначения; same-Project, assigned Actor identity, active role/membership и CO-02 проверяются транзакционной command boundary; Project → Correction → Participant/Role lock order; revoke/reassignment атомарны | LOGICAL ENTITY APPROVED; COLUMN/INDEX/FK DESIGN CANDIDATE; DDL PENDING |
+| PT-11 | `work_log_correction_reviewer_assignments` | Отдельная history table; project_id scope key + composite FK цепочка WorkLog → Correction → Assignment и Participant reviewer/assigner/revoker; generated active_correction_id + UNIQUE; active roles, Actor identity и CO-02 — command boundary; Project → Correction(s) → Participant/Role lock order; revoke/reassignment атомарны | LOGICAL ENTITY APPROVED; COLUMN/INDEX/FK DESIGN CANDIDATE; DDL PENDING |
 
 - Assignment history не создаёт отдельную сущность WorkLogCorrectionReview: lifecycle и ReviewItem остаются в существующих таблицах.
 - Потеря роли REVIEWER или active ProjectParticipant должна атомарно закрыть активное назначение, иначе уникальный active key будет блокировать последующее назначение.
