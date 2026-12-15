@@ -26,18 +26,19 @@
 | created_at | DATETIME(6) | NO | UTC |
 | created_by_user_id | BINARY(16) | NO | FK → users |
 
-Agreement принадлежит одному Project. Добавить UNIQUE(project_id, agreement_id) как candidate key для составных FK от project-scoped children.
+Agreement принадлежит одному Project. UNIQUE(project_id, agreement_id) — обязательный candidate key для составных FK от project-scoped children.
 
 ## 3. AGREEMENT_PARTIES
 
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
 | agreement_party_id | BINARY(16) | NO | PK |
-| agreement_id | BINARY(16) | NO | FK → agreements |
-| project_participant_id | BINARY(16) | NO | FK → project_participants |
+| project_id | BINARY(16) | NO | Supporting scope column; не новый логический атрибут |
+| agreement_id | BINARY(16) | NO | Composite FK (project_id, agreement_id) → agreements(project_id, agreement_id) |
+| project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id) |
 | party_role | VARCHAR(64) ASCII | NO | Каталог ролей стороны уточнить |
 
-Ограничение-кандидат UNIQUE(agreement_id, project_participant_id, party_role). ProjectParticipant должен относиться к тому же Project, что и Agreement. В текущем наборе колонок это межтабличное условие не обеспечено FK: требуется либо добавить supporting project_id для двух составных FK, либо явно принять транзакционную проверку/trigger. Не считать одиночные FK достаточными. В MVP сторона — физическое лицо через ProjectParticipant; LegalEntity не добавлять.
+UNIQUE(agreement_id, project_participant_id, party_role). Supporting project_id обеспечивает два составных FK и гарантирует на уровне БД, что Agreement и ProjectParticipant принадлежат одному Project. project_id — физический integrity column, его значение берётся из Agreement в команде создания и не редактируется отдельно. В MVP сторона — физическое лицо через ProjectParticipant; LegalEntity не добавлять.
 
 ## 4. AGREEMENT_VERSIONS
 
@@ -198,7 +199,8 @@ PD-04 согласовано: расчётно значимые значения
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
 | measurement_record_id | BINARY(16) | NO | PK |
-| contribution_input_id | BINARY(16) | NO | FK → contribution_inputs |
+| project_id | BINARY(16) | NO | Supporting scope column; composite FK с contribution_input_id; не новый логический атрибут |
+| contribution_input_id | BINARY(16) | NO | Composite FK (project_id, contribution_input_id) → contribution_inputs(project_id, contribution_input_id) |
 | method_version_id | BINARY(16) | NO | FK → method_versions |
 | measured_value | DECIMAL(p,s) | NO | p/s не выбраны |
 | unit | VARCHAR(64) ASCII | NO | Единица измерения |
@@ -209,6 +211,8 @@ PD-04 согласовано: расчётно значимые значения
 | supersedes_measurement_record_id | BINARY(16) | YES | Composite self-FK (contribution_input_id, supersedes_measurement_record_id) → measurement_records(contribution_input_id, measurement_record_id) |
 
 Ограничения:
+- UNIQUE(project_id, measurement_record_id) — candidate key для project-scoped MeasurementEvidence links.
+- project_id копируется из ContributionInput в одной команде создания; менять его отдельно запрещено.
 - BASIC, EXTENDED и FULL определяются по действующей для конкретного ContributionInput записи ContributionInputProfileAssignment: BASIC запрещает MeasurementRecord; EXTENDED/FULL допускают его только при measurement_required и наличии применимой MethodVersion.
 - При пересмотре создаётся новая запись; старая получает SUPERSEDED.
 - UNIQUE(contribution_input_id, measurement_record_id) — candidate key для composite self-FK; UNIQUE(supersedes_measurement_record_id) исключает двух непосредственных преемников; MySQL допускает несколько NULL.
