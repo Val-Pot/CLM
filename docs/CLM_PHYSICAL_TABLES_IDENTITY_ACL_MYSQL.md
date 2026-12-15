@@ -336,3 +336,148 @@
 - Полиморфные object_type/object_id в Delegation и AuditEvent не являются обычными FK; принадлежность и тип проверяются command service.
 - ACL не должен реализовываться как произвольный policy engine в MVP; используется централизованная проверка permission + scope + membership/party/delegation + object/project consistency.
 
+
+
+### 17.4. Утверждённые решения ACL-AUD-01…ACL-AUD-12
+
+Пользователь принял пакет решений целиком. Следующие правила являются нормативными для MVP; неизвестное permission или отсутствие основания означает отказ.
+
+#### Каталог новых permissions
+
+Добавить в permission seed-каталог:
+
+| Permission | Scope | Назначение |
+|---|---|---|
+| `delegation.manage` | PROJECT | Создание и отзыв Delegation в пределах передаваемых полномочий |
+| `evidence.upload` | PROJECT | Загрузка нового Evidence |
+| `measurement.evidence.attach` | PROJECT | Привязка Evidence к MeasurementRecord |
+| `audit.view` | PROJECT / WORKSPACE | Просмотр журнала в соответствующем scope |
+| `workspace.role.assign` | WORKSPACE | Назначение и отзыв WorkspaceRoleAssignment |
+| `project.restore` | PROJECT | Восстановление архивного Project |
+| `project.export` | PROJECT | Экспорт данных Project |
+
+Существующие permissions сохраняются:
+- `evidence.attach_own` — привязка собственного Evidence к собственному ContributionInput;
+- `evidence.view` — чтение бинарного содержимого Evidence;
+- `ledger.adjust` — создание пользовательской LedgerCorrection;
+- `project.participant.manage`, `project.role.assign`, `project.archive` — без изменения базового назначения.
+
+Не добавлять в MVP отдельные `evidence.metadata.view`, `contribution.view`, `valuation.view`, отдельное permission для чтения WorkLogCorrection или LedgerCorrection. Чтение наследуется по правилам ниже.
+
+Для `audit.view` создать два scope-варианта в каталоге/назначениях: WORKSPACE и PROJECT; реализация проверяет соответствующий scope. Если физическая модель требует уникального кода, использовать один permission code со scope assignment, а не дублировать код.
+
+#### ACL-AUD-01 — Delegation lifecycle
+
+- `delegation.manage` требуется для создания и отзыва Delegation.
+- Делегировать можно только конкретные permissions, которые делегатор вправе передать; scope не может быть шире собственного.
+- Обязательны Project, permission, object scope (если применим) и конечный срок действия.
+- Самоделегирование, self-escalation и субделегирование запрещены.
+- Отзыв немедленно прекращает использование Delegation; история сохраняется.
+- Создание, отзыв и использование делегирования аудируются.
+
+#### ACL-AUD-02 — Evidence metadata
+
+- Метаданные Evidence доступны только через родительскую запись, к которой у пользователя уже есть право чтения, либо через явно разрешённую операцию управления Evidence.
+- Самостоятельный общий каталог/поиск Evidence не открывается автоматически.
+- Бинарное содержимое дополнительно требует `evidence.view`.
+- Отдельный `evidence.metadata.view` не вводится.
+
+#### ACL-AUD-03 — Evidence upload/link
+
+- `evidence.upload` — загрузка нового объекта Evidence.
+- `evidence.attach_own` — привязка собственного Evidence к собственному ContributionInput.
+- `measurement.evidence.attach` — привязка Evidence к MeasurementRecord при наличии права на соответствующую MeasurementRecord.
+- Для обеих связей обязательны owner/project checks; чужой Evidence нельзя присоединить только на основании знания его ID.
+- Обычный пользователь не удаляет бинарный объект; отвязка/отзыв доступа — отдельная аудируемая операция по полномочию на родительский объект.
+- Повторная привязка проверяется на допустимость и идемпотентность.
+
+#### ACL-AUD-04 — AuditEvent
+
+- `audit.view` разрешает чтение AuditEvent только в соответствующем Workspace/Project scope.
+- Founder и Project Manager не получают это право автоматически только из названия роли.
+- Platform Operator не получает деловой доступ к журналу автоматически.
+- Просмотр и экспорт аудита сами аудируются.
+- Секреты аутентификации и избыточное содержимое Evidence в журнал не включаются.
+
+#### ACL-AUD-05 — WorkLog history
+
+- Автор при активном ProjectParticipant видит собственные WorkLog и историю собственных corrections/revisions.
+- `work_log.view_project` разрешает чтение WorkLog и correction history в пределах Project.
+- Reviewer видит только объекты назначенного review и его dependency closure.
+- Отдельное permission для чтения WorkLogCorrection/WorkLogRevision не вводится.
+- После выхода из Project доступ прекращается по ACL-12.
+
+#### ACL-AUD-06 — Ledger
+
+- `ledger.view_own` — чтение собственного Ledger при активном ProjectParticipant.
+- `ledger.view_project` — чтение Ledger проекта в разрешённом scope.
+- `ledger.adjust` разрешает только LedgerCorrection: полное reversal и необязательный replacement; не даёт права произвольно создавать/изменять/удалять LedgerEntry.
+- Первичная Ledger posting при recognition является системной частью `contribution.recognize`.
+- Иные системные записи создаются только соответствующей доменной командой с доверенным system principal.
+- Чтение LedgerCorrection и её причин наследуется от права чтения соответствующего Ledger.
+- LedgerEntry остаётся append-only; корректировка создаёт новые записи, не переписывая исходную.
+
+#### ACL-AUD-07 — Contribution/Valuation read
+
+- Чтение Contribution и связанной Valuation наследуется от разрешённого Project access и доступа к связанной Contribution/Agreement/Review в рамках объектной видимости.
+- Founder — в пределах Project access; PM и Reviewer — в рамках назначенных полномочий и dependency closure.
+- Contributor — собственные Contribution и только явно открытые ему сведения.
+- Valuation видна только субъектам, которым разрешено видеть соответствующую Contribution и экономические данные.
+- Read permission не даёт права recognize, value или correct.
+- Отдельные `contribution.view` и `valuation.view` не вводятся.
+
+#### ACL-AUD-08 — WorkspaceRoleAssignment
+
+- `workspace.member.manage` управляет членством: invite/add/status/exit.
+- `workspace.role.assign` управляет назначением и отзывом WorkspaceRoleAssignment.
+- Запрещены self-escalation и назначение роли шире собственных полномочий.
+- Все изменения аудируются.
+- Workspace Administrator не получает автоматический доступ к Project data.
+
+#### ACL-AUD-09 — ProjectParticipant/ProjectRoleAssignment
+
+- `project.participant.manage` управляет приглашением/добавлением участника, статусом, выходом и lifecycle членства.
+- `project.role.assign` управляет назначением/отзывом ProjectRoleAssignment.
+- Изменение состава Founder выполняется только через существующую коллективную процедуру ProjectDecision; прямой обход запрещён.
+- Self-escalation запрещён; история assignments сохраняется.
+- Выход прекращает доступ, но не удаляет факты и историю.
+
+#### ACL-AUD-10 — Archive/Restore/Export/Retention
+
+- `project.archive` — архивирование.
+- `project.restore` — восстановление после проверки целостности.
+- `project.export` — экспорт.
+- Retention выполняется отдельной административной процедурой с отдельным техническим principal/ролью и обязательным аудитом; это не обычное Project permission.
+- Архивирование не удаляет исторические факты, UUID, связи, Evidence metadata или AuditEvent.
+- Restore не возвращает автоматически прежние права участникам, которые вышли из Project.
+- Platform Operator не получает автоматически право читать деловые данные.
+
+#### ACL-AUD-11 — Role → permission seed mapping
+
+Следующие наборы — минимальные стартовые границы seed mapping, а не вывод прав из имени роли. Seed validator обязан проверять scope и отсутствие запрещённых комбинаций. Назначение сверх указанных границ требует отдельного явного решения.
+
+- **Founder:** базовые Project governance/manage permissions, необходимые для управления Project и участия в коллективных решениях; изменение состава Founder — только через ProjectDecision. Не выдавать автоматически `audit.view`, `ledger.adjust`, `delegation.manage`, `project.restore`.
+- **Project Manager:** только явно делегированные/назначенные project-management permissions; не получает автоматически Founder governance powers, `audit.view`, `ledger.adjust`, `project.restore`.
+- **Contributor:** own operations — `work_log.create_own`, `work_log.edit_own`, `work_log.cancel_own`, `work_log.correct_own`, `contribution_input.create_own`, `contribution_input.view_own`, `evidence.upload`, `evidence.attach_own`, `ledger.view_own` — с обязательными own/scope checks.
+- **Reviewer:** `contribution.review.view`, `contribution.review.work`, `contribution.review.close` и только те stage-specific permissions, которые прямо нужны для назначенного review. Самоприёмка запрещена.
+- **Observer:** read-only в пределах явно разрешённого Project scope; не получает write, governance-vote, ledger-adjust или delegation permissions.
+- **Workspace Administrator:** только Workspace-scope permissions, включая управление членством/ролями в рамках назначенных полномочий; никаких Project permissions автоматически.
+- **Platform Operator:** технические операции эксплуатации; никаких деловых Workspace/Project permissions по умолчанию.
+
+Список выше задаёт минимальную модель, а не исчерпывающий grant каждого существующего кода. Не перечисленные permissions не выдаются автоматически; полный seed mapping должен быть оформлен отдельной таблицей и пройти проверку против реального каталога ролей и permissions.
+
+#### ACL-AUD-12 — Own-read и выход из Project
+
+- Пока ProjectParticipant активен, пользователь может читать собственные WorkLog, ContributionInput, статусы и разрешённые сведения Ledger по соответствующим own permissions.
+- После выхода доступ прекращается, включая собственные исторические данные и correction history.
+- Исторические данные сохраняются.
+- Повторное вступление открывает доступ только в пределах текущих permissions и текущего участия.
+- По истечении Delegation прекращается доступ, основанный только на этой Delegation.
+
+#### Общие правила
+
+- Отсутствие или неоднозначность permission/scope/membership/delegation/object relationship означает отказ.
+- Любая команда проверяет субъект, объект, scope, активность членства, self/conflict constraints и delegation до изменения данных.
+- Значимые успехи и отказы аудируются; события аудита неизменяемы.
+- Новые permissions должны быть добавлены в seed-каталог с точным scope и проверены на отсутствие конфликтов.
+- Утверждение этих правил не заменяет пооперационный реестр команд по 51 MVP-таблице и не означает готовность Physical ER к утверждению.
