@@ -16,7 +16,7 @@
 9. ContributionValuation создаётся только при отдельной необходимости оценки.
 10. ContributionLedgerEntry отражает учётное событие; Balance рассчитывается из реестра.
 
-Если AgreementContributionRule отсутствует, цепочка останавливается после регистрации ContributionInput и Evidence: MeasurementRecord, Acceptance и Contribution не создаются до появления применимого правила.
+Если AgreementContributionRule отсутствует, цепочка останавливается после регистрации ContributionInput и Evidence: MeasurementRecord, VerificationRecord, Acceptance и Contribution не создаются до появления применимого правила.
 
 Не каждый сценарий требует измерения или оценки. ContributionInput не подменяется MeasurementRecord.
 
@@ -215,12 +215,12 @@
 
 **Результат:** перевод возможен только как отдельное аудируемое действие; история не переписывается.
 
-### C1. Разные типы вкладов в одном Project
+### P7. Разделение проверки и принятия\n\n- После регистрации факта и Evidence уполномоченный проверяющий при необходимости создаёт VerificationRecord.\n- Результат проверки: VERIFIED, NOT_VERIFIED или NEEDS_CLARIFICATION.\n- Acceptance создаётся отдельной операцией по AgreementContributionRule и не подменяется VerificationRecord.\n- VerificationRecord сам по себе не создаёт Contribution и не даёт права на Ledger.\n- Повторная проверка создаёт новую запись с ссылкой supersedes_verification_id; прежняя запись сохраняется.\n\n**Результат:** проверка доказательств и решение о принятии разделены в модели, истории и ACL.\n\n### P8. Совместимость профиля и договорного правила\n\n- BASIC допускает регистрацию, Evidence, проверку и предусмотренную правилом Acceptance, но не MeasurementRecord.\n- EXTENDED дополнительно допускает MeasurementRecord при наличии MethodVersion и требования правила.\n- FULL дополнительно допускает ContributionValuation при наличии договорного основания.\n- Публикация AgreementContributionRule отклоняется, если она требует этап, недоступный текущему профилю Project.\n- Изменение профиля не пересчитывает старые факты и не изменяет уже совершённые операции.\n\n**Результат:** профиль и AgreementContributionRule не противоречат друг другу; профиль задаёт доступную глубину, а правило — необходимость конкретной операции.\n\n### C1. Разные типы вкладов в одном Project
 Проверяются труд, интеллектуальный результат, организационная работа, денежное поступление, предоставление ресурса и универсальный иной тип.
 - Каждый факт регистрируется через ContributionInput с соответствующим ContributionType.
 - Для денег исходная сумма и валюта фиксируются как факт, а не как ContributionValuation.
 - Для ресурса и результата ИС используются ResourceProvision и IPProvision соответственно.
-- MeasurementRecord, ContributionValuation, Acceptance и Ledger создаются по применимому правилу и выбранной глубине, а не автоматически для всех типов.
+- MeasurementRecord, VerificationRecord, Acceptance, ContributionValuation и Ledger создаются по применимому правилу и выбранной глубине, а не автоматически для всех типов.
 
 **Результат:** общий цикл поддерживает различные формы вклада без принудительного сведения их к трудозатратам или денежной оценке.
 
