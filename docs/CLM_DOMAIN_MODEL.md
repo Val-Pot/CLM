@@ -172,7 +172,7 @@ WorkLogCorrectionReviewItem — нормализованная запись ре
 
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
-| ContributionLedgerEntry | Неизменяемая по смыслу учётная запись | id, project_id, project_participant_id, contribution_id (nullable), entry_type, quantity, unit, amount, currency, occurred_at, recorded_at, source_reference, reason |
+| BalanceType | Справочник допустимых типов остатка Ledger | id, code, name, description, status |\n| ContributionLedgerEntry | Неизменяемая по смыслу учётная запись | id, project_id, project_participant_id, contribution_id (nullable), entry_type, balance_type_id, quantity, unit, amount, currency, occurred_at, recorded_at, source_reference, reason |
 | LedgerCorrection | Отдельная операция исправления записи реестра | id, project_id, source_entry_id, reversal_entry_id, replacement_entry_id (nullable), reason, created_by_user_id, created_at |
 | Balance | Производное представление накопленного состояния | project_id, project_participant_id, balance_type, unit_or_currency, calculated_value, calculated_at |
 
@@ -185,7 +185,7 @@ WorkLogCorrectionReviewItem — нормализованная запись ре
 - Разные единицы измерения нельзя без отдельного правила суммировать в один баланс.
 - LedgerEntry должен иметь ссылку на допустимое основание: Contribution либо иной явно разрешённый источник; для корректирующих записей contribution_id может быть NULL.
 - LedgerCorrection является единственным механизмом связи исходной записи со сторнирующей и необязательной заменяющей записью; отдельный reverses_entry_id в LedgerEntry не используется.
-- Balance разделяется по balance_type, участнику, проекту и единице измерения/валюте. balance_type является измерением представления остатка; конкретный закрытый перечень типов в концептуальной модели не фиксируется.
+- Balance разделяется по balance_type, участнику, проекту и единице измерения/валюте. balance_type_id ссылается на справочник BalanceType; тип остатка не выводится из entry_type. Конкретные коды справочника фиксируются отдельно.
 - Изменения реестра должны быть аудируемыми.
 
 ### 3.9. Будущие расчёты
@@ -196,7 +196,7 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
-| GovernancePolicy | Версионируемые правила коллективных решений в Project | id, project_id, version_no, status, valid_from, valid_to, decision_rules |
+| GovernancePolicy | Версионируемые правила коллективных решений в Project | id, project_id, version_no, status, valid_from, valid_to, decision_rules, approved_by_decision_id (nullable до одобрения) |
 | VotingWeightAssignment | Назначение участнику веса голоса на период | id, project_participant_id, weight, valid_from, valid_to, assigned_by_user_id, reason |
 | GovernanceDecision | Вопрос, вынесенный на коллективное решение | id, project_id, governance_policy_id, decision_type, subject, description, options, current_round_no, status, opened_at, voting_deadline, closed_at, result, close_reason, created_by_user_id, closed_by_user_id |
 | GovernanceElectorateEntry | Неизменяемый снимок допуска и веса участника для одного решения | id, governance_decision_id, project_participant_id, applied_weight, eligibility_status, eligibility_reason, captured_at |
