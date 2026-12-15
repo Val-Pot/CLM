@@ -177,7 +177,12 @@ MySQL не позволяет выразить единый UNIQUE по шест
 - generated identity columns / generated hash, если выражение и коллизии приемлемы;
 - отдельная нормализованная identity/lock таблица.
 
-Предпочтительный первоначальный вариант — отдельные уникальные индексы по стадиям плюс отдельный stage-level unique key. Проверить поведение NULL в MySQL и DDL-тестами до принятия.
+Предпочтительный вариант для MySQL 8.4:
+- по одному UNIQUE(work_log_correction_id, source_<stage>_id) для каждой из шести source FK колонок; NULL в остальных пяти колонках допускает разные стадии;
+- generated column `stage_level_stage_code = CASE WHEN все шесть source FK равны NULL THEN stage_code ELSE NULL END`;
+- UNIQUE(work_log_correction_id, stage_level_stage_code), чтобы в одной correction была максимум одна stage-level item на каждую стадию; для обычных source items generated value NULL и не мешает индексу.
+
+CHECK constraints должны гарантировать, что ровно одна source FK задана и соответствует stage_code, либо все source FK равны NULL для stage-level item. Replacement FK допускается только для своей стадии; REVISED требует ровно один replacement. Поведение generated nullable column и UNIQUE следует подтвердить DDL-тестом на целевой версии MySQL 8.4 до утверждения схемы.
 
 ## 7. REVIEW LOCK REGISTRY — техническая таблица
 
