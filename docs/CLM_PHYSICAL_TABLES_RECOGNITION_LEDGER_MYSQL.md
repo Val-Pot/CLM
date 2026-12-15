@@ -153,7 +153,8 @@
 | project_id | BINARY(16) | NO | FK → projects |
 | project_participant_id | BINARY(16) | NO | FK → project_participants |
 | contribution_id | BINARY(16) | YES | FK → contributions |
-| entry_type | VARCHAR(32) ASCII | NO | Каталог типов уточнить |
+| entry_type | VARCHAR(32) ASCII | NO | Каталог типов операции уточнить |
+| balance_type | VARCHAR(64) ASCII или derived | пока не решено | Логический ключ Balance требует отдельного измерения; см. открытый вопрос ниже |
 | quantity | DECIMAL(p,s) | YES | Точность/обязательность уточнить |
 | unit | VARCHAR(64) ASCII | YES | |
 | amount | DECIMAL(p,s) | YES | Точность/обязательность уточнить |
