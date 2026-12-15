@@ -1,0 +1,206 @@
+# CLM — Матрица физической целостности MySQL
+
+**Статус:** рабочая редакция 0.1  
+**Целевая СУБД:** MySQL 8.4 LTS / InnoDB  
+**Назначение:** междокументная сверка каталога и поколоночных спецификаций с логической ER-моделью. Это контрольный документ перед утверждением Physical ER; не DDL.
+
+## 1. Принцип enforcement
+
+Каждый инвариант должен иметь определённый механизм:
+- PK / UNIQUE / FK / CHECK — локальные ограничения, которые MySQL может гарантировать непосредственно;
+- составной FK — принадлежность дочернего и родительского объекта одному Project/Workspace;
+- generated column + UNIQUE — условная уникальность активной строки;
+- транзакционная команда — межстрочные суммы, непересечение интервалов, атомарные версии, проверка ACL и сложные цепочки;
+- trigger / DB privileges — дополнительная защита append-only и запрета обхода командного слоя.
+
+CHECK не может обращаться к другим таблицам. UNIQUE не запрещает произвольное пересечение временных интервалов. Полиморфная пара object_type/object_id не является обычным FK.
+
+## 2. Полнота таблиц MVP
+
+Каталог содержит следующие предметные таблицы:
+
+| Группа | Таблицы |
+|---|---|
+| Identity / Workspace / Project | users, workspaces, workspace_members, workspace_roles, workspace_role_assignments, workspace_role_permissions, projects, project_participants, project_roles, project_role_assignments, project_role_permissions, permissions, delegations, audit_events |
+| Project Decisions / Process Profiles | project_decisions, project_decision_participants, project_process_profile_versions, contribution_input_profile_assignments |
+| Agreements / Rules | agreements, agreement_parties, agreement_versions, agreement_terms, contribution_types, agreement_contribution_rules |
+| Inputs / Work / Evidence / Measurement | contribution_inputs, contribution_input_values, resource_provisions, ip_provisions, work_items, work_logs, work_log_revisions, work_log_corrections, work_log_correction_review_items, measurement_methods, method_versions, measurement_records, work_log_measurements, evidence, contribution_input_evidence, measurement_evidence |
+| Verification / Acceptance / Recognition | verification_records, acceptances, contributions, contribution_sources, contribution_valuations |
+| Ledger | contribution_ledger_entries, contribution_ledger_corrections |
+| Governance | governance_policies, voting_weight_assignments, governance_decisions, governance_electorate_entries, governance_votes, governance_random_draws |
+
+Balance не является обязательной первичной таблицей: предпочтительно SQL VIEW до появления измеренной необходимости в cache/snapshot. Review lifecycle хранится в WorkLogCorrection; отдельной предметной таблицы WorkLogCorrectionReview логическая ER не содержит. Техническая lock registry допускается отдельно и не является бизнес-сущностью.
+
+Будущий контур SettlementPolicy, Settlement, Conversion и ProjectValuation в MVP не включается.
+
+## 3. Карта FK и составной целостности
+
+### 3.1. Workspace / Project / участники
+
+| Дочерняя таблица | FK / связь | Дополнительный инвариант |
+|---|---|---|
+| workspace_members | workspace_id → workspaces; user_id → users | UNIQUE активной пары workspace_id + user_id; исторические периоды отдельными строками |
+| workspace_role_assignments | workspace_member_id → workspace_members; workspace_role_id → workspace_roles; assigned_by_user_id → users | Интервалы назначений роли не пересекаются для одной пары member/role |
+| projects | workspace_id → workspaces | Project принадлежит ровно одному Workspace; candidate UNIQUE(workspace_id, project_id) |
+| project_participants | project_id → projects; user_id → users | Не зависит от workspace_members; UNIQUE активной пары project_id + user_id; candidate UNIQUE(project_id, project_participant_id) |
+| project_role_assignments | project_participant_id → project_participants; project_role_id → project_roles; assigned_by_user_id → users | Интервалы одной роли одного участника не перекрываются, если не разрешено отдельным правилом |
+| project_decisions | project_id → projects; recorded_by_user_id → users; supersedes_decision_id → project_decisions | Predecessor и successor принадлежат одному Project; линейность истории |
+| project_decision_participants | project_decision_id → project_decisions; project_participant_id → project_participants | Оба объекта одного Project; UNIQUE(decision_id, participant_id) |
+| project_process_profile_versions | project_id → projects; created_by_user_id → users | UNIQUE(project_id, version_no); опубликованная версия неизменяема |
+| contribution_input_profile_assignments | contribution_input_id → contribution_inputs; profile_version_id → project_process_profile_versions; assigned_by_user_id → users | Один Project; один открытый интервал; отсутствие пересечений и атомарный перевод |
+
+WorkspaceMember и ProjectParticipant — независимые сущности. Никакого FK ProjectParticipant → WorkspaceMember не создавать.
+
+### 3.2. Agreements / rules / input
+
+| Дочерняя таблица | FK / связь | Дополнительный инвариант |
+|---|---|---|
+| agreements | project_id → projects; created_by_user_id → users | UNIQUE(project_id, agreement_id) |
+| agreement_parties | agreement_id → agreements; project_participant_id → project_participants | Project совпадает; UNIQUE(agreement_id, participant_id, party_role) |
+| agreement_versions | agreement_id → agreements; created_by_user_id → users | UNIQUE(agreement_id, version_no); тексты и согласованные параметры неизменяемы |
+| agreement_terms | agreement_version_id → agreement_versions | term_type/value физически типизируются после каталога; нельзя скрывать ключевые FK в JSON |
+| contribution_types | справочник | UNIQUE(code) |
+| agreement_contribution_rules | agreement_version_id → agreement_versions; contribution_type_id → contribution_types; method_version_id → method_versions nullable | UNIQUE(agreement_version_id, contribution_type_id); согласование Project, профиля и методики |
+| contribution_inputs | project_id → projects; project_participant_id → project_participants; rule_id → agreement_contribution_rules nullable; contribution_type_id → contribution_types; submitted_by_user_id → users | Participant, AgreementVersion/Rule и Input одного Project; тип совпадает с Rule; NULL rule разрешён для сырого факта; профиль назначается атомарно |
+| contribution_input_values | contribution_input_id → contribution_inputs | DECIMAL; unit/value_role обязательны; не агрегировать разные unit/value_role |
+| resource_provisions | contribution_input_id → contribution_inputs | UNIQUE(contribution_input_id), поскольку логическая кардинальность 0..1 |
+| ip_provisions | contribution_input_id → contribution_inputs | UNIQUE(contribution_input_id), поскольку логическая кардинальность 0..1 |
+
+Если rule_id у ContributionInput NULL, Measurement, Verification, Acceptance и Contribution на основании этого факта запрещены. Нельзя автоматически ретроактивно признать сырой факт при появлении правила.
+
+### 3.3. WorkLog / review / measurement / evidence
+
+| Дочерняя таблица | FK / связь | Дополнительный инвариант |
+|---|---|---|
+| work_items | project_id → projects; created_by_user_id → users | Candidate UNIQUE(project_id, work_item_id) |
+| work_logs | work_item_id → work_items nullable; project_participant_id → project_participants; contribution_input_id → contribution_inputs nullable; created_by_user_id → users | Все project/participant/input связи согласованы; автор совпадает с User участника; одна WorkLog — максимум один Input |
+| work_log_revisions | work_log_id → work_logs; changed_by_user_id → users | Append-only; revision и изменение WorkLog атомарны; changed_by — автор WorkLog |
+| work_log_corrections | source_work_log_id → work_logs; replacement_work_log_id → work_logs nullable; corrected_by_user_id → users; reviewed_by_user_id → users nullable | UNIQUE(source_work_log_id), UNIQUE(replacement_work_log_id); REPLACE требует replacement, CANCEL запрещает; review lifecycle встроен в correction |
+| work_log_correction_review_items | work_log_correction_id → work_log_corrections; typed source/replacement FKs по стадиям; reviewer → users | Stage code строго соответствует заполненным FK; source identity уникален в correction; REVISED атомарен с replacement |
+| work_log_measurements | work_log_id → work_logs; measurement_record_id → measurement_records | UNIQUE(work_log_id, measurement_record_id); один Project/Participant/Input; included_quantity не превышает WorkLog.quantity; NULL — полное включение в одну запись |
+| measurement_methods | справочник | UNIQUE(code) |
+| method_versions | measurement_method_id → measurement_methods; created_by_user_id → users | UNIQUE(method_id, version_no); использованная версия неизменяема |
+| measurement_records | contribution_input_id → contribution_inputs; method_version_id → method_versions; created_by_user_id → users; supersedes_measurement_record_id → self | Один Input; профиль/Rule разрешают измерение; predecessor тот же Input; UNIQUE(predecessor) |
+| evidence | project_id → projects; owner_user_id → users | Метаданные и содержимое авторизуются отдельно; URI/key не является правом доступа |
+| contribution_input_evidence | contribution_input_id → contribution_inputs; evidence_id → evidence | Один Project; UNIQUE(input_id, evidence_id) |
+| measurement_evidence | measurement_record_id → measurement_records; evidence_id → evidence | Один Project; UNIQUE(measurement_id, evidence_id) |
+
+WorkLogMeasurement — M:N, но одна строка на пару. Сумма partial included_quantity — межстрочный инвариант; NULL означает полное включение и несовместим с любыми другими связями этого WorkLog.
+
+### 3.4. Verification / Acceptance / Recognition / Valuation
+
+| Дочерняя таблица | FK / связь | Дополнительный инвариант |
+|---|---|---|
+| verification_records | contribution_input_id → contribution_inputs; verified_by_participant_id → project_participants; verified_by_user_id → users; supersedes_verification_id → self | Verifier того же Project и User; одна линейная история; не является Acceptance |
+| acceptances | contribution_input_id → contribution_inputs; decided_by_participant_id → project_participants; decided_by_user_id → users; supersedes_acceptance_id → self | Тот же Project; запрет самоприёмки; делегирование приёмки запрещено |
+| contributions | project_id → projects; project_participant_id → project_participants; contribution_type_id → contribution_types; supersedes_contribution_id → self | Один Project/Participant/Type; применимое правило и принятое основание; линейная история |
+| contribution_sources | contribution_id → contributions; contribution_input_id → contribution_inputs | Один Project/Participant/Type; allocated_value в исходной unit/value_role; сумма не выше доступного количества |
+| contribution_valuations | contribution_id → contributions; agreement_version_id → agreement_versions nullable; created_by_user_id → users; supersedes_valuation_id → self | Только FULL; basis и currency/unit совпадают внутри supersedes-серии; ACTIVE не означает approval |
+
+### 3.5. Ledger / Governance
+
+| Дочерняя таблица | FK / связь | Дополнительный инвариант |
+|---|---|---|
+| contribution_ledger_entries | project_id → projects; project_participant_id → project_participants; contribution_id → contributions nullable; created_by_user_id → users | Append-only; participant/contribution одного Project; quantity/unit и amount/currency не смешиваются |
+| contribution_ledger_corrections | project_id → projects; source_entry_id, reversal_entry_id, replacement_entry_id → contribution_ledger_entries; created_by_user_id → users | Обязательное сторно, замена optional; legs одного Project/Participant/balance type/unit/currency; source не переписывается |
+| governance_policies | project_id → projects; created_by_user_id → users | UNIQUE(project_id, version_no); версия фиксируется в Decision |
+| voting_weight_assignments | project_participant_id → project_participants; assigned_by_user_id → users | Положительный вес; интервалы не пересекаются для участника |
+| governance_decisions | project_id → projects; governance_policy_id → governance_policies; created_by/closed_by → users | Policy того же Project; deadline; исходные options неизменяемы |
+| governance_electorate_entries | governance_decision_id → governance_decisions; project_participant_id → project_participants | Один Project; UNIQUE(decision_id, participant_id); snapshot неизменяем |
+| governance_votes | decision_id → governance_decisions; participant_id → project_participants; created_by_user_id → users | Участник ELIGIBLE; applied_weight совпадает со snapshot; version intervals непрерывны; один current vote per decision/round/participant |
+| governance_random_draws | governance_decision_id → governance_decisions | Неизменяемый протокол; candidates/algorithm/version/seed/selected candidate согласованы |
+
+## 4. Условная уникальность и интервалы
+
+| Инвариант | Физический механизм |
+|---|---|
+| Одна активная WorkspaceMember на (workspace_id, user_id) | Generated active key + UNIQUE либо current-membership table |
+| Один активный ProjectParticipant на (project_id, user_id) | Generated active key + UNIQUE либо current-participation table |
+| Одна текущая profile assignment на ContributionInput | Generated active key + UNIQUE |
+| Одна текущая версия GovernanceVote на (decision, round, participant) | Generated active key + UNIQUE |
+| Не более одного активного lock на resource identity | Generated active resource key + UNIQUE |
+| Нет пересечения периодов role/weight/profile/version | SELECT ... FOR UPDATE стабильной anchor row + interval check + insert/update в одной транзакции |
+| Vote versions без разрывов и пересечений | Lock GovernanceDecision; закрыть предыдущую и создать следующую с одной границей |
+| Линейная supersedes-цепочка | UNIQUE(predecessor FK), CHECK self-reference, транзакционная проверка identity/cycles |
+
+Нельзя полагаться только на предварительный SELECT без блокировки anchor row. Условная уникальность должна обеспечиваться индексом/ключом, а не только прикладным кодом.
+
+## 5. Межстрочные инварианты и транзакции
+
+| Операция | Проверка | Атомарная область |
+|---|---|---|
+| Создание ContributionInput | Rule/Project/type, profile version, ACL/delegation | Input + начальная ProfileAssignment + audit |
+| WorkLog revision | Автор, редактируемость, previous_values | Revision + WorkLog update |
+| WorkLogCorrection open | Freeze state, dependency closure, отсутствие пересечения | Correction + review items + lock rows |
+| WorkLogCorrection REVISED | source current, replacement lineage, stage compatibility | replacement result/correction + ReviewItem decision |
+| WorkLogCorrection close | Все шесть стадий, все items decided, reviewer/time | status/reviewer/time + release locks |
+| WorkLogMeasurement allocation | Совпадение Project/Participant/Input/unit; sum <= quantity; NULL exclusivity | WorkLog anchor + insert/update allocation |
+| Contribution recognition | Accepted source, Rule, same Project/Participant/Type, allocations | Contribution + ContributionSource rows |
+| ContributionSource allocation | Sum allocated_value <= source amount per unit/value_role | ContributionInput anchor + source rows |
+| LedgerCorrection | Current source, signs, same balance dimensions | reversal + optional replacement + correction |
+| GovernanceDecision open | Policy, eligibility, weights, deadline | Decision + complete electorate snapshot |
+| GovernanceVote change | Eligibility, active options, deadline, version interval | Close old vote version + insert new version |
+| GovernanceDecision close | Quorum, tally, draw/revote state | result + draw + next round or close |
+
+Для каждой команды нужно определить idempotency key/поведение повторного запроса на уровне application API. Это не заменяет DB constraints.
+
+## 6. Append-only и запрет удаления
+
+Кандидаты на запрет UPDATE/DELETE после фиксации:
+- agreement_versions после согласования;
+- published project_process_profile_versions и governance_policies;
+- project_decisions;
+- work_log_revisions;
+- work_log_corrections и review items после принятия решения;
+- measurement_records, verification_records, acceptances;
+- superseded/withdrawn Contribution и ContributionValuation;
+- contribution_ledger_entries, contribution_ledger_corrections;
+- governance_electorate_entries, governance_votes (версии), governance_random_draws;
+- audit_events.
+
+Статусные переходы, которые логическая модель разрешает (например, перевод предыдущей версии в SUPERSEDED или закрытие valid_to), должны быть перечислены как единственные разрешённые изменения. Нельзя вводить общий запрет UPDATE, который делает невозможным закрытие интервала/смену lifecycle. Предпочтительно отдельные DB procedures/command service и триггеры, запрещающие изменение immutable payload.
+
+## 7. Открытые решения перед утверждением Physical ER
+
+1. UUIDv4 или UUIDv7, canonical byte order и единый codec.
+2. DECIMAL(p,s) по каждому количеству, сумме, весу, allocation и измерению.
+3. Полные enum-like каталоги и CHECK для status/result/decision/action codes.
+4. Точные DATE vs DATETIME(6) для AgreementVersion, ResourceProvision, IPProvision и MethodVersion.
+5. Физическая форма AgreementTerm.value.
+6. Полная схема JSON и schema version для parameters_json, decision_rules, options, result.
+7. Определение ACTIVE для Membership/Participant/Assignments и conditional unique keys.
+8. Разрешённость интервалов AgreementVersion и GovernancePolicy; порядок публикации будущей версии.
+9. WorkLogCorrection lock registry: общий, typed или гибридный; FK на WorkLogCorrection; полный whitelist resource types; deterministic lock ordering.
+10. Уникальность GovernanceRandomDraw: нужен ли sequence_no для повторных жеребьёвок в одном раунде.
+11. Согласованность ResourceProvision/IPProvision cardinality (0..1) — физически обеспечивается UNIQUE(contribution_input_id).
+12. Balance: SQL VIEW в MVP или cache/snapshot после нагрузочного измерения.
+13. Ограничение чисел WorkLog.quantity и included_quantity; поведение NULL и частичного распределения.
+14. Формат hash/checksum и MIME/size limits Evidence.
+15. Стратегия audit retention и DB principal/trigger для append-only.
+16. Реальный deployment topology, backup/PITR, migration runner и необходимость переноса существующих SQLite данных.
+
+## 8. Контрольные расхождения и исправления, внесённые при сверке
+
+1. В каталог добавлена таблица ProjectDecisionParticipant, пропущенная в первой редакции.
+2. Review stage code приведён к логическому значению VALUATION, а не CONTRIBUTION_VALUATION.
+3. В каталоге имя Ledger correction приведено к contribution_ledger_corrections.
+4. Для ResourceProvision и IPProvision явно добавлена UNIQUE(contribution_input_id), так как логическая кардинальность — 0..1.
+5. Отдельная бизнес-таблица WorkLogCorrectionReview исключена: review lifecycle и reviewer fields принадлежат WorkLogCorrection; WorkLogCorrectionReviewItem — дочерние строки. Техническая lock registry ссылается на WorkLogCorrection.
+6. WorkLogMeasurement получил отдельную поколоночную спецификацию, включая UNIQUE пары, NULL/full allocation и межстрочный лимит included_quantity.
+
+Эти исправления не меняют логическую модель; они устраняют расхождения физических документов с ней.
+
+## 9. Следующий шаг
+
+Провести независимую проверку всех поколоночных спецификаций на:
+- полноту колонок относительно ER;
+- правильность PK/FK и candidate keys;
+- nullable/default semantics;
+- уникальность и интервалы;
+- CHECK и generated columns feasibility в MySQL 8.4;
+- project/participant/Agreement/Method/Profile consistency;
+- immutable history и разрешённые status transitions;
+- полноту dependency closure и lock registry;
+- отсутствие предметных таблиц, не предусмотренных логической ER.
+
+Только после закрытия замечаний и явного утверждения Physical ER переходить к DDL. Не генерировать миграции автоматически из непроверенной рабочей редакции.
