@@ -376,3 +376,28 @@ ContributionValuation разрешена только если все source Con
 - M-01/M-02: владелец и полномочия на изменение глобальных справочников ContributionType, MeasurementMethod и MethodVersion не определены. Проектные permissions не дают права менять общие каталоги.
 
 **Итого:** пооперационный документальный проход охватывает 26/51 предметных таблиц. DDL и исполняемые ACL tests не запускались.
+
+
+### 2.18. Четвёртый проход ACL: WorkLog, ContributionInput, Measurement и Evidence
+
+Реестр `docs/CLM_ACL_COMMAND_MATRIX_MVP.md` дополнен 12 таблицами:
+`work_items`, `work_logs`, `work_log_revisions`, `work_log_corrections`, `work_log_correction_review_items`, `contribution_inputs`, `contribution_input_values`, `measurement_records`, `work_log_measurements`, `evidence`, `contribution_input_evidence`, `measurement_evidence`.
+
+Зафиксированы:
+- `project.manage` для WorkItem;
+- own WorkLog create/edit/cancel/correct с разными permissions и атомарной Revision/Correction;
+- review lifecycle через `contribution.review.view/work/close` плюс stage-specific permissions;
+- ContributionInput own/for_other с Delegation и раздельным submitted_by_user_id;
+- InputValue как часть Input create/read;
+- MeasurementRecord через `measurement.create/view`, immutable superseding и атомарный полный WorkLogMeasurement link set;
+- Evidence upload, metadata, binary read и два независимых процесса attach.
+
+Открытые вопросы:
+- CI-01: edit/cancel уже отправленного ContributionInput;
+- CI-02: исправление ContributionInputValue после создания/использования;
+- E-01: должен ли uploader автоматически иметь `evidence.view` для собственного файла;
+- E-02/E-03: полномочия и правила unlink для ContributionInputEvidence и MeasurementEvidence.
+
+Для этих пробелов deny-by-default; дополнительные permissions не выдумывались. Проверка документальная; MySQL DDL и ACL tests не выполнялись.
+
+**Итого:** документальный ACL-проход охватывает 38/51 предметных таблиц.
