@@ -177,7 +177,7 @@
 - Для каждой записи известны автор, время регистрации, основание и тип операции.
 - Допустимые entry_type и сочетания quantity/unit/amount/currency должны быть каталогизированы до DDL.
 
-Индексы: (project_id, project_participant_id, occurred_at), (contribution_id, occurred_at), (project_id, entry_type, occurred_at), (source_reference).
+Индексы: (project_id, project_participant_id, occurred_at), (contribution_id, occurred_at), (project_id, entry_type, occurred_at), (source_reference). Candidate key UNIQUE(project_id, ledger_entry_id) для проверки принадлежности legs одному Project.
 
 ## 8. CONTRIBUTION_LEDGER_CORRECTIONS
 
