@@ -17,7 +17,7 @@ CHECK не может обращаться к другим таблицам. UNI
 
 ## 2. Полнота таблиц MVP
 
-Каталог содержит следующие предметные таблицы:
+Каталог содержит 53 предметные таблицы MVP и отдельное производное представление Balance (VIEW либо опциональный cache):
 
 | Группа | Таблицы |
 |---|---|
@@ -189,9 +189,15 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 3. В каталоге имя Ledger correction приведено к contribution_ledger_corrections.
 4. Для ResourceProvision и IPProvision явно добавлена UNIQUE(contribution_input_id), так как логическая кардинальность — 0..1.
 5. Отдельная бизнес-таблица WorkLogCorrectionReview исключена: review lifecycle и reviewer fields принадлежат WorkLogCorrection; WorkLogCorrectionReviewItem — дочерние строки. Техническая lock registry ссылается на WorkLogCorrection.
-6. WorkLogMeasurement получил отдельную поколоночную спецификацию и UNIQUE пары. Семантика WorkLogMeasurement восстановлена строго по логической ER: NULL означает полное включение только в одну MeasurementRecord; сумма частичных included_quantity по WorkLog не превышает WorkLog.quantity.
+6. WorkLogMeasurement получил отдельную поколоночную спецификацию и UNIQUE пары. Семантика восстановлена строго по логической ER: NULL означает полное включение только в одну MeasurementRecord; сумма частичных included_quantity по WorkLog не превышает WorkLog.quantity.
+7. Balance убран из перечня обязательных base tables и отражён как производный VIEW/опциональный cache.
+8. ReviewItem получил конкретный кандидат stage-level uniqueness через generated nullable column + UNIQUE вместе с отдельными source UNIQUE keys.
+9. Для review-open и downstream writes установлен единый Project serialization anchor, а closure строится до неподвижной точки с включением всех WorkLog/downstream каждого sibling ContributionInput.
+10. Уточнена семантика DATETIME(6): MySQL не хранит timezone и не преобразует DATETIME; UTC нормализуется приложением, session time_zone применяется к session-dependent функциям.
+11. С LedgerEntry снята дополнительная обязательность reason при NULL contribution_id, не установленная логической ER; обязательная причина остаётся в LedgerCorrection.
+12. Для NOT_ELIGIBLE без действующего VotingWeightAssignment оставлена открытой семантика applied_weight; она не выдается за принятое правило.
 
-Эти исправления не меняют логическую модель; они устраняют расхождения физических документов с ней.
+Эти исправления не меняют логическую модель; они устраняют физические допущения, не подтверждённые логическими решениями, и конкретизируют реализацию уже согласованных инвариантов.
 
 ## 9. Следующий шаг
 
