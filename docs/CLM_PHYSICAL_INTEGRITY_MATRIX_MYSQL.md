@@ -101,7 +101,7 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 
 | Дочерняя таблица | FK / связь | Дополнительный инвариант |
 |---|---|---|
-| contribution_ledger_entries | project_id → projects; project_participant_id → project_participants; contribution_id → contributions nullable; created_by_user_id → users | Append-only; participant/contribution одного Project; quantity/unit и amount/currency не смешиваются |
+| contribution_ledger_entries | project_id → projects; project_participant_id → project_participants; contribution_id → contributions nullable; created_by_user_id → users | Append-only; participant/contribution одного Project; quantity/unit и amount/currency не смешиваются; balance_type пока не имеет прямой колонки в ER и требует mapping entry_type → balance_type либо отдельного решения об изменении ER |
 | contribution_ledger_corrections | project_id → projects; source_entry_id, reversal_entry_id, replacement_entry_id → contribution_ledger_entries; created_by_user_id → users | Обязательное сторно, замена optional; legs одного Project/Participant/balance type/unit/currency; source не переписывается |
 | governance_policies | project_id → projects; created_by_user_id → users | UNIQUE(project_id, version_no); версия фиксируется в Decision |
 | voting_weight_assignments | project_participant_id → project_participants; assigned_by_user_id → users | Положительный вес; интервалы не пересекаются для участника |
@@ -174,10 +174,11 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 10. Уникальность GovernanceRandomDraw: нужен ли sequence_no для повторных жеребьёвок в одном раунде.
 11. Согласованность ResourceProvision/IPProvision cardinality (0..1) — физически обеспечивается UNIQUE(contribution_input_id).
 12. Balance: SQL VIEW в MVP или cache/snapshot после нагрузочного измерения.
-13. Ограничение чисел WorkLog.quantity и included_quantity; поведение NULL и частичного распределения.
-14. Формат hash/checksum и MIME/size limits Evidence.
-15. Стратегия audit retention и DB principal/trigger для append-only.
-16. Реальный deployment topology, backup/PITR, migration runner и необходимость переноса существующих SQLite данных.
+13. Как определяется balance_type из LedgerEntry: отдельная колонка логической ER не предусмотрена; требуется versioned mapping entry_type → balance_type либо отдельное согласование изменения модели.
+14. Ограничение чисел WorkLog.quantity и included_quantity; поведение NULL и частичного распределения.
+15. Формат hash/checksum и MIME/size limits Evidence.
+16. Стратегия audit retention и DB principal/trigger для append-only.
+17. Реальный deployment topology, backup/PITR, migration runner и необходимость переноса существующих SQLite данных.
 
 ## 8. Контрольные расхождения и исправления, внесённые при сверке
 
