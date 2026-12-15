@@ -35,7 +35,7 @@
 | `work_log.edit_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | До downstream lock; собственная запись. |
 | `work_log.cancel_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | До downstream lock; физическое удаление запрещено. |
 | `work_log.correct_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | После lock; correction review обязателен, автор не участвует в review. |
-| `work_log.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | AUTO | — | — | Project-wide read только Founder/Observer baseline; PM/Reviewer — явное назначение. |
+| `work_log.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | EXPLICIT | — | — | Founder baseline; PM, Reviewer, Observer и другие участники — только при явном назначении. |
 | `contribution.review.view` | PROJECT | — | EXPLICIT | EXPLICIT | — | AUTO | — | — | — | Reviewer sees correction review dependency closure; author own correction status отдельно. |
 | `contribution.review.work` | PROJECT | — | EXPLICIT | EXPLICIT | — | AUTO | — | — | — | Не заменяет stage-specific permissions; CO-02 guard. |
 | `contribution.review.close` | PROJECT | — | EXPLICIT | EXPLICIT | — | AUTO | — | — | — | Не заменяет stage-specific permissions; независимый Reviewer. |
