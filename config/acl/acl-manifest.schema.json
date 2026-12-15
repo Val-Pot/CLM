@@ -1,6 +1,5 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/Val-Pot/CLM/blob/physical/mysql-design/config/acl/acl-manifest.schema.json",
   "title": "CLM ACL Manifest",
   "type": "object",
   "additionalProperties": false,
@@ -194,7 +193,8 @@
             }
           }
         }
-      }
+      },
+      "uniqueItems": true
     },
     "role_assignment_allowlists": {
       "type": "object",
