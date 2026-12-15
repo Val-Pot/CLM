@@ -193,7 +193,7 @@
 - Platform Operator: техническая эксплуатация; никаких деловых Workspace/Project permissions по умолчанию.
 - Consultant: роль присутствует в базовой модели, но принятый ACL-AUD-11 не задаёт для неё отдельный seed grant. До отдельного назначения — нет автоматических permissions; голосование только при отдельном допуске и назначенном весе.
 
-**GAP R-01:** в документах есть логические названия ролей, но не найден нормативный перечень фактических `role.code` для workspace_roles и project_roles. До seed migration нельзя придумывать коды или считать display name устойчивым ключом.
+**GAP R-01:** в документах есть логические названия ролей, но не найден нормативный перечень фактических `role.code` для workspace_roles и project_roles. Историческая SQLite migration `db/migrations/0001_bootstrap.sql` содержит только коды `FOUNDER`, `CONTRIBUTOR`, `REVIEWER` для старой таблицы `project_role`; это прототип, не MySQL seed и не полный каталог текущей модели. Он не подтверждает коды Project Manager, Observer, Consultant, Workspace Administrator или Platform Operator и не определяет WorkspaceRole codes. До seed migration нельзя переносить эти значения автоматически, придумывать остальные коды или считать display name устойчивым ключом.
 
 **GAP R-02:** ACL-AUD-11 утверждает минимальные границы профилей, но не перечисляет полный кодовый grant каждого role. Полная таблица seed mapping должна быть построена только после сверки фактических role codes и каталога permissions. Неперечисленные права не выдаются автоматически.
 
