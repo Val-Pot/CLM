@@ -1,6 +1,6 @@
 # CLM — Физическая модель MySQL
 
-**Статус:** рабочая редакция 0.2  
+**Статус:** рабочая редакция 0.3  
 **Целевая СУБД:** MySQL 8.4 LTS, InnoDB  
 **Основание:** утверждённые Domain Model, ER Model, Access Model, Scenario Validation, MVP Scope и Process Depth Spec.  
 **Назначение:** определить физические соглашения MySQL и стратегию реализации ограничений. Это не готовый DDL и не production-миграция.
