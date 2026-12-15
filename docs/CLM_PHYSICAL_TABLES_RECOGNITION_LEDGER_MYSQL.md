@@ -170,6 +170,7 @@
 - Не добавлять reverses_entry_id: связь сторно/замены хранится только в LedgerCorrection.
 - Количественные и денежные поля не смешиваются; unit и currency независимы.
 - Не суммировать разные unit/currency или balance_type без отдельного правила.
+- В логической структуре LedgerEntry отдельное поле balance_type пока не определено. До DDL нужно либо утвердить детерминированную версионируемую классификацию entry_type → balance_type, либо отдельно согласовать добавление balance_type в логическую модель. Не вводить физическую колонку как молчаливое расширение ER.
 - Для каждой записи известны автор, время регистрации, основание и тип операции.
 - Допустимые entry_type и сочетания quantity/unit/amount/currency должны быть каталогизированы до DDL.
 
@@ -254,12 +255,13 @@
 2. DECIMAL(p,s) для allocated_value, valuation amount, ledger quantity/amount и balance.
 3. Правило знаков и формулы сторно для разных entry_type.
 4. Нужно ли UNIQUE(source_entry_id) навсегда ограничивать одну correction на запись; повторная коррекция replacement leg допускается как новая цепочка.
-5. Как валидировать соответствие Ledger legs одному participant и balance_type при разных типах записей.
-6. Нужна ли таблица balances в MVP или достаточно SQL VIEW.
-7. Как хранить source_reference и какие reference types допустимы.
-8. Политика retention/архивации append-only Ledger и audit.
-9. Нужна ли отдельная reason сущность для отзыва Valuation или достаточно обязательного AuditEvent.
-10. Точные правила, позволяющие ContributionInput быть источником нескольких Contribution и суммировать allocations без превышения исходной величины.
+5. Как определяется balance_type из LedgerEntry, поскольку отдельное поле в логической ER не задано; требуется mapping entry_type → balance_type или отдельное согласование изменения ER.
+6. Как валидировать соответствие Ledger legs одному participant и balance_type при разных типах записей.
+7. Нужна ли таблица balances в MVP или достаточно SQL VIEW.
+8. Как хранить source_reference и какие reference types допустимы.
+9. Политика retention/архивации append-only Ledger и audit.
+10. Нужна ли отдельная reason сущность для отзыва Valuation или достаточно обязательного AuditEvent.
+11. Точные правила, позволяющие ContributionInput быть источником нескольких Contribution и суммировать allocations без превышения исходной величины.
 
 ## 12. Проверка логических инвариантов
 
