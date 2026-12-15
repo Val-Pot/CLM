@@ -67,8 +67,8 @@
 | work_log_revisions | WorkLogRevision | work_log_id; неизменяемые снимки изменений до блокировки |
 | work_log_corrections | WorkLogCorrection | source_work_log_id, optional replacement_work_log_id |
 | work_log_correction_review_items | WorkLogCorrectionReviewItem | correction_id; typed source/replacement FK по стадиям |
-| resource_provisions | ResourceProvision | contribution_input_id; условия предоставления ресурса |
-| ip_provisions | IPProvision | contribution_input_id; сведения о результате ИС и режиме прав |
+| resource_provisions | ResourceProvision | provisional: только 0..1 связь в ER-диаграмме; атрибуты не определены логически |
+| ip_provisions | IPProvision | provisional: только 0..1 связь в ER-диаграмме; атрибуты не определены логически |
 | evidence | Evidence | project_id, owner_user_id; метаданные и URI/key внешнего содержимого |
 | contribution_input_evidence | ContributionInputEvidence | contribution_input_id, evidence_id |
 | measurement_methods | MeasurementMethod | Каталог методик |
@@ -242,6 +242,8 @@ Balance нельзя считать самостоятельным журнал�
 Также потребуется таблица учёта миграций, если выбранный migration runner не предоставляет её сам. Она является инфраструктурной, а не предметной таблицей.
 
 ## 7. Проверка полноты
+
+RESOURCE_PROVISION и IP_PROVISION пока не имеют самостоятельного определения атрибутов в логической ER; их физические колонки остаются гипотезами и не должны входить в DDL до согласования логического определения.
 
 Каталог охватывает все предметные группы логической модели:
 - identity/workspace/project;
