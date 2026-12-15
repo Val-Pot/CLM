@@ -52,8 +52,8 @@
 - количественное/денежное распределение обязательно указывает конкретный ContributionInputValue;
 - качественное основание оставляет contribution_input_value_id, allocated_value и unit равными NULL;
 - составной FK (contribution_input_id, contribution_input_value_id) гарантирует принадлежность величины тому же ContributionInput;
-- единица и валюта распределения должны совпадать с исходной величиной;
-- сумма распределений по выбранному ContributionInputValue не превышает исходное значение; межстрочная проверка выполняется транзакционно с блокировкой строки ContributionInputValue.
+- unit распределения должен совпадать с unit выбранного ContributionInputValue; currency_code наследуется через FK на выбранную исходную величину и не дублируется в ContributionSource;
+- сумма распределений по выбранному ContributionInputValue среди ContributionSource с родительским Contribution.status=ACTIVE не превышает исходное значение; исторические superseded/withdrawn версии не входят в текущую сумму; межстрочная проверка выполняется транзакционно с блокировкой строки ContributionInputValue.
 
 Изменены логическая ER, поколоночная физическая спецификация Recognition/Ledger, каталог Physical ER и матрица целостности. Это принятое проектное решение; DDL пока не создавался.
 
