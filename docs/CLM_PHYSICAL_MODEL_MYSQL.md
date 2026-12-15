@@ -176,9 +176,9 @@ stage_code и decision ограничиваются согласованными
 - ContributionInput по Project, участнику, типу, времени и статусу;
 - WorkLog по участнику/задаче/периоду;
 - downstream records по source FK и supersedes FK;
-- review по status, correction_id, project_id и stage;
+- review по downstream_review_status/corrected_at в WorkLogCorrection и по correction_id/stage_code/decision в ReviewItem; Project фильтруется через WorkLog/ContributionInput, если project_id не денормализуется;
 - lock registry по resource identity, work_log_correction_id и active state;
-- Ledger по Project, participant, balance_type, currency/unit и occurred_at;
+- Ledger по Project, participant, entry_type, currency/unit и occurred_at; индексирование balance_type определяется только после решения, хранится ли он в LedgerEntry или вычисляется по версионируемому mapping;
 - Governance по decision, round_no, electorate и status.
 
 Индексы уточняются после Physical ER и representative query plans. Не создавать дублирующие индексы без подтверждённой необходимости.
@@ -195,16 +195,11 @@ stage_code и decision ограничиваются согласованными
 
 ## 11. Открытые решения до DDL
 
-1. UUIDv4 или UUIDv7 и окончательная упаковка в BINARY(16).
-2. Точность DECIMAL отдельно для денег, нормо-часов, коэффициентов и иных количеств.
-3. Какие поля являются DATE, а какие DATETIME(6).
-4. Точная стратегия lock registry для полного dependency closure.
-5. Где нужны CHECK, где справочники, а где versioned configuration.
-6. Нужна ли отдельная таблица активных membership/role assignments или достаточно generated active key.
-7. Требования к размещению, backup/PITR, репликации и восстановлению.
-8. Есть ли реальные SQLite-базы, данные из которых требуется переносить.
+Актуальный полный перечень находится в [Реестре решений физической модели](CLM_PHYSICAL_DECISION_REGISTER_MYSQL.md) и в разделе 7 матрицы целостности. Он разделяет:
+- предметные решения, влияющие на состав/смысл колонок (balance_type, LedgerEntry формы, applied_weight, AgreementTerm.value, интервалы);
+- технические решения (UUID, DECIMAL, JSON schema, lock registry, коды, Evidence, audit, deployment и migration runner).
 
-Эти решения закрываются до production DDL. Подготовка Physical ER может продолжаться.
+Реестр содержит рабочие рекомендации, но не подменяет подтверждение пользователя. Эти решения закрываются до production DDL. Подготовка Physical ER может продолжаться.
 
 ## 12. План
 
