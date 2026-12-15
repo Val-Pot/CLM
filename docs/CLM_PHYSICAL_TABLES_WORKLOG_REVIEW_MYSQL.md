@@ -184,6 +184,56 @@ MySQL не позволяет выразить единый UNIQUE по шест
 
 CHECK constraints должны гарантировать, что ровно одна source FK задана и соответствует stage_code, либо все source FK равны NULL для stage-level item. Replacement FK допускается только для своей стадии; REVISED требует ровно один replacement. Поведение generated nullable column и UNIQUE следует подтвердить DDL-тестом на целевой версии MySQL 8.4 до утверждения схемы.
 
+
+## 6.3. WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENTS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| work_log_correction_reviewer_assignment_id | BINARY(16) | NO | PK; UUIDv7 |
+| work_log_correction_id | BINARY(16) | NO | FK → work_log_corrections |
+| reviewer_project_participant_id | BINARY(16) | NO | FK → project_participants; назначенный Reviewer |
+| assigned_by_project_participant_id | BINARY(16) | NO | FK → project_participants; Founder/PM, выполнивший назначение |
+| assigned_at | DATETIME(6) | NO | UTC; время назначения |
+| assignment_reason | TEXT | NO | Обязательное основание назначения |
+| revoked_at | DATETIME(6) | YES | UTC; NULL означает активное назначение |
+| revoked_by_project_participant_id | BINARY(16) | YES | FK → project_participants; обязателен при отзыве |
+| revocation_reason | TEXT | YES | Обязателен при отзыве/замене |
+| active_correction_id | BINARY(16) | GENERATED | STORED generated column: correction_id при revoked_at IS NULL, иначе NULL; UNIQUE |
+
+### 6.3.1. Уникальность и ограничения
+
+- UNIQUE(active_correction_id) обеспечивает не более одного активного назначения на одну Correction; несколько исторических NULL допустимы в MySQL UNIQUE index.
+- CHECK: revoked_at, revoked_by_project_participant_id и revocation_reason либо все NULL, либо все NOT NULL.
+- CHECK: revoked_at > assigned_at, если revoked_at задан.
+- Оба ProjectParticipant должны быть из того же Project, что и WorkLogCorrection. Это проверяется в одной транзакционной command boundary; FK каждого участника и FK Correction проверяются независимо.
+- Reviewer должен иметь active ProjectParticipant и active ProjectRole REVIEWER на момент назначения и при каждом review command.
+- Назначающий должен быть active ProjectParticipant с ролью FOUNDER или PROJECT_MANAGER и иметь contribution.review.work; отдельный action guard ASSIGN_REVIEWER ограничивает это permission только командами назначения/отзыва/замены.
+- CO-02 исключает автора Correction и владельца source WorkLog. Проверка выполняется при назначении и повторно при каждом ReviewItem decision.
+- При отзыве ProjectRole REVIEWER или завершении ProjectParticipant соответствующие активные назначения закрываются в той же транзакции.
+- Замена Reviewer закрывает прежнее назначение и создаёт новое в одной транзакции с блокировкой WorkLogCorrection.
+- Correction со статусом NOT_APPLICABLE не допускает assignment.
+- При закрытии Correction.reviewed_by_user_id должен совпадать с User назначенного Reviewer; assignment active на момент закрытия.
+- Все lifecycle transitions создают AuditEvent; история не удаляется.
+
+### 6.3.2. Индексы-кандидаты
+
+- UNIQUE(active_correction_id);
+- (reviewer_project_participant_id, revoked_at, assigned_at);
+- (assigned_by_project_participant_id, assigned_at);
+- (work_log_correction_id, assigned_at).
+
+### 6.3.3. Транзакционный алгоритм назначения/замены
+
+1. START TRANSACTION; SELECT WorkLogCorrection FOR UPDATE.
+2. Проверить, что downstream_review_status не NOT_APPLICABLE и review ещё открыт.
+3. Проверить Actor: active ProjectParticipant, активная роль FOUNDER/PROJECT_MANAGER, contribution.review.work и ASSIGN_REVIEWER guard.
+4. Проверить target: active ProjectParticipant того же Project, active ProjectRole REVIEWER, отсутствие CO-02.
+5. Для замены закрыть текущее назначение (revoked_at/by/reason); затем создать новое назначение.
+6. Создать AuditEvent с Actor, Correction, старым/новым Reviewer, action, reason и correlation id.
+7. COMMIT. Уникальный active_correction_id — окончательный конкурентный guard; конфликт уникальности означает отказ/повтор чтения, не разрешение второго активного назначения.
+
+Каждый ReviewItem decision и закрытие review повторно проверяют активное назначение, membership, role и CO-02. Не полагаться только на проверку при создании assignment.
+
 ## 7. REVIEW LOCK REGISTRY — техническая таблица
 
 Логическая модель требует сериализовать пересекающиеся review и фиксировать полный dependency closure, но не определяет техническую сущность блокировки. Поэтому lock registry — техническая таблица, не бизнес-сущность и не самостоятельный предметный объект.
