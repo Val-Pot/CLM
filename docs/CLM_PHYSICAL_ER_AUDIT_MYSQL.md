@@ -103,6 +103,45 @@
 
 Документальная сверка не является проверкой реальной изоляции данных: после DDL нужны negative tests на попытки связать объекты разных Project и конкурентные tests для открытия/закрытия голосования.
 
+### 2.9. Verification / Acceptance / Recognition / Ledger
+
+Проверены 8 таблиц предметной группы и supporting BalanceType.
+
+**Синхронизировано:**
+- PD-01: LedgerEntry хранит обязательный balance_type_id с FK на BalanceType; справочник добавлен в логическую и физическую модель.
+- PD-02: quantity/unit и amount/currency взаимоисключающие; обе пары должны быть заполнены целиком.
+- PD-06: Balance в MVP — SQL VIEW, без отдельной таблицы/cache/snapshot.
+- PD-09: valuation разрешена только при FULL для всех source ContributionInput; valuation_required определяется согласованными правилами всех источников; конфликт блокирует операцию.
+- VerificationRecord и Acceptance получили candidate keys и composite self-FK, ограничивающие supersedes-связь одним ContributionInput.
+- Contribution получил candidate key и composite self-FK, ограничивающие supersedes-связь теми же Project, ProjectParticipant и ContributionType.
+
+**Оставшиеся вопросы:**
+1. Recognition command должна проверять одинаковые Project/Participant/ContributionType между Contribution и каждым ContributionInput в ContributionSource; текущая таблица не содержит supporting context columns для полного composite FK.
+2. Если ContributionValuation ссылается на AgreementVersion, необходимо проверять принадлежность обоих одному Project; текущая схема полагается на transactional command либо потребует supporting project_id + composite FK.
+3. Проверки same-Project для Verification/Acceptance, actor-user ↔ participant, а также совместимости всех LedgerCorrection legs по Participant/balance_type/unit/currency выполняются command service; точный перечень DB vs command guarantees требуется закрепить.
+4. Точные DECIMAL(p,s), знаки/диапазоны/округление, entry_type и BalanceType catalogs, source_reference format и retention остаются открытыми.
+5. UNIQUE по паре Contribution + ContributionInput + source_role остаётся кандидатом до подтверждения допустимости нескольких allocations одной пары.
+
+### 2.10. WorkLog / WorkLogCorrection / downstream review
+
+Проверены 6 предметных таблиц WorkLog/Review и отдельная техническая lock registry.
+
+**Синхронизировано:**
+- UUIDv7 / BINARY(16) / canonical RFC byte order.
+- Lifecycle review хранится в WorkLogCorrection; отдельная бизнес-таблица WorkLogCorrectionReview не вводится.
+- ReviewItem хранит stage-specific source/replacement FK по шести стадиям.
+- Review закрывается только после исхода всех применимых items; REVISED и создание replacement/correction атомарны.
+- Во время review чтение допускается с вычисляемой пометкой review_pending; обычные downstream writes блокируются по полному dependency closure.
+- Hybrid lock architecture согласована: краткоживущий Project serialization anchor + persistent resource locks с typed FK. Старый вариант «generic polymorphic registry без typed FK» не является финальным.
+
+**Оставшиеся вопросы:**
+1. Полный whitelist ресурсов dependency closure и typed FK columns; точный deterministic lock order для всех типов.
+2. Проверка MySQL 8.4 DDL-поведения generated nullable columns, UNIQUE и CHECK для ReviewItem и lock registry.
+3. WorkLogMeasurement: NULL included_quantity означает полное включение WorkLog ровно в одну MeasurementRecord. Нужен механизм, запрещающий сочетание полной связи с другими частичными связями; одной UNIQUE(work_log_id, measurement_record_id) недостаточно.
+4. Согласованность Project/Participant/Input между WorkItem, WorkLog, MeasurementRecord и WorkLogMeasurement: часть связей пока требует command-level transactional validation либо supporting columns + composite FK.
+5. Точность quantity/included_quantity, обязательность пары quantity/unit и JSON schema/version для previous_values.
+6. Isolation level, deadlock/retry policy и конкурентные тесты review-open, downstream writes и review-close.
+
 ## 3. Решения и оставшиеся вопросы, блокирующие утверждение Physical ER
 
 ### P-01. ContributionSource allocation — ЗАКРЫТО
@@ -163,10 +202,10 @@ ContributionValuation разрешена только если все source Con
 - P-01 ContributionSource allocation закрыт согласованным решением и синхронизирован в логической ER, физической спецификации, каталоге и матрице.
 - P-02, P-03, P-06, P-09, P-10, P-11 и P-12 согласованы. P-02 и P-09 синхронизированы с логической ER, физическими спецификациями и матрицей. Для P-06 остаётся детализация whitelist и порядка блокировок.
 - P-07 GovernanceRandomDraw закрыт: одна жеребьёвка на завершённый раунд, UNIQUE(decision_id, round_no).
-- Физическая детализация Identity/ACL синхронизирована с ACL-01…ACL-11; фактические ACL command tests ещё не выполнены. Физическая детализация всё ещё требуется для review lock whitelist/order и конкретных реализаций согласованных ограничений.
+- Физическая детализация Identity/ACL синхронизирована с ACL-01…ACL-11; фактические ACL command tests ещё не выполнены. WorkLog/Review согласован по архитектуре lock, но whitelist/typed FK и concurrency tests открыты.
 - Типы, оставшиеся временные интервалы, каталоги кодов и DECIMAL остаются открытыми; отдельно блокирует завершение PD-04 физическая форма AgreementTerm.value.
 - Physical ER пока не готова к утверждению; DDL и миграции не начинать.
 
 ## 6. Следующий шаг
 
-Следующий шаг: определить единый механизм межпроектной целостности для association tables; затем продолжить поатрибутную сверку Recognition/Ledger и WorkLog/Review, после чего проверить PK/FK, UNIQUE, CHECK, индексы, temporal rules и транзакционные границы. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
+Следующий шаг: определить единый механизм межпроектной целостности для association tables; затем закрыть open issues DECIMAL/catalogs/locks/AgreementTerm и выполнить общую повторную сверку всех 51 предметных таблиц и supporting tables. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
