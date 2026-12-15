@@ -374,3 +374,76 @@ Validator не проверяет:
 Имеющийся tests/acl/test_seed_matrix.py проверяет design artifacts, а не команды приложения. 40 сценариев находятся в Markdown-спецификации. Нельзя считать их реализованными или пройденными без отдельных тестов на service/command boundary и результатов CI.
 
 **Требуемое действие:** после утверждения решений FND-01, REV-01, CON-01 и DEL-01 создать runtime test suite с реальными Actor/Subject/Project scope fixtures, позитивными и негативными командами, проверкой отсутствия side effects после deny, audit trail и concurrency/transaction cases. До этого ACL runtime readiness не подтверждена.
+
+
+## 10. Варианты решений — для согласования, не применены
+
+Ни один вариант ниже не меняет текущую матрицу. Это рекомендации для отдельного решения владельца проекта.
+
+### FND-01 — полномочие Founder назначать роли
+
+**Вариант A — явная матрица assignable role codes (рекомендуется).**
+- Отделить право назначать роль от права лично выполнять все permissions этой роли.
+- Для каждой управляющей роли зафиксировать allowlist целевых role codes.
+- Founder может назначать обычные Project roles; добавление/отзыв Founder — только коллективной ProjectDecision procedure.
+- PM может назначать только роли из своего отдельного allowlist при наличии explicit project.role.assign.
+- Запретить self-assignment, повышение собственных прав и обход коллективной процедуры.
+- Не вводить новые permission codes.
+
+**Вариант B — строгое подмножество permissions.**
+- Разрешать назначение только если все effective permissions целевой роли входят в permissions Actor.
+- Формально просто, но Founder не сможет назначить Reviewer/Contributor, если сам не имеет всех их прав; может сделать управление ролями практически неработоспособным.
+
+**Вариант C — отдельный permission на каждый тип назначения.**
+- Самая точная гранулярность, но увеличивает каталог permissions и усложняет seed/тестирование. Для текущего MVP не рекомендуется.
+
+### REV-01 — назначение Reviewer на конкретную Correction
+
+**Вариант A — отдельная таблица assignment history (рекомендуется).**
+- Ввести объект назначения Reviewer на WorkLogCorrection с reviewer ProjectParticipant, назначившим Actor, временем назначения/отзыва и причиной.
+- В каждый момент — не более одного активного Reviewer для Correction; замена закрывает прежнее назначение и создаёт новое.
+- Кандидат должен иметь активное участие и ProjectRole REVIEWER; конфликт CO-02 проверяется при назначении и повторно при каждом item decision.
+- Доступ к Correction/review closure выдаётся только при активном назначении.
+- Полномочие назначающего требуется определить отдельно: либо использовать существующее contribution.review.work с дополнительным ограничением на назначающего, либо добавить отдельное permission (это изменит каталог 57 codes).
+
+**Вариант B — одно поле в WorkLogCorrection.**
+- Хранить assigned_reviewer_participant_id и данные назначения непосредственно в Correction.
+- Меньше сущностей, но история замен/отзывов потребует AuditEvent и будет хуже пригодна для запросов/аудита.
+
+**Вариант C — любой участник ProjectRole REVIEWER.**
+- Не рекомендуется: не обеспечивает ограничение «только назначенный Reviewer» и расширяет доступ на все Correction проекта.
+
+### CON-01 — собственный Evidence binary для Contributor
+
+**Вариант A — OWN grant на evidence.view (рекомендуется, если владелец должен повторно открывать свой файл).**
+- Добавить Contributor=OWN для существующего evidence.view.
+- При каждой выдаче binary проверять owner_user_id, собственный ContributionInput, parent visibility, Project scope и active ProjectParticipant.
+- Не давать доступа к чужим Evidence по известному evidence_id.
+
+**Вариант B — сохранить текущий запрет.**
+- Contributor может загрузить и прикрепить файл, но не может повторно получить binary; это должно быть явно обозначено как продуктовая политика и проверено тестом.
+- Не выдавать upload/attach как подразумеваемое право чтения.
+
+### DEL-01 — transferability allowlist
+
+**Вариант A — только contribution_input.create_for_other (рекомендуется для MVP).**
+- Единственный transferable permission — contribution_input.create_for_other.
+- Делегатор должен иметь этот permission самостоятельно, а не через Delegation.
+- Делегат получает его только на указанный Project/object/time scope.
+- Все остальные permissions, включая read, WorkLog, Evidence, review, verification, acceptance, recognition, valuation, ledger, governance и role-management, non-transferable.
+- Список реализуется как versioned allowlist в ACL configuration/validator; физическое FK на permissions остаётся, но не заменяет проверку allowlist.
+
+**Вариант B — расширенный allowlist.**
+- Добавлять другие permissions только по отдельным бизнес-сценариям с определёнными ownership semantics и тестами. Не разрешать передачу по умолчанию всем PROJECT-scope permissions.
+
+### XW-01…XW-05 — тестовый пакет
+
+Рекомендуемый порядок:
+1. Зафиксировать FND-01, REV-01, CON-01, DEL-01.
+2. Уточнить командный crosswalk и обновить test specification 40+ сценариями без потери существующих IDs.
+3. Расширить static validator проверками согласованного manifest, а не неустойчивым парсингом произвольных формулировок Markdown.
+4. Реализовать command/service-level runtime tests: allow/deny, scope, own, membership, assignment, delegation, CO guards, no-side-effects, AuditEvent.
+5. Отдельно реализовать concurrency/transaction tests для Founder collective assignment, Reviewer assignment/reassignment, Correction closure и delegated command revocation.
+6. Только после этого оценивать ACL runtime readiness и переходить к seed/DDL.
+
+**Текущий статус:** варианты подготовлены для согласования. Ни один не внесён в role matrix, permission catalog, ER, validator или runtime.
