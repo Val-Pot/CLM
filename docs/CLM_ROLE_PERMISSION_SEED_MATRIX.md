@@ -26,10 +26,10 @@
 | `project.metadata.manage` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Founder/PM получают только отдельным назначением. |
 | `project.view` | PROJECT | — | AUTO | AUTO | AUTO | AUTO | AUTO | — | — | Базовый Project access для деловых Project roles; scope membership обязателен. |
 | `project.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Только WorkItem lifecycle; PM — явное operational назначение. |
-| `work_log.create_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | Только собственный ProjectParticipant; PM/Founder — только отдельный grant. |
-| `work_log.edit_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | До downstream lock; собственная запись. |
-| `work_log.cancel_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | До downstream lock; физическое удаление запрещено. |
-| `work_log.correct_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | После lock; correction review обязателен, автор не участвует в review. |
+| `work_log.create_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Только собственный ProjectParticipant; PM/Founder — только отдельный grant. |
+| `work_log.edit_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | До downstream lock; собственная запись. |
+| `work_log.cancel_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | До downstream lock; физическое удаление запрещено. |
+| `work_log.correct_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | После lock; correction review обязателен, автор не участвует в review. |
 | `work_log.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | AUTO | — | — | Project-wide read только Founder/Observer baseline; PM/Reviewer — явное назначение. |
 | `contribution.review.view` | PROJECT | — | EXPLICIT | EXPLICIT | — | AUTO | — | — | — | Reviewer sees correction review dependency closure; author own correction status отдельно. |
 | `contribution.review.work` | PROJECT | — | EXPLICIT | EXPLICIT | — | AUTO | — | — | — | Не заменяет stage-specific permissions; CO-02 guard. |
@@ -37,20 +37,20 @@
 | `project.process_profile.view` | PROJECT | — | AUTO | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Чтение профиля; остальные роли — только при явном назначении. |
 | `project.process_profile.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; PM только explicit operational grant. |
 | `project.decision.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Обычные ProjectDecision; коллективные решения не подменять Governance. |
-| `project.decision.view` | PROJECT | — | AUTO | AUTO | AUTO | AUTO | AUTO | — | — | Просмотр обычных решений в Project scope. |
-| `project.decision.acknowledge` | PROJECT | — | OWN | OWN | OWN | OWN | OWN | — | — | Только собственная позиция/acknowledgement; не голос. |
+| `project.decision.view` | PROJECT | — | AUTO | EXPLICIT | AUTO | AUTO | AUTO | — | — | Просмотр обычных решений в Project scope. |
+| `project.decision.acknowledge` | PROJECT | — | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Только собственная позиция/acknowledgement; не голос. |
 | `project.participant.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; PM только при отдельном operational grant. |
 | `project.role.assign` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Назначение Project roles; Founder composition только коллективной процедурой. |
 | `agreement.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Создание draft Agreement; PM — только explicit grant. |
 | `agreement.edit_draft` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Только draft; не подтверждает Agreement за стороны. |
 | `agreement.publish_version` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Публикация версии не заменяет consent сторон. |
-| `agreement.confirm_party` | PROJECT | — | OWN | OWN | OWN | OWN | — | — | — | Только собственная сторона Agreement; роль сама по себе не заменяет AgreementParty. |
-| `contribution_input.create_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | Contributor создаёт только собственный Input. |
+| `agreement.confirm_party` | PROJECT | — | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | — | — | Только собственная сторона Agreement; роль сама по себе не заменяет AgreementParty. |
+| `contribution_input.create_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Contributor создаёт только собственный Input. |
 | `contribution_input.create_for_other` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Требуется отдельная Delegation; не grant по роли. |
-| `contribution_input.view_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | Только собственные Input; активное участие обязательно. |
+| `contribution_input.view_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Только собственные Input; активное участие обязательно. |
 | `contribution_input.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | AUTO | — | — | Founder/Observer read baseline; Reviewer/PM — explicit. |
 | `evidence.upload` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Upload permission не даёт права attach к чужому parent. |
-| `evidence.attach_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | Только к собственному ContributionInput. |
+| `evidence.attach_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Только к собственному ContributionInput. |
 | `evidence.view` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | EXPLICIT | — | — | Отдельный доступ к binary; не выводится автоматически из metadata read. |
 | `measurement.evidence.attach` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Отдельное право на Evidence→MeasurementRecord. |
 | `measurement.create` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | — | — | — | Stage-specific; Reviewer получает только отдельным назначением. |
@@ -59,7 +59,7 @@
 | `acceptance.decide` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | — | — | — | Stage-specific; self-acceptance запрещена. |
 | `contribution.recognize` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Stage-specific recognition; отдельное назначение. |
 | `valuation.create` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Stage-specific; valuation_required and source rules enforced. |
-| `ledger.view_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | Только собственные разрешённые сведения Ledger. |
+| `ledger.view_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Только собственные разрешённые сведения Ledger. |
 | `ledger.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | AUTO | — | — | Founder/Observer read baseline; PM/Reviewer explicit. |
 | `ledger.adjust` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; full reversal + optional replacement only. |
 | `project.archive` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Единственный MVP archive transition; Founder baseline. |
@@ -70,7 +70,7 @@
 | `governance.policy.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; new policy requires collective approval. |
 | `governance.weight.assign` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Explicit appointment; weight is not a role. |
 | `governance.decision.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; electorate snapshot is system-generated. |
-| `governance.decision.view` | PROJECT | — | AUTO | AUTO | AUTO | AUTO | AUTO | — | — | Aggregates/protocol only; no individual votes. |
+| `governance.decision.view` | PROJECT | — | AUTO | EXPLICIT | AUTO | AUTO | AUTO | — | — | Aggregates/protocol only; no individual votes. |
 | `governance.vote.view_individual` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; not automatically assigned to any role. |
 | `governance.vote.cast` | PROJECT | — | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | Requires explicit eligibility and weight; Consultant has no automatic grant. |
 | `governance.decision.close` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Early close only with explicit grant, reason and audit. |
@@ -82,10 +82,10 @@
 2. Для Workspace Administrator допустимы только WORKSPACE-scope permissions. `project.create` — WORKSPACE scope и не даёт доступа к созданным Project.
 3. Project roles получают только PROJECT-scope permissions. Исключение `audit.view` с scope BOTH остаётся только индивидуально назначаемым и всегда требует конкретный Workspace или Project scope.
 4. Consultant и Platform Operator не получают базовых grants. Для Consultant допускается только отдельное назначение; голосование дополнительно требует включения в GovernanceElectorateEntry со статусом ELIGIBLE и назначенного веса.
-5. PM не получает автоматического operational write set. Каждое operational permission, кроме базового `project.view`, назначается явно. `project.manage` ограничен WorkItem и не включает metadata.
+5. PM получает только базовый `project.view`; все остальные permissions, включая собственные операции, acknowledgements и party confirmations, назначаются явно. Management role не наследует Contributor own grants. `project.manage` ограничен WorkItem и не включает metadata.
 6. Founder baseline не включает elevated permissions и stage-specific permissions, если в матрице явно не стоит AUTO.
 7. Reviewer AUTO grants ограничены downstream correction review. Для Verification, Acceptance, Measurement, Recognition, Valuation и Ledger нужны отдельные stage-specific grants.
-8. Contributor own grants не позволяют создавать WorkLog/Input за другого участника. Делегированная операция требует действующей Delegation и сохраняет фактического actor.
+8. Только роль Contributor получает базовые own grants WorkLog/Input. Founder и PM не наследуют их автоматически; при совмещении ролей grants приходят через Contributor. Эти grants не позволяют создавать WorkLog/Input за другого участника. Делегированная операция требует действующей Delegation и сохраняет фактического actor.
 9. Ни один grant не отменяет CO-01: verifier ProjectParticipant не может совпадать с владельцем ContributionInput.
 10. Ни один grant не отменяет CO-02: author of WorkLogCorrection и owner of source WorkLog не могут принимать решения по её review items.
 11. `agreement.confirm_party` — только собственное подтверждение фактической AgreementParty; role grant не создаёт AgreementParty и не позволяет подтверждать за другого.
