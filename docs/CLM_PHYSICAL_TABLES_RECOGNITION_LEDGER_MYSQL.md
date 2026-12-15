@@ -105,11 +105,11 @@
 | source_role | VARCHAR(64) ASCII | NO | Каталог роли основания уточнить |
 
 Ограничения:
-- Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. Текущая таблица ContributionSource не содержит project_id/participant/type для composite FK; согласованность обеспечивается recognition command под блокировкой либо требует supporting columns + composite FK.
+- Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. По PD-11 это сложная цепочка без дополнительных supporting columns: согласованность обязательно проверяется recognition command под Project serialization anchor; прямые записи в обход команды запрещены. См. матрицу §3.6.1.
 - Для количественного/денежного распределения contribution_input_value_id обязателен и идентифицирует точное исходное ContributionInputValue; для качественного основания он NULL. contribution_input_id остаётся обязательным и всегда указывает на исходный факт.
 - Составной FK гарантирует, что выбранное ContributionInputValue принадлежит тому же ContributionInput. Для поддержки FK добавить UNIQUE(contribution_input_id, contribution_input_value_id) в contribution_input_values, сохранив PK по contribution_input_value_id.
 - Если contribution_input_value_id IS NOT NULL, allocated_value и unit обязательны; unit должен совпадать с ContributionInputValue.unit, а currency_code наследуется через FK на выбранный ContributionInputValue и не дублируется в ContributionSource. Если FK NULL, allocated_value и unit также NULL.
-- Сумма allocated_value по ContributionSource, чьи родительские Contribution имеют status=ACTIVE, для одного ContributionInputValue не превышает исходный value. Исторические источники SUPERSEDED/WITHDRAWN Contribution сохраняются, но не входят в текущую сумму. Проверка выполняется транзакционной командой с SELECT ... FOR UPDATE исходной ContributionInputValue; конкурентные распределения сериализуются блокировкой этой строки. Обычный CHECK не может проверить межстрочную сумму.
+- Сумма allocated_value по ContributionSource, чьи родительские Contribution имеют status=ACTIVE, для одного ContributionInputValue не превышает исходный value. Исторические источники SUPERSEDED/WITHDRAWN Contribution сохраняются, но не входят в текущую сумму. Проверка выполняется транзакционной командой: сначала блокируется Project serialization anchor, затем InputValue; сумма читается locking/current read. Создание/замена Contribution, изменение allocations и смена статуса Contribution используют тот же anchor. Обычный CHECK не может проверить межстрочную сумму.
 - Один ContributionInput может быть основанием нескольких Contribution при частичном признании.
 - Один Contribution может иметь несколько ContributionInput как основания.
 - allocated_value отражает признанную долю, не повторяет исходное значение.
@@ -135,7 +135,7 @@
 Ограничения:
 - ContributionValuation допускается только для процесса FULL; ProfileAssignment проверяется по каждому source ContributionInput, а не по текущему Project profile. Если valuation_required = TRUE, ContributionValuation обязателен для завершения договорного процесса; если FALSE, автоматическое требование оценки не возникает. Возможность добровольной оценки не должна выводиться физической схемой без отдельного правила.
 - PD-09 USER APPROVED: ContributionValuation разрешена только если все source ContributionInput имеют ProfileAssignment FULL. valuation_required определяется согласованными AgreementContributionRule всех источников; конфликт правил блокирует операцию. Проверяется исторический ProfileAssignment каждого source input, не текущий Project profile.
-- agreement_version_id, если задан, относится к тому же Project, что и Contribution. В текущем составе колонок это обеспечивается recognition command; для FK-гарантии потребуется supporting project_id + composite FK.
+- agreement_version_id, если задан, относится к тому же Project, что и Contribution. По PD-11 это сложная цепочка: проверка выполняется valuation command под Project serialization anchor; supporting project_id в ContributionValuation не добавляется. См. матрицу §3.6.1.
 - Содержание оценки неизменяемо; изменение/отзыв — новая запись или статусный переход, предусмотренный логикой.
 - При пересмотре новая запись и перевод предыдущей в SUPERSEDED атомарны.
 - ACTIVE означает текущую запись, не approval.
@@ -219,7 +219,7 @@
 - Сторно компенсирует source; replacement отражает корректный результат при необходимости.
 - Исходная запись не изменяется и не удаляется.
 - Нельзя использовать исходную запись как reversal или replacement; ID всех legs должны быть различны.
-- Проверка сумм/знаков и принадлежности выполняется транзакционной command service; CHECK проверяет только внутристочные условия.
+- Проверка сумм/знаков и принадлежности выполняется транзакционной command service под Project serialization anchor; CHECK проверяет только внутристочные условия. Source должен быть текущей эффективной записью и не иметь уже созданной Correction.
 - Создание reversal/replacement entries и LedgerCorrection — одна транзакция.
 
 Индексы: UNIQUE(source_entry_id), UNIQUE(reversal_entry_id), UNIQUE(replacement_entry_id), (project_id, created_at).
@@ -255,11 +255,11 @@
 
 ### 11.3. LedgerCorrection
 
-- Заблокировать source LedgerEntry.
-- Проверить, что source — текущая эффективная запись и ещё не исправлен.
+- Заблокировать Project serialization anchor первым, затем source LedgerEntry.
+- Проверить locking/current read, что source — текущая эффективная запись и ещё не исправлен.
 - Создать обязательную reversal leg и необязательную replacement leg.
 - Создать LedgerCorrection со ссылками на legs.
-- Проверить согласованность project/participant/unit/currency/balance_type и знаков.
+- Проверить согласованность project/participant/unit/currency/balance_type и утверждённые правила знаков; точная формула reversal остаётся открытым экономическим решением.
 - Зафиксировать в одной транзакции.
 - Повторное исправление относится к актуальной replacement leg отдельной операцией.
 
