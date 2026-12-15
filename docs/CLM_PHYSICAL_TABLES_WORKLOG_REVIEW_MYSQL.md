@@ -211,26 +211,27 @@ CHECK constraints должны гарантировать, что ровно о�
 ### 7.2. Открытие review — транзакционный алгоритм
 
 1. START TRANSACTION.
-2. Заблокировать source WorkLog и ContributionInput anchor через SELECT ... FOR UPDATE.
-3. Заблокировать стабильные anchor rows затрагиваемых Contribution и sibling ContributionInput в детерминированном порядке.
-4. Построить полный dependency closure: исходный ContributionInput и WorkLog, все downstream records, затронутые Contribution/ContributionSource, их Valuation и LedgerEntry, а также sibling ContributionInput в общих Contribution.
-5. Отсортировать ресурсы closure по resource_type/resource_id.
-6. Создать WorkLogCorrection и начальные ReviewItems; WorkLogCorrection содержит lifecycle review.
-7. Вставить lock rows для каждого ресурса с FK на созданную WorkLogCorrection. UNIQUE активного resource key сериализует конкурирующие открытия; конфликт приводит к rollback.
-8. COMMIT.
+2. Заблокировать строку Project, которому принадлежит source WorkLog, через SELECT ... FOR UPDATE. Это общий короткоживущий serialization anchor для всех команд, способных изменить dependency graph данного Project.
+3. После получения Project anchor построить полный транзитивный dependency closure: исходный ContributionInput и все его WorkLog; все downstream records этого Input; все затронутые Contribution и все их ContributionSource; все sibling ContributionInput из этих источников; для каждого включённого ContributionInput — все его WorkLog и downstream records; для каждого включённого Contribution — все ContributionValuation и LedgerEntry. Повторять обход ContributionSource → ContributionInput и ContributionInput → WorkLog/downstream до неподвижной точки. Включить соответствующие WorkLogMeasurement links и LedgerCorrection/legs, если они связывают текущие LedgerEntry.
+4. Собрать все anchor IDs closure и заблокировать их в детерминированном порядке: ContributionInput, WorkLog, Contribution, затем остальные типы; внутри типа — по бинарному UUID. Project anchor уже удерживается.
+5. Повторно прочитать closure под удерживаемым Project anchor и проверить, что набор не изменился; если изменился, пересобрать набор и получить недостающие anchor locks в том же порядке до стабильной неподвижной точки.
+6. Отсортировать ресурсы closure по resource_type/resource_id.
+7. Создать WorkLogCorrection и начальные ReviewItems; WorkLogCorrection содержит lifecycle review.
+8. Вставить lock rows для каждого ресурса с FK на созданную WorkLogCorrection. UNIQUE активного resource key сериализует конкурирующие открытия; конфликт приводит к rollback.
+9. COMMIT.
 
 Создание correction, проверка пересечения, lock closure и initial items — одна атомарная транзакция. Нельзя сначала создать correction, а review/locks добавлять позже.
 
 ### 7.3. Все downstream-команды
 
-Единый протокол сериализации обязателен для review-open и для любой команды, создающей/изменяющей downstream-записи:
-1. До чтения closure или проверки lock registry заблокировать стабильные anchor rows в одном глобальном порядке: Project → ContributionInput → WorkLog → Contribution → остальные ресурсы. В конкретной команде пропускаются неприменимые типы anchor, но порядок не меняется.
-2. Любая команда, создающая новый downstream-объект, обязана сначала блокировать его ContributionInput anchor (и, если затрагивает общий Contribution, соответствующий Contribution anchor). Поэтому вставка новой дочерней записи сериализуется с review-open и не может стать phantom-зависимостью после построения closure.
-3. После получения anchor locks повторно построить актуальный набор ресурсов операции/closure и проверить active lock rows для всего набора.
+Единый протокол сериализации обязателен для review-open и для любой команды, способной изменить dependency graph или содержимое ресурса closure:
+1. В начале транзакции команда блокирует Project anchor через SELECT ... FOR UPDATE. Для всех таких команд это обязательный первый anchor lock; Project-scoped write без него запрещён.
+2. Команда блокирует остальные необходимые anchor rows в порядке ContributionInput → WorkLog → Contribution → прочие типы; внутри типа — по бинарному UUID.
+3. После получения locks команда проверяет active lock rows для всех ресурсов, которые собирается изменить или создать.
 4. Обычная команда отказывает при наличии lock чужого review. Команда с review context допускается только если correction совпадает с владельцем всех relevant locks и review открыт.
 5. Выполнить запись и audit в той же транзакции; commit освобождает краткоживущие InnoDB row locks, но не persistent review locks.
 
-Открытие review использует тот же порядок anchor locks, строит closure после получения блокировок и вставляет все persistent locks до commit. Если конкурентная команда успела первой, review-open увидит её результат при повторном чтении closure; если review-open успел первым, конкурентная команда после ожидания увидит persistent lock и откажет. Одного интерфейсного запрета недостаточно. Все пути записи должны проходить через общий domain command service либо DB-level guard.
+Обязательный Project anchor сериализует краткоживущие изменения dependency graph в пределах одного Project. Это намеренно консервативный MVP-механизм: он снижает параллелизм записи внутри Project, зато позволяет надёжно построить полный closure без phantom dependencies. После измерения нагрузки можно заменить его более узким протоколом блокировок, не меняя логические правила. Все пути записи должны проходить через общий domain command service либо DB-level guard.
 
 ### 7.4. Закрытие review
 
@@ -255,15 +256,15 @@ CHECK constraints должны гарантировать, что ровно о�
 
 ## 9. Критические открытые решения
 
-1. Нужна ли физическая отдельная таблица WorkLogCorrectionReview или lifecycle review остаётся полями WorkLogCorrection. Логика требует review context, но не обязательно отдельную бизнес-сущность.
-2. Какие именно типы ресурсов включаются в dependency closure, с полным перечнем таблиц и правил обхода.
-3. Нужны ли typed lock tables для ресурсов, где полиморфный registry не обеспечивает FK.
-4. Точная стратегия блокировки anchor rows и согласованный порядок блокировок для предотвращения deadlock.
-5. Выбранный transaction isolation level; уникальные active lock keys остаются главным механизмом конкурентного исключения.
-6. Требуется ли блокировать чтение как review_pending или только запрещать обычные downstream writes и помечать результат при чтении.
-7. Формат WorkLogRevision.previous_values: изменённые поля или полный снимок.
-8. Точность quantity/included_quantity и допустимость NULL quantity.
-9. Состав CHECK для ReviewItem, ограничения уникальности и проверка поведения nullable generated columns в MySQL 8.4.
+Решение по отдельной таблице WorkLogCorrectionReview закрыто: отдельная бизнес-таблица не создаётся; lifecycle и reviewer fields хранятся в WorkLogCorrection, а ReviewItem — в work_log_correction_review_items.
+
+1. Нужны ли typed lock tables для ресурсов, где полиморфный registry не обеспечивает FK.
+2. Выбранный transaction isolation level и DDL-тесты поведения SELECT ... FOR UPDATE/generated unique keys в MySQL 8.4.
+3. Требуется ли блокировать чтение как review_pending или только запрещать обычные downstream writes и помечать результат при чтении.
+4. Формат WorkLogRevision.previous_values: изменённые поля или полный снимок.
+5. Точность quantity/included_quantity и допустимость NULL quantity.
+6. Состав CHECK для ReviewItem, ограничения уникальности и проверка поведения nullable generated columns в MySQL 8.4.
+7. Полный whitelist resource_type для lock registry и точный состав блокируемых link/correction records.
 
 ## 10. Проверка логических инвариантов
 
