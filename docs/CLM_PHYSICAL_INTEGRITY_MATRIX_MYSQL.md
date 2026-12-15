@@ -158,8 +158,6 @@ CHECK применяется только к значениям одной ст�
 | workspace_role_assignments, project_role_assignments, contribution_input_profile_assignments, voting_weight_assignments | valid_to IS NULL OR valid_to > valid_from |
 | delegations | valid_to IS NULL OR valid_to > valid_from; revoked_at IS NULL OR revoked_at >= created_at; object_type/object_id либо оба NULL, либо оба NOT NULL |
 | agreement_versions | valid_to IS NULL OR valid_to >= valid_from; DATE зафиксирован как календарный тип |
-| method_versions, resource_provisions | valid_to IS NULL OR valid_to >= valid_from; DATE/DATETIME semantics уточнить |
-| ip_provisions | rights_end_date IS NULL OR rights_start_date IS NULL OR rights_end_date >= rights_start_date |
 | project_process_profile_versions | version_no > 0; profile_code IN (BASIC, EXTENDED, FULL) |
 | project_decisions | supersedes_decision_id IS NULL OR supersedes_decision_id <> project_decision_id |
 | project_decision_participants | ACKNOWLEDGED/DISAGREED требуют acknowledged_at; PENDING/NOT_REQUIRED не должны иметь timestamp, если так закрепит статусная семантика |
