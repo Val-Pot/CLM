@@ -36,7 +36,7 @@
 
 ## 3. Решения, которые уже закрыты логической моделью
 
-- P-01 ContributionSource allocation: количественное/денежное основание обязательно ссылается на конкретный ContributionInputValue через nullable FK contribution_input_value_id; качественное основание оставляет value FK, allocated_value и unit равными NULL; суммарное распределение ограничено исходным value и проверяется транзакционно с блокировкой ContributionInputValue.
+- P-01 ContributionSource allocation: количественное/денежное основание обязательно ссылается на конкретный ContributionInputValue через nullable FK contribution_input_value_id; качественное основание оставляет value FK, allocated_value и unit равными NULL; сумма allocated_value по ContributionSource, чьи родительские Contribution имеют status=ACTIVE, не превышает исходное value; проверка транзакционная с блокировкой ContributionInputValue. Исторические SUPERSEDED/WITHDRAWN версии не входят в текущую сумму.
 - AgreementVersion.valid_from / valid_to — календарные DATE, явно согласованные сторонами.
 - IPProvision.rights_start_date / rights_end_date — DATE.
 - GovernanceRandomDraw: не более одной жеребьёвки на один завершённый round_no; round либо снимает вариант, либо выбирает победителя.
