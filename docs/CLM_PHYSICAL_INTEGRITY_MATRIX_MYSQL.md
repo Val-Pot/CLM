@@ -44,7 +44,7 @@ Balance не является первичной таблицей: в MVP тол
 | projects | workspace_id → workspaces | Project принадлежит ровно одному Workspace; candidate UNIQUE(workspace_id, project_id) |
 | project_participants | project_id → projects; user_id → users | Не зависит от workspace_members; UNIQUE активной пары project_id + user_id; candidate UNIQUE(project_id, project_participant_id) |
 | project_role_assignments | project_participant_id → project_participants; project_role_id → project_roles; assigned_by_user_id → users | Интервалы одной роли одного участника не перекрываются, если не разрешено отдельным правилом |
-| project_decisions | project_id → projects; recorded_by_user_id → users; supersedes_decision_id → project_decisions | Predecessor и successor принадлежат одному Project; линейность истории |
+| project_decisions | project_id → projects; recorded_by_user_id → users; composite self-FK supersedes_decision_id | UNIQUE(project_id, project_decision_id); линейная история в одном Project |
 | project_decision_participants | project_decision_id → project_decisions; project_participant_id → project_participants | Оба объекта одного Project; UNIQUE(decision_id, participant_id) |
 | project_process_profile_versions | project_id → projects; created_by_user_id → users | UNIQUE(project_id, version_no); опубликованная версия неизменяема |
 | contribution_input_profile_assignments | contribution_input_id → contribution_inputs; profile_version_id → project_process_profile_versions; assigned_by_user_id → users | Один Project; один открытый интервал; отсутствие пересечений и атомарный перевод |
@@ -125,22 +125,38 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 | verification_records | (contribution_input_id, verification_record_id) | supersedes_verification_id указывает на запись того же ContributionInput |
 | acceptances | (contribution_input_id, acceptance_id) | supersedes_acceptance_id указывает на запись того же ContributionInput |
 | measurement_records | (contribution_input_id, measurement_record_id) | supersedes_measurement_record_id указывает на запись того же ContributionInput |
+| measurement_records | (project_id, measurement_record_id) | MeasurementEvidence может ссылаться на запись и Evidence одного Project |
+| agreements | (project_id, agreement_id) | AgreementParty гарантирует принадлежность ProjectParticipant тому же Project |
+| project_decisions | (project_id, project_decision_id) | ProjectDecisionParticipant гарантирует принадлежность ProjectParticipant тому же Project |
+| project_process_profile_versions | (project_id, project_process_profile_version_id) | ContributionInputProfileAssignment связывает Input и ProfileVersion одного Project |
+| contribution_inputs | (project_id, contribution_input_id) | Assignment и ContributionInputEvidence гарантируют project scope |
+| evidence | (project_id, evidence_id) | Evidence links гарантируют общий Project |
+| governance_decisions | (project_id, governance_decision_id) | GovernanceElectorateEntry гарантирует принадлежность ProjectParticipant тому же Project |
 | contributions | (project_id, project_participant_id, contribution_type_id, contribution_id) | supersedes_contribution_id указывает на предыдущую версию того же Project/Participant/Type |
 | contribution_input_values | (contribution_input_id, contribution_input_value_id) | ContributionSource ссылается на value, принадлежащую тому же ContributionInput |
 | governance_electorate_entries | (governance_decision_id, project_participant_id) | governance_votes ссылается только на участника snapshot данного Decision |
 | contribution_ledger_entries | (project_id, ledger_entry_id) | каждая source/reversal/replacement leg в contribution_ledger_corrections относится к тому же Project |
 
-Остальные project-consistency проверки нельзя выразить составным FK без добавления в дочерние таблицы дублирующего project_id или других атрибутов. В частности:
-- WorkLog.work_item_id и project_participant_id должны принадлежать одному Project;
-- AgreementParty связывает Agreement и ProjectParticipant одного Project;
-- ContributionSource связывает Contribution и ContributionInput одного Project, Participant и ContributionType; nullable contribution_input_value_id, если задан, указывает на величину того же ContributionInput;
-- WorkLogMeasurement связывает WorkLog и MeasurementRecord одного Project, Participant и ContributionInput;
-- ContributionInputEvidence и MeasurementEvidence связывают объекты одного Project;
-- ProjectDecisionParticipant связывает Decision и Participant одного Project;
-- ContributionValuation связывает Contribution и AgreementVersion одного Project;
-- VerificationRecord/Acceptance связывают Input и проверяющего/принимающего Participant одного Project.
+Согласованное решение пользователя: для простых association tables использовать supporting project_id + composite FK; сложные цепочки оставить транзакционным командам.
 
-Для этих отношений текущая физическая модель сохраняет минимальный набор колонок и использует транзакционную domain command под общим Project anchor. Не добавлять redundant project_id/participant/type только ради формального FK без отдельного решения о денормализации и поддержании согласованности.
+Supporting project_id добавляется только в физические таблицы:
+- agreement_parties — от Agreement;
+- project_decision_participants — от ProjectDecision;
+- contribution_input_profile_assignments — от ContributionInput;
+- contribution_input_evidence — от ContributionInput;
+- measurement_evidence — от MeasurementRecord;
+- governance_electorate_entries — от GovernanceDecision;
+- measurement_records — дополнительный scope column, источник — ContributionInput, нужен для candidate key и FK из MeasurementEvidence.
+
+Эти колонки являются физическими integrity columns, не добавляют новые бизнес-атрибуты в логическую ER. Значение копируется из указанного parent объекта внутри одной транзакционной команды; отдельное изменение project_id запрещено. Composite FK проверяет оба конца association на один Project. Родительские таблицы должны иметь указанные выше UNIQUE candidate keys.
+
+Сложные цепочки остаются transactional domain command под Project serialization anchor:
+- ContributionSource: Contribution, Input, Participant, ContributionType и optional InputValue должны быть согласованы;
+- WorkLogMeasurement: WorkLog, MeasurementRecord, Participant и Input должны быть согласованы; запрет смешения full/partial inclusion;
+- ContributionValuation: Contribution и AgreementVersion одного Project;
+- VerificationRecord/Acceptance: Input и reviewer/accepting Participant одного Project;
+- WorkItem/WorkLog: Project/Participant consistency;
+- Ledger correction legs: один Project, Participant, BalanceType и unit/currency.
 
 Особые прямые связи:
 - ContributionInput(project_id, project_participant_id) → ProjectParticipant(project_id, project_participant_id).
