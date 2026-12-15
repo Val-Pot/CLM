@@ -28,7 +28,7 @@
 - WorkLog фиксирует выполненную работу; WorkItem может отсутствовать. WorkLog создаётся участником только для собственного ProjectParticipant при наличии `work_log.create_own`; управление WorkItem требует `project.manage`.
 - ContributionInput регистрирует факт работы и участника.
 - ContributionInputValue хранит количество и единицу (часы).
-- MeasurementRecord создаётся по применимому правилу; WORK_LOG_MEASUREMENT связывает записи WorkLog только с измерением того же ProjectParticipant в том же Project.
+- MeasurementRecord создаётся только в профилях EXTENDED/FULL и только по применимому правилу; WORK_LOG_MEASUREMENT связывает записи WorkLog только с измерением того же ProjectParticipant в том же Project. В BASIC отдельное измерение и эта связь не создаются.
 - included_quantity указывает объём WorkLog, включённый в MeasurementRecord; сумма частичных распределений по WorkLog не может превышать исходное quantity. Единица included_quantity совпадает с WorkLog.unit. NULL означает включение всей записи WorkLog в одно измерение и исключает её распределение по другим MeasurementRecord.
 - Evidence подтверждает факт или результат измерения.
 - Acceptance относится к ContributionInput.
