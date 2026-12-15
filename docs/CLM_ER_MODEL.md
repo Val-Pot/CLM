@@ -488,7 +488,7 @@ MeasurementRecord — необязательный результат приме
 - comment;
 - supersedes_verification_id — FK → VERIFICATION_RECORD, nullable.
 
-VerificationRecord фиксирует результат проверки исходного факта и представленных Evidence. Он не является решением о принятии, не создаёт Contribution и не заменяет Acceptance. История проверок неизменяема; повторная проверка или пересмотр после WorkLogCorrection оформляется новой записью с supersedes_verification_id. Обе записи относятся к одному ContributionInput; предыдущая получает статус SUPERSEDED. UNIQUE(supersedes_verification_id) исключает разветвление последовательной истории. verified_by_participant_id должен относиться к тому же Project, что и ContributionInput. Правило самопроверки не задаётся универсально этой моделью и при необходимости определяется политикой/договорённостью проекта.
+VerificationRecord фиксирует результат проверки исходного факта и представленных Evidence. Он не является решением о принятии, не создаёт Contribution и не заменяет Acceptance. История проверок неизменяема; повторная проверка или пересмотр после WorkLogCorrection оформляется новой записью с supersedes_verification_id. Обе записи относятся к одному ContributionInput; предыдущая получает статус SUPERSEDED. UNIQUE(supersedes_verification_id) исключает разветвление последовательной истории. verified_by_participant_id должен относиться к тому же Project, что и ContributionInput. Самопроверка запрещена: verified_by_participant_id не может совпадать с project_participant_id исходного ContributionInput. Проверка выполняется сервером по ProjectParticipant identity независимо от совмещения ролей.
 
 ### 7.2. ACCEPTANCE
 
@@ -1049,3 +1049,10 @@ Workspace Administrator не получает автоматического д�
 10. Создание Workspace/Project и изменение их метаданных не получают permission автоматически: исходный каталог таких полномочий не содержит; команды остаются закрыты до отдельного решения.
 
 Это логическое уточнение не добавляет новых бизнес-сущностей и не меняет границу 51 MVP-таблицы.
+
+
+## 22. Уточнения ER после утверждения ACL open decisions
+
+- VerificationRecord: self-verification запрещена. `verified_by_participant_id` не может совпадать с `ContributionInput.project_participant_id`; проверка по идентификаторам ProjectParticipant выполняется в domain command.
+- WorkLogCorrection: существующая модель уже фиксирует `corrected_by_user_id` как User автора исходной WorkLog. Поэтому CO-02 означает, что этот Actor (и владелец исходного WorkLog) не может быть `reviewed_by_user_id` и не может принимать решения по review items. Review выполняет другой назначенный Reviewer; при отсутствии такого Reviewer остаётся открытым.
+- Других новых предметных сущностей/атрибутов это решение не требует. Новые permission codes относятся к ACL catalog; они не являются бизнес-атрибутами ER.
