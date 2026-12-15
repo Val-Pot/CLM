@@ -93,9 +93,9 @@ GOVERNANCE_ELECTORATE_ENTRY содержит applied_weight NOT NULL. Не оп�
 - определить DB principal/command boundary, не позволяющий обходить блокировки;
 - проверить deadlock/retry поведение на реальной MySQL 8.4.
 
-### P-07. Governance random draw
+### P-07. Governance random draw — РЕШЕНО
 
-Текущая уникальность (decision, round_no, draw_purpose) достаточна только если в одном раунде допускается ровно одна жеребьёвка каждого назначения. Нужно подтвердить это для сценария снятия нескольких вариантов с одинаковым максимумом. Если в одном раунде возможно несколько draw одного назначения, нужен sequence_no.
+Логика раундов задаёт не более одной жеребьёвки на завершённый round_no: при равенстве более чем двух вариантов один вариант снимается и начинается следующий раунд; при равенстве двух вариантов жеребьёвка выбирает победителя и закрывает решение. Одновременное выполнение обоих назначений в одном раунде не требуется. Физический candidate key — UNIQUE(governance_decision_id, round_no); sequence_no не нужен.
 
 ### P-08. Append-only и audit retention
 
@@ -126,7 +126,8 @@ GOVERNANCE_ELECTORATE_ENTRY содержит applied_weight NOT NULL. Не оп�
 - Покрытие по именам: 53/53 таблиц; полная поатрибутная логическая основа подтверждена для 51/53. RESOURCE_PROVISION и IP_PROVISION пока определены только на диаграмме (P-10).
 - Несколько физико-логических формулировок уточнены и синхронизированы.
 - P-01 ContributionSource allocation закрыт согласованным решением и синхронизирован в логической ER, физической спецификации, каталоге и матрице.
-- Открытыми остаются P-09 balance_type в LedgerEntry и P-10 логическое определение ResourceProvision/IPProvision.
+- Открытыми остаются P-02 GovernancePolicy approval provenance, P-03 applied_weight для NOT_ELIGIBLE, P-06 lock registry, P-09 balance_type в LedgerEntry и P-10 логическое определение ResourceProvision/IPProvision.
+- P-07 GovernanceRandomDraw закрыт: одна жеребьёвка на завершённый раунд, UNIQUE(decision_id, round_no).
 - Ещё решения требуют явного закрытия: GovernancePolicy approval provenance, applied_weight для NOT_ELIGIBLE и физическая сериализация review locks.
 - Типы, временные интервалы, каталоги кодов и DECIMAL остаются открытыми.
 - Physical ER пока не готова к утверждению; DDL и миграции не начинать.
