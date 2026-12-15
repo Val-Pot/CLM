@@ -55,6 +55,7 @@
 - Founder не получает OWN grants автоматически: собственные Contributor operations доступны через отдельную роль CONTRIBUTOR либо явное назначение.
 - Contributor own grants не позволяют работать с чужими WorkLog/ContributionInput/Evidence/Ledger.
 - Reviewer AUTO grants ограничены correction review; stage-specific permissions не входят в автоматический Reviewer seed.
+- Project-wide reads, которые в Access Model обозначены как условные для Contributor/Reviewer/Observer (`contribution_input.view_project`, `measurement.view`, `ledger.view_project`, `project.decision.view`, `governance.decision.view`), в candidate matrix требуют EXPLICIT assignment; `work_log.view_project` для Observer также только EXPLICIT.
 - Ни одно из audit.view, ledger.adjust, delegation.manage, project.restore, project.export не имеет AUTO/OWN.
 - project.create — единственный базовый Workspace permission, который создаёт Project; он не создаёт ProjectParticipant и не выдаёт Project permissions.
 - EXPLICIT grants требуют actor, reason, scope, assignment target и audit event; для Delegation дополнительно обязательны permission/object scope/valid_from/valid_to.
