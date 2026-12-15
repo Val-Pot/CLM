@@ -21,6 +21,8 @@
 
 | PD-09 | Как применять профиль и valuation_required к Contribution с несколькими источниками? | Contribution может объединять ContributionInput с разными ProfileAssignment и AgreementContributionRule, а ContributionValuation относится к Contribution целиком | Консервативный вариант: разрешать valuation только если все source inputs имеют FULL; обязательность определять по согласованному правилу всех source AgreementContributionRule. Если правила источников конфликтуют, признание/valuation блокируется до отдельного решения. Подтвердить или выбрать другую модель | USER / DOMAIN REVIEW |
 
+| PD-10 | Что хранит GovernanceVote.vote_value? | В логике фигурируют vote_status ACTIVE/WITHDRAWN и vote_value ACTIVE/ABSTAIN, но подсчёт победителя требует идентификатора выбранного варианта из options | Рекомендация: vote_value хранит option_id/key либо ABSTAIN; vote_status отдельно ACTIVE/WITHDRAWN. Для кворума ACTIVE + (option key или ABSTAIN). Если ACTIVE — самостоятельное значение vote_value, потребуется отдельное поле выбранного варианта | USER / DOMAIN REVIEW |
+
 ## 2. Технические решения перед DDL
 
 | ID | Вопрос | Рабочая рекомендация | Что требуется |
@@ -43,6 +45,7 @@
 - AgreementVersion.valid_from / valid_to — календарные DATE, явно согласованные сторонами.
 - IPProvision.rights_start_date / rights_end_date — DATE.
 - GovernanceRandomDraw: не более одной жеребьёвки на один завершённый round_no; round либо снимает вариант, либо выбирает победителя.
+- GovernanceVote разделяет vote_status (ACTIVE/WITHDRAWN) и vote_value (выбор/ABSTAIN), но точное значение vote_value требует подтверждения (PD-10).
 - IPProvision.rights_start_date / rights_end_date — DATE.
 - WorkLogMeasurement: M:N; UNIQUE(work_log_id, measurement_record_id); NULL included_quantity означает полное включение WorkLog только в одну MeasurementRecord; сумма частичных included_quantity по WorkLog не превышает WorkLog.quantity.
 - WorkLogRevision.previous_values содержит только значения изменяемых полей, достаточные для восстановления состояния до изменения.
