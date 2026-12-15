@@ -601,7 +601,7 @@ ACL-01…ACL-11 закрыты для текущей редакции модел
 
 ### 15.10. Role → permission seed matrix
 
-Полная базовая least-privilege таблица для всех 57 permission codes зафиксирована в `docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md`. Она задаёт AUTO/OWN grants, explicit-only assignments и отсутствие grant. Seed mapping не расширяет перечень permission codes и не отменяет scope, membership, own-object и conflict checks. При расхождении с общими описаниями применяются точные grants из этой матрицы.
+Предлагаемая least-privilege таблица для всех 57 permission codes находится в `docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md`. Она конкретизирует AUTO/OWN grants, explicit-only assignments и отсутствие grant. Точные назначения по ролям остаются на согласовании; до утверждения матрица не является источником runtime grants и не переносится в seed. После утверждения она не отменяет scope, membership, own-object и conflict checks.
 
 
 ### 15.11. Seed validator и authorization tests
