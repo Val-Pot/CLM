@@ -129,3 +129,10 @@
 - Это контролируемая денормализация scope key, согласованность которой обеспечивается FK-цепочкой. Это предпочтительнее оставить same-Project только на уровне приложения.
 - Остались DDL gates: точная MySQL 8.4 patch, generated STORED column + UNIQUE, CHECK и nullable composite FK; cross-project negative tests; concurrency/deadlock tests; combined lock order PT-03 + Reviewer lifecycle.
 - PT-11 остаётся COLUMN/INDEX/FK DESIGN CANDIDATE. Никакого DDL или migration не создавать до прохождения gates и утверждения Physical ER.
+
+
+### PT-03 + PT-11 — единый глобальный lock order
+
+Вопрос о совмещении двух протоколов закрыт на уровне спецификации. Полный порядок: Project anchor → PT-03 typed resources → WorkLogCorrection → ReviewerAssignment → ReviewItem → ReviewLockRegistry → ProjectParticipant → ProjectRoleAssignment. Точный список и правила пропуска неиспользуемых классов закреплены в §7.6 `CLM_PHYSICAL_TABLES_WORKLOG_REVIEW_MYSQL.md` и в `acl-manifest.v1.json`.
+
+Статус: SPECIFICATION ORDER APPROVED FOR IMPLEMENTATION; RUNTIME DEADLOCK/RETRY TESTS PENDING. Любые межпроектные команды должны блокировать Project anchors в ascending BINARY(16) order до дочерних строк.
