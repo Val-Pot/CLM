@@ -365,3 +365,20 @@ CHECK не заменяет:
 - отсутствие предметных таблиц, не предусмотренных логической ER.
 
 Только после закрытия замечаний и явного утверждения Physical ER переходить к DDL. Не генерировать миграции автоматически из непроверенной рабочей редакции.
+
+
+## 7.1. Дополнительные согласованные правила
+
+- **PD-04:** AgreementTerm mapping согласован: HOURLY_RATE → rate_amount + currency_code; RISK_COEFFICIENT → risk_coefficient; CHECK исключает смешанное заполнение. p/s и диапазоны открыты до DDL.
+- **PD-05:** MethodVersion validity — DATE, полуоткрытый календарный интервал; версия неизменяема после использования.
+- **PD-08:** GovernancePolicy допускает scheduled future version без overlap; одобрение выполняется по ранее действующей Policy.
+- **PT-02:** отдельные DECIMAL semantic groups, без промежуточного округления; конкретные p/s/ranges открыты.
+- **PT-03:** whitelist и глобальный lock order утверждены; требуется проверить полный dependency closure и DDL-feasibility.
+- **PT-04:** JSON object + schema_version, backward-compatible readers, no automatic rewrite of historical JSON.
+- **PT-05:** VARCHAR+CHECK для малых закрытых кодов, lookup tables для расширяемых каталогов; полный inventory открыт.
+- **PT-07:** начальный лимит Evidence 25 MiB; PDF/JPEG/PNG/WebP; server-side MIME sniffing; SHA-256.
+- **PT-08:** context-bound seed commitment и безопасное раскрытие после завершения.
+- **PT-09:** архивирование без удаления исторических фактов; retention period открыт.
+- **PT-10:** versioned forward-only migrations, history/checksum, backup, clean-install/upgrade/restore checks.
+
+LedgerCorrection использует full reversal; entry_type/sign compatibility остаётся обязательным условием до DDL.
