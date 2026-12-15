@@ -25,7 +25,7 @@
 
 **Пример:** участник регистрирует 12 часов работы.
 
-- WorkLog фиксирует выполненную работу; WorkItem может отсутствовать.
+- WorkLog фиксирует выполненную работу; WorkItem может отсутствовать. WorkLog создаётся участником только для собственного ProjectParticipant при наличии `work_log.create_own`; управление WorkItem требует `project.manage`.
 - ContributionInput регистрирует факт работы и участника.
 - ContributionInputValue хранит количество и единицу (часы).
 - MeasurementRecord создаётся по применимому правилу; WORK_LOG_MEASUREMENT связывает записи WorkLog только с измерением того же ProjectParticipant в том же Project.
