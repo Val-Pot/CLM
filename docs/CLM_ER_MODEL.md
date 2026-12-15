@@ -67,6 +67,35 @@
 
 Каждый Project относится ровно к одному Workspace.
 
+### 3.1.2. PROJECT_DECISION
+
+- project_decision_id — PK;
+- project_id — FK → PROJECT;
+- title;
+- decision_text;
+- rationale;
+- recorded_by_user_id — FK → USER;
+- recorded_at;
+- status — RECORDED или SUPERSEDED;
+- supersedes_decision_id — FK → PROJECT_DECISION, nullable.
+
+Запись фиксирует обычное решение проекта, а не процедуру Governance voting. После фиксации содержимое не редактируется; изменение/отмена оформляется новой записью с supersedes_decision_id. Если решение меняет условия Agreement, оно не заменяет новую AgreementVersion.
+
+### 3.1.3. PROJECT_DECISION_PARTICIPANT
+
+- project_decision_participant_id — PK;
+- project_decision_id — FK → PROJECT_DECISION;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- participation_role — например, AUTHOR, DISCUSSANT, APPROVER или INFORMED;
+- acknowledgement_status — NOT_REQUIRED, PENDING, ACKNOWLEDGED или DISAGREED;
+- acknowledged_at, nullable;
+- comment, nullable.
+
+Ограничения:
+- UNIQUE(project_decision_id, project_participant_id);
+- ProjectDecision и ProjectParticipant должны относиться к одному Project;
+- acknowledgement фиксирует ознакомление/подтверждение позиции, но не является голосом и не формирует результат по весам или кворуму.
+
 ### 3.1.1. PROJECT_PROCESS_PROFILE_VERSION
 
 - project_process_profile_version_id — PK;
@@ -803,7 +832,7 @@ Workspace Administrator не получает автоматического д�
 6. Доступ к Evidence проверяется отдельно для метаданных и содержимого.
 7. Platform Operator не получает автоматических деловых полномочий.
 
-### 14.9. Ограничения профилей глубины\n\n1. PROJECT_PROCESS_PROFILE_VERSION относится ровно к одному Project; profile_code ограничен BASIC, EXTENDED, FULL.\n2. При создании ContributionInput фиксируется действующая версия профиля через CONTRIBUTION_INPUT_PROFILE_ASSIGNMENT.\n3. Исторические назначения одного ContributionInput не пересекаются; одновременно действует не более одного назначения.\n4. Перевод процесса на новую версию — явная аудируемая операция; изменение текущей версии Project не меняет начатые процессы.\n5. Профиль не заменяет AgreementContributionRule и не создаёт прав доступа.\n\n## 14.10. Ограничения Governance
+### 14.9. Ограничения обычных решений проекта\n\n1. PROJECT_DECISION и PROJECT_DECISION_PARTICIPANT относятся к одному Project.\n2. Зафиксированное решение неизменяемо; изменение оформляется новой записью с ссылкой на предыдущее решение.\n3. Подтверждение участника фиксирует ознакомление/позицию, но не является голосом и не заменяет GovernanceDecision.\n4. Решение, меняющее Agreement, требует отдельной AgreementVersion.\n\n## 14.10. Ограничения профилей глубины\n\n1. PROJECT_PROCESS_PROFILE_VERSION относится ровно к одному Project; profile_code ограничен BASIC, EXTENDED, FULL.\n2. При создании ContributionInput фиксируется действующая версия профиля через CONTRIBUTION_INPUT_PROFILE_ASSIGNMENT.\n3. Исторические назначения одного ContributionInput не пересекаются; одновременно действует не более одного назначения.\n4. Перевод процесса на новую версию — явная аудируемая операция; изменение текущей версии Project не меняет начатые процессы.\n5. Профиль не заменяет AgreementContributionRule и не создаёт прав доступа.\n\n## 14.11. Ограничения Governance
 
 1. GOVERNANCE_POLICY, GOVERNANCE_DECISION и VOTING_WEIGHT_ASSIGNMENT должны относиться к одному и тому же Project через проверяемые связи.
 2. GovernanceDecision фиксирует конкретную версию GovernancePolicy; результат нельзя пересчитать по более поздней версии.
