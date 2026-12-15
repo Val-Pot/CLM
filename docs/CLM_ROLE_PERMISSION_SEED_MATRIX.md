@@ -1,6 +1,6 @@
 # CLM — Role → Permission Seed Matrix (MVP)
 
-**Статус:** утверждённая проектная role → permission matrix с дополнением CON-01 (Contributor OWN на evidence.view). Это design artifact, не SQL seed; до реализации seed generator и runtime authorization tests не переносить в production.  
+**Статус:** candidate role → permission matrix; решение CON-01 утверждено и применено (Contributor OWN на evidence.view). Остальные AUTO/OWN grants сохраняют прежний статус и требуют отдельного согласования. Это design artifact, не SQL seed.  
 **Ветка:** `physical/mysql-design`  
 **Основание:** утверждённые R-01/R-02, ACL-AUD-01…12 и пакет `CLM_ACL_OPEN_DECISIONS.md`.
 
