@@ -240,6 +240,7 @@ stage_code и decision ограничиваются согласованными
 5. [Verification, Acceptance, Contribution и Ledger](CLM_PHYSICAL_TABLES_RECOGNITION_LEDGER_MYSQL.md).
 6. [Project Decisions, Process Profiles, Evidence и Governance](CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md).
 7. [Матрица физической целостности и межтабличных ограничений](CLM_PHYSICAL_INTEGRITY_MATRIX_MYSQL.md).
+8. [Первый аудит Physical ER и открытые вопросы](CLM_PHYSICAL_ER_AUDIT_MYSQL.md).
 
 ### Прогресс
 
