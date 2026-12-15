@@ -203,7 +203,7 @@ CHECK constraints должны гарантировать, что ровно о�
 | assigned_at | DATETIME(6) | NO | UTC; время назначения |
 | assignment_reason | TEXT | NO | Обязательное основание назначения |
 | revoked_at | DATETIME(6) | YES | UTC; NULL означает активное назначение |
-| revoked_by_project_participant_id | BINARY(16) | YES | FK → project_participants; обязателен при отзыве |
+| revoked_by_project_participant_id | BINARY(16) | YES | Composite FK (project_id, revoked_by_project_participant_id) → project_participants(project_id, project_participant_id); обязателен при отзыве |
 | revocation_reason | TEXT | YES | Обязателен при отзыве/замене |
 | active_correction_id | BINARY(16) | GENERATED | STORED generated column: correction_id при revoked_at IS NULL, иначе NULL; UNIQUE |
 
