@@ -525,11 +525,14 @@ Contribution представляет признанный вклад. Связ�
 - contribution_source_id — PK;
 - contribution_id — FK → CONTRIBUTION;
 - contribution_input_id — FK → CONTRIBUTION_INPUT;
+- contribution_input_value_id — nullable FK → CONTRIBUTION_INPUT_VALUE;
 - allocated_value — nullable;
 - unit — nullable;
 - source_role.
 
-Один ContributionInput может быть основанием нескольких Contribution при частичном признании; один Contribution может иметь несколько ContributionInput как основания. allocated_value отражает признанную долю/величину исходного факта, а не повторяет само исходное значение.
+Один ContributionInput может быть основанием нескольких Contribution при частичном признании; один Contribution может иметь несколько ContributionInput как основания. Если основанием распределения является конкретная количественная/денежная величина, contribution_input_value_id обязателен и указывает именно на неё. Для качественного/нечислового основания он равен NULL. allocated_value отражает признанную долю выбранной исходной величины, а не повторяет само исходное значение. При наличии contribution_input_value_id единица и валюта распределения должны соответствовать выбранному ContributionInputValue; суммарное распределение по всем ContributionSource не может превышать исходное значение. Проверка суммарного распределения выполняется транзакционной командой с блокировкой исходной ContributionInputValue.
+
+Физическая реализация сохраняет contribution_input_id как явную связь с фактом и использует составной FK (contribution_input_id, contribution_input_value_id) → CONTRIBUTION_INPUT_VALUE(contribution_input_id, contribution_input_value_id), чтобы выбранная величина обязательно принадлежала тому же ContributionInput. Для этого в ContributionInputValue требуется candidate key UNIQUE(contribution_input_id, contribution_input_value_id).
 
 ### 8.3. CONTRIBUTION_VALUATION
 
@@ -765,6 +768,7 @@ erDiagram
     PROJECT_PARTICIPANT ||--o{ CONTRIBUTION : receives
     CONTRIBUTION ||--o{ CONTRIBUTION_SOURCE : based_on
     CONTRIBUTION_INPUT ||--o{ CONTRIBUTION_SOURCE : source
+    CONTRIBUTION_INPUT_VALUE o|--o{ CONTRIBUTION_SOURCE : allocated_from
     CONTRIBUTION_TYPE ||--o{ CONTRIBUTION : classifies
     CONTRIBUTION ||--o{ CONTRIBUTION_VALUATION : valued
     CONTRIBUTION o|--o{ CONTRIBUTION_LEDGER_ENTRY : posted
@@ -856,7 +860,7 @@ erDiagram
 5. MEASUREMENT_RECORD: всегда относится к одному CONTRIBUTION_INPUT и одной METHOD_VERSION. При пересмотре создаётся новая запись с nullable supersedes_measurement_record_id; обе записи относятся к одному CONTRIBUTION_INPUT, прежняя получает статус SUPERSEDED, а UNIQUE(supersedes_measurement_record_id) запрещает разветвление цепочки.
 6. VERIFICATION_RECORD: verified_by_participant_id относится к тому же Project, что и ContributionInput.
 7. ACCEPTANCE: decided_by_participant_id относится к тому же Project; участник не может принимать собственный ContributionInput.
-8. CONTRIBUTION_SOURCE: Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. Для одного ContributionInput допускаются несколько строк распределения, но их суммарное признание контролируется.
+8. CONTRIBUTION_SOURCE: Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. Для количественного/денежного распределения contribution_input_value_id указывает на конкретный ContributionInputValue того же ContributionInput; для качественного основания он NULL. Unit/currency должны совпадать с выбранным исходным значением; суммарное распределение не превышает исходное значение. Контроль выполняется транзакционно с блокировкой ContributionInputValue. Для одного ContributionInput допускаются несколько строк распределения.
 9. WORK_LOG: nullable contribution_input_id, если указан, должен ссылаться на ContributionInput того же Project и ProjectParticipant. Если существует WORK_LOG_MEASUREMENT, contribution_input_id обязателен и равен contribution_input_id связанного MeasurementRecord; иначе связь с измерением запрещена. created_by_user_id совпадает с User его ProjectParticipant; делегированное создание в MVP запрещено. Физическое удаление запрещено. До блокировки UPDATE/CANCEL разрешён только автору с записью WORK_LOG_REVISION; после блокировки требуется WORK_LOG_CORRECTION.
 10. WORK_LOG_REVISION: changed_by_user_id совпадает с created_by_user_id исходной WORK_LOG; previous_values позволяет восстановить значения до изменения. Каждое изменение выполняется атомарно с записью ревизии.
 11. WORK_LOG_CORRECTION: source_work_log_id ссылается на заблокированную ACTIVE WORK_LOG; corrected_by_user_id совпадает с created_by_user_id исходной записи. Для REPLACE replacement_work_log_id обязателен и указывает на новую WORK_LOG того же Project, ProjectParticipant и contribution_input_id; created_by_user_id новой записи совпадает с автором исходной. Для CANCEL replacement_work_log_id равен NULL. UNIQUE(source_work_log_id) и UNIQUE(replacement_work_log_id) исключают разветвление цепочки. CANCELLED и SUPERSEDED терминальны; блокировка — вычисляемое условие, не отдельный статус. Downstream-сущности и WORK_LOG_MEASUREMENT не изменяются автоматически.
