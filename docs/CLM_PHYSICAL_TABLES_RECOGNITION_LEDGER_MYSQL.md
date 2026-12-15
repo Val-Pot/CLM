@@ -285,3 +285,10 @@
 - Ledger append-only; корректировка всегда через отдельный correction с обязательным сторно.
 - Balance производен от Ledger и разделён по participant, balance_type, unit/currency.
 - WorkLogCorrection review охватывает Contribution, Valuation и Ledger; замены и сторно фиксируются отдельными записями.
+
+
+## 9.1. Согласованная политика LedgerCorrection для MVP
+
+Пользователь утвердил **полное сторно**, не partial reversal. Reversal полностью компенсирует source в той же измерительной форме: quantity+unit либо amount+currency. Project, Participant, balance_type и unit/currency должны совпадать. Replacement leg необязательна и создаётся отдельной новой LedgerEntry; source не изменяется. Повторное исправление разрешено только для текущей replacement leg.
+
+Нельзя получать reversal простым отрицанием числа без учёта семантики `entry_type`. До DDL требуется явная матрица допустимых source/reversal/replacement entry_type и знаков; dedicated REVERSAL code не считается автоматически утверждённым.
