@@ -279,7 +279,7 @@
 - Для одной логической записи (decision, round, participant) не более одной текущей версии valid_to IS NULL. Реализовать generated active key либо аналогичный механизм.
 - Интервалы полуоткрытые [valid_from, valid_to), не пересекаются и образуют непрерывную последовательность. Новая версия закрывает предыдущую на том же timestamp в одной транзакции.
 - ACTIVE требует vote_value; WITHDRAWN требует NULL.
-- Голосующий должен иметь ELIGIBLE в неизменяемом GovernanceElectorateEntry.
+- Composite FK (governance_decision_id, project_participant_id) → governance_electorate_entries(governance_decision_id, project_participant_id) гарантирует наличие участника в snapshot. Дополнительно голосующий должен иметь eligibility_status=ELIGIBLE; этот статус и совпадение applied_weight проверяются транзакционной командой/триггером.
 - applied_weight должен совпадать с snapshot; повторно текущее назначение веса не читается.
 - Голосование/изменение/отзыв разрешены только до voting_deadline и закрытия Decision.
 - Новые раунды используют тот же electorate snapshot и deadline; голоса предыдущих раундов не переносятся и не участвуют в новом подсчёте.
