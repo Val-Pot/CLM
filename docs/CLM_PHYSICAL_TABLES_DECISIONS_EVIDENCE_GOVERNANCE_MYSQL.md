@@ -268,7 +268,7 @@
 | valid_from | DATETIME(6) | NO | UTC |
 | valid_to | DATETIME(6) | YES | UTC; > valid_from |
 | vote_status | VARCHAR(16) ASCII | NO | ACTIVE или WITHDRAWN |
-| vote_value | VARCHAR(128) ASCII | YES | Значение варианта либо ACTIVE/ABSTAIN по schema |
+| vote_value | VARCHAR(128) ASCII | YES | Предлагается option key из GovernanceDecision.options либо ABSTAIN; точная семантика открыта в PD-10 |
 | applied_weight | DECIMAL(p,s) | NO | Снимок веса из ElectorateEntry |
 | comment | TEXT | YES | |
 | created_by_user_id | BINARY(16) | NO | FK → users |
@@ -278,7 +278,7 @@
 - UNIQUE(governance_decision_id, round_no, project_participant_id, version_no).
 - Для одной логической записи (decision, round, participant) не более одной текущей версии valid_to IS NULL. Реализовать generated active key либо аналогичный механизм.
 - Интервалы полуоткрытые [valid_from, valid_to), не пересекаются и образуют непрерывную последовательность. Новая версия закрывает предыдущую на том же timestamp в одной транзакции.
-- ACTIVE требует vote_value; WITHDRAWN требует NULL.
+- ACTIVE требует vote_value; WITHDRAWN требует NULL. При рекомендуемой семантике vote_value — option key из options либо ABSTAIN; если логика подразумевает ACTIVE как отдельное значение vote_value, нужен отдельный атрибут выбранного варианта (PD-10).
 - Composite FK (governance_decision_id, project_participant_id) → governance_electorate_entries(governance_decision_id, project_participant_id) гарантирует наличие участника в snapshot. Дополнительно голосующий должен иметь eligibility_status=ELIGIBLE; этот статус и совпадение applied_weight проверяются транзакционной командой/триггером.
 - applied_weight должен совпадать с snapshot; повторно текущее назначение веса не читается.
 - Голосование/изменение/отзыв разрешены только до voting_deadline и закрытия Decision.
