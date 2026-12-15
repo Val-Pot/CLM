@@ -175,6 +175,28 @@ Supporting project_id — физический integrity column, не новый
 
 
 
+### 2.13. Независимый аудит сложных транзакционных цепочек после PD-11
+
+Проверены физические колонки, candidate keys, FK и доменные инварианты для ContributionSource, WorkLogMeasurement, ContributionValuation и LedgerCorrection.
+
+**Результат проверки структуры**
+- ContributionSource: composite FK (contribution_input_id, contribution_input_value_id) → ContributionInputValue и parent candidate key присутствуют. Прямого FK, гарантирующего одинаковые Project/Participant/ContributionType у Contribution и Input, нет; supporting columns не вводятся. Это остаётся обязательной проверкой recognition command.
+- WorkLogMeasurement: UNIQUE(work_log_id, measurement_record_id) присутствует; WorkLog содержит Participant и nullable Input, MeasurementRecord содержит supporting project_id и Input. Отдельного project/participant/input FK через link table нет; согласованность проверяется command service. Generated unique key может ограничить число NULL/full rows одной, но не запрещает partial rows одновременно с full row.
+- ContributionValuation: FK на Contribution и nullable FK на AgreementVersion присутствуют; candidate key для same-Project composite FK AgreementVersion в текущем наборе не подготовлен. Project consistency остаётся command-level проверкой без нового supporting project_id.
+- LedgerCorrection: все три legs используют composite FK (project_id, ledger_entry_id) → LedgerEntry; candidate key UNIQUE(project_id, ledger_entry_id) присутствует. Эти FK гарантируют общий Project, но не Participant, balance_type, unit/currency или формулу сторно.
+
+**Зафиксированные command invariants**
+- Для всех четырёх команд обязателен Project serialization anchor как первая блокировка. Все проверки изменяемого состояния выполняются после anchor через locking/current reads; прямые обходные записи запрещены.
+- ContributionSource: Project/Participant/ContributionType должны совпадать; InputValue принадлежит указанному Input; сумма активных allocations не превышает исходное значение. Создание/смена статуса Contribution и изменение allocations сериализуются тем же Project anchor.
+- WorkLogMeasurement: Project/Participant/Input должны совпадать; NULL/full взаимоисключается с любыми partial links; сумма partial included_quantity не превышает WorkLog.quantity. Проверка выполняется под блокировкой WorkLog.
+- ContributionValuation: AgreementVersion, если указан, того же Project; исторический ProfileAssignment каждого source input равен FULL; valuation_required согласован по всем source rules, конфликт блокирует операцию.
+- LedgerCorrection: source/reversal/replacement одного Project/Participant/balance_type и одной формы unit/currency; source текущий и ещё не исправлен; создание всех legs и Correction атомарно.
+
+**Транзакционный протокол**
+Project anchor → дочерние строки в фиксированном порядке команды → PK-упорядочивание строк одного типа. До anchor не выполнять обычные consistent reads, влияющие на решение; после anchor использовать locking/current reads либо READ COMMITTED. Уровень SERIALIZABLE не предписывается: согласованная сериализация зависит от обязательного соблюдения anchor всеми командами. Deadlock/timeout требует отката и ограниченного повтора всей команды.
+
+Открытым остаётся экономическое правило знаков/сумм Ledger reversal и перечень entry_type combinations. Lock protocol зафиксирован на уровне общих правил, но полный whitelist ресурсов Review Lock Registry и единый deterministic order для всех типов остаются отдельной работой. Реальные конкурентные тесты и MySQL 8.4 DDL tests не запускались.
+
 ## 3. Решения и оставшиеся вопросы, блокирующие утверждение Physical ER
 
 ### P-01. ContributionSource allocation — ЗАКРЫТО
@@ -193,7 +215,7 @@ Supporting project_id — физический integrity column, не новый
 Выбирать тип по смыслу: календарные даты — DATE; абсолютные моменты — DATETIME(6) UTC. Для GovernancePolicy использовать DATETIME(6) UTC и полуоткрытые интервалы [valid_from, valid_to). AgreementVersion и IPProvision rights dates остаются DATE. ResourceProvision/IPProvision исключены из MVP; для MethodVersion требуется сверка семантики конкретных полей.
 
 ### P-06. Lock registry — АРХИТЕКТУРА СОГЛАСОВАНА
-Использовать гибрид: краткоживущий Project serialization anchor плюс typed FK для ресурсов dependency closure. До DDL определить полный whitelist ресурсов, deterministic lock order, DB command boundary и deadlock/retry strategy.
+Использовать гибрид: краткоживущий Project serialization anchor плюс typed FK для ресурсов dependency closure. Общий command protocol (Project anchor первым, locking/current reads, фиксированный порядок дочерних блокировок, rollback/retry всей команды) документирован в §2.13 и матрице §3.6.1. До DDL остаются полный whitelist ресурсов Review Lock Registry и единый deterministic order для всех типов.
 
 ### P-07. Governance random draw — ЗАКРЫТО
 Не более одной жеребьёвки на завершённый round_no; UNIQUE(governance_decision_id, round_no). Раунд либо снимает вариант, либо выбирает победителя.
@@ -223,7 +245,7 @@ ContributionValuation разрешена только если все source Con
 3. CHECK для typed FK комбинаций, REPLACE/CANCEL, даты, JSON root object и положительных чисел.
 4. Составные FK для tenant/project consistency и отсутствие циклических FK-зависимостей при создании схемы.
 5. Trigger/privilege strategy для immutable payload при разрешённых lifecycle updates.
-6. Transactional concurrency tests: correction review overlap, WorkLogMeasurement allocation, ContributionSource allocation, LedgerCorrection, governance vote/close race.
+6. Transactional concurrency tests: correction review overlap; WorkLogMeasurement full/partial exclusivity и aggregate; ContributionSource aggregate и status changes; ContributionValuation/profile consistency; LedgerCorrection source uniqueness и leg compatibility; governance vote/close race.
 7. Индексы и планы representative queries после появления DDL и реалистичных объёмов.
 
 Проверки должны выполняться на MySQL 8.4, а не считаться подтверждёнными только по тексту документации.
@@ -237,8 +259,9 @@ ContributionValuation разрешена только если все source Con
 - P-07 GovernanceRandomDraw закрыт: одна жеребьёвка на завершённый раунд, UNIQUE(decision_id, round_no).
 - Физическая детализация Identity/ACL синхронизирована с ACL-01…ACL-11; фактические ACL command tests ещё не выполнены. WorkLog/Review согласован по архитектуре lock, но whitelist/typed FK и concurrency tests открыты.
 - Типы, оставшиеся временные интервалы, каталоги кодов и DECIMAL остаются открытыми; отдельно блокирует завершение PD-04 физическая форма AgreementTerm.value.
-- Physical ER пока не готова к утверждению; DDL и миграции не начинать.
+- Независимый документальный аудит четырёх сложных цепочек завершён; command invariants и общий lock/read protocol внесены в матрицу. Исполняемые concurrency tests не запускались.
+- Physical ER пока не готова к утверждению: остаются PD-04, DECIMAL, каталоги, JSON schemas, lock registry whitelist и экономическая формула Ledger reversal. DDL и миграции не начинать.
 
 ## 6. Следующий шаг
 
-Следующий шаг: независимо проверить PD-11 parent candidate keys/FK и scope-column propagation, затем закрыть open issues DECIMAL/catalogs/locks/AgreementTerm и выполнить общую повторную сверку всех 51 предметных таблиц и supporting tables. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
+Следующий шаг: закрыть оставшиеся предметные решения (PD-04 AgreementTerm, DECIMAL, каталоги, JSON schemas, MethodVersion temporal semantics и Ledger reversal rules), определить whitelist/lock order Review Lock Registry и выполнить полную поатрибутную повторную сверку всех 51 предметных таблиц и supporting tables. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
