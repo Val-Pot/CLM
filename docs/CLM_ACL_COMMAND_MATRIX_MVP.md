@@ -687,3 +687,79 @@ Balance остаётся SQL VIEW в MVP и не считается отдель
 В сумме с ранее документированными 45 предметными таблицами получается 51/51 предметная таблица MVP. BALANCE — SQL VIEW; BALANCE_TYPES — supporting reference catalog и не входит в 51. Review Lock Registry — техническая таблица, не предметная сущность.
 
 Открытый ACL gap G-01: досрочное прекращение GovernancePolicy. Операция остаётся deny-by-default до решения. Остальные Governance operations сопоставлены с существующими permissions или системными действиями; individual vote read остаётся отдельным `governance.vote.view_individual`.
+
+
+## 4. Утверждённое закрытие ACL gaps и дополнительные команды
+
+Пользователь утвердил целиком `CLM_ACL_OPEN_DECISIONS.md`, включая CO-01/CO-02. Этот раздел является нормативным дополнением к таблицам команд 2.1–2.52 и имеет приоритет над строками с пометкой GAP в ранних разделах. Все перечисленные ниже команды/ограничения закрыты следующим решением.
+
+### 4.1. Identity, Workspace, Project
+
+| Команда | Permission / основание | Actor → Subject | Scope | Ограничения | Audit |
+|---|---|---|---|---|---|
+| Provision User | Trusted Identity/Auth provider; не Workspace/Project permission | Identity system → User | Platform | Внешний identity contour; обычный пользователь читает только свой профиль; User не удаляется при исторических ссылках | Identity audit |
+| Изменение собственного профиля | Identity provider profile policy | User → собственный User | Own | Только разрешённые self-service поля; не менять security identifiers/roles | Audit по Identity policy |
+| Деактивация User | Trusted Identity/Auth + retention procedure | Identity/admin principal → User | Platform | Не физическое удаление; исторические ссылки сохраняются | Обязательный audit |
+| Создание Workspace | Trusted onboarding/provisioning command | Onboarding system → Workspace | Platform | Permission `workspace.create` не вводится; Workspace Admin не создаёт Workspace в MVP | System audit |
+| Изменение Workspace metadata/settings | `workspace.manage` | Workspace Administrator → Workspace | Workspace | Не даёт membership/role assignment автоматически | Обязательный AuditEvent |
+| Управление Workspace membership | `workspace.member.manage` | Workspace actor → WorkspaceMember | Workspace | Не включает Workspace settings | Обязательный AuditEvent |
+| Назначение Workspace role | `workspace.role.assign` | Authorized Workspace actor → WorkspaceRoleAssignment | Workspace | Self-escalation запрещён | Обязательный AuditEvent |
+| Archive/close Workspace | Не поддерживается в MVP | — | — | Физическое удаление запрещено; retention — отдельная будущая процедура | — |
+| Создание Project | `project.create` | Workspace Administrator/authorized Workspace actor → Project | Workspace | Project создаётся внутри доступного Workspace; Workspace membership не даёт business access к Project | Обязательный AuditEvent |
+| Изменение Project metadata | `project.metadata.manage` | Founder/PM при явном grant → Project | Project | Не расширяет `project.manage`; WorkItem lifecycle остаётся отдельно | Обязательный AuditEvent |
+| Архивирование Project | `project.archive` | Authorized Project actor → Project | Project | Единственный MVP archive transition; отдельный CLOSED status отсутствует | Обязательный AuditEvent |
+
+### 4.2. Нормативные role codes и seed mapping policy
+
+Нормативные коды:
+- WorkspaceRole: `WORKSPACE_ADMINISTRATOR`.
+- ProjectRole: `FOUNDER`, `PROJECT_MANAGER`, `CONTRIBUTOR`, `REVIEWER`, `OBSERVER`, `CONSULTANT`.
+- Project Owner — отображаемый alias `FOUNDER`, не отдельный code.
+- Platform Operator — technical principal вне WorkspaceRole/ProjectRole.
+
+Seed policy:
+- Workspace Administrator получает только Workspace-scope permissions.
+- Founder получает базовые Project governance/management permissions, но не автоматически `audit.view`, `ledger.adjust`, `delegation.manage`, `project.restore`, `project.export`.
+- Project Manager получает только явно определённые operational Project grants, без Founder governance и elevated grants по умолчанию.
+- Contributor получает own WorkLog/Input operations и разрешённые own-read.
+- Reviewer получает review permissions и только явно назначенные stage-specific grants.
+- Observer — read-only в разрешённом Project scope.
+- Consultant не получает автоматических grants; voting допускается только при явном допуске и назначенном весе.
+- Platform Operator не получает business grants.
+- Все не перечисленные grants отсутствуют. Точная seed matrix должна быть материализована в отдельном seed artifact и пройти validator до миграции.
+
+### 4.3. Остальные утверждённые lifecycle/catalog решения
+
+| Область | Утверждённое правило |
+|---|---|
+| Delegation read | Delegator и delegate читают собственные Delegation; `delegation.manage` actor видит Delegation своего Project; Founder/PM не получают список автоматически. |
+| Agreement lifecycle | Нет archive/close/early termination commands в MVP; Agreement и версии сохраняются. Изменения срока/условий — новая AgreementVersion с согласием сторон. |
+| ContributionType | Управляется versioned deployment/seed principal; business CRUD отсутствует; используемые codes только retire. |
+| MeasurementMethod | Управляется versioned deployment/seed principal; business CRUD отсутствует. |
+| MethodVersion create/retire | Только versioned catalog deployment; после использования immutable; retired versions сохраняются для истории и не назначаются новым Rules. |
+| ContributionInput | Immutable после регистрации; create permissions не дают update. Withdrawal в MVP отсутствует. |
+| ContributionInputValue | Immutable вместе с Input; update/delete отсутствуют. |
+| MeasurementRecord revision | Новая superseding MeasurementRecord через `measurement.create`; прежняя запись и старые WorkLogMeasurement links immutable. |
+| Evidence metadata | Immutable после upload; исправление — новая Evidence record. |
+| ContributionInputEvidence | Link immutable после создания; detach в MVP отсутствует. |
+| MeasurementEvidence | После фиксации MeasurementRecord link set immutable; revision создаёт новый полный набор links. |
+| BalanceType | Versioned deployment/seed principal; бизнес CRUD отсутствует; используемые codes только retire. |
+| GovernancePolicy | Early termination отсутствует; действие ограничено valid interval; изменение — новая одобренная версия. Нельзя задним числом отменить Policy с уже открытым Decision. |
+| Workspace lifecycle | Workspace archive/close не входит в MVP. |
+| Project lifecycle | Отдельный CLOSED status не входит в MVP; `project.archive` — единственный archive transition. |
+
+### 4.4. Conflict-of-interest guards
+
+| ID | Обязательная проверка | Результат при конфликте |
+|---|---|---|
+| CO-01 Self-verification | `VerificationRecord.verifier_project_participant_id` не совпадает с `ContributionInput.project_participant_id` | Deny; self-verification запрещена безусловно |
+| CO-02 WorkLogCorrection review | Actor, принимающий решение по review item, не является автором WorkLogCorrection и не является владельцем исходного WorkLog | Deny; нужен независимый Reviewer; без него review остаётся открытым |
+
+Обе проверки выполняются по immutable ProjectParticipant identity. Совпадение User display name/alias не является критерием.
+
+### 4.5. Статус gap register
+
+Решения утверждены для всех 25 gap IDs:
+`U-01`, `W-01…W-03`, `P-01…P-03`, `D-01`, `R-01/R-02`, `A-01/A-02`, `C-01`, `M-01…M-04`, `I-01…I-03`, `E-01…E-03`, `L-01`, `G-01`, а также CO-01/CO-02.
+
+Это закрывает design decisions, но не завершает реализацию. Остаются артефакты исполнения: точная role→permission seed mapping, scope validator, command-level authorization tests и transaction/conflict tests. До их создания и прохождения нельзя заявлять ACL runtime readiness.
