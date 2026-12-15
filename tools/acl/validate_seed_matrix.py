@@ -240,7 +240,7 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
         or reviewer.get("revocation_reason_required") is not True
         or reviewer.get("audit_event_required") is not True
         or reviewer.get("project_anchor_lock_required") is not True
-        or reviewer.get("lock_order") != ["PROJECT", "WORK_LOG_CORRECTION", "PROJECT_PARTICIPANT_ROLE"]
+        or reviewer.get("lock_order") != ["PROJECT","CONTRIBUTION_INPUT","CONTRIBUTION_INPUT_VALUE","WORK_LOG","MEASUREMENT_RECORD","VERIFICATION_RECORD","ACCEPTANCE","CONTRIBUTION","CONTRIBUTION_VALUATION","LEDGER_ENTRY","WORK_LOG_CORRECTION","WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT","WORK_LOG_CORRECTION_REVIEW_ITEM","REVIEW_LOCK_REGISTRY","PROJECT_PARTICIPANT","PROJECT_ROLE_ASSIGNMENT"]
         or reviewer.get("role_loss_closes_assignment_atomically") is not True
         or reviewer.get("assignment_record_immutable_except_revocation") is not True
         or reviewer.get("previous_item_decisions_preserved_on_reassignment") is not True
