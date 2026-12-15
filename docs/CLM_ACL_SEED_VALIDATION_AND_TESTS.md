@@ -1,6 +1,6 @@
 # CLM — ACL Seed Validator и тестовая спецификация MVP
 
-**Статус:** проектная спецификация проверок; runtime validator/tests ещё не реализованы.  
+**Статус:** проектная спецификация проверок для candidate role seed matrix; точные AUTO/OWN grants ещё не утверждены пользователем. Runtime authorization tests не реализованы.  
 **Основа:** CLM_ROLE_PERMISSION_SEED_MATRIX.md, CLM_ACCESS_MODEL.md, CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md, CLM_ACL_COMMAND_MATRIX_MVP.md.
 
 ## 1. Нормативные источники
@@ -41,7 +41,7 @@
 
 ## 4. Проверки role seed matrix
 
-Validator обязан проверить:
+Для candidate matrix validator должен проверить:
 
 - Ровно 57 уникальных permission codes; каждый существует в физическом каталоге.
 - Каждый каталоговый permission встречается в матрице ровно один раз.
