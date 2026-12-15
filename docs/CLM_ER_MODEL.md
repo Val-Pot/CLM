@@ -389,7 +389,7 @@ JSON не заменяет PK/FK, проектные связи, статус, �
 - unit;
 - measured_at;
 - recorded_at;
-- status;
+- status — включает ACTIVE и SUPERSEDED;
 - created_by_user_id — FK → USER;
 - supersedes_measurement_record_id — nullable self-FK → MEASUREMENT_RECORD.
 
@@ -698,6 +698,7 @@ erDiagram
     WORK_LOG ||--o{ WORK_LOG_REVISION : revision_history
     WORK_LOG ||--o| WORK_LOG_CORRECTION : source
     WORK_LOG o|--o| WORK_LOG_CORRECTION : replacement
+    MEASUREMENT_RECORD o|--o| MEASUREMENT_RECORD : supersedes
     PROJECT ||--o{ CONTRIBUTION_INPUT : records
     CONTRIBUTION_INPUT ||--|{ CONTRIBUTION_INPUT_PROFILE_ASSIGNMENT : profile_history
     PROJECT_PROCESS_PROFILE_VERSION ||--o{ CONTRIBUTION_INPUT_PROFILE_ASSIGNMENT : assigned_to
