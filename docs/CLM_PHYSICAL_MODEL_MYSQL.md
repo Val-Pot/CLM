@@ -224,3 +224,31 @@ stage_code и decision ограничиваются согласованными
 - MySQL DDL и миграции пока не создавались.
 - Логическая модель не изменялась.
 - Следующий этап — полный Physical ER и матрица ограничений, не генерация непроверенного DDL.
+
+
+---
+
+## 14. Документы физического проектирования
+
+Поколоночная детализация вынесена в отдельные документы по предметным группам:
+
+1. [Каталог всех таблиц физической ER](CLM_PHYSICAL_ER_CATALOG_MYSQL.md).
+2. [Identity, Workspace, Project и ACL](CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md).
+3. [Agreements, ContributionInput и Measurement](CLM_PHYSICAL_TABLES_AGREEMENT_INPUT_MEASUREMENT_MYSQL.md).
+4. [WorkLog, WorkLogCorrection и downstream review](CLM_PHYSICAL_TABLES_WORKLOG_REVIEW_MYSQL.md).
+5. [Verification, Acceptance, Contribution и Ledger](CLM_PHYSICAL_TABLES_RECOGNITION_LEDGER_MYSQL.md).
+6. [Project Decisions, Process Profiles и Governance](CLM_PHYSICAL_TABLES_GOVERNANCE_MYSQL.md).
+
+### Прогресс
+
+- Полный каталог таблиц MVP подготовлен.
+- Поколоночные спецификации подготовлены для всех основных групп предметной модели.
+- Технический механизм review lock registry описан как кандидат; его окончательная форма не утверждена.
+- Открытые типы, длины, каталоги кодов, точности DECIMAL и интервальные правила собраны в соответствующих документах.
+- DDL, MySQL migrations и тесты пока не создавались.
+- SQLite migrations 0001–0004 остаются историческими и не переносятся механически.
+- Логическая модель не менялась.
+
+### Следующий этап
+
+Свести все поколоночные документы в единую матрицу физической целостности: проверить каждую FK-цепочку, составные ключи Project/Workspace, nullable semantics, уникальность, CHECK, generated columns, неизменяемость и транзакционные инварианты. Отдельно закрыть открытые решения, затем провести независимую проверку Physical ER до начала DDL.
