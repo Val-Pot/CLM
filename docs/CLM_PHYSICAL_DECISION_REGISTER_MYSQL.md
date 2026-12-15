@@ -19,6 +19,8 @@
 
 | PD-08 | Как трактовать valid_from/valid_to у GovernancePolicy? | Действующая версия по моменту времени; возможна заранее запланированная публикация новой версии | DATETIME(6) UTC для абсолютного момента вступления в силу; интервалы полуоткрытые [valid_from, valid_to), предыдущая версия закрывается на границе публикации новой. Подтвердить допустимость заранее запланированных пересекающихся/будущих версий | USER CONFIRMATION |
 
+| PD-09 | Как применять профиль и valuation_required к Contribution с несколькими источниками? | Contribution может объединять ContributionInput с разными ProfileAssignment и AgreementContributionRule, а ContributionValuation относится к Contribution целиком | Консервативный вариант: разрешать valuation только если все source inputs имеют FULL; обязательность определять по согласованному правилу всех source AgreementContributionRule. Если правила источников конфликтуют, признание/valuation блокируется до отдельного решения. Подтвердить или выбрать другую модель | USER / DOMAIN REVIEW |
+
 ## 2. Технические решения перед DDL
 
 | ID | Вопрос | Рабочая рекомендация | Что требуется |
@@ -37,6 +39,7 @@
 ## 3. Решения, которые уже закрыты логической моделью
 
 - P-01 ContributionSource allocation: количественное/денежное основание обязательно ссылается на конкретный ContributionInputValue через nullable FK contribution_input_value_id; качественное основание оставляет value FK, allocated_value и unit равными NULL; сумма allocated_value по ContributionSource, чьи родительские Contribution имеют status=ACTIVE, не превышает исходное value; проверка транзакционная с блокировкой ContributionInputValue. Исторические SUPERSEDED/WITHDRAWN версии не входят в текущую сумму.
+- Profile compatibility для каждого ContributionInput проверяется по его ProfileAssignment, а не по текущему Project profile. Однако сочетание нескольких source inputs с разными профилями/rules при создании ContributionValuation остаётся открытым решением PD-09.
 - AgreementVersion.valid_from / valid_to — календарные DATE, явно согласованные сторонами.
 - IPProvision.rights_start_date / rights_end_date — DATE.
 - GovernanceRandomDraw: не более одной жеребьёвки на один завершённый round_no; round либо снимает вариант, либо выбирает победителя.
