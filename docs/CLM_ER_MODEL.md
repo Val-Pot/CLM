@@ -411,7 +411,20 @@ MeasurementRecord — необязательный результат приме
 
 ## 7. Приёмка
 
-### 7.1. VERIFICATION_RECORD\n\n- verification_record_id — PK;\n- contribution_input_id — FK → CONTRIBUTION_INPUT;\n- result — VERIFIED, NOT_VERIFIED или NEEDS_CLARIFICATION;\n- verified_by_participant_id — FK → PROJECT_PARTICIPANT;\n- verified_by_user_id — FK → USER;\n- verified_at;\n- comment;\n- supersedes_verification_id — FK → VERIFICATION_RECORD, nullable.\n\nVerificationRecord фиксирует результат проверки исходного факта и представленных Evidence. Он не является решением о принятии, не создаёт Contribution и не заменяет Acceptance. История проверок неизменяема; повторная проверка оформляется новой записью с supersedes_verification_id. verified_by_participant_id должен относиться к тому же Project, что и ContributionInput. Правило самопроверки не задаётся универсально этой моделью и при необходимости определяется политикой/договорённостью проекта.\n\n### 7.2. ACCEPTANCE
+### 7.1. VERIFICATION_RECORD
+
+- verification_record_id — PK;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- result — VERIFIED, NOT_VERIFIED или NEEDS_CLARIFICATION;
+- verified_by_participant_id — FK → PROJECT_PARTICIPANT;
+- verified_by_user_id — FK → USER;
+- verified_at;
+- comment;
+- supersedes_verification_id — FK → VERIFICATION_RECORD, nullable.
+
+VerificationRecord фиксирует результат проверки исходного факта и представленных Evidence. Он не является решением о принятии, не создаёт Contribution и не заменяет Acceptance. История проверок неизменяема; повторная проверка оформляется новой записью с supersedes_verification_id. verified_by_participant_id должен относиться к тому же Project, что и ContributionInput. Правило самопроверки не задаётся универсально этой моделью и при необходимости определяется политикой/договорённостью проекта.
+
+### 7.2. ACCEPTANCE
 
 - acceptance_id — PK;
 - contribution_input_id — FK → CONTRIBUTION_INPUT;
@@ -663,7 +676,8 @@ erDiagram
     EVIDENCE ||--o{ CONTRIBUTION_INPUT_EVIDENCE : attached
     MEASUREMENT_RECORD ||--o{ MEASUREMENT_EVIDENCE : supported
     EVIDENCE ||--o{ MEASUREMENT_EVIDENCE : attached
-    CONTRIBUTION_INPUT ||--o{ VERIFICATION_RECORD : verified\n    CONTRIBUTION_INPUT ||--o{ ACCEPTANCE : accepted
+    CONTRIBUTION_INPUT ||--o{ VERIFICATION_RECORD : verified
+    CONTRIBUTION_INPUT ||--o{ ACCEPTANCE : accepted
     PROJECT ||--o{ GOVERNANCE_POLICY : configures
     PROJECT_PARTICIPANT ||--o{ VOTING_WEIGHT_ASSIGNMENT : receives
     GOVERNANCE_POLICY ||--o{ GOVERNANCE_DECISION : governs
@@ -748,7 +762,8 @@ erDiagram
 3. AGREEMENT_CONTRIBUTION_RULE: UNIQUE(agreement_version_id, contribution_type_id).
 4. CONTRIBUTION_INPUT: project_id должен совпадать с Project его ProjectParticipant и AgreementContributionRule, если правило указано; contribution_type_id должен совпадать с типом правила. Отсутствие правила допускает только регистрацию сырого факта; последующие стадии блокируются до появления применимого правила.
 5. MEASUREMENT_RECORD: всегда относится к одному CONTRIBUTION_INPUT и одной METHOD_VERSION.
-6. VERIFICATION_RECORD: verified_by_participant_id относится к тому же Project, что и ContributionInput.\n7. ACCEPTANCE: decided_by_participant_id относится к тому же Project; участник не может принимать собственный ContributionInput.
+6. VERIFICATION_RECORD: verified_by_participant_id относится к тому же Project, что и ContributionInput.
+7. ACCEPTANCE: decided_by_participant_id относится к тому же Project; участник не может принимать собственный ContributionInput.
 7. CONTRIBUTION_SOURCE: Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. Для одного ContributionInput допускаются несколько строк распределения, но их суммарное признание контролируется.
 8. CONTRIBUTION_VALUATION: AgreementVersion, если указана, должна относиться к тому же Project, что и Contribution.
 9. CONTRIBUTION_LEDGER_ENTRY: ProjectParticipant и Contribution, если он указан, должны принадлежать указанному Project. При отсутствии Contribution обязательны reason и source_reference.
