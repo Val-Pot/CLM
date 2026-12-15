@@ -244,6 +244,7 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
         or reviewer.get("role_loss_closes_assignment_atomically") is not True
         or reviewer.get("assignment_record_immutable_except_revocation") is not True
         or reviewer.get("previous_item_decisions_preserved_on_reassignment") is not True
+        or reviewer.get("review_action_actor_must_match_assignment") is not True
     ):
         errors.append("Reviewer assignment constraints differ from approved REV-01 decision")
     delegation = manifest.get("delegation", {})
