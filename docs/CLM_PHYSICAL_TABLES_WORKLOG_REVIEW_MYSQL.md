@@ -276,3 +276,12 @@ CHECK constraints должны гарантировать, что ровно о�
 - REVISED и создание replacement/correction атомарны.
 - Закрытие review и освобождение lock rows атомарны.
 - Все старые факты и связи сохраняются.
+
+
+## 7.5. Согласованные PT-03 whitelist и lock order
+
+Пользователь утвердил persistent lock whitelist: `CONTRIBUTION_INPUT`, `WORK_LOG`, `MEASUREMENT_RECORD`, `VERIFICATION_RECORD`, `ACCEPTANCE`, `CONTRIBUTION`, `CONTRIBUTION_VALUATION`, `LEDGER_ENTRY`. Evidence не блокируется как самостоятельный lock resource; его неизменяемость и доступ регулируются ACL и Evidence-командами.
+
+Для lock row используется ровно один typed FK из whitelist; `resource_type` соответствует заполненной typed FK, а `resource_id` равен её ID. CHECK гарантирует exactly-one semantics; typed FK ссылается на соответствующую предметную таблицу.
+
+Глобальный порядок: Project serialization anchor → ContributionInput → ContributionInputValue → WorkLog → MeasurementRecord → VerificationRecord → Acceptance → Contribution → ContributionValuation → LedgerEntry. Внутри типа — PK BINARY(16) по возрастанию. Этот порядок применяется review-open и всеми downstream write commands. Полнота dependency closure, включая link/correction records, остаётся обязательной проверкой до DDL.
