@@ -156,43 +156,9 @@ PD-04 согласовано: расчётно значимые значения
 
 Один факт может иметь несколько величин. Значения с разными unit или value_role не агрегируются. Candidate key UNIQUE(contribution_input_id, contribution_input_value_id) сохраняет глобальный PK и позволяет составному FK ContributionSource проверить принадлежность выбранной величины тому же ContributionInput. Денежные суммы не хранить в FLOAT/DOUBLE. Для одного ContributionInput могут быть разные значения с разными ролями и единицами; уникальность по тройке input/value_role/unit требует отдельной проверки бизнес-сценариев.
 
-## 10. RESOURCE_PROVISIONS
+## 10. ResourceProvision и IPProvision — DEFERRED
 
-**Важное ограничение происхождения:** в текущей логической ER RESOURCE_PROVISION присутствует в обобщённой диаграмме как 0..1 связь с ContributionInput, но отдельного определения сущности и перечня её атрибутов в разделах ER нет. Поля ниже — только предварительная гипотеза для обсуждения, не утверждённые логические требования. До уточнения и согласования ER нельзя включать эту таблицу в DDL.
-
-| Колонка | Тип-кандидат | NULL | Ключ / правило |
-|---|---|---:|---|
-| resource_provision_id | BINARY(16) | NO | PK |
-| contribution_input_id | BINARY(16) | NO | FK → contribution_inputs |
-| resource_description | TEXT | NO | |
-| provision_mode | VARCHAR(64) ASCII | NO | Каталог режимов уточнить |
-| valid_from | DATE или DATETIME(6) | YES | Семантика даты/момента уточнить |
-| valid_to | DATE или DATETIME(6) | YES | Семантика даты/момента уточнить |
-| return_expected | BOOLEAN | NO | |
-| terms_reference | TEXT | YES | Ссылка/пояснение договорных условий |
-
-Типы периода выбираются по предметному смыслу, не автоматически. Если обе границы заданы, valid_to не может быть раньше valid_from. Подробные условия договора остаются в Agreement/AgreementTerm; terms_reference не заменяет их.
-
-Учитывая логическую кардинальность ContributionInput → ResourceProvision = 0..1, добавить UNIQUE(contribution_input_id). Не более одной записи описывает предоставление ресурса в рамках одного факта.
-
-## 11. IP_PROVISIONS
-
-**Важное ограничение происхождения:** в текущей логической ER IP_PROVISION присутствует в обобщённой диаграмме как 0..1 связь с ContributionInput, но отдельного определения сущности и перечня её атрибутов в разделах ER нет. Поля ниже — только предварительная гипотеза для обсуждения, не утверждённые логические требования. До уточнения и согласования ER нельзя включать эту таблицу в DDL.
-
-| Колонка | Тип-кандидат | NULL | Ключ / правило |
-|---|---|---:|---|
-| ip_provision_id | BINARY(16) | NO | PK |
-| contribution_input_id | BINARY(16) | NO | FK → contribution_inputs |
-| result_name | VARCHAR(200) | NO | |
-| result_version | VARCHAR(100) | YES | |
-| result_description | TEXT | YES | |
-| rights_mode | VARCHAR(64) ASCII | NO | Каталог режима прав уточнить |
-| rights_scope | TEXT | YES | |
-| rights_start_date | DATE | YES | Календарная дата |
-| rights_end_date | DATE | YES | Календарная дата |
-| rights_terms_reference | TEXT | YES | Ссылка/пояснение договорных условий |
-
-Если обе даты заданы, rights_end_date не раньше rights_start_date. Добавить UNIQUE(contribution_input_id), поскольку один ContributionInput имеет не более одной IPProvision. Физические поля не заменяют юридическую формулировку AgreementVersion.
+По решению P-10 обе сущности исключены из MVP. Их физические таблицы и колонки не входят в текущую Physical ER и не должны создаваться в MySQL DDL. Возврат к ним возможен только после появления подтверждённых требований и отдельного пересмотра MVP.
 
 ## 12. MEASUREMENT_METHODS
 
