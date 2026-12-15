@@ -69,7 +69,7 @@
 | reason | TEXT | NO | Основание изменения/публикации |
 
 Ограничения:
-- UNIQUE(project_id, version_no).
+- UNIQUE(project_id, version_no) и UNIQUE(project_id, project_process_profile_version_id) для составных FK.
 - Project может существовать без ProfileVersion, но до первого ContributionInput должна быть опубликована хотя бы одна.
 - Опубликованная версия неизменяема; изменение создаёт новую версию.
 - Периоды действия версий одного Project не должны быть неоднозначными. Если отдельный valid_to не предусмотрен логической моделью, окончание определяется valid_from следующей опубликованной версии; не добавлять valid_to без необходимости.
@@ -123,7 +123,7 @@
 - Если checksum задан, алгоритм/формат должны быть известны и единообразны.
 - Evidence не удаляется, пока используется связями; удаление/отзыв доступа к содержимому — отдельная аудируемая операция.
 
-Индексы: (project_id, created_at), (owner_user_id, created_at), (evidence_type, created_at).
+Индексы: (project_id, created_at), (owner_user_id, created_at), (evidence_type, created_at). Candidate key UNIQUE(project_id, evidence_id) для project-scoped Evidence links.
 
 ## 7. CONTRIBUTION_INPUT_EVIDENCE
 
@@ -178,7 +178,7 @@
 - JSON не заменяет отдельные ссылки, version_no, даты и статус.
 - Нужна версия JSON-схемы и серверный валидатор при публикации; изменение schema требует явной совместимости.
 
-Индексы: UNIQUE(project_id, version_no), (project_id, status, valid_from).
+Индексы: UNIQUE(project_id, version_no), UNIQUE(project_id, governance_policy_id), (project_id, status, valid_from).
 
 ## 10. VOTING_WEIGHT_ASSIGNMENTS
 
@@ -231,7 +231,7 @@
 - Закрытие автоматически выполняется системной командой; closed_by_user_id остаётся NULL. Досрочное закрытие/продление требует отдельного permission, причины и AuditEvent.
 - JSON options/result должны иметь версионированную схему и каноническое представление для аудита.
 
-Индексы: (project_id, status, voting_deadline), (governance_policy_id), (created_by_user_id, opened_at).
+Индексы: (project_id, status, voting_deadline), UNIQUE(project_id, governance_decision_id), (governance_policy_id), (created_by_user_id, opened_at).
 
 ## 12. GOVERNANCE_ELECTORATE_ENTRIES
 
