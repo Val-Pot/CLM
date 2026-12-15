@@ -170,7 +170,7 @@ Supporting project_id добавляется только в физически�
 - ContributionLedgerCorrection(project_id, source_entry_id/reversal_entry_id/replacement_entry_id) → ContributionLedgerEntry(project_id, ledger_entry_id); nullable replacement FK пропускается, если replacement_entry_id IS NULL.
 - Для WorkLogMeasurement общий ContributionInput проверяется command service, поскольку link table не дублирует contribution_input_id.
 
-Если в будущем для конкретного пути записи потребуется DB-only гарантия, можно добавить в дочернюю таблицу redundant project_id и соответствующие составные FK, но это отдельное физическое решение с явным источником истины и тестами.
+Supporting project_id и composite FK по PD-11 являются обязательной частью текущей физической спецификации для перечисленных association tables; новые аналогичные поля добавлять только после отдельного решения и определения источника истины.
 
 ### 3.7. Локальные CHECK-кандидаты и транзакционные проверки
 
@@ -303,8 +303,9 @@ CHECK не заменяет:
 11. GovernanceDecision → GovernancePolicy и ProjectDecision supersedes используют составные ключи там, где project_id уже присутствует в обеих таблицах.
 12. Evidence checksum отображён как BINARY(32) raw SHA-256 digest.
 13. WorkLog review lock architecture приведена к согласованному гибриду Project anchor + persistent typed FK; whitelist typed resources остаётся открытым.
-14. Cross-project checks, не обеспеченные текущими composite FK, перечислены отдельно; нельзя считать текстовое утверждение same Project доказанной DB-гарантией.
-15. В открытых списках удалены уже согласованные вопросы: UUID version/byte order, Balance implementation, applied_weight for NOT_ELIGIBLE, quantity/amount XOR, GovernancePolicy approval provenance, Resource/IP provisioning scope и mixed-source valuation.
+14. PD-11: простые association tables используют supporting project_id + composite FK; сложные цепочки остаются transactional domain commands под Project anchor.
+15. PD-11 не меняет логическую ER: supporting project_id — физические integrity columns, не новые бизнес-атрибуты.
+16. В открытых списках удалены уже согласованные вопросы: UUID version/byte order, Balance implementation, applied_weight for NOT_ELIGIBLE, quantity/amount XOR, GovernancePolicy approval provenance, Resource/IP provisioning scope и mixed-source valuation.
 
 ## 9. Следующий шаг
 
