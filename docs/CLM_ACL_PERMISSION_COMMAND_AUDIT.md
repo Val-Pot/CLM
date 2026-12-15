@@ -1,6 +1,6 @@
 # CLM — Permission → Command Audit (working findings)
 
-**Статус:** рабочий аудит; решения по выявленным вопросам не приняты этим документом.  
+**Статус:** решения FND-01, REV-01, CON-01 и DEL-01 утверждены; нормативные уточнения зафиксированы в §11. Исходные findings ниже сохранены как история аудита.  
 **Ветка:** `physical/mysql-design`  
 **Базовый контрольный commit:** `75044ddc15a089e863716f1fd2c482c43ea9af2e`  
 **Состояние ветки при аудите:** на 10 commits ahead от указанной базы; проверены файлы текущего branch ref.  
@@ -376,7 +376,7 @@ Validator не проверяет:
 **Требуемое действие:** после утверждения решений FND-01, REV-01, CON-01 и DEL-01 создать runtime test suite с реальными Actor/Subject/Project scope fixtures, позитивными и негативными командами, проверкой отсутствия side effects после deny, audit trail и concurrency/transaction cases. До этого ACL runtime readiness не подтверждена.
 
 
-## 10. Варианты решений — для согласования, не применены
+## 10. Варианты решений — историческая запись до утверждения
 
 Ни один вариант ниже не меняет текущую матрицу. Это рекомендации для отдельного решения владельца проекта.
 
@@ -447,3 +447,50 @@ Validator не проверяет:
 6. Только после этого оценивать ACL runtime readiness и переходить к seed/DDL.
 
 **Текущий статус:** варианты подготовлены для согласования. Ни один не внесён в role matrix, permission catalog, ER, validator или runtime.
+
+
+## 11. Утверждённые решения FND-01, REV-01, CON-01, DEL-01
+
+**Статус:** пользователь утвердил рекомендованные варианты A по всем четырём findings. Этот раздел нормативный и имеет приоритет над формулировками «требуется решить», «кандидат» и «не применены» в исторических разделах 2–10. Каталог остаётся из 57 permission codes.
+
+### 11.1. FND-01 — назначение ProjectRole
+- Полномочие назначать роль определяется явным allowlist целевых role codes, а не сравнением полного набора permissions целевой роли с личными permissions Actor.
+- Founder (FOUNDER) может назначать/отзывать: PROJECT_MANAGER, CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT.
+- Project Manager (PROJECT_MANAGER) может назначать/отзывать: CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT.
+- Назначение/отзыв FOUNDER не входит в обычный allowlist. Изменение состава Founder — только коллективная ProjectDecision procedure.
+- Self-assignment, self-escalation и назначение вне allowlist запрещены.
+- Actor должен иметь active membership в Project; target должен быть active ProjectParticipant того же Project.
+- Каждая операция оставляет AuditEvent с Actor, target, role code, причиной и результатом.
+
+### 11.2. REV-01 — назначение Reviewer на WorkLogCorrection
+- Ввести отдельную логическую сущность/таблицу истории назначений Reviewer на конкретную WorkLogCorrection; рабочее имя таблицы: work_log_correction_reviewer_assignments.
+- Запись связывает Correction и Reviewer ProjectParticipant, фиксирует назначившего, время назначения, отзыв/замену, причину и AuditEvent.
+- Одновременно допускается не более одного active assignment на Correction. Замена атомарно закрывает прежнее назначение и создаёт новое.
+- Кандидат должен иметь active membership в том же Project и ProjectRole REVIEWER.
+- Кандидат не может быть автором Correction или владельцем исходного WorkLog (CO-02). Проверка повторяется при каждом ReviewItem decision.
+- Доступ к review closure есть только у назначенного Reviewer; отзыв, замена, выход из Project или потеря ProjectRole немедленно прекращают доступ.
+- Для назначения используется существующее contribution.review.work с command action guard ASSIGN_REVIEWER. Назначать могут только Founder/PM с active membership. Новое permission не вводится.
+- Конкурирующие назначения сериализуются транзакционно; уникальность active assignment обеспечивается MySQL physical design.
+
+### 11.3. CON-01 — собственный Evidence binary
+- В role seed matrix установить Contributor = OWN для существующего evidence.view.
+- При каждом получении binary проверять owner, собственный ContributionInput, parent visibility, Project scope и active ProjectParticipant.
+- Знание evidence_id, URI или object key не даёт доступа к чужому Evidence. Binary link выдаётся только после серверной проверки.
+- Выход из Project прекращает own-read.
+
+### 11.4. DEL-01 — Delegation allowlist
+- Единственный transferable permission в MVP: contribution_input.create_for_other.
+- Делегатор должен иметь этот permission напрямую, а не через Delegation, на всём интервале действия.
+- Делегат ограничен тем же Project, разрешённым object scope и valid interval.
+- Все остальные permissions non-transferable, включая read, WorkLog, Evidence, review, verification, acceptance, recognition, valuation, ledger, governance и role-management.
+- Allowlist проверяется при создании и использовании Delegation. FK на permissions(code) не заменяет эту проверку.
+- Отзыв исходного grant, роли или участия делегатора немедленно инвалидирует Delegation. Self-delegation, subdelegation и передача permission, полученного через Delegation, запрещены.
+
+### 11.5. Следствия для артефактов
+- Каталог permission codes остаётся 57; новые codes не добавляются.
+- Role seed matrix меняется только для evidence.view → Contributor OWN.
+- Command matrix дополняется Reviewer assignment и явными role/delegation allowlists.
+- ER/Physical ER и MySQL DDL пока не изменяются; logical assignment entity вносится следующим этапом.
+- Test specification расширяется новыми ID после ACL-SEED-040 без переименования старых.
+- Static validator не считается runtime ACL validator; его расширение выполняется после появления machine-readable ACL manifest.
+- Runtime authorization readiness не подтверждена до реализации command/service-level tests и успешных CI результатов.
