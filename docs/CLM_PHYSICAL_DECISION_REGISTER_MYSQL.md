@@ -14,6 +14,9 @@
 | PD-04 | Как физически хранить AgreementTerm.value? | Универсальный TEXT/JSON; типизированные колонки; subtype tables по term_type | Не делать универсальный JSON единственным источником договорных значений. Сначала закрыть каталог term_type; затем выбрать typed columns или subtype tables для расчётно значимых типов | USER / DOMAIN REVIEW |
 | PD-05 | Какие временные типы у ResourceProvision и MethodVersion? | DATE для календарной даты; DATETIME(6) для момента | Выбирать по смыслу каждого поля. AgreementVersion уже зафиксирован как DATE; IPProvision rights dates — DATE. Не переводить календарные даты в timestamps без необходимости | USER CONFIRMATION |
 
+| PD-06 | Как фиксировать approval provenance GovernancePolicy? | GovernancePolicy хранит версию/status, но логическая ER не содержит явной ссылки на GovernanceDecision, которым одобрена новая версия | Сначала проверить, достаточно ли AuditEvent + статусного перехода. Если для аудиторского воспроизведения нужен точный указатель, добавить nullable approved_by_decision_id / approval reference только после изменения логической ER | USER / DOMAIN REVIEW |
+| PD-07 | Включать ли ResourceProvision и IPProvision в MVP и какие у них атрибуты? | Сейчас в логической ER есть только 0..1 отношения на общей диаграмме; самостоятельные определения сущностей и атрибутов отсутствуют | Либо определить сущности/атрибуты/lifecycle в логической ER, либо исключить их из MVP до подтверждения. Физические поля текущего черновика — гипотезы, DDL запрещён | USER / DOMAIN REVIEW |
+
 ## 2. Технические решения перед DDL
 
 | ID | Вопрос | Рабочая рекомендация | Что требуется |
@@ -31,6 +34,7 @@
 
 ## 3. Решения, которые уже закрыты логической моделью
 
+- P-01 ContributionSource allocation: количественное/денежное основание обязательно ссылается на конкретный ContributionInputValue через nullable FK contribution_input_value_id; качественное основание оставляет value FK, allocated_value и unit равными NULL; суммарное распределение ограничено исходным value и проверяется транзакционно с блокировкой ContributionInputValue.
 - AgreementVersion.valid_from / valid_to — календарные DATE, явно согласованные сторонами.
 - IPProvision.rights_start_date / rights_end_date — DATE.
 - WorkLogMeasurement: M:N; UNIQUE(work_log_id, measurement_record_id); NULL included_quantity означает полное включение WorkLog только в одну MeasurementRecord; сумма частичных included_quantity по WorkLog не превышает WorkLog.quantity.
@@ -38,6 +42,7 @@
 - Balance — производное представление, не самостоятельный журнал.
 - Review lifecycle хранится в WorkLogCorrection; отдельной бизнес-таблицы WorkLogCorrectionReview нет.
 - WorkLogCorrectionReviewItem использует шесть typed source/replacement FK групп и stage-level items.
+- GovernanceRandomDraw: не более одной жеребьёвки на один завершённый round_no; round либо снимает вариант, либо выбирает победителя.
 - Один GovernanceDecision допускает не более одной GovernanceRandomDraw на round_no: раунд либо снимает вариант, либо выбирает победителя.
 - Все review и связанные downstream write commands используют общий краткоживущий Project serialization anchor; постоянные review locks действуют только на dependency closure.
 - DDL и миграции не создаются до утверждения Physical ER.
