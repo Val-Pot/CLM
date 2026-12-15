@@ -225,3 +225,133 @@ Command matrix требует `evidence.view` для получения binary c
 - Не создаёт SQL seed, MySQL DDL или миграции.
 - Не утверждает Physical ER.
 - Все четыре finding IDs требуют отдельного решения до фиксации окончательной матрицы.
+
+## 8. Полный crosswalk 57 permissions
+
+Таблица построена по текущим role seed matrix и command matrix. Колонка «Командные строки» — число строк command matrix, где permission прямо указан; это не число уникальных runtime endpoints. «Тесты» — релевантные сценарии из спецификации ACL-SEED-001…040. Сценарий может проверять только часть семантики permission; наличие ID не означает runtime implementation или PASS.
+
+| Permission | Scope | Candidate grants | Командные строки | Тесты спецификации |
+|---|---|---|---:|---|
+| workspace.view | WORKSPACE | Workspace Administrator:AUTO | 5 | 009 |
+| workspace.member.manage | WORKSPACE | Workspace Administrator:AUTO | 9 | — |
+| workspace.role.assign | WORKSPACE | Workspace Administrator:AUTO | 4 | — |
+| workspace.manage | WORKSPACE | Workspace Administrator:AUTO | 1 | 011 |
+| project.create | WORKSPACE | Workspace Administrator:AUTO | 1 | 010 |
+| project.metadata.manage | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 1 | 012, 015 |
+| project.view | PROJECT | Founder:AUTO<br>Project Manager:AUTO<br>Contributor:AUTO<br>Reviewer:AUTO<br>Observer:AUTO | 5 | 009, 013 |
+| project.manage | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT | 7 | 014 |
+| work_log.create_own | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Contributor:OWN | 1 | 016–018 |
+| work_log.edit_own | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Contributor:OWN | 2 | 016 |
+| work_log.cancel_own | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Contributor:OWN | 2 | 016 |
+| work_log.correct_own | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Contributor:OWN | 3 | 016, 024–026 |
+| work_log.view_project | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT<br>Reviewer:EXPLICIT<br>Observer:EXPLICIT | 2 | — |
+| contribution.review.view | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Reviewer:AUTO | 4 | 021 |
+| contribution.review.work | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Reviewer:AUTO | 2 | 021, 024–025 |
+| contribution.review.close | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Reviewer:AUTO | 1 | 026 |
+| project.process_profile.view | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT<br>Contributor:EXPLICIT<br>Reviewer:EXPLICIT<br>Observer:EXPLICIT | 2 | — |
+| project.process_profile.manage | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT | 2 | — |
+| project.decision.create | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT | 3 | — |
+| project.decision.view | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT<br>Contributor:EXPLICIT<br>Reviewer:EXPLICIT<br>Observer:EXPLICIT | 2 | — |
+| project.decision.acknowledge | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Contributor:EXPLICIT<br>Reviewer:EXPLICIT<br>Observer:EXPLICIT | 1 | — |
+| project.participant.manage | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT | 5 | — |
+| project.role.assign | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT | 3 | — |
+| agreement.create | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT | 1 | — |
+| agreement.edit_draft | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT | 9 | — |
+| agreement.publish_version | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT | 3 | — |
+| agreement.confirm_party | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Contributor:EXPLICIT<br>Reviewer:EXPLICIT | 2 | — |
+| contribution_input.create_own | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Contributor:OWN | 4 | — |
+| contribution_input.create_for_other | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 4 | — |
+| contribution_input.view_own | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Contributor:OWN | 5 | 019 |
+| contribution_input.view_project | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT<br>Reviewer:EXPLICIT<br>Observer:EXPLICIT | 5 | — |
+| evidence.upload | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Contributor:OWN | 2 | — |
+| evidence.attach_own | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Contributor:OWN | 1 | 020 |
+| evidence.view | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Reviewer:EXPLICIT<br>Observer:EXPLICIT | 7 | — |
+| measurement.evidence.attach | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 1 | — |
+| measurement.create | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Reviewer:EXPLICIT | 4 | 022 |
+| measurement.view | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT<br>Contributor:OWN<br>Reviewer:EXPLICIT<br>Observer:EXPLICIT | 4 | — |
+| contribution_input.verify | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Reviewer:EXPLICIT | 2 | 022–023 |
+| acceptance.decide | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Reviewer:EXPLICIT | 2 | 022–023 |
+| contribution.recognize | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 6 | — |
+| valuation.create | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 3 | — |
+| ledger.view_own | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Contributor:OWN | 2 | — |
+| ledger.view_project | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT<br>Reviewer:EXPLICIT<br>Observer:EXPLICIT | 2 | — |
+| ledger.adjust | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 3 | 033 (seed restriction only) |
+| project.archive | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT | 4 | — |
+| project.restore | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 1 | 034 (seed restriction only) |
+| project.export | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 2 | 034 (seed restriction only) |
+| delegation.manage | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 5 | 035–037 |
+| audit.view | BOTH | Workspace Administrator:EXPLICIT<br>Founder:EXPLICIT<br>Project Manager:EXPLICIT | 4 | 008, 034 (seed/scope only) |
+| governance.policy.manage | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT | 2 | — |
+| governance.weight.assign | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 4 | — |
+| governance.decision.create | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT | 4 | — |
+| governance.decision.view | PROJECT | Founder:AUTO<br>Project Manager:EXPLICIT<br>Contributor:EXPLICIT<br>Reviewer:EXPLICIT<br>Observer:EXPLICIT | 8 | 030–031 (eligibility/aggregate context only) |
+| governance.vote.view_individual | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 1 | — |
+| governance.vote.cast | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT<br>Contributor:EXPLICIT<br>Reviewer:EXPLICIT<br>Observer:EXPLICIT<br>Consultant:EXPLICIT | 3 | 030–031 |
+| governance.decision.close | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 1 | — |
+| governance.decision.extend | PROJECT | Founder:EXPLICIT<br>Project Manager:EXPLICIT | 1 | — |
+
+### 8.1. Что показывает crosswalk
+
+- Все 57/57 permission codes присутствуют в role seed matrix.
+- Все 57/57 codes имеют хотя бы одно упоминание в command matrix; однако часть команд описана только в нормативном дополнении §4.1, а не в исходных таблицах §2.1–2.52.
+- Количество строк в колонке не доказывает полноту command semantics: одна permission может обслуживать несколько операций, а некоторые строки являются наследованием read visibility или системной частью другой команды.
+- Из 40 тестовых сценариев 8 (001–008) относятся к статической проверке каталога/матрицы/scope, 039–040 — к seed idempotency/versioning; остальные сценарии покрывают отдельные выборочные runtime-поведения.
+- Спецификация не содержит пооперационного положительного и отрицательного теста для каждого из 57 permissions. Особенно слабо покрыты Workspace/Project role assignment, membership lifecycle, Agreement lifecycle, Process Profile, ProjectDecision, Evidence binary read, recognition/valuation, Ledger read, Project archive/export/restore и Governance administration.
+
+### 8.2. Риски, выходящие за четыре ранее зарегистрированных finding
+
+**XW-01 — отсутствие command-level тестов для административных permissions.**  
+workspace.role.assign, project.role.assign, project.participant.manage, project.archive, project.restore, project.export, audit.view и agreement.* имеют описанные правила, но 40-сценарная спецификация не проверяет полный набор actor/subject/scope/self-escalation/transition/side-effect условий. ACL-SEED-034 проверяет только запрет elevated grants в базовом seed, а не выполнение команд.
+
+**XW-02 — Governance permissions покрыты выборочно.**  
+Тесты 030–031 проверяют eligibility и собственное голосование Consultant/eligible elector. Не обнаружены отдельные сценарии для governance.policy.manage, governance.weight.assign, governance.decision.create, governance.decision.view, governance.vote.view_individual, governance.decision.close и governance.decision.extend, включая deadline, pinned policy, electorate snapshot и privacy individual votes.
+
+**XW-03 — неравномерность stage-specific coverage.**  
+ACL-SEED-022 называет Measurement, Verification и Acceptance. Recognition, Valuation и Ledger correction не имеют эквивалентных позитивных/негативных stage-level тестов. Проверка elevated seed запрета в ACL-SEED-033 не проверяет корректность runtime ledger.adjust.
+
+**XW-04 — неполнота статического validator.**  
+validate_seed_matrix.py проверяет:
+- 57 уникальных permission codes и точное совпадение каталога с матрицей;
+- допустимые значения ячеек и совместимость scope;
+- BOTH только для audit.view и отсутствие AUTO/OWN для BOTH;
+- отсутствие business grants у Platform Operator и base grants у Consultant;
+- единственный PM base grant project.view;
+- отсутствие Founder OWN grants;
+- отдельные ограничения Observer и conditional project-wide reads;
+- elevated permissions только как EXPLICIT;
+- нормативные role codes и наличие 40 test IDs.
+
+Validator не проверяет:
+- соответствие каждого grant AUTO/OWN реальной команде и её actor/subject semantics;
+- полноту permission→command mapping и отсутствие команд без permission;
+- Reviewer assignment на конкретный Correction;
+- transferability allowlist для Delegation;
+- Evidence owner read semantics;
+- согласованность permission descriptions между Access Model, command matrix и seed matrix;
+- наличие runtime test implementation или результаты CI.
+
+### 8.3. Статус проверки
+
+| Область | Статус |
+|---|---|
+| 57 permission codes ↔ seed matrix | Статически сверено по документам |
+| 57 permission codes ↔ command matrix | Все упомянуты; полнота семантики требует отдельной проверки |
+| Role grant ↔ command authority | Не подтверждено runtime |
+| 40 ACL-SEED сценариев | Спецификация существует; выполнение не подтверждено |
+| Static validator | Проверяет только design/document consistency |
+| Runtime command authorization | Не подтверждено |
+| MySQL seed/DDL | Не создавались в рамках этой проверки |
+
+## 9. Дополнительные finding IDs
+
+### XW-01 — административное command test coverage
+Не менять grants. Добавить отдельные тесты на Workspace membership/role assignment, Project participant/role assignment, Agreement publication/party consent, Project lifecycle и audit visibility.
+
+### XW-02 — Governance command test coverage
+Добавить тесты на policy versioning, weight assignment, electorate snapshot, decision open/close/extend, individual vote privacy и deadline enforcement.
+
+### XW-03 — шесть стадий review coverage
+Добавить отдельные тесты для Measurement, Verification, Acceptance, Contribution, Valuation и Ledger: allow с stage grant, deny без stage grant, deny вне closure, deny при conflict, атомарность replacement + ReviewItem decision.
+
+### XW-04 — пределы static validator
+Расширить validator только после согласования нормативного crosswalk: не пытаться выводить runtime behavior из Markdown эвристиками. Источником машинной проверки должна стать versioned manifest/schema команд и grants; до её утверждения это рекомендация, не изменение текущего проекта.
