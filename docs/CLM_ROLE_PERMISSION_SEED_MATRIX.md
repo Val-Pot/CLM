@@ -1,6 +1,6 @@
 # CLM — Role → Permission Seed Matrix (MVP)
 
-**Статус:** candidate role → permission matrix; решение CON-01 утверждено и применено (Contributor OWN на evidence.view). Остальные AUTO/OWN grants сохраняют прежний статус и требуют отдельного согласования. Это design artifact, не SQL seed.  
+**Статус:** human-readable candidate matrix, синхронизируемая с canonical manifest `config/acl/acl-manifest.v1.json`. Решение CON-01 применено (Contributor OWN на evidence.view); остальные mappings сохраняют candidate status. Это design artifact, не SQL seed.  
 **Ветка:** `physical/mysql-design`  
 **Основание:** утверждённые R-01/R-02, ACL-AUD-01…12 и пакет `CLM_ACL_OPEN_DECISIONS.md`.
 
@@ -101,7 +101,7 @@
 
 - Она задаёт базовый role seed и принцип явного назначения, но не фиксирует конкретные персональные grants для каждой бизнес-роли в каждом Project.
 - Для PM и Reviewer stage-specific assignments остаются отдельными решениями Project setup/назначения review.
-- Полный технический формат seed (SQL/JSON), validator и runtime tests будут подготовлены отдельно после проверки scope compatibility и источников ролей.
+- Машинный формат и schema зафиксированы в `config/acl/acl-manifest.v1.json` и `config/acl/acl-manifest.schema.json`; validator сверяет manifest с этой матрицей и физическим каталогом. Runtime tests и seed generator не реализованы.
 - Матрица не добавляет permission codes, роли, таблицы или поля; использует утверждённые 57 permissions и 7 нормативных role/principal codes.
 
 ## 5. Контроль количества
