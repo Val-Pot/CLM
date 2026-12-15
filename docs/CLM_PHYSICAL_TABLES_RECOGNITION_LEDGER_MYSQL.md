@@ -148,7 +148,23 @@
 
 Индексы: (contribution_id, status, valued_at), (agreement_version_id), UNIQUE(supersedes_valuation_id).
 
-## 7. CONTRIBUTION_LEDGER_ENTRIES
+## 7. BALANCE_TYPES — справочник
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| balance_type_id | BINARY(16) | NO | PK |
+| code | VARCHAR(64) ASCII | NO | UNIQUE; стабильный код |
+| name | VARCHAR(200) | NO | |
+| description | TEXT | YES | |
+| status | VARCHAR(16) ASCII | NO | ACTIVE / RETIRED; каталог кодов уточнить |
+
+Ограничения:
+- Справочник — единственный источник допустимых типов остатка для LedgerEntry.
+- code уникален и после использования не переименовывается; устаревшие типы переводятся в RETIRED, но не удаляются.
+- Нельзя выводить тип остатка из entry_type.
+- Конкретный список кодов и возможность добавления новых типов фиксируются отдельным каталогом до DDL.
+
+## 8. CONTRIBUTION_LEDGER_ENTRIES
 
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
@@ -182,7 +198,7 @@
 
 Индексы: (project_id, project_participant_id, occurred_at), (contribution_id, occurred_at), (project_id, entry_type, occurred_at), (source_reference). Candidate key UNIQUE(project_id, ledger_entry_id) для проверки принадлежности legs одному Project.
 
-## 8. CONTRIBUTION_LEDGER_CORRECTIONS
+## 9. CONTRIBUTION_LEDGER_CORRECTIONS
 
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
@@ -208,7 +224,7 @@
 
 Индексы: UNIQUE(source_entry_id), UNIQUE(reversal_entry_id), UNIQUE(replacement_entry_id), (project_id, created_at).
 
-## 9. BALANCES — VIEW / CACHE, НЕ ПЕРВИЧНЫЙ ЖУРНАЛ
+## 10. BALANCES — VIEW / CACHE, НЕ ПЕРВИЧНЫЙ ЖУРНАЛ
 
 Логический ключ: project_id + project_participant_id + balance_type + unit_or_currency. Значение вычисляется из Ledger.
 
@@ -226,7 +242,7 @@
 
 Не закрывать список balance_type до согласования. Разные balance_type, unit и currency не объединяются автоматически.
 
-## 10. Ключевые транзакционные команды
+## 11. Ключевые транзакционные команды
 
 ### 10.1. Признание Contribution
 
@@ -255,7 +271,7 @@
 - Зафиксировать в одной транзакции.
 - Повторное исправление относится к актуальной replacement leg отдельной операцией.
 
-## 11. Открытые решения до DDL
+## 12. Открытые решения до DDL
 
 1. Полные каталоги decision, record_status, contribution.status, valuation_basis, entry_type, balance_type и source_role.
 2. DECIMAL(p,s) для allocated_value, valuation amount, ledger quantity/amount и balance.
@@ -269,7 +285,7 @@
 10. Нужна ли отдельная reason сущность для отзыва Valuation или достаточно обязательного AuditEvent.
 11. Точные правила, позволяющие ContributionInput быть источником нескольких Contribution и суммировать allocations без превышения исходной величины.
 
-## 12. Проверка логических инвариантов
+## 13. Проверка логических инвариантов
 
 - Verification и Acceptance независимы.
 - Самоприёмка запрещена; проверка не создаёт Contribution.
