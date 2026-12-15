@@ -561,7 +561,7 @@ ContributionType, MeasurementMethod, MethodVersion и BalanceType — versioned 
 
 ## 17.6. Нормативная role → permission seed matrix
 
-Полная матрица 57 permission codes × 7 нормативных role codes (плюс отдельный технический principal Platform Operator) находится в `docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md`.
+Проектное предложение матрицы 57 permission codes × 7 нормативных role codes (плюс отдельный технический principal Platform Operator) находится в `docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md`. Точные AUTO/OWN grants по ролям требуют отдельного согласования; до него матрица не является исполняемым seed.
 
 Seed semantics:
 - AUTO и OWN — базовые role grants; OWN требует обязательного object/participant self-scope check.
