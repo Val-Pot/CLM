@@ -73,7 +73,7 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 - UNIQUE(work_log_id, measurement_record_id); одна строка хранит суммарное количество этой пары, дублирующие строки запрещены.
 - WorkLog и MeasurementRecord относятся к одному Project и одному ProjectParticipant.
 - WorkLog.contribution_input_id обязателен и совпадает с MeasurementRecord.contribution_input_id.
-- included_quantity выражается в WorkLog.unit; единица должна быть совместима с измерением.
+- included_quantity выражается в WorkLog.unit и описывает долю исходной WorkLog, включённую в MeasurementRecord. Это не measured_value, поэтому единица WorkLog не обязана совпадать с выходной единицей MeasurementRecord.
 - Если included_quantity задан, значение положительно и выражено в WorkLog.unit.
 - Сумма included_quantity по всем MeasurementRecord одного WorkLog не превышает WorkLog.quantity; межстрочная сумма проверяется транзакционной командой с блокировкой WorkLog anchor.
 - NULL означает полное включение WorkLog в одну MeasurementRecord; при такой связи другие WorkLogMeasurement для данного WorkLog запрещены.
