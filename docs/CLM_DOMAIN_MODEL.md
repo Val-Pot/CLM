@@ -119,7 +119,7 @@ ProjectDecision предназначена для протоколировани
 | MeasurementMethod / MethodVersion | Методика и её версия | id, code, version_no, definition, valid_from, valid_to |
 | MeasurementRecord | Результат применения методики | id, contribution_input_id, method_version_id, measured_value, unit, measured_at, recorded_at, created_by_user_id, status |
 
-ContributionInput является первичной регистрацией факта и существует независимо от измерения и наличия AgreementContributionRule. Исходный факт разрешено зарегистрировать без применимого правила; в этом случае он остаётся только зарегистрированным фактом. До появления применимого AgreementContributionRule запрещены измерение по правилам проекта, приёмка и признание Contribution. Отсутствие правила не означает автоматического разрешения на признание. Если правило появляется позднее, последующие операции выполняются по явно выбранной применимой версии AgreementContributionRule; задним числом факт автоматически не признаётся. MeasurementRecord создаётся только при необходимости применения методики; один ContributionInput может иметь 0..N результатов измерения. Исходные величины и результаты измерения не подменяют друг друга.
+ContributionInput является первичной регистрацией факта и существует независимо от измерения и наличия AgreementContributionRule. Исходный факт разрешено зарегистрировать без применимого правила; в этом случае он остаётся только зарегистрированным фактом. До появления применимого AgreementContributionRule запрещены измерение по правилам проекта, приёмка и признание Contribution. Отсутствие правила не означает автоматического разрешения на признание. Если правило появляется позднее, последующие операции выполняются по явно выбранной применимой версии AgreementContributionRule; задним числом факт автоматически не признаётся. MeasurementRecord создаётся только при необходимости применения методики и доступен в профилях EXTENDED/FULL; один ContributionInput может иметь 0..N результатов измерения. Исходные величины и результаты измерения не подменяют друг друга. Профиль BASIC не допускает отдельное измерение; FULL дополнительно допускает ContributionValuation. Договорное правило не может требовать этап, недоступный выбранному профилю.
 
 ### 3.5. Работы, типизированные сведения и подтверждения
 
@@ -140,7 +140,7 @@ WorkItem может иметь несколько WorkLog. Evidence подтве
 |---|---|---|
 | Acceptance | Решение о признании ContributionInput | id, contribution_input_id, decision, decided_by_participant_id, decided_by_user_id, decided_at, comment, supersedes_acceptance_id |
 
-Acceptance относится к ContributionInput, а не к MeasurementRecord. История решений сохраняется. Самоприёмка запрещена: принимающий ProjectParticipant не может совпадать с участником, которому принадлежит ContributionInput. Совмещение Contributor и Reviewer допустимо для приёмки вкладов других участников.
+VerificationRecord и Acceptance относятся к ContributionInput, а не к MeasurementRecord. Проверка фиксирует достоверность/соответствие факта и Evidence, а Acceptance — отдельное решение о принятии. История обеих операций сохраняется. Самоприёмка запрещена: принимающий ProjectParticipant не может совпадать с участником, которому принадлежит ContributionInput. Совмещение Contributor и Reviewer допустимо для приёмки вкладов других участников.
 
 ### 3.7. Признанный вклад и оценка
 
