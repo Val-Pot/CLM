@@ -508,3 +508,16 @@ ContributionValuation разрешена только если все source Con
 Уточнение промежуточного счёта в разделе 2.19: там было указано 46/51, поскольку в число включили supporting reference `balance_types`. Правильный предметный счёт на тот момент — 45/51; итоговый результат раздела 2.20 — 51/51 предметная таблица — остаётся верным.
 
 Эта проверка подтверждает полноту покрытия по таблицам, но не доказывает полноту всех команд/полей/ACL-переходов и не заменяет последующую проверку seed mapping, conflict rules и runtime tests.
+
+
+### 2.22. Проверка ссылок на permission codes и provenance role catalog
+
+Выполнена сверка dot-separated permission references из ACL command matrix с кодами, перечисленными в `CLM_ACCESS_MODEL.md`:
+- все используемые матрицей permissions имеют описание/основание в Access Model;
+- `workspace.create` встречается только как явно обозначенный отсутствующий permission (GAP W-01), не как действующее право;
+- не обнаружено использование неописанных permission codes в качестве разрешённого основания команды;
+- устаревшие/отложенные коды `contribution.view`, `valuation.view`, `evidence.metadata.view`, `work_item.manage` не используются как grants матрицы.
+
+Проверена историческая SQLite migration `db/migrations/0001_bootstrap.sql`: в ней есть только старые ProjectRole codes FOUNDER, CONTRIBUTOR, REVIEWER. Эти значения относятся к историческому прототипу, не являются нормативным MySQL seed и не закрывают R-01. Коды Project Manager, Observer, Consultant, Workspace Administrator, Platform Operator и все WorkspaceRole codes остаются неподтверждёнными. Переносить старые коды или создавать недостающие без подтверждения нельзя.
+
+Результаты: 52/52 таблицы физического каталога имеют ровно по одному ACL-разделу; 51 из них — предметные таблицы, одна — supporting BalanceType. Отсутствующих/лишних/дублированных табличных разделов нет.
