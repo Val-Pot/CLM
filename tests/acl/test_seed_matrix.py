@@ -75,7 +75,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
             for role_index in role_indices:
                 self.assertEqual(self.by_code[code][f"role_{role_index}"], "EXPLICIT", code)
 
-    def test_authorization_test_spec_has_40_cases(self):
+    def test_authorization_test_spec_has_88_cases(self):
         import re
         ids = set(re.findall(r"ACL-SEED-(\d{3})", self.test_spec))
         self.assertEqual(ids, {f"{i:03d}" for i in range(1, 89)})
