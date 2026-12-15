@@ -1,7 +1,7 @@
 # CLM — MySQL 8.4 schema smoke-test plan: WorkLog / Reviewer lifecycle
 
 **Status:** test specification only; not executable approval and not a production migration.  
-**Target:** exact pinned MySQL 8.4 patch release, InnoDB, strict SQL mode, `foreign_key_checks=1`, `check_constraint_checks=ON`.  
+**Target:** exact pinned MySQL 8.4 patch release, InnoDB, strict SQL mode and `foreign_key_checks=1`. MySQL 8.4 enforces CHECK constraints unless an individual constraint is declared `NOT ENFORCED`; `check_constraint_checks` is a MariaDB variable and must not be used in this MySQL fixture.  
 **Schema-design baseline:** `physical/mysql-design`, commit `33d4ddbddaec2913f37b3755e621a5ddfda050b1`. Fixture files were added in subsequent test-only commits.  
 **Execution status:** NOT RUN. No MySQL server was available in this work session.
 
@@ -162,6 +162,8 @@ The isolated fixture is stored separately from production schema documentation:
 
 - `tests/mysql84/reviewer_schema_smoke_fixture.sql` — creates the dedicated `clm_mysql84_reviewer_smoke` schema and six minimal InnoDB tables with candidate keys, composite FKs, CHECK constraints, and the STORED generated UNIQUE key.
 - `tests/mysql84/reviewer_schema_smoke_seed.sql` — inserts only valid positive-path data: two Projects, four Participants, four WorkLogs, three Corrections, two revoked assignment history rows, and two active assignments.
+
+The fixture sets a strict session SQL mode and leaves `foreign_key_checks=1`. It does not reference `check_constraint_checks`, which is not a MySQL 8.4 system variable. MySQL CHECK constraints are enforced by default unless individually declared `NOT ENFORCED`.
 
 The fixture deliberately omits unrelated business columns and tables. It is a narrow executable probe of the FK and generated-key mechanism, not a faithful complete production schema. The fixture uses a dedicated schema and contains no DROP statements. It is not safe to run against a production database. For a fresh repeat, remove the disposable test schema manually after retaining test output.
 
