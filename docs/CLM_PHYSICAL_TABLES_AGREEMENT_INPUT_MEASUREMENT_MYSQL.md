@@ -82,11 +82,14 @@ UNIQUE(agreement_id, project_participant_id, party_role). Supporting project_id 
 | parameters | JSON | YES | Дополнительные параметры |
 | description | TEXT | YES | Пояснение |
 
-PD-04 согласовано: расчётно значимые значения не хранятся только в универсальном TEXT/JSON. Инвентаризация исходных требований выявила текущие экономические типы условий: ставка за нормо-час и коэффициент риска. Процент денежных вкладов на оплату труда и правило определения денежной базы описаны в экономической модели, но денежный пул/выплаты не входят в границу текущего MVP; параметры реинвестирования также отложены. Тип вклада и методика уже нормализованы в AgreementContributionRule и не должны дублироваться как AgreementTerm. До DDL остаётся утвердить точные term_type codes и выбрать физическое отображение value: typed columns либо subtype tables; для каждого типа определить базовый тип, единицу/валюту, обязательность, диапазон и правила валидации. JSON допускается только для дополнительных параметров.
+PD-04 USER APPROVED: для MVP используются два term_type: `HOURLY_RATE` и `RISK_COEFFICIENT`.
 
-**Предлагаемый физический вариант для PD-04 (требует отдельного подтверждения):** одна таблица AgreementTerm с двумя типизированными nullable-колонками rate_amount DECIMAL(p_rate,s_rate) и risk_coefficient DECIMAL(p_risk,s_risk), а также nullable currency_code CHAR(3) для ставки.
-Для term_type ставки обязателен rate_amount и currency_code, risk_coefficient должен быть NULL; для term_type коэффициента обязателен risk_coefficient, rate_amount и currency_code должны быть NULL. Точности p/s различаются.
-Рабочие коды term_type: HOURLY_RATE и RISK_COEFFICIENT (коды также требуют подтверждения). Это проще subtype tables при двух текущих типах, но добавление новых расчётных типов потребует пересмотра схемы. До согласования оставить placeholder, DDL не создавать.
+- `HOURLY_RATE`: `rate_amount` и `currency_code` обязательны; `risk_coefficient` должен быть NULL.
+- `RISK_COEFFICIENT`: `risk_coefficient` обязателен; `rate_amount` и `currency_code` должны быть NULL.
+- CHECK запрещает частичное или смешанное заполнение. `parameters` — только дополнительные параметры, не источник расчётного значения.
+- CHECK-кандидат: `(term_type = 'HOURLY_RATE' AND rate_amount IS NOT NULL AND currency_code IS NOT NULL AND risk_coefficient IS NULL) OR (term_type = 'RISK_COEFFICIENT' AND risk_coefficient IS NOT NULL AND rate_amount IS NULL AND currency_code IS NULL)`. Неизвестный term_type отклоняется до появления отдельного утверждённого mapping.
+- Точные DECIMAL p/s, диапазоны и дополнительные правила допустимых значений остаются до DDL.
+
 ## 6. CONTRIBUTION_TYPES
 
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
