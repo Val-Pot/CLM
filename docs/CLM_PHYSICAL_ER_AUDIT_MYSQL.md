@@ -120,6 +120,16 @@ Contribution может иметь несколько ContributionSource, а к�
 
 Не выводить решение из текущего профиля Project: проверять именно ProfileAssignment каждого ContributionInput.
 
+### P-12. GovernanceVote.vote_value: выбор варианта или статус участия
+
+Логическая ER определяет vote_status = ACTIVE/WITHDRAWN и vote_value как nullable значение голоса. Одновременно формулировка кворума говорит о vote_status=ACTIVE и vote_value=ACTIVE или ABSTAIN, тогда как победитель рассчитывается по сумме весов конкретных вариантов из options. Не определено, где именно хранится выбранный вариант: в vote_value как option key либо отдельным полем/связью.
+
+До DDL нужно закрепить семантику:
+- предпочтительный вариант: vote_value хранит стабильный option_id/key из GovernanceDecision.options либо ABSTAIN; vote_status отдельно хранит ACTIVE/WITHDRAWN; для кворума ACTIVE + (option key или ABSTAIN);
+- если ACTIVE является отдельным значением vote_value, требуется отдельное поле выбранного варианта, иначе невозможно воспроизвести tally.
+
+Не кодировать текущее двусмысленное описание в CHECK до подтверждения.
+
 ## 4. Проверки MySQL, которые нужно выполнить до миграций
 
 1. Generated columns + UNIQUE для активных membership, profile assignments, vote versions и lock resources.
@@ -137,7 +147,7 @@ Contribution может иметь несколько ContributionSource, а к�
 - Покрытие по именам: 53/53 таблиц; полная поатрибутная логическая основа подтверждена для 51/53. RESOURCE_PROVISION и IP_PROVISION пока определены только на диаграмме (P-10).
 - Несколько физико-логических формулировок уточнены и синхронизированы.
 - P-01 ContributionSource allocation закрыт согласованным решением и синхронизирован в логической ER, физической спецификации, каталоге и матрице.
-- Открытыми остаются P-02 GovernancePolicy approval provenance, P-03 applied_weight для NOT_ELIGIBLE, P-06 lock registry, P-09 balance_type в LedgerEntry, P-10 логическое определение ResourceProvision/IPProvision и P-11 profile/valuation applicability для Contribution с несколькими источниками.
+- Открытыми остаются P-02 GovernancePolicy approval provenance, P-03 applied_weight для NOT_ELIGIBLE, P-06 lock registry, P-09 balance_type в LedgerEntry, P-10 логическое определение ResourceProvision/IPProvision, P-11 profile/valuation applicability для Contribution с несколькими источниками и P-12 семантика GovernanceVote.vote_value.
 - P-07 GovernanceRandomDraw закрыт: одна жеребьёвка на завершённый раунд, UNIQUE(decision_id, round_no).
 - Ещё решения требуют явного закрытия: GovernancePolicy approval provenance, applied_weight для NOT_ELIGIBLE и физическая сериализация review locks.
 - Типы, оставшиеся временные интервалы, каталоги кодов и DECIMAL остаются открытыми.
