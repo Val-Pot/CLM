@@ -1,13 +1,13 @@
 # CLM — Поколоночная физическая спецификация: Agreements, ContributionInput и Measurement
 
-**Статус:** рабочая редакция 0.1  
+**Статус:** рабочая редакция 0.2  
 **СУБД:** MySQL 8.4 LTS / InnoDB  
 **Основание:** CLM_ER_MODEL.md §§4–6, CLM_DOMAIN_MODEL.md, CLM_PROCESS_DEPTH_SPEC.md.  
 **Граница:** договорённости, правила вкладов, регистрация фактов, типизированные сведения, методики и измерения. DDL не создаётся.
 
 ## 1. Общие правила этой группы
 
-- UUID PK/FK: BINARY(16), пока не закрыт выбор UUIDv4/v7 и byte order.
+- UUID PK/FK: BINARY(16), UUIDv7, canonical RFC byte order, без time-part swapping (PT-01). До DDL зафиксировать codec implementation и golden test vectors.
 - Системные моменты: DATETIME(6), UTC.
 - JSON object: нативный MySQL JSON, NOT NULL с приложением, передающим пустой объект при отсутствии параметров.
 - Числа, влияющие на расчёты: DECIMAL(p,s), не FLOAT/DOUBLE. p/s задаются после анализа диапазонов и единиц.
@@ -37,7 +37,7 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 | project_participant_id | BINARY(16) | NO | FK → project_participants |
 | party_role | VARCHAR(64) ASCII | NO | Каталог ролей стороны уточнить |
 
-Ограничение-кандидат UNIQUE(agreement_id, project_participant_id, party_role). ProjectParticipant должен относиться к тому же Project, что и Agreement. В MVP сторона — физическое лицо через ProjectParticipant; LegalEntity не добавлять.
+Ограничение-кандидат UNIQUE(agreement_id, project_participant_id, party_role). ProjectParticipant должен относиться к тому же Project, что и Agreement. В текущем наборе колонок это межтабличное условие не обеспечено FK: требуется либо добавить supporting project_id для двух составных FK, либо явно принять транзакционную проверку/trigger. Не считать одиночные FK достаточными. В MVP сторона — физическое лицо через ProjectParticipant; LegalEntity не добавлять.
 
 ## 4. AGREEMENT_VERSIONS
 
@@ -65,7 +65,7 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 - После вступления версии в силу содержимое не переписывается; изменения оформляются новой AgreementVersion.
 - Для candidate key составных связей: UNIQUE(agreement_id, agreement_version_id).
 
-Открыто: DATE или DATETIME(6) для периода; допустимость открытых/пересекающихся периодов; перечень status; алгоритм хеширования; максимальный размер текста.
+Открыто: допустимость открытых/пересекающихся периодов; перечень status; алгоритм/формат хеширования; максимальный размер текста. Тип DATE согласован: даты действия являются календарными датами, прямо согласованными сторонами.
 
 ## 5. AGREEMENT_TERMS
 
@@ -81,6 +81,9 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 
 PD-04 согласовано: расчётно значимые значения не хранятся только в универсальном TEXT/JSON. Инвентаризация исходных требований выявила текущие экономические типы условий: ставка за нормо-час и коэффициент риска. Процент денежных вкладов на оплату труда и правило определения денежной базы описаны в экономической модели, но денежный пул/выплаты не входят в границу текущего MVP; параметры реинвестирования также отложены. Тип вклада и методика уже нормализованы в AgreementContributionRule и не должны дублироваться как AgreementTerm. До DDL остаётся утвердить точные term_type codes и выбрать физическое отображение value: typed columns либо subtype tables; для каждого типа определить базовый тип, единицу/валюту, обязательность, диапазон и правила валидации. JSON допускается только для дополнительных параметров.
 
+**Предлагаемый физический вариант для PD-04 (требует отдельного подтверждения):** одна таблица AgreementTerm с двумя типизированными nullable-колонками rate_amount DECIMAL(p_rate,s_rate) и risk_coefficient DECIMAL(p_risk,s_risk), а также nullable currency_code CHAR(3) для ставки.
+Для term_type ставки обязателен rate_amount и currency_code, risk_coefficient должен быть NULL; для term_type коэффициента обязателен risk_coefficient, rate_amount и currency_code должны быть NULL. Точности p/s различаются.
+Рабочие коды term_type: HOURLY_RATE и RISK_COEFFICIENT (коды также требуют подтверждения). Это проще subtype tables при двух текущих типах, но добавление новых расчётных типов потребует пересмотра схемы. До согласования оставить placeholder, DDL не создавать.
 ## 6. CONTRIBUTION_TYPES
 
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
@@ -134,7 +137,7 @@ PD-04 согласовано: расчётно значимые значения
 
 Ограничения:
 - project_participant_id должен относиться к project_id.
-- Если agreement_contribution_rule_id задан, его AgreementVersion должен принадлежать тому же Project, а contribution_type_id должен совпадать с типом правила.
+- Если agreement_contribution_rule_id задан, его AgreementVersion должен принадлежать тому же Project, а contribution_type_id должен совпадать с типом правила. В текущем наборе колонок связь rule → AgreementVersion → Agreement и совпадение project_id/type не гарантируются одной парой FK; требуется транзакционная проверка/trigger либо дополнительный supporting project_id/candidate key.
 - Если правило отсутствует, разрешена только регистрация сырого факта. MeasurementRecord, VerificationRecord, Acceptance и Contribution на его основании запрещены до появления применимого правила.
 - После появления правила последующие операции явно ссылаются на применимое правило; автоматическое ретроактивное признание запрещено.
 - submitted_by_user_id фиксирует фактического автора. Если он не совпадает с User участника, нужна действующая Delegation с permission contribution_input.create_for_other.
@@ -215,17 +218,16 @@ PD-04 согласовано: расчётно значимые значения
 
 ## 15. Открытые решения до DDL
 
-1. Разрешённые правила пересечения/смены AgreementVersion; тип даты зафиксирован как DATE согласно логической семантике календарной даты.
+1. Разрешённые правила пересечения/смены AgreementVersion; тип DATE зафиксирован как календарная дата.
 2. Полный каталог agreement_type, status, party_role, term_type, input_kind, contribution_type status и measurement status.
 3. Физическая модель AgreementTerm.value для разных term_type.
 4. Алгоритм и физический формат текстовых хешей AgreementVersion.
 5. Точные p/s для ContributionInputValue и MeasurementRecord; полный каталог единиц.
 6. Семантика occurred_at: обязательно ли для каждого input_kind.
-7. Семантика ResourceProvision.valid_from/valid_to и rights mode.
 8. Формат MethodVersion.definition: JSON object или документированный текст/DSL.
 9. Точность, знак и допустимый диапазон measured_value; правила округления.
 10. Какие поля MeasurementRecord должны быть защищены от UPDATE/DELETE на уровне БД.
-11. Составной FK для project_id, participant, rule и contribution_type без дублирования избыточных ссылок.
+11. Гарантия принадлежности AgreementParty, AgreementContributionRule и ContributionInputProfileAssignment одному Project: определить supporting project_id + composite FK либо транзакционную проверку/trigger.
 
 ## 16. Проверка логических инвариантов
 
