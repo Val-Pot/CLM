@@ -111,7 +111,7 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 - MethodVersion должна соответствовать типу вклада и правилам Agreement.
 - Если measurement_required = TRUE, method_version_id обязателен; это локальный CHECK (measurement_required = FALSE OR method_version_id IS NOT NULL) плюс проверка существования/совместимости FK.
 - Если методика не требуется, method_version_id допускает NULL; наличие необязательной MethodVersion допустимо только при явно определённом смысле такого выбора.
-- Правило не может требовать этап, недоступный выбранному профилю Project.
+- Совместимость этапов проверяется по ProjectProcessProfileVersion, назначенной конкретному ContributionInput через ContributionInputProfileAssignment, а не только по текущему профилю Project. При явном переводе процесса на новую версию проверяется совместимость уже существующих этапов и применимого AgreementContributionRule.
 - Сырой ContributionInput без правила разрешён; правило не обязательно для создания факта.
 - Проверка соответствия Project, профиля и применимости MethodVersion выполняется серверной командой; составные FK добавляются там, где дают реальную гарантию без дублирования неоднозначного контекста.
 
@@ -240,7 +240,7 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 | supersedes_measurement_record_id | BINARY(16) | YES | Self-FK; одна линейная цепочка |
 
 Ограничения:
-- BASIC запрещает MeasurementRecord; EXTENDED/FULL допускают его только при measurement_required и наличии применимой MethodVersion.
+- BASIC, EXTENDED и FULL определяются по действующей для конкретного ContributionInput записи ContributionInputProfileAssignment: BASIC запрещает MeasurementRecord; EXTENDED/FULL допускают его только при measurement_required и наличии применимой MethodVersion.
 - При пересмотре создаётся новая запись; старая получает SUPERSEDED.
 - UNIQUE(supersedes_measurement_record_id) исключает двух непосредственных преемников; MySQL допускает несколько NULL.
 - Новая и предыдущая записи относятся к одному ContributionInput.
@@ -267,7 +267,7 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 - Применимое правило связывает тип вклада, версию Agreement и методику.
 - Сырой факт не проходит downstream стадии без правила.
 - Профиль процесса назначается каждому новому ContributionInput; профиль не заменяет договорное правило.
-- BASIC не создаёт измерение; EXTENDED/FULL допускают его по правилу; FULL — единственный профиль, допускающий ContributionValuation.
+- BASIC не создаёт измерение; EXTENDED/FULL допускают его по правилу; FULL — единственный профиль, допускающий ContributionValuation. Применимость всегда определяется по ProfileVersion, назначенной конкретному ContributionInput, а не по текущему Project profile.
 - MeasurementRecord хранит точную MethodVersion и историю пересмотра.
 - Исходные величины, измеренные значения и оценки остаются разными сущностями.
 - Ни один исторический текст, параметр или результат не переписывается при выпуске новой версии.
