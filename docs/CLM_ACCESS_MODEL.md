@@ -597,3 +597,8 @@ ACL-01…ACL-11 закрыты для текущей редакции модел
 ### 15.9. Чтение Delegation и неизменяемость истории
 
 Доступ к Delegation ограничен delegator/delegate и назначенными `delegation.manage` actors в соответствующем Project. Все новые grants и lifecycle команды аудируются. Исторические записи сохраняются; отсутствие отдельного разрешения означает deny-by-default.
+
+
+### 15.10. Role → permission seed matrix
+
+Полная базовая least-privilege таблица для всех 57 permission codes зафиксирована в `docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md`. Она задаёт AUTO/OWN grants, explicit-only assignments и отсутствие grant. Seed mapping не расширяет перечень permission codes и не отменяет scope, membership, own-object и conflict checks. При расхождении с общими описаниями применяются точные grants из этой матрицы.
