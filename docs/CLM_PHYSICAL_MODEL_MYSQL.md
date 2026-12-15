@@ -240,16 +240,16 @@ stage_code и decision ограничиваются согласованными
 
 ### Прогресс
 
-- Каталог охватывает 51 предметную MVP-таблицу; supporting reference table balance_types и техническая lock registry учитываются отдельно. Balance в MVP — SQL VIEW.
-- Поколоночные спецификации подготовлены для всех групп предметной модели; все 51 предметное имя сопоставлено с поколоночными разделами, дубликатов headings не обнаружено.
+- Каталог охватывает 52 предметные MVP-таблицы после добавления WorkLogCorrectionReviewerAssignment; supporting reference table balance_types и техническая lock registry учитываются отдельно. Balance в MVP — SQL VIEW.
+- Поколоночные спецификации подготовлены для всех групп предметной модели; все 52 предметных имени сопоставлены с поколоночными разделами, дубликатов headings не обнаружено.
 - Выполнена документальная сверка Identity/ACL, Agreements/Input/Measurement, Project Decisions/Evidence/Governance, Recognition/Ledger и WorkLog/Review. Обнаруженные cross-project FK gaps, open typed locks, AgreementTerm mapping и DECIMAL/catalog details зафиксированы в аудите.
 - Реестр PD-01…PD-11 и PT-01…PT-10 отражает согласованные решения и параметры, остающиеся PENDING. Согласованные решения не должны повторно показываться как открытые.
 - Для review locks согласован гибрид: краткоживущий Project serialization anchor + persistent resource locks с typed FK. Whitelist resource types и полный deterministic lock order ещё не закрыты.
 - Открытые типы, длины, каталоги кодов, точности DECIMAL, интервальные правила и оставшиеся вопросы перечислены в матрице целостности и поколоночных документах.
-- DDL, MySQL migrations и тесты пока не создавались.
+- DDL и MySQL migrations пока не создавались. Static design validator и design-level unit tests расширены под versioned ACL manifest; runtime authorization tests ещё не созданы.
 - SQLite migrations 0001–0004 остаются историческими и не переносятся механически.
-- Логическая ER обновлялась только для явно согласованных решений; изменения синхронизируются с каталогом, поколоночными спецификациями и integrity matrix.
+- Логическая ER дополнена WorkLogCorrectionReviewerAssignment по утверждённому решению REV-01; изменения синхронизируются с каталогом и поколоночной спецификацией.
 
 ### Следующий этап
 
-PD-11 по межпроектной целостности простых association tables принят и синхронизирован в физических спецификациях и матрице; supporting project_id не меняет логическую ER. Следующий проход: проверить составные candidate keys/FK PD-11 на полноту, подтвердить физическое отображение AgreementTerm.value, определить whitelist typed locks, затем завершить DECIMAL/code catalogs/JSON schemas и провести независимую повторную проверку всех 51 таблиц и supporting tables. После этого представить Physical ER на явное утверждение. DDL и MySQL migrations не создавать до этого утверждения.
+PD-11 по межпроектной целостности простых association tables принят и синхронизирован в физических спецификациях и матрице; supporting project_id не меняет логическую ER. Следующий проход: проверить составные candidate keys/FK PD-11 на полноту, подтвердить физическое отображение AgreementTerm.value, определить whitelist typed locks, затем завершить DECIMAL/code catalogs/JSON schemas и провести независимую повторную проверку всех 52 таблиц и supporting tables. После этого представить Physical ER на явное утверждение. DDL и MySQL migrations не создавать до этого утверждения.
