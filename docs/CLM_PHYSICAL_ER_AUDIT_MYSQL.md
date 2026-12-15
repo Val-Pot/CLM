@@ -469,3 +469,24 @@ ContributionValuation разрешена только если все source Con
 Открытый вопрос L-01: владелец справочника BalanceType и его catalog permission. Также логическая модель не устанавливает универсальный запрет self-verification; эта политика должна быть определена Project/Agreement rules, тогда как self-acceptance запрещена безусловно.
 
 **Итого:** документированный пооперационный проход охватывает 46/51 предметных таблиц. Balance — SQL VIEW, не отдельная предметная таблица. Исполняемые ACL-тесты и MySQL DDL не создавались/не запускались.
+
+
+### 2.20. Завершён пооперационный ACL-инвентарь предметных таблиц MVP
+
+Реестр `docs/CLM_ACL_COMMAND_MATRIX_MVP.md` дополнен последними шестью Governance-таблицами:
+`governance_policies`, `voting_weight_assignments`, `governance_decisions`, `governance_electorate_entries`, `governance_votes`, `governance_random_draws`.
+
+Зафиксированы:
+- подготовка и публикация GovernancePolicy через `governance.policy.manage`, с обязательной ссылкой на закрытое положительное GovernanceDecision по ранее действовавшей Policy;
+- назначение/изменение/отзыв веса через `governance.weight.assign`; открытый electorate snapshot не меняется при последующем изменении веса;
+- создание/открытие/просмотр/досрочное закрытие/продление Decision через `governance.decision.create/view/close/extend`;
+- формирование electorate snapshot и random draw как системные атомарные операции;
+- подача/изменение/отзыв только собственного голоса через `governance.vote.cast` и только для ELIGIBLE participant;
+- просмотр чужих индивидуальных голосов исключительно через `governance.vote.view_individual`; агрегированный результат доступен через `governance.decision.view`;
+- неизменяемость vote versions, electorate snapshot, исходных options и Draw protocol.
+
+**Итог по охвату:** ACL command matrix теперь документирует операции для всех 51/51 предметных таблиц MVP. BALANCE — SQL VIEW; BALANCE_TYPES — supporting reference catalog вне предметного счёта; Review Lock Registry — техническая таблица вне предметного счёта.
+
+**Оставшиеся явно отмеченные ACL-вопросы:** W-01…W-03, P-01…P-03, U-01, D-01, R-01/R-02, A-01/A-02, C-01, M-01/M-02/M-03, I-01/I-02/I-03, M-04, E-01/E-02/E-03, L-01, G-01 и отдельное правило self-verification/reviewer conflict. Их нельзя закрывать предположениями. Следующий этап аудита — разрешение этих вопросов, полная сверка role.code → permission seed mapping, затем проверка каждой ACL-команды на отсутствие пропусков и конфликтов с транзакционными правилами.
+
+**Статус реализации:** ACL runtime/tests не реализовывались и не запускались; MySQL DDL не создавался. Завершён документальный инвентарь, а не коммерческая/техническая приёмка ACL. Physical ER не утверждена.
