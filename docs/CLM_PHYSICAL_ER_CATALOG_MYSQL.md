@@ -84,7 +84,7 @@
 | verification_records | VerificationRecord | contribution_input_id, verifier participant/user, nullable supersedes_verification_id |
 | acceptances | Acceptance | contribution_input_id, decider participant/user, nullable supersedes_acceptance_id |
 | contributions | Contribution | project_id, project_participant_id, contribution_type_id, nullable supersedes_contribution_id |
-| contribution_sources | ContributionSource | contribution_id, contribution_input_id; allocated_value |
+| contribution_sources | ContributionSource | contribution_id, contribution_input_id, nullable contribution_input_value_id; allocated_value |
 | contribution_valuations | ContributionValuation | contribution_id, agreement_version_id, nullable supersedes_valuation_id |
 
 ### 2.6. Исторический Ledger
@@ -221,7 +221,7 @@ Balance нельзя считать самостоятельным журнал�
 3. governance_votes — интервальная версия голоса с отсутствием пересечений и непрерывностью.
 4. workspace_members / project_participants — условная уникальность активного членства.
 5. project_role_assignments / workspace_role_assignments / voting_weight_assignments / contribution_input_profile_assignments — интервальные назначения.
-6. contribution_sources — контроль суммы allocated_value относительно исходной величины по одинаковой unit и применимому смыслу; простого CHECK между строками недостаточно.
+6. contribution_sources — composite FK к точному ContributionInputValue, проверка совпадения unit/currency и сумма allocated_value не выше выбранной исходной величины; простого CHECK между строками недостаточно.
 7. ledger_corrections — согласованность source/reversal/replacement и запрет изменения исходного журнала.
 8. balances — производный характер и стратегия пересчёта.
 9. agreement_versions / agreement_terms — сохранение неизменяемого снимка согласованного текста, параметров и дат.
