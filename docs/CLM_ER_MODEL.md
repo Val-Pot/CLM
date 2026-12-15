@@ -775,7 +775,7 @@ erDiagram
 17. included_quantity в WORK_LOG_MEASUREMENT выражается в WorkLog.unit. При частичном распределении сумма included_quantity по одному WorkLog не превышает WorkLog.quantity. NULL означает полное включение WorkLog в одну MeasurementRecord; при наличии такой строки другие WORK_LOG_MEASUREMENT для этого WorkLog запрещены.
 18. MEASUREMENT_EVIDENCE → MeasurementRecord и Evidence одного Project; Project определяется через ContributionInput измерения.
 19. WORK_LOG.created_by_user_id должен совпадать с User его ProjectParticipant; в MVP делегированное создание WorkLog не допускается. WORK_LOG_REVISION → WorkLog и фактический USER-автор изменения; changed_by_user_id для UPDATE/CANCEL до блокировки совпадает с created_by_user_id; снимок previous_values должен позволять восстановить прежние значения до изменения.
-20. WORK_LOG_CORRECTION → исходная WorkLog и, для REPLACE, новая WorkLog того же Project и ProjectParticipant. replacement_work_log_id допускает NULL только для CANCEL; исходная запись не удаляется. UNIQUE(source_work_log_id) и UNIQUE(replacement_work_log_id) исключают разветвление цепочки.
+20. WORK_LOG_CORRECTION → исходная WorkLog и, для REPLACE, новая WorkLog того же Project и ProjectParticipant. replacement_work_log_id допускает NULL только для CANCEL; исходная запись не удаляется. corrected_by_user_id совпадает с created_by_user_id исходной WorkLog; source_work_log_id должен ссылаться на заблокированную ACTIVE запись. UNIQUE(source_work_log_id) и UNIQUE(replacement_work_log_id) исключают разветвление цепочки.
 
 Изоляция Workspace должна обеспечиваться не только фильтрами интерфейса, но и обязательной проверкой контекста при чтении и изменении данных.
 
