@@ -298,7 +298,6 @@
 - evidence.attach_own
 - evidence.view
 - measurement.evidence.attach
-- audit.view
 - measurement.create
 - measurement.view
 - contribution_input.verify
