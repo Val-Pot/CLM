@@ -1,6 +1,6 @@
 # CLM — Матрица физической целостности MySQL
 
-**Статус:** рабочая редакция 0.1  
+**Статус:** рабочая редакция 0.2  
 **Целевая СУБД:** MySQL 8.4 LTS / InnoDB  
 **Назначение:** междокументная сверка каталога и поколоночных спецификаций с логической ER-моделью. Это контрольный документ перед утверждением Physical ER; не DDL.
 
@@ -17,7 +17,7 @@ CHECK не может обращаться к другим таблицам. UNI
 
 ## 2. Полнота таблиц MVP
 
-Каталог содержит 53 предметные таблицы MVP и отдельное производное представление Balance (VIEW либо опциональный cache):
+Каталог содержит 51 предметную таблицу MVP, supporting reference table balance_types и отдельное производное представление Balance (в MVP только SQL VIEW):
 
 | Группа | Таблицы |
 |---|---|
@@ -29,7 +29,7 @@ CHECK не может обращаться к другим таблицам. UNI
 | Ledger | balance_types (reference), contribution_ledger_entries, contribution_ledger_corrections |
 | Governance | governance_policies, voting_weight_assignments, governance_decisions, governance_electorate_entries, governance_votes, governance_random_draws |
 
-Balance не является обязательной первичной таблицей: предпочтительно SQL VIEW до появления измеренной необходимости в cache/snapshot. Review lifecycle хранится в WorkLogCorrection; отдельной предметной таблицы WorkLogCorrectionReview логическая ER не содержит. Техническая lock registry допускается отдельно и не является бизнес-сущностью. ResourceProvision и IPProvision исключены из MVP решением P-10 и не входят в актуальный физический каталог.
+Balance не является первичной таблицей: в MVP только SQL VIEW; cache/snapshot не вводить без отдельного решения после измерений. Review lifecycle хранится в WorkLogCorrection; отдельной предметной таблицы WorkLogCorrectionReview логическая ER не содержит. Техническая lock registry допускается отдельно и не является бизнес-сущностью. ResourceProvision и IPProvision исключены из MVP решением P-10 и не входят в актуальный физический каталог.
 
 Будущий контур SettlementPolicy, Settlement, Conversion и ProjectValuation в MVP не включается.
 
@@ -75,7 +75,7 @@ WorkspaceMember и ProjectParticipant — независимые сущност�
 | work_log_revisions | work_log_id → work_logs; changed_by_user_id → users | Append-only; revision и изменение WorkLog атомарны; changed_by — автор WorkLog |
 | work_log_corrections | source_work_log_id → work_logs; replacement_work_log_id → work_logs nullable; corrected_by_user_id → users; reviewed_by_user_id → users nullable | UNIQUE(source_work_log_id), UNIQUE(replacement_work_log_id); REPLACE требует replacement, CANCEL запрещает; review lifecycle встроен в correction |
 | work_log_correction_review_items | work_log_correction_id → work_log_corrections; typed source/replacement FKs по стадиям; reviewer → users | Stage code строго соответствует source/replacement FK; шесть source UNIQUE keys и generated stage-level key исключают дубли; REVISED атомарен с replacement |
-| work_log_measurements | work_log_id → work_logs; measurement_record_id → measurement_records | UNIQUE(work_log_id, measurement_record_id); один Project/Participant/Input; NULL означает полное включение только в одну MeasurementRecord; сумма included_quantity по WorkLog не выше quantity |
+| work_log_measurements | work_log_id → work_logs; measurement_record_id → measurement_records | UNIQUE(work_log_id, measurement_record_id); один Project/Participant/Input; NULL означает полное включение только в одну MeasurementRecord; нужен conditional unique key для NULL + запрет соседних partial links; сумма included_quantity по WorkLog не выше quantity |
 | measurement_methods | справочник | UNIQUE(code) |
 | method_versions | measurement_method_id → measurement_methods; created_by_user_id → users | UNIQUE(method_id, version_no); использованная версия неизменяема |
 | measurement_records | contribution_input_id → contribution_inputs; method_version_id → method_versions; created_by_user_id → users; supersedes_measurement_record_id → self | Один Input; ProfileAssignment этого Input и Rule разрешают измерение; predecessor тот же Input; UNIQUE(predecessor) |
@@ -93,18 +93,18 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 | acceptances | contribution_input_id → contribution_inputs; decided_by_participant_id → project_participants; decided_by_user_id → users; supersedes_acceptance_id → self | Тот же Project; запрет самоприёмки; делегирование приёмки запрещено |
 | contributions | project_id → projects; project_participant_id → project_participants; contribution_type_id → contribution_types; supersedes_contribution_id → self | Один Project/Participant/Type; применимое правило и принятое основание; линейная история |
 | contribution_sources | contribution_id → contributions; contribution_input_id → contribution_inputs; nullable composite FK (contribution_input_id, contribution_input_value_id) → contribution_input_values | Один Project/Participant/Type; quantitative allocation identifies exact source value; qualitative source has NULL value FK; sum allocated_value across ContributionSource whose parent Contribution.status=ACTIVE <= selected source value |
-| contribution_valuations | contribution_id → contributions; agreement_version_id → agreement_versions nullable; created_by_user_id → users; supersedes_valuation_id → self | Только FULL; basis и currency/unit совпадают внутри supersedes-серии; ACTIVE не означает approval |
+| contribution_valuations | contribution_id → contributions; agreement_version_id → agreement_versions nullable; created_by_user_id → users; supersedes_valuation_id → self | Только FULL для всех source inputs; valuation_required согласованно для всех источников; basis и currency/unit совпадают внутри supersedes-серии; ACTIVE не означает approval |
 
 ### 3.5. Ledger / Governance
 
 | Дочерняя таблица | FK / связь | Дополнительный инвариант |
 |---|---|---|
 | balance_types | Справочник типов остатка | UNIQUE(code); используемые коды не переименовываются и не удаляются, устаревшие переводятся в RETIRED |
-| contribution_ledger_entries | project_id → projects; project_participant_id → project_participants; contribution_id → contributions nullable; balance_type_id → balance_types; created_by_user_id → users | Append-only; participant/contribution одного Project; ровно одна из пар quantity/unit или amount/currency; balance_type обязателен и не выводится из entry_type |
+| contribution_ledger_entries | project_id → projects; project_participant_id → project_participants; contribution_id → contributions nullable; balance_type_id → balance_types; created_by_user_id → users | Append-only; participant/contribution одного Project; ровно одна пара quantity/unit XOR amount/currency; balance_type обязателен и не выводится из entry_type |
 | contribution_ledger_corrections | project_id → projects; source_entry_id, reversal_entry_id, replacement_entry_id → contribution_ledger_entries; created_by_user_id → users | Обязательное сторно, замена optional; legs одного Project/Participant/balance type/unit/currency; source не переписывается |
-| governance_policies | project_id → projects; created_by_user_id → users; approved_by_decision_id → governance_decisions nullable до одобрения | UNIQUE(project_id, version_no); при публикации approval decision обязателен, закрыт с положительным результатом и принадлежит тому же Project; использует ранее действовавшую Policy |
+| governance_policies | project_id → projects; created_by_user_id → users; composite FK (project_id, approved_by_decision_id) → governance_decisions nullable до одобрения | UNIQUE(project_id, version_no); при публикации approval decision обязателен, закрыт с положительным результатом и принадлежит тому же Project; использует ранее действовавшую Policy |
 | voting_weight_assignments | project_participant_id → project_participants; assigned_by_user_id → users | Положительный вес; интервалы не пересекаются для участника |
-| governance_decisions | project_id → projects; governance_policy_id → governance_policies; created_by/closed_by → users | Policy того же Project; deadline; исходные options неизменяемы |
+| governance_decisions | project_id → projects; composite FK (project_id, governance_policy_id) → governance_policies; created_by/closed_by → users | Policy того же Project гарантируется FK; deadline; исходные options неизменяемы |
 | governance_electorate_entries | governance_decision_id → governance_decisions; project_participant_id → project_participants | Один Project; UNIQUE(decision_id, participant_id); snapshot неизменяем; NOT_ELIGIBLE сохраняется в snapshot с applied_weight=0 и исключается из числителя/знаменателя |
 | governance_votes | decision_id → governance_decisions; participant_id → project_participants; created_by_user_id → users | Участник ELIGIBLE; applied_weight совпадает со snapshot; vote_value = option_id/key из сохранённого options либо ABSTAIN для ACTIVE; WITHDRAWN требует NULL; version intervals непрерывны; один current vote per decision/round/participant |
 | governance_random_draws | governance_decision_id → governance_decisions | Неизменяемый протокол; candidates/algorithm/version/seed/selected candidate согласованы |
