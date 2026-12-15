@@ -68,6 +68,7 @@
 | work_log_revisions | WorkLogRevision | work_log_id; неизменяемые снимки изменений до блокировки |
 | work_log_corrections | WorkLogCorrection | source_work_log_id, optional replacement_work_log_id |
 | work_log_correction_review_items | WorkLogCorrectionReviewItem | correction_id; typed source/replacement FK по стадиям |
+| work_log_correction_reviewer_assignments | WorkLogCorrectionReviewerAssignment | correction_id, reviewer_project_participant_id, assigned_by_project_participant_id; assignment/revocation history |
 | evidence | Evidence | project_id, owner_user_id; метаданные и URI/key внешнего содержимого |
 | contribution_input_evidence | ContributionInputEvidence | contribution_input_id, evidence_id |
 | measurement_methods | MeasurementMethod | Каталог методик |
@@ -217,6 +218,7 @@ Balance нельзя считать самостоятельным журнал�
 ## 5. Таблицы, которым нужна особая физическая проработка
 
 1. work_log_correction_review_items — typed FK по шести стадиям и строгие CHECK.
+2. work_log_correction_reviewer_assignments — единственное active assignment на Correction, история отзыва/замены, same-Project и CO-02 guards.
 2. review resource locks — отдельный механизм блокировки транзитивного dependency closure; сущность отсутствует в логической бизнес-модели и должна быть представлена технической таблицей только после согласования.
 3. governance_votes — интервальная версия голоса с отсутствием пересечений и непрерывностью.
 4. workspace_members / project_participants — условная уникальность активного членства.
@@ -262,6 +264,6 @@ RESOURCE_PROVISION и IP_PROVISION исключены из MVP решением 
 
 ## 8. Следующий шаг
 
-Каталог и пять поколоночных спецификаций уже содержат все 51 предметную таблицу MVP. Следующий этап — завершить поатрибутную сверку логической ER ↔ physical column specs, закрыть межпроектные FK/command guarantees, AgreementTerm.value, MethodVersion temporal semantics, DECIMAL precision, code catalogs, JSON schemas и WorkLog review lock whitelist.
+Каталог и пять поколоночных спецификаций содержат 52 предметные таблицы MVP после добавления work_log_correction_reviewer_assignments. Следующий этап — завершить поатрибутную сверку логической ER ↔ physical column specs, закрыть межпроектные FK/command guarantees, AgreementTerm.value, MethodVersion temporal semantics, DECIMAL precision, code catalogs, JSON schemas и WorkLog review lock whitelist.
 
 Supporting reference table balance_types и техническая Review Lock Registry не увеличивают число предметных таблиц. Balance в MVP реализуется SQL VIEW. DDL не создавать, пока Physical ER и матрица ограничений не пройдут полную сверку и не будут явно утверждены.
