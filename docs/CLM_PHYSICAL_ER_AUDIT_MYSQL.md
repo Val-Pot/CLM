@@ -1,0 +1,127 @@
+# CLM — Результат первого аудита Physical ER MySQL
+
+**Статус:** рабочая редакция 0.1; аудит не завершён  
+**База сравнения:** логическая ER-модель на ветке `physical/mysql-design`, совпадающая с утверждённой логической редакцией.  
+**Целевая СУБД:** MySQL 8.4 LTS / InnoDB.  
+**Ограничение:** DDL, миграции и тестовая БД не создавались.
+
+## 1. Проверка покрытия
+
+1. В каталоге Physical ER перечислено 53 предметные таблицы MVP.
+2. Все 53 имени найдены в пяти поколоночных спецификациях.
+3. Техническая Review Lock Registry отдельно обозначена как техническая таблица, а не предметная сущность.
+4. Отдельная таблица WorkLogCorrectionReview не добавлена: review lifecycle хранится в WorkLogCorrection, а детализация — в WorkLogCorrectionReviewItem.
+5. Balance оставлен производным представлением; предпочтительный стартовый вариант — SQL VIEW.
+6. Settlement, Conversion, выплаты и ProjectValuation не добавлены в MVP.
+
+Проверка покрытия подтверждает наличие спецификаций для всех имён таблиц, но сама по себе ещё не доказывает полное соответствие каждого атрибута и ограничения логической модели.
+
+## 2. Исправления, сделанные в ходе аудита
+
+### 2.1. WorkLogMeasurement: семантика единиц
+
+Исправлено описание included_quantity: это количество исходной WorkLog, включённое в конкретную MeasurementRecord, и оно выражается в WorkLog.unit. Оно не обязано совпадать с выходной единицей measured_value. Смешивать исходное распределение и измеренный результат нельзя.
+
+### 2.2. AgreementContributionRule: обязательность MethodVersion
+
+Добавлено локальное условие:
+- если measurement_required = TRUE, method_version_id обязателен;
+- если measurement_required = FALSE, NULL разрешён;
+- существование и соответствие MethodVersion проверяются FK и транзакционной командой.
+
+### 2.3. Профиль процесса и применимость правила
+
+Уточнено, что совместимость AgreementContributionRule проверяется с ProfileAssignment конкретного ContributionInput при создании факта и при явном переводе профиля. Нельзя проверять только текущий профиль Project: ранее созданные процессы сохраняют свою версию.
+
+### 2.4. Acceptance и Valuation
+
+В физическую спецификацию recognition добавлена проверка:
+- при acceptance_required = TRUE положительная Acceptance является условием признания;
+- при acceptance_required = FALSE отсутствие Acceptance само по себе не блокирует признание;
+- valuation_required определяет обязательность договорного этапа оценки; физическая схема не должна автоматически выводить обязательность из одного только FULL-профиля.
+
+Эти правила должны быть ещё раз сверены с пользовательскими сценариями до DDL.
+
+## 3. Открытые вопросы, которые блокируют окончательное утверждение Physical ER
+
+### P-01. Неоднозначность ContributionSource allocation
+
+ContributionInput может иметь несколько ContributionInputValue с одинаковой unit, но разными value_role. Текущая ContributionSource содержит allocated_value, unit и source_role, но не содержит ссылки на конкретную исходную величину и не хранит value_role.
+
+Следствие: при нескольких значениях одной единицы нельзя однозначно определить, к какому из них относится распределённая величина.
+
+Варианты решения:
+1. добавить value_role в ContributionSource;
+2. добавить FK contribution_input_value_id → contribution_input_values;
+3. закрепить более строгое правило уникальности/однозначности ContributionInputValue в логической модели.
+
+До выбора решения DDL для ContributionSource не утверждать.
+
+### P-02. Approval provenance для GovernancePolicy
+
+Физическая GovernancePolicy хранит version, status, valid_from/valid_to и decision_rules. В описании процесса новая версия должна быть одобрена участниками по действующей GovernancePolicy, но в таблице не определена явная ссылка на GovernanceDecision/результат, которым эта версия одобрена.
+
+Нужно установить, достаточно ли AuditEvent + status transition или нужна явная approval reference. Не вводить отдельную сущность без решения: сначала проверить, предусмотрена ли она в логической модели и нужна ли для аудиторского воспроизведения.
+
+### P-03. Вес исключённого участника в electorate snapshot
+
+GOVERNANCE_ELECTORATE_ENTRY содержит applied_weight NOT NULL. Не определено, что хранить для NOT_ELIGIBLE участника без действующего VotingWeightAssignment: ноль, NULL или вообще не включать его в snapshot. В физической спецификации вопрос уже отмечен, решение требуется до DDL.
+
+### P-04. Полные денежные и количественные типы
+
+Не закрыты p/s, знак, допустимый диапазон и округление для:
+- ContributionInputValue.value;
+- WorkLog.quantity и WorkLogMeasurement.included_quantity;
+- MeasurementRecord.measured_value;
+- ContributionSource.allocated_value;
+- ContributionValuation.amount;
+- Ledger quantity/amount;
+- VotingWeightAssignment.weight.
+
+Не использовать FLOAT/DOUBLE. Значения и единицы разных ролей не агрегировать.
+
+### P-05. Временная семантика
+
+Не закрыты DATE vs DATETIME(6) и интервалы для AgreementVersion, MethodVersion, ResourceProvision, а также правила будущей публикации GovernancePolicy. UTC применяется для абсолютных моментов; календарные права/даты должны оставаться DATE.
+
+### P-06. Lock registry и enforcement
+
+Описан кандидат на общий registry с полиморфным resource_type/resource_id и active generated key. До DDL нужно:
+- утвердить полный whitelist типов ресурсов;
+- проверить, какие ресурсы требуют typed FK;
+- закрепить deterministic lock order;
+- определить DB principal/command boundary, не позволяющий обходить блокировки;
+- проверить deadlock/retry поведение на реальной MySQL 8.4.
+
+### P-07. Governance random draw
+
+Текущая уникальность (decision, round_no, draw_purpose) достаточна только если в одном раунде допускается ровно одна жеребьёвка каждого назначения. Нужно подтвердить это для сценария снятия нескольких вариантов с одинаковым максимумом. Если в одном раунде возможно несколько draw одного назначения, нужен sequence_no.
+
+### P-08. Append-only и audit retention
+
+Нужно определить разрешённые status/valid_to updates, DB permissions, триггеры и retention. Общий запрет UPDATE не должен блокировать легальные закрытия интервалов и переходы SUPERSEDED/WITHDRAWN.
+
+## 4. Проверки MySQL, которые нужно выполнить до миграций
+
+1. Generated columns + UNIQUE для активных membership, profile assignments, vote versions и lock resources.
+2. Поведение UNIQUE с NULL для stage-specific ReviewItem source identities.
+3. CHECK для typed FK комбинаций, REPLACE/CANCEL, даты, JSON root object и положительных чисел.
+4. Составные FK для tenant/project consistency и отсутствие циклических FK-зависимостей при создании схемы.
+5. Trigger/privilege strategy для immutable payload при разрешённых lifecycle updates.
+6. Transactional concurrency tests: correction review overlap, WorkLogMeasurement allocation, ContributionSource allocation, LedgerCorrection, governance vote/close race.
+7. Индексы и планы representative queries после появления DDL и реалистичных объёмов.
+
+Проверки должны выполняться на MySQL 8.4, а не считаться подтверждёнными только по тексту документации.
+
+## 5. Итог первого прохода
+
+- Покрытие по именам: 53/53 таблиц.
+- Несколько физико-логических формулировок уточнены и синхронизированы.
+- Выявлена одна содержательная неоднозначность распределения ContributionSource (P-01).
+- Ещё три решения требуют явного закрытия: GovernancePolicy approval provenance, applied_weight для NOT_ELIGIBLE и физическая сериализация review locks.
+- Типы, временные интервалы, каталоги кодов и DECIMAL остаются открытыми.
+- Physical ER пока не готова к утверждению; DDL и миграции не начинать.
+
+## 6. Следующий шаг
+
+Продолжить attribute-by-attribute сверку логической ER с каждой поколоночной спецификацией. Сначала закрыть P-01 на уровне проектного решения, не меняя логическую модель без согласования. Затем представить короткий список оставшихся решений, которые требуют ответа владельца продукта; не превращать весь перечень физических технических параметров в пользовательский опрос.
