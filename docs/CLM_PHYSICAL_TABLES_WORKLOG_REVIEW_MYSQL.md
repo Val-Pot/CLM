@@ -224,7 +224,7 @@ CHECK constraints должны гарантировать, что ровно о�
 
 ### 6.3.3. Транзакционный алгоритм назначения/замены
 
-1. START TRANSACTION; SELECT WorkLogCorrection FOR UPDATE.
+1. START TRANSACTION; lock Project serialization anchor (SELECT projects ... FOR UPDATE), then SELECT WorkLogCorrection FOR UPDATE. All Reviewer assignment, reassignment, review decision/closure and ProjectRole/ProjectParticipant termination commands use the same lock order.
 2. Проверить, что downstream_review_status не NOT_APPLICABLE и review ещё открыт.
 3. Проверить Actor: active ProjectParticipant, активная роль FOUNDER/PROJECT_MANAGER, contribution.review.work и ASSIGN_REVIEWER guard.
 4. Проверить target: active ProjectParticipant того же Project, active ProjectRole REVIEWER, отсутствие CO-02.
@@ -233,6 +233,15 @@ CHECK constraints должны гарантировать, что ровно о�
 7. COMMIT. Уникальный active_correction_id — окончательный конкурентный guard; конфликт уникальности означает отказ/повтор чтения, не разрешение второго активного назначения.
 
 Каждый ReviewItem decision и закрытие review повторно проверяют активное назначение, membership, role и CO-02. Не полагаться только на проверку при создании assignment.
+
+### 6.3.4. Role/membership termination и история
+
+- Команда потери ProjectRole REVIEWER или завершения ProjectParticipant начинает с Project serialization anchor.
+- Затем блокирует все WorkLogCorrection rows с активными assignment данного ProjectParticipant в порядке work_log_correction_id (BINARY(16) ascending), после чего блокирует ProjectParticipant и соответствующие ProjectRoleAssignment/membership rows.
+- В той же транзакции закрывает все активные assignment rows (revoked_at/by/reason) и выполняет изменение роли/участия. При конфликте транзакция откатывается целиком.
+- Назначение/отзыв/замена не переписывают reviewer, assigning actor, assigned_at или assignment_reason. После закрытия разрешено заполнить только revoked_at, revoked_by_project_participant_id и revocation_reason.
+- Ранее принятые ReviewItem decisions остаются immutable и сохраняются; новый Reviewer продолжает только undecided items. Если replacement не назначен, review остаётся открытым.
+- Все команды соблюдают lock order из manifest: PROJECT → WORK_LOG_CORRECTION → PROJECT_PARTICIPANT_ROLE.
 
 ## 7. REVIEW LOCK REGISTRY — техническая таблица
 
