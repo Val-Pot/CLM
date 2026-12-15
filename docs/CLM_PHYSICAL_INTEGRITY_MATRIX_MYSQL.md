@@ -24,12 +24,12 @@ CHECK не может обращаться к другим таблицам. UNI
 | Identity / Workspace / Project | users, workspaces, workspace_members, workspace_roles, workspace_role_assignments, workspace_role_permissions, projects, project_participants, project_roles, project_role_assignments, project_role_permissions, permissions, delegations, audit_events |
 | Project Decisions / Process Profiles | project_decisions, project_decision_participants, project_process_profile_versions, contribution_input_profile_assignments |
 | Agreements / Rules | agreements, agreement_parties, agreement_versions, agreement_terms, contribution_types, agreement_contribution_rules |
-| Inputs / Work / Evidence / Measurement | contribution_inputs, contribution_input_values, resource_provisions, ip_provisions, work_items, work_logs, work_log_revisions, work_log_corrections, work_log_correction_review_items, measurement_methods, method_versions, measurement_records, work_log_measurements, evidence, contribution_input_evidence, measurement_evidence |
+| Inputs / Work / Evidence / Measurement | contribution_inputs, contribution_input_values, work_items, work_logs, work_log_revisions, work_log_corrections, work_log_correction_review_items, measurement_methods, method_versions, measurement_records, work_log_measurements, evidence, contribution_input_evidence, measurement_evidence |
 | Verification / Acceptance / Recognition | verification_records, acceptances, contributions, contribution_sources, contribution_valuations |
 | Ledger | contribution_ledger_entries, contribution_ledger_corrections |
 | Governance | governance_policies, voting_weight_assignments, governance_decisions, governance_electorate_entries, governance_votes, governance_random_draws |
 
-Balance не является обязательной первичной таблицей: предпочтительно SQL VIEW до появления измеренной необходимости в cache/snapshot. Review lifecycle хранится в WorkLogCorrection; отдельной предметной таблицы WorkLogCorrectionReview логическая ER не содержит. Техническая lock registry допускается отдельно и не является бизнес-сущностью. ResourceProvision и IPProvision пока имеют только кардинальность 0..1 в общей ER-диаграмме; их физические атрибуты — гипотезы до отдельного определения в логической ER.
+Balance не является обязательной первичной таблицей: предпочтительно SQL VIEW до появления измеренной необходимости в cache/snapshot. Review lifecycle хранится в WorkLogCorrection; отдельной предметной таблицы WorkLogCorrectionReview логическая ER не содержит. Техническая lock registry допускается отдельно и не является бизнес-сущностью. ResourceProvision и IPProvision исключены из MVP решением P-10 и не входят в актуальный физический каталог.
 
 Будущий контур SettlementPolicy, Settlement, Conversion и ProjectValuation в MVP не включается.
 
@@ -58,7 +58,7 @@ WorkspaceMember и ProjectParticipant — независимые сущност�
 | agreements | project_id → projects; created_by_user_id → users | UNIQUE(project_id, agreement_id) |
 | agreement_parties | agreement_id → agreements; project_participant_id → project_participants | Project совпадает; UNIQUE(agreement_id, participant_id, party_role) |
 | agreement_versions | agreement_id → agreements; created_by_user_id → users | UNIQUE(agreement_id, version_no); тексты и согласованные параметры неизменяемы |
-| agreement_terms | agreement_version_id → agreement_versions | term_type/value физически типизируются после каталога; нельзя скрывать ключевые FK в JSON |
+| agreement_terms | agreement_version_id → agreement_versions | расчётно значимые term_type/value хранятся типизированно; физическое отображение определяется после каталога term_type; нельзя скрывать ключевые FK в JSON |
 | contribution_types | справочник | UNIQUE(code) |
 | agreement_contribution_rules | agreement_version_id → agreement_versions; contribution_type_id → contribution_types; method_version_id → method_versions nullable | UNIQUE(agreement_version_id, contribution_type_id); совместимость с ProfileVersion, назначенной конкретному ContributionInput, и с MethodVersion |
 | contribution_inputs | project_id → projects; project_participant_id → project_participants; rule_id → agreement_contribution_rules nullable; contribution_type_id → contribution_types; submitted_by_user_id → users | Participant, AgreementVersion/Rule и Input одного Project; тип совпадает с Rule; NULL rule разрешён для сырого факта; профиль назначается атомарно |
@@ -101,13 +101,13 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 
 | Дочерняя таблица | FK / связь | Дополнительный инвариант |
 |---|---|---|
-| contribution_ledger_entries | project_id → projects; project_participant_id → project_participants; contribution_id → contributions nullable; created_by_user_id → users | Append-only; participant/contribution одного Project; quantity/unit и amount/currency не смешиваются; balance_type пока не имеет прямой колонки в ER и требует mapping entry_type → balance_type либо отдельного решения об изменении ER |
+| contribution_ledger_entries | project_id → projects; project_participant_id → project_participants; contribution_id → contributions nullable; created_by_user_id → users | Append-only; participant/contribution одного Project; ровно одна из пар quantity/unit или amount/currency; явный balance_type_id с FK на справочник BalanceType; не выводить balance_type из entry_type |
 | contribution_ledger_corrections | project_id → projects; source_entry_id, reversal_entry_id, replacement_entry_id → contribution_ledger_entries; created_by_user_id → users | Обязательное сторно, замена optional; legs одного Project/Participant/balance type/unit/currency; source не переписывается |
 | governance_policies | project_id → projects; created_by_user_id → users | UNIQUE(project_id, version_no); версия фиксируется в Decision |
 | voting_weight_assignments | project_participant_id → project_participants; assigned_by_user_id → users | Положительный вес; интервалы не пересекаются для участника |
 | governance_decisions | project_id → projects; governance_policy_id → governance_policies; created_by/closed_by → users | Policy того же Project; deadline; исходные options неизменяемы |
-| governance_electorate_entries | governance_decision_id → governance_decisions; project_participant_id → project_participants | Один Project; UNIQUE(decision_id, participant_id); snapshot неизменяем; applied_weight semantics for NOT_ELIGIBLE without active assignment remains open |
-| governance_votes | decision_id → governance_decisions; participant_id → project_participants; created_by_user_id → users | Участник ELIGIBLE; applied_weight совпадает со snapshot; version intervals непрерывны; один current vote per decision/round/participant |
+| governance_electorate_entries | governance_decision_id → governance_decisions; project_participant_id → project_participants | Один Project; UNIQUE(decision_id, participant_id); snapshot неизменяем; NOT_ELIGIBLE сохраняется в snapshot с applied_weight=0 и исключается из числителя/знаменателя |
+| governance_votes | decision_id → governance_decisions; participant_id → project_participants; created_by_user_id → users | Участник ELIGIBLE; applied_weight совпадает со snapshot; vote_value = option_id/key из сохранённого options либо ABSTAIN для ACTIVE; WITHDRAWN требует NULL; version intervals непрерывны; один current vote per decision/round/participant |
 | governance_random_draws | governance_decision_id → governance_decisions | Неизменяемый протокол; candidates/algorithm/version/seed/selected candidate согласованы |
 
 ### 3.6. Составные candidate keys и границы FK-гарантий
