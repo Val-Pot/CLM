@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/acl"))
 
-from validate_seed_matrix import parse_matrix, parse_catalog, read_inputs, validate
+from validate_seed_matrix import parse_matrix, parse_catalog, read_inputs, read_manifest, validate, validate_manifest
 
 
 class ACLSeedMatrixTests(unittest.TestCase):
@@ -15,6 +15,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
         cls.rows = parse_matrix(cls.matrix)
         cls.catalog_codes = parse_catalog(cls.catalog)
         cls.by_code = {row["code"]: row for row in cls.rows}
+        cls.manifest = read_manifest(ROOT)
 
     def test_complete_design_validation(self):
         errors, report = validate(ROOT)
@@ -82,6 +83,42 @@ class ACLSeedMatrixTests(unittest.TestCase):
         import re
         ids = set(re.findall(r"ACL-SEED-(\d{3})", self.test_spec))
         self.assertEqual(ids, {f"{i:03d}" for i in range(1, 89)})
+
+    def test_manifest_covers_exact_permission_catalog(self):
+        manifest_codes = [item["code"] for item in self.manifest["permissions"]]
+        self.assertEqual(len(manifest_codes), 57)
+        self.assertEqual(len(set(manifest_codes)), 57)
+        self.assertEqual(set(manifest_codes), set(self.catalog_codes))
+
+    def test_manifest_does_not_enable_seed_generation(self):
+        self.assertEqual(self.manifest["manifest_status"], "candidate")
+        self.assertIs(self.manifest["effective_seed_generation"], False)
+
+    def test_manifest_preserves_only_approved_grant(self):
+        approved = self.manifest["approval_policy"]["approved_grants"]
+        self.assertEqual(approved, [{
+            "permission_code": "evidence.view",
+            "role_code": "CONTRIBUTOR",
+            "grant_type": "OWN",
+            "decision": "CON-01",
+        }])
+
+    def test_manifest_role_assignment_allowlists(self):
+        self.assertEqual(self.manifest["role_assignment_allowlists"]["FOUNDER"], [
+            "PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"
+        ])
+        self.assertEqual(self.manifest["role_assignment_allowlists"]["PROJECT_MANAGER"], [
+            "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"
+        ])
+        self.assertNotIn("FOUNDER", self.manifest["role_assignment_allowlists"]["FOUNDER"])
+
+    def test_manifest_delegation_is_single_permission_allowlist(self):
+        self.assertEqual(self.manifest["delegation"]["transferable_permission_codes"], [
+            "contribution_input.create_for_other"
+        ])
+
+    def test_manifest_matches_matrix_and_approved_constraints(self):
+        self.assertEqual(validate_manifest(self.manifest, self.rows, self.catalog_codes), [])
 
 
 if __name__ == "__main__":
