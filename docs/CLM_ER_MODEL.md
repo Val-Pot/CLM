@@ -67,6 +67,24 @@
 
 Каждый Project относится ровно к одному Workspace.
 
+### 3.1.1. PROJECT_PROCESS_PROFILE_VERSION
+
+- project_process_profile_version_id — PK;
+- project_id — FK → PROJECT;
+- version_no — номер версии в пределах Project;
+- profile_code — BASIC, EXTENDED или FULL;
+- specification_revision — редакция CLM_PROCESS_DEPTH_SPEC;
+- valid_from — дата/время вступления версии в силу;
+- created_by_user_id — FK → USER;
+- created_at;
+- reason — основание создания/изменения.
+
+Ограничения:
+- UNIQUE(project_id, version_no);
+- версии одного Project не должны иметь неоднозначные периоды действия;
+- версия неизменяема после публикации;
+- изменение уровня или параметров оформляется новой версией, а не UPDATE опубликованной строки.
+
 ### 3.2. PROJECT_PARTICIPANT
 
 | Поле | Ключ | Обязательность |
@@ -257,6 +275,25 @@ ProjectParticipant должен относиться к тому же Project, �
 
 ContributionInput — первичная регистрация факта/заявления о вкладе. project_participant_id указывает, кому относится факт; submitted_by_user_id — кто фактически выполнил регистрацию. Регистрация без AGREEMENT_CONTRIBUTION_RULE разрешена как фиксация сырого факта и не означает признания вклада. Пока правило не определено, запрещены MeasurementRecord, Acceptance и создание CONTRIBUTION на основании такого факта. После появления применимого правила последующие операции должны явно ссылаться на него; автоматическое ретроактивное признание не выполняется.
 
+
+### 6.3.2. CONTRIBUTION_INPUT_PROFILE_ASSIGNMENT
+
+- contribution_input_profile_assignment_id — PK;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- project_process_profile_version_id — FK → PROJECT_PROCESS_PROFILE_VERSION;
+- valid_from;
+- valid_to, nullable;
+- assigned_by_user_id — FK → USER;
+- reason — обязательное основание назначения или перевода.
+
+Правила:
+- При создании CONTRIBUTION_INPUT создаётся начальная запись назначения действующей на этот момент PROJECT_PROCESS_PROFILE_VERSION.
+- Для одного CONTRIBUTION_INPUT допускается не более одной текущей записи с valid_to IS NULL.
+- Исторические интервалы одной привязки не пересекаются; при переводе предыдущая запись закрывается и новая создаётся в одной серверной транзакции с общей временной границей.
+- Перевод незавершённого процесса на другую версию — отдельная явная операция с обязательными автором и причиной. Автоматический перевод при изменении профиля Project запрещён.
+- PROJECT_PROCESS_PROFILE_VERSION и CONTRIBUTION_INPUT должны относиться к одному Project.
+- Профиль задаёт глубину процесса, но не подменяет AGREEMENT_CONTRIBUTION_RULE и не расширяет права доступа.
+- Уже созданные MeasurementRecord, Acceptance, Contribution, Valuation и LedgerEntry не редактируются при переводе профиля; совместимость уже выполненных этапов должна проверяться серверной логикой до перевода.
 
 ### 6.3.1. JSON-параметры ContributionInput и Acceptance
 
@@ -766,7 +803,7 @@ Workspace Administrator не получает автоматического д�
 6. Доступ к Evidence проверяется отдельно для метаданных и содержимого.
 7. Platform Operator не получает автоматических деловых полномочий.
 
-### 14.9. Ограничения Governance
+### 14.9. Ограничения профилей глубины\n\n1. PROJECT_PROCESS_PROFILE_VERSION относится ровно к одному Project; profile_code ограничен BASIC, EXTENDED, FULL.\n2. При создании ContributionInput фиксируется действующая версия профиля через CONTRIBUTION_INPUT_PROFILE_ASSIGNMENT.\n3. Исторические назначения одного ContributionInput не пересекаются; одновременно действует не более одного назначения.\n4. Перевод процесса на новую версию — явная аудируемая операция; изменение текущей версии Project не меняет начатые процессы.\n5. Профиль не заменяет AgreementContributionRule и не создаёт прав доступа.\n\n## 14.10. Ограничения Governance
 
 1. GOVERNANCE_POLICY, GOVERNANCE_DECISION и VOTING_WEIGHT_ASSIGNMENT должны относиться к одному и тому же Project через проверяемые связи.
 2. GovernanceDecision фиксирует конкретную версию GovernancePolicy; результат нельзя пересчитать по более поздней версии.
