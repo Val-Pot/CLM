@@ -219,11 +219,48 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
     if allowlists != expected_allowlists:
         errors.append("Role assignment allowlists differ from approved FND-01 decision")
     reviewer = manifest.get("reviewer_assignment", {})
-    if not isinstance(reviewer, dict) or reviewer.get("permission_code") != "contribution.review.work" or reviewer.get("command_guard") != "ASSIGN_REVIEWER" or reviewer.get("max_active_assignments_per_correction") != 1 or reviewer.get("co02_recheck_on_each_item_decision") is not True or reviewer.get("same_project_required") is not True or reviewer.get("active_project_participant_required") is not True or reviewer.get("active_reviewer_role_required") is not True or reviewer.get("close_assignment_on_role_or_membership_loss") is not True or reviewer.get("not_applicable_review_allowed") is not False or reviewer.get("assignment_reason_required") is not True or reviewer.get("revocation_reason_required") is not True or reviewer.get("audit_event_required") is not True:
+    if (
+        not isinstance(reviewer, dict)
+        or reviewer.get("entity") != "WorkLogCorrectionReviewerAssignment"
+        or reviewer.get("table") != "work_log_correction_reviewer_assignments"
+        or reviewer.get("permission_code") != "contribution.review.work"
+        or reviewer.get("command_guard") != "ASSIGN_REVIEWER"
+        or reviewer.get("assigner_role_codes") != ["FOUNDER", "PROJECT_MANAGER"]
+        or reviewer.get("target_role_code") != "REVIEWER"
+        or reviewer.get("scope") != "WORK_LOG_CORRECTION"
+        or reviewer.get("max_active_assignments_per_correction") != 1
+        or reviewer.get("co02_recheck_on_each_item_decision") is not True
+        or reviewer.get("reassignment_atomic") is not True
+        or reviewer.get("same_project_required") is not True
+        or reviewer.get("active_project_participant_required") is not True
+        or reviewer.get("active_reviewer_role_required") is not True
+        or reviewer.get("close_assignment_on_role_or_membership_loss") is not True
+        or reviewer.get("not_applicable_review_allowed") is not False
+        or reviewer.get("assignment_reason_required") is not True
+        or reviewer.get("revocation_reason_required") is not True
+        or reviewer.get("audit_event_required") is not True
+    ):
         errors.append("Reviewer assignment constraints differ from approved REV-01 decision")
     delegation = manifest.get("delegation", {})
-    if not isinstance(delegation, dict) or delegation.get("transferable_permission_codes") != ["contribution_input.create_for_other"] or delegation.get("subdelegation_allowed") is not False or delegation.get("self_delegation_allowed") is not False or delegation.get("delegator_must_hold_permission_directly") is not True:
+    if (
+        not isinstance(delegation, dict)
+        or delegation.get("transferable_permission_codes") != ["contribution_input.create_for_other"]
+        or delegation.get("subdelegation_allowed") is not False
+        or delegation.get("self_delegation_allowed") is not False
+        or delegation.get("delegator_must_hold_permission_directly") is not True
+        or delegation.get("scope_may_be_widened") is not False
+        or delegation.get("validity_must_be_checked_on_each_use") is not True
+    ):
         errors.append("Delegation constraints differ from approved DEL-01 decision")
+    constraints = manifest.get("constraints", {})
+    if (
+        not isinstance(constraints, dict)
+        or constraints.get("platform_operator_business_grants_allowed") is not False
+        or constraints.get("founder_self_assignment_allowed") is not False
+        or constraints.get("founder_role_changes_require_collective_project_decision") is not True
+        or constraints.get("unknown_permission_or_role_fails_validation") is not True
+    ):
+        errors.append("Manifest global ACL constraints differ from approved decisions")
     return errors
 
 def validate(root: Path) -> tuple[list[str], dict[str, object]]:
