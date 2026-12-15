@@ -240,13 +240,15 @@ stage_code и decision ограничиваются согласованными
 5. [Verification, Acceptance, Contribution и Ledger](CLM_PHYSICAL_TABLES_RECOGNITION_LEDGER_MYSQL.md).
 6. [Project Decisions, Process Profiles, Evidence и Governance](CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md).
 7. [Матрица физической целостности и межтабличных ограничений](CLM_PHYSICAL_INTEGRITY_MATRIX_MYSQL.md).
+8. [Реестр решений перед утверждением Physical ER](CLM_PHYSICAL_DECISION_REGISTER_MYSQL.md).
 8. [Первый аудит Physical ER и открытые вопросы](CLM_PHYSICAL_ER_AUDIT_MYSQL.md).
 
 ### Прогресс
 
 - Каталог охватывает 53 предметные base tables MVP; Balance отражён отдельно как производный VIEW/опциональный cache.
 - Поколоночные спецификации подготовлены для всех групп предметной модели, включая Project Decisions, Profile Assignments, Evidence и Governance; все 53 base table names сопоставлены с поколоночными разделами, дубликатов headings не обнаружено.
-- Первый проход независимой сверки выполнен: устранены расхождения по WorkLogCorrectionReview, stage codes, Ledger correction naming, Balance, WorkLogMeasurement и транзакционному review locking; уточнена UTC-семантика MySQL DATETIME.
+- Первый проход независимой сверки выполнен: все 53 base table names сопоставлены с поколоночными разделами без пропусков/дубликатов; устранены расхождения по WorkLogCorrectionReview, stage codes, Ledger correction naming, Balance, WorkLogMeasurement и транзакционному review locking; уточнена UTC-семантика MySQL DATETIME.
+- Добавлен реестр продуктовых и технических решений PD-01…PD-05 и PT-01…PT-10 с рабочими рекомендациями; ни одно из них не считается утверждённым без подтверждения.
 - Технический механизм review lock registry описан как кандидат; его окончательная форма (общий/typed/hybrid) и whitelist resource types не утверждены.
 - Открытые типы, длины, каталоги кодов, точности DECIMAL, интервальные правила и оставшиеся вопросы перечислены в матрице целостности и поколоночных документах.
 - DDL, MySQL migrations и тесты пока не создавались.
@@ -255,4 +257,4 @@ stage_code и decision ограничиваются согласованными
 
 ### Следующий этап
 
-Продолжить второй проход независимой проверки: пройти каждую FK-цепочку и candidate key, сверить nullable/default semantics, составные Project/Workspace FK, lifecycle-переходы, индексы, generated columns и enforcement каждого межтабличного инварианта. Затем составить компактный реестр решений, которые требуют продуктового подтверждения (включая applied_weight для NOT_ELIGIBLE, balance_type, точности DECIMAL, lock registry и AgreementTerm.value), и представить Physical ER на утверждение. DDL не создавать до этого утверждения.
+Продолжить второй проход независимой проверки: пройти каждую FK-цепочку и candidate key, сверить nullable/default semantics, составные Project/Workspace FK, lifecycle-переходы, индексы, generated columns и enforcement каждого межтабличного инварианта. Затем закрыть PD-01…PD-05 и PT-01…PT-10 из реестра решений и представить Physical ER на утверждение. DDL не создавать до этого утверждения.
