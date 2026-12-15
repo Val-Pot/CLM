@@ -128,7 +128,7 @@ ContributionInput является первичной регистрацией �
 | WorkItem | Работа/задача проекта | id, project_id, title, description, status |
 | WorkLog | Запись о выполненной работе участника проекта; привязка к WorkItem и ContributionInput необязательна | id, work_item_id (nullable), project_participant_id, contribution_input_id (nullable), created_by_user_id, started_at, ended_at, quantity, unit, status, created_at |
 | WorkLogRevision | История изменений WorkLog до блокировки и отмены до блокировки | id, work_log_id, previous_values, changed_by_user_id, changed_at, reason, change_type |
-| WorkLogCorrection | Аудируемое исправление заблокированного WorkLog и контроль пересмотра зависимых результатов | id, source_work_log_id, replacement_work_log_id (nullable), correction_type, reason, corrected_by_user_id, corrected_at, downstream_review_status, review_summary, reviewed_by_user_id, reviewed_at |
+| WorkLogCorrection | Аудируемое исправление заблокированного WorkLog и контроль пересмотра зависимых результатов | id, source_work_log_id, replacement_work_log_id (nullable), correction_type, reason, corrected_by_user_id, corrected_at, downstream_review_status, review_summary (nullable until closure), reviewed_by_user_id, reviewed_at |
 | WorkLogMeasurement | Распределение записи о работе по результату измерения | id, work_log_id, measurement_record_id, included_quantity |
 | MeasurementEvidence | Связь доказательства с результатом измерения | id, measurement_record_id, evidence_id, relation_description |
 | ResourceProvision | Типизированные сведения о ресурсе | id, contribution_input_id, resource_description, provision_mode, valid_from, valid_to, return_expected, terms_reference |
@@ -144,8 +144,8 @@ WorkLog хранит created_by_user_id — фактического польз�
 
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
-| VerificationRecord | Исторический результат проверки ContributionInput | id, contribution_input_id, result, verified_by_participant_id, verified_by_user_id, verified_at, comment, supersedes_verification_id |
-| Acceptance | Решение о признании ContributionInput | id, contribution_input_id, decision, decided_by_participant_id, decided_by_user_id, decided_at, comment, supersedes_acceptance_id |
+| VerificationRecord | Исторический результат проверки ContributionInput | id, contribution_input_id, result, record_status, verified_by_participant_id, verified_by_user_id, verified_at, comment, supersedes_verification_id |
+| Acceptance | Решение о признании ContributionInput | id, contribution_input_id, decision, record_status, decided_by_participant_id, decided_by_user_id, decided_at, comment, supersedes_acceptance_id |
 
 VerificationRecord и Acceptance относятся к ContributionInput, а не к MeasurementRecord. Проверка фиксирует достоверность/соответствие факта и Evidence, а Acceptance — отдельное решение о принятии. История обеих операций сохраняется. Повторная проверка или пересмотр при WorkLogCorrection создаёт новую запись с supersedes_verification_id; пересмотр Acceptance создаёт новую запись с supersedes_acceptance_id. Ссылка ведёт к предыдущей записи того же ContributionInput; предыдущая запись не редактируется и получает статус SUPERSEDED. Самоприёмка запрещена: принимающий ProjectParticipant не может совпадать с участником, которому принадлежит ContributionInput. Совмещение Contributor и Reviewer допустимо для приёмки вкладов других участников.
 
