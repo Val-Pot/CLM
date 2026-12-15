@@ -17,14 +17,14 @@ CHECK не может обращаться к другим таблицам. UNI
 
 ## 2. Полнота таблиц MVP
 
-Каталог содержит 51 предметную таблицу MVP, supporting reference table balance_types и отдельное производное представление Balance (в MVP только SQL VIEW):
+Каталог содержит 52 предметные таблицы MVP, supporting reference table balance_types и отдельное производное представление Balance (в MVP только SQL VIEW):
 
 | Группа | Таблицы |
 |---|---|
 | Identity / Workspace / Project | users, workspaces, workspace_members, workspace_roles, workspace_role_assignments, workspace_role_permissions, projects, project_participants, project_roles, project_role_assignments, project_role_permissions, permissions, delegations, audit_events |
 | Project Decisions / Process Profiles | project_decisions, project_decision_participants, project_process_profile_versions, contribution_input_profile_assignments |
 | Agreements / Rules | agreements, agreement_parties, agreement_versions, agreement_terms, contribution_types, agreement_contribution_rules |
-| Inputs / Work / Evidence / Measurement | contribution_inputs, contribution_input_values, work_items, work_logs, work_log_revisions, work_log_corrections, work_log_correction_review_items, measurement_methods, method_versions, measurement_records, work_log_measurements, evidence, contribution_input_evidence, measurement_evidence |
+| Inputs / Work / Evidence / Measurement | contribution_inputs, contribution_input_values, work_items, work_logs, work_log_revisions, work_log_corrections, work_log_correction_review_items, work_log_correction_reviewer_assignments, measurement_methods, method_versions, measurement_records, work_log_measurements, evidence, contribution_input_evidence, measurement_evidence |
 | Verification / Acceptance / Recognition | verification_records, acceptances, contributions, contribution_sources, contribution_valuations |
 | Ledger | balance_types (reference), contribution_ledger_entries, contribution_ledger_corrections |
 | Governance | governance_policies, voting_weight_assignments, governance_decisions, governance_electorate_entries, governance_votes, governance_random_draws |
@@ -75,6 +75,7 @@ WorkspaceMember и ProjectParticipant — независимые сущност�
 | work_log_revisions | work_log_id → work_logs; changed_by_user_id → users | Append-only; revision и изменение WorkLog атомарны; changed_by — автор WorkLog |
 | work_log_corrections | source_work_log_id → work_logs; replacement_work_log_id → work_logs nullable; corrected_by_user_id → users; reviewed_by_user_id → users nullable | UNIQUE(source_work_log_id), UNIQUE(replacement_work_log_id); REPLACE требует replacement, CANCEL запрещает; review lifecycle встроен в correction |
 | work_log_correction_review_items | work_log_correction_id → work_log_corrections; typed source/replacement FKs по стадиям; reviewer → users | Stage code строго соответствует source/replacement FK; шесть source UNIQUE keys и generated stage-level key исключают дубли; REVISED атомарен с replacement |
+| work_log_correction_reviewer_assignments | work_log_correction_id → work_log_corrections; reviewer_project_participant_id, assigned_by_project_participant_id → project_participants | UNIQUE generated active_correction_id; не более одного active assignment; same Project, active Reviewer role/membership, CO-02, revoke/reassignment atomic, AuditEvent |
 | work_log_measurements | work_log_id → work_logs; measurement_record_id → measurement_records | UNIQUE(work_log_id, measurement_record_id); один Project/Participant/Input; NULL означает полное включение только в одну MeasurementRecord; нужен conditional unique key для NULL + запрет соседних partial links; сумма included_quantity по WorkLog не выше quantity |
 | measurement_methods | справочник | UNIQUE(code) |
 | method_versions | measurement_method_id → measurement_methods; created_by_user_id → users | UNIQUE(method_id, version_no); использованная версия неизменяема |
@@ -235,6 +236,7 @@ CHECK применяется только к значениям одной ст�
 | work_log_revisions | JSON_TYPE(previous_values) = 'OBJECT' |
 | work_log_corrections | correction_type=REPLACE требует replacement_work_log_id, отличающийся от source; CANCEL требует NULL; COMPLETED/NO_CHANGE_REQUIRED требуют reviewer/time; NOT_APPLICABLE требует NULL reviewer/time |
 | work_log_correction_review_items | stage_code ↔ typed source/replacement FK matrix; rationale обязателен для NO_CHANGE_REQUIRED/NOT_APPLICABLE; reviewer/time при принятом decision |
+| work_log_correction_reviewer_assignments | revoked_at/by/reason all NULL or all NOT NULL; revoked_at > assigned_at; generated active_correction_id = correction_id iff active |
 | work_log_measurements | included_quantity IS NULL OR included_quantity > 0; generated unique key для не более одной NULL/full row на WorkLog; запрет partial rows вместе с full row и sum(included_quantity) <= WorkLog.quantity — транзакционные проверки |
 | evidence | size_bytes IS NULL OR size_bytes >= 0; checksum — NULL либо 32-byte SHA-256 digest (BINARY(32)) |
 | measurement_records, verification_records, acceptances, contributions, contribution_valuations | запрет self-supersedes; статусы ограничены каталогом; UNIQUE(predecessor) обеспечивает линейность |
@@ -333,7 +335,7 @@ CHECK не заменяет:
 
 ## 8. Контрольные расхождения и исправления, внесённые при сверке
 
-1. Актуальный предметный MVP-каталог содержит 51 таблицу; ResourceProvision и IPProvision исключены. Supporting BalanceType не увеличивает число предметных таблиц; lock registry — техническая таблица.
+1. Актуальный предметный MVP-каталог содержит 52 таблицы; ResourceProvision и IPProvision исключены. Supporting BalanceType не увеличивает число предметных таблиц; lock registry — техническая таблица.
 2. Balance — только SQL VIEW в MVP; отдельная таблица/cache/snapshot не создаётся.
 3. GovernancePolicy получил approved_by_decision_id; логическая ER, физическая спецификация и матрица синхронизированы.
 4. LedgerEntry получил balance_type_id с FK на BalanceType; логическая ER, каталог, физическая спецификация и матрица синхронизированы.
@@ -353,7 +355,7 @@ CHECK не заменяет:
 
 ## 9. Следующий шаг
 
-Провести независимую проверку всех 51 предметных таблиц и supporting reference/technical tables на:
+Провести независимую проверку всех 52 предметных таблиц и supporting reference/technical tables на:
 - полноту колонок относительно ER;
 - правильность PK/FK и candidate keys;
 - nullable/default semantics;
