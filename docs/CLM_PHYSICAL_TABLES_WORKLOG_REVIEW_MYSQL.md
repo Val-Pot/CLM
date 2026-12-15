@@ -1,13 +1,13 @@
 # CLM — Поколоночная физическая спецификация: WorkLog и downstream review
 
-**Статус:** рабочая редакция 0.1  
+**Статус:** рабочая редакция 0.2  
 **СУБД:** MySQL 8.4 LTS / InnoDB  
 **Основание:** CLM_ER_MODEL.md §§6.1–6.2.3 и ER-17–21; CLM_PROCESS_DEPTH_SPEC.md §6.1.  
 **Граница:** WorkItem, WorkLog, Revision, Correction, ReviewItem и техническая блокировка dependency closure. DDL не создаётся.
 
 ## 1. Общие правила
 
-- UUID PK/FK — BINARY(16), DATETIME(6) UTC, числовые величины — DECIMAL(p,s).
+- UUID PK/FK — UUIDv7 в BINARY(16), canonical RFC byte order, без time-part swapping (PT-01); до DDL зафиксировать codec и golden vectors. DATETIME(6) UTC, числовые величины — DECIMAL(p,s).
 - WorkLog, WorkLogRevision, WorkLogCorrection и ReviewItem сохраняют историю; физическое удаление запрещено.
 - WorkLog до downstream-блокировки изменяется только автором, атомарно с записью WorkLogRevision.
 - После блокировки исходный WorkLog нельзя UPDATE/CANCEL напрямую; только WorkLogCorrection с обязательной причиной.
@@ -206,7 +206,7 @@ CHECK constraints должны гарантировать, что ровно о�
 
 Это позволяет хранить историю снятых блокировок и гарантировать не более одной активной блокировки на ресурс. Технически проверить поддержку generated columns и индексируемых выражений в выбранном MySQL 8.4 patch до DDL.
 
-Ограничение: resource_type/resource_id — полиморфная ссылка без обычного FK. Рассмотреть гибрид с typed anchor locks для ключевых сущностей, если требуется ссылочная гарантия на уровне БД.
+Ограничение: resource_type/resource_id — полиморфная ссылка без обычного FK и не является окончательной реализацией. По PT-03 утверждён гибрид: общий краткоживущий Project serialization anchor плюс persistent resource locks с typed FK. До DDL определить whitelist ресурсов и соответствующие nullable typed FK columns; CHECK должен гарантировать ровно один typed FK на lock row и соответствие resource_type. Общие active resource keys должны исключать две активные блокировки одного объекта.
 
 ### 7.2. Открытие review — транзакционный алгоритм
 
@@ -256,14 +256,12 @@ CHECK constraints должны гарантировать, что ровно о�
 
 ## 9. Критические открытые решения
 
-Решение по отдельной таблице WorkLogCorrectionReview закрыто: отдельная бизнес-таблица не создаётся; lifecycle и reviewer fields хранятся в WorkLogCorrection, а ReviewItem — в work_log_correction_review_items.
+Решение по отдельной таблице WorkLogCorrectionReview закрыто: отдельная бизнес-таблица не создаётся; lifecycle и reviewer fields хранятся в WorkLogCorrection, а ReviewItem — в work_log_correction_review_items. Чтение downstream результатов во время review разрешено; результат помечается вычисляемым review_pending и не показывается как окончательно подтверждённый.
 
-1. Нужны ли typed lock tables для ресурсов, где полиморфный registry не обеспечивает FK.
+1. Полный whitelist ресурсов dependency closure и typed FK columns для гибридного lock registry; определить точный состав блокируемых link/correction records.
 2. Выбранный transaction isolation level и DDL-тесты поведения SELECT ... FOR UPDATE/generated unique keys в MySQL 8.4.
-3. Требуется ли блокировать чтение как review_pending или только запрещать обычные downstream writes и помечать результат при чтении.
-5. Точность quantity/included_quantity и допустимость NULL quantity.
-6. Состав CHECK для ReviewItem, ограничения уникальности и проверка поведения nullable generated columns в MySQL 8.4.
-7. Полный whitelist resource_type для lock registry и точный состав блокируемых link/correction records.
+3. Точность quantity/included_quantity и допустимость NULL quantity.
+4. Состав CHECK для ReviewItem, ограничения уникальности и проверка поведения nullable generated columns в MySQL 8.4.
 
 ## 10. Проверка логических инвариантов
 
