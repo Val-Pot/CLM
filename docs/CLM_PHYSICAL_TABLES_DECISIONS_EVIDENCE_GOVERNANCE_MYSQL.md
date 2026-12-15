@@ -65,6 +65,7 @@
 | specification_revision | VARCHAR(32) ASCII | NO | Версия CLM_PROCESS_DEPTH_SPEC |
 | valid_from | DATETIME(6) | NO | UTC |
 | created_by_user_id | BINARY(16) | NO | FK → users |
+| approved_by_decision_id | BINARY(16) | YES | Composite FK (project_id, approved_by_decision_id) → governance_decisions(project_id, governance_decision_id); NULL до одобрения |
 | created_at | DATETIME(6) | NO | UTC |
 | reason | TEXT | NO | Основание изменения/публикации |
 
@@ -169,6 +170,7 @@
 
 Ограничения:
 - Версия неизменяема после одобрения/публикации; изменение создаёт новую версию.
+- approved_by_decision_id обязателен при публикации; ссылка указывает на закрытое GovernanceDecision с положительным результатом и того же Project. Решение должно быть принято по ранее действовавшей Policy, не по утверждаемой версии. До одобрения ссылка NULL.
 - Проект новой версии требует permission governance.policy.manage.
 - Новая версия подлежит одобрению участниками Project в рамках действующей GovernancePolicy; при публикации фиксируется отдельный valid_from.
 - Policy и все связанные GovernanceDecision должны относиться к одному Project.
@@ -178,7 +180,7 @@
 - JSON не заменяет отдельные ссылки, version_no, даты и статус.
 - Нужна версия JSON-схемы и серверный валидатор при публикации; изменение schema требует явной совместимости.
 
-Индексы: UNIQUE(project_id, version_no), UNIQUE(project_id, governance_policy_id), (project_id, status, valid_from).
+Индексы: UNIQUE(project_id, version_no), UNIQUE(project_id, governance_policy_id), UNIQUE(project_id, approved_by_decision_id), (project_id, status, valid_from).
 
 ## 10. VOTING_WEIGHT_ASSIGNMENTS
 
