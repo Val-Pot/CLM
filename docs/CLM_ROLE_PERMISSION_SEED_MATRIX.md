@@ -42,7 +42,7 @@
 | `project.process_profile.view` | PROJECT | — | AUTO | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Чтение профиля; остальные роли — только при явном назначении. |
 | `project.process_profile.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; PM только explicit operational grant. |
 | `project.decision.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Обычные ProjectDecision; коллективные решения не подменять Governance. |
-| `project.decision.view` | PROJECT | — | AUTO | EXPLICIT | AUTO | AUTO | AUTO | — | — | Просмотр обычных решений в Project scope. |
+| `project.decision.view` | PROJECT | — | AUTO | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Founder baseline; остальные роли — при явном Project read grant. |
 | `project.decision.acknowledge` | PROJECT | — | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Только собственная позиция/acknowledgement; не голос. |
 | `project.participant.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; PM только при отдельном operational grant. |
 | `project.role.assign` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Назначение Project roles; Founder composition только коллективной процедурой. |
@@ -53,19 +53,19 @@
 | `contribution_input.create_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Contributor создаёт только собственный Input. |
 | `contribution_input.create_for_other` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Требуется отдельная Delegation; не grant по роли. |
 | `contribution_input.view_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Только собственные Input; активное участие обязательно. |
-| `contribution_input.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | AUTO | — | — | Founder/Observer read baseline; Reviewer/PM — explicit. |
+| `contribution_input.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | EXPLICIT | — | — | Founder baseline; PM, Reviewer, Observer — explicit read assignment. |
 | `evidence.upload` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Upload permission не даёт права attach к чужому parent. |
 | `evidence.attach_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Только к собственному ContributionInput. |
 | `evidence.view` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | EXPLICIT | — | — | Отдельный доступ к binary; не выводится автоматически из metadata read. |
 | `measurement.evidence.attach` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Отдельное право на Evidence→MeasurementRecord. |
 | `measurement.create` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | — | — | — | Stage-specific; Reviewer получает только отдельным назначением. |
-| `measurement.view` | PROJECT | — | AUTO | EXPLICIT | OWN | EXPLICIT | AUTO | — | — | Founder/Observer read; Contributor own; Reviewer/PM explicit. |
+| `measurement.view` | PROJECT | — | AUTO | EXPLICIT | OWN | EXPLICIT | EXPLICIT | — | — | Founder baseline; Contributor own; PM, Reviewer, Observer explicit. |
 | `contribution_input.verify` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | — | — | — | Stage-specific; CO-01 self-verification запрещена. |
 | `acceptance.decide` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | — | — | — | Stage-specific; self-acceptance запрещена. |
 | `contribution.recognize` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Stage-specific recognition; отдельное назначение. |
 | `valuation.create` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Stage-specific; valuation_required and source rules enforced. |
 | `ledger.view_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Только собственные разрешённые сведения Ledger. |
-| `ledger.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | AUTO | — | — | Founder/Observer read baseline; PM/Reviewer explicit. |
+| `ledger.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | EXPLICIT | — | — | Founder baseline; PM, Reviewer, Observer explicit. |
 | `ledger.adjust` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; full reversal + optional replacement only. |
 | `project.archive` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Единственный MVP archive transition; Founder baseline. |
 | `project.restore` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; restore after integrity validation. |
@@ -75,7 +75,7 @@
 | `governance.policy.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; new policy requires collective approval. |
 | `governance.weight.assign` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Explicit appointment; weight is not a role. |
 | `governance.decision.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; electorate snapshot is system-generated. |
-| `governance.decision.view` | PROJECT | — | AUTO | EXPLICIT | AUTO | AUTO | AUTO | — | — | Aggregates/protocol only; no individual votes. |
+| `governance.decision.view` | PROJECT | — | AUTO | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Founder baseline; остальные роли — явное чтение агрегатов/протокола, без individual votes. |
 | `governance.vote.view_individual` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; not automatically assigned to any role. |
 | `governance.vote.cast` | PROJECT | — | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | Requires explicit eligibility and weight; Consultant has no automatic grant. |
 | `governance.decision.close` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Early close only with explicit grant, reason and audit. |
