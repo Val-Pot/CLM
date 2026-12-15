@@ -157,7 +157,7 @@
 | project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id) |
 | contribution_id | BINARY(16) | YES | Composite FK (project_id, contribution_id) → contributions(project_id, contribution_id); nullable for entries without direct Contribution |
 | entry_type | VARCHAR(32) ASCII | NO | Каталог типов операции уточнить |
-| balance_type | VARCHAR(64) ASCII или derived | пока не решено | Логический ключ Balance требует отдельного измерения; см. открытый вопрос ниже |
+| balance_type_id | BINARY(16) | NO | FK → balance_types; явное измерение типа остатка, не выводится через entry_type |
 | quantity | DECIMAL(p,s) | YES | Точность/обязательность уточнить |
 | unit | VARCHAR(64) ASCII | YES | |
 | amount | DECIMAL(p,s) | YES | Точность/обязательность уточнить |
@@ -174,9 +174,9 @@
 - Запись после проведения append-only; UPDATE/DELETE запрещены.
 - Исправление только через ContributionLedgerCorrection.
 - Не добавлять reverses_entry_id: связь сторно/замены хранится только в LedgerCorrection.
-- Количественные и денежные поля не смешиваются; unit и currency независимы.
+- PD-02 USER APPROVED: ровно одна форма записи — `(quantity, unit)` XOR `(amount, currency)`. Обе пары не могут быть заполнены одновременно; каждая пара заполняется целиком. CHECK: `(quantity IS NOT NULL AND unit IS NOT NULL AND amount IS NULL AND currency IS NULL) OR (quantity IS NULL AND unit IS NULL AND amount IS NOT NULL AND currency IS NOT NULL)`. Нулевые/отрицательные значения дополнительно ограничиваются по entry_type.
 - Не суммировать разные unit/currency или balance_type без отдельного правила.
-- В логической структуре LedgerEntry отдельное поле balance_type пока не определено. До DDL нужно либо утвердить детерминированную версионируемую классификацию entry_type → balance_type, либо отдельно согласовать добавление balance_type в логическую модель. Не вводить физическую колонку как молчаливое расширение ER.
+- `balance_type_id` является явным атрибутом LedgerEntry по ранее согласованному PD-01; он ссылается на справочник типов баланса и не выводится из entry_type.
 - Для каждой записи известны автор, время регистрации, основание и тип операции.
 - Допустимые entry_type и сочетания quantity/unit/amount/currency должны быть каталогизированы до DDL.
 
