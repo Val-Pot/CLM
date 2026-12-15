@@ -90,7 +90,8 @@
 
 | Таблица | Логическая сущность | Основные ссылки / назначение |
 |---|---|---|
-| contribution_ledger_entries | ContributionLedgerEntry | project_id, project_participant_id, nullable contribution_id |
+| balance_types | BalanceType | Нормализованный справочник типов остатка; supporting reference table, не предметная таблица из набора 51 |
+| contribution_ledger_entries | ContributionLedgerEntry | project_id, project_participant_id, nullable contribution_id, balance_type_id |
 | contribution_ledger_corrections | ContributionLedgerCorrection | source_entry_id, reversal_entry_id, nullable replacement_entry_id |
 | balances (VIEW or optional cache) | Balance | Derived from Ledger; not a primary business table or independent source of truth |
 
