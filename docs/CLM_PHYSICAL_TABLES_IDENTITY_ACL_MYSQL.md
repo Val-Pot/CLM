@@ -491,3 +491,14 @@
 
 
 **Уточнение к scope:** `BOTH` — техническая классификация permission, разрешённая только для явно cross-scope прав (в текущем MVP — `audit.view`). Она не означает глобальный доступ: каждый вызов всё равно обязан назвать и проверить конкретный Workspace или Project scope. Seed validator запрещает использовать `BOTH` как обход tenant/project isolation.
+
+
+#### Поправка к базовому описанию scope в разделах 11–13 и 17.1
+
+Для целей утверждённого ACL-AUD-04 предыдущие формулировки о строго одном scope у RolePermission уточняются следующим образом:
+- `permissions.scope_type` допускает `WORKSPACE`, `PROJECT` и `BOTH`.
+- `project_role_permissions` допускает `PROJECT` и `BOTH`; `workspace_role_permissions` допускает `WORKSPACE` и `BOTH`.
+- Единственное permission с `BOTH` в текущем MVP — `audit.view`.
+- `BOTH` не означает глобальный доступ: каждый вызов `audit.view` обязан указать конкретный Workspace или Project scope и пройти обычные проверки membership/role/object visibility.
+- Seed validator обязан отклонять `BOTH` для любого permission, кроме явно разрешённых cross-scope кодов.
+Эта поправка имеет приоритет над более ранними формулировками в разделах 11–13 и 17.1.
