@@ -250,7 +250,7 @@
 - Participant принадлежит тому же Project, что и Decision.
 - Snapshot создаётся при открытии и после открытия неизменяем.
 - applied_weight фиксирует вес на момент открытия. Для NOT_ELIGIBLE логическая модель не уточняет, должна ли запись содержать назначенный вес, ноль или NULL при отсутствии активного VotingWeightAssignment; тип NOT NULL в этой редакции — кандидат, требующий отдельного решения.
-- Кворум: denominator — сумма applied_weight ELIGIBLE; numerator — вес участников, чья последняя действующая версия текущего раунда перед закрытием имеет vote_status ACTIVE и vote_value ACTIVE или ABSTAIN. ABSTAIN учитывается в участии, но не в вариантах.
+- Кворум: denominator — сумма applied_weight ELIGIBLE; numerator — вес участников, чья последняя действующая версия текущего раунда перед закрытием имеет vote_status ACTIVE и vote_value равен option key либо ABSTAIN. ABSTAIN учитывается в участии, но не в вариантах. Это рекомендуемая семантика до закрытия PD-10.
 - Отсутствие голоса не добавляет вес в numerator. NOT_ELIGIBLE не входит в numerator/denominator.
 - Снимок общий для всех раундов одного решения.
 
