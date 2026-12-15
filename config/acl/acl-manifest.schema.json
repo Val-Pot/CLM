@@ -265,7 +265,8 @@
         "lock_order",
         "role_loss_closes_assignment_atomically",
         "assignment_record_immutable_except_revocation",
-        "previous_item_decisions_preserved_on_reassignment"
+        "previous_item_decisions_preserved_on_reassignment",
+        "review_action_actor_must_match_assignment"
       ],
       "properties": {
         "entity": {
@@ -342,6 +343,9 @@
           "const": true
         },
         "previous_item_decisions_preserved_on_reassignment": {
+          "const": true
+        },
+        "review_action_actor_must_match_assignment": {
           "const": true
         }
       }
