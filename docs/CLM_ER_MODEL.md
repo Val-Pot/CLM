@@ -765,6 +765,7 @@ erDiagram
 | ER-14 | ProjectProcessProfileVersion необязателен при создании Project, но обязателен до первого ContributionInput. | Зафиксировано. При создании ContributionInput фиксируется действующая версия профиля; перевод процесса остаётся явной аудируемой операцией. |
 | ER-15 | Для сторно используется только CONTRIBUTION_LEDGER_CORRECTION; reverses_entry_id в CONTRIBUTION_LEDGER_ENTRY не используется. | Зафиксировано. Correction связывает исходную, обязательную сторнирующую и необязательную заменяющую записи. |
 | ER-16 | Balance разделяется по balance_type, unit/currency, Project и ProjectParticipant и восстанавливается из Ledger. | Зафиксировано. Перечень кодов balance_type не закрывается на логическом уровне; автоматическое объединение разных типов/единиц/валют запрещено. |
+| ER-17 | WORK_LOG получает nullable FK на CONTRIBUTION_INPUT; если WORK_LOG участвует в WORK_LOG_MEASUREMENT, прямая связь обязательна и должна вести к тому же CONTRIBUTION_INPUT, что и MEASUREMENT_RECORD. | Зафиксировано. Один WorkLog связан максимум с одним ContributionInput; один ContributionInput может объединять несколько WorkLog. Для WorkLog без прямой связи WORK_LOG_MEASUREMENT запрещён. |
 
 ### 13.1. Уточнения к ограничениям сущностей
 
@@ -776,6 +777,7 @@ erDiagram
 6. VERIFICATION_RECORD: verified_by_participant_id относится к тому же Project, что и ContributionInput.
 7. ACCEPTANCE: decided_by_participant_id относится к тому же Project; участник не может принимать собственный ContributionInput.
 7. CONTRIBUTION_SOURCE: Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. Для одного ContributionInput допускаются несколько строк распределения, но их суммарное признание контролируется.
+11. WORK_LOG: nullable contribution_input_id, если указан, должен ссылаться на ContributionInput того же Project и ProjectParticipant. Если существует WORK_LOG_MEASUREMENT, contribution_input_id обязателен и равен contribution_input_id связанного MeasurementRecord; иначе связь с измерением запрещена.
 8. CONTRIBUTION_VALUATION: AgreementVersion, если указана, должна относиться к тому же Project, что и Contribution.
 9. CONTRIBUTION_LEDGER_ENTRY: ProjectParticipant и Contribution, если он указан, должны принадлежать указанному Project. contribution_id допускает NULL для корректирующей записи; при отсутствии Contribution обязательны reason и source_reference. Связь сторно/замены хранится только в CONTRIBUTION_LEDGER_CORRECTION.
 10. EVIDENCE и строки связей с ContributionInput/MeasurementRecord должны иметь совпадающий Project.
