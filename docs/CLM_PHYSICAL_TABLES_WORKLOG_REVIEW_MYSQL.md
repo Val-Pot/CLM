@@ -210,8 +210,8 @@ MySQL не позволяет выразить единый UNIQUE по шест
 3. Заблокировать стабильные anchor rows затрагиваемых Contribution и sibling ContributionInput в детерминированном порядке.
 4. Построить полный dependency closure: исходный ContributionInput и WorkLog, все downstream records, затронутые Contribution/ContributionSource, их Valuation и LedgerEntry, а также sibling ContributionInput в общих Contribution.
 5. Отсортировать ресурсы closure по resource_type/resource_id.
-6. Вставить lock rows для каждого ресурса. UNIQUE активного resource key сериализует конкурирующие открытия; конфликт приводит к rollback.
-7. Создать WorkLogCorrection, review context и полный набор ReviewItems.
+6. Создать WorkLogCorrection и начальные ReviewItems; WorkLogCorrection содержит lifecycle review.
+7. Вставить lock rows для каждого ресурса с FK на созданную WorkLogCorrection. UNIQUE активного resource key сериализует конкурирующие открытия; конфликт приводит к rollback.
 8. COMMIT.
 
 Создание correction, проверка пересечения, lock closure и initial items — одна атомарная транзакция. Нельзя сначала создать correction, а review/locks добавлять позже.
@@ -230,12 +230,12 @@ MySQL не позволяет выразить единый UNIQUE по шест
 ### 7.4. Закрытие review
 
 1. START TRANSACTION.
-2. SELECT review FOR UPDATE.
+2. SELECT WorkLogCorrection FOR UPDATE.
 3. Проверить, что каждый item получил допустимое решение и обязательное rationale.
 4. Проверить полный охват всех шести стадий.
 5. Проверить reviewer и reviewed_at.
 6. Установить released_at для всех lock rows данной WorkLogCorrection.
-7. Перевести review в COMPLETED или NO_CHANGE_REQUIRED.
+7. Перевести downstream_review_status в COMPLETED или NO_CHANGE_REQUIRED.
 8. COMMIT.
 
 Снятие блокировок и закрытие review атомарны. Повторное закрытие должно быть идемпотентно либо возвращать однозначный конфликт статуса.
