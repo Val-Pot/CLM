@@ -349,6 +349,33 @@ ProjectParticipant определяет Project для WorkLog. Если work_it
 
 При decision=NULL item ссылается либо ровно на одну исходную запись соответствующего stage_code без replacement FK, либо является stage-level item без source/replacement FK. Для REVISED и NO_CHANGE_REQUIRED item ссылается ровно на одну текущую эффективную исходную запись соответствующего stage_code; для REVISED дополнительно обязателен ровно один соответствующий replacement FK (для LEDGER — ledger_correction_id). Replacement MeasurementRecord, VerificationRecord, Acceptance, Contribution и ContributionValuation обязаны иметь supersedes-FK на исходную запись; LedgerCorrection.source_entry_id обязан совпадать с source_ledger_entry_id. Для NO_CHANGE_REQUIRED replacement FK отсутствует и rationale обязателен. Для NOT_APPLICABLE и NO_EXISTING_RESULT все source/replacement FK отсутствуют; rationale обязателен для NOT_APPLICABLE. Для каждой стадии создаётся item на каждую текущую эффективную исходную запись; исторические superseded/withdrawn версии и уже сторнированные LedgerEntry не включаются повторно. Если текущих эффективных записей нет, создаётся ровно один stage-level item, который ожидает решения NOT_APPLICABLE или NO_EXISTING_RESULT. reviewed_by_user_id и reviewed_at обязательны при decision != NULL. Решение item неизменяемо после фиксации.
 
+
+#### 6.2.4. WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT
+
+История назначения независимого Reviewer на конкретную WorkLogCorrection. Это отдельная сущность назначения, а не отдельная сущность review lifecycle: статус review и ReviewItem остаются в WorkLogCorrection и WORK_LOG_CORRECTION_REVIEW_ITEM.
+
+- work_log_correction_reviewer_assignment_id — PK;
+- work_log_correction_id — FK → WORK_LOG_CORRECTION;
+- reviewer_project_participant_id — FK → PROJECT_PARTICIPANT, назначенный Reviewer;
+- assigned_by_project_participant_id — FK → PROJECT_PARTICIPANT, назначивший Founder/PM;
+- assigned_at — время назначения;
+- assignment_reason — обязательное основание назначения;
+- revoked_at — nullable; время отзыва/замены;
+- revoked_by_project_participant_id — FK → PROJECT_PARTICIPANT, nullable до отзыва;
+- revocation_reason — nullable; обязательно при отзыве/замене.
+
+Ограничения:
+1. На одну WorkLogCorrection допускается не более одного активного назначения; исторические закрытые назначения сохраняются.
+2. Reviewer должен быть active ProjectParticipant того же Project и иметь действующий ProjectRole REVIEWER на момент назначения и при каждом действии в review.
+3. Назначающий должен быть active ProjectParticipant с ролью FOUNDER или PROJECT_MANAGER, иметь contribution.review.work и пройти command action guard ASSIGN_REVIEWER. Allowlist target role не заменяет permission check.
+4. Reviewer не может быть автором WorkLogCorrection или владельцем исходной WorkLog (CO-02).
+5. CO-02 проверяется повторно при каждом решении WORK_LOG_CORRECTION_REVIEW_ITEM, а не только при назначении.
+6. При отзыве назначения, потере Reviewer role или завершении ProjectParticipant доступ прекращается. Закрытие assignment и изменение role/membership выполняются атомарно, чтобы не оставлять блокирующее active назначение.
+7. Замена Reviewer атомарно закрывает прежнее назначение и создаёт новое. Self-assignment и назначение Reviewer вне Founder/PM assigner allowlist запрещены.
+8. WorkLogCorrection с downstream_review_status=NOT_APPLICABLE не может иметь Reviewer assignment.
+9. При закрытии review reviewed_by_user_id должен соответствовать User назначенного Reviewer, который выполнил закрытие; assignment должен быть активен в момент решения/закрытия.
+10. Каждое назначение, отзыв и замена создают AuditEvent. Исторические assignment rows не удаляются и не переписываются, кроме закрытия active interval.
+
 ## 6.3. CONTRIBUTION_INPUT
 
 - contribution_input_id — PK;
@@ -750,6 +777,9 @@ erDiagram
     WORK_LOG ||--o{ WORK_LOG_REVISION : revision_history
     WORK_LOG ||--o| WORK_LOG_CORRECTION : source
     WORK_LOG_CORRECTION ||--o{ WORK_LOG_CORRECTION_REVIEW_ITEM : reviews
+    WORK_LOG_CORRECTION ||--o{ WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT : reviewer_history
+    PROJECT_PARTICIPANT ||--o{ WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT : assigned_reviewer
+    PROJECT_PARTICIPANT ||--o{ WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT : assigned_by
     WORK_LOG o|--o| WORK_LOG_CORRECTION : replacement
     MEASUREMENT_RECORD o|--o| MEASUREMENT_RECORD : supersedes
     PROJECT ||--o{ CONTRIBUTION_INPUT : records
@@ -1048,11 +1078,11 @@ Workspace Administrator не получает автоматического д�
 9. Неизвестное основание, permission или scope означает отказ. Изменения ролей, Delegation, audit read/export и lifecycle actions аудируются.
 10. Создание Workspace/Project и изменение их метаданных не получают permission автоматически: исходный каталог таких полномочий не содержит; команды остаются закрыты до отдельного решения.
 
-Это логическое уточнение не добавляет новых бизнес-сущностей и не меняет границу 51 MVP-таблицы.
+Добавлена предметная сущность WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT для назначения и истории Reviewer. Каталог предметных таблиц увеличивается с 51 до 52; permission codes не меняются.
 
 
 ## 22. Уточнения ER после утверждения ACL open decisions
 
 - VerificationRecord: self-verification запрещена. `verified_by_participant_id` не может совпадать с `ContributionInput.project_participant_id`; проверка по идентификаторам ProjectParticipant выполняется в domain command.
-- WorkLogCorrection: существующая модель уже фиксирует `corrected_by_user_id` как User автора исходной WorkLog. Поэтому CO-02 означает, что этот Actor (и владелец исходного WorkLog) не может быть `reviewed_by_user_id` и не может принимать решения по review items. Review выполняет другой назначенный Reviewer; при отсутствии такого Reviewer остаётся открытым.
-- Других новых предметных сущностей/атрибутов это решение не требует. Новые permission codes относятся к ACL catalog; они не являются бизнес-атрибутами ER.
+- WorkLogCorrection: существующая модель фиксирует `corrected_by_user_id` как User автора исходной WorkLog. Этот Actor и владелец исходной WorkLog не могут быть назначенным Reviewer, `reviewed_by_user_id` или Actor решения review item.
+- WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT хранит назначение, отзыв и замену Reviewer на конкретной Correction. Review lifecycle и items остаются в существующих сущностях; новые permission codes не добавляются.
