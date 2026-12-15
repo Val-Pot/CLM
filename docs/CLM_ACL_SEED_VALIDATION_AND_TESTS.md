@@ -1,0 +1,127 @@
+# CLM — ACL Seed Validator и тестовая спецификация MVP
+
+**Статус:** проектная спецификация проверок; runtime validator/tests ещё не реализованы.  
+**Основа:** CLM_ROLE_PERMISSION_SEED_MATRIX.md, CLM_ACCESS_MODEL.md, CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md, CLM_ACL_COMMAND_MATRIX_MVP.md.
+
+## 1. Нормативные источники
+
+- Каталог permissions: 57 codes в Physical ACL catalog §17.1.
+- Нормативные role codes: WorkspaceRole WORKSPACE_ADMINISTRATOR; ProjectRole FOUNDER, PROJECT_MANAGER, CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT.
+- Platform Operator — отдельный технический principal, не role code.
+- Базовые grants и EXPLICIT-only назначения: CLM_ROLE_PERMISSION_SEED_MATRIX.md.
+- Любая неопределённость означает deny. Ни один permission не выводится из названия роли или интерфейсной кнопки.
+
+## 2. Seed generation rules
+
+1. Seed generator читает матрицу и создаёт только назначения AUTO и OWN.
+2. EXPLICIT не создаётся при первоначальном seed. Такой grant появляется только отдельной командой назначения WorkspaceRolePermission/ProjectRolePermission либо действующей Delegation в допустимом scope.
+3. Значение «—» означает отсутствие grant. Запрещено заполнять пропуски по аналогии с соседними ролями.
+4. Platform Operator не участвует в role seed и не получает business permissions.
+5. Seed должен быть детерминированным: одинаковые версии каталога и матрицы дают одинаковый набор grants.
+6. Повторный запуск seed идемпотентен: не создаёт дубликатов и не меняет вручную добавленные EXPLICIT grants.
+7. Seed не удаляет неизвестные/пользовательские назначения автоматически. Несоответствие выводится как drift и требует отдельной reconciliation procedure.
+8. Любое изменение role code, permission code, scope или AUTO/OWN значения требует versioned seed revision и проверки обратной совместимости.
+9. Исторические SQLite role codes не являются источником seed.
+
+## 3. Scope validation
+
+| Проверка | Условие |
+|---|---|
+| WorkspaceRolePermission | Permission scope должен быть WORKSPACE или BOTH. |
+| ProjectRolePermission | Permission scope должен быть PROJECT или BOTH. |
+| BOTH allowlist | Единственный permission с BOTH в MVP — audit.view. |
+| audit.view | Каждый вызов содержит ровно один конкретный Workspace или Project scope; BOTH никогда не означает глобальный доступ. |
+| project.create | Только WORKSPACE scope; создание Project не даёт автоматически Project access. |
+| workspace.manage | Только WORKSPACE scope. |
+| project.metadata.manage | Только PROJECT scope; не является алиасом project.manage. |
+| Workspace isolation | Workspace membership/admin role не открывает Project data. |
+| Project isolation | Project permission требует активное участие или иное прямо предусмотренное основание, плюс проверку Project object ownership. |
+| Delegation | Delegated permission не шире прав делегатора, относится к тому же Project/scope/object и действует только внутри valid interval. |
+| Platform Operator | Запрещены business role assignments и business grants по умолчанию. |
+
+## 4. Проверки role seed matrix
+
+Validator обязан проверить:
+
+- Ровно 57 уникальных permission codes; каждый существует в физическом каталоге.
+- Каждый каталоговый permission встречается в матрице ровно один раз.
+- Нет неизвестных role codes; семь нормативных role codes присутствуют все.
+- Workspace Administrator получает AUTO/OWN только для WORKSPACE scope.
+- ProjectRole получает AUTO/OWN только для PROJECT scope.
+- BOTH допускается только для audit.view, причём только как EXPLICIT grant.
+- Platform Operator не имеет AUTO, OWN или EXPLICIT business grants в role seed matrix.
+- Consultant не имеет AUTO/OWN grants.
+- PM имеет только один базовый grant: project.view; остальные permissions только EXPLICIT или deny.
+- Founder не получает OWN grants автоматически: собственные Contributor operations доступны через отдельную роль CONTRIBUTOR либо явное назначение.
+- Contributor own grants не позволяют работать с чужими WorkLog/ContributionInput/Evidence/Ledger.
+- Reviewer AUTO grants ограничены correction review; stage-specific permissions не входят в автоматический Reviewer seed.
+- Ни одно из audit.view, ledger.adjust, delegation.manage, project.restore, project.export не имеет AUTO/OWN.
+- project.create — единственный базовый Workspace permission, который создаёт Project; он не создаёт ProjectParticipant и не выдаёт Project permissions.
+- EXPLICIT grants требуют actor, reason, scope, assignment target и audit event; для Delegation дополнительно обязательны permission/object scope/valid_from/valid_to.
+
+## 5. Authorization test cases
+
+Все тесты выполняются через domain command/service boundary, не только через UI. Для каждого отказа проверяется отсутствие side effects и наличие отказного AuditEvent там, где это предусмотрено общей audit policy.
+
+| ID | Сценарий | Ожидаемый результат |
+|---|---|---|
+| ACL-SEED-001 | Каталог содержит ровно 57 кодов и матрица содержит каждый ровно один раз | PASS |
+| ACL-SEED-002 | Неизвестный permission code в seed | Seed validation fails; deployment blocked |
+| ACL-SEED-003 | Дублированная строка permission в матрице | Seed validation fails |
+| ACL-SEED-004 | Неизвестный role code | Seed validation fails |
+| ACL-SEED-005 | WorkspaceRole получает PROJECT-only permission | Deny / seed validation fails |
+| ACL-SEED-006 | ProjectRole получает WORKSPACE-only permission | Deny / seed validation fails |
+| ACL-SEED-007 | Permission кроме audit.view объявлен BOTH | Seed validation fails |
+| ACL-SEED-008 | audit.view вызван без конкретного Workspace/Project scope | Deny |
+| ACL-SEED-009 | Workspace Administrator пытается читать Project data только на основании Workspace role | Deny |
+| ACL-SEED-010 | Workspace Administrator с project.create создаёт Project в своём Workspace | Allow create; Project access не возникает автоматически |
+| ACL-SEED-011 | Workspace Administrator меняет Workspace settings с workspace.manage | Allow в пределах своего Workspace |
+| ACL-SEED-012 | Workspace Administrator вызывает Project metadata update без Project grant | Deny |
+| ACL-SEED-013 | PM имеет только базовый project.view и пытается изменить WorkItem | Deny |
+| ACL-SEED-014 | PM получает explicit project.manage и меняет WorkItem в своём Project | Allow |
+| ACL-SEED-015 | PM пытается изменить Project metadata без explicit project.metadata.manage | Deny |
+| ACL-SEED-016 | Founder пытается выполнить Contributor own operation без роли CONTRIBUTOR/explicit grant | Deny |
+| ACL-SEED-017 | Contributor создаёт собственный WorkLog | Allow |
+| ACL-SEED-018 | Contributor создаёт WorkLog за другого ProjectParticipant без Delegation | Deny |
+| ACL-SEED-019 | Contributor читает чужой ContributionInput через contribution_input.view_own | Deny |
+| ACL-SEED-020 | Contributor attach Evidence к чужому ContributionInput через evidence.attach_own | Deny |
+| ACL-SEED-021 | Reviewer просматривает и обрабатывает Correction Review | Allow при назначении в том же Project и без CO-02 конфликта |
+| ACL-SEED-022 | Reviewer пытается выполнить Verification/Acceptance/Measurement без stage-specific grant | Deny |
+| ACL-SEED-023 | Reviewer проверяет собственный ContributionInput (тот же ProjectParticipant) | Deny по CO-01 |
+| ACL-SEED-024 | Автор WorkLogCorrection фиксирует решение по собственному ReviewItem | Deny по CO-02 |
+| ACL-SEED-025 | Владелец исходного WorkLog фиксирует решение по ReviewItem этой Correction | Deny по CO-02 |
+| ACL-SEED-026 | Для Correction нет независимого Reviewer | Review остаётся PENDING/IN_PROGRESS; close запрещён |
+| ACL-SEED-027 | Observer выполняет разрешённое read-only чтение в Project | Allow |
+| ACL-SEED-028 | Observer пытается выполнить write command | Deny |
+| ACL-SEED-029 | Consultant без explicit grants обращается к Project data | Deny |
+| ACL-SEED-030 | Consultant с governance.vote.cast, но без ELIGIBLE electorate entry | Deny |
+| ACL-SEED-031 | Consultant с explicit vote permission и ELIGIBLE entry подаёт собственный голос до deadline | Allow |
+| ACL-SEED-032 | Platform Operator вызывает любую business command без отдельного break-glass workflow | Deny |
+| ACL-SEED-033 | Любая роль получает ledger.adjust только из role seed | Seed validation fails |
+| ACL-SEED-034 | Любая роль получает audit.view, delegation.manage, project.restore или project.export через AUTO/OWN | Seed validation fails |
+| ACL-SEED-035 | Delegation пытается передать permission, которого нет у delegator | Deny |
+| ACL-SEED-036 | Delegation scope шире исходного permission scope | Deny |
+| ACL-SEED-037 | Delegation истекла или отозвана | Немедленный Deny |
+| ACL-SEED-038 | Пользователь вышел из Project, но пытается читать собственную историю по прежнему grant | Deny; исторические записи сохраняются |
+| ACL-SEED-039 | Повторный запуск seed на неизменном каталоге | Idempotent; no duplicate grants |
+| ACL-SEED-040 | Изменён AUTO/OWN grant без новой версии seed manifest | Deployment validation fails |
+
+## 6. Runtime test requirements
+
+- Проверять положительные и отрицательные сценарии на уровне команд, включая отсутствие side effects после deny.
+- Проверять scope не только по permission row, но и по фактическому Project/Workspace родительских объектов.
+- Проверять actor identity отдельно от ProjectParticipant owner identity.
+- Проверять Delegation validity/revocation на каждой операции, а не только при создании Delegation.
+- Проверять CO-01/CO-02 на каждой фиксации review/verification action.
+- Проверять конкурирующие запросы и транзакционные блокировки отдельно от обычных ACL unit tests.
+- Не считать эти сценарии пройденными до появления исполняемых тестов и результатов CI.
+
+## 7. Текущий статус
+
+- Design matrix: создана, 57/57 permission codes сверены с каталогом.
+- Scope compatibility: статически проверена по scope types.
+- Seed SQL/JSON: не создан.
+- Runtime validator: не создан.
+- Authorization tests: специфицированы, но не реализованы и не запускались.
+- MySQL DDL/migrations: не создавались.
+- Physical ER: не утверждена.
