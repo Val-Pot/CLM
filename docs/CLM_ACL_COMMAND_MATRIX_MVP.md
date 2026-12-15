@@ -771,3 +771,31 @@ Seed policy:
 - При открытии/назначении WorkLogCorrection review исключить `corrected_by_user_id` и User исходного WorkLog из списка Reviewer; существующая ER связывает автора correction с автором исходного WorkLog.
 - При каждой фиксации ReviewItem decision повторно проверять, что Actor не является автором Correction/исходного WorkLog. Не полагаться только на первоначальное назначение Reviewer.
 - Если независимый Reviewer не назначен, не принимать review decisions и не закрывать review; состояние остаётся PENDING/IN_PROGRESS.
+
+
+## 2.53. Утверждённые команды назначения Reviewer и ограничения ACL
+
+### 2.53.1. ProjectRole assignment
+
+| Команда | Permission | Actor → Subject | Scope | Ограничения | Audit |
+|---|---|---|---|---|---|
+| Назначение/отзыв ProjectRole | project.role.assign | Founder/PM → active ProjectParticipant | Project | Founder allowlist: PROJECT_MANAGER, CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT; PM allowlist: CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT; self-assignment запрещён; FOUNDER только collective ProjectDecision | Обязательный AuditEvent |
+
+### 2.53.2. WorkLogCorrection Reviewer assignment
+
+| Команда | Permission / guard | Actor → Subject | Scope | Ограничения | Audit |
+|---|---|---|---|---|---|
+| Назначение Reviewer | contribution.review.work + ASSIGN_REVIEWER | Founder/PM → Reviewer assignment | Project/Correction | Active membership; target active ProjectParticipant с ProjectRole REVIEWER; CO-02 исключает автора Correction и владельца исходного WorkLog; один active assignment | Обязательный AuditEvent |
+| Отзыв Reviewer | contribution.review.work + ASSIGN_REVIEWER | Founder/PM → active assignment | Project/Correction | Причина обязательна; отзыв немедленно прекращает доступ; history retained | Обязательный AuditEvent |
+| Замена Reviewer | contribution.review.work + ASSIGN_REVIEWER | Founder/PM → assignment history | Project/Correction | Закрыть старое и создать новое назначение в одной транзакции; не более одного active assignment | Обязательный AuditEvent |
+| Просмотр/ведение review | contribution.review.view / contribution.review.work | Assigned Reviewer → Correction closure / ReviewItems | Project/Correction | Проверять active assignment и dependency closure при каждом запросе; CO-02 повторно при каждом item decision | Read audit / обязательный AuditEvent |
+
+### 2.53.3. Логическая модель assignment history
+
+Рабочее имя сущности: WorkLogCorrectionReviewerAssignment; физическое имя таблицы: work_log_correction_reviewer_assignments. Минимальный смысловой состав: assignment identity, WorkLogCorrection FK, reviewer ProjectParticipant FK, assigning Actor/ProjectParticipant, assigned_at, revoked_at, revoked_by, revoke_reason и AuditEvent/correlation reference. Не более одной active записи на Correction. MySQL physical design должен определить обеспечение уникальности и конкурентных назначений; DDL этим дополнением не создаётся.
+
+### 2.53.4. Evidence binary
+Contributor получает evidence.view = OWN только для собственного Evidence. Binary delivery boundary повторно проверяет owner, own ContributionInput, parent visibility, Project scope и active ProjectParticipant. URI/object key не является bearer authorization.
+
+### 2.53.5. Delegation allowlist
+Единственный transferable permission — contribution_input.create_for_other. Для остальных permissions создание Delegation запрещено даже при валидном FK на permissions(code). Проверка обязательна при создании и использовании Delegation; исходный grant должен принадлежать делегатору напрямую.
