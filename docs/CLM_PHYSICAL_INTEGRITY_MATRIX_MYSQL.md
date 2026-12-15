@@ -77,7 +77,7 @@ WorkspaceMember и ProjectParticipant — независимые сущност�
 | work_log_revisions | work_log_id → work_logs; changed_by_user_id → users | Append-only; revision и изменение WorkLog атомарны; changed_by — автор WorkLog |
 | work_log_corrections | source_work_log_id → work_logs; replacement_work_log_id → work_logs nullable; corrected_by_user_id → users; reviewed_by_user_id → users nullable | UNIQUE(source_work_log_id), UNIQUE(replacement_work_log_id); REPLACE требует replacement, CANCEL запрещает; review lifecycle встроен в correction |
 | work_log_correction_review_items | work_log_correction_id → work_log_corrections; typed source/replacement FKs по стадиям; reviewer → users | Stage code строго соответствует заполненным FK; source identity уникален в correction; REVISED атомарен с replacement |
-| work_log_measurements | work_log_id → work_logs; measurement_record_id → measurement_records | UNIQUE(work_log_id, measurement_record_id); один Project/Participant/Input; included_quantity не превышает WorkLog.quantity; NULL — полное включение в одну запись |
+| work_log_measurements | work_log_id → work_logs; measurement_record_id → measurement_records | UNIQUE(work_log_id, measurement_record_id); один Project/Participant/Input; смысл NULL и межстрочная сумма included_quantity требуют отдельного решения |
 | measurement_methods | справочник | UNIQUE(code) |
 | method_versions | measurement_method_id → measurement_methods; created_by_user_id → users | UNIQUE(method_id, version_no); использованная версия неизменяема |
 | measurement_records | contribution_input_id → contribution_inputs; method_version_id → method_versions; created_by_user_id → users; supersedes_measurement_record_id → self | Один Input; профиль/Rule разрешают измерение; predecessor тот же Input; UNIQUE(predecessor) |
@@ -134,7 +134,7 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 | WorkLogCorrection open | Freeze state, dependency closure, отсутствие пересечения | Correction + review items + lock rows |
 | WorkLogCorrection REVISED | source current, replacement lineage, stage compatibility | replacement result/correction + ReviewItem decision |
 | WorkLogCorrection close | Все шесть стадий, все items decided, reviewer/time | status/reviewer/time + release locks |
-| WorkLogMeasurement allocation | Совпадение Project/Participant/Input/unit; sum <= quantity; NULL exclusivity | WorkLog anchor + insert/update allocation |
+| WorkLogMeasurement link | Совпадение Project/Participant/Input; UNIQUE пары; семантика NULL и межстрочных сумм included_quantity пока не определена | FK/UNIQUE + проверка совместимости в команде; не вводить общий лимит суммы до решения |
 | Contribution recognition | Accepted source, Rule, same Project/Participant/Type, allocations | Contribution + ContributionSource rows |
 | ContributionSource allocation | Sum allocated_value <= source amount per unit/value_role | ContributionInput anchor + source rows |
 | LedgerCorrection | Current source, signs, same balance dimensions | reversal + optional replacement + correction |
@@ -187,7 +187,7 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 3. В каталоге имя Ledger correction приведено к contribution_ledger_corrections.
 4. Для ResourceProvision и IPProvision явно добавлена UNIQUE(contribution_input_id), так как логическая кардинальность — 0..1.
 5. Отдельная бизнес-таблица WorkLogCorrectionReview исключена: review lifecycle и reviewer fields принадлежат WorkLogCorrection; WorkLogCorrectionReviewItem — дочерние строки. Техническая lock registry ссылается на WorkLogCorrection.
-6. WorkLogMeasurement получил отдельную поколоночную спецификацию, включая UNIQUE пары, NULL/full allocation и межстрочный лимит included_quantity.
+6. WorkLogMeasurement получил отдельную поколоночную спецификацию и UNIQUE пары. При сверке сняты не подтверждённые логической ER предположения о NULL как полном включении и о суммарном лимите included_quantity по разным MeasurementRecord; семантика оставлена открытым решением.
 
 Эти исправления не меняют логическую модель; они устраняют расхождения физических документов с ней.
 
