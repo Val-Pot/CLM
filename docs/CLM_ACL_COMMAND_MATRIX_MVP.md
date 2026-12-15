@@ -283,3 +283,86 @@
 Операции с командами `project.decision.create/view/acknowledge` и `project.process_profile.view/manage` уже имеют permission-коды в существующем каталоге. Новые permission-коды для этих четырёх таблиц не вводились.
 
 Открытый вопрос для ProjectDecisionParticipant: кто и по какому правилу может менять состав адресатов после создания решения. До отдельного решения список участников считается снимком, создаваемым атомарно с ProjectDecision; ACK/ DISAGREED может изменить только сам участник.
+
+
+## 2.19. AGREEMENTS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание Agreement | agreement.create | Project actor → Agreement | Project | Agreement создаётся в конкретном Project; Actor должен иметь активное участие и соответствующее permission | Обязательный AuditEvent |
+| Просмотр Agreement | AgreementParty либо явно разрешённый Project access (ACL-06); отдельного agreement.view нет | Actor → Agreement | Agreement внутри Project | Workspace Admin/Platform Operator не получают доступ автоматически; видимость ограничивается сторонами/явным Project grant | Аудировать чувствительные просмотры |
+| Изменение Agreement draft (type/status и draft metadata) | agreement.edit_draft | Уполномоченный Project actor → Agreement | Project | Только до вступления условий в силу; нельзя изменять исторический Agreement | Обязательный AuditEvent |
+| Изменение Agreement status / закрытие | **GAP A-01:** точные допустимые status transitions и отдельное значение edit_draft для закрытия не определены | Actor → Agreement | Project | Не считать любое изменение status разрешённым | Аудировать после определения |
+| Удаление Agreement | Не определено; не выполнять физическое удаление, если уже есть parties/versions/facts | — | — | История договорённости должна сохраняться | — |
+
+## 2.20. AGREEMENT_PARTIES
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Добавление стороны в draft | agreement.edit_draft | Agreement editor → ProjectParticipant as party | Agreement/Project | ProjectParticipant должен относиться к тому же Project; организация/LegalEntity в MVP не допускается | Обязательный AuditEvent |
+| Просмотр состава сторон | AgreementParty либо явно разрешённый Project access по ACL-06 | Actor → AgreementParty | Agreement/Project | Не раскрывать чужие Agreement | Чтение по политике; административные запросы аудировать |
+| Изменение party_role / состава до вступления версии в силу | agreement.edit_draft | Agreement editor → AgreementParty | Agreement/Project | Проверить уникальность (agreement, participant, role); после вступления условий в силу не переписывать историю сторон | Обязательный AuditEvent |
+| Подтверждение своей стороны | agreement.confirm_party | User, соответствующий ProjectParticipant → собственная AgreementParty | Agreement/Project | Нельзя подтверждать от имени другого участника; подтверждение не заменяет agreement.publish_version | Обязательный AuditEvent |
+| Удаление стороны после подтверждения/использования | Не допускается обычным удалением; требуется отдельная версия/процедура изменения сторон, если применимо | — | — | Сохранить provenance и историю | — |
+
+## 2.21. AGREEMENT_VERSIONS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание/редактирование draft version | agreement.edit_draft | Agreement editor → AgreementVersion | Agreement/Project | Только draft; обе текстовые формы должны быть согласованы со структурированными AgreementTerm | Обязательный AuditEvent |
+| Публикация/введение версии в действие | agreement.publish_version | Уполномоченный Project actor → AgreementVersion | Agreement/Project | Проверить подтверждения необходимых сторон, даты, целостность текста/terms/rules; опубликованная версия immutable | Обязательный AuditEvent |
+| Просмотр версии и исторических условий | AgreementParty либо явно разрешённый Project access | Actor → AgreementVersion | Agreement/Project | История доступна только при доступе к Agreement; чтение не даёт права редактирования | Чувствительные просмотры аудируются |
+| Изменение вступившей в силу версии | Запрещено | — | — | Только новая версия с новым version_no и change_reason | — |
+| Физическое удаление версии | Запрещено после публикации/использования | — | — | Исторические условия сохраняются | — |
+
+## 2.22. AGREEMENT_TERMS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание/изменение term в draft | agreement.edit_draft | Agreement editor → AgreementTerm | Agreement/Project | Для MVP только утверждённые term_type HOURLY_RATE и RISK_COEFFICIENT; typed values должны соответствовать term_type | Обязательный AuditEvent |
+| Просмотр term | AgreementParty либо явно разрешённый Project access | Actor → AgreementTerm | Agreement/Project | Экономические условия не открываются по одному Workspace membership | По политике чтения |
+| Изменение term опубликованной версии | Запрещено | — | — | Изменение оформляется новой AgreementVersion | — |
+| Физическое удаление term опубликованной версии | Запрещено | — | — | Сохранить историческую воспроизводимость | — |
+
+## 2.23. CONTRIBUTION_TYPES
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Чтение каталога ContributionType | Разрешённый Project/Agreement context; внутренний catalog read | Actor → ContributionType | Global reference | Не раскрывает Project data | По необходимости |
+| Создание/изменение/retire code/name/description/status | Только versioned catalog/deployment principal; Project role permissions не определены | Catalog admin → ContributionType | Platform/config | Расширяемый справочник; использованные коды не переименовывать/не удалять, только retire | Deployment audit |
+
+## 2.24. MEASUREMENT_METHODS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Чтение справочника Method | Внутренний catalog read либо в контексте доступного Agreement/ContributionInput | Actor → MeasurementMethod | Global reference | Само чтение не даёт права менять методику | По необходимости |
+| Создание/изменение/retire Method definition | **GAP M-01:** владелец и permission управления глобальным каталогом методик не определены | Catalog admin → MeasurementMethod | Platform/config | Не выводить из agreement.edit_draft или measurement.create | Deployment/config audit после определения |
+
+## 2.25. METHOD_VERSIONS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание новой версии методики | **GAP M-02:** нет permission на управление глобальными MethodVersion | Catalog admin → MethodVersion | Platform/config | Новая версия с version_no; проверка valid interval; used version immutable | Deployment/config audit после определения |
+| Просмотр версии | В контексте AgreementContributionRule/MeasurementRecord и доступного parent object | Actor → MethodVersion | Global reference | Не открывает связанный закрытый Project/Agreement | По политике чтения |
+| Изменение definition/period использованной версии | Запрещено | — | — | Только новая версия; воспроизводимость ранее выполненных измерений обязательна | — |
+| Удаление использованной версии | Запрещено | — | — | Сохранять версии, на которые ссылаются AgreementContributionRule/MeasurementRecord | — |
+
+## 2.26. AGREEMENT_CONTRIBUTION_RULES
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание/изменение правила в draft AgreementVersion | agreement.edit_draft | Agreement editor → AgreementContributionRule | Agreement/Project | UNIQUE(version, contribution_type); method_version совместима с contribution_type; measurement_required требует method_version; profile-stage compatibility проверяется до публикации | Обязательный AuditEvent |
+| Просмотр правила | AgreementParty либо явно разрешённый Project access; для Input — через разрешённое чтение parent ContributionInput | Actor → Rule | Agreement/Project | Не раскрывать условия чужого Agreement | По политике чтения |
+| Публикация правил вместе с AgreementVersion | agreement.publish_version | Уполномоченный Project actor → version + rules snapshot | Agreement/Project | Все rules immutable после публикации; проверка FULL/EXTENDED/BASIC, required stages, MethodVersion и type compatibility | Обязательный AuditEvent |
+| Изменение опубликованного правила | Запрещено | — | — | Только новая AgreementVersion и новый rule set | — |
+| Физическое удаление правила, использованного ContributionInput | Запрещено | — | — | Исторические Input сохраняют применимое правило | — |
+
+## 3.1. Обновлённое состояние предметного прохода
+
+Дополнительно покрыты 8 таблиц Agreements / Types / Methods:
+`agreements`, `agreement_parties`, `agreement_versions`, `agreement_terms`, `contribution_types`, `measurement_methods`, `method_versions`, `agreement_contribution_rules`.
+
+Новые permission-коды для этих таблиц не вводились. Используются `agreement.create`, `agreement.edit_draft`, `agreement.publish_version`, `agreement.confirm_party`, а также существующие Project/profile/read permissions.
+
+Открыты: A-01 — Agreement lifecycle transitions; M-01/M-02 — владелец и permission для изменения глобального каталога Method/MethodVersion. До решения глобальные каталоги не должны изменяться через пользовательские Project commands.
+
