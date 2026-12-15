@@ -63,6 +63,7 @@
 
 Открытыми остаются каталоги статусов и action/result codes, окончательный role→permission mapping, active membership semantics, пересечения role assignments, Delegation uniqueness и AuditEvent retention.
 
+
 ### 2.7. Agreements / ContributionInput / Measurement: первая поатрибутная сверка
 
 Сверены 11 таблиц поколоночной группы с логической ER и экономической моделью; также проверена отдельная таблица ContributionInputProfileAssignment.
@@ -83,6 +84,7 @@
 7. AgreementVersion: допустимость открытых и пересекающихся периодов, а также полные каталоги статусов/типов остаются открытыми.
 
 Сверка выявила отсутствие прямой гарантии некоторых cross-project отношений в текущем наборе FK. До DDL эти инварианты должны получить конкретный механизм, а не оставаться только текстовыми замечаниями в спецификации.
+
 
 ### 2.8. Project Decisions / Profiles / Evidence / Governance: проверка связей
 
@@ -107,6 +109,7 @@
 
 Документальная сверка не является проверкой реальной изоляции данных: после DDL нужны negative tests на попытки связать объекты разных Project и конкурентные tests для открытия/закрытия голосования.
 
+
 ### 2.9. Verification / Acceptance / Recognition / Ledger
 
 Проверены 8 таблиц предметной группы и supporting BalanceType.
@@ -126,27 +129,6 @@
 4. Точные DECIMAL(p,s), знаки/диапазоны/округление, entry_type и BalanceType catalogs, source_reference format и retention остаются открытыми.
 5. UNIQUE по паре Contribution + ContributionInput + source_role остаётся кандидатом до подтверждения допустимости нескольких allocations одной пары.
 
-### 2.12. PD-11: supporting project_id для простых association tables
-
-Пользователь принял гибридный вариант межпроектной целостности.
-
-В физические спецификации внесены supporting project_id и composite FK:
-- AgreementParty — Agreement + ProjectParticipant;
-- ProjectDecisionParticipant — ProjectDecision + ProjectParticipant;
-- ContributionInputProfileAssignment — ContributionInput + ProjectProcessProfileVersion;
-- ContributionInputEvidence — ContributionInput + Evidence;
-- MeasurementEvidence — MeasurementRecord + Evidence;
-- GovernanceElectorateEntry — GovernanceDecision + ProjectParticipant.
-
-Дополнительно MeasurementRecord получил supporting project_id, копируемый из ContributionInput, и UNIQUE(project_id, measurement_record_id) для scoped FK из MeasurementEvidence.
-
-Supporting project_id — физический integrity column, не новый бизнес-атрибут логической ER. Значение устанавливается из родительской записи в одной транзакции и не изменяется отдельно. Parent candidate keys и оба composite FK должны быть проверены совместно перед DDL.
-
-Сложные цепочки (ContributionSource, WorkLogMeasurement, ContributionValuation, Verification/Acceptance actor consistency, WorkItem/WorkLog и LedgerCorrection legs) остаются транзакционными domain commands под Project serialization anchor.
-
-### 2.11. Общая проверка имён атрибутов
-
-Выполнен дополнительный name-level sweep логических атрибутов ER против всех пяти поколоночных спецификаций. Все имена атрибутов, извлечённые из логической модели, присутствуют в физическом наборе колонок; дополнительные поля относятся к технической Review Lock Registry. Это подтверждает отсутствие очевидно потерянных атрибутов на уровне общего набора имён, но не доказывает правильное размещение каждого поля по таблицам, nullability, типы или составные FK. Эти проверки продолжаются по сущностям и связям.
 
 ### 2.10. WorkLog / WorkLogCorrection / downstream review
 
@@ -167,6 +149,31 @@ Supporting project_id — физический integrity column, не новый
 4. Согласованность Project/Participant/Input между WorkItem, WorkLog, MeasurementRecord и WorkLogMeasurement: часть связей пока требует command-level transactional validation либо supporting columns + composite FK.
 5. Точность quantity/included_quantity, обязательность пары quantity/unit и JSON schema/version для previous_values.
 6. Isolation level, deadlock/retry policy и конкурентные тесты review-open, downstream writes и review-close.
+
+### 2.11. Общая проверка имён атрибутов
+
+Выполнен дополнительный name-level sweep логических атрибутов ER против всех пяти поколоночных спецификаций. Все имена атрибутов, извлечённые из логической модели, присутствуют в физическом наборе колонок; дополнительные поля относятся к технической Review Lock Registry. Это подтверждает отсутствие очевидно потерянных атрибутов на уровне общего набора имён, но не доказывает правильное размещение каждого поля по таблицам, nullability, типы или составные FK. Эти проверки продолжаются по сущностям и связям.
+
+
+### 2.12. PD-11: supporting project_id для простых association tables
+
+Пользователь принял гибридный вариант межпроектной целостности.
+
+В физические спецификации внесены supporting project_id и composite FK:
+- AgreementParty — Agreement + ProjectParticipant;
+- ProjectDecisionParticipant — ProjectDecision + ProjectParticipant;
+- ContributionInputProfileAssignment — ContributionInput + ProjectProcessProfileVersion;
+- ContributionInputEvidence — ContributionInput + Evidence;
+- MeasurementEvidence — MeasurementRecord + Evidence;
+- GovernanceElectorateEntry — GovernanceDecision + ProjectParticipant.
+
+Дополнительно MeasurementRecord получил supporting project_id, копируемый из ContributionInput, и UNIQUE(project_id, measurement_record_id) для scoped FK из MeasurementEvidence.
+
+Supporting project_id — физический integrity column, не новый бизнес-атрибут логической ER. Значение устанавливается из родительской записи в одной транзакции и не изменяется отдельно. Parent candidate keys и оба composite FK должны быть проверены совместно перед DDL.
+
+Сложные цепочки (ContributionSource, WorkLogMeasurement, ContributionValuation, Verification/Acceptance actor consistency, WorkItem/WorkLog и LedgerCorrection legs) остаются транзакционными domain commands под Project serialization anchor.
+
+
 
 ## 3. Решения и оставшиеся вопросы, блокирующие утверждение Physical ER
 
