@@ -172,7 +172,7 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 6. Полная схема JSON и schema version для parameters_json, decision_rules, options, result.
 7. Определение ACTIVE для Membership/Participant/Assignments и conditional unique keys.
 8. Разрешённость интервалов AgreementVersion и GovernancePolicy; порядок публикации будущей версии.
-9. WorkLogCorrection lock registry: общий, typed или гибридный; FK на WorkLogCorrection; полный whitelist resource types; deterministic anchor-lock ordering и обязательность общего протокола для всех downstream writes.
+9. WorkLogCorrection lock registry: общий, typed или гибридный; FK на WorkLogCorrection; полный whitelist resource types; DDL-тесты Project anchor serialization, deterministic anchor-lock ordering и generated unique keys.
 10. Уникальность GovernanceRandomDraw: нужен ли sequence_no для повторных жеребьёвок в одном раунде.
 11. Согласованность ResourceProvision/IPProvision cardinality (0..1) — физически обеспечивается UNIQUE(contribution_input_id).
 12. Balance: SQL VIEW в MVP или cache/snapshot после нагрузочного измерения.
