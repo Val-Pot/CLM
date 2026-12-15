@@ -279,6 +279,7 @@ AGREEMENT_TERM хранит структурированные условия р
 - work_item_id — FK → WORK_ITEM, допускает NULL, если запись не привязана к задаче;
 - project_participant_id — FK → PROJECT_PARTICIPANT;
 - contribution_input_id — FK → CONTRIBUTION_INPUT, nullable; один WorkLog связан не более чем с одним ContributionInput;
+- created_by_user_id — FK → USER; совпадает с User указанного project_participant_id, делегированное создание WorkLog в MVP запрещено;
 - started_at;
 - ended_at;
 - quantity;
@@ -287,7 +288,7 @@ AGREEMENT_TERM хранит структурированные условия р
 - created_at;
 - status — ACTIVE, CANCELLED или SUPERSEDED.
 
-ProjectParticipant определяет Project для WorkLog. Если work_item_id указан, ProjectParticipant должен относиться к тому же Project, что и WorkItem; NULL в work_item_id разрешён для записи работы без отдельной задачи. Если contribution_input_id указан, WorkLog и ContributionInput должны относиться к одному Project и одному ProjectParticipant. Один ContributionInput может быть связан с несколькими WorkLog. WorkLog без contribution_input_id допускается как самостоятельная операционная запись, но не может участвовать в WORK_LOG_MEASUREMENT. WorkLog нельзя физически удалять. До начала downstream-обработки связанного ContributionInput автор может изменять или отменять запись; до изменения в WORK_LOG_REVISION сохраняются прежние значения, автор, время и причина. Блокировка наступает при первой связанной VerificationRecord, MeasurementRecord, Acceptance, Contribution, ContributionValuation или ContributionLedgerEntry; само создание ContributionInput блокировки не вызывает. После блокировки UPDATE/отмена напрямую запрещены: требуется WORK_LOG_CORRECTION с обязательной причиной. REPLACE создаёт новую WorkLog того же Project и ProjectParticipant и помечает исходную SUPERSEDED; CANCEL без замены помечает её CANCELLED. Одна исходная WorkLog имеет не более одной непосредственной коррекции, а цепочка строится через новые записи. Никакие downstream-результаты или WorkLogMeasurement не переписываются автоматически.
+ProjectParticipant определяет Project для WorkLog. Если work_item_id указан, ProjectParticipant должен относиться к тому же Project, что и WorkItem; NULL в work_item_id разрешён для записи работы без отдельной задачи. Если contribution_input_id указан, WorkLog и ContributionInput должны относиться к одному Project и одному ProjectParticipant. Один ContributionInput может быть связан с несколькими WorkLog. WorkLog без contribution_input_id допускается как самостоятельная операционная запись, но не может участвовать в WORK_LOG_MEASUREMENT. WorkLog нельзя физически удалять. До начала downstream-обработки связанного ContributionInput автор может изменять или отменять запись; до изменения в WORK_LOG_REVISION сохраняются прежние значения, автор, время и причина. Блокировка наступает при первой связанной VerificationRecord, MeasurementRecord, Acceptance, Contribution, ContributionValuation или ContributionLedgerEntry; само создание ContributionInput блокировки не вызывает. При попытке связать WorkLog с ContributionInput, для которого любая такая запись уже существует, WorkLog сразу считается заблокированным. created_by_user_id фиксирует пользователя-автора и должен соответствовать пользователю ProjectParticipant. После блокировки UPDATE/отмена напрямую запрещены: требуется WORK_LOG_CORRECTION с обязательной причиной. REPLACE создаёт новую WorkLog того же Project и ProjectParticipant и помечает исходную SUPERSEDED; CANCEL без замены помечает её CANCELLED. Одна исходная WorkLog имеет не более одной непосредственной коррекции, а цепочка строится через новые записи. Никакие downstream-результаты или WorkLogMeasurement не переписываются автоматически.
 
 ### 6.2.1. WORK_LOG_REVISION
 
@@ -315,7 +316,7 @@ ProjectParticipant определяет Project для WorkLog. Если work_it
 - corrected_by_user_id — FK → USER;
 - corrected_at.
 
-Для REPLACE создаётся новая WorkLog с теми же Project и ProjectParticipant; исходная запись получает статус SUPERSEDED. Для CANCEL без замены исходная запись получает статус CANCELLED. На одну исходную WorkLog допускается не более одной непосредственной WorkLogCorrection; цепочка дальнейших исправлений строится от новой записи. Само исправление не изменяет MeasurementRecord, VerificationRecord, Acceptance, Contribution, ContributionValuation или ContributionLedgerEntry. Связанные распределения WorkLogMeasurement не переносятся автоматически.
+Для REPLACE создаётся новая WorkLog с теми же Project и ProjectParticipant; исходная запись получает статус SUPERSEDED. Для CANCEL без замены исходная запись получает статус CANCELLED. На одну исходную WorkLog допускается не более одной непосредственной WorkLogCorrection; replacement_work_log_id также уникален, чтобы одна WorkLog не имела нескольких исходных записей-родителей. Цепочка дальнейших исправлений строится от новой записи. Записи со статусами CANCELLED и SUPERSEDED терминальны и не редактируются повторно. Само исправление не изменяет MeasurementRecord, VerificationRecord, Acceptance, Contribution, ContributionValuation или ContributionLedgerEntry. Связанные распределения WorkLogMeasurement не переносятся автоматически.
 
 ### 6.3. CONTRIBUTION_INPUT
 
@@ -692,8 +693,9 @@ erDiagram
     PROJECT ||--o{ WORK_ITEM : contains
     WORK_ITEM o|--o{ WORK_LOG : records
     PROJECT_PARTICIPANT ||--o{ WORK_LOG : performs
+    USER ||--o{ WORK_LOG : creates
     WORK_LOG ||--o{ WORK_LOG_REVISION : revision_history
-    WORK_LOG ||--o| WORK_LOG_CORRECTION : corrected_by
+    WORK_LOG ||--o| WORK_LOG_CORRECTION : source
     WORK_LOG o|--o| WORK_LOG_CORRECTION : replacement
     PROJECT ||--o{ CONTRIBUTION_INPUT : records
     CONTRIBUTION_INPUT ||--|{ CONTRIBUTION_INPUT_PROFILE_ASSIGNMENT : profile_history
@@ -772,8 +774,8 @@ erDiagram
 16. Если WorkLog участвует в WORK_LOG_MEASUREMENT, его contribution_input_id обязателен и должен совпадать с MeasurementRecord.contribution_input_id. WorkLog и ContributionInput должны иметь одинаковые Project и ProjectParticipant; ContributionInput и MeasurementRecord должны совпадать по FK.
 17. included_quantity в WORK_LOG_MEASUREMENT выражается в WorkLog.unit. При частичном распределении сумма included_quantity по одному WorkLog не превышает WorkLog.quantity. NULL означает полное включение WorkLog в одну MeasurementRecord; при наличии такой строки другие WORK_LOG_MEASUREMENT для этого WorkLog запрещены.
 18. MEASUREMENT_EVIDENCE → MeasurementRecord и Evidence одного Project; Project определяется через ContributionInput измерения.
-19. WORK_LOG_REVISION → WorkLog и фактический USER-автор изменения; снимок previous_values должен позволять восстановить прежние значения до изменения.
-20. WORK_LOG_CORRECTION → исходная WorkLog и, для REPLACE, новая WorkLog того же Project и ProjectParticipant. replacement_work_log_id допускает NULL только для CANCEL; исходная запись не удаляется.
+19. WORK_LOG.created_by_user_id должен совпадать с User его ProjectParticipant; в MVP делегированное создание WorkLog не допускается. WORK_LOG_REVISION → WorkLog и фактический USER-автор изменения; changed_by_user_id для UPDATE/CANCEL до блокировки совпадает с created_by_user_id; снимок previous_values должен позволять восстановить прежние значения до изменения.
+20. WORK_LOG_CORRECTION → исходная WorkLog и, для REPLACE, новая WorkLog того же Project и ProjectParticipant. replacement_work_log_id допускает NULL только для CANCEL; исходная запись не удаляется. UNIQUE(source_work_log_id) и UNIQUE(replacement_work_log_id) исключают разветвление цепочки.
 
 Изоляция Workspace должна обеспечиваться не только фильтрами интерфейса, но и обязательной проверкой контекста при чтении и изменении данных.
 
@@ -813,7 +815,7 @@ erDiagram
 7. ACCEPTANCE: decided_by_participant_id относится к тому же Project; участник не может принимать собственный ContributionInput.
 7. CONTRIBUTION_SOURCE: Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. Для одного ContributionInput допускаются несколько строк распределения, но их суммарное признание контролируется.
 11. WORK_LOG: nullable contribution_input_id, если указан, должен ссылаться на ContributionInput того же Project и ProjectParticipant. Если существует WORK_LOG_MEASUREMENT, contribution_input_id обязателен и равен contribution_input_id связанного MeasurementRecord; иначе связь с измерением запрещена.
-12. WORK_LOG нельзя физически удалять. До начала downstream-обработки UPDATE/CANCEL разрешён только автору с записью WORK_LOG_REVISION; после первой VERIFICATION_RECORD, MEASUREMENT_RECORD, ACCEPTANCE, CONTRIBUTION, CONTRIBUTION_VALUATION или CONTRIBUTION_LEDGER_ENTRY прямое изменение запрещено. WORK_LOG_CORRECTION оформляет REPLACE или CANCEL; замена относится к тому же Project и ProjectParticipant, одна исходная запись имеет не более одной непосредственной коррекции. Downstream-сущности и WORK_LOG_MEASUREMENT не изменяются автоматически.
+12. WORK_LOG.created_by_user_id должен совпадать с User его ProjectParticipant; делегированное создание в MVP запрещено. WORK_LOG нельзя физически удалять. До начала downstream-обработки UPDATE/CANCEL разрешён только автору с записью WORK_LOG_REVISION; после первой VERIFICATION_RECORD, MEASUREMENT_RECORD, ACCEPTANCE, CONTRIBUTION, CONTRIBUTION_VALUATION или CONTRIBUTION_LEDGER_ENTRY прямое изменение запрещено; привязка к уже обрабатываемому CONTRIBUTION_INPUT также немедленно блокирует запись. WORK_LOG_CORRECTION оформляет REPLACE или CANCEL; замена относится к тому же Project и ProjectParticipant, одна исходная запись имеет не более одной непосредственной коррекции, а одна запись не может быть replacement для нескольких коррекций. Downstream-сущности и WORK_LOG_MEASUREMENT не изменяются автоматически.
 8. CONTRIBUTION_VALUATION: AgreementVersion, если указана, должна относиться к тому же Project, что и Contribution.
 9. CONTRIBUTION_LEDGER_ENTRY: ProjectParticipant и Contribution, если он указан, должны принадлежать указанному Project. contribution_id допускает NULL для корректирующей записи; при отсутствии Contribution обязательны reason и source_reference. Связь сторно/замены хранится только в CONTRIBUTION_LEDGER_CORRECTION.
 10. EVIDENCE и строки связей с ContributionInput/MeasurementRecord должны иметь совпадающий Project.
