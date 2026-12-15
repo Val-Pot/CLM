@@ -141,7 +141,7 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 - parameters_json — JSON object; JSON не заменяет нормализованные связи, статусы, даты и ключевые атрибуты.
 - Создание ContributionInput требует действующей версии ProjectProcessProfileVersion и атомарного создания начального ContributionInputProfileAssignment.
 
-Индексы-кандидаты: (project_id, submitted_at), (project_participant_id, occurred_at), (agreement_contribution_rule_id), (contribution_type_id, status).
+Индексы-кандидаты: (project_id, submitted_at), (project_participant_id, occurred_at), (agreement_contribution_rule_id), (contribution_type_id, status). Candidate keys: UNIQUE(project_id, contribution_input_id) и UNIQUE(project_participant_id, contribution_input_id); второй ключ нужен для составного FK WorkLog, гарантирующего совпадение участника и Input.
 
 ## 9. CONTRIBUTION_INPUT_VALUES
 
