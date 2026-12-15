@@ -8,11 +8,11 @@
 
 | ID | Вопрос | Варианты / последствия | Рабочая рекомендация | Статус |
 |---|---|---|---|---|
-| PD-01 | Как задаётся balance_type для LedgerEntry? | Отдельное поле `balance_type` в LedgerEntry с FK на справочник типов баланса | Хранить явный `balance_type` snapshot; не выводить его через `entry_type` | USER APPROVED |
+| PD-01 | Как задаётся balance_type для LedgerEntry? | Отдельное поле `balance_type` в LedgerEntry с FK на справочник типов баланса | Хранить явный `balance_type_id` с FK на справочник BalanceType; не выводить тип через `entry_type` | USER APPROVED |
 | PD-02 | Допускаются ли одновременно quantity/unit и amount/currency в LedgerEntry? | Взаимоисключающие формы или оба набора в одной записи | Ровно одна форма на запись: quantity + unit либо amount + currency; одновременное заполнение обеих форм запрещено | USER APPROVED; PHYSICAL CHECK REQUIRED |
 | PD-03 | Как трактовать applied_weight у NOT_ELIGIBLE без активного VotingWeightAssignment? | Хранить `0`, сохраняя участника в electorate snapshot | Нулевой вес означает «вес не применён»; NOT_ELIGIBLE исключается из числителя и знаменателя | USER APPROVED |
 | PD-04 | Как физически хранить AgreementTerm.value? | Универсальный TEXT/JSON; типизированные колонки; subtype tables по term_type | Расчётно значимые значения хранятся типизированно, не только в универсальном TEXT/JSON. Конкретные typed columns или subtype tables выбираются после сверки полного каталога term_type и доменных правил | USER APPROVED; PHYSICAL MAPPING PENDING |
-| PD-05 | Какие временные типы у ResourceProvision и MethodVersion? | DATE для календарной даты; DATETIME(6) для момента | Выбирать по смыслу каждого поля. AgreementVersion и IPProvision rights dates уже зафиксированы как DATE. Не переводить календарные даты в timestamps без необходимости | USER CONFIRMATION |
+| PD-05 | Какие временные типы у ResourceProvision и MethodVersion? | DATE для календарной даты; DATETIME(6) для момента | Выбирать по смыслу каждого поля. AgreementVersion и IPProvision rights dates уже зафиксированы как DATE. Не переводить календарные даты в timestamps без необходимости | USER APPROVED; METHODVERSION FIELD SEMANTICS PENDING |
 
 | PD-06 | Как фиксировать approval provenance GovernancePolicy? | Явная ссылка на GovernanceDecision, которым одобрена новая версия | Добавить `approved_by_decision_id` (nullable до одобрения) с FK; перед физической реализацией синхронизировать атрибут и правило с логической ER | USER APPROVED; LOGICAL ER + PHYSICAL SPEC SYNCED |
 | PD-07 | Включать ли ResourceProvision и IPProvision в MVP и какие у них атрибуты? | Исключить обе сущности из MVP; сохранить как отложенные (`DEFERRED`) до появления подтверждённых требований | Не создавать физические таблицы и поля для этих сущностей в MVP | USER APPROVED; DEFERRED |
@@ -41,9 +41,8 @@
 ## 3. Решения, которые уже закрыты логической моделью
 
 - P-01 ContributionSource allocation: количественное/денежное основание обязательно ссылается на конкретный ContributionInputValue через nullable FK contribution_input_value_id; качественное основание оставляет value FK, allocated_value и unit равными NULL; сумма allocated_value по ContributionSource, чьи родительские Contribution имеют status=ACTIVE, не превышает исходное value; проверка транзакционная с блокировкой ContributionInputValue. Исторические SUPERSEDED/WITHDRAWN версии не входят в текущую сумму.
-- Profile compatibility для каждого ContributionInput проверяется по его ProfileAssignment, а не по текущему Project profile. Однако сочетание нескольких source inputs с разными профилями/rules при создании ContributionValuation остаётся открытым решением PD-09.
+- Profile compatibility для каждого ContributionInput проверяется по его ProfileAssignment, а не по текущему Project profile. PD-09 закрыт: ContributionValuation разрешена только если все source ContributionInput имеют профиль FULL; valuation_required определяется согласованными AgreementContributionRule всех источников; конфликт правил блокирует операцию. Проверяется исторический ProfileAssignment каждого source input, не текущий Project profile.
 - AgreementVersion.valid_from / valid_to — календарные DATE, явно согласованные сторонами.
-- IPProvision.rights_start_date / rights_end_date — DATE.
 - GovernanceRandomDraw: не более одной жеребьёвки на один завершённый round_no; round либо снимает вариант, либо выбирает победителя.
 - GovernanceVote разделяет `vote_status` (ACTIVE/WITHDRAWN) и `vote_value` (stable option_id/key либо ABSTAIN); допустимость option key проверяется по сохранённому набору options с учётом завершённых Draw.
 - IPProvision.rights_start_date / rights_end_date — DATE.
@@ -59,9 +58,9 @@
 
 ## 4. Порядок закрытия
 
-1. Предметные решения PD-01…PD-10 согласованы; PD-04 требует завершить физическое отображение после инвентаризации term_type.
-2. Затем закрыть PT-01…PT-10 и зафиксировать технические соглашения.
-3. После этого обновить поколоночные спецификации и матрицу целостности.
-4. Провести повторную сверку всех 53 base tables, candidate keys, FK, CHECK, generated keys, индексов, history и транзакций.
+1. Предметные решения PD-01…PD-10 согласованы; PD-04 требует завершить физическое отображение после инвентаризации term_type, PD-05 — сверить семантику полей MethodVersion, PD-08 — детализировать расписание действия Policy.
+2. Завершить детализацию PT-01…PT-10: UUID codec, точность DECIMAL, lock whitelist/order, JSON schemas, каталоги кодов, upload limits, random draw protocol, retention и deployment.
+3. Синхронизировать все поколоночные спецификации, логическую ER, каталог и матрицу целостности.
+4. Провести повторную сверку всех 51 предметной MVP-таблицы, supporting reference tables, candidate keys, FK, CHECK, generated keys, индексов, history, ACL и транзакций.
 5. Представить Physical ER на утверждение.
 6. Только после явного утверждения создавать MySQL DDL, forward-only migrations и интеграционные тесты.
