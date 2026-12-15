@@ -146,7 +146,7 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 | source_contribution_valuation_id | BINARY(16) | YES | FK → contribution_valuations |
 | replacement_contribution_valuation_id | BINARY(16) | YES | FK → contribution_valuations |
 | source_ledger_entry_id | BINARY(16) | YES | FK → contribution_ledger_entries |
-| ledger_correction_id | BINARY(16) | YES | FK → ledger_corrections; replacement для LEDGER |
+| ledger_correction_id | BINARY(16) | YES | FK → contribution_ledger_corrections; replacement для LEDGER |
 | decision | VARCHAR(24) ASCII | YES | NULL до решения; REVISED, NO_CHANGE_REQUIRED, NOT_APPLICABLE, NO_EXISTING_RESULT |
 | rationale | TEXT | YES | Обязательно для NO_CHANGE_REQUIRED и NOT_APPLICABLE |
 | reviewed_by_user_id | BINARY(16) | YES | FK → users; обязательно при decision != NULL |
