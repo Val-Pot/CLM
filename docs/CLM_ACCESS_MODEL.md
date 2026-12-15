@@ -500,3 +500,87 @@ ACL-01…ACL-11 закрыты для текущей редакции модел
 ### 14.10. Неопределённые команды
 
 В исходном каталоге нет отдельного permission для создания Workspace и Project. Также не определены permissions на изменение Workspace metadata, Project metadata и часть lifecycle transitions. Нельзя автоматически расширять `workspace.member.manage` или `project.manage` на эти операции. До отдельного решения такие команды считаются неразрешёнными (deny by default).
+
+
+## 15. Утверждённые решения по оставшимся ACL gaps (полный пакет)
+
+Пользователь утвердил целиком пакет `CLM_ACL_OPEN_DECISIONS.md`, включая CO-01 и CO-02. Этот раздел имеет приоритет над более ранними формулировками, где те расходятся с ним.
+
+### 15.1. Identity, Workspace и Project lifecycle
+
+- User provisioning, создание/деактивация User принадлежат внешнему trusted Identity/Auth contour. Пользователь читает только собственный профиль. User не удаляется, пока существуют исторические ссылки; деактивация/анонимизация выполняется отдельной retention procedure.
+- Workspace создаётся только trusted onboarding/provisioning command. Permission `workspace.create` не вводится.
+- `workspace.manage` (WORKSPACE) разрешает изменение Workspace metadata/settings. Он не заменяет `workspace.member.manage` и `workspace.role.assign`.
+- Workspace archive/close не входит в MVP. Workspace физически не удаляется.
+- `project.create` (WORKSPACE) разрешает создание Project внутри доступного Workspace. Workspace membership само по себе не даёт доступ к бизнес-данным созданного Project.
+- `project.metadata.manage` (PROJECT) разрешает изменение Project metadata. Не расширять `project.manage`, которое управляет WorkItem.
+- `project.archive` остаётся единственной MVP-командой перевода Project в ARCHIVED. Отдельный CLOSED business status и `project.close` не вводятся.
+- Project restore и export остаются отдельными ранее утверждёнными permissions `project.restore` и `project.export`.
+
+### 15.2. Delegation visibility
+
+- Delegator и delegate читают только собственные Delegation.
+- Actor с `delegation.manage` видит Delegation своего Project в пределах назначенного scope.
+- Founder/PM не получают доступ к списку Delegation автоматически.
+
+### 15.3. Нормативные role.code и базовые grants
+
+Нормативные коды:
+- WorkspaceRole: `WORKSPACE_ADMINISTRATOR`.
+- ProjectRole: `FOUNDER`, `PROJECT_MANAGER`, `CONTRIBUTOR`, `REVIEWER`, `OBSERVER`, `CONSULTANT`.
+- Project Owner — отображаемый синоним FOUNDER, не отдельный role.code.
+- Platform Operator — технический principal вне WorkspaceRole и ProjectRole; не получает business grants.
+
+Базовые границы role→permission seed mapping:
+- Workspace Administrator — только Workspace permissions.
+- Founder — базовые Project management/governance grants; не получает автоматически `audit.view`, `ledger.adjust`, `delegation.manage`, `project.restore`, `project.export`.
+- Project Manager — явно назначенные operational Project permissions; без Founder governance и перечисленных elevated permissions по умолчанию.
+- Contributor — own WorkLog/Input operations и разрешённые собственные сведения.
+- Reviewer — review permissions и только явно назначенные stage-specific permissions.
+- Observer — только read-only в явно разрешённом Project scope.
+- Consultant — без автоматических grants; отдельное назначение полномочий и допуск к голосованию с назначенным voting weight.
+- Platform Operator — техническая эксплуатация без деловых Workspace/Project permissions по умолчанию.
+- Никакие не перечисленные права не выдаются автоматически. Полная seed matrix должна быть явной и проходить validator.
+
+### 15.4. Agreement, catalog и ContributionInput lifecycle
+
+- Agreement не архивируется/не закрывается отдельной MVP-командой. История сохраняется версиями и valid periods.
+- Досрочное прекращение AgreementVersion не поддерживается. Изменение условий/сроков требует новой версии и согласия сторон.
+- ContributionType, MeasurementMethod, MethodVersion и BalanceType управляются только versioned deployment/seed principal; business users не имеют catalog CRUD.
+- Используемые catalog codes не переименовываются и не удаляются; только retire.
+- MethodVersion после использования immutable. Retired version сохраняется для исторических ссылок, но недоступна для новых AgreementContributionRule.
+- ContributionInput immutable после регистрации; `contribution_input.create_own` и `contribution_input.create_for_other` не дают update.
+- Withdrawal ContributionInput в MVP не поддерживается. Ошибочный факт сохраняется; отдельный correction workflow отложен.
+- ContributionInputValue immutable вместе с Input; отдельного update/delete нет.
+- MeasurementRecord revision выполняется новой superseding записью через `measurement.create`; исходная запись и старые WorkLogMeasurement links immutable.
+
+### 15.5. Evidence lifecycle
+
+- Evidence metadata immutable после upload; исправление — новая Evidence record.
+- ContributionInputEvidence link immutable после создания; detach в MVP отсутствует. Неверная provenance сохраняется, правильная связь может быть добавлена отдельной операцией при наличии права.
+- MeasurementEvidence link set immutable после фиксации MeasurementRecord; revision создаёт новую MeasurementRecord и полный новый набор links.
+- Физическое удаление Evidence/link не является обычной пользовательской операцией; сохраняются provenance и audit.
+
+### 15.6. BalanceType и GovernancePolicy
+
+- BalanceType catalog управляется versioned deployment/seed principal. Используемые codes не переименовывать и не удалять; только retire.
+- Досрочное прекращение GovernancePolicy в MVP не поддерживается. Действие ограничено valid interval; изменения публикуются новой одобренной версией.
+- Нельзя задним числом отменять Policy, по которой уже открыт GovernanceDecision; Decision сохраняет pinned Policy.
+
+### 15.7. Conflict-of-interest guards
+
+- **CO-01 Self-verification:** запрещено проверять ContributionInput, относящийся к тому же ProjectParticipant, который выполняет Verification. Reviewer проверяет только факты других участников. Запрет действует независимо от совмещения ролей и проверяется сервером по participant identity, не по User display name.
+- **CO-02 WorkLogCorrection review:** автор WorkLogCorrection и владелец исходного WorkLog не могут принимать решения по review items этой Correction. Требуется независимый назначенный Reviewer. При отсутствии доступного Reviewer review остаётся открытым; автоматического обхода запрета нет.
+
+### 15.8. Новые permission codes и scope
+
+Добавить в каталог:
+- `workspace.manage` — WORKSPACE;
+- `project.create` — WORKSPACE;
+- `project.metadata.manage` — PROJECT.
+
+Не добавлять `workspace.create`, `workspace.archive`, `project.close`, Agreement termination, ContributionInput update/withdraw, Evidence metadata edit/detach, catalog CRUD или GovernancePolicy termination permissions.
+
+### 15.9. Чтение Delegation и неизменяемость истории
+
+Доступ к Delegation ограничен delegator/delegate и назначенными `delegation.manage` actors в соответствующем Project. Все новые grants и lifecycle команды аудируются. Исторические записи сохраняются; отсутствие отдельного разрешения означает deny-by-default.
