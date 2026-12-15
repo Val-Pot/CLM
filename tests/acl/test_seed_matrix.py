@@ -120,6 +120,12 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_matches_matrix_and_approved_constraints(self):
         self.assertEqual(validate_manifest(self.manifest, self.rows, self.catalog_codes), [])
+        reviewer = self.manifest["reviewer_assignment"]
+        self.assertTrue(reviewer["same_project_required"])
+        self.assertTrue(reviewer["active_reviewer_role_required"])
+        self.assertTrue(reviewer["close_assignment_on_role_or_membership_loss"])
+        self.assertFalse(reviewer["not_applicable_review_allowed"])
+        self.assertTrue(reviewer["audit_event_required"])
 
     def test_manifest_references_local_json_schema(self):
         self.assertEqual(self.manifest["$schema"], "./acl-manifest.schema.json")
