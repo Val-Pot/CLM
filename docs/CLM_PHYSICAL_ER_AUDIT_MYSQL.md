@@ -50,6 +50,19 @@
 - AgreementTerm — выявленное исключение: логическое поле value пока не отображено конкретной физической колонкой/подтипом. В спецификации стоит только placeholder typed value representation; это остаётся блокером завершения PD-04.
 - Источник доменной инвентаризации AgreementTerm: текущие экономические типы — ставка за нормо-час и коэффициент риска; процент денежных вкладов/денежная база относятся к будущему контуру выплат, который не входит в текущую границу MVP. ContributionType и MethodVersion уже представлены отдельными связями AgreementContributionRule и не должны дублироваться в AgreementTerm.
 
+### 2.6. Identity / ACL: покрытие полей и серверные инварианты
+
+Проведена сверка 14 таблиц группы Identity/Workspace/Project/ACL с логической ER и CLM_ACCESS_MODEL.md.
+
+- Атрибуты 14 таблиц физической группы покрывают соответствующие сущности: User, Workspace, WorkspaceMember, WorkspaceRole, WorkspaceRoleAssignment, Project, ProjectParticipant, ProjectRole, ProjectRoleAssignment, Permission, ProjectRolePermission, WorkspaceRolePermission, Delegation и AuditEvent.
+- В физической спецификации зафиксирован согласованный UUIDv7 / BINARY(16) / canonical RFC byte order; UUID codec и golden test vectors остаются техническим deliverable до DDL.
+- Список permission-кодов в физической спецификации сверяется с ACL-моделью: 47 кодов совпадают; неизвестный или отсутствующий permission означает отказ.
+- Добавлены обязательные серверные проверки ACL-01…ACL-11: коллективное изменение Founder, изоляция Project, delegation scope, запрет самоприёмки, отзыв доступа после выхода, AgreementParty, конфиденциальность голосов, WorkItem/WorkLog, WorkLogCorrection и downstream review.
+- Уточнены границы гарантий БД: scope mapping, полиморфные object references, периодические назначения и транзакционные ACL-проверки не могут быть гарантированы простым FK/CHECK и должны выполняться seed validator/command service под нужными блокировками.
+- Эта сверка подтверждает согласованность документированных правил, но не заменяет тесты реализации ACL и проверки каждого endpoint/command.
+
+Открытыми остаются каталоги статусов и action/result codes, окончательный role→permission mapping, active membership semantics, пересечения role assignments, Delegation uniqueness и AuditEvent retention.
+
 ## 3. Решения и оставшиеся вопросы, блокирующие утверждение Physical ER
 
 ### P-01. ContributionSource allocation — ЗАКРЫТО
@@ -110,10 +123,10 @@ ContributionValuation разрешена только если все source Con
 - P-01 ContributionSource allocation закрыт согласованным решением и синхронизирован в логической ER, физической спецификации, каталоге и матрице.
 - P-02, P-03, P-06, P-09, P-10, P-11 и P-12 согласованы. P-02 и P-09 синхронизированы с логической ER, физическими спецификациями и матрицей. Для P-06 остаётся детализация whitelist и порядка блокировок.
 - P-07 GovernanceRandomDraw закрыт: одна жеребьёвка на завершённый раунд, UNIQUE(decision_id, round_no).
-- Физическая детализация всё ещё требуется для review lock whitelist/order и конкретных реализаций согласованных ограничений.
+- Физическая детализация Identity/ACL синхронизирована с ACL-01…ACL-11; фактические ACL command tests ещё не выполнены. Физическая детализация всё ещё требуется для review lock whitelist/order и конкретных реализаций согласованных ограничений.
 - Типы, оставшиеся временные интервалы, каталоги кодов и DECIMAL остаются открытыми; отдельно блокирует завершение PD-04 физическая форма AgreementTerm.value.
 - Physical ER пока не готова к утверждению; DDL и миграции не начинать.
 
 ## 6. Следующий шаг
 
-Следующий шаг: выполнить поатрибутную сверку всех 51 таблиц по logical ER ↔ physical column specs; затем проверить PK/FK, UNIQUE, CHECK, индексы, ACL, temporal rules и транзакционные границы. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
+Следующий шаг: выполнить поатрибутную сверку Agreement / ContributionInput / Measurement group по logical ER ↔ physical column specs; затем проверить PK/FK, UNIQUE, CHECK, индексы, temporal rules и транзакционные границы. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
