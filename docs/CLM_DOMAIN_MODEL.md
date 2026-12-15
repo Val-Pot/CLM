@@ -242,7 +242,8 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | ContributionInput | содержит величины | ContributionInputValue | 1 : 0..N |
 | ContributionInput | имеет измерения | MeasurementRecord | 1 : 0..N |
 | ContributionInput | подтверждается | Evidence через ContributionInputEvidence | M : N |
-| ContributionInput | имеет результаты проверки | VerificationRecord | 1 : 0..N |\n| ContributionInput | имеет решения о принятии | Acceptance | 1 : 0..N |
+| ContributionInput | имеет результаты проверки | VerificationRecord | 1 : 0..N |
+| ContributionInput | имеет решения о принятии | Acceptance | 1 : 0..N |
 | ContributionInput | основание | Contribution через ContributionSource | M : N |
 | Contribution | имеет оценки | ContributionValuation | 1 : 0..N |
 | Contribution | отражается в | ContributionLedgerEntry | 1 : 0..N |
