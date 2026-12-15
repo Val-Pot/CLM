@@ -316,6 +316,7 @@ ContributionInput — первичная регистрация факта/за�
 - reason — обязательное основание назначения или перевода.
 
 Правила:
+- PROJECT может существовать без PROJECT_PROCESS_PROFILE_VERSION. До создания первого CONTRIBUTION_INPUT для Project должна быть опубликована хотя бы одна версия профиля.
 - При создании CONTRIBUTION_INPUT создаётся начальная запись назначения действующей на этот момент PROJECT_PROCESS_PROFILE_VERSION.
 - Для одного CONTRIBUTION_INPUT допускается не более одной текущей записи с valid_to IS NULL.
 - Исторические интервалы одной привязки не пересекаются; при переводе предыдущая запись закрывается и новая создаётся в одной серверной транзакции с общей временной границей.
@@ -371,7 +372,7 @@ MeasurementRecord — необязательный результат приме
 - measurement_record_id — FK → MEASUREMENT_RECORD;
 - included_quantity — количество, включённое в измерение, если требуется частичное включение.
 
-Ограничение: UNIQUE(work_log_id, measurement_record_id), если одна пара не должна повторяться. При необходимости нескольких частей потребуется отдельная модель строк распределения.
+Ограничение: UNIQUE(work_log_id, measurement_record_id). Одна строка связи представляет суммарное количество этой записи работы, включённое в конкретное измерение; частичное включение задаётся included_quantity. Несколько частей одной пары агрегируются в это значение, отдельные дублирующие строки не создаются.
 
 ### 6.7. EVIDENCE
 
@@ -495,7 +496,6 @@ Contribution представляет признанный вклад. Связ�
 - source_reference;
 - reason;
 - created_by_user_id — FK → USER;
-- reverses_entry_id — FK → CONTRIBUTION_LEDGER_ENTRY, nullable.
 
 Правила:
 - Запись после проведения не редактируется и не удаляется обычными операциями.
@@ -511,9 +511,9 @@ Contribution представляет признанный вклад. Связ�
 
 Balance — производное представление, не обязательная самостоятельная первичная сущность. Может быть представлено запросом, материализованным представлением или кешем.
 
-Логический ключ: project_id + project_participant_id + единица измерения/валюта + вид учитываемого остатка.
+Логический ключ: project_id + project_participant_id + balance_type + unit либо currency. balance_type — обязательное измерение вида учитываемого остатка; конкретный закрытый перечень кодов в логической модели пока не фиксируется. Автоматическое объединение разных balance_type, unit или currency запрещено.
 
-Баланс должен быть восстанавливаем из Ledger.
+Баланс должен быть восстанавливаем из Ledger; он не является независимым источником учётных данных.
 
 ### 9.3. CONTRIBUTION_LEDGER_CORRECTION
 
@@ -693,7 +693,7 @@ erDiagram
     CONTRIBUTION_INPUT ||--o{ CONTRIBUTION_SOURCE : source
     CONTRIBUTION_TYPE ||--o{ CONTRIBUTION : classifies
     CONTRIBUTION ||--o{ CONTRIBUTION_VALUATION : valued
-    CONTRIBUTION ||--o{ CONTRIBUTION_LEDGER_ENTRY : posted
+    CONTRIBUTION o|--o{ CONTRIBUTION_LEDGER_ENTRY : posted
     CONTRIBUTION_INPUT ||--o| RESOURCE_PROVISION : describes
     CONTRIBUTION_INPUT ||--o| IP_PROVISION : describes
     PROJECT ||--o{ DELEGATION : scopes
@@ -754,6 +754,12 @@ erDiagram
 | ER-08 | Исправление Ledger выполняется только отдельной LedgerCorrection: обязательное сторно исходной записи и необязательная заменяющая запись. Произвольные ручные LedgerEntry без допустимого основания в MVP запрещены. | Зафиксировано: исходная запись не редактируется; корректировка обязательна к аудиту и связывает исходную, сторнирующую и, при наличии, заменяющую записи. |
 | ER-09 | Балансы разделяются по ProjectParticipant, виду остатка, unit и currency. Автоматическое суммирование разных единиц и валют запрещено. | Зафиксировано. Пересчёт возможен только по отдельному согласованному правилу с сохранением исходной величины и использованного курса/методики. |
 | ER-10 | Evidence хранит метаданные и ссылку/указатель на содержимое; бинарные файлы не хранятся непосредственно в строке Evidence. | Зафиксирована гибридная модель: в MVP — защищённый внешний URI/ключ; модель допускает будущее собственное хранилище. Метаданные включают provider, URI/key, filename, MIME, size и checksum. Доступ к метаданным и содержимому проверяется отдельно; сам URI не предоставляет доступ. |
+| ER-11 | WorkLogMeasurement связывает WorkLog и MeasurementRecord отношением M:N; included_quantity задаёт включённое в измерение количество работы. | Зафиксировано. Для пары work_log_id + measurement_record_id действует UNIQUE; частичные части одной пары агрегируются в included_quantity. |
+| ER-12 | MeasurementEvidence связывает MeasurementRecord и Evidence отношением M:N. | Зафиксировано. Связь относится к доказательству результата измерения и не заменяет ContributionInputEvidence. |
+| ER-13 | VerificationRecord хранит полный набор атрибутов и неизменяемую историю проверок. | Зафиксировано. Повторная проверка — новая запись с supersedes_verification_id; Verification не подменяет Acceptance. |
+| ER-14 | ProjectProcessProfileVersion необязателен при создании Project, но обязателен до первого ContributionInput. | Зафиксировано. При создании ContributionInput фиксируется действующая версия профиля; перевод процесса остаётся явной аудируемой операцией. |
+| ER-15 | Для сторно используется только CONTRIBUTION_LEDGER_CORRECTION; reverses_entry_id в CONTRIBUTION_LEDGER_ENTRY не используется. | Зафиксировано. Correction связывает исходную, обязательную сторнирующую и необязательную заменяющую записи. |
+| ER-16 | Balance разделяется по balance_type, unit/currency, Project и ProjectParticipant и восстанавливается из Ledger. | Зафиксировано. Перечень кодов balance_type не закрывается на логическом уровне; автоматическое объединение разных типов/единиц/валют запрещено. |
 
 ### 13.1. Уточнения к ограничениям сущностей
 
@@ -766,7 +772,7 @@ erDiagram
 7. ACCEPTANCE: decided_by_participant_id относится к тому же Project; участник не может принимать собственный ContributionInput.
 7. CONTRIBUTION_SOURCE: Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. Для одного ContributionInput допускаются несколько строк распределения, но их суммарное признание контролируется.
 8. CONTRIBUTION_VALUATION: AgreementVersion, если указана, должна относиться к тому же Project, что и Contribution.
-9. CONTRIBUTION_LEDGER_ENTRY: ProjectParticipant и Contribution, если он указан, должны принадлежать указанному Project. При отсутствии Contribution обязательны reason и source_reference.
+9. CONTRIBUTION_LEDGER_ENTRY: ProjectParticipant и Contribution, если он указан, должны принадлежать указанному Project. contribution_id допускает NULL для корректирующей записи; при отсутствии Contribution обязательны reason и source_reference. Связь сторно/замены хранится только в CONTRIBUTION_LEDGER_CORRECTION.
 10. EVIDENCE и строки связей с ContributionInput/MeasurementRecord должны иметь совпадающий Project.
 
 ## 14. Минимальный ACL — сущности и ограничения
