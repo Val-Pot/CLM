@@ -1,6 +1,6 @@
 # CLM — ACL Seed Validator и тестовая спецификация MVP
 
-**Статус:** проектная спецификация проверок для candidate role seed matrix; точные AUTO/OWN grants ещё не утверждены пользователем. Runtime authorization tests не реализованы.  
+**Статус:** расширенная проектная спецификация проверок для утверждённых ACL решений и role seed matrix. Runtime authorization tests не реализованы.  
 **Основа:** CLM_ROLE_PERMISSION_SEED_MATRIX.md, CLM_ACCESS_MODEL.md, CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md, CLM_ACL_COMMAND_MATRIX_MVP.md.
 
 ## 1. Нормативные источники
@@ -126,3 +126,70 @@
 - Authorization tests: специфицированы, но не реализованы и не запускались.
 - MySQL DDL/migrations: не создавались.
 - Physical ER: не утверждена.
+
+
+## 8. Дополнительные authorization test cases после утверждения четырёх ACL решений
+
+ACL-SEED-001…040 сохранены без изменения идентификаторов. Новые случаи являются спецификацией, а не доказательством реализации или PASS.
+
+| ID | Сценарий | Ожидаемый результат |
+|---|---|---|
+| ACL-SEED-041 | Founder назначает CONTRIBUTOR активному участнику | Allow; AuditEvent; тот же Project |
+| ACL-SEED-042 | Founder назначает REVIEWER | Allow по Founder allowlist |
+| ACL-SEED-043 | Founder назначает PROJECT_MANAGER | Allow по Founder allowlist |
+| ACL-SEED-044 | Founder назначает роль самому себе | Deny; no side effects |
+| ACL-SEED-045 | Founder единолично назначает/отзывает FOUNDER | Deny; только collective ProjectDecision |
+| ACL-SEED-046 | PM назначает CONTRIBUTOR/REVIEWER/OBSERVER/CONSULTANT | Allow только по PM allowlist |
+| ACL-SEED-047 | PM назначает PROJECT_MANAGER или FOUNDER | Deny |
+| ACL-SEED-048 | Actor назначает role code вне своего allowlist | Deny |
+| ACL-SEED-049 | Actor назначает роль участнику другого Project | Deny |
+| ACL-SEED-050 | Target не является active ProjectParticipant | Deny |
+| ACL-SEED-051 | Reviewer без active assignment открывает Correction review | Deny |
+| ACL-SEED-052 | Reviewer назначен на Correction A, но открывает B | Deny |
+| ACL-SEED-053 | Founder/PM назначает независимого Reviewer с нужной ролью | Allow через contribution.review.work + ASSIGN_REVIEWER |
+| ACL-SEED-054 | Actor без contribution.review.work назначает Reviewer | Deny |
+| ACL-SEED-055 | Reviewer пытается сам назначить/переназначить Reviewer | Deny |
+| ACL-SEED-056 | Кандидат — автор Correction или владелец исходного WorkLog | Deny по CO-02 |
+| ACL-SEED-057 | Замена Reviewer | Атомарное закрытие старого и создание нового assignment |
+| ACL-SEED-058 | Два конкурентных назначения на одну Correction | В итоге ровно одно active assignment |
+| ACL-SEED-059 | Прежний Reviewer обращается после revoke/reassignment | Немедленный Deny |
+| ACL-SEED-060 | Reviewer потерял ProjectRole или active membership | Deny |
+| ACL-SEED-061 | CO-02 конфликт проверяется повторно при ReviewItem decision | Deny при конфликте |
+| ACL-SEED-062 | Contributor получает binary собственного Evidence своего Input | Allow при active membership и parent visibility |
+| ACL-SEED-063 | Contributor запрашивает чужой Evidence по известному ID/URI | Deny; binary не раскрывается |
+| ACL-SEED-064 | Contributor запрашивает свой Evidence после выхода из Project | Deny |
+| ACL-SEED-065 | Evidence свой, но parent visibility или Project scope не проходит | Deny |
+| ACL-SEED-066 | Delegation создаётся для contribution_input.create_for_other при прямом grant | Allow в заданном scope/time |
+| ACL-SEED-067 | Delegation создаётся для любого другого permission | Deny по allowlist |
+| ACL-SEED-068 | Делегатор потерял исходный grant/роль/membership | Delegation немедленно неактивна |
+| ACL-SEED-069 | Делегатор пытается передать permission, полученный через Delegation | Deny |
+| ACL-SEED-070 | Делегат применяет Delegation к другому Project/object | Deny |
+| ACL-SEED-071 | Использование до valid_from или после valid_to | Deny |
+| ACL-SEED-072 | Delegation отозвана во время действия | Следующая команда получает Deny |
+| ACL-SEED-073 | AgreementVersion публикуется без обязательных confirmations | Deny; version не активируется |
+| ACL-SEED-074 | Actor подтверждает AgreementParty другого участника | Deny |
+| ACL-SEED-075 | Actor изменяет опубликованную AgreementVersion | Deny; только новая версия |
+| ACL-SEED-076 | REVISED требует одну из шести стадий без stage-specific grant | Deny отдельно для Measurement, Verification, Acceptance, Contribution, Valuation, Ledger |
+| ACL-SEED-077 | Stage operation относится к объекту вне назначенного Correction closure | Deny |
+| ACL-SEED-078 | Review закрывается с нерешённым item/непокрытой стадией | Deny; review остаётся открытым |
+| ACL-SEED-079 | ReviewItem decision отклонён ACL/CO guard | No state mutation; отказ аудируется по policy |
+| ACL-SEED-080 | Governance admin command без permission или вне deadline/state | Deny; no side effects |
+| ACL-SEED-081 | Чужой individual vote читается без governance.vote.view_individual | Deny; aggregate read не раскрывает individual vote |
+| ACL-SEED-082 | Permission отсутствует в command crosswalk или action mapping | Manifest validation fails |
+| ACL-SEED-083 | Manifest содержит неизвестный role/permission/transferable code | Manifest validation fails |
+| ACL-SEED-084 | Denied command меняет бизнес-объект до authorization | Transaction rollback; no business side effects |
+| ACL-SEED-085 | Конкурирующее Founder role assignment/collective change | Lock/transaction не допускает self-escalation или обхода |
+| ACL-SEED-086 | Повторный запуск неизменного manifest/seed version | Idempotent; EXPLICIT grants не перезаписываются |
+| ACL-SEED-087 | Allowlist/grants изменены без новой manifest version | Deployment validation fails |
+| ACL-SEED-088 | Role assignment, Reviewer assignment, delegation и Evidence binary access | AuditEvent содержит Actor, subject, scope, decision и correlation/reason data |
+
+## 9. Реализационные границы новых тестов
+- 041–050: Project role assignment command boundary.
+- 051–061: Reviewer assignment entity, транзакционные тесты и повторный CO-02.
+- 062–065: binary delivery boundary, включая обход через URI/object key.
+- 066–072: Delegation create/use/revoke boundary.
+- 073–075: Agreement lifecycle commands.
+- 076–079: шесть стадий correction review, closure и no-side-effects.
+- 080–081: Governance command coverage.
+- 082–088: machine-readable manifest, seed validation, transaction integrity и audit coverage.
+- Все 88 случаев остаются спецификацией до появления исполняемых runtime tests. Имеющиеся 12 Python tests по-прежнему проверяют только design artifacts.
