@@ -20,7 +20,7 @@
 ## 2. Слои предметной модели
 
 - **Идентичность и доступ:** User, Workspace, WorkspaceMember, WorkspaceRole, WorkspaceRoleAssignment.
-- **Проекты и участие:** Project, ProjectParticipant, ProjectRole, ProjectRoleAssignment, Permission, Delegation.
+- **Проекты и участие:** Project, ProjectParticipant, ProjectRole, ProjectRoleAssignment, Permission, Delegation.\n- **Профили процессов:** ProjectProcessProfileVersion, ContributionInputProfileAssignment.
 - **Управление проектом:** GovernancePolicy, VotingWeightAssignment, GovernanceDecision, GovernanceElectorateEntry, GovernanceVote, GovernanceRandomDraw.
 - **Договорённости:** Agreement, AgreementParty, AgreementVersion, AgreementTerm, AgreementContributionRule.
 - **Регистрация фактов:** ContributionInput, ContributionInputValue, ResourceProvision, IPProvision, Evidence, ContributionInputEvidence.
@@ -61,6 +61,19 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются б
 - Наличие роли Founder не ограничивается одним участником.
 - Роль и участие имеют собственные периоды действия.
 - Выход участника из проекта не удаляет историю его участия и вкладов.
+
+### 3.2.1. Профиль глубины процесса
+
+| Сущность | Ответственность | Основные атрибуты |
+|---|---|---|
+| ProjectProcessProfileVersion | Неизменяемая версия выбранного для Project профиля глубины | id, project_id, version_no, profile_code, specification_revision, valid_from, created_by_user_id, created_at, reason |
+| ContributionInputProfileAssignment | Историческая привязка версии профиля к процессу обработки ContributionInput | id, contribution_input_id, project_process_profile_version_id, valid_from, valid_to, assigned_by_user_id, reason |
+
+Каждый Project имеет последовательность версий профиля глубины. Код профиля принимает одно из согласованных значений: BASIC, EXTENDED или FULL. Новая версия вступает в силу для новых ContributionInput с указанного valid_from. При создании ContributionInput создаётся начальная ContributionInputProfileAssignment на действующую версию профиля. У одного ContributionInput в каждый момент времени может быть только одна активная привязка.
+
+Изменение профиля Project не меняет привязку уже начатого процесса. Перевод незавершённого процесса на другую версию оформляется новой исторической ContributionInputProfileAssignment: предыдущая привязка закрывается, новая создаётся с тем же временным моментом границы, сохраняются автор и причина. Уже совершённые операции и их основания не удаляются и не переписываются. История позволяет определить версию профиля, действовавшую на каждом этапе.
+
+Профиль глубины задаёт набор стадий, но не создаёт AgreementContributionRule, не отменяет условия Agreement и не предоставляет полномочия доступа.
 
 ### 3.3. Договорённости
 
@@ -208,7 +221,7 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | Agreement | имеет стороны/версии | AgreementParty / AgreementVersion | 1 : 1..N |
 | AgreementVersion | хранит тексты | raw_agreed_text / parameterized_agreed_text | 1 : 1 / 1 |
 | AgreementVersion | задаёт | AgreementContributionRule | 1 : 0..N |
-| ProjectParticipant | регистрирует | ContributionInput | 1 : 0..N |
+| ProjectParticipant | регистрирует | ContributionInput | 1 : 0..N |\n| Project | имеет версии | ProjectProcessProfileVersion | 1 : 1..N |\n| ProjectProcessProfileVersion | назначается процессу | ContributionInputProfileAssignment | 1 : 0..N |\n| ContributionInput | имеет историю профиля | ContributionInputProfileAssignment | 1 : 1..N |
 | ContributionInput | содержит величины | ContributionInputValue | 1 : 0..N |
 | ContributionInput | имеет измерения | MeasurementRecord | 1 : 0..N |
 | ContributionInput | подтверждается | Evidence через ContributionInputEvidence | M : N |
