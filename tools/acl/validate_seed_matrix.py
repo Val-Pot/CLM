@@ -152,7 +152,7 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
     # Founder is column 1: own-only operational rights require the Contributor role.
     if any(row["role_1"] == "OWN" for row in rows):
         errors.append("Founder inherits OWN grants; require Contributor role or explicit grant")
-    # Access Model requires explicit work_log.view_project for Observer.
+    # Approved CON-01: Contributor receives OWN evidence.view, guarded at runtime by owner/parent/project/membership checks.\n    evidence_view = by_code.get("evidence.view")\n    if evidence_view and evidence_view["role_3"] != "OWN":\n        errors.append("evidence.view must grant Contributor OWN per approved CON-01")\n    # Access Model requires explicit work_log.view_project for Observer.
     observer_worklog = by_code.get("work_log.view_project")
     if observer_worklog and observer_worklog["role_5"] != "EXPLICIT":
         errors.append("Observer work_log.view_project must be EXPLICIT per Access Model")
@@ -180,8 +180,8 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
     if not ROLE_CODES.issubset(set(re.findall(r"\b[A-Z][A-Z_]{2,}\b", matrix_text))):
         errors.append("Matrix does not state all seven normative role codes")
     test_ids = sorted(set(TEST_ID.findall(tests_text)))
-    if test_ids != [f"{i:03d}" for i in range(1, 41)]:
-        errors.append(f"Expected ACL-SEED-001..040; found {test_ids}")
+    if test_ids != [f"{i:03d}" for i in range(1, 89)]:
+        errors.append(f"Expected ACL-SEED-001..088; found {test_ids}")
 
     report = {
         "catalog_entries": len(catalog_codes),
