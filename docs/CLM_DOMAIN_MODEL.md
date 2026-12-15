@@ -166,7 +166,7 @@ Contribution создаётся на основании принятого Contr
 
 ### 3.7.1.1. WorkLogCorrectionReviewItem
 
-WorkLogCorrectionReviewItem — нормализованная запись результата проверки одной downstream-стадии. Для решений REVISED и NO_CHANGE_REQUIRED она ссылается ровно на одну исходную запись через FK соответствующего типа. Для REVISED дополнительно фиксируется FK новой версии или LedgerCorrection; новая версия должна ссылаться на исходную через supersedes-FK, а LedgerCorrection — иметь source_entry_id, равный исходной LedgerEntry. Для NOT_APPLICABLE и NO_EXISTING_RESULT ссылки на исходные и новые записи отсутствуют. rationale обязателен для NO_CHANGE_REQUIRED и NOT_APPLICABLE; reviewed_by_user_id и reviewed_at обязательны при любом принятом решении item. Один ContributionInput и любой зависимый source record могут входить только в один открытый review. Для одного WorkLogCorrection каждая исходная запись включается не более одного раза; если у стадии нет записей, допускается ровно один stage-level item с NOT_APPLICABLE или NO_EXISTING_RESULT.
+WorkLogCorrectionReviewItem — нормализованная запись результата проверки одной downstream-стадии. При открытии review item создаётся с decision=NULL: для существующей записи он содержит ровно одну typed source FK, для стадии без записей не содержит source/replacement FK. После рассмотрения для решений REVISED и NO_CHANGE_REQUIRED он ссылается ровно на одну исходную запись через FK соответствующего типа. Для REVISED дополнительно фиксируется FK новой версии или LedgerCorrection; новая версия должна ссылаться на исходную через supersedes-FK, а LedgerCorrection — иметь source_entry_id, равный исходной LedgerEntry. Для NOT_APPLICABLE и NO_EXISTING_RESULT ссылки на исходные и новые записи отсутствуют. rationale обязателен для NO_CHANGE_REQUIRED и NOT_APPLICABLE; reviewed_by_user_id и reviewed_at обязательны при любом принятом решении item. Один ContributionInput и любой зависимый source record могут входить только в один открытый review. Для одного WorkLogCorrection каждая исходная запись включается не более одного раза; если у стадии нет записей, допускается ровно один stage-level item с NOT_APPLICABLE или NO_EXISTING_RESULT.
 
 ### 3.8. Исторический реестр
 
@@ -244,7 +244,7 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | WorkLog | имеет историю изменений | WorkLogRevision | 1 : 0..N |
 | WorkLog | может иметь операцию исправления | WorkLogCorrection | 1 : 0..1 для исходной записи |
 | WorkLogCorrection | может создавать замену | WorkLog | 0..1; только для REPLACE |
-| WorkLogCorrection | состоит из | WorkLogCorrectionReviewItem | 1 : 0..N; 0 только при NOT_APPLICABLE |
+| WorkLogCorrection | состоит из | WorkLogCorrectionReviewItem | 1 : 6..N при связанном ContributionInput; 0 при NOT_APPLICABLE |
 | WorkLogCorrectionReviewItem | ссылается на исходную downstream-запись | одна из типизированных сущностей | ровно одна для REVISED/NO_CHANGE_REQUIRED; ни одной для NOT_APPLICABLE/NO_EXISTING_RESULT |
 | ContributionInput | может быть связан с | WorkLog | 0..1 : 0..N; contribution_input_id у WorkLog может быть NULL |
 | Project | имеет | GovernancePolicy | 1 : 0..N |
