@@ -377,3 +377,12 @@
 - Голоса прошлых раундов не учитываются в новых; один deadline и один snapshot на всё решение.
 - Случайный выбор воспроизводим и аудируем.
 - GovernanceVote не заменяет Acceptance.
+
+
+## 15.1. Согласованные правила Policy, JSON и random draw
+
+**GovernancePolicy scheduling (PD-08):** интервалы полуоткрытые `[valid_from, valid_to)`; допускается будущая публикация; пересечение интервалов одного Project запрещено; одновременно действует не более одной Policy. Новая версия одобряется по ранее действующей Policy. Существующие GovernanceDecision сохраняют ссылку на конкретную версию Policy.
+
+**JSON (PT-04):** каждый JSON root — object с обязательным `schema_version`; схемы определяют required keys, types, enums и backward compatibility. Читатели поддерживают предыдущие версии; новые записи используют текущую. Исторические JSON автоматически не переписываются.
+
+**Random draw (PT-08):** сохраняются algorithm_id/version, canonical candidate order, seed commitment и результат. Commitment — SHA-256 с domain separation и контекстом Project/Decision/round. Seed раскрывается после завершения, если это безопасно; после раскрытия результат независимо воспроизводится. Seed не хранится открытым до завершения.
