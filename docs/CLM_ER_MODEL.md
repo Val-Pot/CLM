@@ -314,9 +314,15 @@ ProjectParticipant определяет Project для WorkLog. Если work_it
 - correction_type — REPLACE или CANCEL;
 - reason — обязательная причина;
 - corrected_by_user_id — FK → USER;
-- corrected_at.
+- corrected_at;
+- downstream_review_status — NOT_APPLICABLE, PENDING, IN_PROGRESS, COMPLETED или NO_CHANGE_REQUIRED;
+- review_summary — обязательный структурированный итог по применимым downstream-стадиям;
+- reviewed_by_user_id — FK → USER, nullable до закрытия review;
+- reviewed_at — nullable до закрытия review.
 
-Для REPLACE создаётся новая WorkLog с теми же Project и ProjectParticipant и тем же contribution_input_id (включая NULL); created_by_user_id новой записи совпадает с автором исходной. Исходная запись получает статус SUPERSEDED. Для CANCEL без замены исходная запись получает статус CANCELLED. На одну исходную WorkLog допускается не более одной непосредственной WorkLogCorrection; replacement_work_log_id также уникален, чтобы одна WorkLog не имела нескольких исходных записей-родителей. Цепочка дальнейших исправлений строится от новой записи. Записи со статусами CANCELLED и SUPERSEDED терминальны и не редактируются повторно. Само исправление не изменяет MeasurementRecord, VerificationRecord, Acceptance, Contribution, ContributionValuation или ContributionLedgerEntry. Связанные распределения WorkLogMeasurement не переносятся автоматически. Если требуется пересчёт, создаётся новая MeasurementRecord, supersedes_measurement_record_id которой указывает на прежний результат; новые WorkLogMeasurement связывают новую WorkLog только с новой MeasurementRecord. Добавлять новые WorkLogMeasurement к уже существующей MeasurementRecord после её фиксации запрещено.
+Для REPLACE создаётся новая WorkLog с теми же Project, ProjectParticipant и contribution_input_id (включая NULL); created_by_user_id новой записи совпадает с автором исходной. Исходная запись получает статус SUPERSEDED. Для CANCEL без замены исходная запись получает статус CANCELLED. На одну исходную WorkLog допускается не более одной непосредственной WorkLogCorrection; replacement_work_log_id также уникален, чтобы одна WorkLog не имела нескольких исходных записей-родителей. Цепочка дальнейших исправлений строится от новой записи. Записи со статусами CANCELLED и SUPERSEDED терминальны и не редактируются повторно. Если contribution_input_id не NULL, создание WorkLogCorrection атомарно открывает downstream review со статусом PENDING; review нельзя закрыть до фиксации исхода каждой применимой стадии. Для WorkLog без ContributionInput устанавливается NOT_APPLICABLE. Review может перейти в IN_PROGRESS, COMPLETED или NO_CHANGE_REQUIRED; NO_CHANGE_REQUIRED допустим только при явном обосновании отсутствия влияния. review_summary фиксирует для каждой существующей стадии исходный результат, решение (REVISED или NO_CHANGE_REQUIRED), созданную замену/коррекцию либо причину отсутствия изменений. Стадии, отсутствующие по профилю или AgreementContributionRule, явно отмечаются как NOT_APPLICABLE. reviewed_by_user_id и reviewed_at обязательны при закрытии.
+
+Само исправление не изменяет автоматически MeasurementRecord, VerificationRecord, Acceptance, Contribution, ContributionValuation или ContributionLedgerEntry. Если требуется пересчёт, создаётся новая MeasurementRecord, supersedes_measurement_record_id которой указывает на прежний результат; новые WorkLogMeasurement связывают новую WorkLog только с новой MeasurementRecord. Добавлять новые WorkLogMeasurement к уже существующей MeasurementRecord после её фиксации запрещено. Проверка и приёмка пересматриваются новыми записями с supersedes-ссылками; Contribution и ContributionValuation — новыми версиями с lineage-ссылками; Ledger — только через CONTRIBUTION_LEDGER_CORRECTION с обязательным сторно и необязательной заменой. Все прежние записи и связи сохраняются.
 
 ### 6.3. CONTRIBUTION_INPUT
 
@@ -455,7 +461,7 @@ MeasurementRecord — необязательный результат приме
 - comment;
 - supersedes_verification_id — FK → VERIFICATION_RECORD, nullable.
 
-VerificationRecord фиксирует результат проверки исходного факта и представленных Evidence. Он не является решением о принятии, не создаёт Contribution и не заменяет Acceptance. История проверок неизменяема; повторная проверка оформляется новой записью с supersedes_verification_id. verified_by_participant_id должен относиться к тому же Project, что и ContributionInput. Правило самопроверки не задаётся универсально этой моделью и при необходимости определяется политикой/договорённостью проекта.
+VerificationRecord фиксирует результат проверки исходного факта и представленных Evidence. Он не является решением о принятии, не создаёт Contribution и не заменяет Acceptance. История проверок неизменяема; повторная проверка или пересмотр после WorkLogCorrection оформляется новой записью с supersedes_verification_id. Обе записи относятся к одному ContributionInput; предыдущая получает статус SUPERSEDED. UNIQUE(supersedes_verification_id) исключает разветвление последовательной истории. verified_by_participant_id должен относиться к тому же Project, что и ContributionInput. Правило самопроверки не задаётся универсально этой моделью и при необходимости определяется политикой/договорённостью проекта.
 
 ### 7.2. ACCEPTANCE
 
@@ -469,7 +475,7 @@ VerificationRecord фиксирует результат проверки исх
 - supersedes_acceptance_id — FK → ACCEPTANCE, nullable;
 - parameters_json — JSON object, параметры процедуры приёмки, включая согласованную группировку нескольких пакетов результата.
 
-Решение относится к факту ContributionInput, а не к MeasurementRecord. История решений сохраняется. Самоприёмка запрещена: decided_by_participant_id не может совпадать с project_participant_id исходного ContributionInput. В MVP делегирование приёмки не поддерживается.
+Решение относится к факту ContributionInput, а не к MeasurementRecord. История решений сохраняется. Пересмотр Acceptance после WorkLogCorrection оформляется новой записью с supersedes_acceptance_id; обе записи относятся к одному ContributionInput, предыдущая получает статус SUPERSEDED. UNIQUE(supersedes_acceptance_id) исключает разветвление последовательной истории. Самоприёмка запрещена: decided_by_participant_id не может совпадать с project_participant_id исходного ContributionInput. В MVP делегирование приёмки не поддерживается.
 
 ## 8. Признанный вклад и оценка
 
@@ -480,10 +486,11 @@ VerificationRecord фиксирует результат проверки исх
 - project_participant_id — FK → PROJECT_PARTICIPANT;
 - contribution_type_id — FK → CONTRIBUTION_TYPE;
 - recognized_at;
-- status;
-- created_at.
+- status — ACTIVE, SUPERSEDED или WITHDRAWN;
+- created_at;
+- supersedes_contribution_id — FK → CONTRIBUTION, nullable.
 
-Contribution представляет признанный вклад. Связь с исходным MeasurementRecord вынесена в таблицу-основание, поскольку один результат измерения может быть признан целиком, частично или в нескольких частях.
+Contribution представляет признанный вклад. Связь с исходным MeasurementRecord вынесена в таблицу-основание, поскольку один результат измерения может быть признан целиком, частично или в нескольких частях. При пересмотре создаётся новая версия Contribution, ссылающаяся на одну предыдущую версию; обе записи относятся к тому же Project, ProjectParticipant и ContributionType. Предыдущая версия получает статус SUPERSEDED. UNIQUE(supersedes_contribution_id) задаёт линейную историю без разветвления. Отзыв без замены оформляется статусом WITHDRAWN только отдельным решением с аудируемым основанием.
 
 ### 8.2. CONTRIBUTION_SOURCE
 
@@ -506,9 +513,10 @@ Contribution представляет признанный вклад. Связ�
 - valued_at;
 - agreement_version_id — FK → AGREEMENT_VERSION, nullable;
 - created_by_user_id — FK → USER;
-- status.
+- status;
+- supersedes_valuation_id — FK → CONTRIBUTION_VALUATION, nullable.
 
-Оценки исторические. Новая оценка не должна уничтожать предыдущую.
+Оценки исторические. Новая оценка не должна уничтожать предыдущую. При пересмотре создаётся новая запись с supersedes_valuation_id; обе оценки должны относиться к одному Contribution и одной сопоставимой валюте/единице. Предыдущая запись получает статус SUPERSEDED. UNIQUE(supersedes_valuation_id) исключает разветвление одной серии оценки.
 
 ## 9. Исторический реестр
 
@@ -781,7 +789,7 @@ erDiagram
 
 Изоляция Workspace должна обеспечиваться не только фильтрами интерфейса, но и обязательной проверкой контекста при чтении и изменении данных.
 
-## 13. Решения по ER-01—ER-18
+## 13. Решения по ER-01—ER-19
 
 Ниже зафиксированы решения логического уровня. Они не заменяют последующее уточнение бизнес-правил и физической реализации.
 
@@ -804,7 +812,8 @@ erDiagram
 | ER-15 | Для сторно используется только CONTRIBUTION_LEDGER_CORRECTION; reverses_entry_id в CONTRIBUTION_LEDGER_ENTRY не используется. | Зафиксировано. Correction связывает исходную, обязательную сторнирующую и необязательную заменяющую записи. |
 | ER-16 | Balance разделяется по balance_type, unit/currency, Project и ProjectParticipant и восстанавливается из Ledger. | Зафиксировано. Перечень кодов balance_type не закрывается на логическом уровне; автоматическое объединение разных типов/единиц/валют запрещено. |
 | ER-17 | WORK_LOG получает nullable FK на CONTRIBUTION_INPUT; если WORK_LOG участвует в WORK_LOG_MEASUREMENT, прямая связь обязательна и должна вести к тому же CONTRIBUTION_INPUT, что и MEASUREMENT_RECORD. | Зафиксировано. Один WorkLog связан максимум с одним ContributionInput; один ContributionInput может объединять несколько WorkLog. Для WorkLog без прямой связи WORK_LOG_MEASUREMENT запрещён. |
-| ER-18 | Исправление WORK_LOG использует историю WORK_LOG_REVISION до блокировки и отдельную WORK_LOG_CORRECTION после блокировки. | Зафиксировано: до первой downstream-записи автор может исправлять/отменять WorkLog с аудитом; после блокировки — только REPLACE/CANCEL с обязательной причиной. Физическое удаление и автоматическое переписывание связанных результатов запрещены; повторное измерение оформляется новой MeasurementRecord, связанной с предыдущей через supersedes_measurement_record_id. |
+| ER-18 | Исправление WORK_LOG использует историю WORK_LOG_REVISION до блокировки и отдельную WORK_LOG_CORRECTION после блокировки. | Зафиксировано: до первой downstream-записи автор может исправлять/отменять WorkLog с аудитом; после блокировки — только REPLACE/CANCEL с обязательной причиной. Физическое удаление и автоматическое переписывание связанных результатов запрещены. |
+| ER-19 | WorkLogCorrection запускает обязательный пересмотр всех затронутых downstream-результатов, а не только измерения. | Зафиксировано: новые VerificationRecord, MeasurementRecord, Acceptance, Contribution и ContributionValuation связываются с предыдущими версиями; учётное влияние исправляется через LedgerCorrection. Для каждой применимой стадии фиксируется изменение либо обоснованное отсутствие изменения; review обязателен к закрытию. |
 
 ### 13.1. Уточнения к ограничениям сущностей
 
@@ -822,6 +831,10 @@ erDiagram
 12. CONTRIBUTION_VALUATION: AgreementVersion, если указана, должна относиться к тому же Project, что и Contribution.
 13. CONTRIBUTION_LEDGER_ENTRY: ProjectParticipant и Contribution, если он указан, должны принадлежать указанному Project. contribution_id допускает NULL для корректирующей записи; при отсутствии Contribution обязательны reason и source_reference. Связь сторно/замены хранится только в CONTRIBUTION_LEDGER_CORRECTION.
 14. EVIDENCE и строки связей с ContributionInput/MeasurementRecord должны иметь совпадающий Project.
+15. VERIFICATION_RECORD.supersedes_verification_id и ACCEPTANCE.supersedes_acceptance_id, если указаны, должны ссылаться на запись того же ContributionInput; UNIQUE по каждому supersedes-FK исключает разветвление истории.
+16. CONTRIBUTION.supersedes_contribution_id, если указан, должен ссылаться на Contribution того же Project, ProjectParticipant и ContributionType; UNIQUE(supersedes_contribution_id) исключает разветвление. Предыдущая версия получает SUPERSEDED.
+17. CONTRIBUTION_VALUATION.supersedes_valuation_id, если указан, должен ссылаться на сопоставимую оценку того же Contribution; UNIQUE(supersedes_valuation_id) исключает разветвление серии оценок.
+18. WORK_LOG_CORRECTION с ненулевым contribution_input_id открывает обязательный downstream review; закрытие допускается только при заполненном review_summary и исходе всех применимых стадий. WorkLogCorrection без ContributionInput имеет downstream_review_status=NOT_APPLICABLE. Для закрытого review обязательны reviewed_by_user_id и reviewed_at.
 ## 14. Минимальный ACL — сущности и ограничения
 
 ### 14.1. Независимые отношения участия
