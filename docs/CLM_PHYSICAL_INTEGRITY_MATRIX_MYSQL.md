@@ -417,8 +417,8 @@ The repeated project_id is a scope key used to make the relationship declarative
 
 ### 8.3. Lock-order refinement
 
-Reviewer lifecycle commands use the Project anchor first, then affected WorkLogCorrection rows (one row for assignment/review; multiple rows sorted by correction_id for participant/role termination), then ProjectParticipant and ProjectRoleAssignment rows. Every command that mutates ProjectParticipant or ProjectRoleAssignment must follow this same order; it must not lock participant/role rows before discovering and locking active Correction assignments.
+Unified lock order is now fixed in `CLM_PHYSICAL_TABLES_WORKLOG_REVIEW_MYSQL.md` §7.6 and mirrored in the ACL manifest: Project anchor → PT-03 typed resources in canonical order → WorkLogCorrection → ReviewerAssignment → ReviewItem → ReviewLockRegistry → ProjectParticipant → ProjectRoleAssignment. Commands may skip unused classes but may never acquire an earlier class after a later one.
 
-This is an aggregate-local extension for Reviewer lifecycle, not a replacement for PT-03 dependency-closure resource order. A transaction that needs both downstream closure locks and Reviewer lifecycle locks must take Project anchor first and then follow one explicitly documented combined order; no command may acquire a lower-order row after holding a higher-order row. The combined cross-aggregate order remains a pre-DDL review item.
+Reviewer role/membership termination first discovers affected Correction IDs using current reads after the Project anchor, then locks Correction and assignment rows in PK order before Participant/Role rows. If downstream resources are also changed, their PT-03 locks precede Correction. Cross-Project transactions acquire all Project anchors in ascending binary project_id order before child locks. This closes the prior combined-order question at specification level; implementation deadlock/retry tests remain pending.
 
 No runtime concurrency test has been executed. These are acceptance scenarios for the future MySQL integration suite.
