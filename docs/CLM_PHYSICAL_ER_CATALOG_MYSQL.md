@@ -41,6 +41,7 @@
 | Таблица | Логическая сущность | Основные ссылки / назначение |
 |---|---|---|
 | project_decisions | ProjectDecision | project_id, recorder, supersedes_decision_id |
+| project_decision_participants | ProjectDecisionParticipant | project_decision_id, project_participant_id; acknowledgement, not voting |
 | project_decision_participants | ProjectDecisionParticipant | project_decision_id, project_participant_id |
 | project_process_profile_versions | ProjectProcessProfileVersion | project_id, version_no, profile_code |
 | contribution_input_profile_assignments | ContributionInputProfileAssignment | contribution_input_id, profile_version_id, assigning user; интервальная история |
