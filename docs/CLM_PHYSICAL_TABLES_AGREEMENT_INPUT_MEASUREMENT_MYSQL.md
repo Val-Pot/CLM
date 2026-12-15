@@ -148,13 +148,13 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
 | contribution_input_value_id | BINARY(16) | NO | PK |
-| contribution_input_id | BINARY(16) | NO | FK → contribution_inputs |
+| contribution_input_id | BINARY(16) | NO | FK → contribution_inputs; UNIQUE(contribution_input_id, contribution_input_value_id) — candidate key для composite FK из contribution_sources |
 | value | DECIMAL(p,s) | NO | p/s не выбраны |
 | unit | VARCHAR(64) ASCII | NO | Код единицы; каталог/стандарт уточнить |
 | value_role | VARCHAR(64) ASCII | NO | Роль величины; каталог уточнить |
 | currency_code | CHAR(3) ASCII | YES | ISO 4217, если это валюта |
 
-Один факт может иметь несколько величин. Значения с разными unit или value_role не агрегируются. Денежные суммы не хранить в FLOAT/DOUBLE. Для одного ContributionInput могут быть разные значения с разными ролями и единицами; уникальность по тройке input/value_role/unit требует отдельной проверки бизнес-сценариев.
+Один факт может иметь несколько величин. Значения с разными unit или value_role не агрегируются. Candidate key UNIQUE(contribution_input_id, contribution_input_value_id) сохраняет глобальный PK и позволяет составному FK ContributionSource проверить принадлежность выбранной величины тому же ContributionInput. Денежные суммы не хранить в FLOAT/DOUBLE. Для одного ContributionInput могут быть разные значения с разными ролями и единицами; уникальность по тройке input/value_role/unit требует отдельной проверки бизнес-сценариев.
 
 ## 10. RESOURCE_PROVISIONS
 
