@@ -224,10 +224,10 @@ PD-04 согласовано: расчётно значимые значения
 4. Алгоритм и физический формат текстовых хешей AgreementVersion.
 5. Точные p/s для ContributionInputValue и MeasurementRecord; полный каталог единиц.
 6. Семантика occurred_at: обязательно ли для каждого input_kind.
-8. Формат MethodVersion.definition: JSON object или документированный текст/DSL.
-9. Точность, знак и допустимый диапазон measured_value; правила округления.
-10. Какие поля MeasurementRecord должны быть защищены от UPDATE/DELETE на уровне БД.
-11. Гарантия принадлежности AgreementParty, AgreementContributionRule и ContributionInputProfileAssignment одному Project: определить supporting project_id + composite FK либо транзакционную проверку/trigger.
+7. Формат MethodVersion.definition: JSON object или документированный текст/DSL.
+8. Точность, знак и допустимый диапазон measured_value; правила округления.
+9. Какие поля MeasurementRecord должны быть защищены от UPDATE/DELETE на уровне БД.
+10. Гарантия принадлежности AgreementParty, AgreementContributionRule и ContributionInputProfileAssignment одному Project: определить supporting project_id + composite FK либо транзакционную проверку/trigger.
 
 ## 16. Проверка логических инвариантов
 
