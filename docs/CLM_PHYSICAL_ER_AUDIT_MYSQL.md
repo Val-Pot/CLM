@@ -86,18 +86,22 @@
 
 ### 2.8. Project Decisions / Profiles / Evidence / Governance: проверка связей
 
-Проверены 13 таблиц этой физической группы и их логические атрибуты/отношения.
+Проверены 13 таблиц этой физической группы и их логические атрибуты/отношения. По принятому PD-11 supporting project_id добавлен в простые association tables.
 
 **Синхронизировано:**
 - UUIDv7 / BINARY(16) / canonical RFC byte order отражён в соглашениях группы.
 - SHA-256 для Evidence физически отображён как BINARY(32) raw digest.
 - GovernanceDecision → GovernancePolicy использует составной FK (project_id, governance_policy_id), поскольку обе таблицы содержат project_id и родительский candidate key существует.
 - ProjectDecision.supersedes_decision_id оформлен как composite self-FK с project_id.
+- ProjectDecisionParticipant получил supporting project_id и два composite FK к ProjectDecision и ProjectParticipant.
+- ContributionInputProfileAssignment получил supporting project_id и два composite FK к ContributionInput и ProjectProcessProfileVersion.
+- ContributionInputEvidence и MeasurementEvidence получили supporting project_id и composite FK к обеим сторонам; MeasurementRecord получил supporting project_id из ContributionInput и candidate key (project_id, measurement_record_id).
+- GovernanceElectorateEntry получил supporting project_id и два composite FK к GovernanceDecision и ProjectParticipant.
 - Согласованное значение applied_weight для NOT_ELIGIBLE сохранено; устаревший открытый вопрос о нуле/NULL/отсутствии строки удалён.
 
 **Оставшиеся вопросы:**
-1. Межпроектная целостность для ProjectDecisionParticipant, ContributionInputProfileAssignment, ContributionInputEvidence, MeasurementEvidence и GovernanceElectorateEntry: текущие таблицы не содержат project_id, поэтому два одиночных FK не доказывают принадлежность обоих концов одному Project. Требуется единое решение: supporting project_id + composite FK или обязательная транзакционная проверка/trigger.
-2. GovernanceVote наследует принадлежность к Project через GovernanceElectorateEntry; до решения пункта 1 это также не имеет полной FK-гарантии.
+1. PD-11 применён к простым связям; необходимо проверить, что все parent candidate keys и child composite FKs перечислены в матрице и согласованы по порядку колонок.
+2. GovernanceVote наследует принадлежность к Project через GovernanceElectorateEntry; связь participant к snapshot остаётся scoped составным FK (governance_decision_id, project_participant_id), а принадлежность snapshot к Project теперь обеспечивается PD-11.
 3. Полные каталоги статусов/типов, JSON schemas и canonical formats остаются открытыми; для голосования также остаются точность DECIMAL, seed/draw protocol, generated active key и scheduling Policy.
 4. Сроки хранения AuditEvent и жеребьёвок требуют отдельной эксплуатационной политики.
 
@@ -212,4 +216,4 @@ ContributionValuation разрешена только если все source Con
 
 ## 6. Следующий шаг
 
-Следующий шаг: определить единый механизм межпроектной целостности для association tables; затем закрыть open issues DECIMAL/catalogs/locks/AgreementTerm и выполнить общую повторную сверку всех 51 предметных таблиц и supporting tables. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
+Следующий шаг: независимо проверить PD-11 candidate keys/FK и scope-column propagation, затем закрыть open issues DECIMAL/catalogs/locks/AgreementTerm и выполнить общую повторную сверку всех 51 предметных таблиц и supporting tables. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
