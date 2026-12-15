@@ -252,7 +252,15 @@
         "scope",
         "max_active_assignments_per_correction",
         "co02_recheck_on_each_item_decision",
-        "reassignment_atomic"
+        "reassignment_atomic",
+        "same_project_required",
+        "active_project_participant_required",
+        "active_reviewer_role_required",
+        "close_assignment_on_role_or_membership_loss",
+        "not_applicable_review_allowed",
+        "assignment_reason_required",
+        "revocation_reason_required",
+        "audit_event_required"
       ],
       "properties": {
         "entity": {
@@ -286,6 +294,30 @@
           "const": true
         },
         "reassignment_atomic": {
+          "const": true
+        },
+        "same_project_required": {
+          "const": true
+        },
+        "active_project_participant_required": {
+          "const": true
+        },
+        "active_reviewer_role_required": {
+          "const": true
+        },
+        "close_assignment_on_role_or_membership_loss": {
+          "const": true
+        },
+        "not_applicable_review_allowed": {
+          "const": false
+        },
+        "assignment_reason_required": {
+          "const": true
+        },
+        "revocation_reason_required": {
+          "const": true
+        },
+        "audit_event_required": {
           "const": true
         }
       }
