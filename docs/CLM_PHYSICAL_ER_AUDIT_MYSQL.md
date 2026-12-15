@@ -311,3 +311,27 @@ ContributionValuation разрешена только если все source Con
 3. Сверить logical access model с принятыми уточнениями и физической спецификацией.
 4. После появления реализации выполнить ACL negative/positive tests; до DDL исполняемые MySQL ACL tests не запускались.
 
+
+
+### 2.15. Первый пооперационный проход ACL: Identity / Workspace / Project
+
+Подготовлен отдельный реестр `docs/CLM_ACL_COMMAND_MATRIX_MVP.md`. Первый проход охватывает все 14 таблиц группы Identity / Workspace / Project:
+`users`, `workspaces`, `workspace_members`, `workspace_roles`, `workspace_role_assignments`, `workspace_role_permissions`, `projects`, `project_participants`, `project_roles`, `project_role_assignments`, `project_role_permissions`, `permissions`, `delegations`, `audit_events`.
+
+Для каждой таблицы перечислены команды lifecycle/read, permission или доверенное системное основание, actor/subject, scope, self/conflict/delegation rules и audit/system character.
+
+**Выявленные блокеры, которые нельзя закрывать предположениями:**
+- `workspace.create` отсутствует; основание создания Workspace не определено.
+- Изменение Workspace metadata и Workspace lifecycle не имеют явной ACL-команды/permission.
+- `project.create` отсутствует; `project.manage` в Access Model явно покрывает WorkItem, но не создание Project.
+- Изменение Project metadata и status transitions не определены; нельзя автоматически расширять `project.manage`.
+- User provisioning, профиль, деактивация, восстановление и retention должны быть согласованы с отдельным Auth/Identity контуром.
+- Чтение/листинг Delegation требует точного круга читателей; до этого действует минимальная видимость для delegator/delegate и субъектов с `delegation.manage`.
+- В логической модели не найден нормативный перечень фактических `workspace_roles.code` и `project_roles.code`; полную seed mapping нельзя безопасно материализовать без этих кодов.
+- Consultant присутствует в базовых ролях, но ACL-AUD-11 не задаёт ему автоматический grant; до явного назначения права не выдаются.
+
+**Синхронизация моделей:** принятые ACL-AUD-01…12 дополнены в `CLM_ACCESS_MODEL.md` и `CLM_ER_MODEL.md`. В логическую модель внесены семь новых permission codes и уточнение cross-scope `audit.view`; новые бизнес-сущности и таблицы не добавлялись.
+
+**Статус:** 14/14 таблиц первого сегмента имеют документированный первый проход команд. Это не означает, что все вопросы закрыты: W-01…W-03, P-01…P-03, U-01, D-01, R-01/R-02 остаются открытыми. Для листингов/чтения, где старые документы не дают отдельной команды, реестр отмечает основание как предварительное и требует проверки против фактических пользовательских сценариев.
+
+Исполняемые ACL-тесты и MySQL DDL не запускались и не создавались. Physical ER остаётся неутверждённой.
