@@ -145,7 +145,7 @@ Founder/Owner не является единственной ролью и не 
 - evidence.view
 - measurement.create
 - measurement.view
-- acceptance.decide
+- contribution_input.verify\n- acceptance.decide
 - contribution.recognize
 - valuation.create
 - ledger.view_own
