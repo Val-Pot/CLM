@@ -225,6 +225,9 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | User | участвует через | ProjectParticipant | 1 : 0..N |
 | Project | имеет участников | ProjectParticipant | 1 : 0..N |
 | ProjectParticipant | получает | ProjectRoleAssignment | 1 : 0..N |
+| Project | содержит | WorkItem | 1 : 0..N |
+| WorkItem | группирует | WorkLog | 0..1 : 0..N; work_item_id у WorkLog может быть NULL |
+| ProjectParticipant | регистрирует | WorkLog | 1 : 0..N |
 | Project | имеет | GovernancePolicy | 1 : 0..N |
 | ProjectParticipant | получает | VotingWeightAssignment | 1 : 0..N |
 | GovernancePolicy | регулирует | GovernanceDecision | 1 : 0..N |
