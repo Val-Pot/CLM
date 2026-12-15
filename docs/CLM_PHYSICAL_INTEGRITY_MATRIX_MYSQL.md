@@ -124,6 +124,7 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 | project_decisions | (project_id, project_decision_id) | self-FK supersedes_decision_id гарантирует линейную историю в том же Project |
 | verification_records | (contribution_input_id, verification_record_id) | supersedes_verification_id указывает на запись того же ContributionInput |
 | acceptances | (contribution_input_id, acceptance_id) | supersedes_acceptance_id указывает на запись того же ContributionInput |
+| measurement_records | (contribution_input_id, measurement_record_id) | supersedes_measurement_record_id указывает на запись того же ContributionInput |
 | contributions | (project_id, project_participant_id, contribution_type_id, contribution_id) | supersedes_contribution_id указывает на предыдущую версию того же Project/Participant/Type |
 | contribution_input_values | (contribution_input_id, contribution_input_value_id) | ContributionSource ссылается на value, принадлежащую тому же ContributionInput |
 | governance_electorate_entries | (governance_decision_id, project_participant_id) | governance_votes ссылается только на участника snapshot данного Decision |
