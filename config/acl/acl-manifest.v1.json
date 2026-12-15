@@ -1043,7 +1043,15 @@
     "scope": "WORK_LOG_CORRECTION",
     "max_active_assignments_per_correction": 1,
     "co02_recheck_on_each_item_decision": true,
-    "reassignment_atomic": true
+    "reassignment_atomic": true,
+    "same_project_required": true,
+    "active_project_participant_required": true,
+    "active_reviewer_role_required": true,
+    "close_assignment_on_role_or_membership_loss": true,
+    "not_applicable_review_allowed": false,
+    "assignment_reason_required": true,
+    "revocation_reason_required": true,
+    "audit_event_required": true
   },
   "delegation": {
     "transferable_permission_codes": [
