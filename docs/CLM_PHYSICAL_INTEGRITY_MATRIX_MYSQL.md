@@ -112,32 +112,37 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 
 ### 3.6. Составные candidate keys и границы FK-гарантий
 
-Для составных FK в MySQL родительская комбинация должна иметь UNIQUE/PRIMARY KEY. Следующие candidate keys следует включить в физическую схему там, где они ещё не перечислены в поколоночной спецификации:
+Для составного FK в MySQL родительская комбинация должна иметь UNIQUE/PRIMARY KEY. В текущем наборе колонок непосредственно полезны следующие candidate keys:
 
-| Родитель | Candidate key | Для чего |
+| Родитель | Candidate key | Дочерний FK / гарантия |
 |---|---|---|
-| projects | (workspace_id, project_id) | Проверка Project → Workspace |
-| workspace_members | (workspace_id, workspace_member_id) | Project-independent Workspace membership references |
-| project_participants | (project_id, project_participant_id) | Project-scoped participant references |
-| work_items | (project_id, work_item_id) | WorkItem → Project |
-| agreements | (project_id, agreement_id) | Agreement → Project |
-| agreement_versions | (agreement_id, agreement_version_id) | Version → Agreement |
-| project_process_profile_versions | (project_id, project_process_profile_version_id) | ProfileVersion → Project |
-| contribution_inputs | (project_id, contribution_input_id) и (project_participant_id, contribution_input_id) | Input → Project и WorkLog → тот же Participant/Input |
-| measurement_records | (contribution_input_id, measurement_record_id) | WorkLogMeasurement → результат для того же Input |
-| contributions | (project_id, contribution_id) | Contribution → Project |
-| governance_policies | (project_id, governance_policy_id) | GovernanceDecision → Policy того же Project |
-| governance_decisions | (project_id, governance_decision_id) | Decision-scoped child references |
-| evidence | (project_id, evidence_id) | Evidence links → Evidence того же Project |
-| contribution_ledger_entries | (project_id, ledger_entry_id) | LedgerCorrection legs → один Project |
+| project_participants | (project_id, project_participant_id) | contribution_inputs, contributions и contribution_ledger_entries могут ссылаться на участника только в указанном Project |
+| contribution_inputs | (project_participant_id, contribution_input_id) | work_logs гарантируют, что связанный Input принадлежит тому же ProjectParticipant; NULL input оставляет самостоятельный WorkLog вне этого FK |
+| governance_policies | (project_id, governance_policy_id) | governance_decisions фиксирует Policy того же Project |
+| governance_electorate_entries | (governance_decision_id, project_participant_id) | governance_votes ссылается только на участника snapshot данного Decision |
+| contribution_ledger_entries | (project_id, ledger_entry_id) | каждая source/reversal/replacement leg в contribution_ledger_corrections относится к тому же Project |
 
-Эти ключи не означают, что в дочерние таблицы нужно автоматически добавлять дублирующий project_id. Если дочерняя строка не содержит общую часть ключа или связь требует сравнения нескольких родителей (например, WorkLog.work_item_id и ProjectParticipant; ContributionSource между Contribution и ContributionInput; AgreementParty; MeasurementEvidence), целостность обеспечивается транзакционной domain command с блокировкой Project anchor. Не добавлять redundant project_id/participant/type только ради формального FK без отдельного решения о денормализации и его поддержке.
+Остальные project-consistency проверки нельзя выразить составным FK без добавления в дочерние таблицы дублирующего project_id или других атрибутов. В частности:
+- WorkLog.work_item_id и project_participant_id должны принадлежать одному Project;
+- AgreementParty связывает Agreement и ProjectParticipant одного Project;
+- ContributionSource связывает Contribution и ContributionInput одного Project, Participant и ContributionType;
+- WorkLogMeasurement связывает WorkLog и MeasurementRecord одного Project, Participant и ContributionInput;
+- ContributionInputEvidence и MeasurementEvidence связывают объекты одного Project;
+- ProjectDecisionParticipant связывает Decision и Participant одного Project;
+- ContributionValuation связывает Contribution и AgreementVersion одного Project;
+- VerificationRecord/Acceptance связывают Input и проверяющего/принимающего Participant одного Project.
+
+Для этих отношений текущая физическая модель сохраняет минимальный набор колонок и использует транзакционную domain command под общим Project anchor. Не добавлять redundant project_id/participant/type только ради формального FK без отдельного решения о денормализации и поддержании согласованности.
 
 Особые прямые связи:
-- ContributionInput(project_participant_id, contribution_input_id) → WorkLog(project_participant_id, contribution_input_id) обеспечивает, что WorkLog и Input относятся к одному участнику; NULL contribution_input_id оставляет standalone WorkLog вне этого FK.
-- GovernanceVote(decision_id, participant_id) → GovernanceElectorateEntry(decision_id, participant_id) обеспечивает наличие участника в snapshot; eligibility_status=ELIGIBLE и совпадение applied_weight дополнительно проверяются транзакционной командой/триггером.
-- GovernanceDecision(project_id, governance_policy_id) → GovernancePolicy(project_id, governance_policy_id) обеспечивает общую принадлежность Project и Policy.
-- Для WorkLogMeasurement общий ContributionInput должен быть согласован у WorkLog и MeasurementRecord; при текущем наборе колонок это межтабличная проверка command service, если не добавлять redundant contribution_input_id в link table.
+- ContributionInput(project_id, project_participant_id) → ProjectParticipant(project_id, project_participant_id).
+- WorkLog(project_participant_id, contribution_input_id) → ContributionInput(project_participant_id, contribution_input_id).
+- GovernanceDecision(project_id, governance_policy_id) → GovernancePolicy(project_id, governance_policy_id).
+- GovernanceVote(governance_decision_id, project_participant_id) → GovernanceElectorateEntry(governance_decision_id, project_participant_id).
+- ContributionLedgerCorrection(project_id, source_entry_id/reversal_entry_id/replacement_entry_id) → ContributionLedgerEntry(project_id, ledger_entry_id); nullable replacement FK пропускается, если replacement_entry_id IS NULL.
+- Для WorkLogMeasurement общий ContributionInput проверяется command service, поскольку link table не дублирует contribution_input_id.
+
+Если в будущем для конкретного пути записи потребуется DB-only гарантия, можно добавить в дочернюю таблицу redundant project_id и соответствующие составные FK, но это отдельное физическое решение с явным источником истины и тестами.
 
 ## 4. Условная уникальность и интервалы
 
