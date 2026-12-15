@@ -401,3 +401,27 @@ ContributionValuation разрешена только если все source Con
 Для этих пробелов deny-by-default; дополнительные permissions не выдумывались. Проверка документальная; MySQL DDL и ACL tests не выполнялись.
 
 **Итого:** документальный ACL-проход охватывает 38/51 предметных таблиц.
+
+
+### 2.17. Третий проход ACL: Agreements, Method catalog, ContributionInput и MeasurementRecord
+
+Реестр `docs/CLM_ACL_COMMAND_MATRIX_MVP.md` дополнен 11 таблицами:
+`agreements`, `agreement_parties`, `agreement_versions`, `agreement_terms`, `contribution_types`, `agreement_contribution_rules`, `measurement_methods`, `method_versions`, `contribution_inputs`, `contribution_input_values`, `measurement_records`.
+
+Подтверждены разделения:
+- Agreement create/edit/publish/party confirmation: `agreement.create`, `agreement.edit_draft`, `agreement.publish_version`, `agreement.confirm_party`.
+- ContributionInput own/delegated/project read: `contribution_input.create_own`, `contribution_input.create_for_other` + действующая Delegation, `contribution_input.view_own`, `contribution_input.view_project`.
+- MeasurementRecord create/read: `measurement.create`, `measurement.view`, с проверкой AgreementRule, закреплённого ProfileVersion, MethodVersion, dependency closure и блокировок.
+- AgreementTerm сохраняет PD-04; опубликованные AgreementVersion и их условия неизменяемы.
+- Raw ContributionInput без AgreementRule допускается только как регистрация факта; downstream stages запрещены до явного применимого правила.
+- Значения ContributionInput наследуют видимость parent Input; отдельные write/delete права не подразумеваются.
+
+Выявлены открытые ACL gaps:
+- Agreement lifecycle (archive/close и досрочное прекращение версии);
+- управление справочниками ContributionType и MeasurementMethod/MethodVersion;
+- редактирование/отмена ContributionInput и коррекция ContributionInputValue;
+- полномочия и процедура пересмотра MeasurementRecord.
+
+Эти операции не выводятся из create permissions; до отдельного решения действует deny-by-default. Исполняемые ACL-тесты и MySQL DDL не запускались/не создавались.
+
+**Итого:** документированный первый проход охватывает 29/51 предметных таблиц. Physical ER остаётся неутверждённой.
