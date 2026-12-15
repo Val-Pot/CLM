@@ -468,7 +468,7 @@ Validator не проверяет:
 - Одновременно допускается не более одного active assignment на Correction. Замена атомарно закрывает прежнее назначение и создаёт новое.
 - Кандидат должен иметь active membership в том же Project и ProjectRole REVIEWER.
 - Кандидат не может быть автором Correction или владельцем исходного WorkLog (CO-02). Проверка повторяется при каждом ReviewItem decision.
-- Доступ к review closure есть только у назначенного Reviewer; отзыв, замена, выход из Project или потеря ProjectRole немедленно прекращают доступ.
+- Доступ к review closure и право фиксировать ReviewItem decision/close есть только у назначенного Reviewer; Actor должен совпадать с assigned ProjectParticipant/User. Отзыв, замена, выход из Project или потеря ProjectRole немедленно прекращают доступ.
 - Для назначения используется существующее contribution.review.work с command action guard ASSIGN_REVIEWER. Назначать могут только Founder/PM с active membership. Новое permission не вводится.
 - Конкурирующие назначения сериализуются транзакционно; уникальность active assignment обеспечивается MySQL physical design.
 
