@@ -384,3 +384,41 @@ CHECK не заменяет:
 - **PT-10:** versioned forward-only migrations, history/checksum, backup, clean-install/upgrade/restore checks.
 
 LedgerCorrection использует full reversal; entry_type/sign compatibility остаётся обязательным условием до DDL.
+
+
+## 8. Reviewer assignment — same-Project referential integrity
+
+### 8.1. Referential constraints
+
+| Инвариант | Механизм | Статус |
+|---|---|---|
+| WorkLog belongs to ProjectParticipant's Project | FK (project_id, project_participant_id) | Candidate |
+| Correction source/replacement WorkLogs belong to Correction Project | Composite FK (project_id, work_log_id) | Candidate |
+| Reviewer assignment belongs to Correction Project | Composite FK (project_id, correction_id) | Candidate |
+| Reviewer/assigner/revoker belong to same Project | Composite FK (project_id, participant_id) | Candidate |
+| At most one active assignment per Correction | STORED generated active_correction_id + UNIQUE | Candidate; MySQL 8.4 DDL test pending |
+| Reviewer has active REVIEWER role; assigner has active FOUNDER/PM role | Transactional command under Project anchor | Runtime enforcement pending |
+| CO-02; Actor identity; review still open; NOT_APPLICABLE prohibition | Transactional command under Project anchor and Correction lock | Runtime enforcement pending |
+
+The repeated project_id is a scope key used to make the relationship declarative. It is not independently editable business data: composite FK chains force it to agree with the parent Project.
+
+### 8.2. Required transaction/concurrency scenarios (specification only)
+
+1. Two concurrent assignments to the same Correction: both serialize on Project anchor and Correction; at most one active row commits. The unique active key is the final database guard.
+2. Concurrent assignment and role removal: both serialize on the same Project anchor. If removal wins, assignment observes inactive role and fails; if assignment wins, removal subsequently closes the assignment atomically.
+3. Concurrent assignment and participant termination: same serialization rule; termination closes all active assignments before ending participation.
+4. Concurrent Reviewer replacement attempts: one replacement commits; the other re-reads the active assignment and either applies a later explicit replacement or fails its expected-current-assignment check. No lost revocation.
+5. ReviewItem decision racing with role removal: same Project anchor; the decision either commits while role is active before removal, or sees the closed assignment/inactive role and fails.
+6. Cross-Project Reviewer or assigner supplied for a Correction: composite FK rejects the row even if command validation is bypassed.
+7. Correction source/replacement WorkLog from another Project: composite FK rejects it.
+8. NOT_APPLICABLE Correction: command rejects assignment; this remains a state-dependent rule and cannot be expressed by the composite FK.
+9. CO-02 changes between assignment and decision: every decision re-evaluates CO-02; prior assignment alone grants no enduring right.
+10. Duplicate active assignment inserted outside the command: UNIQUE(active_correction_id) rejects the second row, provided MySQL 8.4 accepts the generated-column index as designed.
+
+### 8.3. Lock-order refinement
+
+Reviewer lifecycle commands use the Project anchor first, then affected WorkLogCorrection rows (one row for assignment/review; multiple rows sorted by correction_id for participant/role termination), then ProjectParticipant and ProjectRoleAssignment rows. Every command that mutates ProjectParticipant or ProjectRoleAssignment must follow this same order; it must not lock participant/role rows before discovering and locking active Correction assignments.
+
+This is an aggregate-local extension for Reviewer lifecycle, not a replacement for PT-03 dependency-closure resource order. A transaction that needs both downstream closure locks and Reviewer lifecycle locks must take Project anchor first and then follow one explicitly documented combined order; no command may acquire a lower-order row after holding a higher-order row. The combined cross-aggregate order remains a pre-DDL review item.
+
+No runtime concurrency test has been executed. These are acceptance scenarios for the future MySQL integration suite.
