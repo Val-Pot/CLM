@@ -113,13 +113,13 @@ MySQL не имеет PostgreSQL-подобных partial unique indexes с пр
 
 ### 7.1. Транзакционное открытие review
 
-Предлагаемый алгоритм:
+Предлагаемый консервативный MVP-алгоритм:
 1. Начать транзакцию.
-2. Заблокировать каноническую корневую запись ContributionInput через SELECT ... FOR UPDATE и связанные anchor rows в детерминированном порядке.
-3. Вычислить полный транзитивный dependency closure.
-4. Заблокировать/проверить sibling ContributionInput, общие Contribution, ContributionSource, Valuation и Ledger-объекты.
-5. Проверить, что ни один ресурс closure не принадлежит другому открытому review.
-6. Создать WorkLogCorrection, полный начальный набор ReviewItem и lock records. Review lifecycle и reviewer fields хранятся в WorkLogCorrection; отдельной бизнес-сущности WorkLogCorrectionReview в логической ER нет.
+2. Первым anchor lock заблокировать Project через SELECT ... FOR UPDATE. Все команды, способные менять dependency graph или содержимое ресурсов closure в этом Project, обязаны брать тот же Project anchor первым.
+3. Построить полный транзитивный dependency closure: root ContributionInput и все его WorkLog/downstream; затронутые Contribution и все ContributionSource; все sibling ContributionInput; для каждого включённого Input — все его WorkLog/downstream; для каждого включённого Contribution — все Valuation и LedgerEntry. Повторять обход до неподвижной точки; включить WorkLogMeasurement links и LedgerCorrection/legs, связанные с текущими LedgerEntry.
+4. Заблокировать anchor rows closure в детерминированном порядке: ContributionInput → WorkLog → Contribution → остальные типы; внутри типа — по бинарному UUID. Повторно прочитать closure под удерживаемым Project anchor и повторить расширение lock set до стабильного набора.
+5. Проверить active lock registry для всех ресурсов closure и отсутствие пересекающегося открытого review.
+6. Создать WorkLogCorrection, полный начальный набор ReviewItem и persistent lock records. Review lifecycle и reviewer fields хранятся в WorkLogCorrection; отдельной бизнес-сущности WorkLogCorrectionReview в логической ER нет.
 7. Зафиксировать транзакцию.
 
 Операция атомарна. При ошибке всё откатывается.
