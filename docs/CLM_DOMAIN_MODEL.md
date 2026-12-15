@@ -71,7 +71,7 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются б
 | ProjectProcessProfileVersion | Неизменяемая версия выбранного для Project профиля глубины | id, project_id, version_no, profile_code, specification_revision, valid_from, created_by_user_id, created_at, reason |
 | ContributionInputProfileAssignment | Историческая привязка версии профиля к процессу обработки ContributionInput | id, contribution_input_id, project_process_profile_version_id, valid_from, valid_to, assigned_by_user_id, reason |
 
-Каждый Project имеет последовательность версий профиля глубины. Код профиля принимает одно из согласованных значений: BASIC, EXTENDED или FULL. Новая версия вступает в силу для новых ContributionInput с указанного valid_from. При создании ContributionInput создаётся начальная ContributionInputProfileAssignment на действующую версию профиля. У одного ContributionInput в каждый момент времени может быть только одна активная привязка.
+Project может быть создан без версии профиля глубины. До регистрации первого ContributionInput для Project должна быть опубликована хотя бы одна версия профиля. Код профиля принимает одно из согласованных значений: BASIC, EXTENDED или FULL. Новая версия вступает в силу для новых ContributionInput с указанного valid_from. При создании ContributionInput создаётся начальная ContributionInputProfileAssignment на действующую версию профиля. У одного ContributionInput в каждый момент времени может быть только одна активная привязка.
 
 Изменение профиля Project не меняет привязку уже начатого процесса. Перевод незавершённого процесса на другую версию оформляется новой исторической ContributionInputProfileAssignment: предыдущая привязка закрывается, новая создаётся с тем же временным моментом границы, сохраняются автор и причина. Уже совершённые операции и их основания не удаляются и не переписываются. История позволяет определить версию профиля, действовавшую на каждом этапе.
 
@@ -127,17 +127,20 @@ ContributionInput является первичной регистрацией �
 |---|---|---|
 | WorkItem | Работа/задача проекта | id, project_id, title, description, status |
 | WorkLog | Запись о выполненной работе | id, work_item_id, project_participant_id, started_at, ended_at, quantity, unit |
+| WorkLogMeasurement | Распределение записи о работе по результату измерения | id, work_log_id, measurement_record_id, included_quantity |
+| MeasurementEvidence | Связь доказательства с результатом измерения | id, measurement_record_id, evidence_id, relation_description |
 | ResourceProvision | Типизированные сведения о ресурсе | id, contribution_input_id, resource_description, provision_mode, valid_from, valid_to, return_expected, terms_reference |
 | IPProvision | Результат ИС и режим предоставления прав | id, contribution_input_id, result_name, result_version, result_description, rights_mode, rights_scope, rights_start_date, rights_end_date, rights_terms_reference |
 | Evidence | Метаданные и ссылка на подтверждающий материал | id, project_id, owner_user_id, evidence_type, storage_provider, uri_or_storage_key, filename, mime_type, size_bytes, checksum, description, created_at |
 | ContributionInputEvidence | Связь подтверждения с фактом | id, contribution_input_id, evidence_id, relation_description |
 
-WorkItem может иметь несколько WorkLog. Evidence подтверждает исходный факт через ContributionInputEvidence или результат измерения через MeasurementEvidence. В MVP бинарное содержимое хранится во внешнем защищённом хранилище; Evidence содержит источник хранения и защищённый URI. Модель допускает собственное хранилище CLM в будущем без изменения предметного смысла Evidence. Фиксируются имя файла, MIME-тип, размер и checksum, если доступны. Доступ к метаданным и к самому содержимому Evidence проверяется отдельно; знание URI само по себе не даёт права чтения. ResourceProvision различает пользование и передачу ресурса; IPProvision фиксирует согласованный режим предоставления прав, не устанавливая юридическую квалификацию автоматически.
+WorkItem может иметь несколько WorkLog. WorkLogMeasurement связывает WorkLog и MeasurementRecord отношением M:N; included_quantity фиксирует количество работы, включённое в конкретный результат измерения. Одна пара WorkLog + MeasurementRecord представлена одной строкой связи, а несколько частей одной пары суммируются в included_quantity. Evidence подтверждает исходный факт через ContributionInputEvidence или результат измерения через MeasurementEvidence; MeasurementEvidence связывает MeasurementRecord и Evidence отношением M:N. В MVP бинарное содержимое хранится во внешнем защищённом хранилище; Evidence содержит источник хранения и защищённый URI. Модель допускает собственное хранилище CLM в будущем без изменения предметного смысла Evidence. Фиксируются имя файла, MIME-тип, размер и checksum, если доступны. Доступ к метаданным и к самому содержимому Evidence проверяется отдельно; знание URI само по себе не даёт права чтения. ResourceProvision различает пользование и передачу ресурса; IPProvision фиксирует согласованный режим предоставления прав, не устанавливая юридическую квалификацию автоматически.
 
 ### 3.6. Проверка и приёмка
 
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
+| VerificationRecord | Исторический результат проверки ContributionInput | id, contribution_input_id, result, verified_by_participant_id, verified_by_user_id, verified_at, comment, supersedes_verification_id |
 | Acceptance | Решение о признании ContributionInput | id, contribution_input_id, decision, decided_by_participant_id, decided_by_user_id, decided_at, comment, supersedes_acceptance_id |
 
 VerificationRecord и Acceptance относятся к ContributionInput, а не к MeasurementRecord. Проверка фиксирует достоверность/соответствие факта и Evidence, а Acceptance — отдельное решение о принятии. История обеих операций сохраняется. Самоприёмка запрещена: принимающий ProjectParticipant не может совпадать с участником, которому принадлежит ContributionInput. Совмещение Contributor и Reviewer допустимо для приёмки вкладов других участников.
@@ -156,9 +159,9 @@ Contribution создаётся на основании принятого Contr
 
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
-| ContributionLedgerEntry | Неизменяемая по смыслу учётная запись | id, project_id, project_participant_id, contribution_id, entry_type, quantity, unit, amount, currency, occurred_at, recorded_at, source_reference, reason |
+| ContributionLedgerEntry | Неизменяемая по смыслу учётная запись | id, project_id, project_participant_id, contribution_id (nullable), entry_type, quantity, unit, amount, currency, occurred_at, recorded_at, source_reference, reason |
 | LedgerCorrection | Отдельная операция исправления записи реестра | id, project_id, source_entry_id, reversal_entry_id, replacement_entry_id (nullable), reason, created_by_user_id, created_at |
-| Balance | Производное представление накопленного состояния | project_id, project_participant_id, unit_or_currency, calculated_value, calculated_at |
+| Balance | Производное представление накопленного состояния | project_id, project_participant_id, balance_type, unit_or_currency, calculated_value, calculated_at |
 
 Правила:
 - LedgerEntry отражает факт включения вклада, корректировки или иного предусмотренного учётного события.
@@ -167,7 +170,9 @@ Contribution создаётся на основании принятого Contr
 - Произвольные ручные записи в Ledger без допустимого основания и типа операции в MVP запрещены.
 - Balance рассчитывается по реестру и не заменяет его.
 - Разные единицы измерения нельзя без отдельного правила суммировать в один баланс.
-- LedgerEntry должен иметь ссылку на основание: Contribution, Adjustment или иной допустимый источник.
+- LedgerEntry должен иметь ссылку на допустимое основание: Contribution либо иной явно разрешённый источник; для корректирующих записей contribution_id может быть NULL.
+- LedgerCorrection является единственным механизмом связи исходной записи со сторнирующей и необязательной заменяющей записью; отдельный reverses_entry_id в LedgerEntry не используется.
+- Balance разделяется по balance_type, участнику, проекту и единице измерения/валюте. balance_type является измерением представления остатка; конкретный закрытый перечень типов в концептуальной модели не фиксируется.
 - Изменения реестра должны быть аудируемыми.
 
 ### 3.9. Будущие расчёты
@@ -233,7 +238,7 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | AgreementVersion | хранит тексты | raw_agreed_text / parameterized_agreed_text | 1 : 1 / 1 |
 | AgreementVersion | задаёт | AgreementContributionRule | 1 : 0..N |
 | ProjectParticipant | регистрирует | ContributionInput | 1 : 0..N |
-| Project | имеет версии | ProjectProcessProfileVersion | 1 : 1..N |
+| Project | имеет версии | ProjectProcessProfileVersion | 1 : 0..N; перед первым ContributionInput требуется 1..N |
 | Project | фиксирует | ProjectDecision | 1 : 0..N |
 | ProjectDecision | перечисляет участников | ProjectDecisionParticipant | 1 : 0..N |
 | ProjectParticipant | участвует в фиксации решения | ProjectDecisionParticipant | 1 : 0..N |
@@ -241,12 +246,14 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | ContributionInput | имеет историю профиля | ContributionInputProfileAssignment | 1 : 1..N |
 | ContributionInput | содержит величины | ContributionInputValue | 1 : 0..N |
 | ContributionInput | имеет измерения | MeasurementRecord | 1 : 0..N |
+| WorkLog | распределяется по | MeasurementRecord через WorkLogMeasurement | M : N |
+| MeasurementRecord | подтверждается | Evidence через MeasurementEvidence | M : N |
 | ContributionInput | подтверждается | Evidence через ContributionInputEvidence | M : N |
 | ContributionInput | имеет результаты проверки | VerificationRecord | 1 : 0..N |
 | ContributionInput | имеет решения о принятии | Acceptance | 1 : 0..N |
 | ContributionInput | основание | Contribution через ContributionSource | M : N |
 | Contribution | имеет оценки | ContributionValuation | 1 : 0..N |
-| Contribution | отражается в | ContributionLedgerEntry | 1 : 0..N |
+| Contribution | отражается в | ContributionLedgerEntry | 0..1 : 0..N; contribution_id у записи может быть NULL |
 
 ProjectParticipant может существовать без WorkspaceMember. В одном Project могут быть несколько Founder.
 
@@ -307,6 +314,17 @@ User
 | M-06 | Как хранить подтверждающие файлы? | Гибридная модель: в MVP защищённый внешний URI/ключ и метаданные; архитектура допускает собственное хранилище в будущем. Доступ к метаданным и содержимому проверяется отдельно. |
 | M-07 | Нужен ли глобальный кабинет пользователя? | Модель допускает; доступ к каждому Project проверяется отдельно. |
 | M-08 | Как обрабатывать повторное вступление? | Новые исторические периоды; одна активная запись на пару User + Workspace/Project. |
+
+### 7.1. Согласованные уточнения DM-ER-13—18
+
+| Код | Зафиксированное решение |
+|---|---|
+| DM-ER-13 | WorkLogMeasurement сохраняется как M:N между WorkLog и MeasurementRecord. included_quantity фиксирует количество работы, включённое в измерение; одна пара представлена одной строкой связи. |
+| DM-ER-14 | MeasurementEvidence сохраняется как M:N между MeasurementRecord и Evidence. Связь не заменяет ContributionInputEvidence: это разные уровни подтверждения. |
+| DM-ER-15 | VerificationRecord имеет полный набор атрибутов проверки и хранит неизменяемую историю; повторная проверка создаёт новую запись с supersedes_verification_id. |
+| DM-ER-16 | Project может существовать без профиля. До первого ContributionInput должна быть опубликована версия профиля; каждый ContributionInput фиксирует свою версию через ContributionInputProfileAssignment. |
+| DM-ER-17 | LedgerCorrection — единственный механизм сторно и замены. Поле reverses_entry_id в ContributionLedgerEntry не используется; исходные записи неизменяемы. |
+| DM-ER-18 | Balance — производное представление Ledger с измерением balance_type наряду с Project, ProjectParticipant и unit/currency. Конкретный перечень balance_type пока не фиксируется. |
 
 ## 8. Что не следует включать в ядро
 
