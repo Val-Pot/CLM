@@ -449,3 +449,23 @@ ContributionValuation разрешена только если все source Con
 Эти пробелы отмечены как deny-by-default; DDL и исполняемые ACL-тесты не создавались/не запускались.
 
 **Итого:** документированный пооперационный проход охватывает 38/51 предметных таблиц. Physical ER остаётся неутверждённой.
+
+
+### 2.19. Пятый проход ACL: Verification, Acceptance, Contribution и Ledger
+
+Реестр `docs/CLM_ACL_COMMAND_MATRIX_MVP.md` дополнен 8 таблицами:
+`verification_records`, `acceptances`, `contributions`, `contribution_sources`, `contribution_valuations`, `balance_types`, `contribution_ledger_entries`, `contribution_ledger_corrections`.
+
+Подтверждены разделения:
+- Verification: `contribution_input.verify`; не равна Acceptance и не создаёт Contribution.
+- Acceptance: `acceptance.decide`; самоприёмка запрещена, делегирование приёмки в MVP не поддерживается.
+- Contribution recognition/revision/withdrawal: `contribution.recognize`; исторические версии неизменяемы.
+- ContributionSource allocations — системная часть recognition; видимость наследуется от Contribution и разрешённых Input.
+- Valuation create/revision/withdrawal: `valuation.create`; все source Input должны иметь исторический FULL ProfileAssignment, а valuation_required по всем source rules должно совпадать.
+- Первичная Ledger posting — системная часть `contribution.recognize`; произвольный CRUD LedgerEntry запрещён.
+- Ledger read разделён на `ledger.view_own` и `ledger.view_project`; Correction read наследуется от Ledger.
+- LedgerCorrection — единственный пользовательский путь корректировки через `ledger.adjust`; полный reversal обязателен, replacement optional; исправляется только текущая effective leg.
+
+Открытый вопрос L-01: владелец справочника BalanceType и его catalog permission. Также логическая модель не устанавливает универсальный запрет self-verification; эта политика должна быть определена Project/Agreement rules, тогда как self-acceptance запрещена безусловно.
+
+**Итого:** документированный пооперационный проход охватывает 46/51 предметных таблиц. Balance — SQL VIEW, не отдельная предметная таблица. Исполняемые ACL-тесты и MySQL DDL не создавались/не запускались.
