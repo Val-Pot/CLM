@@ -690,7 +690,7 @@ WORKSPACE_MEMBER и PROJECT_PARTICIPANT независимы. ProjectParticipant
 
 ### 14.2. Несколько Founder
 
-Несколько ProjectParticipant могут одновременно иметь роль Founder через PROJECT_ROLE_ASSIGNMENT. Единственный owner_user_id в PROJECT не вводится. Назначение/снятие роли Founder у другого Founder не разрешается только на основании собственной роли Founder; процедура коллективного управления остаётся отдельным решением.
+Несколько ProjectParticipant могут одновременно иметь роль Founder через PROJECT_ROLE_ASSIGNMENT. Единственный owner_user_id в PROJECT не вводится. Ни один Founder не может единолично назначить или снять другого Founder. Изменение состава Founder проводится по коллективной процедуре, заданной GovernancePolicy; решение ACL-01 закрыто в CLM_ACCESS_MODEL.md.
 
 ### 14.3. DELEGATION
 
