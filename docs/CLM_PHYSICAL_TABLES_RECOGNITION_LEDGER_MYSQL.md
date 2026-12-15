@@ -185,9 +185,9 @@
 |---|---|---:|---|
 | ledger_correction_id | BINARY(16) | NO | PK |
 | project_id | BINARY(16) | NO | FK → projects |
-| source_entry_id | BINARY(16) | NO | FK → contribution_ledger_entries |
-| reversal_entry_id | BINARY(16) | NO | FK → contribution_ledger_entries |
-| replacement_entry_id | BINARY(16) | YES | FK → contribution_ledger_entries |
+| source_entry_id | BINARY(16) | NO | Composite FK (project_id, source_entry_id) → contribution_ledger_entries(project_id, ledger_entry_id) |
+| reversal_entry_id | BINARY(16) | NO | Composite FK (project_id, reversal_entry_id) → contribution_ledger_entries(project_id, ledger_entry_id) |
+| replacement_entry_id | BINARY(16) | YES | Composite FK (project_id, replacement_entry_id) → contribution_ledger_entries(project_id, ledger_entry_id) |
 | reason | TEXT | NO | Обязательная причина |
 | created_by_user_id | BINARY(16) | NO | FK → users |
 | created_at | DATETIME(6) | NO | UTC |
