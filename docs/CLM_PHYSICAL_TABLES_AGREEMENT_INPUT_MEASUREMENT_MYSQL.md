@@ -170,6 +170,8 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 
 Типы периода выбираются по предметному смыслу, не автоматически. Если обе границы заданы, valid_to не может быть раньше valid_from. Подробные условия договора остаются в Agreement/AgreementTerm; terms_reference не заменяет их.
 
+Учитывая логическую кардинальность ContributionInput → ResourceProvision = 0..1, добавить UNIQUE(contribution_input_id). Не более одной записи описывает предоставление ресурса в рамках одного факта.
+
 ## 11. IP_PROVISIONS
 
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
@@ -185,7 +187,7 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 | rights_end_date | DATE | YES | Календарная дата |
 | rights_terms_reference | TEXT | YES | Ссылка/пояснение договорных условий |
 
-Если обе даты заданы, rights_end_date не раньше rights_start_date. Физические поля не заменяют юридическую формулировку AgreementVersion.
+Если обе даты заданы, rights_end_date не раньше rights_start_date. Добавить UNIQUE(contribution_input_id), поскольку один ContributionInput имеет не более одной IPProvision. Физические поля не заменяют юридическую формулировку AgreementVersion.
 
 ## 12. MEASUREMENT_METHODS
 
