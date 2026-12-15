@@ -109,7 +109,8 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 Ограничения:
 - UNIQUE(agreement_version_id, contribution_type_id).
 - MethodVersion должна соответствовать типу вклада и правилам Agreement.
-- method_version_id допускает NULL, если методика не требуется.
+- Если measurement_required = TRUE, method_version_id обязателен; это локальный CHECK (measurement_required = FALSE OR method_version_id IS NOT NULL) плюс проверка существования/совместимости FK.
+- Если методика не требуется, method_version_id допускает NULL; наличие необязательной MethodVersion допустимо только при явно определённом смысле такого выбора.
 - Правило не может требовать этап, недоступный выбранному профилю Project.
 - Сырой ContributionInput без правила разрешён; правило не обязательно для создания факта.
 - Проверка соответствия Project, профиля и применимости MethodVersion выполняется серверной командой; составные FK добавляются там, где дают реальную гарантию без дублирования неоднозначного контекста.
