@@ -33,8 +33,9 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
 | work_log_id | BINARY(16) | NO | PK |
+| project_id | BINARY(16) | NO | FK → projects; дублирует scope ProjectParticipant для composite FK |
 | work_item_id | BINARY(16) | YES | FK → work_items; nullable |
-| project_participant_id | BINARY(16) | NO | FK → project_participants |
+| project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id) |
 | contribution_input_id | BINARY(16) | YES | FK (project_participant_id, contribution_input_id) → contribution_inputs(project_participant_id, contribution_input_id); nullable для standalone WorkLog |
 | created_by_user_id | BINARY(16) | NO | FK → users; равен User project_participant |
 | started_at | DATETIME(6) | NO | UTC |
@@ -56,7 +57,9 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 - Блокировка наступает при первой связанной VerificationRecord, MeasurementRecord, Acceptance, Contribution, ContributionValuation или ContributionLedgerEntry; само создание ContributionInput блокировки не вызывает.
 - При связывании WorkLog с ContributionInput, для которого downstream-результат уже существует, WorkLog сразу считается заблокированным.
 - После блокировки изменения только через WorkLogCorrection.
-- Индексы-кандидаты: (project_participant_id, started_at), (contribution_input_id), (work_item_id), (created_by_user_id, created_at), (status, created_at).
+- Candidate keys/FK: UNIQUE(project_id, work_log_id); composite FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id). Если work_item_id задан, same-Project WorkItem проверяется отдельным composite FK после добавления candidate key (project_id, work_item_id) в WORK_ITEMS.
+
+Индексы-кандидаты: (project_id, project_participant_id, started_at), (contribution_input_id), (work_item_id), (created_by_user_id, created_at), (status, created_at).
 
 Физическая блокировка не должна зависеть от одного лишь статуса WorkLog: статус ACTIVE не означает, что запись ещё редактируема. Редактируемость вычисляется по наличию downstream-результатов и активного review.
 
@@ -103,8 +106,9 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
 | work_log_correction_id | BINARY(16) | NO | PK |
-| source_work_log_id | BINARY(16) | NO | FK → work_logs; исходная заблокированная запись |
-| replacement_work_log_id | BINARY(16) | YES | FK → work_logs; обязателен только для REPLACE |
+| project_id | BINARY(16) | NO | FK → projects; scope для same-Project composite FK |
+| source_work_log_id | BINARY(16) | NO | Composite FK (project_id, source_work_log_id) → work_logs(project_id, work_log_id); исходная заблокированная запись |
+| replacement_work_log_id | BINARY(16) | YES | Composite FK (project_id, replacement_work_log_id) → work_logs(project_id, work_log_id); обязателен только для REPLACE |
 | correction_type | VARCHAR(16) ASCII | NO | REPLACE или CANCEL |
 | reason | TEXT | NO | Обязательная причина |
 | corrected_by_user_id | BINARY(16) | NO | FK → users; совпадает с автором source WorkLog |
@@ -115,6 +119,8 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 
 Ограничения:
 - UNIQUE(source_work_log_id) — у исходной WorkLog не более одной непосредственной коррекции.
+- UNIQUE(project_id, work_log_correction_id) — candidate key для composite FK дочерних reviewer assignment rows.
+- project_id обязан совпадать с Project исходной и replacement WorkLog; source/replacement composite FK гарантируют это на уровне БД.
 - UNIQUE(replacement_work_log_id) — одна WorkLog не имеет нескольких родителей-коррекций.
 - REPLACE требует replacement_work_log_id; CANCEL требует NULL.
 - Для REPLACE новая WorkLog имеет те же Project, ProjectParticipant и contribution_input_id, включая NULL; её created_by_user_id совпадает с автором исходной записи.
@@ -190,9 +196,10 @@ CHECK constraints должны гарантировать, что ровно о�
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
 | work_log_correction_reviewer_assignment_id | BINARY(16) | NO | PK; UUIDv7 |
-| work_log_correction_id | BINARY(16) | NO | FK → work_log_corrections |
-| reviewer_project_participant_id | BINARY(16) | NO | FK → project_participants; назначенный Reviewer |
-| assigned_by_project_participant_id | BINARY(16) | NO | FK → project_participants; Founder/PM, выполнивший назначение |
+| project_id | BINARY(16) | NO | FK → projects; scope всех composite FK |
+| work_log_correction_id | BINARY(16) | NO | Composite FK (project_id, work_log_correction_id) → work_log_corrections(project_id, work_log_correction_id) |
+| reviewer_project_participant_id | BINARY(16) | NO | Composite FK (project_id, reviewer_project_participant_id) → project_participants(project_id, project_participant_id); назначенный Reviewer |
+| assigned_by_project_participant_id | BINARY(16) | NO | Composite FK (project_id, assigned_by_project_participant_id) → project_participants(project_id, project_participant_id); Founder/PM, выполнивший назначение |
 | assigned_at | DATETIME(6) | NO | UTC; время назначения |
 | assignment_reason | TEXT | NO | Обязательное основание назначения |
 | revoked_at | DATETIME(6) | YES | UTC; NULL означает активное назначение |
@@ -205,7 +212,8 @@ CHECK constraints должны гарантировать, что ровно о�
 - UNIQUE(active_correction_id) обеспечивает не более одного активного назначения на одну Correction; несколько исторических NULL допустимы в MySQL UNIQUE index.
 - CHECK: revoked_at, revoked_by_project_participant_id и revocation_reason либо все NULL, либо все NOT NULL.
 - CHECK: revoked_at > assigned_at, если revoked_at задан.
-- Оба ProjectParticipant должны быть из того же Project, что и WorkLogCorrection. Это проверяется в одной транзакционной command boundary; FK каждого участника и FK Correction проверяются независимо.
+- Same-Project для Correction, reviewer, assigner и revoker гарантируется составными FK через project_id; этот инвариант больше не оставляется только command-level проверкой.
+- project_id в assignment должен совпадать с project_id Correction и обоих ProjectParticipant; несовпадение отвергается FK.
 - Reviewer должен иметь active ProjectParticipant и active ProjectRole REVIEWER на момент назначения и при каждом review command.
 - Назначающий должен быть active ProjectParticipant с ролью FOUNDER или PROJECT_MANAGER и иметь contribution.review.work; отдельный action guard ASSIGN_REVIEWER ограничивает это permission только командами назначения/отзыва/замены.
 - CO-02 исключает автора Correction и владельца source WorkLog. Проверка выполняется при назначении и повторно при каждом ReviewItem decision.
@@ -217,7 +225,7 @@ CHECK constraints должны гарантировать, что ровно о�
 
 ### 6.3.2. Индексы-кандидаты
 
-- UNIQUE(active_correction_id);
+- UNIQUE(project_id, work_log_correction_reviewer_assignment_id) при необходимости дочерних FK; UNIQUE(active_correction_id);
 - (reviewer_project_participant_id, revoked_at, assigned_at);
 - (assigned_by_project_participant_id, assigned_at);
 - (work_log_correction_id, assigned_at).
@@ -352,3 +360,24 @@ CHECK constraints должны гарантировать, что ровно о�
 Для lock row используется ровно один typed FK из whitelist; `resource_type` соответствует заполненной typed FK, а `resource_id` равен её ID. CHECK гарантирует exactly-one semantics; typed FK ссылается на соответствующую предметную таблицу.
 
 Глобальный порядок: Project serialization anchor → ContributionInput → ContributionInputValue → WorkLog → MeasurementRecord → VerificationRecord → Acceptance → Contribution → ContributionValuation → LedgerEntry. Внутри типа — PK BINARY(16) по возрастанию. Этот порядок применяется review-open и всеми downstream write commands. Полнота dependency closure, включая link/correction records, остаётся обязательной проверкой до DDL.
+
+
+### 6.3.5. Composite-key scope design (обязательная физическая связность)
+
+Чтобы MySQL гарантировал принадлежность Reviewer assignment к тому же Project, используются следующие candidate keys и FK:
+
+1. `work_logs`: UNIQUE(project_id, work_log_id); FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id).
+2. `work_log_corrections`: UNIQUE(project_id, work_log_correction_id); source и replacement WorkLog ссылаются через (project_id, work_log_id). Это одновременно гарантирует, что Correction и обе WorkLog находятся в одном Project.
+3. `work_log_correction_reviewer_assignments`: FK (project_id, work_log_correction_id) → work_log_corrections(project_id, work_log_correction_id); FK (project_id, reviewer_project_participant_id), (project_id, assigned_by_project_participant_id) и nullable (project_id, revoked_by_project_participant_id) → project_participants(project_id, project_participant_id).
+
+`project_id` — намеренно повторяемый scope key, а не независимый источник истины. Он функционально определяется родительской связью и защищён composite FK. Удаление/изменение project_id после создания запрещается; строки исторических сущностей не удаляются. Внешний FK на projects добавляется для явной целостности scope. Все FK используют RESTRICT/NO ACTION, не CASCADE.
+
+Поскольку MySQL пропускает проверку составного FK, если хотя бы одна дочерняя колонка NULL, nullable revoked_by_participant допустим только вместе с NULL revocation metadata; CHECK на полный набор revoked fields остаётся обязательным. project_id при этом NOT NULL.
+
+### 6.3.6. MySQL 8.4 feasibility and DDL gates
+
+- InnoDB требует индексируемый referenced key; все referenced pairs выше должны быть объявлены как явные UNIQUE candidate keys, даже если PK уже содержит entity_id.
+- Типы, длина, signedness и collation для всех пар должны совпадать; здесь все scope/id — BINARY(16).
+- Порядок создания: projects → project_participants → work_logs → work_log_corrections → reviewer_assignments; обратные зависимости не вводить.
+- Для nullable revoked_by composite FK корректен при NOT NULL project_id и nullable participant_id; CHECK согласует NULLability с revoked_at/reason.
+- Нужен clean-install DDL test на точной MySQL 8.4 patch version, включая создание FK, отказ cross-project insert, допустимый same-project insert, revoke и replacement. Пока DDL-тест не выполнен, конструкция остаётся candidate, не approved.
