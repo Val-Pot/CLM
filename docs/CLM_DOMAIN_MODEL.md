@@ -20,8 +20,10 @@
 ## 2. Слои предметной модели
 
 - **Идентичность и доступ:** User, Workspace, WorkspaceMember, WorkspaceRole, WorkspaceRoleAssignment.
-- **Проекты и участие:** Project, ProjectParticipant, ProjectRole, ProjectRoleAssignment, Permission, Delegation.\n- **Профили процессов:** ProjectProcessProfileVersion, ContributionInputProfileAssignment.
-- **Фиксация решений:** ProjectDecision, ProjectDecisionParticipant.\n- **Управление проектом (расширенный контур):** GovernancePolicy, VotingWeightAssignment, GovernanceDecision, GovernanceElectorateEntry, GovernanceVote, GovernanceRandomDraw.
+- **Проекты и участие:** Project, ProjectParticipant, ProjectRole, ProjectRoleAssignment, Permission, Delegation.
+- **Профили процессов:** ProjectProcessProfileVersion, ContributionInputProfileAssignment.
+- **Фиксация решений:** ProjectDecision, ProjectDecisionParticipant.
+- **Управление проектом (расширенный контур):** GovernancePolicy, VotingWeightAssignment, GovernanceDecision, GovernanceElectorateEntry, GovernanceVote, GovernanceRandomDraw.
 - **Договорённости:** Agreement, AgreementParty, AgreementVersion, AgreementTerm, AgreementContributionRule.
 - **Регистрация фактов:** ContributionInput, ContributionInputValue, ResourceProvision, IPProvision, Evidence, ContributionInputEvidence.
 - **Измерение и признание:** WorkItem, WorkLog, MeasurementMethod, MethodVersion, MeasurementRecord, Acceptance, Contribution, ContributionSource.
@@ -230,7 +232,13 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | Agreement | имеет стороны/версии | AgreementParty / AgreementVersion | 1 : 1..N |
 | AgreementVersion | хранит тексты | raw_agreed_text / parameterized_agreed_text | 1 : 1 / 1 |
 | AgreementVersion | задаёт | AgreementContributionRule | 1 : 0..N |
-| ProjectParticipant | регистрирует | ContributionInput | 1 : 0..N |\n| Project | имеет версии | ProjectProcessProfileVersion | 1 : 1..N |\n| Project | фиксирует | ProjectDecision | 1 : 0..N |\n| ProjectDecision | перечисляет участников | ProjectDecisionParticipant | 1 : 0..N |\n| ProjectParticipant | участвует в фиксации решения | ProjectDecisionParticipant | 1 : 0..N |\n| ProjectProcessProfileVersion | назначается процессу | ContributionInputProfileAssignment | 1 : 0..N |\n| ContributionInput | имеет историю профиля | ContributionInputProfileAssignment | 1 : 1..N |
+| ProjectParticipant | регистрирует | ContributionInput | 1 : 0..N |
+| Project | имеет версии | ProjectProcessProfileVersion | 1 : 1..N |
+| Project | фиксирует | ProjectDecision | 1 : 0..N |
+| ProjectDecision | перечисляет участников | ProjectDecisionParticipant | 1 : 0..N |
+| ProjectParticipant | участвует в фиксации решения | ProjectDecisionParticipant | 1 : 0..N |
+| ProjectProcessProfileVersion | назначается процессу | ContributionInputProfileAssignment | 1 : 0..N |
+| ContributionInput | имеет историю профиля | ContributionInputProfileAssignment | 1 : 1..N |
 | ContributionInput | содержит величины | ContributionInputValue | 1 : 0..N |
 | ContributionInput | имеет измерения | MeasurementRecord | 1 : 0..N |
 | ContributionInput | подтверждается | Evidence через ContributionInputEvidence | M : N |
