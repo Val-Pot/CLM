@@ -568,3 +568,16 @@ ContributionValuation разрешена только если все source Con
 **ER impact:** новые permissions и роли не требуют новых предметных сущностей/бизнес-атрибутов. В ER уточнены только серверные инварианты CO-01/CO-02.
 
 **Статус:** MySQL DDL не создавался; миграции, seed и runtime tests не запускались. Physical ER остаётся неутверждённой до завершения полной сверки атрибутов, FK/constraints и ACL implementation design.
+
+
+### 2.25. Синхронизация permission catalog завершена
+
+Список permissions в разделе 5 `CLM_ACCESS_MODEL.md` и физическом каталоге 17.1 `CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md` сверён автоматически:
+- Access Model: 57 уникальных permission codes;
+- Physical seed catalog: 57 уникальных permission codes;
+- отсутствующие в Access Model: 0;
+- лишние в Access Model: 0.
+
+В синхронизированный список входят новые `workspace.manage`, `project.create`, `project.metadata.manage`, а также ранее утверждённые `workspace.role.assign`, `delegation.manage`, `evidence.upload`, `measurement.evidence.attach`, `audit.view`, `project.restore`, `project.export`.
+
+**Остаётся до реализации:** точная таблица role.code → permission grants (seed mapping), validator scope/назначений и исполняемые ACL tests. Нормативные role codes и границы базовых grants уже утверждены, но автоматический seed mapping ещё не создан. Никакой MySQL DDL/seed не создавался.
