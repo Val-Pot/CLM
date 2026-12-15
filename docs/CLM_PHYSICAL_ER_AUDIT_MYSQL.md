@@ -425,3 +425,27 @@ ContributionValuation разрешена только если все source Con
 Эти операции не выводятся из create permissions; до отдельного решения действует deny-by-default. Исполняемые ACL-тесты и MySQL DDL не запускались/не создавались.
 
 **Итого:** документированный первый проход охватывает 29/51 предметных таблиц. Physical ER остаётся неутверждённой.
+
+
+### 2.18. Четвёртый проход ACL: WorkLog, correction review и Evidence
+
+Реестр `docs/CLM_ACL_COMMAND_MATRIX_MVP.md` дополнен 9 таблицами:
+`work_items`, `work_logs`, `work_log_revisions`, `work_log_corrections`, `work_log_correction_review_items`, `work_log_measurements`, `evidence`, `contribution_input_evidence`, `measurement_evidence`.
+
+Подтверждены:
+- WorkItem управляется через `project.manage`.
+- WorkLog create/edit/cancel/correct/read разделены между `work_log.create_own`, `work_log.edit_own`, `work_log.cancel_own`, `work_log.correct_own`, `work_log.view_project`; собственное чтение действует только при активном участии.
+- Revision — системная неизменяемая история изменений WorkLog до downstream lock.
+- WorkLogCorrection и review — отдельный workflow: `contribution.review.view/work/close`; он не выдаёт stage-specific полномочий.
+- WorkLogMeasurement создаётся системно в составе `measurement.create`; после фиксации MeasurementRecord link set immutable, пересмотр создаёт новый полный набор.
+- Evidence upload/content/attach разделены: `evidence.upload`, `evidence.view`, `evidence.attach_own`, `measurement.evidence.attach`. Метаданные видны через разрешённый parent object, общего самостоятельного каталога нет.
+
+Открытые ACL gaps:
+- E-01 — редактирование Evidence metadata;
+- E-02/E-03 — отвязка Evidence от ContributionInput/MeasurementRecord и условия сохранения provenance;
+- отдельное основание для привязки Evidence к чужому ContributionInput не выводится из Delegation на создание Input;
+- конфликт интересов при назначении Reviewer на WorkLogCorrection требует точного правила.
+
+Эти пробелы отмечены как deny-by-default; DDL и исполняемые ACL-тесты не создавались/не запускались.
+
+**Итого:** документированный пооперационный проход охватывает 38/51 предметных таблиц. Physical ER остаётся неутверждённой.
