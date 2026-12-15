@@ -26,9 +26,11 @@
 **Пример:** участник регистрирует 12 часов работы.
 
 - WorkLog фиксирует выполненную работу; WorkItem может отсутствовать. WorkLog создаётся участником только для собственного ProjectParticipant при наличии `work_log.create_own`; управление WorkItem требует `project.manage`.
-- ContributionInput регистрирует факт работы и участника.
+- ContributionInput регистрирует факт работы и участника. WorkLog напрямую связывается с этим ContributionInput через nullable `contribution_input_id`; один WorkLog может относиться максимум к одному ContributionInput, а один ContributionInput может объединять несколько WorkLog. WorkLog без такой связи допустим как самостоятельный операционный журнал.
+- В BASIC прямая связь WorkLog → ContributionInput обеспечивает прослеживаемость без отдельного измерения. В EXTENDED/FULL связь сохраняется, а WorkLogMeasurement дополнительно распределяет объём WorkLog по MeasurementRecord того же ContributionInput.
+- WorkLog, ContributionInput и ProjectParticipant должны относиться к одному Project и одному участнику. Если WorkLogMeasurement используется, contribution_input_id обязателен и совпадает с ContributionInput измерения; WorkLog без прямой связи не может иметь WorkLogMeasurement.
 - ContributionInputValue хранит количество и единицу (часы).
-- MeasurementRecord создаётся только в профилях EXTENDED/FULL и только по применимому правилу; WORK_LOG_MEASUREMENT связывает записи WorkLog только с измерением того же ProjectParticipant в том же Project. В BASIC отдельное измерение и эта связь не создаются.
+- MeasurementRecord создаётся только в профилях EXTENDED/FULL и только по применимому правилу; WORK_LOG_MEASUREMENT связывает записи WorkLog только с измерением того же ContributionInput, ProjectParticipant и Project. В BASIC отдельное измерение и WORK_LOG_MEASUREMENT не создаются.
 - included_quantity указывает объём WorkLog, включённый в MeasurementRecord; сумма частичных распределений по WorkLog не может превышать исходное quantity. Единица included_quantity совпадает с WorkLog.unit. NULL означает включение всей записи WorkLog в одно измерение и исключает её распределение по другим MeasurementRecord.
 - Evidence подтверждает факт или результат измерения.
 - Acceptance относится к ContributionInput.
