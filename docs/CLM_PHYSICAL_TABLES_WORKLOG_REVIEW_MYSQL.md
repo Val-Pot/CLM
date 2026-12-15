@@ -194,8 +194,16 @@ CHECK constraints должны гарантировать, что ровно о�
 |---|---|---:|---|
 | review_lock_id | BINARY(16) | NO | PK |
 | work_log_correction_id | BINARY(16) | NO | FK → work_log_corrections; lifecycle review хранится в WorkLogCorrection |
-| resource_type | VARCHAR(48) ASCII | NO | Тип блокируемого ресурса |
-| resource_id | BINARY(16) | NO | UUID блокируемого ресурса |
+| resource_type | VARCHAR(48) ASCII | NO | Тип из утверждённого whitelist |
+| resource_id | BINARY(16) | NO | Канонический UUID ресурса; равен typed FK |
+| contribution_input_id | BINARY(16) | YES | Typed FK → contribution_inputs |
+| work_log_id | BINARY(16) | YES | Typed FK → work_logs |
+| measurement_record_id | BINARY(16) | YES | Typed FK → measurement_records |
+| verification_record_id | BINARY(16) | YES | Typed FK → verification_records |
+| acceptance_id | BINARY(16) | YES | Typed FK → acceptances |
+| contribution_id | BINARY(16) | YES | Typed FK → contributions |
+| contribution_valuation_id | BINARY(16) | YES | Typed FK → contribution_valuations |
+| ledger_entry_id | BINARY(16) | YES | Typed FK → contribution_ledger_entries |
 | acquired_at | DATETIME(6) | NO | UTC |
 | released_at | DATETIME(6) | YES | NULL означает активную блокировку |
 
