@@ -80,9 +80,9 @@ GOVERNANCE_ELECTORATE_ENTRY содержит applied_weight NOT NULL. Не оп�
 
 Не использовать FLOAT/DOUBLE. Значения и единицы разных ролей не агрегировать.
 
-### P-05. Временная семантика
+### P-05. Временная семантика — ЧАСТИЧНО ЗАКРЫТО
 
-Не закрыты DATE vs DATETIME(6) и интервалы для AgreementVersion, MethodVersion, ResourceProvision, а также правила будущей публикации GovernancePolicy. UTC применяется для абсолютных моментов; календарные права/даты должны оставаться DATE.
+AgreementVersion.valid_from/valid_to зафиксированы как DATE: логическая ER прямо определяет их как календарные даты, согласованные сторонами. IPProvision.rights_start_date/rights_end_date также DATE. Открыты DATE vs DATETIME(6) для ResourceProvision и MethodVersion, а также интервалы/будущая публикация GovernancePolicy. UTC применяется для абсолютных моментов; календарные права/даты остаются DATE.
 
 ### P-06. Lock registry и enforcement
 
@@ -129,7 +129,7 @@ GOVERNANCE_ELECTORATE_ENTRY содержит applied_weight NOT NULL. Не оп�
 - Открытыми остаются P-02 GovernancePolicy approval provenance, P-03 applied_weight для NOT_ELIGIBLE, P-06 lock registry, P-09 balance_type в LedgerEntry и P-10 логическое определение ResourceProvision/IPProvision.
 - P-07 GovernanceRandomDraw закрыт: одна жеребьёвка на завершённый раунд, UNIQUE(decision_id, round_no).
 - Ещё решения требуют явного закрытия: GovernancePolicy approval provenance, applied_weight для NOT_ELIGIBLE и физическая сериализация review locks.
-- Типы, временные интервалы, каталоги кодов и DECIMAL остаются открытыми.
+- Типы, оставшиеся временные интервалы, каталоги кодов и DECIMAL остаются открытыми.
 - Physical ER пока не готова к утверждению; DDL и миграции не начинать.
 
 ## 6. Следующий шаг
