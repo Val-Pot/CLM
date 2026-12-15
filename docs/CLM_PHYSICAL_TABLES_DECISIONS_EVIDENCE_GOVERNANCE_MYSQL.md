@@ -65,7 +65,6 @@
 | specification_revision | VARCHAR(32) ASCII | NO | Версия CLM_PROCESS_DEPTH_SPEC |
 | valid_from | DATETIME(6) | NO | UTC |
 | created_by_user_id | BINARY(16) | NO | FK → users |
-| approved_by_decision_id | BINARY(16) | YES | Composite FK (project_id, approved_by_decision_id) → governance_decisions(project_id, governance_decision_id); NULL до одобрения |
 | created_at | DATETIME(6) | NO | UTC |
 | reason | TEXT | NO | Основание изменения/публикации |
 
@@ -167,6 +166,7 @@
 | decision_rules | JSON | NO | Корень object; schema/version обязателен |
 | created_at | DATETIME(6) | NO | UTC |
 | created_by_user_id | BINARY(16) | NO | FK → users |
+| approved_by_decision_id | BINARY(16) | YES | Composite FK (project_id, approved_by_decision_id) → governance_decisions(project_id, governance_decision_id); NULL до одобрения |
 
 Ограничения:
 - Версия неизменяема после одобрения/публикации; изменение создаёт новую версию.
