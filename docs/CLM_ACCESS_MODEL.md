@@ -26,8 +26,11 @@
 Управление:
 - составом WorkspaceMember;
 - базовыми настройками пространства;
-- созданием и архивированием Project;
+- созданием Project в Workspace через `project.create`;
+- изменением настроек Workspace через `workspace.manage`;
 - назначением администраторов Workspace.
+
+Архивирование Workspace и Workspace close в MVP не поддерживаются. Архивирование Project выполняется отдельно через `project.archive` в Project scope.
 
 ### 2.2. Project
 
@@ -134,6 +137,9 @@ Founder/Owner не является единственной ролью и не 
 
 - workspace.view
 - workspace.member.manage
+- workspace.manage
+- project.create
+- project.metadata.manage
 - project.view
 - project.manage
 - work_log.create_own
@@ -223,7 +229,7 @@ Founder/Owner не является единственной ролью и не 
 
 ## 6. Ограничения и конфликт интересов
 
-1. Нельзя принимать собственный ContributionInput, если AgreementContributionRule требует независимой приёмки.
+1. Нельзя принимать собственный ContributionInput. Самоприёмка запрещена безусловно по совпадению ProjectParticipant, независимо от роли или AgreementContributionRule.
 2. Создание записи от имени другого участника требует явного делегирования; автор действия и фактический участник должны сохраняться отдельно.
 3. Право изменения черновика Agreement не означает право подтверждения Agreement от имени другой стороны.
 4. Вступившая в силу AgreementVersion не редактируется; изменение оформляется новой версией.
@@ -497,9 +503,9 @@ ACL-01…ACL-11 закрыты для текущей редакции модел
 
 Пока ProjectParticipant активен, own permissions позволяют читать собственные WorkLog, ContributionInput, статусы и разрешённые сведения Ledger. После выхода доступ прекращается, включая собственную историю. Повторное вступление даёт доступ только по текущим permissions. Исторические факты сохраняются. По истечении Delegation доступ, основанный только на ней, прекращается.
 
-### 14.10. Неопределённые команды
+### 14.10. Статус прежних неопределённых команд
 
-В исходном каталоге нет отдельного permission для создания Workspace и Project. Также не определены permissions на изменение Workspace metadata, Project metadata и часть lifecycle transitions. Нельзя автоматически расширять `workspace.member.manage` или `project.manage` на эти операции. До отдельного решения такие команды считаются неразрешёнными (deny by default).
+Этот исторический список закрыт утверждёнными решениями раздела 15. Нормативные permissions и границы lifecycle см. в разделах 15.1–15.8; при расхождении применяется раздел 15.
 
 
 ## 15. Утверждённые решения по оставшимся ACL gaps (полный пакет)
