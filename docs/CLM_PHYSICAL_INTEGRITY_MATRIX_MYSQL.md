@@ -162,11 +162,13 @@ CHECK применяется только к значениям одной ст�
 | agreement_versions, method_versions, resource_provisions | valid_to IS NULL OR valid_to >= valid_from; DATE/DATETIME semantics уточнить |
 | ip_provisions | rights_end_date IS NULL OR rights_start_date IS NULL OR rights_end_date >= rights_start_date |
 | project_process_profile_versions | version_no > 0; profile_code IN (BASIC, EXTENDED, FULL) |
+| project_decisions | supersedes_decision_id IS NULL OR supersedes_decision_id <> project_decision_id |
+| project_decision_participants | ACKNOWLEDGED/DISAGREED требуют acknowledged_at; PENDING/NOT_REQUIRED не должны иметь timestamp, если так закрепит статусная семантика |
 | contribution_input_profile_assignments | valid_to IS NULL OR valid_to > valid_from |
 | contribution_inputs, acceptances | JSON_TYPE(parameters_json) = 'OBJECT' |
 | work_logs | ended_at IS NULL OR ended_at >= started_at; quantity IS NULL OR unit IS NOT NULL |
 | work_log_revisions | JSON_TYPE(previous_values) = 'OBJECT' |
-| work_log_corrections | correction_type=REPLACE требует replacement_work_log_id; CANCEL требует NULL; закрытые review statuses требуют reviewer/time |
+| work_log_corrections | correction_type=REPLACE требует replacement_work_log_id, отличающийся от source; CANCEL требует NULL; COMPLETED/NO_CHANGE_REQUIRED требуют reviewer/time; NOT_APPLICABLE требует NULL reviewer/time |
 | work_log_correction_review_items | stage_code ↔ typed source/replacement FK matrix; rationale обязателен для NO_CHANGE_REQUIRED/NOT_APPLICABLE; reviewer/time при принятом decision |
 | work_log_measurements | included_quantity IS NULL OR included_quantity > 0; NULL exclusivity и sum(included_quantity) <= WorkLog.quantity — межстрочные проверки |
 | evidence | size_bytes IS NULL OR size_bytes >= 0 |
@@ -175,6 +177,7 @@ CHECK применяется только к значениям одной ст�
 | contribution_ledger_corrections | source_entry_id <> reversal_entry_id; replacement, если задан, отличается от source и reversal |
 | governance_policies | valid_to IS NULL OR valid_to > valid_from; JSON_TYPE(decision_rules)='OBJECT' |
 | governance_decisions | current_round_no >= 1; deadline > opened_at для открытого голосования; options/result schema validation |
+| voting_weight_assignments | weight > 0 |
 | governance_votes | round_no >= 1; version_no > 0; valid_to IS NULL OR valid_to > valid_from; ACTIVE/WITHDRAWN согласованы с vote_value |
 | governance_random_draws | selected_candidate должен входить в candidates; JSON schema/algorithm compatibility проверяются командой |
 
