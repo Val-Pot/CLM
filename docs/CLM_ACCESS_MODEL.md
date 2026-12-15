@@ -131,9 +131,6 @@ Founder/Owner не является единственной ролью и не 
 - project.decision.create
 - project.decision.view
 - project.decision.acknowledge
-- project.decision.create
-- project.decision.view
-- project.decision.acknowledge
 - project.participant.manage
 - project.role.assign
 - agreement.create
@@ -165,7 +162,7 @@ Founder/Owner не является единственной ролью и не 
 - governance.decision.close
 - governance.decision.extend
 
-Полномочия для профилей глубины и обычных решений проекта:
+Полномочия для проверки, приёмки, профилей глубины и обычных решений проекта:\n- `contribution_input.verify` разрешает фиксировать результат проверки факта и Evidence через VerificationRecord в пределах доступа к Project. Проверка не является приёмкой и не создаёт Contribution.\n- `acceptance.decide` разрешает принять или отклонить ContributionInput через Acceptance; самоприёмка запрещена.
 - `project.process_profile.view` разрешает просмотр действующего и исторических профилей глубины Project.
 - `project.process_profile.manage` разрешает подготовку и публикацию новой версии профиля Project, а также явный перевод незавершённого ContributionInput на другую версию. Каждая операция требует автора, времени и причины; опубликованные версии и история назначений не редактируются.
 - `project.decision.create` разрешает фиксировать обычное решение Project с содержанием, основанием и ссылками на применимые договорённости.
