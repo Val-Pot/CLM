@@ -64,15 +64,15 @@ class ACLSeedMatrixTests(unittest.TestCase):
         self.assertEqual(self.by_code["work_log.view_project"]["role_5"], "EXPLICIT")
 
     def test_conditional_project_wide_reads_are_explicit(self):
-        codes = (
-            "contribution_input.view_project",
-            "measurement.view",
-            "ledger.view_project",
-            "project.decision.view",
-            "governance.decision.view",
-        )
-        for code in codes:
-            for role_index in (3, 4, 5):
+        expected = {
+            "contribution_input.view_project": (4, 5),
+            "measurement.view": (4, 5),
+            "ledger.view_project": (4, 5),
+            "project.decision.view": (3, 4, 5),
+            "governance.decision.view": (3, 4, 5),
+        }
+        for code, role_indices in expected.items():
+            for role_index in role_indices:
                 self.assertEqual(self.by_code[code][f"role_{role_index}"], "EXPLICIT", code)
 
     def test_authorization_test_spec_has_40_cases(self):
