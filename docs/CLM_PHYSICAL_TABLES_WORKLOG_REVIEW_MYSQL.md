@@ -1,0 +1,253 @@
+# CLM — Поколоночная физическая спецификация: WorkLog и downstream review
+
+**Статус:** рабочая редакция 0.1  
+**СУБД:** MySQL 8.4 LTS / InnoDB  
+**Основание:** CLM_ER_MODEL.md §§6.1–6.2.3 и ER-17–21; CLM_PROCESS_DEPTH_SPEC.md §6.1.  
+**Граница:** WorkItem, WorkLog, Revision, Correction, ReviewItem и техническая блокировка dependency closure. DDL не создаётся.
+
+## 1. Общие правила
+
+- UUID PK/FK — BINARY(16), DATETIME(6) UTC, числовые величины — DECIMAL(p,s).
+- WorkLog, WorkLogRevision, WorkLogCorrection и ReviewItem сохраняют историю; физическое удаление запрещено.
+- WorkLog до downstream-блокировки изменяется только автором, атомарно с записью WorkLogRevision.
+- После блокировки исходный WorkLog нельзя UPDATE/CANCEL напрямую; только WorkLogCorrection с обязательной причиной.
+- WorkLogCorrection с contribution_input_id открывает обязательный review. Без ContributionInput review имеет NOT_APPLICABLE и не создаёт items.
+- Время ручного рассмотрения не удерживает открытую SQL-транзакцию. Freeze хранится в постоянных lock rows.
+
+## 2. WORK_ITEMS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| work_item_id | BINARY(16) | NO | PK |
+| project_id | BINARY(16) | NO | FK → projects |
+| title | VARCHAR(200) | NO | Длина предварительная |
+| description | TEXT | YES | |
+| status | VARCHAR(32) ASCII | NO | Каталог статусов уточнить |
+| created_at | DATETIME(6) | NO | UTC |
+| created_by_user_id | BINARY(16) | NO | FK → users |
+
+Candidate key UNIQUE(project_id, work_item_id) для проверки принадлежности WorkLog тому же Project.
+
+## 3. WORK_LOGS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| work_log_id | BINARY(16) | NO | PK |
+| work_item_id | BINARY(16) | YES | FK → work_items; nullable |
+| project_participant_id | BINARY(16) | NO | FK → project_participants |
+| contribution_input_id | BINARY(16) | YES | FK → contribution_inputs; nullable |
+| created_by_user_id | BINARY(16) | NO | FK → users; равен User project_participant |
+| started_at | DATETIME(6) | NO | UTC |
+| ended_at | DATETIME(6) | YES | UTC; если задан, не раньше started_at |
+| quantity | DECIMAL(p,s) | YES | Точность и обязательность уточнить |
+| unit | VARCHAR(64) ASCII | YES | Обязательна при quantity |
+| description | TEXT | YES | |
+| created_at | DATETIME(6) | NO | UTC |
+| status | VARCHAR(32) ASCII | NO | ACTIVE, CANCELLED, SUPERSEDED; каталог уточнить |
+
+Обязательные ограничения:
+- Если work_item_id задан, WorkItem и ProjectParticipant принадлежат одному Project.
+- Если contribution_input_id задан, ContributionInput и ProjectParticipant принадлежат одному Project и одному ProjectParticipant.
+- Один WorkLog связан максимум с одним ContributionInput.
+- WorkLog без contribution_input_id допустим, но не может входить в WorkLogMeasurement.
+- created_by_user_id совпадает с User указанного ProjectParticipant; делегированное создание WorkLog в MVP запрещено.
+- WorkLog нельзя физически удалить.
+- До блокировки UPDATE/CANCEL разрешён только автору и только с WorkLogRevision в одной транзакции.
+- Блокировка наступает при первой связанной VerificationRecord, MeasurementRecord, Acceptance, Contribution, ContributionValuation или ContributionLedgerEntry; само создание ContributionInput блокировки не вызывает.
+- При связывании WorkLog с ContributionInput, для которого downstream-результат уже существует, WorkLog сразу считается заблокированным.
+- После блокировки изменения только через WorkLogCorrection.
+- Индексы-кандидаты: (project_participant_id, started_at), (contribution_input_id), (work_item_id), (created_by_user_id, created_at), (status, created_at).
+
+Физическая блокировка не должна зависеть от одного лишь статуса WorkLog: статус ACTIVE не означает, что запись ещё редактируема. Редактируемость вычисляется по наличию downstream-результатов и активного review.
+
+## 4. WORK_LOG_REVISIONS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| work_log_revision_id | BINARY(16) | NO | PK |
+| work_log_id | BINARY(16) | NO | FK → work_logs |
+| previous_values | JSON | NO | Снимок изменённых полей до изменения |
+| changed_by_user_id | BINARY(16) | NO | FK → users; совпадает с автором WorkLog |
+| changed_at | DATETIME(6) | NO | UTC |
+| reason | TEXT | NO | Обязательная причина |
+| change_type | VARCHAR(16) ASCII | NO | UPDATE или CANCEL |
+
+Каждое изменение WorkLog до блокировки создаёт WorkLogRevision в той же транзакции, что и UPDATE/отмена. previous_values должен содержать достаточно данных для восстановления состояния до изменения. JSON должен быть объектом. Запись revision append-only.
+
+Открыто: хранить снимок только изменённых полей или полный снимок WorkLog. Логическая модель допускает снимок изменяемых значений; полный снимок упрощает аудит, но увеличивает размер и требует фиксированной схемы.
+
+## 5. WORK_LOG_CORRECTIONS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| work_log_correction_id | BINARY(16) | NO | PK |
+| source_work_log_id | BINARY(16) | NO | FK → work_logs; исходная заблокированная запись |
+| replacement_work_log_id | BINARY(16) | YES | FK → work_logs; обязателен только для REPLACE |
+| correction_type | VARCHAR(16) ASCII | NO | REPLACE или CANCEL |
+| reason | TEXT | NO | Обязательная причина |
+| corrected_by_user_id | BINARY(16) | NO | FK → users; совпадает с автором source WorkLog |
+| corrected_at | DATETIME(6) | NO | UTC |
+| downstream_review_status | VARCHAR(32) ASCII | NO | NOT_APPLICABLE, PENDING, IN_PROGRESS, COMPLETED, NO_CHANGE_REQUIRED |
+| reviewed_by_user_id | BINARY(16) | YES | FK → users; обязателен при закрытии review |
+| reviewed_at | DATETIME(6) | YES | UTC; обязателен при закрытии review |
+
+Ограничения:
+- UNIQUE(source_work_log_id) — у исходной WorkLog не более одной непосредственной коррекции.
+- UNIQUE(replacement_work_log_id) — одна WorkLog не имеет нескольких родителей-коррекций.
+- REPLACE требует replacement_work_log_id; CANCEL требует NULL.
+- Для REPLACE новая WorkLog имеет те же Project, ProjectParticipant и contribution_input_id, включая NULL; её created_by_user_id совпадает с автором исходной записи.
+- Для CANCEL source WorkLog получает CANCELLED; для REPLACE — SUPERSEDED.
+- CANCELLED и SUPERSEDED терминальны.
+- Source WorkLog должна быть ACTIVE и уже заблокированной downstream-процессом.
+- corrected_by_user_id совпадает с created_by_user_id исходной WorkLog.
+- Если contribution_input_id не NULL, correction и review/items создаются атомарно. Если NULL, status = NOT_APPLICABLE, items отсутствуют, reviewer/time остаются NULL.
+- Закрытие COMPLETED/NO_CHANGE_REQUIRED требует reviewed_by_user_id и reviewed_at.
+- Сам факт correction не изменяет автоматически downstream records и WorkLogMeasurement.
+
+Проверки REPLACE/CANCEL и совпадения Project/Participant/ContributionInput выполняются в одной транзакционной domain command; часть принадлежности можно продублировать составными FK.
+
+## 6. WORK_LOG_CORRECTION_REVIEW_ITEMS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| work_log_correction_review_item_id | BINARY(16) | NO | PK |
+| work_log_correction_id | BINARY(16) | NO | FK → work_log_corrections |
+| stage_code | VARCHAR(24) ASCII | NO | MEASUREMENT, VERIFICATION, ACCEPTANCE, CONTRIBUTION, VALUATION, LEDGER |
+| source_measurement_record_id | BINARY(16) | YES | FK → measurement_records |
+| replacement_measurement_record_id | BINARY(16) | YES | FK → measurement_records |
+| source_verification_record_id | BINARY(16) | YES | FK → verification_records |
+| replacement_verification_record_id | BINARY(16) | YES | FK → verification_records |
+| source_acceptance_id | BINARY(16) | YES | FK → acceptances |
+| replacement_acceptance_id | BINARY(16) | YES | FK → acceptances |
+| source_contribution_id | BINARY(16) | YES | FK → contributions |
+| replacement_contribution_id | BINARY(16) | YES | FK → contributions |
+| source_contribution_valuation_id | BINARY(16) | YES | FK → contribution_valuations |
+| replacement_contribution_valuation_id | BINARY(16) | YES | FK → contribution_valuations |
+| source_ledger_entry_id | BINARY(16) | YES | FK → contribution_ledger_entries |
+| ledger_correction_id | BINARY(16) | YES | FK → ledger_corrections; replacement для LEDGER |
+| decision | VARCHAR(24) ASCII | YES | NULL до решения; REVISED, NO_CHANGE_REQUIRED, NOT_APPLICABLE, NO_EXISTING_RESULT |
+| rationale | TEXT | YES | Обязательно для NO_CHANGE_REQUIRED и NOT_APPLICABLE |
+| reviewed_by_user_id | BINARY(16) | YES | FK → users; обязательно при decision != NULL |
+| reviewed_at | DATETIME(6) | YES | UTC; обязательно при decision != NULL |
+
+### 6.1. CHECK constraints
+
+Нужен набор CHECK, который гарантирует:
+1. stage_code соответствует ровно одной source-FK колонке;
+2. для других стадий source-FK равны NULL;
+3. replacement FK разрешён только для соответствующей стадии;
+4. REVISED требует source + replacement;
+5. NO_CHANGE_REQUIRED требует source, не допускает replacement и требует rationale;
+6. NOT_APPLICABLE / NO_EXISTING_RESULT не имеют source/replacement;
+7. stage-level item с decision NULL не имеет source/replacement;
+8. reviewed_by_user_id и reviewed_at заданы тогда и только тогда, когда decision уже зафиксировано, если это соответствует окончательной команде workflow.
+
+Для LEDGER replacement FK — ledger_correction_id; source_ledger_entry_id обязателен для REVISED/NO_CHANGE_REQUIRED. LedgerCorrection.source_entry_id должен совпадать с source_ledger_entry_id.
+
+MySQL CHECK не может проверять значения из других таблиц. Соответствие supersedes FK, Project и исходной/замещающей сущности проверяется транзакционной командой/триггером.
+
+### 6.2. Уникальность items
+
+Логический source identity — (stage_code, PK исходной записи). Один source identity может иметь только один item в рамках correction. Один correction имеет не более одного stage-level item для каждой стадии.
+
+MySQL не позволяет выразить единый UNIQUE по шести nullable source FK без дополнительной конструкции. Кандидаты:
+- шесть отдельных UNIQUE индексов с correction_id и соответствующим source FK (NULL допускается);
+- generated identity columns / generated hash, если выражение и коллизии приемлемы;
+- отдельная нормализованная identity/lock таблица.
+
+Предпочтительный первоначальный вариант — отдельные уникальные индексы по стадиям плюс отдельный stage-level unique key. Проверить поведение NULL в MySQL и DDL-тестами до принятия.
+
+## 7. REVIEW LOCK REGISTRY — техническая таблица
+
+Логическая модель требует сериализовать пересекающиеся review и фиксировать полный dependency closure, но не определяет техническую сущность блокировки. Поэтому lock registry — техническая таблица, не бизнес-сущность и не самостоятельный предметный объект.
+
+### 7.1. Кандидатная структура
+
+| Колонка | Тип-кандидат | NULL | Назначение |
+|---|---|---:|---|
+| review_lock_id | BINARY(16) | NO | PK |
+| work_log_correction_review_id | BINARY(16) | NO | FK на отдельную сущность review, если она выделена физически; иначе FK/идентификатор review context |
+| resource_type | VARCHAR(48) ASCII | NO | Тип блокируемого ресурса |
+| resource_id | BINARY(16) | NO | UUID блокируемого ресурса |
+| acquired_at | DATETIME(6) | NO | UTC |
+| released_at | DATETIME(6) | YES | NULL означает активную блокировку |
+
+Кандидатная активная уникальность:
+- generated active_resource_type = CASE WHEN released_at IS NULL THEN resource_type ELSE NULL END;
+- generated active_resource_id = CASE WHEN released_at IS NULL THEN resource_id ELSE NULL END;
+- UNIQUE(active_resource_type, active_resource_id).
+
+Это позволяет хранить историю снятых блокировок и гарантировать не более одной активной блокировки на ресурс. Технически проверить поддержку generated columns и индексируемых выражений в выбранном MySQL 8.4 patch до DDL.
+
+Ограничение: resource_type/resource_id — полиморфная ссылка без обычного FK. Рассмотреть гибрид с typed anchor locks для ключевых сущностей, если требуется ссылочная гарантия на уровне БД.
+
+### 7.2. Открытие review — транзакционный алгоритм
+
+1. START TRANSACTION.
+2. Заблокировать source WorkLog и ContributionInput anchor через SELECT ... FOR UPDATE.
+3. Заблокировать стабильные anchor rows затрагиваемых Contribution и sibling ContributionInput в детерминированном порядке.
+4. Построить полный dependency closure: исходный ContributionInput и WorkLog, все downstream records, затронутые Contribution/ContributionSource, их Valuation и LedgerEntry, а также sibling ContributionInput в общих Contribution.
+5. Отсортировать ресурсы closure по resource_type/resource_id.
+6. Вставить lock rows для каждого ресурса. UNIQUE активного resource key сериализует конкурирующие открытия; конфликт приводит к rollback.
+7. Создать WorkLogCorrection, review context и полный набор ReviewItems.
+8. COMMIT.
+
+Создание correction, проверка пересечения, lock closure и initial items — одна атомарная транзакция. Нельзя сначала создать correction, а review/locks добавлять позже.
+
+### 7.3. Все downstream-команды
+
+Каждая команда, способная менять ресурс closure, должна в своей транзакции:
+- определить все ресурсы, которые собирается затронуть;
+- проверить отсутствие активных lock rows для каждого ресурса;
+- заблокировать anchor/resource rows в согласованном порядке;
+- отказать, если ресурс заблокирован чужим review;
+- разрешить изменение только через соответствующий открытый review, если команда передаёт review context.
+
+Одного интерфейсного запрета недостаточно. Все пути записи должны проходить через общий domain command service либо DB-level guard.
+
+### 7.4. Закрытие review
+
+1. START TRANSACTION.
+2. SELECT review FOR UPDATE.
+3. Проверить, что каждый item получил допустимое решение и обязательное rationale.
+4. Проверить полный охват всех шести стадий.
+5. Проверить reviewer и reviewed_at.
+6. Установить released_at для всех lock rows данного review.
+7. Перевести review в COMPLETED или NO_CHANGE_REQUIRED.
+8. COMMIT.
+
+Снятие блокировок и закрытие review атомарны. Повторное закрытие должно быть идемпотентно либо возвращать однозначный конфликт статуса.
+
+## 8. Индексы-кандидаты
+
+- work_logs: (project_participant_id, started_at), (contribution_input_id), (work_item_id), (created_by_user_id, created_at), (status, created_at).
+- work_log_revisions: (work_log_id, changed_at), (changed_by_user_id, changed_at).
+- work_log_corrections: UNIQUE(source_work_log_id), UNIQUE(replacement_work_log_id), (downstream_review_status, corrected_at).
+- review items: (work_log_correction_id, stage_code, decision), шесть source unique indexes, stage-level unique indexes.
+- lock registry: UNIQUE(active_resource_type, active_resource_id), (review_id, released_at), (resource_type, resource_id, acquired_at).
+
+## 9. Критические открытые решения
+
+1. Нужна ли физическая отдельная таблица WorkLogCorrectionReview или lifecycle review остаётся полями WorkLogCorrection. Логика требует review context, но не обязательно отдельную бизнес-сущность.
+2. Какие именно типы ресурсов включаются в dependency closure, с полным перечнем таблиц и правил обхода.
+3. Нужны ли typed lock tables для ресурсов, где полиморфный registry не обеспечивает FK.
+4. Точная стратегия блокировки anchor rows и согласованный порядок блокировок для предотвращения deadlock.
+5. Выбранный transaction isolation level; уникальные active lock keys остаются главным механизмом конкурентного исключения.
+6. Требуется ли блокировать чтение как review_pending или только запрещать обычные downstream writes и помечать результат при чтении.
+7. Формат WorkLogRevision.previous_values: изменённые поля или полный снимок.
+8. Точность quantity/included_quantity и допустимость NULL quantity.
+9. Состав CHECK для ReviewItem, ограничения уникальности и проверка поведения nullable generated columns в MySQL 8.4.
+
+## 10. Проверка логических инвариантов
+
+- WorkLog без ContributionInput допускается и не создаёт downstream review при correction.
+- WorkLog с ContributionInput после downstream-блокировки исправляется только через Correction.
+- Correction не переписывает Measurement, Verification, Acceptance, Contribution, Valuation или Ledger.
+- Для связанного ContributionInput review покрывает все шесть стадий.
+- Каждая текущая эффективная downstream-запись имеет свой item; при отсутствии текущей записи создаётся stage-level item.
+- NOT_APPLICABLE и NO_EXISTING_RESULT не смешиваются.
+- Открытый review блокирует полный транзитивный dependency closure, включая sibling ContributionInput.
+- Пересекающиеся review не могут быть открыты одновременно.
+- REVISED и создание replacement/correction атомарны.
+- Закрытие review и освобождение lock rows атомарны.
+- Все старые факты и связи сохраняются.
