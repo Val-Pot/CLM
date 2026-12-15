@@ -97,6 +97,9 @@ Founder/Owner не является единственной ролью и не 
 | Отмена собственного WorkLog до блокировки | Нет | Только при отдельном permission | Только при отдельном permission | Своё, при `work_log.cancel_own` | Нет | Нет | Нет |
 | Коррекция собственного WorkLog после блокировки | Нет | Только при отдельном permission | Только при отдельном permission | Своё, при `work_log.correct_own` | Нет | Нет | Нет |
 | Просмотр WorkLog проекта | Нет | Да | Условно | Только при отдельном назначении | Условно | Условно | Нет |
+| Просмотр downstream review | Нет | Условно | Условно | Нет | Да по назначению | Нет | Нет |
+| Ведение downstream review и фиксация исходов стадий | Нет | Условно | Условно | Нет | Да по назначению | Нет | Нет |
+| Закрытие downstream review | Нет | Условно | Условно | Нет | Да по назначению | Нет | Нет |
 | Назначение ProjectRole | Условно | Да | Условно | Нет | Нет | Нет | Нет |
 | Создание/изменение Agreement до вступления в силу | Нет | Да | Условно | Нет | Нет | Нет | Нет |
 | Подтверждение своей стороны Agreement | Нет | Своё | Своё, если сторона | Своё | Своё, если сторона | Нет | Нет |
@@ -139,6 +142,7 @@ Founder/Owner не является единственной ролью и не 
 - work_log.correct_own
 - work_log.view_project
 - contribution.review.view
+- contribution.review.work
 - contribution.review.close
 - project.process_profile.view
 - project.process_profile.manage
@@ -184,7 +188,8 @@ Founder/Owner не является единственной ролью и не 
 - `work_log.cancel_own` разрешает автору отменять собственный WorkLog до блокировки; физическое удаление запрещено, отмена аудируется в WorkLogRevision.
 - `work_log.correct_own` разрешает автору инициировать WorkLogCorrection после блокировки — отмену или замену собственной записи с обязательной причиной. Право не предоставляется автоматически через `project.manage`; оно назначается отдельно. Замещающая запись относится к тому же ProjectParticipant; само это право не разрешает менять связанные downstream-результаты и автоматически открывает обязательный review, если WorkLog связана с ContributionInput.
 - `contribution.review.view` разрешает просматривать состояние и состав downstream review, открытого WorkLogCorrection, в пределах Project.
-- `contribution.review.close` разрешает закрывать review только после фиксации исхода каждой применимой стадии. Для создания новых результатов дополнительно требуются обычные stage-specific permissions (`measurement.create`, `contribution_input.verify`, `acceptance.decide`, `contribution.recognize`, `valuation.create`, `ledger.adjust`). Это право не заменяет и не расширяет полномочия на сами операции; автор WorkLogCorrection не получает их автоматически. Пока review открыт, сервер блокирует обычные downstream-операции по затронутому ContributionInput независимо от наличия stage-specific permissions; исключение составляют действия, выполняемые в рамках самого review.
+- `contribution.review.work` разрешает переводить review из PENDING в IN_PROGRESS и фиксировать решения/обоснования в WORK_LOG_CORRECTION_REVIEW_ITEM. Для REVISED дополнительно требуются соответствующие stage-specific permissions; `contribution.review.work` само по себе не создаёт и не изменяет MeasurementRecord, VerificationRecord, Acceptance, Contribution, ContributionValuation или Ledger.
+- `contribution.review.close` разрешает закрывать review только после фиксации исхода каждого review item и полного покрытия применимых стадий. Для создания новых результатов дополнительно требуются обычные stage-specific permissions (`measurement.create`, `contribution_input.verify`, `acceptance.decide`, `contribution.recognize`, `valuation.create`, `ledger.adjust`). Это право не заменяет и не расширяет полномочия на сами операции; автор WorkLogCorrection не получает их автоматически. Пока review открыт, сервер блокирует обычные downstream-операции по затронутому ContributionInput независимо от наличия stage-specific permissions; исключение составляют действия, выполняемые в рамках самого review.
 - `work_log.view_project` разрешает чтение WorkLog в пределах Project, но само по себе не даёт права изменять или удалять записи. Просмотр предоставляется Founder/Owner и Project Manager в пределах их проектных полномочий, а Reviewer/Observer и другие участники — только при явном назначении этого permission.
 - Автор действия должен фиксироваться отдельно от ProjectParticipant, которому принадлежит WorkLog, если модель допускает делегированное создание. В MVP `work_log.create_own` не допускает такого делегирования.
 
@@ -325,7 +330,7 @@ AgreementPermissionAssignment не обязательно вводить в MVP,
 | ACL-08 | Просмотр индивидуальных голосов других участников | Решено: по умолчанию видны только автору; агрегированный результат доступен по `governance.decision.view`; просмотр чужих голосов требует `governance.vote.view_individual`. |
 | ACL-09 | Полномочия на WorkItem и WorkLog | Решено: `project.manage` покрывает управление WorkItem; `work_log.create_own` — создание WorkLog только для собственного ProjectParticipant; `work_log.view_project` — чтение журналов проекта без права их изменения. |
 | ACL-10 | Исправление WorkLog | Решено: `work_log.edit_own` и `work_log.cancel_own` действуют до начала downstream-обработки; после блокировки `work_log.correct_own` разрешает отдельную аудируемую WorkLogCorrection. Физическое удаление запрещено. |
-| ACL-11 | Полномочия на downstream review после WorkLogCorrection | Решено: review доступен по `contribution.review.view`, закрывается по `contribution.review.close`; для изменения каждой downstream-стадии сохраняются отдельные permissions этой стадии. `work_log.correct_own` не даёт права самостоятельно переписывать или переутверждать результаты. |
+| ACL-11 | Полномочия на downstream review после WorkLogCorrection | Решено: просмотр review — `contribution.review.view`, ведение и фиксация исходов — `contribution.review.work`, закрытие — `contribution.review.close`; для создания заменяющих результатов сохраняются отдельные stage-specific permissions. `work_log.correct_own` не даёт права самостоятельно переписывать или переутверждать результаты. |
 
 ACL-01…ACL-11 закрыты для текущей редакции модели. Раздел 13 содержит только ссылку на единый реестр решений.
 
