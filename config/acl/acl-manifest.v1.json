@@ -1060,7 +1060,8 @@
     ],
     "role_loss_closes_assignment_atomically": true,
     "assignment_record_immutable_except_revocation": true,
-    "previous_item_decisions_preserved_on_reassignment": true
+    "previous_item_decisions_preserved_on_reassignment": true,
+    "review_action_actor_must_match_assignment": true
   },
   "delegation": {
     "transferable_permission_codes": [
