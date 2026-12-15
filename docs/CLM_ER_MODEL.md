@@ -735,6 +735,9 @@ erDiagram
 12. LedgerEntry → Project, ProjectParticipant и Contribution;
 13. Delegation → Project и delegating ProjectParticipant;
 14. AuditEvent → соответствующий Workspace/Project и Delegation, если применимо.
+15. WORK_LOG_MEASUREMENT → WorkLog и MeasurementRecord одного Project и одного ProjectParticipant; ProjectParticipant у MeasurementRecord определяется через его ContributionInput.
+16. included_quantity в WORK_LOG_MEASUREMENT выражается в WorkLog.unit; сумма included_quantity по одному WorkLog не превышает WorkLog.quantity. Если включается вся запись целиком, included_quantity может быть NULL.
+17. MEASUREMENT_EVIDENCE → MeasurementRecord и Evidence одного Project; Project определяется через ContributionInput измерения.
 
 Изоляция Workspace должна обеспечиваться не только фильтрами интерфейса, но и обязательной проверкой контекста при чтении и изменении данных.
 
