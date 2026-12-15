@@ -218,5 +218,6 @@ Canonical machine-readable artifact:
 | ACL-SEED-090 | Назначение без assignment_reason или отзыв без revocation_reason | Deny; no state mutation |
 | ACL-SEED-091 | Reviewer теряет активную ProjectRole или ProjectParticipant | Assignment закрывается атомарно с изменением роли/участия; дальнейшие действия Deny |
 | ACL-SEED-092 | Review закрывает User, не соответствующий активному назначенному Reviewer | Deny; reviewed_by_user_id не фиксируется |
+| ACL-SEED-093 | ReviewItem decision отправляет Actor, не совпадающий с активным assigned Reviewer | Deny; decision и reviewed_by_user_id не фиксируются |
 
 Эти случаи проверяются на Reviewer assignment command boundary и WorkLogCorrection close command; статический manifest validator не заменяет транзакционные тесты.
