@@ -572,3 +572,8 @@ Seed semantics:
 - `audit.view`, `ledger.adjust`, `delegation.manage`, `project.restore`, `project.export` не имеют базовых role grants.
 
 Формат SQL/JSON seed, validator и runtime tests ещё не созданы. Этот документ фиксирует проектную матрицу, а не исполняемую миграцию.
+
+
+## 17.7. Seed validation и authorization tests
+
+Алгоритм генерации seed, scope constraints и обязательные 40 authorization test cases определены в `docs/CLM_ACL_SEED_VALIDATION_AND_TESTS.md`. До реализации validator и runtime tests permission assignment считается design-only; DDL/seed migration не создавались.
