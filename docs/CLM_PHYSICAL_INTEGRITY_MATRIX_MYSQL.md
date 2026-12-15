@@ -106,7 +106,7 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 | governance_policies | project_id → projects; created_by_user_id → users | UNIQUE(project_id, version_no); версия фиксируется в Decision |
 | voting_weight_assignments | project_participant_id → project_participants; assigned_by_user_id → users | Положительный вес; интервалы не пересекаются для участника |
 | governance_decisions | project_id → projects; governance_policy_id → governance_policies; created_by/closed_by → users | Policy того же Project; deadline; исходные options неизменяемы |
-| governance_electorate_entries | governance_decision_id → governance_decisions; project_participant_id → project_participants | Один Project; UNIQUE(decision_id, participant_id); snapshot неизменяем |
+| governance_electorate_entries | governance_decision_id → governance_decisions; project_participant_id → project_participants | Один Project; UNIQUE(decision_id, participant_id); snapshot неизменяем; applied_weight semantics for NOT_ELIGIBLE without active assignment remains open |
 | governance_votes | decision_id → governance_decisions; participant_id → project_participants; created_by_user_id → users | Участник ELIGIBLE; applied_weight совпадает со snapshot; version intervals непрерывны; один current vote per decision/round/participant |
 | governance_random_draws | governance_decision_id → governance_decisions | Неизменяемый протокол; candidates/algorithm/version/seed/selected candidate согласованы |
 
