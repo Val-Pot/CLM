@@ -4,7 +4,7 @@
 **Ветка:** `physical/mysql-design`  
 **Базовый контрольный commit:** `75044ddc15a089e863716f1fd2c482c43ea9af2e`  
 **Состояние ветки при аудите:** на 10 commits ahead от указанной базы; проверены файлы текущего branch ref.  
-**Ограничения:** не менять 57 permission codes, role grants, ER, SQL seed или MySQL DDL в рамках этого аудита.
+**Границы первоначального аудита:** сам аудит не менял 57 permission codes, grants, ER, SQL seed или MySQL DDL. Последующие утверждённые изменения перечислены нормативно в §11.
 
 ## 1. Метод проверки
 
@@ -217,7 +217,7 @@ Command matrix требует `evidence.view` для получения binary c
 4. Статический validator проверяет документационную матрицу и scope consistency, но не проверяет фактическую авторизацию команд.
 5. Runtime authorization tests не реализованы и не запускались; нельзя считать ACL runtime readiness подтверждённой.
 
-## 7. Границы этого аудита
+## 7. Границы первоначального аудита (до утверждения решений)
 
 - Не утверждает новые AUTO/OWN grants.
 - Не меняет 57 permission codes.
