@@ -267,25 +267,25 @@ CHECK не заменяет:
 
 ## 8. Контрольные расхождения и исправления, внесённые при сверке
 
-1. В каталог добавлена таблица ProjectDecisionParticipant, пропущенная в первой редакции.
-2. Review stage code приведён к логическому значению VALUATION, а не CONTRIBUTION_VALUATION.
-3. В каталоге имя Ledger correction приведено к contribution_ledger_corrections.
-4. Для ResourceProvision и IPProvision явно добавлена UNIQUE(contribution_input_id), так как логическая кардинальность — 0..1.
-5. Отдельная бизнес-таблица WorkLogCorrectionReview исключена: review lifecycle и reviewer fields принадлежат WorkLogCorrection; WorkLogCorrectionReviewItem — дочерние строки. Техническая lock registry ссылается на WorkLogCorrection.
-6. WorkLogMeasurement получил отдельную поколоночную спецификацию и UNIQUE пары. Семантика восстановлена строго по логической ER: NULL означает полное включение только в одну MeasurementRecord; сумма частичных included_quantity по WorkLog не превышает WorkLog.quantity.
-7. Balance убран из перечня обязательных base tables и отражён как производный VIEW/опциональный cache.
-8. ReviewItem получил конкретный кандидат stage-level uniqueness через generated nullable column + UNIQUE вместе с отдельными source UNIQUE keys.
-9. Для review-open и downstream writes установлен единый Project serialization anchor, а closure строится до неподвижной точки с включением всех WorkLog/downstream каждого sibling ContributionInput.
-10. Уточнена семантика DATETIME(6): MySQL не хранит timezone и не преобразует DATETIME; UTC нормализуется приложением, session time_zone применяется к session-dependent функциям.
-11. С LedgerEntry снята дополнительная обязательность reason при NULL contribution_id, не установленная логической ER; обязательная причина остаётся в LedgerCorrection.
-12. Для NOT_ELIGIBLE без действующего VotingWeightAssignment оставлена открытой семантика applied_weight; она не выдается за принятое правило.
-13. P-01 ContributionSource allocation синхронизирован с логической ER: количественное/денежное распределение ссылается на конкретный ContributionInputValue, качественное основание не содержит value FK/allocated_value/unit; межстрочная сумма контролируется транзакционно.
-
-Эти исправления не меняют логическую модель; они устраняют физические допущения, не подтверждённые логическими решениями, и конкретизируют реализацию уже согласованных инвариантов.
+1. Актуальный предметный MVP-каталог содержит 51 таблицу; ResourceProvision и IPProvision исключены. Supporting BalanceType не увеличивает число предметных таблиц; lock registry — техническая таблица.
+2. Balance — только SQL VIEW в MVP; отдельная таблица/cache/snapshot не создаётся.
+3. GovernancePolicy получил approved_by_decision_id; логическая ER, физическая спецификация и матрица синхронизированы.
+4. LedgerEntry получил balance_type_id с FK на BalanceType; логическая ER, каталог, физическая спецификация и матрица синхронизированы.
+5. PD-02: quantity/unit и amount/currency взаимоисключающие пары, реализуемые единым CHECK; одновременное заполнение запрещено.
+6. PD-03: NOT_ELIGIBLE без активного VotingWeightAssignment остаётся в snapshot с applied_weight=0; не входит в числитель/знаменатель.
+7. PD-09: ContributionValuation допускается только если все source inputs имеют FULL; valuation_required должно быть согласовано между правилами всех источников, конфликт блокирует операцию.
+8. PD-10/P-12: vote_status ACTIVE/WITHDRAWN отделён от vote_value option key/ABSTAIN; withdraw требует NULL vote_value.
+9. UUIDv7 / BINARY(16) / canonical RFC byte order отражён в пяти поколоночных спецификациях; codec tests остаются до DDL.
+10. Identity/ACL спецификация сверена с ACL-01…ACL-11; полный список permission codes синхронизирован, фактические command/API tests ещё не выполнены.
+11. GovernanceDecision → GovernancePolicy и ProjectDecision supersedes используют составные ключи там, где project_id уже присутствует в обеих таблицах.
+12. Evidence checksum отображён как BINARY(32) raw SHA-256 digest.
+13. WorkLog review lock architecture приведена к согласованному гибриду Project anchor + persistent typed FK; whitelist typed resources остаётся открытым.
+14. Cross-project checks, не обеспеченные текущими composite FK, перечислены отдельно; нельзя считать текстовое утверждение same Project доказанной DB-гарантией.
+15. В открытых списках удалены уже согласованные вопросы: UUID version/byte order, Balance implementation, applied_weight for NOT_ELIGIBLE, quantity/amount XOR, GovernancePolicy approval provenance, Resource/IP provisioning scope и mixed-source valuation.
 
 ## 9. Следующий шаг
 
-Провести независимую проверку всех поколоночных спецификаций на:
+Провести независимую проверку всех 51 предметных таблиц и supporting reference/technical tables на:
 - полноту колонок относительно ER;
 - правильность PK/FK и candidate keys;
 - nullable/default semantics;
