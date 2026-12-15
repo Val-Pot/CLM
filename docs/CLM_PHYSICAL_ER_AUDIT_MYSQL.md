@@ -126,6 +126,24 @@
 4. Точные DECIMAL(p,s), знаки/диапазоны/округление, entry_type и BalanceType catalogs, source_reference format и retention остаются открытыми.
 5. UNIQUE по паре Contribution + ContributionInput + source_role остаётся кандидатом до подтверждения допустимости нескольких allocations одной пары.
 
+### 2.12. PD-11: supporting project_id для простых association tables
+
+Пользователь принял гибридный вариант межпроектной целостности.
+
+В физические спецификации внесены supporting project_id и composite FK:
+- AgreementParty — Agreement + ProjectParticipant;
+- ProjectDecisionParticipant — ProjectDecision + ProjectParticipant;
+- ContributionInputProfileAssignment — ContributionInput + ProjectProcessProfileVersion;
+- ContributionInputEvidence — ContributionInput + Evidence;
+- MeasurementEvidence — MeasurementRecord + Evidence;
+- GovernanceElectorateEntry — GovernanceDecision + ProjectParticipant.
+
+Дополнительно MeasurementRecord получил supporting project_id, копируемый из ContributionInput, и UNIQUE(project_id, measurement_record_id) для scoped FK из MeasurementEvidence.
+
+Supporting project_id — физический integrity column, не новый бизнес-атрибут логической ER. Значение устанавливается из родительской записи в одной транзакции и не изменяется отдельно. Parent candidate keys и оба composite FK должны быть проверены совместно перед DDL.
+
+Сложные цепочки (ContributionSource, WorkLogMeasurement, ContributionValuation, Verification/Acceptance actor consistency, WorkItem/WorkLog и LedgerCorrection legs) остаются транзакционными domain commands под Project serialization anchor.
+
 ### 2.11. Общая проверка имён атрибутов
 
 Выполнен дополнительный name-level sweep логических атрибутов ER против всех пяти поколоночных спецификаций. Все имена атрибутов, извлечённые из логической модели, присутствуют в физическом наборе колонок; дополнительные поля относятся к технической Review Lock Registry. Это подтверждает отсутствие очевидно потерянных атрибутов на уровне общего набора имён, но не доказывает правильное размещение каждого поля по таблицам, nullability, типы или составные FK. Эти проверки продолжаются по сущностям и связям.
@@ -216,4 +234,4 @@ ContributionValuation разрешена только если все source Con
 
 ## 6. Следующий шаг
 
-Следующий шаг: независимо проверить PD-11 candidate keys/FK и scope-column propagation, затем закрыть open issues DECIMAL/catalogs/locks/AgreementTerm и выполнить общую повторную сверку всех 51 предметных таблиц и supporting tables. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
+Следующий шаг: независимо проверить PD-11 parent candidate keys/FK и scope-column propagation, затем закрыть open issues DECIMAL/catalogs/locks/AgreementTerm и выполнить общую повторную сверку всех 51 предметных таблиц и supporting tables. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
