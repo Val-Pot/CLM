@@ -137,6 +137,7 @@ Founder/Owner не является единственной ролью и не 
 
 - workspace.view
 - workspace.member.manage
+- workspace.role.assign
 - workspace.manage
 - project.create
 - project.metadata.manage
@@ -165,8 +166,10 @@ Founder/Owner не является единственной ролью и не 
 - contribution_input.create_for_other
 - contribution_input.view_own
 - contribution_input.view_project
+- evidence.upload
 - evidence.attach_own
 - evidence.view
+- measurement.evidence.attach
 - measurement.create
 - measurement.view
 - contribution_input.verify
@@ -177,6 +180,10 @@ Founder/Owner не является единственной ролью и не 
 - ledger.view_project
 - ledger.adjust
 - project.archive
+- project.restore
+- project.export
+- delegation.manage
+- audit.view
 - governance.policy.manage
 - governance.weight.assign
 - governance.decision.create
