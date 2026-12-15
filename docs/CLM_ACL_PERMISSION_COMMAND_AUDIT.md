@@ -355,3 +355,22 @@ Validator не проверяет:
 
 ### XW-04 — пределы static validator
 Расширить validator только после согласования нормативного crosswalk: не пытаться выводить runtime behavior из Markdown эвристиками. Источником машинной проверки должна стать versioned manifest/schema команд и grants; до её утверждения это рекомендация, не изменение текущего проекта.
+
+
+### 8.4. Разделение test specification и исполняемых tests
+
+Проверка файлов тестов выявила важное различие:
+- docs/CLM_ACL_SEED_VALIDATION_AND_TESTS.md содержит 40 сценариев ACL-SEED-001…040 как спецификацию ожидаемого поведения.
+- tests/acl/test_seed_matrix.py содержит 12 Python unittest методов, но они тестируют только парсер, статический validator, структуру candidate matrix и наличие 40 ID в документе.
+- Эти 12 unit tests не вызывают domain command/service boundary, не подключаются к MySQL и не доказывают runtime authorization.
+- В tools/acl/validate_seed_matrix.py явно указано, что скрипт проверяет только документационные артефакты, не создаёт seed rows и не доказывает runtime behavior.
+
+Следовательно, формулировку «40 authorization test cases» нельзя трактовать как «40 реализованных runtime tests». На текущем подтверждённом состоянии runtime command authorization test suite отсутствует.
+
+### 9. Дополнительные finding IDs
+
+#### XW-05 — тестовый код не реализует runtime ACL tests
+
+Имеющийся tests/acl/test_seed_matrix.py проверяет design artifacts, а не команды приложения. 40 сценариев находятся в Markdown-спецификации. Нельзя считать их реализованными или пройденными без отдельных тестов на service/command boundary и результатов CI.
+
+**Требуемое действие:** после утверждения решений FND-01, REV-01, CON-01 и DEL-01 создать runtime test suite с реальными Actor/Subject/Project scope fixtures, позитивными и негативными командами, проверкой отсутствия side effects после deny, audit trail и concurrency/transaction cases. До этого ACL runtime readiness не подтверждена.
