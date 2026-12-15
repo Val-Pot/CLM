@@ -10,7 +10,7 @@
 | Логический атрибут | Физический кандидат | Правило |
 |---|---|---|
 | Все UUID PK/FK | BINARY(16) | Одна функция преобразования и один byte order во всём приложении |
-| Моменты времени | DATETIME(6) | UTC; приложение задаёт time_zone = '+00:00' |
+| Моменты времени | DATETIME(6) | Хранить нормализованное UTC; DATETIME не выполняет timezone conversion; session time_zone = '+00:00' для session-dependent функций |
 | Код статуса | VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin | Допустимые значения должны быть перечислены по сущности до DDL |
 | Бизнес-код | VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin | Уникальность регистрозависимая; длина уточняется |
 | Название | VARCHAR(200) | Предварительный лимит, подтвердить продуктом |
