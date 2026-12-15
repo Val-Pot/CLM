@@ -122,15 +122,14 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
             value = row[f"role_{i}"]
             if value not in CELL_VALUES:
                 errors.append(f"{row['code']}: invalid cell value {value!r}")
-        # Workspace Administrator is the only WorkspaceRole in the matrix.
+        # Scope compatibility applies to every grant type, including EXPLICIT.
         ws_value = row["role_0"]
-        if row["scope"] == "PROJECT" and ws_value in {"AUTO", "OWN"}:
-            errors.append(f"{row['code']}: Workspace Administrator has Project base grant")
-        # The six ProjectRole columns cannot receive Workspace base grants.
+        if row["scope"] == "PROJECT" and ws_value != "—":
+            errors.append(f"{row['code']}: Workspace Administrator cannot receive a Project-scope grant")
         for i in range(1, 7):
             value = row[f"role_{i}"]
-            if row["scope"] == "WORKSPACE" and value in {"AUTO", "OWN"}:
-                errors.append(f"{row['code']}: ProjectRole column {i} has Workspace base grant")
+            if row["scope"] == "WORKSPACE" and value != "—":
+                errors.append(f"{row['code']}: ProjectRole column {i} cannot receive a Workspace-scope grant")
         if row["scope"] == "BOTH":
             if row["code"] != "audit.view":
                 errors.append(f"{row['code']}: BOTH is not in the allowlist")
