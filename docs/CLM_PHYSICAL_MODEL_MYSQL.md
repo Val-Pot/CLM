@@ -253,3 +253,12 @@ stage_code и decision ограничиваются согласованными
 ### Следующий этап
 
 PD-11 по межпроектной целостности простых association tables принят и синхронизирован в физических спецификациях и матрице; supporting project_id не меняет логическую ER. Следующий проход: проверить составные candidate keys/FK PD-11 на полноту, подтвердить физическое отображение AgreementTerm.value, определить whitelist typed locks, затем завершить DECIMAL/code catalogs/JSON schemas, проверить утверждённый lock whitelist на полном dependency closure и провести независимую повторную проверку всех 52 таблиц и supporting tables. После этого представить Physical ER на явное утверждение. DDL и MySQL migrations не создавать до этого утверждения.
+
+
+## 9. Global transaction lock order — PT-03 and Reviewer lifecycle
+
+The complete global order is defined in `CLM_PHYSICAL_TABLES_WORKLOG_REVIEW_MYSQL.md` §7.6 and the ACL manifest. In short:
+
+`PROJECT` → PT-03 typed resource order (`CONTRIBUTION_INPUT`, `CONTRIBUTION_INPUT_VALUE`, `WORK_LOG`, `MEASUREMENT_RECORD`, `VERIFICATION_RECORD`, `ACCEPTANCE`, `CONTRIBUTION`, `CONTRIBUTION_VALUATION`, `LEDGER_ENTRY`) → `WORK_LOG_CORRECTION` → `WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT` → `WORK_LOG_CORRECTION_REVIEW_ITEM` → `REVIEW_LOCK_REGISTRY` → `PROJECT_PARTICIPANT` → `PROJECT_ROLE_ASSIGNMENT`.
+
+All Project-scoped write commands take Project anchor first. A command may skip unused classes, but may not acquire a resource from an earlier class after acquiring a later one. Cross-Project commands acquire Project anchors sorted by binary project_id before any child locks. Role/membership termination discovers affected Correction IDs only after anchor acquisition, then locks Correction/assignment rows before Participant/Role rows. Any command that both changes downstream resources and Reviewer lifecycle locks PT-03 resources first.
