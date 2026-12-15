@@ -130,7 +130,7 @@ MySQL не имеет PostgreSQL-подобных partial unique indexes с пр
 
 Поскольку полиморфная пара resource_type/resource_id не может иметь обычный FK на разные таблицы, остаются варианты:
 - специализированные typed lock tables для критичных типов ресурсов;
-- общий lock registry с FK на review и проверкой существования/принадлежности ресурса в транзакционном command service;
+- общий lock registry с FK на WorkLogCorrection и проверкой существования/принадлежности ресурса в транзакционном command service;
 - гибрид: typed lock для anchor entities и общий registry для остальных зависимостей.
 
 Предпочтение — гибрид после проверки полноты closure. Точная схема lock registry остаётся открытым физическим решением до Physical ER. Активная уникальность должна обеспечиваться реальным UNIQUE-механизмом, а не только предварительным SELECT.
@@ -176,7 +176,7 @@ stage_code и decision ограничиваются согласованными
 - WorkLog по участнику/задаче/периоду;
 - downstream records по source FK и supersedes FK;
 - review по status, correction_id, project_id и stage;
-- lock registry по resource identity, review_id и active state;
+- lock registry по resource identity, work_log_correction_id и active state;
 - Ledger по Project, participant, balance_type, currency/unit и occurred_at;
 - Governance по decision, round_no, electorate и status.
 
@@ -237,12 +237,12 @@ stage_code и decision ограничиваются согласованными
 3. [Agreements, ContributionInput и Measurement](CLM_PHYSICAL_TABLES_AGREEMENT_INPUT_MEASUREMENT_MYSQL.md).
 4. [WorkLog, WorkLogCorrection и downstream review](CLM_PHYSICAL_TABLES_WORKLOG_REVIEW_MYSQL.md).
 5. [Verification, Acceptance, Contribution и Ledger](CLM_PHYSICAL_TABLES_RECOGNITION_LEDGER_MYSQL.md).
-6. [Project Decisions, Process Profiles и Governance](CLM_PHYSICAL_TABLES_GOVERNANCE_MYSQL.md).
+6. [Project Decisions, Process Profiles, Evidence и Governance](CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md).
 
 ### Прогресс
 
 - Полный каталог таблиц MVP подготовлен.
-- Поколоночные спецификации подготовлены для всех основных групп предметной модели.
+- Поколоночные спецификации подготовлены для всех основных групп предметной модели, включая Project Decisions, Profile Assignments, Evidence и Governance.
 - Технический механизм review lock registry описан как кандидат; его окончательная форма не утверждена.
 - Открытые типы, длины, каталоги кодов, точности DECIMAL и интервальные правила собраны в соответствующих документах.
 - DDL, MySQL migrations и тесты пока не создавались.
