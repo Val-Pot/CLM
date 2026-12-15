@@ -119,7 +119,7 @@ MySQL не имеет PostgreSQL-подобных partial unique indexes с пр
 3. Вычислить полный транзитивный dependency closure.
 4. Заблокировать/проверить sibling ContributionInput, общие Contribution, ContributionSource, Valuation и Ledger-объекты.
 5. Проверить, что ни один ресурс closure не принадлежит другому открытому review.
-6. Создать WorkLogCorrection, WorkLogCorrectionReview, lock records и полный начальный набор ReviewItem.
+6. Создать WorkLogCorrection, полный начальный набор ReviewItem и lock records. Review lifecycle и reviewer fields хранятся в WorkLogCorrection; отдельной бизнес-сущности WorkLogCorrectionReview в логической ER нет.
 7. Зафиксировать транзакцию.
 
 Операция атомарна. При ошибке всё откатывается.
@@ -238,6 +238,7 @@ stage_code и decision ограничиваются согласованными
 4. [WorkLog, WorkLogCorrection и downstream review](CLM_PHYSICAL_TABLES_WORKLOG_REVIEW_MYSQL.md).
 5. [Verification, Acceptance, Contribution и Ledger](CLM_PHYSICAL_TABLES_RECOGNITION_LEDGER_MYSQL.md).
 6. [Project Decisions, Process Profiles, Evidence и Governance](CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md).
+7. [Матрица физической целостности и межтабличных ограничений](CLM_PHYSICAL_INTEGRITY_MATRIX_MYSQL.md).
 
 ### Прогресс
 
@@ -251,4 +252,4 @@ stage_code и decision ограничиваются согласованными
 
 ### Следующий этап
 
-Свести все поколоночные документы в единую матрицу физической целостности: проверить каждую FK-цепочку, составные ключи Project/Workspace, nullable semantics, уникальность, CHECK, generated columns, неизменяемость и транзакционные инварианты. Отдельно закрыть открытые решения, затем провести независимую проверку Physical ER до начала DDL.
+Провести независимую проверку матрицы и всех поколоночных документов на полноту относительно логической ER: FK-цепочки, составные ключи Project/Workspace, nullable semantics, уникальность, CHECK, generated columns, неизменяемость и транзакционные инварианты. Затем закрыть оставшиеся решения и представить Physical ER на утверждение. DDL не создавать до этого утверждения.
