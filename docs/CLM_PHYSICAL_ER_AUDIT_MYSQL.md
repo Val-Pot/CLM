@@ -521,3 +521,21 @@ ContributionValuation разрешена только если все source Con
 Проверена историческая SQLite migration `db/migrations/0001_bootstrap.sql`: в ней есть только старые ProjectRole codes FOUNDER, CONTRIBUTOR, REVIEWER. Эти значения относятся к историческому прототипу, не являются нормативным MySQL seed и не закрывают R-01. Коды Project Manager, Observer, Consultant, Workspace Administrator, Platform Operator и все WorkspaceRole codes остаются неподтверждёнными. Переносить старые коды или создавать недостающие без подтверждения нельзя.
 
 Результаты: 52/52 таблицы физического каталога имеют ровно по одному ACL-разделу; 51 из них — предметные таблицы, одна — supporting BalanceType. Отсутствующих/лишних/дублированных табличных разделов нет.
+
+
+### 2.23. Подготовлен пакет решений по оставшимся ACL gaps
+
+Создан `docs/CLM_ACL_OPEN_DECISIONS.md`. В нём собраны 25 gap IDs из ACL-матрицы и два дополнительных conflict-of-interest вопроса (CO-01/CO-02). Для каждого приведены рекомендуемый вариант и альтернатива.
+
+Ключевые рекомендации:
+- создание Workspace — trusted onboarding; создание Project — отдельное `project.create` в Workspace scope;
+- Workspace settings и Project metadata — отдельные permissions, не расширять `workspace.member.manage` или `project.manage`;
+- Agreement early termination, Workspace archive, ContributionInput correction и Evidence detach — не включать в MVP без отдельного workflow;
+- справочники ContributionType, MeasurementMethod/MethodVersion и BalanceType вести через versioned deployment, без пользовательского CRUD;
+- ContributionInput и его Values считать immutable после регистрации; MeasurementRecord revision выполнять новой superseding записью по `measurement.create`;
+- role codes и seed mapping утвердить отдельно; старые SQLite seed codes не переносить автоматически;
+- self-verification и участие автора WorkLogCorrection в собственном review вынесены в отдельные CO-01/CO-02 решения.
+
+Предлагается добавить только три новых permissions сверх уже принятых ACL-AUD-01…12: `workspace.manage`, `project.create`, `project.metadata.manage`. Это предложение не утверждено и не внесено в Access Model/ER.
+
+**Статус:** пакет решений подготовлен для согласования. Неутверждённые команды остаются deny-by-default; Physical ER и DDL не утверждены/не создавались.
