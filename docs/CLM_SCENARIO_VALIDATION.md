@@ -10,7 +10,7 @@
 3. Факт регистрируется через ContributionInput. project_participant_id указывает участника, которому относится вклад; submitted_by_user_id — фактического автора.
 4. Исходные величины сохраняются в ContributionInputValue; специальные сведения — в ResourceProvision или IPProvision.
 5. Evidence связывается с фактом через ContributionInputEvidence.
-6. MeasurementRecord создаётся только при необходимости методики и сохраняет конкретную MethodVersion.
+6. MeasurementRecord создаётся только в EXTENDED/FULL, если правило требует измерения, и сохраняет конкретную MethodVersion.
 7. Acceptance создаётся, если предусмотрено правилом. Самоприёмка запрещена.
 8. Contribution и ContributionSource фиксируют признанный вклад и его основания.
 9. ContributionValuation создаётся только при отдельной необходимости оценки.
