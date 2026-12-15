@@ -35,7 +35,7 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 | work_log_id | BINARY(16) | NO | PK |
 | work_item_id | BINARY(16) | YES | FK → work_items; nullable |
 | project_participant_id | BINARY(16) | NO | FK → project_participants |
-| contribution_input_id | BINARY(16) | YES | FK → contribution_inputs; nullable |
+| contribution_input_id | BINARY(16) | YES | FK (project_participant_id, contribution_input_id) → contribution_inputs(project_participant_id, contribution_input_id); nullable для standalone WorkLog |
 | created_by_user_id | BINARY(16) | NO | FK → users; равен User project_participant |
 | started_at | DATETIME(6) | NO | UTC |
 | ended_at | DATETIME(6) | YES | UTC; если задан, не раньше started_at |
