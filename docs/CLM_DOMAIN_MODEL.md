@@ -26,7 +26,7 @@
 - **Управление проектом (расширенный контур):** GovernancePolicy, VotingWeightAssignment, GovernanceDecision, GovernanceElectorateEntry, GovernanceVote, GovernanceRandomDraw.
 - **Договорённости:** Agreement, AgreementParty, AgreementVersion, AgreementTerm, AgreementContributionRule.
 - **Регистрация фактов:** ContributionInput, ContributionInputValue, ResourceProvision, IPProvision, Evidence, ContributionInputEvidence.
-- **Измерение и признание:** WorkItem, WorkLog, MeasurementMethod, MethodVersion, MeasurementRecord, VerificationRecord, Acceptance, Contribution, ContributionSource.
+- **Измерение и признание:** WorkItem, WorkLog, WorkLogMeasurement, MeasurementMethod, MethodVersion, MeasurementRecord, MeasurementEvidence, VerificationRecord, Acceptance, Contribution, ContributionSource.
 - **Оценка и учёт:** ContributionValuation, ContributionLedgerEntry, LedgerCorrection, Balance, AuditEvent.
 
 SettlementPolicy, Settlement, Conversion и ProjectValuation остаются будущим контуром.
@@ -126,7 +126,7 @@ ContributionInput является первичной регистрацией �
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
 | WorkItem | Работа/задача проекта | id, project_id, title, description, status |
-| WorkLog | Запись о выполненной работе | id, work_item_id, project_participant_id, started_at, ended_at, quantity, unit |
+| WorkLog | Запись о выполненной работе участника проекта; привязка к WorkItem необязательна | id, work_item_id (nullable), project_participant_id, started_at, ended_at, quantity, unit |
 | WorkLogMeasurement | Распределение записи о работе по результату измерения | id, work_log_id, measurement_record_id, included_quantity |
 | MeasurementEvidence | Связь доказательства с результатом измерения | id, measurement_record_id, evidence_id, relation_description |
 | ResourceProvision | Типизированные сведения о ресурсе | id, contribution_input_id, resource_description, provision_mode, valid_from, valid_to, return_expected, terms_reference |
@@ -134,7 +134,7 @@ ContributionInput является первичной регистрацией �
 | Evidence | Метаданные и ссылка на подтверждающий материал | id, project_id, owner_user_id, evidence_type, storage_provider, uri_or_storage_key, filename, mime_type, size_bytes, checksum, description, created_at |
 | ContributionInputEvidence | Связь подтверждения с фактом | id, contribution_input_id, evidence_id, relation_description |
 
-WorkItem может иметь несколько WorkLog. WorkLogMeasurement связывает WorkLog и MeasurementRecord отношением M:N; included_quantity фиксирует количество работы, включённое в конкретный результат измерения. Одна пара WorkLog + MeasurementRecord представлена одной строкой связи, а несколько частей одной пары суммируются в included_quantity. Evidence подтверждает исходный факт через ContributionInputEvidence или результат измерения через MeasurementEvidence; MeasurementEvidence связывает MeasurementRecord и Evidence отношением M:N. В MVP бинарное содержимое хранится во внешнем защищённом хранилище; Evidence содержит источник хранения и защищённый URI. Модель допускает собственное хранилище CLM в будущем без изменения предметного смысла Evidence. Фиксируются имя файла, MIME-тип, размер и checksum, если доступны. Доступ к метаданным и к самому содержимому Evidence проверяется отдельно; знание URI само по себе не даёт права чтения. ResourceProvision различает пользование и передачу ресурса; IPProvision фиксирует согласованный режим предоставления прав, не устанавливая юридическую квалификацию автоматически.
+WorkItem может иметь несколько WorkLog, но WorkLog может существовать и без привязки к WorkItem. Project определяется через ProjectParticipant; если work_item_id указан, WorkItem должен относиться к тому же Project. WorkLogMeasurement связывает WorkLog и MeasurementRecord отношением M:N; included_quantity фиксирует количество работы, включённое в конкретный результат измерения. Одна пара WorkLog + MeasurementRecord представлена одной строкой связи. NULL в included_quantity означает включение всей величины WorkLog в это измерение; в таком случае для данного WorkLog не допускаются другие строки WorkLogMeasurement. При частичном распределении included_quantity задаётся явно, а сумма по всем измерениям не превышает WorkLog.quantity. Evidence подтверждает исходный факт через ContributionInputEvidence или результат измерения через MeasurementEvidence; MeasurementEvidence связывает MeasurementRecord и Evidence отношением M:N. В MVP бинарное содержимое хранится во внешнем защищённом хранилище; Evidence содержит источник хранения и защищённый URI. Модель допускает собственное хранилище CLM в будущем без изменения предметного смысла Evidence. Фиксируются имя файла, MIME-тип, размер и checksum, если доступны. Доступ к метаданным и к самому содержимому Evidence проверяется отдельно; знание URI само по себе не даёт права чтения. ResourceProvision различает пользование и передачу ресурса; IPProvision фиксирует согласованный режим предоставления прав, не устанавливая юридическую квалификацию автоматически.
 
 ### 3.6. Проверка и приёмка
 
@@ -301,7 +301,8 @@ User
 10. Закрытие Workspace или Project не должно уничтожать реестр и основания учёта.
 11. Даты действия версий и назначений должны позволять определить применимые условия на момент события.
 12. Критичные изменения должны фиксировать автора и время.
-13. WorkLogMeasurement может связывать только WorkLog и MeasurementRecord одного Project и одного ProjectParticipant. included_quantity выражается в WorkLog.unit; суммарное количество, распределённое по измерениям, не должно превышать WorkLog.quantity.
+13. WorkLog может не иметь WorkItem; его Project определяется через ProjectParticipant. Если WorkItem указан, он должен принадлежать тому же Project.
+14. WorkLogMeasurement может связывать только WorkLog и MeasurementRecord одного Project и одного ProjectParticipant. included_quantity выражается в WorkLog.unit. При частичном распределении сумма included_quantity по WorkLog не должна превышать WorkLog.quantity. NULL означает полное включение WorkLog в одну MeasurementRecord и запрещает другие связи WorkLogMeasurement для этой записи.
 
 ## 7. Зафиксированные ответы и ограничения модели
 
