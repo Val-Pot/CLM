@@ -624,3 +624,21 @@ ContributionValuation разрешена только если все source Con
 - ACL command matrix описывает назначение, отзыв и замену; FND-01/REV-01 constraints отражены в ACL manifest.
 - Первоначальные результаты 51/51 в разделах 1–11 остаются историческим снимком на дату того аудита. Они не утверждают поатрибутную проверку новой 52-й таблицы.
 - Новая таблица требует отдельной проверки FK, generated UNIQUE semantics, same-Project consistency и concurrency tests. DDL не создавался; Physical ER в целом не утверждена.
+
+
+## 14. Reviewer assignment — физическая same-Project проверка
+
+Проверены существующие физические опоры:
+- project_participants уже содержит project_id и candidate UNIQUE(project_id, project_participant_id);
+- project_role_assignments ссылается на ProjectParticipant, поэтому принадлежность role assignment к Project наследуется через participant;
+- work_logs содержит project_participant_id, но исходная редакция не имела project_id;
+- work_log_corrections ссылалась на source/replacement WorkLog без project-scoped candidate key;
+- reviewer assignment имела три независимых FK и потому не гарантировала, что Correction, reviewer, assigner и revoker принадлежат одному Project.
+
+**Вывод:** независимые FK недостаточны. Предложена цепочка composite FK через явный project_id в work_logs, work_log_corrections и reviewer_assignments. Дизайн добавлен в поколоночную спецификацию и матрицу целостности как candidate; PT-11 обновлён. Это намеренная денормализация scope key с декларативной проверкой FK.
+
+**Lock review:** Reviewer lifecycle требует Project anchor → Correction(s) sorted by PK → ProjectParticipant → ProjectRoleAssignment. Изменение membership/role не должно блокировать participant/role раньше связанных Correction assignments. Порядок PT-03 для downstream dependency closure остаётся отдельным; единый combined order для команды, одновременно затрагивающей оба агрегата, ещё требует проверки.
+
+**Concurrency acceptance scenarios:** 10 сценариев добавлены в матрицу целостности. Это спецификация будущих интеграционных тестов, а не результаты исполнения.
+
+**Не выполнено:** MySQL 8.4 DDL test, Python tests, runtime authorization tests, concurrency/deadlock tests, CI. DDL и миграции не создавались. PT-11 остаётся candidate.
