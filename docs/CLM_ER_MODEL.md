@@ -67,7 +67,7 @@
 
 Каждый Project относится ровно к одному Workspace.
 
-### 3.1.2. PROJECT_DECISION
+### 3.1.1. PROJECT_DECISION
 
 - project_decision_id — PK;
 - project_id — FK → PROJECT;
@@ -81,7 +81,7 @@
 
 Запись фиксирует обычное решение проекта, а не процедуру Governance voting. После фиксации содержимое не редактируется; изменение/отмена оформляется новой записью с supersedes_decision_id. Если решение меняет условия Agreement, оно не заменяет новую AgreementVersion.
 
-### 3.1.3. PROJECT_DECISION_PARTICIPANT
+### 3.1.2. PROJECT_DECISION_PARTICIPANT
 
 - project_decision_participant_id — PK;
 - project_decision_id — FK → PROJECT_DECISION;
@@ -96,7 +96,7 @@
 - ProjectDecision и ProjectParticipant должны относиться к одному Project;
 - acknowledgement фиксирует ознакомление/подтверждение позиции, но не является голосом и не формирует результат по весам или кворуму.
 
-### 3.1.1. PROJECT_PROCESS_PROFILE_VERSION
+### 3.1.3. PROJECT_PROCESS_PROFILE_VERSION
 
 - project_process_profile_version_id — PK;
 - project_id — FK → PROJECT;
