@@ -1,6 +1,6 @@
 # CLM — Каталог физической ER-модели MySQL
 
-**Статус:** рабочая редакция 0.1  
+**Статус:** рабочая редакция 0.2  
 **Целевая СУБД:** MySQL 8.4 LTS / InnoDB  
 **Основание:** CLM_DOMAIN_MODEL.md, CLM_ER_MODEL.md, CLM_ACCESS_MODEL.md, CLM_SCENARIO_VALIDATION.md, CLM_MVP_SCOPE.md, CLM_PROCESS_DEPTH_SPEC.md.  
 **Назначение:** полный инвентарный охват физической схемы и план её детализации. Документ не является DDL.
