@@ -21,7 +21,7 @@
 
 - **Идентичность и доступ:** User, Workspace, WorkspaceMember, WorkspaceRole, WorkspaceRoleAssignment.
 - **Проекты и участие:** Project, ProjectParticipant, ProjectRole, ProjectRoleAssignment, Permission, Delegation.\n- **Профили процессов:** ProjectProcessProfileVersion, ContributionInputProfileAssignment.
-- **Управление проектом:** GovernancePolicy, VotingWeightAssignment, GovernanceDecision, GovernanceElectorateEntry, GovernanceVote, GovernanceRandomDraw.
+- **Фиксация решений:** ProjectDecision, ProjectDecisionParticipant.\n- **Управление проектом (расширенный контур):** GovernancePolicy, VotingWeightAssignment, GovernanceDecision, GovernanceElectorateEntry, GovernanceVote, GovernanceRandomDraw.
 - **Договорённости:** Agreement, AgreementParty, AgreementVersion, AgreementTerm, AgreementContributionRule.
 - **Регистрация фактов:** ContributionInput, ContributionInputValue, ResourceProvision, IPProvision, Evidence, ContributionInputEvidence.
 - **Измерение и признание:** WorkItem, WorkLog, MeasurementMethod, MethodVersion, MeasurementRecord, Acceptance, Contribution, ContributionSource.
@@ -74,6 +74,15 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются б
 Изменение профиля Project не меняет привязку уже начатого процесса. Перевод незавершённого процесса на другую версию оформляется новой исторической ContributionInputProfileAssignment: предыдущая привязка закрывается, новая создаётся с тем же временным моментом границы, сохраняются автор и причина. Уже совершённые операции и их основания не удаляются и не переписываются. История позволяет определить версию профиля, действовавшую на каждом этапе.
 
 Профиль глубины задаёт набор стадий, но не создаёт AgreementContributionRule, не отменяет условия Agreement и не предоставляет полномочия доступа.
+
+### 3.2.2. Фиксация обычных решений проекта
+
+| Сущность | Ответственность | Основные атрибуты |
+|---|---|---|
+| ProjectDecision | Зафиксированное решение проекта без процедуры голосования CLM | id, project_id, title, decision_text, rationale, recorded_by_user_id, recorded_at, status, supersedes_decision_id |
+| ProjectDecisionParticipant | Участник, чьё участие в обсуждении/согласовании решения зафиксировано | id, project_decision_id, project_participant_id, participation_role, acknowledgement_status, acknowledged_at, comment |
+
+ProjectDecision предназначена для протоколирования обычного решения: что решено, кем зафиксировано, на каком основании и когда. ProjectDecisionParticipant фиксирует участников и факт ознакомления/подтверждения, если он требуется. Эта функция не является голосованием, не рассчитывает кворум и не выводит результат из весов участников. Запись после фиксации не переписывается; исправление или отмена оформляется новой связанной записью. Если решение изменяет договорные условия, соответствующая новая AgreementVersion всё равно оформляется отдельно.
 
 ### 3.3. Договорённости
 
@@ -221,7 +230,7 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | Agreement | имеет стороны/версии | AgreementParty / AgreementVersion | 1 : 1..N |
 | AgreementVersion | хранит тексты | raw_agreed_text / parameterized_agreed_text | 1 : 1 / 1 |
 | AgreementVersion | задаёт | AgreementContributionRule | 1 : 0..N |
-| ProjectParticipant | регистрирует | ContributionInput | 1 : 0..N |\n| Project | имеет версии | ProjectProcessProfileVersion | 1 : 1..N |\n| ProjectProcessProfileVersion | назначается процессу | ContributionInputProfileAssignment | 1 : 0..N |\n| ContributionInput | имеет историю профиля | ContributionInputProfileAssignment | 1 : 1..N |
+| ProjectParticipant | регистрирует | ContributionInput | 1 : 0..N |\n| Project | имеет версии | ProjectProcessProfileVersion | 1 : 1..N |\n| Project | фиксирует | ProjectDecision | 1 : 0..N |\n| ProjectDecision | перечисляет участников | ProjectDecisionParticipant | 1 : 0..N |\n| ProjectParticipant | участвует в фиксации решения | ProjectDecisionParticipant | 1 : 0..N |\n| ProjectProcessProfileVersion | назначается процессу | ContributionInputProfileAssignment | 1 : 0..N |\n| ContributionInput | имеет историю профиля | ContributionInputProfileAssignment | 1 : 1..N |
 | ContributionInput | содержит величины | ContributionInputValue | 1 : 0..N |
 | ContributionInput | имеет измерения | MeasurementRecord | 1 : 0..N |
 | ContributionInput | подтверждается | Evidence через ContributionInputEvidence | M : N |
