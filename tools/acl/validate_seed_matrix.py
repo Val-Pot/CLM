@@ -132,6 +132,8 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
         7: "PLATFORM_OPERATOR",
     }
     candidate_count = 0
+    candidate_base_count = 0
+    candidate_explicit_count = 0
     approved_grants = []
     for code, row in row_by_code.items():
         item = manifest_by_code.get(code)
@@ -163,6 +165,10 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
                 errors.append(f"{code}: invalid approval status for {role_code}")
             elif approval == "candidate":
                 candidate_count += 1
+                if grant.get("grant_type") in {"AUTO", "OWN"}:
+                    candidate_base_count += 1
+                elif grant.get("grant_type") == "EXPLICIT":
+                    candidate_explicit_count += 1
             else:
                 approved_grants.append({
                     "permission_code": code,
@@ -176,8 +182,12 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
     if not isinstance(approval_policy, dict):
         errors.append("approval_policy must be an object")
         approval_policy = {}
-    if approval_policy.get("pending_grant_count") != candidate_count:
-        errors.append("approval_policy.pending_grant_count does not match manifest")
+    if approval_policy.get("pending_mapping_count") != candidate_count:
+        errors.append("approval_policy.pending_mapping_count does not match manifest")
+    if approval_policy.get("candidate_base_seed_mapping_count") != candidate_base_count:
+        errors.append("approval_policy.candidate_base_seed_mapping_count does not match manifest")
+    if approval_policy.get("candidate_explicit_mapping_count") != candidate_explicit_count:
+        errors.append("approval_policy.candidate_explicit_mapping_count does not match manifest")
     approved_declared = approval_policy.get("approved_grants", [])
     approved_actual = sorted(approved_grants, key=lambda x: (x["permission_code"], x["role_code"]))
     approved_expected = sorted(
@@ -317,7 +327,7 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
         "manifest_status": manifest.get("manifest_status"),
         "seed_generation_enabled": manifest.get("effective_seed_generation"),
         "manifest_permissions": len(manifest.get("permissions", [])),
-        "pending_role_mappings": manifest.get("approval_policy", {}).get("pending_grant_count"),
+        "pending_role_mappings": manifest.get("approval_policy", {}).get("pending_mapping_count"),
         "pm_base_grants": sorted(pm_base),
         "errors": errors,
     }
