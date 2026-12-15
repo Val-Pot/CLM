@@ -121,7 +121,7 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 |---|---|---:|---|
 | contribution_input_id | BINARY(16) | NO | PK |
 | project_id | BINARY(16) | NO | FK → projects |
-| project_participant_id | BINARY(16) | NO | FK → project_participants; тот же Project |
+| project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id) |
 | agreement_contribution_rule_id | BINARY(16) | YES | FK → agreement_contribution_rules; nullable для сырого факта |
 | contribution_type_id | BINARY(16) | NO | FK → contribution_types |
 | input_kind | VARCHAR(64) ASCII | NO | Каталог кодов уточнить |
