@@ -44,18 +44,18 @@
 
 ## 3. Открытые вопросы, которые блокируют окончательное утверждение Physical ER
 
-### P-01. Неоднозначность ContributionSource allocation
+### P-01. ContributionSource allocation — РЕШЕНО
 
-ContributionInput может иметь несколько ContributionInputValue с одинаковой unit, но разными value_role. Текущая ContributionSource содержит allocated_value, unit и source_role, но не содержит ссылки на конкретную исходную величину и не хранит value_role.
+Пользователь согласовал точную ссылку на исходную величину через nullable FK `contribution_input_value_id` → `CONTRIBUTION_INPUT_VALUE`, при сохранении обязательного `contribution_input_id`.
 
-Следствие: при нескольких значениях одной единицы нельзя однозначно определить, к какому из них относится распределённая величина.
+Принятая семантика:
+- количественное/денежное распределение обязательно указывает конкретный ContributionInputValue;
+- качественное основание оставляет contribution_input_value_id, allocated_value и unit равными NULL;
+- составной FK (contribution_input_id, contribution_input_value_id) гарантирует принадлежность величины тому же ContributionInput;
+- единица и валюта распределения должны совпадать с исходной величиной;
+- сумма распределений по выбранному ContributionInputValue не превышает исходное значение; межстрочная проверка выполняется транзакционно с блокировкой строки ContributionInputValue.
 
-Варианты решения:
-1. добавить value_role в ContributionSource;
-2. добавить FK contribution_input_value_id → contribution_input_values;
-3. закрепить более строгое правило уникальности/однозначности ContributionInputValue в логической модели.
-
-До выбора решения DDL для ContributionSource не утверждать.
+Изменены логическая ER, поколоночная физическая спецификация Recognition/Ledger, каталог Physical ER и матрица целостности. Это принятое проектное решение; DDL пока не создавался.
 
 ### P-02. Approval provenance для GovernancePolicy
 
@@ -125,11 +125,12 @@ GOVERNANCE_ELECTORATE_ENTRY содержит applied_weight NOT NULL. Не оп�
 
 - Покрытие по именам: 53/53 таблиц; полная поатрибутная логическая основа подтверждена для 51/53. RESOURCE_PROVISION и IP_PROVISION пока определены только на диаграмме (P-10).
 - Несколько физико-логических формулировок уточнены и синхронизированы.
-- Выявлены содержательные неоднозначности: ContributionSource allocation (P-01), balance_type в LedgerEntry (P-09), а также неполнота логического определения двух typed provisions (P-10).
+- P-01 ContributionSource allocation закрыт согласованным решением и синхронизирован в логической ER, физической спецификации, каталоге и матрице.
+- Открытыми остаются P-09 balance_type в LedgerEntry и P-10 логическое определение ResourceProvision/IPProvision.
 - Ещё решения требуют явного закрытия: GovernancePolicy approval provenance, applied_weight для NOT_ELIGIBLE и физическая сериализация review locks.
 - Типы, временные интервалы, каталоги кодов и DECIMAL остаются открытыми.
 - Physical ER пока не готова к утверждению; DDL и миграции не начинать.
 
 ## 6. Следующий шаг
 
-Продолжить attribute-by-attribute сверку логической ER с каждой поколоночной спецификацией. Сначала закрыть P-01 на уровне проектного решения, не меняя логическую модель без согласования. Затем представить короткий список оставшихся решений, которые требуют ответа владельца продукта; не превращать весь перечень физических технических параметров в пользовательский опрос.
+Продолжить attribute-by-attribute сверку логической ER с каждой поколоночной спецификацией. P-01 закрыт. Следующими вынести на согласование P-09 (balance_type) и P-10 (ResourceProvision/IPProvision), затем закрыть технические параметры. Не создавать DDL до утверждения Physical ER.
