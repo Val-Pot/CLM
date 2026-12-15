@@ -51,7 +51,7 @@
 **После начала downstream-обработки**
 - Если хотя бы одна из перечисленных downstream-записей уже существует, обычное редактирование и отмена WorkLog запрещены. Попытка привязать WorkLog к уже обрабатываемому ContributionInput также немедленно блокирует запись.
 - Автор оформляет WorkLogCorrection с типом REPLACE или CANCEL и обязательной причиной. Исходная запись сохраняется; при REPLACE создаётся новая WorkLog того же Project и ProjectParticipant, а исходная получает статус SUPERSEDED. При CANCEL без замены исходная получает статус CANCELLED.
-- Если исходная WorkLog участвовала в WorkLogMeasurement, связи распределения не переносятся и не переписываются автоматически. Для нового WorkLog создаются отдельные распределения, если это применимо.
+- Если исходная WorkLog участвовала в WorkLogMeasurement, связи распределения не переносятся и не переписываются автоматически. Нельзя добавлять новые WorkLogMeasurement к уже зафиксированной MeasurementRecord. Если требуется пересчёт, создаётся новая MeasurementRecord с `supersedes_measurement_record_id`, указывающим на прежний результат; новые WorkLogMeasurement связывают новую WorkLog только с новой MeasurementRecord. Старый результат и его связи сохраняются.
 - Уже созданные VerificationRecord, MeasurementRecord, Acceptance, Contribution, ContributionValuation и Ledger не изменяются автоматически. Если исправление влияет на принятый результат, он пересматривается отдельной процедурой с собственным основанием и аудитом.
 
 **Проверка по профилям:**
