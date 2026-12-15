@@ -11,10 +11,11 @@
 4. Исходные величины сохраняются в ContributionInputValue; специальные сведения — в ResourceProvision или IPProvision.
 5. Evidence связывается с фактом через ContributionInputEvidence.
 6. MeasurementRecord создаётся только в EXTENDED/FULL, если правило требует измерения, и сохраняет конкретную MethodVersion.
-7. Acceptance создаётся, если предусмотрено правилом. Самоприёмка запрещена.
-8. Contribution и ContributionSource фиксируют признанный вклад и его основания.
-9. ContributionValuation создаётся только при отдельной необходимости оценки.
-10. ContributionLedgerEntry отражает учётное событие; Balance рассчитывается из реестра.
+7. Если предусмотрена проверка, VerificationRecord фиксирует её результат отдельно от принятия.
+8. Acceptance создаётся, если предусмотрено правилом. Самоприёмка запрещена.
+9. Contribution и ContributionSource фиксируют признанный вклад и его основания.
+10. ContributionValuation создаётся только в FULL и при отдельной необходимости оценки.
+11. ContributionLedgerEntry отражает учётное событие при наличии допустимого основания; Balance рассчитывается из реестра.
 
 Если AgreementContributionRule отсутствует, цепочка останавливается после регистрации ContributionInput и Evidence: MeasurementRecord, VerificationRecord, Acceptance и Contribution не создаются до появления применимого правила.
 
@@ -61,7 +62,7 @@
 - Evidence подтверждает предмет и факт предоставления.
 - MeasurementRecord создаётся только при необходимости методики.
 - Acceptance, Contribution, ContributionSource и LedgerEntry формируются по Agreement.
-- ContributionValuation создаётся только при отдельной необходимости оценки.
+- ContributionValuation создаётся только в FULL и при отдельной необходимости оценки.
 
 **Результат:** пользование ресурсом и передача собственности не смешиваются. Универсальная сущность Asset не вводится без подтверждённой необходимости.
 
@@ -227,7 +228,7 @@
 
 ### P8. Совместимость профиля и договорного правила
 
-- BASIC допускает регистрацию, Evidence, проверку и предусмотренную правилом Acceptance, но не MeasurementRecord.
+- BASIC допускает регистрацию и Evidence; VerificationRecord и Acceptance выполняются, если предусмотрены применимым правилом. MeasurementRecord недоступен.
 - EXTENDED дополнительно допускает MeasurementRecord при наличии MethodVersion и требования правила.
 - FULL дополнительно допускает ContributionValuation при наличии договорного основания.
 - Публикация AgreementContributionRule отклоняется, если она требует этап, недоступный текущему профилю Project.
@@ -235,7 +236,7 @@
 
 **Результат:** профиль и AgreementContributionRule не противоречат друг другу; профиль задаёт доступную глубину, а правило — необходимость конкретной операции.
 
-### P7. Разделение проверки и принятия\n\n- После регистрации факта и Evidence уполномоченный проверяющий при необходимости создаёт VerificationRecord.\n- Результат проверки: VERIFIED, NOT_VERIFIED или NEEDS_CLARIFICATION.\n- Acceptance создаётся отдельной операцией по AgreementContributionRule и не подменяется VerificationRecord.\n- VerificationRecord сам по себе не создаёт Contribution и не даёт права на Ledger.\n- Повторная проверка создаёт новую запись с ссылкой supersedes_verification_id; прежняя запись сохраняется.\n\n**Результат:** проверка доказательств и решение о принятии разделены в модели, истории и ACL.\n\n### P8. Совместимость профиля и договорного правила\n\n- BASIC допускает регистрацию и Evidence; VerificationRecord и Acceptance выполняются, если предусмотрены применимым правилом. MeasurementRecord недоступен.\n- EXTENDED дополнительно допускает MeasurementRecord при наличии MethodVersion и требования правила.\n- FULL дополнительно допускает ContributionValuation при наличии договорного основания.\n- Публикация AgreementContributionRule отклоняется, если она требует этап, недоступный текущему профилю Project.\n- Изменение профиля не пересчитывает старые факты и не изменяет уже совершённые операции.\n\n**Результат:** профиль и AgreementContributionRule не противоречат друг другу; профиль задаёт доступную глубину, а правило — необходимость конкретной операции.\n\n### C1. Разные типы вкладов в одном Project
+### C1. Разные типы вкладов в одном Project
 Проверяются труд, интеллектуальный результат, организационная работа, денежное поступление, предоставление ресурса и универсальный иной тип.
 - Каждый факт регистрируется через ContributionInput с соответствующим ContributionType.
 - Для денег исходная сумма и валюта фиксируются как факт, а не как ContributionValuation.
