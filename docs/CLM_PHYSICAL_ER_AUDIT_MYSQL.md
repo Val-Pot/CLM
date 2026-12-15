@@ -8,7 +8,7 @@
 ## 1. Проверка покрытия
 
 1. В актуальном каталоге Physical ER перечислена 51 предметная таблица MVP.
-2. Все 51 имя найдены в пяти поколоночных спецификациях: Identity/ACL — 14; Agreements/Input/Measurement — 11; Decisions/Evidence/Governance — 13; Recognition/Ledger — 9; WorkLog/Review — 5. Числа разделов суммируются в 52, поскольку `work_log_measurements` описан в составе WorkLog/Review и не дублируется в каталоге Measurement; уникальное покрытие каталога проверено отдельно: 51/51.
+2. Все 51 имя найдены в пяти поколоночных спецификациях: Identity/ACL — 14; Agreements/Input/Measurement — 11; Decisions/Evidence/Governance — 13; Recognition/Ledger — 7; WorkLog/Review — 6. Сумма разделов равна 51; уникальное покрытие каталога — 51/51.
 3. Техническая Review Lock Registry отдельно обозначена как техническая таблица, а не предметная сущность.
 4. Отдельная таблица WorkLogCorrectionReview не добавлена: review lifecycle хранится в WorkLogCorrection, а детализация — в WorkLogCorrectionReviewItem.
 5. Balance оставлен производным представлением; предпочтительный стартовый вариант — SQL VIEW.
