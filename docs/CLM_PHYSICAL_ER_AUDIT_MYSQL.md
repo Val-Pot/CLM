@@ -642,3 +642,20 @@ ContributionValuation разрешена только если все source Con
 **Concurrency acceptance scenarios:** 10 сценариев добавлены в матрицу целостности. Это спецификация будущих интеграционных тестов, а не результаты исполнения.
 
 **Не выполнено:** MySQL 8.4 DDL test, Python tests, runtime authorization tests, concurrency/deadlock tests, CI. DDL и миграции не создавались. PT-11 остаётся candidate.
+
+
+## 15. Закрытие combined lock order PT-03 + Reviewer lifecycle
+
+Ранее открытый вопрос об объединении PT-03 dependency closure order и Reviewer lifecycle order закрыт в документации и ACL manifest.
+
+Зафиксирован единый порядок:
+Project anchor → PT-03 typed resources → WorkLogCorrection → ReviewerAssignment → ReviewItem → ReviewLockRegistry → ProjectParticipant → ProjectRoleAssignment.
+
+Дополнительные правила:
+- команда пропускает неиспользуемые классы, но никогда не захватывает более ранний класс после более позднего;
+- Reviewer role/membership termination сначала получает Project anchor, затем current-reads affected Correction IDs, блокирует Correction/assignment rows sorted by binary PK, и только затем Participant/RoleAssignment;
+- команда, которая одновременно меняет downstream typed resources и Reviewer lifecycle, сначала блокирует PT-03 ресурсы;
+- межпроектные команды получают все Project anchors по ascending BINARY(16) project_id до любых дочерних locks;
+- deadlock/timeout требует rollback всей транзакции и ограниченного полного retry.
+
+ACL manifest lock_order и JSON Schema синхронизированы. Это закрывает design-level combined-order question; не доказывает отсутствие deadlocks в исполняемой реализации. Runtime MySQL concurrency tests, DB command implementation and CI remain pending.
