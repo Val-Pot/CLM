@@ -41,8 +41,9 @@
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
 | project_decision_participant_id | BINARY(16) | NO | PK |
-| project_decision_id | BINARY(16) | NO | FK → project_decisions |
-| project_participant_id | BINARY(16) | NO | FK → project_participants |
+| project_id | BINARY(16) | NO | Supporting scope column; не новый логический атрибут |
+| project_decision_id | BINARY(16) | NO | Composite FK (project_id, project_decision_id) → project_decisions(project_id, project_decision_id) |
+| project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id) |
 | participation_role | VARCHAR(32) ASCII | NO | AUTHOR, DISCUSSANT, APPROVER, INFORMED и расширяемый каталог |
 | acknowledgement_status | VARCHAR(24) ASCII | NO | NOT_REQUIRED, PENDING, ACKNOWLEDGED, DISAGREED |
 | acknowledged_at | DATETIME(6) | YES | UTC |
@@ -50,7 +51,7 @@
 
 Ограничения:
 - UNIQUE(project_decision_id, project_participant_id).
-- Decision и Participant принадлежат одному Project. В текущем составе колонок project_id отсутствует, поэтому два одиночных FK не гарантируют совпадение Project; до DDL выбрать supporting project_id + composite FK либо транзакционную проверку/trigger.
+- UNIQUE(project_id, project_decision_participant_id) — candidate key для scoped references при необходимости. Два composite FK гарантируют общий Project; project_id копируется из ProjectDecision в команде создания и не изменяется отдельно.
 - acknowledged_at обязателен при ACKNOWLEDGED/DISAGREED и NULL до ответа; точные переходы статуса проверяются командой.
 - Acknowledgement фиксирует ознакомление/позицию, не является голосом или результатом Governance.
 
@@ -81,15 +82,16 @@
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
 | contribution_input_profile_assignment_id | BINARY(16) | NO | PK |
-| contribution_input_id | BINARY(16) | NO | FK → contribution_inputs |
-| project_process_profile_version_id | BINARY(16) | NO | FK → project_process_profile_versions |
+| project_id | BINARY(16) | NO | Supporting scope column; не новый логический атрибут |
+| contribution_input_id | BINARY(16) | NO | Composite FK (project_id, contribution_input_id) → contribution_inputs(project_id, contribution_input_id) |
+| project_process_profile_version_id | BINARY(16) | NO | Composite FK (project_id, project_process_profile_version_id) → project_process_profile_versions(project_id, project_process_profile_version_id) |
 | valid_from | DATETIME(6) | NO | UTC |
 | valid_to | DATETIME(6) | YES | UTC; > valid_from |
 | assigned_by_user_id | BINARY(16) | NO | FK → users |
 | reason | TEXT | NO | Основание назначения/перевода |
 
 Ограничения:
-- ContributionInput и ProfileVersion принадлежат одному Project.
+- UNIQUE(project_id, contribution_input_profile_assignment_id) — candidate key для scoped references. Два composite FK гарантируют один Project; project_id копируется из ContributionInput в транзакции создания/перевода и отдельно не редактируется.
 - Для одного ContributionInput допускается не более одной текущей строки valid_to IS NULL.
 - Интервалы одной привязки не пересекаются и образуют непрерывную последовательность при переводе.
 - При создании ContributionInput начальная assignment создаётся атомарно с ним и фиксирует версию профиля, действовавшую в этот момент.
@@ -129,13 +131,14 @@
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
 | contribution_input_evidence_id | BINARY(16) | NO | PK |
-| contribution_input_id | BINARY(16) | NO | FK → contribution_inputs |
-| evidence_id | BINARY(16) | NO | FK → evidence |
+| project_id | BINARY(16) | NO | Supporting scope column; не новый логический атрибут |
+| contribution_input_id | BINARY(16) | NO | Composite FK (project_id, contribution_input_id) → contribution_inputs(project_id, contribution_input_id) |
+| evidence_id | BINARY(16) | NO | Composite FK (project_id, evidence_id) → evidence(project_id, evidence_id) |
 | relation_description | TEXT | YES | |
 
 Ограничения:
 - UNIQUE(contribution_input_id, evidence_id).
-- Evidence и ContributionInput принадлежат одному Project. В текущем составе колонок project_id отсутствует, поэтому совпадение Project требует транзакционной проверки/trigger либо supporting project_id + composite FK.
+- UNIQUE(project_id, contribution_input_evidence_id) — candidate key при необходимости scoped references. Два composite FK гарантируют общий Project; project_id копируется из ContributionInput в команде создания.
 - M:N связь подтверждает исходный факт, не измерение.
 
 ## 8. MEASUREMENT_EVIDENCE
@@ -143,13 +146,14 @@
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
 | measurement_evidence_id | BINARY(16) | NO | PK |
-| measurement_record_id | BINARY(16) | NO | FK → measurement_records |
-| evidence_id | BINARY(16) | NO | FK → evidence |
+| project_id | BINARY(16) | NO | Supporting scope column; не новый логический атрибут |
+| measurement_record_id | BINARY(16) | NO | Composite FK (project_id, measurement_record_id) → measurement_records(project_id, measurement_record_id) |
+| evidence_id | BINARY(16) | NO | Composite FK (project_id, evidence_id) → evidence(project_id, evidence_id) |
 | relation_description | TEXT | YES | |
 
 Ограничения:
 - UNIQUE(measurement_record_id, evidence_id).
-- Evidence и MeasurementRecord принадлежат одному Project; Project измерения определяется через ContributionInput. В текущем составе колонок project_id отсутствует, поэтому совпадение Project требует транзакционной проверки/trigger либо supporting project_id + composite FK.
+- UNIQUE(project_id, measurement_evidence_id) — candidate key при необходимости scoped references. Два composite FK гарантируют общий Project; project_id копируется из MeasurementRecord в команде создания.
 - M:N связь подтверждает именно результат измерения и не заменяет ContributionInputEvidence.
 
 ## 9. GOVERNANCE_POLICIES
@@ -239,8 +243,9 @@
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
 |---|---|---:|---|
 | governance_electorate_entry_id | BINARY(16) | NO | PK |
-| governance_decision_id | BINARY(16) | NO | FK → governance_decisions |
-| project_participant_id | BINARY(16) | NO | FK → project_participants |
+| project_id | BINARY(16) | NO | Supporting scope column; не новый логический атрибут |
+| governance_decision_id | BINARY(16) | NO | Composite FK (project_id, governance_decision_id) → governance_decisions(project_id, governance_decision_id) |
+| project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id) |
 | applied_weight | DECIMAL(p,s) | NO | Снимок веса |
 | eligibility_status | VARCHAR(24) ASCII | NO | ELIGIBLE / NOT_ELIGIBLE либо каталог |
 | eligibility_reason | TEXT | NO | Основание включения/исключения |
@@ -248,7 +253,7 @@
 
 Ограничения:
 - UNIQUE(governance_decision_id, project_participant_id).
-- Participant принадлежит тому же Project, что и Decision. В текущем составе колонок project_id отсутствует; UNIQUE(decision, participant) обеспечивает только уникальность пары, но не межпроектную принадлежность. До DDL выбрать supporting project_id + composite FK либо транзакционную проверку/trigger.
+- UNIQUE(project_id, governance_electorate_entry_id) — candidate key при необходимости scoped references. Два composite FK гарантируют общий Project; project_id копируется из GovernanceDecision при открытии snapshot и далее неизменяем.
 - Snapshot создаётся при открытии и после открытия неизменяем.
 - applied_weight фиксирует вес на момент открытия. Для NOT_ELIGIBLE без действующего VotingWeightAssignment сохраняется `0`; запись остаётся в snapshot, но не входит ни в числитель, ни в знаменатель.
 - Кворум: denominator — сумма applied_weight ELIGIBLE; numerator — вес участников, чья последняя действующая версия текущего раунда перед закрытием имеет vote_status ACTIVE и vote_value равен option key либо ABSTAIN. ABSTAIN учитывается в участии, но не в вариантах. Это согласованная семантика PD-10/P-12.
