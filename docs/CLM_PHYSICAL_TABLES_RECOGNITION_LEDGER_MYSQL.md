@@ -159,12 +159,12 @@
 | occurred_at | DATETIME(6) | NO | UTC |
 | recorded_at | DATETIME(6) | NO | UTC |
 | source_reference | VARCHAR(255) или TEXT | NO | Формат ссылки уточнить |
-| reason | TEXT | YES | Для записей без Contribution обязателен |
+| reason | TEXT | YES | Необязательное пояснение; обязательная причина LedgerCorrection хранится отдельно |
 | created_by_user_id | BINARY(16) | NO | FK → users |
 
 Ограничения:
 - ProjectParticipant и Contribution, если указан, принадлежат project_id.
-- contribution_id может быть NULL для допустимой корректирующей записи; при NULL обязательны reason и source_reference.
+- contribution_id может быть NULL для допустимой корректирующей записи. source_reference остаётся обязательным атрибутом LedgerEntry; отдельная обязательность reason для такой записи логической ER не установлена.
 - Запись после проведения append-only; UPDATE/DELETE запрещены.
 - Исправление только через ContributionLedgerCorrection.
 - Не добавлять reverses_entry_id: связь сторно/замены хранится только в LedgerCorrection.
