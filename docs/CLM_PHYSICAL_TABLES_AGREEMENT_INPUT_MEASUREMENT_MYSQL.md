@@ -47,8 +47,8 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 | agreement_id | BINARY(16) | NO | FK → agreements |
 | version_no | INT UNSIGNED | NO | UNIQUE(agreement_id, version_no), > 0 |
 | status | VARCHAR(32) ASCII | NO | Каталог статусов уточнить |
-| valid_from | DATE или DATETIME(6) | NO | Явно согласованное начало; семантику DATE vs instant подтвердить |
-| valid_to | DATE или DATETIME(6) | YES | Явно согласованное окончание; не вычислять из текста |
+| valid_from | DATE | NO | Явно согласованная календарная дата начала действия |
+| valid_to | DATE | YES | Явно согласованная календарная дата окончания; не вычислять из текста |
 | raw_agreed_text | LONGTEXT | NO | Полный исходный текст |
 | parameterized_agreed_text | LONGTEXT | NO | Полный текст с согласованными значениями |
 | raw_text_hash | VARBINARY(64) | YES | Алгоритм/формат хеша уточнить |
@@ -249,7 +249,7 @@ Agreement принадлежит одному Project. Добавить UNIQUE(p
 
 ## 15. Открытые решения до DDL
 
-1. Тип периода AgreementVersion: DATE или DATETIME(6), и разрешённые правила пересечения/смены версий.
+1. Разрешённые правила пересечения/смены AgreementVersion; тип даты зафиксирован как DATE согласно логической семантике календарной даты.
 2. Полный каталог agreement_type, status, party_role, term_type, input_kind, contribution_type status и measurement status.
 3. Физическая модель AgreementTerm.value для разных term_type.
 4. Алгоритм и физический формат текстовых хешей AgreementVersion.
