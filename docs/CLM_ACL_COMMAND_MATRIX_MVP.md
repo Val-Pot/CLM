@@ -731,3 +731,95 @@
 С учётом предыдущих 29 таблиц документированный проход охватывает 38 из 51 предметной таблицы.
 
 Открытые ACL gaps: E-01/E-02/E-03 (редактирование метаданных и detach Evidence); отдельно делегированное attach к чужому Input; точные правила конфликта интересов для reviewer WorkLogCorrection. До решения — deny by default. WorkLog correction/review permissions и lock closure остаются раздельными; review permissions не заменяют stage-specific permissions.
+
+
+## 2.39. VERIFICATION_RECORDS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание VerificationRecord | contribution_input.verify | Назначенный Reviewer/уполномоченный Project actor → ContributionInput | Project | Проверка факта и Evidence не равна Acceptance; проверить parent visibility, Evidence metadata/content отдельно; self-verification определяется Agreement/Project policy, универсального запрета в ER нет | Обязательный AuditEvent |
+| Просмотр VerificationRecord | Наследуется от contribution_input.view_own / contribution_input.view_project или contribution.review.view внутри correction closure | Actor → VerificationRecord | Project | Только связанный Input; бинарное Evidence требует evidence.view | По политике чтения |
+| Повторная проверка/пересмотр | contribution_input.verify | Уполномоченный Reviewer → новая VerificationRecord | Project | Предыдущая запись SUPERSEDED; новая с supersedes_verification_id; один непосредственный successor; Input тот же | Обязательный AuditEvent |
+| Изменение/удаление существующей записи | Запрещено | — | — | Только новая superseding запись | — |
+
+## 2.40. ACCEPTANCES
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание Acceptance | acceptance.decide | Назначенный Reviewer/Acceptor → ContributionInput | Project | Самоприёмка запрещена: decided_by_participant_id != participant исходного Input; делегирование приёмки в MVP запрещено | Обязательный AuditEvent |
+| Просмотр Acceptance | Наследуется от contribution_input.view_own / contribution_input.view_project; Reviewer дополнительно contribution.review.view в correction closure | Actor → Acceptance | Project | Доступ только к parent Input; собственное участие не даёт доступа к другим участникам | По политике чтения |
+| Пересмотр решения | acceptance.decide | Уполномоченный Acceptor → новая Acceptance | Project | Старая запись SUPERSEDED; новая с supersedes_acceptance_id; один непосредственный successor; повторно проверить запрет самоприёмки | Обязательный AuditEvent |
+| Изменение/удаление существующего решения | Запрещено | — | — | Только новая superseding Acceptance | — |
+
+## 2.41. CONTRIBUTIONS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Признание Contribution | contribution.recognize | Уполномоченный Project actor → новый Contribution | Project | Только на основании допустимых Input/Measurement/Acceptance; все источники должны иметь исторический ProfileAssignment FULL для valuation; проверить все source rules, allocations и lock closure | Обязательный AuditEvent |
+| Просмотр Contribution | Наследуется от разрешённой Project/object visibility по ACL-AUD-07 | Actor → Contribution | Project | Founder — Project scope; PM/Reviewer — назначенные полномочия/dependency closure; Contributor — собственные и явно открытые данные; Observer — явно разрешённое чтение | По политике чтения |
+| Пересмотр/замена Contribution | contribution.recognize | Уполномоченный Project actor → новая Contribution | Project | Ссылка supersedes_contribution_id; тот же Project/Participant/ContributionType; старая версия SUPERSEDED; одна непосредственная successor; provenance источников сохраняется | Обязательный AuditEvent |
+| Отзыв без замены | contribution.recognize | Уполномоченный Project actor → Contribution | Project | WITHDRAWN только отдельным обоснованным решением; не удалять источники и историю | Обязательный AuditEvent |
+| Изменение/удаление существующего Contribution | Запрещено | — | — | Новая версия или withdrawal | — |
+
+## 2.42. CONTRIBUTION_SOURCES
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание Source allocations | Системная часть contribution.recognize | System → ContributionSource set | Project | Проверить Contribution и Input в одном Project; InputValue принадлежит тому же Input; сумма активных allocations не превышает source value; lock InputValue и Project anchor | Аудит в составе recognition |
+| Просмотр Source links | Наследуется от разрешённого чтения Contribution и parent ContributionInput | Actor → ContributionSource | Project | Показывать только источники, доступные Actor; не раскрывать чужие Input через ссылку | По политике чтения |
+| Изменение allocation / состава источников | Не UPDATE; новая Contribution version через contribution.recognize | Actor/System → новый Source set | Project | Предыдущий Source set остаётся историческим; суммарные allocations проверяются под lock | Обязательный AuditEvent |
+| Физическое удаление/перезапись | Запрещено после признания | — | — | Исторический provenance сохраняется | — |
+
+## 2.43. CONTRIBUTION_VALUATIONS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание Valuation | valuation.create | Уполномоченный Project actor → ContributionValuation | Project | Все source Input имеют историческую ProfileAssignment FULL; valuation_required всех source rules должно совпадать; конфликт блокирует; валюта/unit и basis фиксируются | Обязательный AuditEvent |
+| Просмотр Valuation | Наследуется от разрешённой видимости соответствующей Contribution по ACL-AUD-07 | Actor → Valuation | Project | Не вводить отдельное valuation.view; право чтения не даёт create/withdraw | По политике чтения |
+| Пересмотр оценки | valuation.create | Уполномоченный actor → новая Valuation | Project | Старая SUPERSEDED; новая с supersedes_valuation_id; сохраняются Contribution/lineage, currency_or_unit и valuation_basis; одна непосредственная successor | Обязательный AuditEvent |
+| Отзыв оценки без замены | valuation.create | Уполномоченный actor → Valuation | Project | WITHDRAWN; обязательная причина в AuditEvent; не считать отзывом Contribution | Обязательный AuditEvent |
+| Изменение/удаление содержимого оценки | Запрещено | — | — | Только новая valuation или withdrawal | — |
+
+## 2.44. BALANCE_TYPES
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Чтение справочника | В составе разрешённого Ledger view | Actor → BalanceType | Project/catalog | Не даёт доступ к LedgerEntry | По политике чтения |
+| Создание/изменение/retire кода | **GAP L-01:** владелец справочника и catalog permission не определены | Trusted catalog administrator → BalanceType | Platform/config | Код не переиспользовать, используемые значения не удалять/не менять смысл | До определения — только versioned config path |
+| Удаление используемого BalanceType | Запрещено | — | — | Исторические LedgerEntry сохраняют FK | — |
+
+## 2.45. CONTRIBUTION_LEDGER_ENTRIES
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Первичная posting при recognition | Системная часть contribution.recognize | System → LedgerEntry | Project | Нельзя принимать произвольный Ledger payload; posting следует из признанного Contribution и согласованных правил; одна транзакция с recognition | Audit в составе recognition |
+| Другие системные posting | Только соответствующая доменная команда и её permission | System → LedgerEntry | Project | Каждая запись имеет доменное основание; не использовать ручной generic posting | Обязательный AuditEvent |
+| Просмотр собственного Ledger | ledger.view_own + активное ProjectParticipant | User → LedgerEntry собственного участника | Project | Own-read прекращается при выходе из Project | По политике чтения |
+| Просмотр Ledger проекта | ledger.view_project | Project actor → LedgerEntry | Project | Только разрешённый Project; не даёт права корректировки | По политике чтения |
+| Ручное создание/изменение/удаление | Запрещено | — | — | LedgerEntry immutable; произвольный CRUD отсутствует | — |
+| Исправление | ledger.adjust только через LedgerCorrection (см. следующую таблицу) | Actor → correction workflow | Project | Не UPDATE source entry | Обязательный AuditEvent |
+
+## 2.46. CONTRIBUTION_LEDGER_CORRECTIONS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание LedgerCorrection | ledger.adjust | Уполномоченный Project actor → LedgerCorrection | Project | Только current effective source; source не исправлялся ранее; full reversal обязателен, replacement optional; одинаковые Project/Participant/balance_type и форма измерения; atomic source+reversal+replacement+correction | Обязательный AuditEvent |
+| Просмотр Correction и причины | Наследуется от ledger.view_own / ledger.view_project соответствующей записи | Actor → LedgerCorrection | Project | Не вводить отдельное permission; видимость обеих legs и причины согласована с source Ledger visibility | По политике чтения |
+| Повторная коррекция | ledger.adjust | Уполномоченный actor → новая Correction на текущую replacement leg | Project | Оригинал immutable; исправлять можно только текущую effective leg, не исходный уже компенсированный entry | Обязательный AuditEvent |
+| Изменение/удаление Correction | Запрещено | — | — | Только новая Correction chain | — |
+
+## 3. Обновлённое состояние первого прохода
+
+Добавлены 8 предметных таблиц:
+- verification_records;
+- acceptances;
+- contributions;
+- contribution_sources;
+- contribution_valuations;
+- balance_types;
+- contribution_ledger_entries;
+- contribution_ledger_corrections.
+
+Balance остаётся SQL VIEW в MVP и не считается отдельной предметной таблицей.
+
+Итого документированный пооперационный проход: 46/51 предметных таблиц. Открытый вопрос L-01: владелец и permission для управления справочником BalanceType. Также нужно подтвердить project-level self-verification policy; логическая модель не устанавливает универсальный запрет самопроверки, в отличие от самоприёмки.
