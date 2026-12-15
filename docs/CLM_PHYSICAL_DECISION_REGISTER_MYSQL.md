@@ -65,7 +65,7 @@
 1. Предметные решения PD-01…PD-10 согласованы; PD-04 требует завершить физическое отображение после инвентаризации term_type, PD-05 — сверить семантику полей MethodVersion, PD-08 — детализировать расписание действия Policy.
 2. Завершить детализацию PT-01…PT-10: UUID codec, точность DECIMAL, lock whitelist/order, JSON schemas, каталоги кодов, upload limits, random draw protocol, retention и deployment.
 3. Синхронизировать все поколоночные спецификации, логическую ER, каталог и матрицу целостности.
-4. Провести повторную сверку всех 51 предметной MVP-таблицы, supporting reference tables, candidate keys, FK, CHECK, generated keys, индексов, history, ACL и транзакций.
+4. Провести повторную сверку всех 52 предметных MVP-таблиц, supporting reference tables, candidate keys, FK, CHECK, generated keys, индексов, history, ACL и транзакций.
 5. Представить Physical ER на утверждение.
 6. Только после явного утверждения создавать MySQL DDL, forward-only migrations и интеграционные тесты.
 
