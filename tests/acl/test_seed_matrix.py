@@ -63,6 +63,18 @@ class ACLSeedMatrixTests(unittest.TestCase):
     def test_observer_work_log_project_read_is_explicit(self):
         self.assertEqual(self.by_code["work_log.view_project"]["role_5"], "EXPLICIT")
 
+    def test_conditional_project_wide_reads_are_explicit(self):
+        codes = (
+            "contribution_input.view_project",
+            "measurement.view",
+            "ledger.view_project",
+            "project.decision.view",
+            "governance.decision.view",
+        )
+        for code in codes:
+            for role_index in (3, 4, 5):
+                self.assertEqual(self.by_code[code][f"role_{role_index}"], "EXPLICIT", code)
+
     def test_authorization_test_spec_has_40_cases(self):
         import re
         ids = set(re.findall(r"ACL-SEED-(\d{3})", self.test_spec))
