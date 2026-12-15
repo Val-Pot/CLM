@@ -246,27 +246,24 @@ CHECK не заменяет:
 
 ## 7. Открытые решения перед утверждением Physical ER
 
-1. UUIDv4 или UUIDv7, canonical byte order и единый codec.
-2. DECIMAL(p,s) по каждому количеству, сумме, весу, allocation и измерению.
-3. Полные enum-like каталоги и CHECK для status/result/decision/action codes.
-4. Физическая форма AgreementTerm.value.
-5. Полная схема JSON и schema version для parameters_json, decision_rules, options, result.
-6. Определение ACTIVE для Membership/Participant/Assignments и conditional unique keys.
-7. Разрешённость интервалов AgreementVersion и GovernancePolicy; порядок публикации будущей версии.
-8. Тип DATE или DATETIME(6) для ResourceProvision и MethodVersion; IPProvision уже использует календарные DATE по логической семантике.
-9. WorkLogCorrection lock registry: общий, typed или гибридный; FK на WorkLogCorrection; полный whitelist resource types; DDL-тесты Project anchor serialization, deterministic anchor-lock ordering и generated unique keys.
-10. Balance: SQL VIEW в MVP или cache/snapshot после нагрузочного измерения.
-11. Как определяется balance_type из LedgerEntry: отдельная колонка логической ER не предусмотрена; требуется versioned mapping entry_type → balance_type либо отдельное согласование изменения модели.
-12. Ограничение чисел WorkLog.quantity и included_quantity; поведение NULL и частичного распределения.
-13. Формат hash/checksum и MIME/size limits Evidence.
-14. Стратегия audit retention и DB principal/trigger для append-only.
-15. Реальный deployment topology, backup/PITR, migration runner и необходимость переноса существующих SQLite данных.
-16. Значение applied_weight для NOT_ELIGIBLE участника без действующего VotingWeightAssignment.
-17. Допустимо ли одновременное наличие quantity/unit и amount/currency в одной LedgerEntry или эти формы взаимоисключающие.
-18. GovernancePolicy approval provenance: достаточно ли AuditEvent и статуса или требуется явная ссылка на GovernanceDecision/результат одобрения; логическая ER пока не содержит такого FK.
-19. P-10: подтвердить включение ResourceProvision/IPProvision в MVP и определить их сущности, атрибуты и lifecycle в логической ER либо исключить их из Physical ER до согласования.
-20. P-11: определить применимость ContributionValuation для Contribution, объединяющего ContributionInput с разными ProfileAssignment или AgreementContributionRule; не выводить её из текущего Project profile.
-21. P-12: уточнить, vote_value хранит option key/ABSTAIN или ACTIVE/ABSTAIN; если нет option key, требуется отдельное поле для выбора варианта.
+1. UUIDv7 и canonical RFC byte order согласованы; до DDL зафиксировать codec implementation и golden test vectors.
+2. DECIMAL(p,s), диапазоны, знак и округление для WorkLog quantity/included_quantity, ContributionInputValue, MeasurementRecord, allocations, valuation, Ledger и voting weight.
+3. Полные каталоги статусов, результатов, типов вкладов, term_type, input_kind, entry_type, balance_type, source_role, evidence_type/storage_provider, role/permission mappings и governance decision codes.
+4. PD-04: физическое отображение AgreementTerm.value. Текущий каталог содержит ставку за нормо-час и коэффициент риска; типизированный вариант rate_amount + currency_code либо risk_coefficient предложен, но требует подтверждения.
+5. JSON schemas/version, root types, required keys и backwards compatibility для parameters_json, AgreementTerm.parameters, decision_rules, options/result, MethodVersion.definition и WorkLogRevision.previous_values.
+6. Active membership/participant semantics, generated active keys и разрешённость пересечений role/weight/profile assignments.
+7. AgreementVersion и GovernancePolicy: правила открытых/пересекающихся периодов и scheduled future publication; для AgreementVersion тип DATE уже согласован.
+8. MethodVersion.valid_from/valid_to: DATE или DATETIME(6) по смыслу; MethodVersion.definition: JSON object или документированный текст/DSL.
+9. WorkLogCorrection lock registry: гибрид Project serialization anchor + typed FK утверждён; whitelist typed resource columns и полный deterministic lock order ещё определить.
+10. DDL-тесты MySQL 8.4 для generated columns, nullable unique keys, CHECK, self/composite FKs, cyclic FK ordering, lock registry и ReviewItem stage-level uniqueness.
+11. Межпроектная целостность для association tables без project_id: выбрать единый подход supporting project_id + composite FK либо command-level transaction/trigger; включает ProjectDecisionParticipant, ContributionInputProfileAssignment, AgreementParty, ContributionInputEvidence, MeasurementEvidence, GovernanceElectorateEntry и другие cross-project pairs.
+12. WorkLogMeasurement: механизм, который запрещает NULL full-inclusion вместе с любыми другими links того же WorkLog; точная пара quantity/unit и допустимость NULL quantity.
+13. AgreementVersion text hashes: algorithm/storage format; максимальный размер raw/parameterized text.
+14. Evidence: MIME allowlist, max size, storage URI/key normalization; SHA-256 и BINARY(32) digest согласованы.
+15. Append-only retention, AuditEvent retention period, archive policy and DB principal/trigger privileges.
+16. Deployment topology, backup/PITR, migration runner and operational migration policy; ранние SQLite prototypes не означают approval MySQL DDL.
+17. Ledger: знаки и правила reversal по entry_type, source_reference format, exact correction leg consistency and source-role uniqueness.
+18. WorkLog review: transaction isolation, deadlock/retry policy, concurrent review-open/downstream-write/review-close tests.
 
 ## 8. Контрольные расхождения и исправления, внесённые при сверке
 
