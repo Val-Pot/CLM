@@ -60,6 +60,9 @@ class ACLSeedMatrixTests(unittest.TestCase):
     def test_founder_does_not_inherit_contributor_own_grants(self):
         self.assertFalse(any(row["role_1"] == "OWN" for row in self.rows))
 
+    def test_observer_work_log_project_read_is_explicit(self):
+        self.assertEqual(self.by_code["work_log.view_project"]["role_5"], "EXPLICIT")
+
     def test_authorization_test_spec_has_40_cases(self):
         import re
         ids = set(re.findall(r"ACL-SEED-(\d{3})", self.test_spec))
