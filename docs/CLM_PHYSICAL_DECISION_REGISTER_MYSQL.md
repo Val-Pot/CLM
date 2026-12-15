@@ -108,3 +108,14 @@
 - **PT-10 Migrations:** versioned forward-only migration runner; history version/checksum/time/result; запуск отдельным deployment step, не при старте приложения; backup перед migration; CI clean-install/upgrade и restore tests до production.
 
 Статусы PENDING в таблицах выше означают только оставшуюся техническую детализацию (precision, ranges, code inventory, schema field definitions, closure validation, legal retention period, infrastructure details), а не отсутствие согласия с выбранным вариантом.
+
+
+### PT-11 — WorkLogCorrection Reviewer assignment history
+
+| ID | Область | Кандидатное решение | Статус |
+|---|---|---|---|
+| PT-11 | `work_log_correction_reviewer_assignments` | Отдельная предметная history table; FK на WorkLogCorrection и ProjectParticipant reviewer/assigner; generated active_correction_id + UNIQUE для одного активного назначения; same-Project, active role/membership и CO-02 проверяются транзакционной command boundary; revoke/reassignment атомарны | LOGICAL ENTITY APPROVED; COLUMN/INDEX/FK DESIGN CANDIDATE; DDL PENDING |
+
+- Assignment history не создаёт отдельную сущность WorkLogCorrectionReview: lifecycle и ReviewItem остаются в существующих таблицах.
+- Потеря роли REVIEWER или active ProjectParticipant должна атомарно закрыть активное назначение, иначе уникальный active key будет блокировать последующее назначение.
+- MySQL 8.4 generated-column UNIQUE feasibility и транзакционные гонки требуется подтвердить интеграционными тестами до DDL.
