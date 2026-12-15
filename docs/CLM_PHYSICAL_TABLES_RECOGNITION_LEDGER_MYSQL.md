@@ -124,7 +124,7 @@
 | contribution_valuation_id | BINARY(16) | NO | PK |
 | contribution_id | BINARY(16) | NO | FK → contributions |
 | amount | DECIMAL(p,s) | NO | Точность и знак уточнить |
-| currency_or_unit | VARCHAR(16) ASCII | NO | Код валюты или единицы |
+| currency_or_unit | VARCHAR(64) ASCII | NO | Код валюты или единицы; длина согласована с unit catalogs |
 | valuation_basis | VARCHAR(64) ASCII или TEXT | NO | Форма кода/описания уточнить |
 | valued_at | DATETIME(6) | NO | UTC |
 | agreement_version_id | BINARY(16) | YES | FK → agreement_versions |
@@ -236,7 +236,7 @@
 
 ## 11. Ключевые транзакционные команды
 
-### 10.1. Признание Contribution
+### 11.1. Признание Contribution
 
 В одной транзакции:
 1. Заблокировать ContributionInput и применимые Acceptance/правило.
@@ -246,14 +246,14 @@
 5. Проверить сумму allocations по каждому ContributionInput в той же unit/value_role.
 6. Зафиксировать все записи атомарно.
 
-### 10.2. Пересмотр Contribution / Valuation
+### 11.2. Пересмотр Contribution / Valuation
 
 - Новая версия создаётся отдельной строкой.
 - Проверить supersedes chain, identity, basis и unit/currency.
 - Закрытие/статус предыдущей версии и создание новой выполняются атомарно.
 - В открытом WorkLogCorrection review обычная команда запрещена; допускается только соответствующая команда review.
 
-### 10.3. LedgerCorrection
+### 11.3. LedgerCorrection
 
 - Заблокировать source LedgerEntry.
 - Проверить, что source — текущая эффективная запись и ещё не исправлен.
