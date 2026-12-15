@@ -127,7 +127,10 @@ Founder/Owner не является единственной ролью и не 
 - project.view
 - project.manage
 - project.process_profile.view
-- project.process_profile.manage\n- project.decision.create\n- project.decision.view\n- project.decision.acknowledge
+- project.process_profile.manage
+- project.decision.create
+- project.decision.view
+- project.decision.acknowledge
 - project.decision.create
 - project.decision.view
 - project.decision.acknowledge
@@ -145,7 +148,8 @@ Founder/Owner не является единственной ролью и не 
 - evidence.view
 - measurement.create
 - measurement.view
-- contribution_input.verify\n- acceptance.decide
+- contribution_input.verify
+- acceptance.decide
 - contribution.recognize
 - valuation.create
 - ledger.view_own
@@ -163,7 +167,10 @@ Founder/Owner не является единственной ролью и не 
 
 Полномочия для профилей глубины и обычных решений проекта:
 - `project.process_profile.view` разрешает просмотр действующего и исторических профилей глубины Project.
-- `project.process_profile.manage` разрешает подготовку и публикацию новой версии профиля Project, а также явный перевод незавершённого ContributionInput на другую версию. Каждая операция требует автора, времени и причины; опубликованные версии и история назначений не редактируются.\n- `project.decision.create` разрешает фиксировать обычное решение Project с содержанием, основанием и ссылками на применимые договорённости.\n- `project.decision.view` разрешает просмотр обычных решений в пределах доступа к Project.\n- `project.decision.acknowledge` разрешает участнику фиксировать собственное ознакомление, подтверждение или несогласие с решением. Это не голос и не передаёт право менять содержание решения.
+- `project.process_profile.manage` разрешает подготовку и публикацию новой версии профиля Project, а также явный перевод незавершённого ContributionInput на другую версию. Каждая операция требует автора, времени и причины; опубликованные версии и история назначений не редактируются.
+- `project.decision.create` разрешает фиксировать обычное решение Project с содержанием, основанием и ссылками на применимые договорённости.
+- `project.decision.view` разрешает просмотр обычных решений в пределах доступа к Project.
+- `project.decision.acknowledge` разрешает участнику фиксировать собственное ознакомление, подтверждение или несогласие с решением. Это не голос и не передаёт право менять содержание решения.
 - `project.decision.create` разрешает фиксировать обычное решение Project с содержанием, основанием и ссылками на применимые договорённости.
 - `project.decision.view` разрешает просмотр решения и списка участников/статусов подтверждения в пределах доступа к Project.
 - `project.decision.acknowledge` разрешает участнику фиксировать только собственное ознакомление, подтверждение или несогласие; нельзя менять чужой статус. Это не голос и не передаёт право менять содержание решения.
