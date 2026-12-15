@@ -2,8 +2,8 @@
 
 **Статус:** рабочая редакция 0.2  
 **СУБД:** MySQL 8.4 LTS / InnoDB  
-**Основание:** CLM_ER_MODEL.md §§6.1–6.2.3 и ER-17–21; CLM_PROCESS_DEPTH_SPEC.md §6.1.  
-**Граница:** WorkItem, WorkLog, Revision, Correction, ReviewItem и техническая блокировка dependency closure. DDL не создаётся.
+**Основание:** CLM_ER_MODEL.md §§6.1–6.2.4 и ER-17–21; CLM_PROCESS_DEPTH_SPEC.md §6.1.  
+**Граница:** WorkItem, WorkLog, Revision, Correction, ReviewItem, ReviewerAssignment и техническая блокировка dependency closure. DDL не создаётся.
 
 ## 1. Общие правила
 
