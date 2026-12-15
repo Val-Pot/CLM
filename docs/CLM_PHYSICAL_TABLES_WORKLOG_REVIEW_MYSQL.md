@@ -74,9 +74,9 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 - WorkLog и MeasurementRecord относятся к одному Project и одному ProjectParticipant.
 - WorkLog.contribution_input_id обязателен и совпадает с MeasurementRecord.contribution_input_id.
 - included_quantity выражается в WorkLog.unit; единица должна быть совместима с измерением.
-- Если included_quantity задан, значение положительно и не превышает WorkLog.quantity.
-- Сумма included_quantity по одному WorkLog не превышает WorkLog.quantity. Межстрочная сумма проверяется транзакционной командой с блокировкой WorkLog anchor.
-- NULL означает полное включение WorkLog в одну MeasurementRecord; при такой связи другие WorkLogMeasurement для данного WorkLog запрещены.
+- Если included_quantity задан, значение положительно; проверка `included_quantity <= WorkLog.quantity` допустима только после подтверждения одинаковой единицы и смысла величины.
+- Логическая M:N связь не устанавливает, что несколько MeasurementRecord делят между собой одну общую квоту WorkLog. Суммирование included_quantity между разными MeasurementRecord и запрет превышения WorkLog.quantity не вводить без отдельного бизнес-решения.
+- Семантика NULL не определена логической ER: не считать автоматически ни полным включением, ни нулём. До DDL определить, означает ли NULL «вся запись», «величина не фиксируется» или отдельный режим.
 - После фиксации MeasurementRecord новые WorkLogMeasurement к ней не добавляются. При пересмотре MeasurementRecord создаётся новая запись и полный новый набор связей; старые связи сохраняются.
 - BASIC запрещает эту связь, поскольку не допускает MeasurementRecord.
 
