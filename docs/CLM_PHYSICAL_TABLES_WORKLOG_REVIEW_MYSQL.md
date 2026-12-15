@@ -60,6 +60,28 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 
 Физическая блокировка не должна зависеть от одного лишь статуса WorkLog: статус ACTIVE не означает, что запись ещё редактируема. Редактируемость вычисляется по наличию downstream-результатов и активного review.
 
+## 3.1. WORK_LOG_MEASUREMENTS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| work_log_measurement_id | BINARY(16) | NO | PK |
+| work_log_id | BINARY(16) | NO | FK → work_logs |
+| measurement_record_id | BINARY(16) | NO | FK → measurement_records |
+| included_quantity | DECIMAL(p,s) | YES | Количество WorkLog, включённое в MeasurementRecord |
+
+Ограничения:
+- UNIQUE(work_log_id, measurement_record_id); одна строка хранит суммарное количество этой пары, дублирующие строки запрещены.
+- WorkLog и MeasurementRecord относятся к одному Project и одному ProjectParticipant.
+- WorkLog.contribution_input_id обязателен и совпадает с MeasurementRecord.contribution_input_id.
+- included_quantity выражается в WorkLog.unit; единица должна быть совместима с измерением.
+- Если included_quantity задан, значение положительно и не превышает WorkLog.quantity.
+- Сумма included_quantity по одному WorkLog не превышает WorkLog.quantity. Межстрочная сумма проверяется транзакционной командой с блокировкой WorkLog anchor.
+- NULL означает полное включение WorkLog в одну MeasurementRecord; при такой связи другие WorkLogMeasurement для данного WorkLog запрещены.
+- После фиксации MeasurementRecord новые WorkLogMeasurement к ней не добавляются. При пересмотре MeasurementRecord создаётся новая запись и полный новый набор связей; старые связи сохраняются.
+- BASIC запрещает эту связь, поскольку не допускает MeasurementRecord.
+
+Индексы: UNIQUE(work_log_id, measurement_record_id), (measurement_record_id, work_log_id).
+
 ## 4. WORK_LOG_REVISIONS
 
 | Колонка | Тип-кандидат | NULL | Ключ / правило |
