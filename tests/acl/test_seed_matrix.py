@@ -126,6 +126,10 @@ class ACLSeedMatrixTests(unittest.TestCase):
         self.assertTrue(reviewer["close_assignment_on_role_or_membership_loss"])
         self.assertFalse(reviewer["not_applicable_review_allowed"])
         self.assertTrue(reviewer["audit_event_required"])
+        self.assertEqual(reviewer["lock_order"], ["PROJECT", "WORK_LOG_CORRECTION", "PROJECT_PARTICIPANT_ROLE"])
+        self.assertTrue(reviewer["role_loss_closes_assignment_atomically"])
+        self.assertTrue(reviewer["assignment_record_immutable_except_revocation"])
+        self.assertTrue(reviewer["previous_item_decisions_preserved_on_reassignment"])
 
     def test_manifest_references_local_json_schema(self):
         self.assertEqual(self.manifest["$schema"], "./acl-manifest.schema.json")
