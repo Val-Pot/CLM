@@ -42,93 +42,48 @@
 
 Эти правила должны быть ещё раз сверены с пользовательскими сценариями до DDL.
 
-## 3. Открытые вопросы, которые блокируют окончательное утверждение Physical ER
+## 3. Решения и оставшиеся вопросы, блокирующие утверждение Physical ER
 
-### P-01. ContributionSource allocation — РЕШЕНО
+### P-01. ContributionSource allocation — ЗАКРЫТО
+Сохранено решение: nullable `contribution_input_value_id` с составным FK на пару `(contribution_input_id, contribution_input_value_id)`; количественные/денежные распределения обязаны ссылаться на конкретное значение, качественные — оставляют value-поля NULL. Межстрочная сумма проверяется транзакционно с блокировкой исходного ContributionInputValue.
 
-Пользователь согласовал точную ссылку на исходную величину через nullable FK `contribution_input_value_id` → `CONTRIBUTION_INPUT_VALUE`, при сохранении обязательного `contribution_input_id`.
+### P-02. GovernancePolicy approval provenance — НАПРАВЛЕНИЕ СОГЛАСОВАНО
+Добавить явный nullable FK `approved_by_decision_id` на GovernanceDecision. Перед DDL синхронизировать атрибут и правило одобрения с логической ER. Публикация версии без подтверждённого одобрения запрещается.
 
-Принятая семантика:
-- количественное/денежное распределение обязательно указывает конкретный ContributionInputValue;
-- качественное основание оставляет contribution_input_value_id, allocated_value и unit равными NULL;
-- составной FK (contribution_input_id, contribution_input_value_id) гарантирует принадлежность величины тому же ContributionInput;
-- unit распределения должен совпадать с unit выбранного ContributionInputValue; currency_code наследуется через FK на выбранную исходную величину и не дублируется в ContributionSource;
-- сумма распределений по выбранному ContributionInputValue среди ContributionSource с родительским Contribution.status=ACTIVE не превышает исходное значение; исторические superseded/withdrawn версии не входят в текущую сумму; межстрочная проверка выполняется транзакционно с блокировкой строки ContributionInputValue.
+### P-03. applied_weight для NOT_ELIGIBLE — ЗАКРЫТО
+Сохранять участника в electorate snapshot и записывать `applied_weight = 0`, если действующего VotingWeightAssignment нет. NOT_ELIGIBLE не входит в числитель и знаменатель подсчёта.
 
-Изменены логическая ER, поколоночная физическая спецификация Recognition/Ledger, каталог Physical ER и матрица целостности. Это принятое проектное решение; DDL пока не создавался.
+### P-04. Точность DECIMAL — ПРИНЦИП СОГЛАСОВАН
+Не использовать FLOAT/DOUBLE. Определять precision, scale, знак, диапазон и округление отдельно для каждой смысловой группы величин. Конкретные p/s и диапазоны остаются параметрами спецификации до DDL.
 
-### P-02. Approval provenance для GovernancePolicy
+### P-05. Временная семантика — ПРИНЦИП СОГЛАСОВАН
+Выбирать тип по смыслу: календарные даты — DATE; абсолютные моменты — DATETIME(6) UTC. Для GovernancePolicy использовать DATETIME(6) UTC и полуоткрытые интервалы [valid_from, valid_to). AgreementVersion и IPProvision rights dates остаются DATE. ResourceProvision/IPProvision исключены из MVP; для MethodVersion требуется сверка семантики конкретных полей.
 
-Физическая GovernancePolicy хранит version, status, valid_from/valid_to и decision_rules. В описании процесса новая версия должна быть одобрена участниками по действующей GovernancePolicy, но в таблице не определена явная ссылка на GovernanceDecision/результат, которым эта версия одобрена.
+### P-06. Lock registry — АРХИТЕКТУРА СОГЛАСОВАНА
+Использовать гибрид: краткоживущий Project serialization anchor плюс typed FK для ресурсов dependency closure. До DDL определить полный whitelist ресурсов, deterministic lock order, DB command boundary и deadlock/retry strategy.
 
-Нужно установить, достаточно ли AuditEvent + status transition или нужна явная approval reference. Не вводить отдельную сущность без решения: сначала проверить, предусмотрена ли она в логической модели и нужна ли для аудиторского воспроизведения.
+### P-07. Governance random draw — ЗАКРЫТО
+Не более одной жеребьёвки на завершённый round_no; UNIQUE(governance_decision_id, round_no). Раунд либо снимает вариант, либо выбирает победителя.
 
-### P-03. Вес исключённого участника в electorate snapshot
+### P-08. Append-only и audit retention — ПРИНЦИП СОГЛАСОВАН
+Приложение не переписывает и не удаляет исторические факты. Допускаются только явно перечисленные lifecycle updates (например, закрытие интервала и допустимый статусный переход). Retention выполняется отдельной административной процедурой/ролью; сроки хранения и архивирования остаются открытыми.
 
-GOVERNANCE_ELECTORATE_ENTRY содержит applied_weight NOT NULL. Не определено, что хранить для NOT_ELIGIBLE участника без действующего VotingWeightAssignment: ноль, NULL или вообще не включать его в snapshot. В физической спецификации вопрос уже отмечен, решение требуется до DDL.
+### P-09. balance_type в LedgerEntry — ЗАКРЫТО
+Хранить отдельное поле `balance_type` в LedgerEntry с FK на справочник типов баланса. Не выводить balance_type через entry_type.
 
-### P-04. Полные денежные и количественные типы
+### P-10. ResourceProvision и IPProvision — ЗАКРЫТО ДЛЯ MVP
+Исключить обе сущности из MVP и физического каталога; сохранить как DEFERRED до появления подтверждённых требований. Не создавать для них DDL.
 
-Не закрыты p/s, знак, допустимый диапазон и округление для:
-- ContributionInputValue.value;
-- WorkLog.quantity и WorkLogMeasurement.included_quantity;
-- MeasurementRecord.measured_value;
-- ContributionSource.allocated_value;
-- ContributionValuation.amount;
-- Ledger quantity/amount;
-- VotingWeightAssignment.weight.
+### P-11. Profile/valuation для Contribution с несколькими источниками — ЗАКРЫТО
+ContributionValuation разрешена только если все source ContributionInput имеют профиль FULL. Обязательность valuation определяется согласованными AgreementContributionRule всех источников; при конфликте правил операция блокируется. Проверять исторический ProfileAssignment каждого источника, не текущий Project profile.
 
-Не использовать FLOAT/DOUBLE. Значения и единицы разных ролей не агрегировать.
+### P-12. GovernanceVote.vote_value — ОТКРЫТ
+Требуется отдельно согласовать, хранит ли vote_value стабильный option_id/key из GovernanceDecision.options либо ACTIVE/ABSTAIN с отдельным полем выбранного варианта. До решения не фиксировать CHECK и физический тип.
 
-### P-05. Временная семантика — ЧАСТИЧНО ЗАКРЫТО
-
-AgreementVersion.valid_from/valid_to зафиксированы как DATE: логическая ER прямо определяет их как календарные даты, согласованные сторонами. IPProvision.rights_start_date/rights_end_date также DATE. Открыты DATE vs DATETIME(6) для ResourceProvision и MethodVersion, а также интервалы/будущая публикация GovernancePolicy. UTC применяется для абсолютных моментов; календарные права/даты остаются DATE.
-
-### P-06. Lock registry и enforcement
-
-Описан кандидат на общий registry с полиморфным resource_type/resource_id и active generated key. До DDL нужно:
-- утвердить полный whitelist типов ресурсов;
-- проверить, какие ресурсы требуют typed FK;
-- закрепить deterministic lock order;
-- определить DB principal/command boundary, не позволяющий обходить блокировки;
-- проверить deadlock/retry поведение на реальной MySQL 8.4.
-
-### P-07. Governance random draw — РЕШЕНО
-
-Логика раундов задаёт не более одной жеребьёвки на завершённый round_no: при равенстве более чем двух вариантов один вариант снимается и начинается следующий раунд; при равенстве двух вариантов жеребьёвка выбирает победителя и закрывает решение. Одновременное выполнение обоих назначений в одном раунде не требуется. Физический candidate key — UNIQUE(governance_decision_id, round_no); sequence_no не нужен.
-
-### P-08. Append-only и audit retention
-
-Нужно определить разрешённые status/valid_to updates, DB permissions, триггеры и retention. Общий запрет UPDATE не должен блокировать легальные закрытия интервалов и переходы SUPERSEDED/WITHDRAWN.
-
-### P-10. RESOURCE_PROVISION и IP_PROVISION определены только диаграммой
-
-Обе сущности присутствуют в общей ER-диаграмме как необязательные отношения 0..1 к ContributionInput, но в логической модели нет отдельных определений атрибутов, назначения и lifecycle. Поля resource_description/provision_mode/validity/return_expected и IP result/rights attributes были предложены на физическом этапе без полного логического основания. Они помечены в поколоночном документе как предварительные гипотезы. Нужно либо определить сущности и атрибуты в логической ER, либо исключить их из физического каталога до согласования. Не создавать DDL для этих таблиц.
-
-### P-09. Неопределённость balance_type в LedgerEntry
-
-Логический Balance имеет обязательный ключ Project + ProjectParticipant + balance_type + unit/currency, а физические индексы и правила LedgerCorrection также ссылаются на balance_type. При этом логический перечень атрибутов ContributionLedgerEntry содержит entry_type, но не balance_type. Поколоночная спецификация теперь явно помечает balance_type как нерешённое поле/производное измерение. Нужно решить, является ли balance_type отдельным нормализованным атрибутом LedgerEntry или однозначно выводится из entry_type. Это влияет на ключ Balance, проверку совместимости correction legs и индексы; до решения DDL не утверждать.
-
-### P-11. Профиль и valuation для Contribution с несколькими источниками
-
-Contribution может иметь несколько ContributionSource, а каждый ContributionInput имеет собственный ProfileAssignment и применимое AgreementContributionRule. При этом ContributionValuation связана с Contribution, а не с отдельным ContributionInput. Не определено, как разрешать valuation, если источники одного Contribution имеют разные profile versions (например, BASIC и FULL) или разные AgreementContributionRule с различным valuation_required.
-
-До DDL нужно закрепить одно правило:
-- требовать одинаковый профиль и совместимое valuation_required у всех источников Contribution;
-- разрешать ContributionValuation только если все источники имеют FULL, а обязательность выводить по согласованному правилу источников;
-- либо изменить модель, чтобы valuation относилась к отдельному source/allocation.
-
-Не выводить решение из текущего профиля Project: проверять именно ProfileAssignment каждого ContributionInput.
-
-### P-12. GovernanceVote.vote_value: выбор варианта или статус участия
-
-Логическая ER определяет vote_status = ACTIVE/WITHDRAWN и vote_value как nullable значение голоса. Одновременно формулировка кворума говорит о vote_status=ACTIVE и vote_value=ACTIVE или ABSTAIN, тогда как победитель рассчитывается по сумме весов конкретных вариантов из options. Не определено, где именно хранится выбранный вариант: в vote_value как option key либо отдельным полем/связью.
-
-До DDL нужно закрепить семантику:
-- предпочтительный вариант: vote_value хранит стабильный option_id/key из GovernanceDecision.options либо ABSTAIN; vote_status отдельно хранит ACTIVE/WITHDRAWN; для кворума ACTIVE + (option key или ABSTAIN);
-- если ACTIVE является отдельным значением vote_value, требуется отдельное поле выбранного варианта, иначе невозможно воспроизвести tally.
-
-Не кодировать текущее двусмысленное описание в CHECK до подтверждения.
+### Дополнительные нерешённые предметные решения из реестра
+- PD-02: допускаются ли одновременно quantity/unit и amount/currency в LedgerEntry.
+- PD-04: физическая структура AgreementTerm.value — типизированные поля или subtype tables; универсальный JSON не должен быть единственным источником расчётных значений.
+- PD-10 / P-12: окончательная семантика GovernanceVote.vote_value.
 
 ## 4. Проверки MySQL, которые нужно выполнить до миграций
 
@@ -142,7 +97,7 @@ Contribution может иметь несколько ContributionSource, а к�
 
 Проверки должны выполняться на MySQL 8.4, а не считаться подтверждёнными только по тексту документации.
 
-## 5. Итог первого прохода
+## 5. Итог текущего прохода
 
 - Покрытие по именам: 53/53 таблиц; полная поатрибутная логическая основа подтверждена для 51/53. RESOURCE_PROVISION и IP_PROVISION пока определены только на диаграмме (P-10).
 - Несколько физико-логических формулировок уточнены и синхронизированы.
@@ -155,4 +110,4 @@ Contribution может иметь несколько ContributionSource, а к�
 
 ## 6. Следующий шаг
 
-Продолжить attribute-by-attribute сверку логической ER с каждой поколоночной спецификацией. P-01 закрыт. Следующими вынести на согласование P-09 (balance_type) и P-10 (ResourceProvision/IPProvision), затем закрыть технические параметры. Не создавать DDL до утверждения Physical ER.
+Следующий шаг: закрыть PD-02, PD-04 и P-12; затем детализировать числовые, временные, JSON, code catalog, evidence, retention, lock whitelist и deployment параметры. После этого синхронизировать логическую ER, все поколоночные спецификации и матрицу целостности. Не создавать DDL до полного утверждения Physical ER.
