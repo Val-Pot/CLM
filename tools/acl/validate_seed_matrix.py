@@ -156,6 +156,20 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
     observer_worklog = by_code.get("work_log.view_project")
     if observer_worklog and observer_worklog["role_5"] != "EXPLICIT":
         errors.append("Observer work_log.view_project must be EXPLICIT per Access Model")
+    # Access Model role table marks these project-wide reads as conditional.
+    conditional_reads = (
+        "contribution_input.view_project",
+        "measurement.view",
+        "ledger.view_project",
+        "project.decision.view",
+        "governance.decision.view",
+    )
+    for code in conditional_reads:
+        row = by_code.get(code)
+        if row:
+            for role_index in (3, 4, 5):
+                if row[f"role_{role_index}"] != "EXPLICIT":
+                    errors.append(f"{code}: Contributor/Reviewer/Observer access must be EXPLICIT")
     for code in ELEVATED:
         row = by_code.get(code)
         if row is None:
