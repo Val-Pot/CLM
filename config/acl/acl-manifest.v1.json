@@ -1,5 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$schema": "./acl-manifest.schema.json",
   "manifest_id": "clm-acl",
   "manifest_version": "1.0.0",
   "manifest_status": "candidate",
@@ -15,7 +15,9 @@
         "decision": "CON-01"
       }
     ],
-    "pending_grant_count": 157
+    "pending_mapping_count": 157,
+    "candidate_base_seed_mapping_count": 41,
+    "candidate_explicit_mapping_count": 116
   },
   "role_codes": {
     "workspace_roles": [
