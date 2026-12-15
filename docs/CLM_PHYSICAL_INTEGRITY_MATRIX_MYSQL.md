@@ -172,6 +172,49 @@ Supporting project_id добавляется только в физически�
 
 Supporting project_id и composite FK по PD-11 являются обязательной частью текущей физической спецификации для перечисленных association tables; новые аналогичные поля добавлять только после отдельного решения и определения источника истины.
 
+### 3.6.1. Транзакционные инварианты сложных цепочек (PD-11)
+
+Составные FK не добавляются путём дублирования project/participant/type в сложные дочерние цепочки без отдельного решения. Для них обязательны серверные domain commands со следующими инвариантами.
+
+**Общий протокол сериализации**
+1. Любая команда, меняющая один из перечисленных объектов или влияющие на его агрегат строки, сначала блокирует Project serialization anchor соответствующего Project (SELECT ... FOR UPDATE).
+2. До получения anchor команда не выполняет обычных consistent reads, от которых зависит решение. После anchor проверки изменяемого состояния выполняются locking/current reads (FOR UPDATE) либо в режиме READ COMMITTED. Это исключает использование устаревшего снимка при конкурентных командах.
+3. После anchor дочерние строки блокируются в фиксированном для команды порядке; несколько строк одного типа — по PK в canonical BINARY(16) порядке. Нельзя менять порядок блокировок между командами, пересекающимися по ресурсам.
+4. Все проверки, записи и статусные переходы одной команды атомарны. Прямые записи в обход command service запрещены.
+5. Уровень изоляции не фиксируется здесь как SERIALIZABLE: сериализация обеспечивается обязательным общим Project anchor и locking reads. READ COMMITTED допустим; при REPEATABLE READ нельзя полагаться на consistent snapshot, созданный до блокировки anchor.
+6. Deadlock/lock timeout приводит к откату всей транзакции и ограниченному повтору команды с повторным получением anchor и повторной проверкой всех условий. Нельзя повторять только последнюю SQL-операцию.
+
+**ContributionSource — recognition command**
+- Contribution и каждый ContributionInput имеют одинаковые Project, ProjectParticipant и ContributionType.
+- При наличии contribution_input_value_id выбранный InputValue принадлежит именно указанному ContributionInput (дополнительно гарантируется composite FK).
+- Количественная/денежная строка имеет полный набор value fields; allocated_value и unit обязательны, unit/value_role/currency_code соответствуют выбранному InputValue. Для качественного основания value FK и allocation fields отсутствуют.
+- Сумма allocated_value всех ContributionSource, чьи parent Contribution остаются ACTIVE, для одного InputValue не превышает исходный value. Команда блокирует Project anchor и соответствующие InputValue; смена Contribution status, создание/замена Contribution и изменение source allocations обязаны использовать тот же anchor. Сумма пересчитывается locking/current read после получения блокировок.
+- Все источники одной Contribution проверяются на согласованность до фиксации; строки Contribution и ContributionSource создаются атомарно.
+
+**WorkLogMeasurement — measurement-link command**
+- WorkLog имеет contribution_input_id; он совпадает с MeasurementRecord.contribution_input_id. WorkLog Participant и MeasurementRecord/Input относятся к одному Project и одному Participant.
+- WorkLog без ContributionInput не может быть связан. Проверяются профиль/правило и допустимость MeasurementRecord для данного Input.
+- Команда блокирует Project anchor, затем WorkLog, затем MeasurementRecord (при нескольких — по PK); после блокировки WorkLog читает все существующие links как current/locking read.
+- Полная связь (included_quantity IS NULL) допустима только при отсутствии любых других links этого WorkLog; если уже есть полная связь, частичные запрещены. Частичная связь допустима только при отсутствии полной; каждая величина положительна и выражена в WorkLog.unit.
+- Для partial links сумма included_quantity по WorkLog не превышает WorkLog.quantity. Для такой связи quantity и unit должны быть заданы. Проверка суммы — в той же транзакции под блокировкой WorkLog; CHECK и generated UNIQUE сами по себе взаимное исключение full/partial не обеспечивают.
+- После фиксации MeasurementRecord её набор WorkLogMeasurement закрывается; пересмотр создаёт новую MeasurementRecord и новый полный набор links, старые links остаются историческими.
+
+**ContributionValuation — valuation command**
+- Contribution и, если указан, AgreementVersion принадлежат одному Project.
+- Contribution имеет источники; для каждого source ContributionInput проверяется историческая ProfileAssignment = FULL.
+- Для всех source inputs определяется valuation_required из применимого AgreementContributionRule; значения должны совпадать. Конфликт блокирует создание/пересмотр оценки и завершение операции. Текущий Project profile не подменяет исторический ProfileAssignment.
+- Проверяются basis, currency/unit и допустимая supersedes-цепочка: одна Contribution либо непосредственно связанная версия Contribution в пределах правил физической спецификации.
+- Проверки и создание новой Valuation/перевод предыдущей в SUPERSEDED атомарны. Создание, supersede и withdrawal Contribution/его sources синхронизируются тем же Project anchor.
+
+**LedgerCorrection — correction command**
+- Source должен быть текущей эффективной LedgerEntry и ещё не иметь непосредственной LedgerCorrection; блокировка source и проверка отсутствия correction выполняются после Project anchor.
+- Source, reversal и optional replacement принадлежат одному Project и одному Participant, имеют одинаковые balance_type и одну и ту же форму измерения: quantity+unit либо amount+currency. Unit/currency совпадают между legs.
+- Source, reversal и replacement ID различны; обязательное сторно и optional replacement создаются вместе с LedgerCorrection в одной транзакции.
+- Reversal sign/amount rule и допустимые entry_type combinations остаются отдельным открытым экономическим решением; до его утверждения нельзя считать конкретную формулу сторно установленной. Проверка утверждённой формулы должна выполняться command service.
+- Повторное исправление возможно только для актуальной replacement leg как нового source; исходная запись не изменяется.
+
+Эти правила задают требуемое поведение command service, но не подтверждены исполняемыми тестами: конкурентные сценарии и MySQL 8.4 DDL feasibility проверяются отдельно после утверждения Physical ER.
+
 ### 3.7. Локальные CHECK-кандидаты и транзакционные проверки
 
 CHECK применяется только к значениям одной строки. Следующие выражения — смысловые кандидаты; точные SQL-выражения и MySQL 8.4 DDL-test обязательны до DDL.
