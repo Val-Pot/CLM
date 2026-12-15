@@ -94,7 +94,7 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 | verification_records | contribution_input_id → contribution_inputs; verified_by_participant_id → project_participants; verified_by_user_id → users; supersedes_verification_id → self | Verifier того же Project и User; одна линейная история; не является Acceptance |
 | acceptances | contribution_input_id → contribution_inputs; decided_by_participant_id → project_participants; decided_by_user_id → users; supersedes_acceptance_id → self | Тот же Project; запрет самоприёмки; делегирование приёмки запрещено |
 | contributions | project_id → projects; project_participant_id → project_participants; contribution_type_id → contribution_types; supersedes_contribution_id → self | Один Project/Participant/Type; применимое правило и принятое основание; линейная история |
-| contribution_sources | contribution_id → contributions; contribution_input_id → contribution_inputs | Один Project/Participant/Type; allocated_value в исходной unit/value_role; сумма не выше доступного количества |
+| contribution_sources | contribution_id → contributions; contribution_input_id → contribution_inputs; nullable composite FK (contribution_input_id, contribution_input_value_id) → contribution_input_values | Один Project/Participant/Type; quantitative allocation identifies exact source value; qualitative source has NULL value FK; sum allocated_value <= selected source value |
 | contribution_valuations | contribution_id → contributions; agreement_version_id → agreement_versions nullable; created_by_user_id → users; supersedes_valuation_id → self | Только FULL; basis и currency/unit совпадают внутри supersedes-серии; ACTIVE не означает approval |
 
 ### 3.5. Ledger / Governance
@@ -127,7 +127,7 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 Остальные project-consistency проверки нельзя выразить составным FK без добавления в дочерние таблицы дублирующего project_id или других атрибутов. В частности:
 - WorkLog.work_item_id и project_participant_id должны принадлежать одному Project;
 - AgreementParty связывает Agreement и ProjectParticipant одного Project;
-- ContributionSource связывает Contribution и ContributionInput одного Project, Participant и ContributionType;
+- ContributionSource связывает Contribution и ContributionInput одного Project, Participant и ContributionType; nullable contribution_input_value_id, если задан, указывает на величину того же ContributionInput;
 - WorkLogMeasurement связывает WorkLog и MeasurementRecord одного Project, Participant и ContributionInput;
 - ContributionInputEvidence и MeasurementEvidence связывают объекты одного Project;
 - ProjectDecisionParticipant связывает Decision и Participant одного Project;
@@ -219,7 +219,7 @@ CHECK не заменяет:
 | WorkLogCorrection close | Все шесть стадий, все items decided, reviewer/time | status/reviewer/time + release locks |
 | WorkLogMeasurement allocation | Совпадение Project/Participant/Input/unit; sum(included_quantity) по WorkLog <= quantity; NULL означает полное включение только в одну MeasurementRecord | WorkLog anchor lock + FK/UNIQUE + транзакционная проверка межстрочной суммы и NULL exclusivity |
 | Contribution recognition | Accepted source, Rule, same Project/Participant/Type, allocations | Contribution + ContributionSource rows |
-| ContributionSource allocation | Sum allocated_value <= source amount per unit/value_role | ContributionInput anchor + source rows |
+| ContributionSource allocation | Exact ContributionInputValue reference; matching unit/currency; sum allocated_value <= selected source value | ContributionInputValue anchor lock + source rows |
 | LedgerCorrection | Current source, signs, same balance dimensions | reversal + optional replacement + correction |
 | GovernanceDecision open | Policy, eligibility, weights, deadline | Decision + complete electorate snapshot |
 | GovernanceVote change | Eligibility, active options, deadline, version interval | Close old vote version + insert new version |
