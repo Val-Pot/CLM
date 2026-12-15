@@ -121,6 +121,11 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 | contributions | (project_id, contribution_id) | contribution_ledger_entries гарантируют, что ссылка на Contribution относится к тому же Project |
 | governance_policies | (project_id, governance_policy_id) | governance_decisions фиксирует Policy того же Project |
 | governance_decisions | (project_id, governance_decision_id) | governance_policies.approved_by_decision_id с project_id подтверждает одобрение Policy решением того же Project |
+| project_decisions | (project_id, project_decision_id) | self-FK supersedes_decision_id гарантирует линейную историю в том же Project |
+| verification_records | (contribution_input_id, verification_record_id) | supersedes_verification_id указывает на запись того же ContributionInput |
+| acceptances | (contribution_input_id, acceptance_id) | supersedes_acceptance_id указывает на запись того же ContributionInput |
+| contributions | (project_id, project_participant_id, contribution_type_id, contribution_id) | supersedes_contribution_id указывает на предыдущую версию того же Project/Participant/Type |
+| contribution_input_values | (contribution_input_id, contribution_input_value_id) | ContributionSource ссылается на value, принадлежащую тому же ContributionInput |
 | governance_electorate_entries | (governance_decision_id, project_participant_id) | governance_votes ссылается только на участника snapshot данного Decision |
 | contribution_ledger_entries | (project_id, ledger_entry_id) | каждая source/reversal/replacement leg в contribution_ledger_corrections относится к тому же Project |
 
@@ -166,19 +171,19 @@ CHECK применяется только к значениям одной ст�
 | project_decision_participants | ACKNOWLEDGED/DISAGREED требуют acknowledged_at; PENDING/NOT_REQUIRED не должны иметь timestamp, если так закрепит статусная семантика |
 | contribution_input_profile_assignments | valid_to IS NULL OR valid_to > valid_from |
 | contribution_inputs, acceptances | JSON_TYPE(parameters_json) = 'OBJECT' |
-| work_logs | ended_at IS NULL OR ended_at >= started_at; quantity IS NULL OR unit IS NOT NULL |
+| work_logs | ended_at IS NULL OR ended_at >= started_at; quantity/unit должны быть либо оба NULL, либо оба NOT NULL (точное правило требуется зафиксировать) |
 | work_log_revisions | JSON_TYPE(previous_values) = 'OBJECT' |
 | work_log_corrections | correction_type=REPLACE требует replacement_work_log_id, отличающийся от source; CANCEL требует NULL; COMPLETED/NO_CHANGE_REQUIRED требуют reviewer/time; NOT_APPLICABLE требует NULL reviewer/time |
 | work_log_correction_review_items | stage_code ↔ typed source/replacement FK matrix; rationale обязателен для NO_CHANGE_REQUIRED/NOT_APPLICABLE; reviewer/time при принятом decision |
-| work_log_measurements | included_quantity IS NULL OR included_quantity > 0; NULL exclusivity и sum(included_quantity) <= WorkLog.quantity — межстрочные проверки |
-| evidence | size_bytes IS NULL OR size_bytes >= 0 |
+| work_log_measurements | included_quantity IS NULL OR included_quantity > 0; generated unique key для не более одной NULL/full row на WorkLog; запрет partial rows вместе с full row и sum(included_quantity) <= WorkLog.quantity — транзакционные проверки |
+| evidence | size_bytes IS NULL OR size_bytes >= 0; checksum — NULL либо 32-byte SHA-256 digest (BINARY(32)) |
 | measurement_records, verification_records, acceptances, contributions, contribution_valuations | запрет self-supersedes; статусы ограничены каталогом; UNIQUE(predecessor) обеспечивает линейность |
-| contribution_ledger_entries | quantity IS NULL OR unit IS NOT NULL; amount IS NULL OR currency IS NOT NULL; допустимость одновременного quantity и amount требует решения |
+| contribution_ledger_entries | ровно одна полная пара: (quantity + unit) XOR (amount + currency); CHECK запрещает обе заполненные формы и неполные пары (PD-02) |
 | contribution_ledger_corrections | source_entry_id <> reversal_entry_id; replacement, если задан, отличается от source и reversal |
-| governance_policies | valid_to IS NULL OR valid_to > valid_from; JSON_TYPE(decision_rules)='OBJECT' |
+| governance_policies | valid_to IS NULL OR valid_to > valid_from; JSON_TYPE(decision_rules)='OBJECT'; approved_by_decision_id обязателен при публикации (transactional state rule) |
 | governance_decisions | current_round_no >= 1; deadline > opened_at для открытого голосования; options/result schema validation |
 | voting_weight_assignments | weight > 0 |
-| governance_votes | round_no >= 1; version_no > 0; valid_to IS NULL OR valid_to > valid_from; ACTIVE/WITHDRAWN согласованы с vote_value |
+| governance_votes | round_no >= 1; version_no > 0; valid_to IS NULL OR valid_to > valid_from; ACTIVE требует option key/ABSTAIN, WITHDRAWN требует NULL |
 | governance_random_draws | selected_candidate должен входить в candidates; JSON schema/algorithm compatibility проверяются командой |
 
 CHECK не заменяет:
@@ -200,9 +205,10 @@ CHECK не заменяет:
 | Один активный ProjectParticipant на (project_id, user_id) | Generated active key + UNIQUE либо current-participation table |
 | Одна текущая profile assignment на ContributionInput | Generated active key + UNIQUE |
 | Одна текущая версия GovernanceVote на (decision, round, participant) | Generated active key + UNIQUE |
-| Не более одного активного lock на resource identity | Generated active resource key + UNIQUE |
+| Не более одного активного lock на resource identity | Generated active resource key + UNIQUE; resource identity дополнена typed FK в гибридной схеме |
 | Нет пересечения периодов role/weight/profile/version | SELECT ... FOR UPDATE стабильной anchor row + interval check + insert/update в одной транзакции |
 | Vote versions без разрывов и пересечений | Lock GovernanceDecision; закрыть предыдущую и создать следующую с одной границей |
+| WorkLogMeasurement: не более одной full-inclusion строки на WorkLog | Generated nullable full-inclusion key + UNIQUE; command transaction запрещает сочетание с partial rows |
 | Линейная supersedes-цепочка | UNIQUE(predecessor FK), CHECK self-reference, транзакционная проверка identity/cycles |
 
 Нельзя полагаться только на предварительный SELECT без блокировки anchor row. Условная уникальность должна обеспечиваться индексом/ключом, а не только прикладным кодом.
