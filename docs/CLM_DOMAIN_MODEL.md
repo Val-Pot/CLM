@@ -232,6 +232,9 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | Project | содержит | WorkItem | 1 : 0..N |
 | WorkItem | группирует | WorkLog | 0..1 : 0..N; work_item_id у WorkLog может быть NULL |
 | ProjectParticipant | регистрирует | WorkLog | 1 : 0..N |
+| WorkLog | имеет историю изменений | WorkLogRevision | 1 : 0..N |
+| WorkLog | может иметь операцию исправления | WorkLogCorrection | 1 : 0..1 для исходной записи |
+| WorkLogCorrection | может создавать замену | WorkLog | 0..1; только для REPLACE |
 | ContributionInput | может быть связан с | WorkLog | 0..1 : 0..N; contribution_input_id у WorkLog может быть NULL |
 | Project | имеет | GovernancePolicy | 1 : 0..N |
 | ProjectParticipant | получает | VotingWeightAssignment | 1 : 0..N |
