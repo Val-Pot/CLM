@@ -1,7 +1,7 @@
 # CLM — Спецификация глубины процессов MVP
 
 **Статус:** согласованная основа MVP; спецификация подлежит пересмотру  
-**Редакция:** 1.2  
+**Редакция:** 1.3  
 **Назначение:** определить варианты глубины обработки вкладов в проекте, не превращая один вариант процесса в обязательный для всех проектов.
 
 ## 1. Основной принцип
@@ -73,7 +73,7 @@ CLM поддерживает несколько уровней глубины п
 1. Если WorkLog связана с ContributionInput и уже началась downstream-обработка, WorkLogCorrection открывает обязательный review этого ContributionInput.
 2. Review проверяет все фактически существующие результаты, основанные на исправляемой работе: MeasurementRecord (только EXTENDED/FULL), VerificationRecord, Acceptance, Contribution, ContributionValuation (только FULL) и ContributionLedgerEntry.
 3. Для каждой существующей downstream-записи создаётся отдельный WORK_LOG_CORRECTION_REVIEW_ITEM с решением REVISED (со ссылкой на новую версию) или NO_CHANGE_REQUIRED (с обязательным обоснованием). Если стадия применима, но результата ещё нет, фиксируется NO_EXISTING_RESULT; если стадия не предусмотрена профилем или AgreementContributionRule — NOT_APPLICABLE. Сводка строится из review items, а не хранится свободным текстом.
-4. Измерение пересматривается новой MeasurementRecord с supersedes-ссылкой; прежние WorkLogMeasurement не переносятся и не изменяются. Проверка и приёмка пересматриваются новыми VerificationRecord и Acceptance. Признание и оценка — новыми версиями Contribution и ContributionValuation. Учётные записи исправляются только через LedgerCorrection.
+4. Измерение пересматривается новой MeasurementRecord с supersedes-ссылкой; для неё заново создаётся полный набор WorkLogMeasurement, включая замещающую и все неизменённые WorkLog, продолжающие участвовать в измерении. Прежние WorkLogMeasurement не переносятся и не изменяются. Проверка и приёмка пересматриваются новыми VerificationRecord и Acceptance. Признание и оценка — новыми версиями Contribution и ContributionValuation. Учётные записи исправляются только через LedgerCorrection.
 5. Пока review открыт, связанные результаты помечаются вычисляемым признаком review_pending и не показываются как окончательно подтверждённые; новые обычные downstream-операции по затронутому ContributionInput блокируются. Один ContributionInput и любой зависимый downstream-объект могут входить только в один открытый review; пересекающаяся correction блокируется до закрытия предыдущего review. Review нельзя закрыть, пока не зафиксирован исход каждого item и не покрыты все шесть стадий. История исходных записей и связей сохраняется; автоматическое переписывание downstream-результатов запрещено.
 
 Для BASIC отсутствие MeasurementRecord и ContributionValuation не является ошибкой и не блокирует review. Для EXTENDED пересмотр измерения возможен, если измерение было создано. Для FULL дополнительно проверяется влияние на оценку.
