@@ -45,9 +45,9 @@ Balance не является первичной таблицей: в MVP тол
 | project_participants | project_id → projects; user_id → users | Не зависит от workspace_members; UNIQUE активной пары project_id + user_id; candidate UNIQUE(project_id, project_participant_id) |
 | project_role_assignments | project_participant_id → project_participants; project_role_id → project_roles; assigned_by_user_id → users | Интервалы одной роли одного участника не перекрываются, если не разрешено отдельным правилом |
 | project_decisions | project_id → projects; recorded_by_user_id → users; composite self-FK supersedes_decision_id | UNIQUE(project_id, project_decision_id); линейная история в одном Project |
-| project_decision_participants | project_decision_id → project_decisions; project_participant_id → project_participants | Оба объекта одного Project; UNIQUE(decision_id, participant_id) |
+| project_decision_participants | (project_id, project_decision_id) → project_decisions; (project_id, project_participant_id) → project_participants | Supporting project_id + два composite FK гарантируют общий Project; UNIQUE(decision_id, participant_id) |
 | project_process_profile_versions | project_id → projects; created_by_user_id → users | UNIQUE(project_id, version_no); опубликованная версия неизменяема |
-| contribution_input_profile_assignments | contribution_input_id → contribution_inputs; profile_version_id → project_process_profile_versions; assigned_by_user_id → users | Один Project; один открытый интервал; отсутствие пересечений и атомарный перевод |
+| contribution_input_profile_assignments | (project_id, contribution_input_id) → contribution_inputs; (project_id, project_process_profile_version_id) → project_process_profile_versions; assigned_by_user_id → users | Supporting project_id + два composite FK гарантируют общий Project; один открытый интервал; отсутствие пересечений и атомарный перевод |
 
 WorkspaceMember и ProjectParticipant — независимые сущности. Никакого FK ProjectParticipant → WorkspaceMember не создавать.
 
@@ -56,7 +56,7 @@ WorkspaceMember и ProjectParticipant — независимые сущност�
 | Дочерняя таблица | FK / связь | Дополнительный инвариант |
 |---|---|---|
 | agreements | project_id → projects; created_by_user_id → users | UNIQUE(project_id, agreement_id) |
-| agreement_parties | agreement_id → agreements; project_participant_id → project_participants | Project совпадает; UNIQUE(agreement_id, participant_id, party_role) |
+| agreement_parties | (project_id, agreement_id) → agreements; (project_id, project_participant_id) → project_participants | Supporting project_id + два composite FK гарантируют общий Project; UNIQUE(agreement_id, participant_id, party_role) |
 | agreement_versions | agreement_id → agreements; created_by_user_id → users | UNIQUE(agreement_id, version_no); тексты и согласованные параметры неизменяемы |
 | agreement_terms | agreement_version_id → agreement_versions | расчётно значимые term_type/value хранятся типизированно; физическое отображение определяется после каталога term_type; нельзя скрывать ключевые FK в JSON |
 | contribution_types | справочник | UNIQUE(code) |
@@ -80,8 +80,8 @@ WorkspaceMember и ProjectParticipant — независимые сущност�
 | method_versions | measurement_method_id → measurement_methods; created_by_user_id → users | UNIQUE(method_id, version_no); использованная версия неизменяема |
 | measurement_records | contribution_input_id → contribution_inputs; method_version_id → method_versions; created_by_user_id → users; supersedes_measurement_record_id → self | Один Input; ProfileAssignment этого Input и Rule разрешают измерение; predecessor тот же Input; UNIQUE(predecessor) |
 | evidence | project_id → projects; owner_user_id → users | Метаданные и содержимое авторизуются отдельно; URI/key не является правом доступа |
-| contribution_input_evidence | contribution_input_id → contribution_inputs; evidence_id → evidence | Один Project; UNIQUE(input_id, evidence_id) |
-| measurement_evidence | measurement_record_id → measurement_records; evidence_id → evidence | Один Project; UNIQUE(measurement_id, evidence_id) |
+| contribution_input_evidence | (project_id, contribution_input_id) → contribution_inputs; (project_id, evidence_id) → evidence | Supporting project_id + два composite FK гарантируют общий Project; UNIQUE(input_id, evidence_id) |
+| measurement_evidence | (project_id, measurement_record_id) → measurement_records; (project_id, evidence_id) → evidence | Supporting project_id + два composite FK гарантируют общий Project; UNIQUE(measurement_id, evidence_id) |
 
 WorkLogMeasurement — M:N, но одна строка на пару. Сумма partial included_quantity — межстрочный инвариант; NULL означает полное включение и несовместим с любыми другими связями этого WorkLog.
 
@@ -105,7 +105,7 @@ WorkLogMeasurement — M:N, но одна строка на пару. Сумма
 | governance_policies | project_id → projects; created_by_user_id → users; composite FK (project_id, approved_by_decision_id) → governance_decisions nullable до одобрения | UNIQUE(project_id, version_no); при публикации approval decision обязателен, закрыт с положительным результатом и принадлежит тому же Project; использует ранее действовавшую Policy |
 | voting_weight_assignments | project_participant_id → project_participants; assigned_by_user_id → users | Положительный вес; интервалы не пересекаются для участника |
 | governance_decisions | project_id → projects; composite FK (project_id, governance_policy_id) → governance_policies; created_by/closed_by → users | Policy того же Project гарантируется FK; deadline; исходные options неизменяемы |
-| governance_electorate_entries | governance_decision_id → governance_decisions; project_participant_id → project_participants | Один Project; UNIQUE(decision_id, participant_id); snapshot неизменяем; NOT_ELIGIBLE сохраняется в snapshot с applied_weight=0 и исключается из числителя/знаменателя |
+| governance_electorate_entries | (project_id, governance_decision_id) → governance_decisions; (project_id, project_participant_id) → project_participants | Supporting project_id + два composite FK гарантируют общий Project; UNIQUE(decision_id, participant_id); snapshot неизменяем; NOT_ELIGIBLE с applied_weight=0 исключается из числителя/знаменателя |
 | governance_votes | decision_id → governance_decisions; participant_id → project_participants; created_by_user_id → users | Участник ELIGIBLE; applied_weight совпадает со snapshot; vote_value = option_id/key из сохранённого options либо ABSTAIN для ACTIVE; WITHDRAWN требует NULL; version intervals непрерывны; один current vote per decision/round/participant |
 | governance_random_draws | governance_decision_id → governance_decisions | Неизменяемый протокол; candidates/algorithm/version/seed/selected candidate согласованы |
 
