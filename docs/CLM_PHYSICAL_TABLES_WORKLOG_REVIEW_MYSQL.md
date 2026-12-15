@@ -34,7 +34,7 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 |---|---|---:|---|
 | work_log_id | BINARY(16) | NO | PK |
 | project_id | BINARY(16) | NO | FK → projects; дублирует scope ProjectParticipant для composite FK |
-| work_item_id | BINARY(16) | YES | FK → work_items; nullable |
+| work_item_id | BINARY(16) | YES | Composite FK (project_id, work_item_id) → work_items(project_id, work_item_id); nullable |
 | project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id) |
 | contribution_input_id | BINARY(16) | YES | FK (project_participant_id, contribution_input_id) → contribution_inputs(project_participant_id, contribution_input_id); nullable для standalone WorkLog |
 | created_by_user_id | BINARY(16) | NO | FK → users; равен User project_participant |
@@ -57,7 +57,7 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 - Блокировка наступает при первой связанной VerificationRecord, MeasurementRecord, Acceptance, Contribution, ContributionValuation или ContributionLedgerEntry; само создание ContributionInput блокировки не вызывает.
 - При связывании WorkLog с ContributionInput, для которого downstream-результат уже существует, WorkLog сразу считается заблокированным.
 - После блокировки изменения только через WorkLogCorrection.
-- Candidate keys/FK: UNIQUE(project_id, work_log_id); composite FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id). Если work_item_id задан, same-Project WorkItem проверяется отдельным composite FK после добавления candidate key (project_id, work_item_id) в WORK_ITEMS.
+- Candidate keys/FK: UNIQUE(project_id, work_log_id); composite FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id). Если work_item_id задан, same-Project WorkItem гарантируется composite FK (project_id, work_item_id) → work_items(project_id, work_item_id); WORK_ITEMS уже определяет соответствующий candidate key.
 
 Индексы-кандидаты: (project_id, project_participant_id, started_at), (contribution_input_id), (work_item_id), (created_by_user_id, created_at), (status, created_at).
 
