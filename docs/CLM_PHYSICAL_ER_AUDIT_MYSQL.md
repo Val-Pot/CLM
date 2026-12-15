@@ -84,6 +84,25 @@
 
 Сверка выявила отсутствие прямой гарантии некоторых cross-project отношений в текущем наборе FK. До DDL эти инварианты должны получить конкретный механизм, а не оставаться только текстовыми замечаниями в спецификации.
 
+### 2.8. Project Decisions / Profiles / Evidence / Governance: проверка связей
+
+Проверены 13 таблиц этой физической группы и их логические атрибуты/отношения.
+
+**Синхронизировано:**
+- UUIDv7 / BINARY(16) / canonical RFC byte order отражён в соглашениях группы.
+- SHA-256 для Evidence физически отображён как BINARY(32) raw digest.
+- GovernanceDecision → GovernancePolicy использует составной FK (project_id, governance_policy_id), поскольку обе таблицы содержат project_id и родительский candidate key существует.
+- ProjectDecision.supersedes_decision_id оформлен как composite self-FK с project_id.
+- Согласованное значение applied_weight для NOT_ELIGIBLE сохранено; устаревший открытый вопрос о нуле/NULL/отсутствии строки удалён.
+
+**Оставшиеся вопросы:**
+1. Межпроектная целостность для ProjectDecisionParticipant, ContributionInputProfileAssignment, ContributionInputEvidence, MeasurementEvidence и GovernanceElectorateEntry: текущие таблицы не содержат project_id, поэтому два одиночных FK не доказывают принадлежность обоих концов одному Project. Требуется единое решение: supporting project_id + composite FK или обязательная транзакционная проверка/trigger.
+2. GovernanceVote наследует принадлежность к Project через GovernanceElectorateEntry; до решения пункта 1 это также не имеет полной FK-гарантии.
+3. Полные каталоги статусов/типов, JSON schemas и canonical formats остаются открытыми; для голосования также остаются точность DECIMAL, seed/draw protocol, generated active key и scheduling Policy.
+4. Сроки хранения AuditEvent и жеребьёвок требуют отдельной эксплуатационной политики.
+
+Документальная сверка не является проверкой реальной изоляции данных: после DDL нужны negative tests на попытки связать объекты разных Project и конкурентные tests для открытия/закрытия голосования.
+
 ## 3. Решения и оставшиеся вопросы, блокирующие утверждение Physical ER
 
 ### P-01. ContributionSource allocation — ЗАКРЫТО
@@ -150,4 +169,4 @@ ContributionValuation разрешена только если все source Con
 
 ## 6. Следующий шаг
 
-Следующий шаг: закрыть перечисленные вопросы Agreements/Input/Measurement и продолжить поатрибутную сверку Decisions/Evidence/Governance; затем проверить PK/FK, UNIQUE, CHECK, индексы, temporal rules и транзакционные границы. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
+Следующий шаг: определить единый механизм межпроектной целостности для association tables; затем продолжить поатрибутную сверку Recognition/Ledger и WorkLog/Review, после чего проверить PK/FK, UNIQUE, CHECK, индексы, temporal rules и транзакционные границы. Identity/ACL документальная сверка завершена, но реализационные ACL-тесты остаются после DDL. Миграции 0001–0004 подтверждены как отдельный SQLite-прототип и не относятся к MySQL Physical ER. Не создавать MySQL DDL до полного утверждения Physical ER.
