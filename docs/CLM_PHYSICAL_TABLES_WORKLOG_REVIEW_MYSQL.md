@@ -88,7 +88,7 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 |---|---|---:|---|
 | work_log_revision_id | BINARY(16) | NO | PK |
 | work_log_id | BINARY(16) | NO | FK → work_logs |
-| previous_values | JSON | NO | Снимок изменённых полей до изменения |
+| previous_values | JSON | NO | Снимок значений изменяемых полей до изменения |
 | changed_by_user_id | BINARY(16) | NO | FK → users; совпадает с автором WorkLog |
 | changed_at | DATETIME(6) | NO | UTC |
 | reason | TEXT | NO | Обязательная причина |
@@ -96,7 +96,7 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 
 Каждое изменение WorkLog до блокировки создаёт WorkLogRevision в той же транзакции, что и UPDATE/отмена. previous_values должен содержать достаточно данных для восстановления состояния до изменения. JSON должен быть объектом. Запись revision append-only.
 
-Открыто: хранить снимок только изменённых полей или полный снимок WorkLog. Логическая модель допускает снимок изменяемых значений; полный снимок упрощает аудит, но увеличивает размер и требует фиксированной схемы.
+Формат следует логической ER: previous_values содержит значения только тех полей, которые изменяются, и должен быть достаточен для восстановления состояния до операции. Полный снимок всей WorkLog не требуется.
 
 ## 5. WORK_LOG_CORRECTIONS
 
@@ -261,7 +261,6 @@ CHECK constraints должны гарантировать, что ровно о�
 1. Нужны ли typed lock tables для ресурсов, где полиморфный registry не обеспечивает FK.
 2. Выбранный transaction isolation level и DDL-тесты поведения SELECT ... FOR UPDATE/generated unique keys в MySQL 8.4.
 3. Требуется ли блокировать чтение как review_pending или только запрещать обычные downstream writes и помечать результат при чтении.
-4. Формат WorkLogRevision.previous_values: изменённые поля или полный снимок.
 5. Точность quantity/included_quantity и допустимость NULL quantity.
 6. Состав CHECK для ReviewItem, ограничения уникальности и проверка поведения nullable generated columns в MySQL 8.4.
 7. Полный whitelist resource_type для lock registry и точный состав блокируемых link/correction records.
