@@ -243,13 +243,13 @@ Balance нельзя считать самостоятельным журнал�
 
 ## 7. Проверка полноты
 
-RESOURCE_PROVISION и IP_PROVISION пока не имеют самостоятельного определения атрибутов в логической ER; их физические колонки остаются гипотезами и не должны входить в DDL до согласования логического определения.
+RESOURCE_PROVISION и IP_PROVISION исключены из MVP решением P-10. Их атрибуты не входят в активный физический каталог и не должны попадать в MySQL DDL; возврат к ним требует отдельного пересмотра MVP.
 
 Каталог охватывает все предметные группы логической модели:
 - identity/workspace/project;
 - project decisions and process profiles;
 - agreements and rules;
-- contribution input and typed provisions;
+- contribution input and typed source values (ResourceProvision/IPProvision deferred);
 - work log and corrections;
 - methods, measurements and evidence;
 - verification and acceptance;
@@ -262,6 +262,6 @@ RESOURCE_PROVISION и IP_PROVISION пока не имеют самостояте
 
 ## 8. Следующий шаг
 
-Следующая редакция должна содержать полную поколоночную спецификацию каждой таблицы в порядке зависимостей: имя колонки, MySQL-тип, NULL/NOT NULL, default, PK/FK, UNIQUE/CHECK, индекс, правило неизменяемости и обоснование. Начать с Identity/Workspace/Project/ACL, затем Agreements, ContributionInput, WorkLog/Review, Measurements, Acceptance/Contribution, Ledger и Governance.
+Каталог и пять поколоночных спецификаций уже содержат все 51 предметную таблицу MVP. Следующий этап — завершить поатрибутную сверку логической ER ↔ physical column specs, закрыть межпроектные FK/command guarantees, AgreementTerm.value, MethodVersion temporal semantics, DECIMAL precision, code catalogs, JSON schemas и WorkLog review lock whitelist.
 
-DDL не создавать, пока поколоночная Physical ER и матрица ограничений не пройдут проверку на соответствие всем шести логическим документам.
+Supporting reference table balance_types и техническая Review Lock Registry не увеличивают число предметных таблиц. Balance в MVP реализуется SQL VIEW. DDL не создавать, пока Physical ER и матрица ограничений не пройдут полную сверку и не будут явно утверждены.
