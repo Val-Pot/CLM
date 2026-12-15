@@ -257,6 +257,7 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | ContributionInput | имеет историю профиля | ContributionInputProfileAssignment | 1 : 1..N |
 | ContributionInput | содержит величины | ContributionInputValue | 1 : 0..N |
 | ContributionInput | имеет измерения | MeasurementRecord | 1 : 0..N |
+| MeasurementRecord | может заменять предыдущий результат | MeasurementRecord | 0..1 : 0..1; через supersedes_measurement_record_id, в рамках одного ContributionInput |
 | WorkLog | распределяется по | MeasurementRecord через WorkLogMeasurement | M : N |
 | MeasurementRecord | подтверждается | Evidence через MeasurementEvidence | M : N |
 | ContributionInput | подтверждается | Evidence через ContributionInputEvidence | M : N |
@@ -340,7 +341,7 @@ User
 | DM-ER-17 | LedgerCorrection — единственный механизм сторно и замены. Поле reverses_entry_id в ContributionLedgerEntry не используется; исходные записи неизменяемы. |
 | DM-ER-18 | Balance — производное представление Ledger с измерением balance_type наряду с Project, ProjectParticipant и unit/currency. Конкретный перечень balance_type пока не фиксируется. |
 | DM-ER-19 | WorkLog получает необязательную прямую связь с ContributionInput для сквозной прослеживаемости во всех профилях. Один WorkLog относится максимум к одному ContributionInput; один ContributionInput может объединять несколько WorkLog. Если используется WorkLogMeasurement, прямая связь обязательна и должна указывать на тот же ContributionInput, что и MeasurementRecord. |
-| DM-ER-20 | WorkLog исправляется по гибридной модели: до начала downstream-обработки автор может редактировать/отменять собственную запись с сохранением истории WorkLogRevision; после начала обработки исправление выполняется отдельной WorkLogCorrection через отмену или замену без переписывания связанных результатов. Физическое удаление запрещено; автор однозначно определяется по created_by_user_id. |
+| DM-ER-20 | WorkLog исправляется по гибридной модели: до начала downstream-обработки автор может редактировать/отменять собственную запись с сохранением истории WorkLogRevision; после начала обработки исправление выполняется отдельной WorkLogCorrection через отмену или замену без переписывания связанных результатов. Физическое удаление запрещено; автор однозначно определяется по created_by_user_id. Замещающая WorkLog сохраняет исходный contribution_input_id; если исправление затрагивает ранее измеренную работу, пересчёт оформляется новой MeasurementRecord, связанной с предыдущей через supersedes_measurement_record_id, без изменения старого результата и его WorkLogMeasurement. |
 
 ## 8. Что не следует включать в ядро
 
