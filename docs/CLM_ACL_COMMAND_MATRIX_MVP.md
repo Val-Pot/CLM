@@ -366,3 +366,135 @@
 
 Открыты: A-01 — Agreement lifecycle transitions; M-01/M-02 — владелец и permission для изменения глобального каталога Method/MethodVersion. До решения глобальные каталоги не должны изменяться через пользовательские Project commands.
 
+
+
+## 2.27. WORK_ITEMS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание WorkItem | project.manage | Project actor → WorkItem | Project | WorkItem.project_id берётся из разрешённого Project | Обязательный AuditEvent |
+| Просмотр WorkItem/list | project.view | Project actor → WorkItem | Project | Только соответствующий Project | По политике чтения |
+| Изменение title/description/status | project.manage | Project actor → WorkItem | Project | Допустимые status transitions проверяются доменной командой; нельзя менять Project ownership | Обязательный AuditEvent |
+| Закрытие WorkItem | project.manage | Project actor → WorkItem | Project | Закрытие не удаляет WorkLog и историю | Обязательный AuditEvent |
+| Физическое удаление | Запрещено обычной командой; soft lifecycle только если определён статусом | — | — | Сохранять ссылки из WorkLog | — |
+
+## 2.28. WORK_LOGS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание собственного WorkLog | work_log.create_own | User → собственный ProjectParticipant | Project | created_by_user_id совпадает с User ProjectParticipant; делегированное создание запрещено; work_item и ContributionInput должны принадлежать тому же Project/Participant | Обязательный AuditEvent |
+| Просмотр собственного WorkLog | Own-read при активном ProjectParticipant | User → собственные WorkLog | Project | Только собственные записи; после выхода доступ прекращается | Чувствительные просмотры по политике |
+| Просмотр WorkLog проекта | work_log.view_project | Project actor → WorkLog | Project | Только соответствующий Project; permission read-only | По политике чтения |
+| Изменение до downstream lock | work_log.edit_own | Автор → собственный WorkLog | Project | Только до блокировки; до UPDATE создаётся WorkLogRevision в одной транзакции; обязательная причина | Обязательный AuditEvent + Revision |
+| Отмена до downstream lock | work_log.cancel_own | Автор → собственный WorkLog | Project | Только до блокировки; CANCELLED; физическое удаление запрещено; Revision создаётся атомарно | Обязательный AuditEvent + Revision |
+| Коррекция после downstream lock | work_log.correct_own | Автор → собственный WorkLog | Project | Только собственная заблокированная запись; обязательная причина; REPLACE сохраняет Project/Participant/Input; открывает review при связке с ContributionInput | Обязательный AuditEvent + WorkLogCorrection |
+| Изменение после lock напрямую | Запрещено | — | — | Только WorkLogCorrection; не переписывать downstream | Отказ аудируется |
+
+## 2.29. WORK_LOG_REVISIONS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание Revision | Системная часть work_log.edit_own / work_log.cancel_own | System → WorkLogRevision | Project | Снимок прежних значений, причина, changed_by и changed_at создаются в одной транзакции с изменением WorkLog | Append-only; audit в составе команды |
+| Просмотр собственной истории | Own-read при активном ProjectParticipant | Автор → собственные revisions | Project | Только собственный WorkLog; после выхода недоступна | По политике чтения |
+| Просмотр истории проекта | work_log.view_project | Project actor → revisions | Project | В рамках Project scope | По политике чтения |
+| Изменение/удаление Revision | Запрещено | — | — | Append-only | — |
+
+## 2.30. WORK_LOG_CORRECTIONS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание correction | work_log.correct_own | Автор исходного WorkLog → WorkLogCorrection | Project | corrected_by_user_id должен совпадать с автором source WorkLog; source должна быть ACTIVE и downstream-locked; один direct correction; REPLACE/CANCEL typed rules | Обязательный AuditEvent |
+| Создание replacement WorkLog | Системная часть work_log.correct_own | System → новая WorkLog | Project | Тот же Project/Participant/ContributionInput; created_by_user_id совпадает с автором исходной WorkLog; source получает SUPERSEDED | Audit в составе correction |
+| Просмотр собственной correction/status | Own-read автора при активном ProjectParticipant | Автор → собственная WorkLogCorrection | Project | Только созданная им correction и статус review; не открывает чужие downstream records | По политике чтения |
+| Просмотр review correction | contribution.review.view | Назначенный Reviewer → correction и dependency closure | Project | Только назначенный review; Evidence binary отдельно требует evidence.view | Аудировать доступ к review |
+| Закрытие/отмена correction после создания | Не предусмотрено как свободное удаление; lifecycle определяется review status и typed outcome | — | Project | Не переписывать correction; все шесть стадий должны получить исход | Audit |
+| Изменение/удаление correction | Запрещено | — | — | История сохраняется | — |
+
+## 2.31. WORK_LOG_CORRECTION_REVIEW_ITEMS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание initial review items | Системная часть WorkLogCorrection create | System → ReviewItems | Project | Создать items по dependency closure для всех шести стадий атомарно | Audit в составе correction |
+| Просмотр items | contribution.review.view | Назначенный Reviewer → ReviewItems | Project | Только dependency closure назначенного review | Аудировать |
+| Фиксация решения item | contribution.review.work | Назначенный Reviewer → ReviewItem | Project | Rationale обязателен для NO_CHANGE_REQUIRED/NOT_APPLICABLE; REVISED требует соответствующего stage-specific permission и replacement FK; item decision immutable | Обязательный AuditEvent |
+| Закрытие всего review | contribution.review.close | Назначенный Reviewer → WorkLogCorrection | Project | Только после исхода каждого item и полного покрытия применимых стадий; stage-specific permissions не подменяются | Обязательный AuditEvent |
+| Изменение/удаление item после фиксации решения | Запрещено | — | — | Исправление — новая корректирующая цепочка, не переписывание принятого item | — |
+
+## 2.32. CONTRIBUTION_INPUTS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание собственного Input | contribution_input.create_own | User → собственный ProjectParticipant | Project | Own check; требует действующей ProfileVersion и атомарной начальной ProfileAssignment; AgreementRule nullable для сырого факта | Обязательный AuditEvent |
+| Создание Input за другого участника | contribution_input.create_for_other + действующая Delegation | Delegate User → Input, принадлежащий другому ProjectParticipant | Project/object/time | Delegation совпадает по Project, permission, сроку и object scope; submitted_by_user_id — фактический Actor; delegator не может расширить полномочия | Обязательный AuditEvent с delegation_id |
+| Просмотр собственного Input | contribution_input.view_own при активном ProjectParticipant | User → собственные Input | Project | Только own records; после выхода доступ прекращается | По политике чтения |
+| Просмотр Input проекта | contribution_input.view_project | Project actor → ContributionInput | Project | Только соответствующий Project; поля ограничиваются ролью/Agreement visibility | По политике чтения |
+| Изменение submitted fact/status | **GAP CI-01:** отдельная команда редактирования/отмены ContributionInput и permission не определены | Actor → Input | Project | Не выводить из create/view permissions; после downstream-обработки изменения должны проходить версионный/корректирующий процесс | До решения — deny |
+| Физическое удаление | Запрещено для зарегистрированного факта | — | — | Исторический факт сохраняется | — |
+
+## 2.33. CONTRIBUTION_INPUT_VALUES
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание значений при Input create | Системная часть contribution_input.create_own / contribution_input.create_for_other | System → InputValue | Project | Атомарно с Input; все значения относятся к родительскому Input | Audit в составе Input create |
+| Просмотр значений | Наследуется от contribution_input.view_own / contribution_input.view_project | Actor → InputValue | Project | Поля и история только в рамках видимости parent Input | По политике чтения |
+| Изменение/удаление | **GAP CI-02:** отдельная семантика исправления значений не определена | Actor → InputValue | Project | Не допускать прямой UPDATE, который меняет уже использованные source values | До решения — deny; сохранять историю |
+
+## 2.34. MEASUREMENT_RECORDS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание MeasurementRecord | measurement.create | Уполномоченный Project actor → MeasurementRecord | Project | Только при measurement_required, применимом AgreementRule и профиле EXTENDED/FULL; MethodVersion совместима с ContributionType; review lock отсутствует | Обязательный AuditEvent |
+| Просмотр MeasurementRecord | measurement.view | Actor → MeasurementRecord | Project | Доступ только при доступе к parent Input/Project; бинарное Evidence отдельно требует evidence.view | По политике чтения |
+| Пересмотр результата | measurement.create | Уполномоченный actor → новая MeasurementRecord | Project | Новая запись supersedes предыдущую; прежняя immutable; полный новый WorkLogMeasurement set создаётся атомарно | Обязательный AuditEvent |
+| Изменение результата/метода в существующей записи | Запрещено | — | — | Исправление только новой superseding записью/review flow | — |
+| Физическое удаление | Запрещено после фиксации | — | — | Сохранять lineage | — |
+
+## 2.35. WORK_LOG_MEASUREMENTS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Создание полного набора links | Системная часть measurement.create | System → WorkLogMeasurement set | Project | Проверить один Project, один Participant, один Input; included_quantity в WorkLog.unit; full vs partial exclusivity; aggregate <= WorkLog.quantity | Audit в составе Measurement create |
+| Просмотр links | measurement.view + доступ к parent MeasurementRecord и WorkLog | Actor → links | Project | Не раскрывать WorkLog, недоступные Actor | По политике чтения |
+| Добавление/изменение/удаление link после фиксации MeasurementRecord | Запрещено | — | — | При пересмотре новая MeasurementRecord и полный новый link set; старые связи неизменяемы | — |
+
+## 2.36. EVIDENCE
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Загрузка нового Evidence | evidence.upload | User → новый Evidence | Project | owner_user_id — фактический uploader; проверка Project access, размера, MIME/content sniffing, SHA-256 и storage key | Обязательный AuditEvent |
+| Просмотр метаданных | Доступ к разрешённой родительской записи или разрешённая операция управления Evidence | Actor → Evidence metadata | Project | Нет общего самостоятельного каталога; не раскрывать связи к недоступным parent records | По политике чтения |
+| Получение бинарного содержимого | evidence.view | Actor → binary Evidence | Project | Permission проверяется отдельно от parent metadata; URI/key не является разрешением; проверяется Project и ownership/relationship | Чтение/выдача содержимого аудируется |
+| Повторная загрузка поверх существующего Evidence | Запрещено | — | — | Новый файл = новая Evidence запись | — |
+| Физическое удаление | Не допускается обычным пользователем | — | Project | Удаление/отзыв доступа — отдельная аудируемая процедура; retention rules сохраняют provenance | — |
+
+**GAP E-01:** Contributor seed boundary включает evidence.upload и evidence.attach_own, но не включает evidence.view автоматически. Следовательно, автор загрузки не получает право читать бинарное содержимое автоматически. Нужно подтвердить, что Contributor должен получать evidence.view для собственных Evidence, либо сохранить строгое разделение.
+
+## 2.37. CONTRIBUTION_INPUT_EVIDENCE
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Привязка собственного Evidence к собственному Input | evidence.attach_own | User → ContributionInputEvidence | Project | Evidence.owner_user_id соответствует Actor; Input собственный; один Project; Input доступен Actor | Обязательный AuditEvent |
+| Привязка чужого Evidence к Input | Отдельное основание не утверждено; knowledge of ID недостаточно | Actor → link | Project | Не разрешать через evidence.attach_own | До решения — deny |
+| Просмотр связи/метаданных | Наследуется от видимости parent Input; содержимое отдельно требует evidence.view | Actor → link | Project | Нет доступа через одну только видимость другой сущности | По политике чтения |
+| Отвязка/удаление link | **GAP E-02:** нет отдельного permission/точного parent operation | Actor → link | Project | Не удалять Evidence; unlink — отдельная аудируемая команда | До решения — deny |
+
+## 2.38. MEASUREMENT_EVIDENCE
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Привязка Evidence к MeasurementRecord | measurement.evidence.attach | Project actor → MeasurementEvidence | Project | Проверить доступ к MeasurementRecord, Evidence Project/owner, отсутствие review lock; чужой Evidence не связывать только по ID | Обязательный AuditEvent |
+| Просмотр связи/метаданных | measurement.view и видимость parent MeasurementRecord; содержимое дополнительно evidence.view | Actor → link | Project | Связь не раскрывает binary | По политике чтения |
+| Отвязка/удаление link | **GAP E-03:** точное permission/правило unlink не определено | Actor → link | Project | Не удалять Evidence; сохранить аудит | До решения — deny |
+
+## 3.2. Обновлённое состояние предметного прохода
+
+Добавлен первый рабочий ACL-проход по 12 таблицам WorkItem / WorkLog / ContributionInput / Measurement / Evidence:
+`work_items`, `work_logs`, `work_log_revisions`, `work_log_corrections`, `work_log_correction_review_items`, `contribution_inputs`, `contribution_input_values`, `measurement_records`, `work_log_measurements`, `evidence`, `contribution_input_evidence`, `measurement_evidence`.
+
+Новые вопросы, требующие решения:
+- CI-01: можно ли редактировать/отменять уже отправленный ContributionInput, и каким version/correction workflow;
+- CI-02: как исправлять ContributionInputValue, особенно после использования в ContributionSource;
+- E-01: должен ли uploader иметь evidence.view для собственного бинарного Evidence;
+- E-02/E-03: отдельное основание для unlink ContributionInputEvidence и MeasurementEvidence.
+
+До решения действует deny-by-default; никаких новых permission-кодов для этих пробелов не придумано.
