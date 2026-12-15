@@ -363,8 +363,8 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
     if not ROLE_CODES.issubset(set(re.findall(r"\b[A-Z][A-Z_]{2,}\b", matrix_text))):
         errors.append("Matrix does not state all seven normative role codes")
     test_ids = sorted(set(TEST_ID.findall(tests_text)))
-    if test_ids != [f"{i:03d}" for i in range(1, 93)]:
-        errors.append(f"Expected ACL-SEED-001..092; found {test_ids}")
+    if test_ids != [f"{i:03d}" for i in range(1, 94)]:
+        errors.append(f"Expected ACL-SEED-001..093; found {test_ids}")
 
     report = {
         "catalog_entries": len(catalog_codes),
