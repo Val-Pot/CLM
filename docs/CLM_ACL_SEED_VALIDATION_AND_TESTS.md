@@ -193,3 +193,18 @@ ACL-SEED-001…040 сохранены без изменения идентифи
 - 080–081: Governance command coverage.
 - 082–088: machine-readable manifest, seed validation, transaction integrity и audit coverage.
 - Все 88 случаев остаются спецификацией до появления исполняемых runtime tests. Имеющиеся 12 Python tests по-прежнему проверяют только design artifacts.
+
+
+## 10. Versioned ACL manifest contract
+
+Canonical machine-readable artifact:
+- Manifest: `config/acl/acl-manifest.v1.json`.
+- JSON Schema: `config/acl/acl-manifest.schema.json`.
+- Manifest version: `1.0.0`.
+- `manifest_status=candidate` and `effective_seed_generation=false` пока вся role → permission matrix не утверждена.
+- Permission catalog: ровно 57 codes; каждый code имеет scope и role mapping, синхронизированный с human-readable matrix и Physical ACL catalog.
+- Каждый role mapping помечен `approved` или `candidate`. В текущей версии approved только `evidence.view` → Contributor OWN (CON-01). Остальные 157 mappings являются candidate, включая AUTO/OWN seed candidates и EXPLICIT assignment candidates.
+- Раздельные счётчики: 41 candidate base seed mapping (AUTO/OWN), 116 candidate explicit mapping, 157 pending mappings.
+- FND-01 role assignment allowlists, REV-01 Reviewer assignment guards и DEL-01 transferable permission allowlist хранятся в том же manifest.
+- Markdown role matrix остаётся удобным human-readable представлением. Static validator сравнивает её с manifest и физическим permission catalog; расхождение блокирует validation.
+- Manifest не является runtime ACL implementation, SQL seed или разрешением включить grants. Изменение approved mapping требует отдельного решения, увеличения manifest_version и тестового обновления.
