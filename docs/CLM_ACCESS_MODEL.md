@@ -125,7 +125,7 @@ Founder/Owner не является единственной ролью и не 
 - workspace.view
 - workspace.member.manage
 - project.view
-- project.manage
+- project.manage\n- project.process_profile.view\n- project.process_profile.manage\n- project.decision.create\n- project.decision.view\n- project.decision.acknowledge
 - project.participant.manage
 - project.role.assign
 - agreement.create
@@ -155,6 +155,13 @@ Founder/Owner не является единственной ролью и не 
 - governance.vote.cast
 - governance.decision.close
 - governance.decision.extend
+
+Полномочия для профилей глубины и обычных решений проекта:
+- `project.process_profile.view` разрешает просмотр действующего и исторических профилей глубины Project.
+- `project.process_profile.manage` разрешает подготовку и публикацию новой версии профиля Project, а также явный перевод незавершённого ContributionInput на другую версию. Каждая операция требует автора, времени и причины; опубликованные версии и история назначений не редактируются.
+- `project.decision.create` разрешает зафиксировать обычное решение проекта без голосования.
+- `project.decision.view` разрешает просмотр решения и списка участников/статусов подтверждения в пределах доступа к Project.
+- `project.decision.acknowledge` разрешает участнику зафиксировать собственное ознакомление, подтверждение или несогласие; нельзя менять чужой статус.
 
 Смысл и границы Governance permissions:
 - `governance.policy.manage` разрешает уполномоченному участнику инициировать и подготавливать проект новой версии GovernancePolicy. Само permission не заменяет коллективное одобрение: новая версия утверждается участниками Project в рамках общей модели голосования по действующей политике. После одобрения уполномоченный участник публикует новую версию с отдельно назначенной датой вступления в силу (`valid_from`), не приравниваемой автоматически к дате одобрения. Использованная версия политики не редактируется.
