@@ -322,7 +322,7 @@ ContributionInput — первичная регистрация факта/за�
 - Перевод незавершённого процесса на другую версию — отдельная явная операция с обязательными автором и причиной. Автоматический перевод при изменении профиля Project запрещён.
 - PROJECT_PROCESS_PROFILE_VERSION и CONTRIBUTION_INPUT должны относиться к одному Project.
 - Профиль задаёт глубину процесса, но не подменяет AGREEMENT_CONTRIBUTION_RULE и не расширяет права доступа. BASIC не допускает MEASUREMENT_RECORD; EXTENDED и FULL допускают его при требовании правила. CONTRIBUTION_VALUATION допускается только в FULL. При публикации AGREEMENT_CONTRIBUTION_RULE сервер должен проверять, что обязательные этапы совместимы с профилем Project; правило, требующее недоступный этап, не публикуется/не применяется до согласованного изменения профиля или правила.
-- Уже созданные MeasurementRecord, Acceptance, Contribution, Valuation и LedgerEntry не редактируются при переводе профиля; совместимость уже выполненных этапов должна проверяться серверной логикой до перевода.
+- Уже созданные MeasurementRecord, VerificationRecord, Acceptance, Contribution, Valuation и LedgerEntry не редактируются при переводе профиля; совместимость уже выполненных этапов должна проверяться серверной логикой до перевода.
 
 ### 6.3.1. JSON-параметры ContributionInput и Acceptance
 
