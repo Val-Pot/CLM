@@ -659,3 +659,53 @@ Project anchor → PT-03 typed resources → WorkLogCorrection → ReviewerAssig
 - deadlock/timeout требует rollback всей транзакции и ограниченного полного retry.
 
 ACL manifest lock_order и JSON Schema синхронизированы. Это закрывает design-level combined-order question; не доказывает отсутствие deadlocks в исполняемой реализации. Runtime MySQL concurrency tests, DB command implementation and CI remain pending.
+
+
+## 16. Детальная FK / candidate-key сверка WorkLog → Reviewer assignment
+
+Проверена актуальная редакция поколоночных спецификаций ветки `physical/mysql-design` на HEAD `d0d7ac46fd76a2413076b9d9e5fa416a0a3b890b`; сверка документальная, не DDL execution.
+
+### 16.1. Candidate keys цепочки
+
+В документации явно заданы необходимые составные ключи:
+- `project_participants`: UNIQUE(`project_id, project_participant_id`);
+- `work_items`: UNIQUE(`project_id, work_item_id`);
+- `work_logs`: UNIQUE(`project_id, work_log_id`);
+- `work_log_corrections`: UNIQUE(`project_id, work_log_correction_id`).
+
+`projects.project_id` является PK. Все project scope / entity ID в рассматриваемой цепочке определены как BINARY(16); текстовая collation и signedness к BINARY не применяются. Фактические типы и определения индексов должны быть подтверждены через SHOW CREATE TABLE после появления DDL.
+
+### 16.2. FK-покрытие
+
+Документированы составные ссылки:
+- WorkLog → ProjectParticipant и nullable WorkItem;
+- Correction → source WorkLog и nullable replacement WorkLog;
+- ReviewerAssignment → Correction, Reviewer ProjectParticipant, assigning ProjectParticipant и nullable revoking ProjectParticipant.
+
+Это обеспечивает декларативную same-Project целостность для указанной цепочки. В ходе сверки обнаружено текстовое расхождение: строка `revoked_by_project_participant_id` в колонковой таблице указывала простой FK, хотя последующие разделы уже требовали composite FK. Строка исправлена на composite FK (project_id, revoked_by_project_participant_id) → project_participants(project_id, project_participant_id). Это синхронизация документации, а не изменение утверждённой физической реализации.
+
+Nullable composite FK корректны при NOT NULL `project_id` и nullable optional ID: MySQL пропускает проверку составного FK, когда nullable компонент равен NULL. Для revocation fields поэтому обязателен CHECK, связывающий NULLability всех трёх полей.
+
+### 16.3. Границы декларативной целостности
+
+- ReviewItem не имеет собственного `project_id`; FK к Correction и typed downstream FK не доказывают сами по себе, что downstream запись принадлежит тому же Project и той же supersedes-цепочке. Это остаётся проверкой domain command / transaction.
+- ReviewLockRegistry содержит typed FK и polymorphic resource identity. Равенство `resource_id` typed FK и соответствие `resource_type` проверяются CHECK; полнота dependency closure и Project scope остаются командными инвариантами.
+- Active role, membership, Actor identity, полномочия assigner и CO-02 не являются FK-инвариантами и проверяются при назначении и повторно при каждой review decision.
+- В рассмотренной цепочке не обнаружена циклическая зависимость FK. Кандидатный порядок создания: projects → project_participants / work_items → work_logs → work_log_corrections → reviewer_assignments → review_items / review_lock_registry.
+
+### 16.4. Generated key, CHECK и уникальность
+
+Для ReviewerAssignment документирован STORED generated `active_correction_id`: correction ID при `revoked_at IS NULL`, иначе NULL; UNIQUE по generated column обеспечивает максимум одно активное назначение на Correction и допускает несколько исторических NULL. CHECK требует all-NULL/all-NOT-NULL для revoked_at / revoked_by / revocation_reason и `revoked_at > assigned_at`.
+
+Механизм согласован на уровне конструкции и документации MySQL 8.4, но его точное CREATE TABLE сочетание не исполнено. Отдельный тестовый план создан: `docs/CLM_MYSQL_84_REVIEWER_SCHEMA_SMOKE_TEST_PLAN.md`.
+
+### 16.5. Результат и оставшиеся gates
+
+- Candidate-key / FK chain: **документально согласована**.
+- Расхождение по nullable revoker FK: **исправлено в колонковой спецификации**.
+- Nullable composite FK, CHECK enforcement, generated STORED + UNIQUE, RESTRICT behavior: **ожидают исполнения на закреплённом patch MySQL 8.4**.
+- Cross-Project negative inserts и positive same-Project inserts: **ожидают DDL smoke test**.
+- Reviewer lifecycle races, role-loss races, review-close races и deadlock/retry: **ожидают runtime concurrency tests**.
+- Python tests, CI и MySQL DDL в этой работе не запускались; production DDL/migrations не создавались.
+
+PT-11 остаётся: **LOGICAL ENTITY APPROVED; COLUMN/INDEX/FK DESIGN CANDIDATE; DDL PENDING**.
