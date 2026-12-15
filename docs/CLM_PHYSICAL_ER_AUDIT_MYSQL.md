@@ -585,7 +585,7 @@ ContributionValuation разрешена только если все source Con
 
 ### 2.26. Подготовлена role → permission seed matrix
 
-Создан `docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md` — полная матрица всех 57 permission codes по семи нормативным role codes (Workspace Administrator и шесть ProjectRole) с отдельной колонкой Platform Operator как технического principal.
+Создано проектное предложение `docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md` — распределение всех 57 permission codes по семи нормативным role codes (Workspace Administrator и шесть ProjectRole) с отдельной колонкой Platform Operator как технического principal. Границы R-02 утверждены, но точные AUTO/OWN grants по каждой роли ещё требуют отдельного согласования.
 
 Каждое назначение классифицировано как AUTO (базовый seed grant), OWN (базовый grant с обязательной self-scope проверкой), EXPLICIT (только индивидуальное назначение/Delegation) или отсутствие grant. Platform Operator не получает business grants. Elevated permissions и stage-specific permissions не выдаются автоматически.
 
