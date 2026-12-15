@@ -236,6 +236,7 @@ stage_code и decision ограничиваются согласованными
 6. [Project Decisions, Process Profiles, Evidence и Governance](CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md).
 7. [Матрица физической целостности и межтабличных ограничений](CLM_PHYSICAL_INTEGRITY_MATRIX_MYSQL.md).
 8. [Реестр решений перед утверждением Physical ER](CLM_PHYSICAL_DECISION_REGISTER_MYSQL.md).
+9. [Результат первого аудита Physical ER](CLM_PHYSICAL_ER_AUDIT_MYSQL.md).
 8. [Первый аудит Physical ER и открытые вопросы](CLM_PHYSICAL_ER_AUDIT_MYSQL.md).
 
 ### Прогресс
@@ -252,4 +253,4 @@ stage_code и decision ограничиваются согласованными
 
 ### Следующий этап
 
-Продолжить второй проход независимой проверки: пройти каждую FK-цепочку и candidate key, сверить nullable/default semantics, составные Project/Workspace FK, lifecycle-переходы, индексы, generated columns и enforcement каждого межтабличного инварианта. Затем закрыть PD-01…PD-05 и PT-01…PT-10 из реестра решений и представить Physical ER на утверждение. DDL не создавать до этого утверждения.
+Продолжить attribute-by-attribute сверку логической ER с физическими спецификациями. Приоритетные блокеры аудита: P-02 approval provenance GovernancePolicy, P-03 applied_weight для NOT_ELIGIBLE, P-09 balance_type в LedgerEntry и P-10 логическое определение ResourceProvision/IPProvision. Затем закрыть остальные предметные и технические решения из реестра и представить Physical ER на утверждение. DDL не создавать до этого утверждения.
