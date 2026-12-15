@@ -25,7 +25,7 @@
 
 **Пример:** участник регистрирует 12 часов работы.
 
-- WorkLog фиксирует выполненную работу; WorkItem может отсутствовать. WorkLog создаётся участником только для собственного ProjectParticipant при наличии `work_log.create_own`; управление WorkItem требует `project.manage`.
+- WorkLog фиксирует выполненную работу; WorkItem может отсутствовать. `created_by_user_id` фиксирует фактического автора и совпадает с User собственного ProjectParticipant; делегированное создание WorkLog в MVP не допускается. WorkLog создаётся участником только для собственного ProjectParticipant при наличии `work_log.create_own`; управление WorkItem требует `project.manage`.
 - ContributionInput регистрирует факт работы и участника. WorkLog напрямую связывается с этим ContributionInput через nullable `contribution_input_id`; один WorkLog может относиться максимум к одному ContributionInput, а один ContributionInput может объединять несколько WorkLog. WorkLog без такой связи допустим как самостоятельный операционный журнал.
 - В BASIC прямая связь WorkLog → ContributionInput обеспечивает прослеживаемость без отдельного измерения. В EXTENDED/FULL связь сохраняется, а WorkLogMeasurement дополнительно распределяет объём WorkLog по MeasurementRecord того же ContributionInput.
 - WorkLog, ContributionInput и ProjectParticipant должны относиться к одному Project и одному участнику. Если WorkLogMeasurement используется, contribution_input_id обязателен и совпадает с ContributionInput измерения; WorkLog без прямой связи не может иметь WorkLogMeasurement.
@@ -49,7 +49,7 @@
 - Само наличие contribution_input_id и создание ContributionInput не блокируют исправление.
 
 **После начала downstream-обработки**
-- Если хотя бы одна из перечисленных downstream-записей уже существует, обычное редактирование и отмена WorkLog запрещены.
+- Если хотя бы одна из перечисленных downstream-записей уже существует, обычное редактирование и отмена WorkLog запрещены. Попытка привязать WorkLog к уже обрабатываемому ContributionInput также немедленно блокирует запись.
 - Автор оформляет WorkLogCorrection с типом REPLACE или CANCEL и обязательной причиной. Исходная запись сохраняется; при REPLACE создаётся новая WorkLog того же Project и ProjectParticipant, а исходная получает статус SUPERSEDED. При CANCEL без замены исходная получает статус CANCELLED.
 - Если исходная WorkLog участвовала в WorkLogMeasurement, связи распределения не переносятся и не переписываются автоматически. Для нового WorkLog создаются отдельные распределения, если это применимо.
 - Уже созданные VerificationRecord, MeasurementRecord, Acceptance, Contribution, ContributionValuation и Ledger не изменяются автоматически. Если исправление влияет на принятый результат, он пересматривается отдельной процедурой с собственным основанием и аудитом.
@@ -58,7 +58,8 @@
 - BASIC: MeasurementRecord не создаётся; блокировка наступает при первой из применимых записей VerificationRecord, Acceptance, Contribution или последующих учётных операций.
 - EXTENDED: MeasurementRecord может стать первой блокирующей записью; остальные триггеры блокировки те же.
 - FULL: действует тот же общий перечень триггеров; ContributionValuation и ContributionLedgerEntry также блокируют запись, если они возникают в применимом процессе.
-- WorkLog без ContributionInput остаётся редактируемым/отменяемым с историей до тех пор, пока не будет связан с ContributionInput, обработка которого уже началась.
+- WorkLog без ContributionInput остаётся редактируемым/отменяемым с историей до привязки. Если он привязывается к ContributionInput, downstream-обработка которого уже началась, WorkLog сразу блокируется.
+- `CANCELLED` и `SUPERSEDED` — терминальные статусы; повторное редактирование или реактивация не допускаются. Для нового факта создаётся новая WorkLog.
 
 **Результат:** исходные сведения и основания ранее принятых решений не переписываются; исправление прослеживается отдельной исторической цепочкой.
 
