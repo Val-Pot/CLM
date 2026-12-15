@@ -60,7 +60,7 @@ WorkspaceMember и ProjectParticipant — независимые сущност�
 | agreement_versions | agreement_id → agreements; created_by_user_id → users | UNIQUE(agreement_id, version_no); тексты и согласованные параметры неизменяемы |
 | agreement_terms | agreement_version_id → agreement_versions | term_type/value физически типизируются после каталога; нельзя скрывать ключевые FK в JSON |
 | contribution_types | справочник | UNIQUE(code) |
-| agreement_contribution_rules | agreement_version_id → agreement_versions; contribution_type_id → contribution_types; method_version_id → method_versions nullable | UNIQUE(agreement_version_id, contribution_type_id); согласование Project, профиля и методики |
+| agreement_contribution_rules | agreement_version_id → agreement_versions; contribution_type_id → contribution_types; method_version_id → method_versions nullable | UNIQUE(agreement_version_id, contribution_type_id); совместимость с ProfileVersion, назначенной конкретному ContributionInput, и с MethodVersion |
 | contribution_inputs | project_id → projects; project_participant_id → project_participants; rule_id → agreement_contribution_rules nullable; contribution_type_id → contribution_types; submitted_by_user_id → users | Participant, AgreementVersion/Rule и Input одного Project; тип совпадает с Rule; NULL rule разрешён для сырого факта; профиль назначается атомарно |
 | contribution_input_values | contribution_input_id → contribution_inputs | DECIMAL; unit/value_role обязательны; не агрегировать разные unit/value_role |
 | resource_provisions | contribution_input_id → contribution_inputs | UNIQUE(contribution_input_id), поскольку логическая кардинальность 0..1 |
@@ -80,7 +80,7 @@ WorkspaceMember и ProjectParticipant — независимые сущност�
 | work_log_measurements | work_log_id → work_logs; measurement_record_id → measurement_records | UNIQUE(work_log_id, measurement_record_id); один Project/Participant/Input; NULL означает полное включение только в одну MeasurementRecord; сумма included_quantity по WorkLog не выше quantity |
 | measurement_methods | справочник | UNIQUE(code) |
 | method_versions | measurement_method_id → measurement_methods; created_by_user_id → users | UNIQUE(method_id, version_no); использованная версия неизменяема |
-| measurement_records | contribution_input_id → contribution_inputs; method_version_id → method_versions; created_by_user_id → users; supersedes_measurement_record_id → self | Один Input; профиль/Rule разрешают измерение; predecessor тот же Input; UNIQUE(predecessor) |
+| measurement_records | contribution_input_id → contribution_inputs; method_version_id → method_versions; created_by_user_id → users; supersedes_measurement_record_id → self | Один Input; ProfileAssignment этого Input и Rule разрешают измерение; predecessor тот же Input; UNIQUE(predecessor) |
 | evidence | project_id → projects; owner_user_id → users | Метаданные и содержимое авторизуются отдельно; URI/key не является правом доступа |
 | contribution_input_evidence | contribution_input_id → contribution_inputs; evidence_id → evidence | Один Project; UNIQUE(input_id, evidence_id) |
 | measurement_evidence | measurement_record_id → measurement_records; evidence_id → evidence | Один Project; UNIQUE(measurement_id, evidence_id) |
@@ -212,7 +212,7 @@ CHECK не заменяет:
 
 | Операция | Проверка | Атомарная область |
 |---|---|---|
-| Создание ContributionInput | Rule/Project/type, profile version, ACL/delegation | Input + начальная ProfileAssignment + audit |
+| Создание ContributionInput | Rule/Project/type, profile version, ACL/delegation | Input + начальная ProfileAssignment + audit; совместимость Rule проверяется по назначенной версии профиля, не по текущему профилю Project |
 | WorkLog revision | Автор, редактируемость, previous_values | Revision + WorkLog update |
 | WorkLogCorrection open | Сначала общие anchor locks; closure строится до неподвижной точки, включая все WorkLog/downstream для каждого включённого ContributionInput, sibling inputs, общие Contribution/Valuation/Ledger и связанные correction legs; затем lock conflict check | Correction + review items + persistent lock rows |
 | WorkLogCorrection REVISED | source current, replacement lineage, stage compatibility | replacement result/correction + ReviewItem decision |
