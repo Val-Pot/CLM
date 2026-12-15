@@ -1,6 +1,6 @@
 # CLM — Role → Permission Seed Matrix (MVP)
 
-**Статус:** проектная матрица для утверждённого ACL-дизайна; не является SQL seed и не означает, что runtime authorization уже реализован.  
+**Статус:** ПРОЕКТНОЕ ПРЕДЛОЖЕНИЕ точного role → permission mapping на основе утверждённых границ R-02. Сами точные AUTO/OWN grants по каждой роли ещё не утверждены пользователем. Не является SQL seed; до отдельного согласования не переносить в runtime.  
 **Ветка:** `physical/mysql-design`  
 **Основание:** утверждённые R-01/R-02, ACL-AUD-01…12 и пакет `CLM_ACL_OPEN_DECISIONS.md`.
 
