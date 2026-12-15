@@ -335,3 +335,23 @@ ContributionValuation разрешена только если все source Con
 **Статус:** 14/14 таблиц первого сегмента имеют документированный первый проход команд. Это не означает, что все вопросы закрыты: W-01…W-03, P-01…P-03, U-01, D-01, R-01/R-02 остаются открытыми. Для листингов/чтения, где старые документы не дают отдельной команды, реестр отмечает основание как предварительное и требует проверки против фактических пользовательских сценариев.
 
 Исполняемые ACL-тесты и MySQL DDL не запускались и не создавались. Physical ER остаётся неутверждённой.
+
+
+### 2.16. Второй проход ACL: Project Decisions и Process Profiles
+
+Реестр `docs/CLM_ACL_COMMAND_MATRIX_MVP.md` дополнен командами для четырёх таблиц:
+- `project_decisions`;
+- `project_decision_participants`;
+- `project_process_profile_versions`;
+- `contribution_input_profile_assignments`.
+
+Подтверждены действующие основания:
+- ProjectDecision: `project.decision.create`, `project.decision.view`, `project.decision.acknowledge`;
+- ProjectProcessProfileVersion: `project.process_profile.view`, `project.process_profile.manage`;
+- начальная ProfileAssignment — системная часть создания ContributionInput; явный перевод — `project.process_profile.manage`.
+
+Зафиксированы неизменяемость обычного ProjectDecision и опубликованной ProfileVersion, self-only acknowledgement, запрет автоматического перевода существующих ContributionInput при публикации новой версии профиля и атомарность смены ProfileAssignment.
+
+Открытый вопрос: изменение состава ProjectDecisionParticipant после фиксации решения. До отдельного решения участники считаются снимком при создании ProjectDecision; acknowledgement может менять только сам участник.
+
+**Итого:** документированный пооперационный проход охватывает 18/51 предметных таблиц. Для этих 18 таблиц это документальный аудит, не реализационные ACL-тесты. DDL не создавался.
