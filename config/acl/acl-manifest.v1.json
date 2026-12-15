@@ -1,0 +1,1070 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "manifest_id": "clm-acl",
+  "manifest_version": "1.0.0",
+  "manifest_status": "candidate",
+  "effective_seed_generation": false,
+  "source_of_truth": "config/acl/acl-manifest.v1.json",
+  "approval_policy": {
+    "meaning": "Grant rows copied from the candidate role matrix are not approved unless approval_status is approved.",
+    "approved_grants": [
+      {
+        "permission_code": "evidence.view",
+        "role_code": "CONTRIBUTOR",
+        "grant_type": "OWN",
+        "decision": "CON-01"
+      }
+    ],
+    "pending_grant_count": 157
+  },
+  "role_codes": {
+    "workspace_roles": [
+      "WORKSPACE_ADMINISTRATOR"
+    ],
+    "project_roles": [
+      "FOUNDER",
+      "PROJECT_MANAGER",
+      "CONTRIBUTOR",
+      "REVIEWER",
+      "OBSERVER",
+      "CONSULTANT"
+    ],
+    "technical_principals": [
+      "PLATFORM_OPERATOR"
+    ]
+  },
+  "permissions": [
+    {
+      "code": "workspace.view",
+      "scope": "WORKSPACE",
+      "role_grants": {
+        "WORKSPACE_ADMINISTRATOR": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "workspace.member.manage",
+      "scope": "WORKSPACE",
+      "role_grants": {
+        "WORKSPACE_ADMINISTRATOR": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "workspace.role.assign",
+      "scope": "WORKSPACE",
+      "role_grants": {
+        "WORKSPACE_ADMINISTRATOR": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "workspace.manage",
+      "scope": "WORKSPACE",
+      "role_grants": {
+        "WORKSPACE_ADMINISTRATOR": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.create",
+      "scope": "WORKSPACE",
+      "role_grants": {
+        "WORKSPACE_ADMINISTRATOR": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.metadata.manage",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.view",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "OBSERVER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.manage",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "work_log.create_own",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "OWN",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "work_log.edit_own",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "OWN",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "work_log.cancel_own",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "OWN",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "work_log.correct_own",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "OWN",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "work_log.view_project",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "OBSERVER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contribution.review.view",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contribution.review.work",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contribution.review.close",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.process_profile.view",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "OBSERVER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.process_profile.manage",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.decision.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.decision.view",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "OBSERVER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.decision.acknowledge",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "OBSERVER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.participant.manage",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.role.assign",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "agreement.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "agreement.edit_draft",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "agreement.publish_version",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "agreement.confirm_party",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contribution_input.create_own",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "OWN",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contribution_input.create_for_other",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contribution_input.view_own",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "OWN",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contribution_input.view_project",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "OBSERVER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "evidence.upload",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "OWN",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "evidence.attach_own",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "OWN",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "evidence.view",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "OWN",
+          "approval_status": "approved"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "OBSERVER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "measurement.evidence.attach",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "measurement.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "measurement.view",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "OWN",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "OBSERVER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contribution_input.verify",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "acceptance.decide",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contribution.recognize",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "valuation.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "ledger.view_own",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "OWN",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "ledger.view_project",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "OBSERVER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "ledger.adjust",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.archive",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.restore",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project.export",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "delegation.manage",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "audit.view",
+      "scope": "BOTH",
+      "role_grants": {
+        "WORKSPACE_ADMINISTRATOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "governance.policy.manage",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "governance.weight.assign",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "governance.decision.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "governance.decision.view",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "OBSERVER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "governance.vote.view_individual",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "governance.vote.cast",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "OBSERVER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONSULTANT": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "governance.decision.close",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "governance.decision.extend",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    }
+  ],
+  "role_assignment_allowlists": {
+    "FOUNDER": [
+      "PROJECT_MANAGER",
+      "CONTRIBUTOR",
+      "REVIEWER",
+      "OBSERVER",
+      "CONSULTANT"
+    ],
+    "PROJECT_MANAGER": [
+      "CONTRIBUTOR",
+      "REVIEWER",
+      "OBSERVER",
+      "CONSULTANT"
+    ],
+    "REVIEWER": [],
+    "CONTRIBUTOR": [],
+    "OBSERVER": [],
+    "CONSULTANT": []
+  },
+  "reviewer_assignment": {
+    "entity": "WorkLogCorrectionReviewerAssignment",
+    "table": "work_log_correction_reviewer_assignments",
+    "permission_code": "contribution.review.work",
+    "command_guard": "ASSIGN_REVIEWER",
+    "assigner_role_codes": [
+      "FOUNDER",
+      "PROJECT_MANAGER"
+    ],
+    "target_role_code": "REVIEWER",
+    "scope": "WORK_LOG_CORRECTION",
+    "max_active_assignments_per_correction": 1,
+    "co02_recheck_on_each_item_decision": true,
+    "reassignment_atomic": true
+  },
+  "delegation": {
+    "transferable_permission_codes": [
+      "contribution_input.create_for_other"
+    ],
+    "subdelegation_allowed": false,
+    "self_delegation_allowed": false,
+    "delegator_must_hold_permission_directly": true,
+    "scope_may_be_widened": false,
+    "validity_must_be_checked_on_each_use": true
+  },
+  "constraints": {
+    "workspace_role_grants_must_have_scope": [
+      "WORKSPACE",
+      "BOTH"
+    ],
+    "project_role_grants_must_have_scope": [
+      "PROJECT",
+      "BOTH"
+    ],
+    "platform_operator_business_grants_allowed": false,
+    "founder_self_assignment_allowed": false,
+    "founder_role_changes_require_collective_project_decision": true,
+    "unknown_permission_or_role_fails_validation": true
+  }
+}
