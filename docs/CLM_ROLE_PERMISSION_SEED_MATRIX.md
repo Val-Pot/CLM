@@ -66,7 +66,7 @@
 | `project.restore` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; restore after integrity validation. |
 | `project.export` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; explicit assignment and audit. |
 | `delegation.manage` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; can delegate only own transferable permissions. |
-| `audit.view` | BOTH | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Never base-seeded; exact scope required and access itself audited. |
+| `audit.view` | BOTH | EXPLICIT | EXPLICIT | EXPLICIT | — | — | — | — | — | Never base-seeded; exact scope required and access itself audited. |
 | `governance.policy.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; new policy requires collective approval. |
 | `governance.weight.assign` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Explicit appointment; weight is not a role. |
 | `governance.decision.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; electorate snapshot is system-generated. |
