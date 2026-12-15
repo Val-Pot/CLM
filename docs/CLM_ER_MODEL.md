@@ -316,7 +316,7 @@ ProjectParticipant определяет Project для WorkLog. Если work_it
 - corrected_by_user_id — FK → USER;
 - corrected_at;
 - downstream_review_status — NOT_APPLICABLE, PENDING, IN_PROGRESS, COMPLETED или NO_CHANGE_REQUIRED;
-- review_summary — обязательный структурированный итог по применимым downstream-стадиям;
+- review_summary — структурированный итог по применимым downstream-стадиям, NULL до закрытия review;
 - reviewed_by_user_id — FK → USER, nullable до закрытия review;
 - reviewed_at — nullable до закрытия review.
 
@@ -455,6 +455,7 @@ MeasurementRecord — необязательный результат приме
 - verification_record_id — PK;
 - contribution_input_id — FK → CONTRIBUTION_INPUT;
 - result — VERIFIED, NOT_VERIFIED или NEEDS_CLARIFICATION;
+- record_status — CURRENT или SUPERSEDED;
 - verified_by_participant_id — FK → PROJECT_PARTICIPANT;
 - verified_by_user_id — FK → USER;
 - verified_at;
@@ -468,6 +469,7 @@ VerificationRecord фиксирует результат проверки исх
 - acceptance_id — PK;
 - contribution_input_id — FK → CONTRIBUTION_INPUT;
 - decision;
+- record_status — CURRENT или SUPERSEDED;
 - decided_by_participant_id — FK → PROJECT_PARTICIPANT;
 - decided_by_user_id — FK → USER;
 - decided_at;
@@ -516,7 +518,7 @@ Contribution представляет признанный вклад. Связ�
 - status;
 - supersedes_valuation_id — FK → CONTRIBUTION_VALUATION, nullable.
 
-Оценки исторические. Новая оценка не должна уничтожать предыдущую. При пересмотре создаётся новая запись с supersedes_valuation_id; обе оценки должны относиться к одному Contribution и одной сопоставимой валюте/единице. Предыдущая запись получает статус SUPERSEDED. UNIQUE(supersedes_valuation_id) исключает разветвление одной серии оценки.
+Оценки исторические. Новая оценка не должна уничтожать предыдущую. При пересмотре создаётся новая запись с supersedes_valuation_id; обе оценки должны относиться к одному Contribution либо к непосредственно связанным версиям Contribution (новая Contribution supersedes прежнюю) и одной сопоставимой валюте/единице. Предыдущая запись получает статус SUPERSEDED. UNIQUE(supersedes_valuation_id) исключает разветвление одной серии оценки.
 
 ## 9. Исторический реестр
 
@@ -833,8 +835,8 @@ erDiagram
 14. EVIDENCE и строки связей с ContributionInput/MeasurementRecord должны иметь совпадающий Project.
 15. VERIFICATION_RECORD.supersedes_verification_id и ACCEPTANCE.supersedes_acceptance_id, если указаны, должны ссылаться на запись того же ContributionInput; UNIQUE по каждому supersedes-FK исключает разветвление истории.
 16. CONTRIBUTION.supersedes_contribution_id, если указан, должен ссылаться на Contribution того же Project, ProjectParticipant и ContributionType; UNIQUE(supersedes_contribution_id) исключает разветвление. Предыдущая версия получает SUPERSEDED.
-17. CONTRIBUTION_VALUATION.supersedes_valuation_id, если указан, должен ссылаться на сопоставимую оценку того же Contribution; UNIQUE(supersedes_valuation_id) исключает разветвление серии оценок.
-18. WORK_LOG_CORRECTION с ненулевым contribution_input_id открывает обязательный downstream review; закрытие допускается только при заполненном review_summary и исходе всех применимых стадий. WorkLogCorrection без ContributionInput имеет downstream_review_status=NOT_APPLICABLE. Для закрытого review обязательны reviewed_by_user_id и reviewed_at.
+17. CONTRIBUTION_VALUATION.supersedes_valuation_id, если указан, должен ссылаться на сопоставимую оценку того же Contribution либо непосредственно предыдущей версии Contribution; валюта/единица и basis должны быть сопоставимы. UNIQUE(supersedes_valuation_id) исключает разветвление серии оценок.
+18. WORK_LOG_CORRECTION с ненулевым contribution_input_id открывает обязательный downstream review; review_summary может быть NULL до закрытия, но обязателен при закрытии вместе с исходом всех применимых стадий. WorkLogCorrection без ContributionInput имеет downstream_review_status=NOT_APPLICABLE. Для закрытого review обязательны reviewed_by_user_id и reviewed_at.
 ## 14. Минимальный ACL — сущности и ограничения
 
 ### 14.1. Независимые отношения участия
