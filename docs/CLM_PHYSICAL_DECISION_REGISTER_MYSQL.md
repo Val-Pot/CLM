@@ -12,10 +12,12 @@
 | PD-02 | Допускаются ли одновременно quantity/unit и amount/currency в LedgerEntry? | Взаимоисключающие формы или оба набора в одной записи | Логическая формулировка «количественные и денежные значения не смешиваются» склоняет к взаимоисключению; рекомендуемый CHECK — ровно одна форма, если не существует реального сценария одновременной записи | USER CONFIRMATION |
 | PD-03 | Как трактовать applied_weight у NOT_ELIGIBLE без активного VotingWeightAssignment? | NULL, 0 или отсутствие записи в snapshot | Если снимок содержит всех рассматриваемых участников и applied_weight обязателен, использовать 0 как «вес не применён»; NOT_ELIGIBLE всё равно исключён из числителя и знаменателя. Если в snapshot входят только участники с назначенным весом, нужна другая модель допуска | USER DECISION |
 | PD-04 | Как физически хранить AgreementTerm.value? | Универсальный TEXT/JSON; типизированные колонки; subtype tables по term_type | Не делать универсальный JSON единственным источником договорных значений. Сначала закрыть каталог term_type; затем выбрать typed columns или subtype tables для расчётно значимых типов | USER / DOMAIN REVIEW |
-| PD-05 | Какие временные типы у ResourceProvision и MethodVersion? | DATE для календарной даты; DATETIME(6) для момента | Выбирать по смыслу каждого поля. AgreementVersion уже зафиксирован как DATE; IPProvision rights dates — DATE. Не переводить календарные даты в timestamps без необходимости | USER CONFIRMATION |
+| PD-05 | Какие временные типы у ResourceProvision и MethodVersion? | DATE для календарной даты; DATETIME(6) для момента | Выбирать по смыслу каждого поля. AgreementVersion и IPProvision rights dates уже зафиксированы как DATE. Не переводить календарные даты в timestamps без необходимости | USER CONFIRMATION |
 
 | PD-06 | Как фиксировать approval provenance GovernancePolicy? | GovernancePolicy хранит версию/status, но логическая ER не содержит явной ссылки на GovernanceDecision, которым одобрена новая версия | Сначала проверить, достаточно ли AuditEvent + статусного перехода. Если для аудиторского воспроизведения нужен точный указатель, добавить nullable approved_by_decision_id / approval reference только после изменения логической ER | USER / DOMAIN REVIEW |
 | PD-07 | Включать ли ResourceProvision и IPProvision в MVP и какие у них атрибуты? | Сейчас в логической ER есть только 0..1 отношения на общей диаграмме; самостоятельные определения сущностей и атрибутов отсутствуют | Либо определить сущности/атрибуты/lifecycle в логической ER, либо исключить их из MVP до подтверждения. Физические поля текущего черновика — гипотезы, DDL запрещён | USER / DOMAIN REVIEW |
+
+| PD-08 | Как трактовать valid_from/valid_to у GovernancePolicy? | Действующая версия по моменту времени; возможна заранее запланированная публикация новой версии | DATETIME(6) UTC для абсолютного момента вступления в силу; интервалы полуоткрытые [valid_from, valid_to), предыдущая версия закрывается на границе публикации новой. Подтвердить допустимость заранее запланированных пересекающихся/будущих версий | USER CONFIRMATION |
 
 ## 2. Технические решения перед DDL
 
@@ -36,6 +38,8 @@
 
 - P-01 ContributionSource allocation: количественное/денежное основание обязательно ссылается на конкретный ContributionInputValue через nullable FK contribution_input_value_id; качественное основание оставляет value FK, allocated_value и unit равными NULL; суммарное распределение ограничено исходным value и проверяется транзакционно с блокировкой ContributionInputValue.
 - AgreementVersion.valid_from / valid_to — календарные DATE, явно согласованные сторонами.
+- IPProvision.rights_start_date / rights_end_date — DATE.
+- GovernanceRandomDraw: не более одной жеребьёвки на один завершённый round_no; round либо снимает вариант, либо выбирает победителя.
 - IPProvision.rights_start_date / rights_end_date — DATE.
 - WorkLogMeasurement: M:N; UNIQUE(work_log_id, measurement_record_id); NULL included_quantity означает полное включение WorkLog только в одну MeasurementRecord; сумма частичных included_quantity по WorkLog не превышает WorkLog.quantity.
 - WorkLogRevision.previous_values содержит только значения изменяемых полей, достаточные для восстановления состояния до изменения.
