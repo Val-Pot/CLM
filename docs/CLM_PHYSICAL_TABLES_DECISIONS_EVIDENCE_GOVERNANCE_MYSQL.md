@@ -314,7 +314,7 @@
 - Каждая жеребьёвка — отдельная неизменяемая запись.
 - UNIQUE(governance_decision_id, round_no): логика допускает не более одной жеребьёвки на завершённый раунд. Раунд либо снимает один вариант (ELIMINATE_OPTION), либо выбирает победителя (TIE_WINNER); после снятия начинается следующий round_no.
 - candidates хранится в каноническом порядке; selected_candidate входит в candidates.
-- Повторное вычисление с algorithm_id/version + seed + candidates даёт тот же результат.
+- До раскрытия проверяется seed_commitment; после безопасного раскрытия независимый пересчёт по algorithm_id/version + revealed_seed + canonical candidates должен дать тот же результат. Seed не хранится открытым до завершения.
 - При >2 вариантах, делящих максимум, draw снимает один вариант, Decision переходит к следующему round_no; при равенстве двух вариантов draw выбирает победителя.
 - Все раунды имеют общий voting_deadline и electorate snapshot.
 
