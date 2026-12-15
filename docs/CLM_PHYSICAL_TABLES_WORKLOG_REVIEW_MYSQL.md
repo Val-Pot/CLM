@@ -72,15 +72,15 @@ Candidate key UNIQUE(project_id, work_item_id) для проверки прин�
 Ограничения:
 - UNIQUE(work_log_id, measurement_record_id); одна строка хранит суммарное количество этой пары, дублирующие строки запрещены.
 - WorkLog и MeasurementRecord относятся к одному Project и одному ProjectParticipant.
-- WorkLog.contribution_input_id обязателен и совпадает с MeasurementRecord.contribution_input_id.
+- WorkLog.contribution_input_id обязателен и совпадает с MeasurementRecord.contribution_input_id; Project и ProjectParticipant WorkLog должны совпадать с Project и Participant исходного Input/MeasurementRecord. Согласованность проверяется measurement-link command под Project serialization anchor, поскольку link table не дублирует supporting scope columns.
 - included_quantity выражается в WorkLog.unit и описывает долю исходной WorkLog, включённую в MeasurementRecord. Это не measured_value, поэтому единица WorkLog не обязана совпадать с выходной единицей MeasurementRecord.
 - Если included_quantity задан, значение положительно и выражено в WorkLog.unit.
-- Сумма included_quantity по всем MeasurementRecord одного WorkLog не превышает WorkLog.quantity; межстрочная сумма проверяется транзакционной командой с блокировкой WorkLog anchor.
-- NULL означает полное включение WorkLog в одну MeasurementRecord; при такой связи другие WorkLogMeasurement для данного WorkLog запрещены.
+- Сумма included_quantity по всем MeasurementRecord одного WorkLog не превышает WorkLog.quantity; межстрочная сумма проверяется транзакционной командой под Project serialization anchor и блокировкой WorkLog, с locking/current read.
+- NULL означает полное включение WorkLog в одну MeasurementRecord; при такой связи любые другие WorkLogMeasurement для данного WorkLog (включая partial) запрещены. Generated UNIQUE может ограничить количество NULL-строк, но не обеспечивает запрет смешения NULL и partial; взаимное исключение проверяется командой под блокировкой WorkLog.
 - После фиксации MeasurementRecord новые WorkLogMeasurement к ней не добавляются. При пересмотре MeasurementRecord создаётся новая запись и полный новый набор связей; старые связи сохраняются.
 - BASIC запрещает эту связь, поскольку не допускает MeasurementRecord.
 
-Индексы: UNIQUE(work_log_id, measurement_record_id), (measurement_record_id, work_log_id).
+Индексы: UNIQUE(work_log_id, measurement_record_id), (measurement_record_id, work_log_id). Полный протокол блокировок и current reads — матрица §3.6.1.
 
 ## 4. WORK_LOG_REVISIONS
 
