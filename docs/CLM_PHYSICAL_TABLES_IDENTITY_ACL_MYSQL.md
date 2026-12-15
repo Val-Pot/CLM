@@ -502,3 +502,55 @@
 - `BOTH` не означает глобальный доступ: каждый вызов `audit.view` обязан указать конкретный Workspace или Project scope и пройти обычные проверки membership/role/object visibility.
 - Seed validator обязан отклонять `BOTH` для любого permission, кроме явно разрешённых cross-scope кодов.
 Эта поправка имеет приоритет над более ранними формулировками в разделах 11–13 и 17.1.
+
+
+## 17.5. Дополнение после утверждения ACL open decisions
+
+Пользователь утвердил весь пакет `CLM_ACL_OPEN_DECISIONS.md`. Этот раздел дополняет и уточняет каталог permission, role codes и lifecycle правила разделов 17.1–17.4.
+
+### Новые permissions
+
+| permission_code | scope_type | Назначение |
+|---|---|---|
+| `workspace.manage` | WORKSPACE | Изменение Workspace metadata/settings; не включает membership или role assignment |
+| `project.create` | WORKSPACE | Создание Project внутри доступного Workspace |
+| `project.metadata.manage` | PROJECT | Изменение Project metadata; не включает WorkItem lifecycle |
+
+### Нормативные role codes
+
+- WorkspaceRole: `WORKSPACE_ADMINISTRATOR`.
+- ProjectRole: `FOUNDER`, `PROJECT_MANAGER`, `CONTRIBUTOR`, `REVIEWER`, `OBSERVER`, `CONSULTANT`.
+- Project Owner — display alias для `FOUNDER`, отдельного code нет.
+- Platform Operator — technical principal, не WorkspaceRole/ProjectRole.
+
+Старые SQLite prototype codes не являются MySQL seed source. В MySQL seed использовать только утверждённый каталог выше.
+
+### Scope и seed validation
+
+- `project.create` имеет WORKSPACE scope и может назначаться только WorkspaceRolePermission.
+- `workspace.manage` имеет WORKSPACE scope и может назначаться только WorkspaceRolePermission.
+- `project.metadata.manage` имеет PROJECT scope и может назначаться только ProjectRolePermission.
+- Workspace Administrator не получает Project permissions; Project roles не дают Workspace permissions.
+- `BOTH` остаётся разрешённым только для `audit.view`.
+- Platform Operator business grants не получает по умолчанию.
+
+### Catalog lifecycle
+
+ContributionType, MeasurementMethod, MethodVersion и BalanceType — versioned deployment/seed-managed catalogs; пользовательского CRUD нет. Использованные codes не переименовываются/не удаляются, только retire. MethodVersion immutable после использования; retired version сохраняется для истории и не назначается в новые AgreementContributionRule.
+
+### Immutable facts and lifecycle
+
+- ContributionInput и ContributionInputValue immutable после регистрации. Нет update/withdraw/delete commands в MVP.
+- MeasurementRecord revision — новая superseding запись через `measurement.create`; старые MeasurementRecord и WorkLogMeasurement links immutable.
+- Evidence metadata immutable после upload; ошибка исправляется новой Evidence record.
+- ContributionInputEvidence link immutable после создания; detach отсутствует.
+- MeasurementEvidence link set immutable после фиксации MeasurementRecord; новая MeasurementRecord получает новый полный link set.
+- Agreement и AgreementVersion не имеют early-close/termination command в MVP; изменения требуют новой версии и согласия сторон.
+- GovernancePolicy не имеет early-termination command; изменение публикуется новой одобренной версией.
+- Workspace archive/close и отдельный Project CLOSED status не входят в MVP. `project.archive` остаётся единственным Project archive transition.
+
+### Conflict-of-interest guards
+
+- Self-verification запрещена: `verifier_project_participant_id` не может совпадать с ProjectParticipant, которому принадлежит ContributionInput.
+- Автор WorkLogCorrection и владелец исходного WorkLog не могут принимать решения по review items этой correction. Требуется независимый Reviewer; при его отсутствии review остаётся открытым.
+- Проверки выполняются сервером по immutable participant identity, а не по display name или User alias.
