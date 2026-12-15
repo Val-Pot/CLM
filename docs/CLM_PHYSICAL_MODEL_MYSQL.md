@@ -244,7 +244,7 @@ stage_code и decision ограничиваются согласованными
 - Поколоночные спецификации подготовлены для всех групп предметной модели; все 52 предметных имени сопоставлены с поколоночными разделами, дубликатов headings не обнаружено.
 - Выполнена документальная сверка Identity/ACL, Agreements/Input/Measurement, Project Decisions/Evidence/Governance, Recognition/Ledger и WorkLog/Review. Обнаруженные cross-project FK gaps, open typed locks, AgreementTerm mapping и DECIMAL/catalog details зафиксированы в аудите.
 - Реестр PD-01…PD-11 и PT-01…PT-10 отражает согласованные решения и параметры, остающиеся PENDING. Согласованные решения не должны повторно показываться как открытые.
-- Для review locks согласован гибрид: краткоживущий Project serialization anchor + persistent resource locks с typed FK. Whitelist resource types и полный deterministic lock order ещё не закрыты.
+- Для review locks согласован гибрид: краткоживущий Project serialization anchor + persistent resource locks с typed FK. Resource whitelist и deterministic lock order утверждены; полнота dependency closure и DDL feasibility остаются открытыми.
 - Открытые типы, длины, каталоги кодов, точности DECIMAL, интервальные правила и оставшиеся вопросы перечислены в матрице целостности и поколоночных документах.
 - DDL и MySQL migrations пока не создавались. Static design validator и design-level unit tests расширены под versioned ACL manifest; runtime authorization tests ещё не созданы.
 - SQLite migrations 0001–0004 остаются историческими и не переносятся механически.
@@ -252,4 +252,4 @@ stage_code и decision ограничиваются согласованными
 
 ### Следующий этап
 
-PD-11 по межпроектной целостности простых association tables принят и синхронизирован в физических спецификациях и матрице; supporting project_id не меняет логическую ER. Следующий проход: проверить составные candidate keys/FK PD-11 на полноту, подтвердить физическое отображение AgreementTerm.value, определить whitelist typed locks, затем завершить DECIMAL/code catalogs/JSON schemas и провести независимую повторную проверку всех 52 таблиц и supporting tables. После этого представить Physical ER на явное утверждение. DDL и MySQL migrations не создавать до этого утверждения.
+PD-11 по межпроектной целостности простых association tables принят и синхронизирован в физических спецификациях и матрице; supporting project_id не меняет логическую ER. Следующий проход: проверить составные candidate keys/FK PD-11 на полноту, подтвердить физическое отображение AgreementTerm.value, определить whitelist typed locks, затем завершить DECIMAL/code catalogs/JSON schemas, проверить утверждённый lock whitelist на полном dependency closure и провести независимую повторную проверку всех 52 таблиц и supporting tables. После этого представить Physical ER на явное утверждение. DDL и MySQL migrations не создавать до этого утверждения.
