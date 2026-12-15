@@ -63,8 +63,6 @@ WorkspaceMember и ProjectParticipant — независимые сущност�
 | agreement_contribution_rules | agreement_version_id → agreement_versions; contribution_type_id → contribution_types; method_version_id → method_versions nullable | UNIQUE(agreement_version_id, contribution_type_id); совместимость с ProfileVersion, назначенной конкретному ContributionInput, и с MethodVersion |
 | contribution_inputs | project_id → projects; project_participant_id → project_participants; rule_id → agreement_contribution_rules nullable; contribution_type_id → contribution_types; submitted_by_user_id → users | Participant, AgreementVersion/Rule и Input одного Project; тип совпадает с Rule; NULL rule разрешён для сырого факта; профиль назначается атомарно |
 | contribution_input_values | contribution_input_id → contribution_inputs | DECIMAL; unit/value_role обязательны; не агрегировать разные unit/value_role |
-| resource_provisions | contribution_input_id → contribution_inputs | UNIQUE(contribution_input_id), поскольку логическая кардинальность 0..1 |
-| ip_provisions | contribution_input_id → contribution_inputs | UNIQUE(contribution_input_id), поскольку логическая кардинальность 0..1 |
 
 Если rule_id у ContributionInput NULL, Measurement, Verification, Acceptance и Contribution на основании этого факта запрещены. Нельзя автоматически ретроактивно признать сырой факт при появлении правила.
 
