@@ -99,19 +99,21 @@
 | contribution_source_id | BINARY(16) | NO | PK |
 | contribution_id | BINARY(16) | NO | FK → contributions |
 | contribution_input_id | BINARY(16) | NO | FK → contribution_inputs |
-| allocated_value | DECIMAL(p,s) | YES | NULL для неколичественных фактов |
+| contribution_input_value_id | BINARY(16) | YES | Nullable; составной FK с contribution_input_id на contribution_input_values(contribution_input_id, contribution_input_value_id) |
+| allocated_value | DECIMAL(p,s) | YES | NULL для неколичественных фактов; иначе доля выбранной исходной величины |
 | unit | VARCHAR(64) ASCII | YES | Совпадает с исходной величиной |
 | source_role | VARCHAR(64) ASCII | NO | Каталог роли основания уточнить |
 
 Ограничения:
 - Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType.
-- Открытый вопрос: ContributionInputValue допускает несколько значений с одинаковой unit, но разным value_role; текущая ContributionSource (allocated_value + unit + source_role) не всегда однозначно указывает, какое именно исходное значение распределяется. До DDL нужно либо добавить value_role в ContributionSource, либо FK на ContributionInputValue, либо закрепить правило однозначности в логической модели.
+- Для количественного/денежного распределения contribution_input_value_id обязателен и идентифицирует точное исходное ContributionInputValue; для качественного основания он NULL. contribution_input_id остаётся обязательным и всегда указывает на исходный факт.
+- Составной FK гарантирует, что выбранное ContributionInputValue принадлежит тому же ContributionInput. Для поддержки FK добавить UNIQUE(contribution_input_id, contribution_input_value_id) в contribution_input_values, сохранив PK по contribution_input_value_id.
+- Если contribution_input_value_id IS NOT NULL, allocated_value и unit обязательны; unit и currency_code должны соответствовать исходному ContributionInputValue. Если FK NULL, allocated_value и unit также NULL.
+- Сумма allocated_value по всем активным ContributionSource для одного ContributionInputValue не превышает исходный value. Проверка выполняется транзакционной командой с SELECT ... FOR UPDATE исходной ContributionInputValue; конкурентные распределения сериализуются блокировкой этой строки. Обычный CHECK не может проверить межстрочную сумму.
 - Один ContributionInput может быть основанием нескольких Contribution при частичном признании.
 - Один Contribution может иметь несколько ContributionInput как основания.
 - allocated_value отражает признанную долю, не повторяет исходное значение.
-- Сумма распределений по одному ContributionInput не превышает признанную исходную величину в той же unit/value_role. Для неколичественных фактов allocated_value и unit могут быть NULL.
-- Межстрочную сумму нельзя выразить обычным CHECK. Контроль выполняется транзакционной командой с блокировкой anchor ContributionInput и проверкой суммы перед insert/update. Триггер может быть дополнительным барьером, но не заменяет транзакционную логику.
-- Запрещать агрегирование разных unit или value_role.
+- Запрещать агрегирование разных unit, currency_code или value_role; value_role определяется выбранной строкой ContributionInputValue, а не копируется в ContributionSource.
 
 Индексы: (contribution_id), (contribution_input_id), возможно UNIQUE(contribution_id, contribution_input_id, source_role) после проверки, допускаются ли несколько allocations одной пары/роли.
 
