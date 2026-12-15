@@ -166,7 +166,7 @@ MySQL не позволяет выразить единый UNIQUE по шест
 | Колонка | Тип-кандидат | NULL | Назначение |
 |---|---|---:|---|
 | review_lock_id | BINARY(16) | NO | PK |
-| work_log_correction_review_id | BINARY(16) | NO | FK на отдельную сущность review, если она выделена физически; иначе FK/идентификатор review context |
+| work_log_correction_id | BINARY(16) | NO | FK → work_log_corrections; lifecycle review хранится в WorkLogCorrection |
 | resource_type | VARCHAR(48) ASCII | NO | Тип блокируемого ресурса |
 | resource_id | BINARY(16) | NO | UUID блокируемого ресурса |
 | acquired_at | DATETIME(6) | NO | UTC |
@@ -212,7 +212,7 @@ MySQL не позволяет выразить единый UNIQUE по шест
 3. Проверить, что каждый item получил допустимое решение и обязательное rationale.
 4. Проверить полный охват всех шести стадий.
 5. Проверить reviewer и reviewed_at.
-6. Установить released_at для всех lock rows данного review.
+6. Установить released_at для всех lock rows данной WorkLogCorrection.
 7. Перевести review в COMPLETED или NO_CHANGE_REQUIRED.
 8. COMMIT.
 
@@ -224,7 +224,7 @@ MySQL не позволяет выразить единый UNIQUE по шест
 - work_log_revisions: (work_log_id, changed_at), (changed_by_user_id, changed_at).
 - work_log_corrections: UNIQUE(source_work_log_id), UNIQUE(replacement_work_log_id), (downstream_review_status, corrected_at).
 - review items: (work_log_correction_id, stage_code, decision), шесть source unique indexes, stage-level unique indexes.
-- lock registry: UNIQUE(active_resource_type, active_resource_id), (review_id, released_at), (resource_type, resource_id, acquired_at).
+- lock registry: UNIQUE(active_resource_type, active_resource_id), (work_log_correction_id, released_at), (resource_type, resource_id, acquired_at).
 
 ## 9. Критические открытые решения
 
