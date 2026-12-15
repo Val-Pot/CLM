@@ -6,6 +6,11 @@
 
 ## 1. Правила чтения матрицы
 
+Нормативные role codes:
+- WorkspaceRole: WORKSPACE_ADMINISTRATOR.
+- ProjectRole: FOUNDER, PROJECT_MANAGER, CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT.
+- Platform Operator — технический principal вне этих семи role codes.
+
 - **AUTO** — включать permission в базовый seed grant данной роли.
 - **OWN** — включать permission, но command service обязан ограничить действие собственным User/ProjectParticipant/AgreementParty и собственными объектами.
 - **EXPLICIT** — не включать в role seed. Разрешать только отдельным Project/Workspace role-permission assignment или допустимой Delegation с конкретным scope.
