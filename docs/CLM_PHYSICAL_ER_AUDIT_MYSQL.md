@@ -590,3 +590,15 @@ ContributionValuation разрешена только если все source Con
 Каждое назначение классифицировано как AUTO (базовый seed grant), OWN (базовый grant с обязательной self-scope проверкой), EXPLICIT (только индивидуальное назначение/Delegation) или отсутствие grant. Platform Operator не получает business grants. Elevated permissions и stage-specific permissions не выдаются автоматически.
 
 Матрица не создаёт новые permission codes, роли, сущности или поля. SQL/JSON seed, scope validator и runtime tests пока не созданы. Следующая проверка — автоматическая сверка 57 codes и scope против каталога, затем тестовые сценарии для каждого AUTO/OWN/EXPLICIT класса.
+
+
+### 2.27. Подготовлена спецификация seed validator и ACL tests
+
+Создан `docs/CLM_ACL_SEED_VALIDATION_AND_TESTS.md`:
+- правила детерминированной/idempotent seed generation;
+- проверка role/scope compatibility и BOTH allowlist;
+- отдельные проверки AUTO/OWN/EXPLICIT;
+- 40 сценариев seed validation и command-level authorization;
+- требования к CO-01/CO-02, Delegation, own-scope, Project isolation и отрицательным side effects.
+
+Проверки пока специфицированы, но не исполнялись. Реализация validator, SQL/JSON seed и runtime tests остаётся следующим техническим этапом.
