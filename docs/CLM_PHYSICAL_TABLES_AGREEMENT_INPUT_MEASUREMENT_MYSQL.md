@@ -75,7 +75,9 @@ UNIQUE(agreement_id, project_participant_id, party_role). Supporting project_id 
 | agreement_term_id | BINARY(16) | NO | PK |
 | agreement_version_id | BINARY(16) | NO | FK → agreement_versions |
 | term_type | VARCHAR(64) ASCII | NO | Код типа условия |
-| typed value representation | типизированные поля / subtype relation — физическое отображение TBD | По применимому term_type | Расчётно значимое значение хранится типизированно; универсальный TEXT/JSON не является единственным источником |
+| rate_amount | DECIMAL(p_rate,s_rate) | YES | Для HOURLY_RATE; точность/диапазон уточнить до DDL |
+| currency_code | CHAR(3) ASCII | YES | Обязателен для HOURLY_RATE; ISO 4217 |
+| risk_coefficient | DECIMAL(p_risk,s_risk) | YES | Для RISK_COEFFICIENT; точность/диапазон уточнить до DDL |
 | unit | VARCHAR(64) ASCII | YES | Единица, если применимо |
 | parameters | JSON | YES | Дополнительные параметры |
 | description | TEXT | YES | Пояснение |
@@ -182,14 +184,15 @@ PD-04 согласовано: расчётно значимые значения
 | measurement_method_id | BINARY(16) | NO | FK → measurement_methods |
 | version_no | INT UNSIGNED | NO | > 0 |
 | status | VARCHAR(32) ASCII | NO | Каталог статусов уточнить |
-| definition | LONGTEXT или JSON | NO | Структура определения методики не уточнена |
-| valid_from | DATE или DATETIME(6) | NO | Семантика начала действия уточняется |
-| valid_to | DATE или DATETIME(6) | YES | Семантика окончания действия уточняется |
+| definition | JSON или LONGTEXT | NO | JSON object с `schema_version`, если определение структурировано; документированный DSL/text — если содержит формулу/инструкцию |
+| valid_from | DATE | NO | Начало календарного периода, включительно |
+| valid_to | DATE | YES | Конец календарного периода, исключительно; NULL = без заданного конца |
 | created_at | DATETIME(6) | NO | UTC |
 | created_by_user_id | BINARY(16) | NO | FK → users |
 
 Ограничения:
 - UNIQUE(measurement_method_id, version_no).
+- Интервал действия полуоткрытый: [valid_from, valid_to); если valid_to задан, он строго позже valid_from.
 - Использованная версия должна оставаться доступной для воспроизведения результата.
 - После использования определение версии неизменяемо.
 - MethodVersion должна соответствовать ContributionType/AgreementContributionRule; межтабличная совместимость проверяется при публикации правила и создании MeasurementRecord.
@@ -228,7 +231,7 @@ PD-04 согласовано: расчётно значимые значения
 4. Алгоритм и физический формат текстовых хешей AgreementVersion.
 5. Точные p/s для ContributionInputValue и MeasurementRecord; полный каталог единиц.
 6. Семантика occurred_at: обязательно ли для каждого input_kind.
-7. Формат MethodVersion.definition: JSON object или документированный текст/DSL.
+7. MethodVersion.definition: выбран формат по содержанию — versioned JSON object для структурированных параметров либо документированный DSL/text для формулы/инструкции.
 8. Точность, знак и допустимый диапазон measured_value; правила округления.
 9. Какие поля MeasurementRecord должны быть защищены от UPDATE/DELETE на уровне БД.
 10. Гарантия принадлежности AgreementParty, AgreementContributionRule и ContributionInputProfileAssignment одному Project: определить supporting project_id + composite FK либо транзакционную проверку/trigger.
