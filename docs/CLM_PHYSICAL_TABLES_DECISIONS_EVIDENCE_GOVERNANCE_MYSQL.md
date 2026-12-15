@@ -249,7 +249,7 @@
 - UNIQUE(governance_decision_id, project_participant_id).
 - Participant принадлежит тому же Project, что и Decision.
 - Snapshot создаётся при открытии и после открытия неизменяем.
-- applied_weight копируется из действующего VotingWeightAssignment и сохраняется даже для исключённого участника согласно принятому правилу snapshot.
+- applied_weight фиксирует вес на момент открытия. Для NOT_ELIGIBLE логическая модель не уточняет, должна ли запись содержать назначенный вес, ноль или NULL при отсутствии активного VotingWeightAssignment; тип NOT NULL в этой редакции — кандидат, требующий отдельного решения.
 - Кворум: denominator — сумма applied_weight ELIGIBLE; numerator — вес участников, чья последняя действующая версия текущего раунда перед закрытием имеет vote_status ACTIVE и vote_value ACTIVE или ABSTAIN. ABSTAIN учитывается в участии, но не в вариантах.
 - Отсутствие голоса не добавляет вес в numerator. NOT_ELIGIBLE не входит в numerator/denominator.
 - Снимок общий для всех раундов одного решения.
@@ -358,6 +358,7 @@
 8. Допускаются ли пересекающиеся периоды Policy при scheduled future publication.
 9. Условия уникальности и хранения versioned votes с generated active key.
 10. Сроки хранения AuditEvent и протоколов жеребьёвки.
+11. Семантика applied_weight для NOT_ELIGIBLE участника без действующего VotingWeightAssignment: ноль, NULL или отсутствие такой записи в snapshot.
 
 ## 17. Проверка логических инвариантов
 
