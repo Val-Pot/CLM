@@ -581,3 +581,12 @@ ContributionValuation разрешена только если все source Con
 В синхронизированный список входят новые `workspace.manage`, `project.create`, `project.metadata.manage`, а также ранее утверждённые `workspace.role.assign`, `delegation.manage`, `evidence.upload`, `measurement.evidence.attach`, `audit.view`, `project.restore`, `project.export`.
 
 **Остаётся до реализации:** точная таблица role.code → permission grants (seed mapping), validator scope/назначений и исполняемые ACL tests. Нормативные role codes и границы базовых grants уже утверждены, но автоматический seed mapping ещё не создан. Никакой MySQL DDL/seed не создавался.
+
+
+### 2.26. Подготовлена role → permission seed matrix
+
+Создан `docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md` — полная матрица всех 57 permission codes по семи нормативным role codes (Workspace Administrator и шесть ProjectRole) с отдельной колонкой Platform Operator как технического principal.
+
+Каждое назначение классифицировано как AUTO (базовый seed grant), OWN (базовый grant с обязательной self-scope проверкой), EXPLICIT (только индивидуальное назначение/Delegation) или отсутствие grant. Platform Operator не получает business grants. Elevated permissions и stage-specific permissions не выдаются автоматически.
+
+Матрица не создаёт новые permission codes, роли, сущности или поля. SQL/JSON seed, scope validator и runtime tests пока не созданы. Следующая проверка — автоматическая сверка 57 codes и scope против каталога, затем тестовые сценарии для каждого AUTO/OWN/EXPLICIT класса.
