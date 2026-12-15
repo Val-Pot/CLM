@@ -152,7 +152,7 @@
 | ledger_entry_id | BINARY(16) | NO | PK |
 | project_id | BINARY(16) | NO | FK → projects |
 | project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id) |
-| contribution_id | BINARY(16) | YES | FK → contributions |
+| contribution_id | BINARY(16) | YES | Composite FK (project_id, contribution_id) → contributions(project_id, contribution_id); nullable for entries without direct Contribution |
 | entry_type | VARCHAR(32) ASCII | NO | Каталог типов операции уточнить |
 | balance_type | VARCHAR(64) ASCII или derived | пока не решено | Логический ключ Balance требует отдельного измерения; см. открытый вопрос ниже |
 | quantity | DECIMAL(p,s) | YES | Точность/обязательность уточнить |
