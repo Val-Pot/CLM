@@ -558,3 +558,17 @@ ContributionType, MeasurementMethod, MethodVersion и BalanceType — versioned 
 - Self-verification запрещена: `verifier_project_participant_id` не может совпадать с ProjectParticipant, которому принадлежит ContributionInput.
 - Автор WorkLogCorrection и владелец исходного WorkLog не могут принимать решения по review items этой correction. Требуется независимый Reviewer; при его отсутствии review остаётся открытым.
 - Проверки выполняются сервером по immutable participant identity, а не по display name или User alias.
+
+
+## 17.6. Нормативная role → permission seed matrix
+
+Полная матрица 57 permission codes × 7 нормативных role codes (плюс отдельный технический principal Platform Operator) находится в `docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md`.
+
+Seed semantics:
+- AUTO и OWN — базовые role grants; OWN требует обязательного object/participant self-scope check.
+- EXPLICIT — не попадает в role seed; только отдельное назначение/Delegation.
+- `—` — grant отсутствует, deny by default.
+- Platform Operator не получает business grants.
+- `audit.view`, `ledger.adjust`, `delegation.manage`, `project.restore`, `project.export` не имеют базовых role grants.
+
+Формат SQL/JSON seed, validator и runtime tests ещё не созданы. Этот документ фиксирует проектную матрицу, а не исполняемую миграцию.
