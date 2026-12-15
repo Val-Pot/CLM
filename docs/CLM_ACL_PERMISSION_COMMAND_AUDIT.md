@@ -490,7 +490,19 @@ Validator не проверяет:
 - Каталог permission codes остаётся 57; новые codes не добавляются.
 - Role seed matrix меняется только для evidence.view → Contributor OWN.
 - Command matrix дополняется Reviewer assignment и явными role/delegation allowlists.
-- ER/Physical ER и MySQL DDL пока не изменяются; logical assignment entity вносится следующим этапом.
+- Logical ER дополнена сущностью WorkLogCorrectionReviewerAssignment. Physical column specification и Physical ER catalog дополнены candidate table design; точные physical details остаются предметом последующей сверки. MySQL DDL не создавался.
 - Test specification расширяется новыми ID после ACL-SEED-040 без переименования старых.
-- Static validator не считается runtime ACL validator; его расширение выполняется после появления machine-readable ACL manifest.
+- Versioned machine-readable manifest создан в config/acl/acl-manifest.v1.json; static validator сравнивает manifest, human-readable matrix и physical catalog. Это по-прежнему не runtime ACL validator.
 - Runtime authorization readiness не подтверждена до реализации command/service-level tests и успешных CI результатов.
+
+
+## 12. Реализация versioned ACL manifest и Reviewer assignment
+
+- `config/acl/acl-manifest.v1.json` — canonical machine-readable ACL manifest, version 1.0.0; JSON Schema — `config/acl/acl-manifest.schema.json`.
+- В manifest внесены 57 permissions, scope, role mappings, approval status, FND-01 allowlists, REV-01 assignment guards и DEL-01 delegation allowlist.
+- Только Contributor OWN на `evidence.view` помечен approved. Остальные 157 role mappings остаются candidate: 41 base-seed mapping и 116 explicit mapping.
+- Seed generation отключён до отдельного утверждения всей матрицы.
+- Static validator сравнивает manifest с Markdown matrix и Physical permission catalog. Его проверки остаются статическими; runtime authorization не доказана.
+- В Logical ER добавлена WorkLogCorrectionReviewerAssignment; в Physical WorkLog/Review specification описаны колонки, generated active key, ограничения и транзакционные операции.
+- Assignment table включена в предметный Physical ER catalog; предметный каталог увеличен с 51 до 52 таблиц.
+- Точные физические типы, candidate/composite FK и конкурентная реализация должны пройти отдельную сверку. DDL не создавался.
