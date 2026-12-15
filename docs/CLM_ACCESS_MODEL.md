@@ -607,3 +607,8 @@ ACL-01…ACL-11 закрыты для текущей редакции модел
 ### 15.11. Seed validator и authorization tests
 
 Правила детерминированного seed, scope validation и 40 обязательных command-level сценариев описаны в `docs/CLM_ACL_SEED_VALIDATION_AND_TESTS.md`. Этот документ является спецификацией, не результатом выполнения тестов.
+
+
+### 15.12. Статический валидатор
+
+Статическая проверка матрицы реализована в `tools/acl/validate_seed_matrix.py`, unit tests — в `tests/acl/test_seed_matrix.py`. Проверка читает Markdown-источники и не подключается к MySQL. До запуска тестов/CI её результат не считается подтверждённым.
