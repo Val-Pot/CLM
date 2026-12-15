@@ -101,6 +101,10 @@ GOVERNANCE_ELECTORATE_ENTRY содержит applied_weight NOT NULL. Не оп�
 
 Нужно определить разрешённые status/valid_to updates, DB permissions, триггеры и retention. Общий запрет UPDATE не должен блокировать легальные закрытия интервалов и переходы SUPERSEDED/WITHDRAWN.
 
+### P-09. Неопределённость balance_type в LedgerEntry
+
+Логический Balance имеет обязательный ключ Project + ProjectParticipant + balance_type + unit/currency, а физические индексы и правила LedgerCorrection также ссылаются на balance_type. При этом логический перечень атрибутов ContributionLedgerEntry содержит entry_type, но не balance_type. Поколоночная спецификация теперь явно помечает balance_type как нерешённое поле/производное измерение. Нужно решить, является ли balance_type отдельным нормализованным атрибутом LedgerEntry или однозначно выводится из entry_type. Это влияет на ключ Balance, проверку совместимости correction legs и индексы; до решения DDL не утверждать.
+
 ## 4. Проверки MySQL, которые нужно выполнить до миграций
 
 1. Generated columns + UNIQUE для активных membership, profile assignments, vote versions и lock resources.
@@ -117,8 +121,8 @@ GOVERNANCE_ELECTORATE_ENTRY содержит applied_weight NOT NULL. Не оп�
 
 - Покрытие по именам: 53/53 таблиц.
 - Несколько физико-логических формулировок уточнены и синхронизированы.
-- Выявлена одна содержательная неоднозначность распределения ContributionSource (P-01).
-- Ещё три решения требуют явного закрытия: GovernancePolicy approval provenance, applied_weight для NOT_ELIGIBLE и физическая сериализация review locks.
+- Выявлены две содержательные неоднозначности логико-физической связности: ContributionSource allocation (P-01) и balance_type в LedgerEntry (P-09).
+- Ещё решения требуют явного закрытия: GovernancePolicy approval provenance, applied_weight для NOT_ELIGIBLE и физическая сериализация review locks.
 - Типы, временные интервалы, каталоги кодов и DECIMAL остаются открытыми.
 - Physical ER пока не готова к утверждению; DDL и миграции не начинать.
 
