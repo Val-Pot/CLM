@@ -208,3 +208,15 @@ Canonical machine-readable artifact:
 - FND-01 role assignment allowlists, REV-01 Reviewer assignment guards и DEL-01 transferable permission allowlist хранятся в том же manifest.
 - Markdown role matrix остаётся удобным human-readable представлением. Static validator сравнивает её с manifest и физическим permission catalog; расхождение блокирует validation.
 - Manifest не является runtime ACL implementation, SQL seed или разрешением включить grants. Изменение approved mapping требует отдельного решения, увеличения manifest_version и тестового обновления.
+
+
+## 11. Дополнительные Reviewer assignment integrity cases
+
+| ID | Сценарий | Ожидаемый результат |
+|---|---|---|
+| ACL-SEED-089 | Назначение Reviewer на Correction со статусом NOT_APPLICABLE | Deny; no assignment row |
+| ACL-SEED-090 | Назначение без assignment_reason или отзыв без revocation_reason | Deny; no state mutation |
+| ACL-SEED-091 | Reviewer теряет активную ProjectRole или ProjectParticipant | Assignment закрывается атомарно с изменением роли/участия; дальнейшие действия Deny |
+| ACL-SEED-092 | Review закрывает User, не соответствующий активному назначенному Reviewer | Deny; reviewed_by_user_id не фиксируется |
+
+Эти случаи проверяются на Reviewer assignment command boundary и WorkLogCorrection close command; статический manifest validator не заменяет транзакционные тесты.
