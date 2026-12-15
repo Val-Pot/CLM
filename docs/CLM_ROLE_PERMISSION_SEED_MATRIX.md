@@ -1,0 +1,108 @@
+# CLM — Role → Permission Seed Matrix (MVP)
+
+**Статус:** проектная матрица для утверждённого ACL-дизайна; не является SQL seed и не означает, что runtime authorization уже реализован.  
+**Ветка:** `physical/mysql-design`  
+**Основание:** утверждённые R-01/R-02, ACL-AUD-01…12 и пакет `CLM_ACL_OPEN_DECISIONS.md`.
+
+## 1. Правила чтения матрицы
+
+- **AUTO** — включать permission в базовый seed grant данной роли.
+- **OWN** — включать permission, но command service обязан ограничить действие собственным User/ProjectParticipant/AgreementParty и собственными объектами.
+- **EXPLICIT** — не включать в role seed. Разрешать только отдельным Project/Workspace role-permission assignment или допустимой Delegation с конкретным scope.
+- **—** — базового grant нет; отсутствие grant означает deny.
+- Ни одна роль не получает `audit.view`, `ledger.adjust`, `delegation.manage`, `project.restore`, `project.export` автоматически.
+- `Platform Operator` не получает ни одного business permission. Технические операции выполняются отдельными trusted system principals, не этой ролью.
+- Наличие permission не отменяет membership, active ProjectParticipant, AgreementParty, object visibility, valid interval, own-scope и CO-01/CO-02 checks.
+
+## 2. Полная матрица (57 permissions)
+
+| Permission | Scope | Workspace Administrator | Founder | Project Manager | Contributor | Reviewer | Observer | Consultant | Platform Operator | Правило / ограничение |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `workspace.view` | WORKSPACE | AUTO | — | — | — | — | — | — | — | Просмотр собственного Workspace scope. |
+| `workspace.member.manage` | WORKSPACE | AUTO | — | — | — | — | — | — | — | Membership lifecycle; не включает настройки и назначение ролей. |
+| `workspace.role.assign` | WORKSPACE | AUTO | — | — | — | — | — | — | — | Отдельно от membership; self-escalation запрещён. |
+| `workspace.manage` | WORKSPACE | AUTO | — | — | — | — | — | — | — | Настройки Workspace; не включает Project access. |
+| `project.create` | WORKSPACE | AUTO | — | — | — | — | — | — | — | Создание Project внутри Workspace. |
+| `project.metadata.manage` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Founder/PM получают только отдельным назначением. |
+| `project.view` | PROJECT | — | AUTO | AUTO | AUTO | AUTO | AUTO | — | — | Базовый Project access для деловых Project roles; scope membership обязателен. |
+| `project.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Только WorkItem lifecycle; PM — явное operational назначение. |
+| `work_log.create_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | Только собственный ProjectParticipant; PM/Founder — только отдельный grant. |
+| `work_log.edit_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | До downstream lock; собственная запись. |
+| `work_log.cancel_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | До downstream lock; физическое удаление запрещено. |
+| `work_log.correct_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | После lock; correction review обязателен, автор не участвует в review. |
+| `work_log.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | AUTO | — | — | Project-wide read только Founder/Observer baseline; PM/Reviewer — явное назначение. |
+| `contribution.review.view` | PROJECT | — | EXPLICIT | EXPLICIT | — | AUTO | — | — | — | Reviewer sees correction review dependency closure; author own correction status отдельно. |
+| `contribution.review.work` | PROJECT | — | EXPLICIT | EXPLICIT | — | AUTO | — | — | — | Не заменяет stage-specific permissions; CO-02 guard. |
+| `contribution.review.close` | PROJECT | — | EXPLICIT | EXPLICIT | — | AUTO | — | — | — | Не заменяет stage-specific permissions; независимый Reviewer. |
+| `project.process_profile.view` | PROJECT | — | AUTO | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Чтение профиля; остальные роли — только при явном назначении. |
+| `project.process_profile.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; PM только explicit operational grant. |
+| `project.decision.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Обычные ProjectDecision; коллективные решения не подменять Governance. |
+| `project.decision.view` | PROJECT | — | AUTO | AUTO | AUTO | AUTO | AUTO | — | — | Просмотр обычных решений в Project scope. |
+| `project.decision.acknowledge` | PROJECT | — | OWN | OWN | OWN | OWN | OWN | — | — | Только собственная позиция/acknowledgement; не голос. |
+| `project.participant.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; PM только при отдельном operational grant. |
+| `project.role.assign` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Назначение Project roles; Founder composition только коллективной процедурой. |
+| `agreement.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Создание draft Agreement; PM — только explicit grant. |
+| `agreement.edit_draft` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Только draft; не подтверждает Agreement за стороны. |
+| `agreement.publish_version` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Публикация версии не заменяет consent сторон. |
+| `agreement.confirm_party` | PROJECT | — | OWN | OWN | OWN | OWN | — | — | — | Только собственная сторона Agreement; роль сама по себе не заменяет AgreementParty. |
+| `contribution_input.create_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | Contributor создаёт только собственный Input. |
+| `contribution_input.create_for_other` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Требуется отдельная Delegation; не grant по роли. |
+| `contribution_input.view_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | Только собственные Input; активное участие обязательно. |
+| `contribution_input.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | AUTO | — | — | Founder/Observer read baseline; Reviewer/PM — explicit. |
+| `evidence.upload` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Upload permission не даёт права attach к чужому parent. |
+| `evidence.attach_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | Только к собственному ContributionInput. |
+| `evidence.view` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | EXPLICIT | — | — | Отдельный доступ к binary; не выводится автоматически из metadata read. |
+| `measurement.evidence.attach` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Отдельное право на Evidence→MeasurementRecord. |
+| `measurement.create` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | — | — | — | Stage-specific; Reviewer получает только отдельным назначением. |
+| `measurement.view` | PROJECT | — | AUTO | EXPLICIT | OWN | EXPLICIT | AUTO | — | — | Founder/Observer read; Contributor own; Reviewer/PM explicit. |
+| `contribution_input.verify` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | — | — | — | Stage-specific; CO-01 self-verification запрещена. |
+| `acceptance.decide` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | — | — | — | Stage-specific; self-acceptance запрещена. |
+| `contribution.recognize` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Stage-specific recognition; отдельное назначение. |
+| `valuation.create` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Stage-specific; valuation_required and source rules enforced. |
+| `ledger.view_own` | PROJECT | — | OWN | EXPLICIT | OWN | — | — | — | — | Только собственные разрешённые сведения Ledger. |
+| `ledger.view_project` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | AUTO | — | — | Founder/Observer read baseline; PM/Reviewer explicit. |
+| `ledger.adjust` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; full reversal + optional replacement only. |
+| `project.archive` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Единственный MVP archive transition; Founder baseline. |
+| `project.restore` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; restore after integrity validation. |
+| `project.export` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; explicit assignment and audit. |
+| `delegation.manage` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; can delegate only own transferable permissions. |
+| `audit.view` | BOTH | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Never base-seeded; exact scope required and access itself audited. |
+| `governance.policy.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; new policy requires collective approval. |
+| `governance.weight.assign` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Explicit appointment; weight is not a role. |
+| `governance.decision.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Founder baseline; electorate snapshot is system-generated. |
+| `governance.decision.view` | PROJECT | — | AUTO | AUTO | AUTO | AUTO | AUTO | — | — | Aggregates/protocol only; no individual votes. |
+| `governance.vote.view_individual` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Elevated; not automatically assigned to any role. |
+| `governance.vote.cast` | PROJECT | — | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | Requires explicit eligibility and weight; Consultant has no automatic grant. |
+| `governance.decision.close` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Early close only with explicit grant, reason and audit. |
+| `governance.decision.extend` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Before deadline only; explicit grant, reason and audit. |
+
+## 3. Обязательные правила развёртывания
+
+1. Seed создаёт только строки **AUTO** и **OWN**. **EXPLICIT** никогда не материализуется как grant только из факта назначения роли.
+2. Для Workspace Administrator допустимы только WORKSPACE-scope permissions. `project.create` — WORKSPACE scope и не даёт доступа к созданным Project.
+3. Project roles получают только PROJECT-scope permissions. Исключение `audit.view` с scope BOTH остаётся только индивидуально назначаемым и всегда требует конкретный Workspace или Project scope.
+4. Consultant и Platform Operator не получают базовых grants. Для Consultant допускается только отдельное назначение; голосование дополнительно требует включения в GovernanceElectorateEntry со статусом ELIGIBLE и назначенного веса.
+5. PM не получает автоматического operational write set. Каждое operational permission, кроме базового `project.view`, назначается явно. `project.manage` ограничен WorkItem и не включает metadata.
+6. Founder baseline не включает elevated permissions и stage-specific permissions, если в матрице явно не стоит AUTO.
+7. Reviewer AUTO grants ограничены downstream correction review. Для Verification, Acceptance, Measurement, Recognition, Valuation и Ledger нужны отдельные stage-specific grants.
+8. Contributor own grants не позволяют создавать WorkLog/Input за другого участника. Делегированная операция требует действующей Delegation и сохраняет фактического actor.
+9. Ни один grant не отменяет CO-01: verifier ProjectParticipant не может совпадать с владельцем ContributionInput.
+10. Ни один grant не отменяет CO-02: author of WorkLogCorrection и owner of source WorkLog не могут принимать решения по её review items.
+11. `agreement.confirm_party` — только собственное подтверждение фактической AgreementParty; role grant не создаёт AgreementParty и не позволяет подтверждать за другого.
+12. `governance.vote.cast` не выдаётся автоматически. Даже при explicit assignment голос разрешён только eligible elector в пределах конкретного Decision и deadline.
+13. Permission grant и его отзыв аудируются. Delegation expiry/revocation немедленно прекращает только права, основанные на этой Delegation.
+
+## 4. Что ещё не определено этой матрицей
+
+- Она задаёт базовый role seed и принцип явного назначения, но не фиксирует конкретные персональные grants для каждой бизнес-роли в каждом Project.
+- Для PM и Reviewer stage-specific assignments остаются отдельными решениями Project setup/назначения review.
+- Полный технический формат seed (SQL/JSON), validator и runtime tests будут подготовлены отдельно после проверки scope compatibility и источников ролей.
+- Матрица не добавляет permission codes, роли, таблицы или поля; использует утверждённые 57 permissions и 7 нормативных role/principal codes.
+
+## 5. Контроль количества
+
+- Permissions: 57.
+- Роли/принципы в матрице: 8.
+- Новые permissions: 0.
+- Новые сущности/атрибуты ER: 0.
+- MySQL DDL/seed migration: не создавались.
