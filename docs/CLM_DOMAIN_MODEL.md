@@ -26,7 +26,7 @@
 - **Управление проектом (расширенный контур):** GovernancePolicy, VotingWeightAssignment, GovernanceDecision, GovernanceElectorateEntry, GovernanceVote, GovernanceRandomDraw.
 - **Договорённости:** Agreement, AgreementParty, AgreementVersion, AgreementTerm, AgreementContributionRule.
 - **Регистрация фактов:** ContributionInput, ContributionInputValue, ResourceProvision, IPProvision, Evidence, ContributionInputEvidence.
-- **Измерение и признание:** WorkItem, WorkLog, MeasurementMethod, MethodVersion, MeasurementRecord, Acceptance, Contribution, ContributionSource.
+- **Измерение и признание:** WorkItem, WorkLog, MeasurementMethod, MethodVersion, MeasurementRecord, VerificationRecord, Acceptance, Contribution, ContributionSource.
 - **Оценка и учёт:** ContributionValuation, ContributionLedgerEntry, LedgerCorrection, Balance, AuditEvent.
 
 SettlementPolicy, Settlement, Conversion и ProjectValuation остаются будущим контуром.
@@ -172,7 +172,7 @@ Contribution создаётся на основании принятого Contr
 
 ### 3.9. Будущие расчёты
 
-SettlementPolicy, Settlement, Conversion и ProjectValuation остаются отдельным будущим контуром. Их детальная модель не определяется в этой редакции. Они не должны влиять на смысл MeasurementRecord, Acceptance, Contribution и Ledger.
+SettlementPolicy, Settlement, Conversion и ProjectValuation остаются отдельным будущим контуром. Их детальная модель не определяется в этой редакции. Они не должны влиять на смысл MeasurementRecord, VerificationRecord, Acceptance, Contribution и Ledger.
 
 ### 3.10. Управление проектом и голосование
 
@@ -242,7 +242,7 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 | ContributionInput | содержит величины | ContributionInputValue | 1 : 0..N |
 | ContributionInput | имеет измерения | MeasurementRecord | 1 : 0..N |
 | ContributionInput | подтверждается | Evidence через ContributionInputEvidence | M : N |
-| ContributionInput | имеет решения | Acceptance | 1 : 0..N |
+| ContributionInput | имеет результаты проверки | VerificationRecord | 1 : 0..N |\n| ContributionInput | имеет решения о принятии | Acceptance | 1 : 0..N |
 | ContributionInput | основание | Contribution через ContributionSource | M : N |
 | Contribution | имеет оценки | ContributionValuation | 1 : 0..N |
 | Contribution | отражается в | ContributionLedgerEntry | 1 : 0..N |
