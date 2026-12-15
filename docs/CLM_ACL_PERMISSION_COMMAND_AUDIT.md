@@ -506,3 +506,22 @@ Validator не проверяет:
 - В Logical ER добавлена WorkLogCorrectionReviewerAssignment; в Physical WorkLog/Review specification описаны колонки, generated active key, ограничения и транзакционные операции.
 - Assignment table включена в предметный Physical ER catalog; предметный каталог увеличен с 51 до 52 таблиц.
 - Точные физические типы, candidate/composite FK и конкурентная реализация должны пройти отдельную сверку. DDL не создавался.
+
+
+## 13. Cross-artifact consistency check at current branch HEAD
+
+Проверка содержимого файлов через GitHub repository refs (не запуск Python runtime suite):
+
+| Проверка | Результат |
+|---|---:|
+| Permission catalog ↔ role matrix ↔ ACL manifest | 57/57 codes совпадают |
+| Role mappings в manifest | 158 |
+| Approved mappings | 1 — CON-01 |
+| Candidate mappings | 157: 41 AUTO/OWN seed candidates + 116 EXPLICIT candidates |
+| ACL test specification | 93 IDs: ACL-SEED-001…093 |
+| Physical ER subject tables | 52 |
+| Physical column headings | 52 уникальных heading для 52 subject tables |
+| JSON manifest / schema structural check | 0 обнаруженных несоответствий по используемым schema constraints |
+| Python design unit test methods | 21 в файле; не запускались в этой среде |
+
+**Ограничение проверки:** cross-artifact checks выполнены над полученными текстами/JSON. Сам `tools/acl/validate_seed_matrix.py` и 21 Python unittest method фактически не запускались; GitHub Actions workflow runs и commit statuses для branch HEAD отсутствуют. Runtime authorization tests не реализованы. Это не PASS CI и не runtime ACL readiness.
