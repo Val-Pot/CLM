@@ -107,3 +107,14 @@ GitHub Actions run #49837909017 завершился SUCCESS на commit 12cc1e5
 GitHub Actions run #49838162889 завершился SUCCESS на commit b2a0b03a4aafaa5341f8b8d957108fd54c076674. DDL smoke и семантический набор прошли.
 
 Не проверены этим набором: запрет UPDATE использованной MethodVersion/MeasurementRecord, отсутствие циклов в supersedes chain, фактическая применимость MethodVersion к AgreementContributionRule и MeasurementRequired, непересечение AgreementVersion intervals (оно остаётся открытым бизнес-решением). Эти правила требуют command-level транзакционных проверок и/или отдельного тестового сценария с полноценными parent fixtures. Статус схемы остаётся DRAFT / MODEL_DERIVED.
+
+
+## WorkLogCorrection и ReviewerAssignment — семантическое покрытие
+
+Сверка физической спецификации с актуальной SQLite-схемой показала, что основные row-level CHECK уже присутствовали; пробел был в отсутствии отдельных тестов. Схему не меняли.
+
+Добавлены positive/negative INSERT/UPDATE tests:
+- WorkLogCorrection: REPLACE требует replacement, CANCEL запрещает replacement; неизвестный review status отклоняется; закрытый review требует reviewer/time; reviewer и timestamp парны; NOT_APPLICABLE не допускает reviewer/time.
+- ReviewerAssignment: только одно активное назначение на Correction; revoke metadata — все три поля NULL либо все NOT NULL; revoked_at строго позже assigned_at; после отзыва допускается новое активное назначение.
+
+**Граница доказательства:** `REPO_SQLITE`, row-level only. Same-Project FK behavior в этом блоке не тестировался; также не проверены source WorkLog ACTIVE/downstream lock, identity автора, активность Reviewer/роль, права назначающего, CO-02, атомарность назначения/замены/отзыва, role-loss и конкурентные гонки. SQLite partial UNIQUE не доказывает MySQL 8.4 generated-column feasibility.
