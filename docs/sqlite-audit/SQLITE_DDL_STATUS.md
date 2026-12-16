@@ -495,3 +495,14 @@ Extended semantic smoke with an isolated, FK-enabled fixture for WorkLogMeasurem
 CI run **#122**, run ID **49885662315**, commit `4bc91f9023a5b4a4ff744a09d92a5479cf89f8ff`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152-FK structural audit and 10 append-only triggers passed.
 
 See `COMMAND_INVARIANT_TEST_AUDIT.md`. These remain command-predicate tests, not an application service or InnoDB locking/concurrency proof.
+
+
+## ContributionValuation and MeasurementRecord command probes — 16.12.2026
+
+Added isolated command-level test fixtures for:
+- ContributionValuation: every source Input's historical ProfileAssignment must be FULL; source AgreementContributionRules must agree on `valuation_required`; optional AgreementVersion must belong to the Contribution Project.
+- MeasurementRecord: FULL/EXTENDED are allowed when the source rule requires measurement and the exact MethodVersion is selected; BASIC is prohibited; rule/method mismatch is rejected.
+
+Positive and negative cases pass. CI run **#125**, run ID **49886204953**, commit `d83901ea047b7eca6d7052270c4772fcc3409ec1`: **SUCCESS**. Full physical parity, semantic smoke, 152 FK structural checks and 10 append-only triggers passed.
+
+See `COMMAND_INVARIANT_TEST_AUDIT.md`. These tests exercise command predicates only; the production command layer, ACL checks and InnoDB serialization remain separate implementation/engine gates.
