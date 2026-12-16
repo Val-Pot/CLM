@@ -1263,7 +1263,7 @@ assert_db_guard_clean("LedgerCorrection legs share participant/balance/unit dime
                    ledger_correction_guard_sql)
 must_accept("LedgerCorrection incompatible same-Project reversal passes physical FKs",
                fk_ledger_correction_sql,
-               (bytes([233])*16,project_a,fk_ledger_a_source,bytes([232])*16,
+               (bytes([233])*16,project_a,fk_ledger_a_replacement,bytes([232])*16,
                 None,"Deliberate dimension mismatch",uid,"2026-01-03T00:00:00.000000Z"))
 assert_db_guard_flags("LedgerCorrection command guard detects incompatible legs",
                    ledger_correction_guard_sql)
