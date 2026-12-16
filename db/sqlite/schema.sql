@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS workspace_role_assignments (
   PRIMARY KEY (workspace_role_assignment_id),
   FOREIGN KEY (workspace_member_id) REFERENCES workspace_members (workspace_member_id),
   FOREIGN KEY (workspace_role_id) REFERENCES workspace_roles (workspace_role_id),
-  FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id),
+  CHECK (valid_to IS NULL OR valid_to > valid_from)
 );
 
 CREATE TABLE IF NOT EXISTS projects (
@@ -98,14 +99,15 @@ CREATE TABLE IF NOT EXISTS project_role_assignments (
   PRIMARY KEY (role_assignment_id),
   FOREIGN KEY (project_participant_id) REFERENCES project_participants (project_participant_id),
   FOREIGN KEY (project_role_id) REFERENCES project_roles (project_role_id),
-  FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id),
+  CHECK (valid_to IS NULL OR valid_to > valid_from)
 );
 
 CREATE TABLE IF NOT EXISTS permissions (
   permission_id BLOB NOT NULL CHECK (permission_id IS NULL OR (typeof(permission_id)='blob' AND length(permission_id)=16)),
   code TEXT NOT NULL CHECK (code IS NULL OR length(code)<=96),
   description TEXT,
-  scope_type TEXT NOT NULL CHECK (scope_type IS NULL OR length(scope_type)<=16),
+  scope_type TEXT NOT NULL CHECK (scope_type IN ('WORKSPACE','PROJECT','BOTH')),
   PRIMARY KEY (permission_id),
   UNIQUE (code)
 );
@@ -146,7 +148,10 @@ CREATE TABLE IF NOT EXISTS delegations (
   FOREIGN KEY (project_id, delegator_participant_id) REFERENCES project_participants (project_id, project_participant_id),
   FOREIGN KEY (delegate_user_id) REFERENCES users (user_id),
   FOREIGN KEY (permission_code) REFERENCES permissions (code),
-  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  CHECK ((object_type IS NULL AND object_id IS NULL) OR (object_type IS NOT NULL AND object_id IS NOT NULL)),
+  CHECK (valid_to IS NULL OR valid_to > valid_from),
+  CHECK (revoked_at IS NULL OR revoked_at >= created_at)
 );
 
 CREATE TABLE IF NOT EXISTS audit_events (
@@ -166,7 +171,8 @@ CREATE TABLE IF NOT EXISTS audit_events (
   FOREIGN KEY (workspace_id) REFERENCES workspaces (workspace_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (actor_user_id) REFERENCES users (user_id),
-  FOREIGN KEY (delegation_id) REFERENCES delegations (delegation_id)
+  FOREIGN KEY (delegation_id) REFERENCES delegations (delegation_id),
+  CHECK (delegation_id IS NULL OR project_id IS NOT NULL)
 );
 
 CREATE TABLE IF NOT EXISTS agreements (
@@ -539,7 +545,7 @@ CREATE TABLE IF NOT EXISTS project_decision_participants (
 CREATE TABLE IF NOT EXISTS project_process_profile_versions (
   project_process_profile_version_id BLOB NOT NULL CHECK (project_process_profile_version_id IS NULL OR (typeof(project_process_profile_version_id)='blob' AND length(project_process_profile_version_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
-  version_no INTEGER NOT NULL CHECK (version_no>=0),
+  version_no INTEGER NOT NULL CHECK (version_no>0),
   profile_code TEXT NOT NULL CHECK (profile_code IS NULL OR length(profile_code)<=16),
   specification_revision TEXT NOT NULL CHECK (specification_revision IS NULL OR length(specification_revision)<=32),
   valid_from TEXT NOT NULL,
@@ -611,7 +617,7 @@ CREATE TABLE IF NOT EXISTS measurement_evidence (
 CREATE TABLE IF NOT EXISTS governance_policies (
   governance_policy_id BLOB NOT NULL CHECK (governance_policy_id IS NULL OR (typeof(governance_policy_id)='blob' AND length(governance_policy_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
-  version_no INTEGER NOT NULL CHECK (version_no>=0),
+  version_no INTEGER NOT NULL CHECK (version_no>0),
   status TEXT NOT NULL CHECK (status IS NULL OR length(status)<=24),
   valid_from TEXT NOT NULL,
   valid_to TEXT,
@@ -622,9 +628,11 @@ CREATE TABLE IF NOT EXISTS governance_policies (
   PRIMARY KEY (governance_policy_id),
   UNIQUE (project_id, version_no),
   UNIQUE (project_id, governance_policy_id),
+  UNIQUE (project_id, approved_by_decision_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
-  FOREIGN KEY (project_id, approved_by_decision_id) REFERENCES governance_decisions (project_id, governance_decision_id)
+  FOREIGN KEY (project_id, approved_by_decision_id) REFERENCES governance_decisions (project_id, governance_decision_id),
+  CHECK (valid_to IS NULL OR valid_to > valid_from)
 );
 
 CREATE TABLE IF NOT EXISTS voting_weight_assignments (
@@ -638,7 +646,8 @@ CREATE TABLE IF NOT EXISTS voting_weight_assignments (
   created_at TEXT NOT NULL,
   PRIMARY KEY (voting_weight_assignment_id),
   FOREIGN KEY (project_participant_id) REFERENCES project_participants (project_participant_id),
-  FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id),
+  CHECK (valid_to IS NULL OR valid_to > valid_from)
 );
 
 CREATE TABLE IF NOT EXISTS governance_decisions (
@@ -649,7 +658,7 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   subject TEXT NOT NULL CHECK (subject IS NULL OR length(subject)<=200),
   description TEXT,
   options TEXT NOT NULL CHECK (options IS NULL OR (json_valid(options) AND json_type(options)='object')),
-  current_round_no INTEGER NOT NULL CHECK (current_round_no>=0),
+  current_round_no INTEGER NOT NULL CHECK (current_round_no>=1),
   status TEXT NOT NULL CHECK (status IS NULL OR length(status)<=32),
   opened_at TEXT,
   voting_deadline TEXT,
@@ -663,7 +672,8 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (project_id, governance_policy_id) REFERENCES governance_policies (project_id, governance_policy_id),
   FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
-  FOREIGN KEY (closed_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (closed_by_user_id) REFERENCES users (user_id),
+  CHECK (opened_at IS NULL OR voting_deadline IS NULL OR voting_deadline > opened_at)
 );
 
 CREATE TABLE IF NOT EXISTS governance_electorate_entries (
@@ -676,6 +686,8 @@ CREATE TABLE IF NOT EXISTS governance_electorate_entries (
   eligibility_reason TEXT NOT NULL,
   captured_at TEXT NOT NULL,
   PRIMARY KEY (governance_electorate_entry_id),
+  UNIQUE (project_id, governance_electorate_entry_id),
+  UNIQUE (governance_decision_id, project_participant_id),
   FOREIGN KEY (project_id, governance_decision_id) REFERENCES governance_decisions (project_id, governance_decision_id),
   FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id)
 );
@@ -683,7 +695,7 @@ CREATE TABLE IF NOT EXISTS governance_electorate_entries (
 CREATE TABLE IF NOT EXISTS governance_votes (
   governance_vote_id BLOB NOT NULL CHECK (governance_vote_id IS NULL OR (typeof(governance_vote_id)='blob' AND length(governance_vote_id)=16)),
   governance_decision_id BLOB NOT NULL CHECK (governance_decision_id IS NULL OR (typeof(governance_decision_id)='blob' AND length(governance_decision_id)=16)),
-  round_no INTEGER NOT NULL CHECK (round_no>=0),
+  round_no INTEGER NOT NULL CHECK (round_no>=1),
   project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
   version_no INTEGER NOT NULL CHECK (version_no>=0),
   valid_from TEXT NOT NULL,
@@ -695,9 +707,14 @@ CREATE TABLE IF NOT EXISTS governance_votes (
   created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
   created_at TEXT NOT NULL,
   PRIMARY KEY (governance_vote_id),
+  UNIQUE (governance_decision_id, round_no, project_participant_id, version_no),
   FOREIGN KEY (governance_decision_id) REFERENCES governance_decisions (governance_decision_id),
   FOREIGN KEY (project_participant_id) REFERENCES project_participants (project_participant_id),
-  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (governance_decision_id, project_participant_id) REFERENCES governance_electorate_entries (governance_decision_id, project_participant_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  CHECK (valid_to IS NULL OR valid_to > valid_from),
+  CHECK (vote_status IN ('ACTIVE','WITHDRAWN')),
+  CHECK ((vote_status='ACTIVE' AND vote_value IS NOT NULL) OR (vote_status='WITHDRAWN' AND vote_value IS NULL))
 );
 
 CREATE TABLE IF NOT EXISTS governance_random_draws (
@@ -708,12 +725,15 @@ CREATE TABLE IF NOT EXISTS governance_random_draws (
   candidates TEXT NOT NULL CHECK (candidates IS NULL OR (json_valid(candidates) AND json_type(candidates)='object')),
   algorithm_id TEXT NOT NULL CHECK (algorithm_id IS NULL OR length(algorithm_id)<=64),
   algorithm_version TEXT NOT NULL CHECK (algorithm_version IS NULL OR length(algorithm_version)<=32),
-  seed_commitment TEXT NOT NULL,
-  revealed_seed TEXT,
+  seed_commitment BLOB NOT NULL CHECK (typeof(seed_commitment)='blob' AND length(seed_commitment)=32),
+  revealed_seed BLOB CHECK (revealed_seed IS NULL OR (typeof(revealed_seed)='blob' AND length(revealed_seed)<=128)),
   selected_candidate TEXT NOT NULL CHECK (selected_candidate IS NULL OR length(selected_candidate)<=128),
   drawn_at TEXT NOT NULL,
   PRIMARY KEY (governance_random_draw_id),
-  FOREIGN KEY (governance_decision_id) REFERENCES governance_decisions (governance_decision_id)
+  UNIQUE (governance_decision_id, round_no),
+  FOREIGN KEY (governance_decision_id) REFERENCES governance_decisions (governance_decision_id),
+  CHECK (draw_purpose IN ('TIE_WINNER','ELIMINATE_OPTION')),
+  CHECK (json_valid(candidates) AND json_type(candidates)='array')
 );
 
 CREATE TABLE IF NOT EXISTS verification_records (
@@ -912,3 +932,5 @@ CREATE TABLE IF NOT EXISTS review_lock_registry (
   FOREIGN KEY (ledger_entry_id) REFERENCES contribution_ledger_entries (ledger_entry_id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_review_lock_active_resource ON review_lock_registry (resource_type, resource_id) WHERE released_at IS NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_governance_vote_current ON governance_votes (governance_decision_id, round_no, project_participant_id) WHERE valid_to IS NULL;
