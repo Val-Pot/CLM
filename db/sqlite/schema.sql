@@ -1081,11 +1081,12 @@ BEFORE INSERT ON governance_decisions
 BEGIN
   SELECT CASE WHEN EXISTS (
     SELECT 1 FROM json_each(NEW.options,'$.options') AS item
-    WHERE json_type(item.value) IS NOT 'object'
-       OR json_type(item.value,'$.key') IS NOT 'text'
-       OR length(json_extract(item.value,'$.key'))=0
-       OR json_type(item.value,'$.label') IS NOT 'text'
-       OR length(json_extract(item.value,'$.label'))=0
+    WHERE CASE WHEN item.type='object' THEN
+      json_type(item.value,'$.key') IS NOT 'text'
+      OR length(json_extract(item.value,'$.key'))=0
+      OR json_type(item.value,'$.label') IS NOT 'text'
+      OR length(json_extract(item.value,'$.label'))=0
+    ELSE 1 END
   ) THEN RAISE(ABORT, 'governance decision options require non-empty key and label') END;
   SELECT CASE WHEN (
     SELECT COUNT(*) FROM json_each(NEW.options,'$.options')
