@@ -1653,9 +1653,190 @@ wm_accept("WorkLogMeasurement deliberate cross-Input link",
 wm_assert_flags("WorkLogMeasurement shared Project/Participant/Input identity",0)
 wm_db.close()
 
+# Isolated ContributionValuation command fixture. Eligibility is based on the
+# historical ProfileAssignment of every source Input, all source rules must
+# agree on valuation_required, and an optional AgreementVersion must share Project.
+val_db = sqlite3.connect(":memory:")
+val_db.execute("PRAGMA foreign_keys=ON")
+val_db.executescript(DDL)
+
+def val_exec(label, sql, params=()):
+    try:
+        val_db.execute(sql, params)
+    except sqlite3.IntegrityError as exc:
+        raise AssertionError(f"{label}: fixture row rejected: {exc}") from exc
+
+v_user, v_workspace = bytes([50])*16, bytes([51])*16
+v_project, v_project_other = bytes([52])*16, bytes([53])*16
+v_participant, v_type = bytes([54])*16, bytes([55])*16
+v_agreement_a, v_agreement_b = bytes([56])*16, bytes([57])*16
+v_version_a, v_version_rule_b, v_version_other = bytes([58])*16, bytes([59])*16, bytes([60])*16
+v_rule_a, v_rule_b = bytes([61])*16, bytes([62])*16
+v_profile_full, v_profile_extended = bytes([63])*16, bytes([64])*16
+v_input_a, v_input_b = bytes([65])*16, bytes([66])*16
+v_contribution = bytes([67])*16
+v_valuation = bytes([68])*16
+v_time = "2026-01-01T00:00:00.000000Z"
+val_exec("Valuation fixture user","INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+         (v_user,"ACTIVE",v_time))
+val_exec("Valuation fixture workspace",
+         "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+         (v_workspace,"Valuation fixture","ACTIVE",v_time))
+for project_id,name in ((v_project,"Valuation Project"),(v_project_other,"Other Project")):
+    val_exec("Valuation fixture project",
+             "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+             (project_id,v_workspace,name,"ACTIVE",v_time))
+val_exec("Valuation fixture participant",
+         "INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",
+         (v_participant,v_project,v_user,"ACTIVE",v_time))
+val_exec("Valuation fixture contribution type",
+         "INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,?)",
+         (v_type,"VALUATION_TEST","Valuation test","ACTIVE"))
+for agreement_id,project_id in ((v_agreement_a,v_project),(v_agreement_b,v_project_other)):
+    val_exec("Valuation fixture agreement",
+             "INSERT INTO agreements(agreement_id,project_id,agreement_type,status,created_at,created_by_user_id) VALUES(?,?,?,?,?,?)",
+             (agreement_id,project_id,"COLLABORATION","ACTIVE",v_time,v_user))
+for version_id,agreement_id,version_no in (
+    (v_version_a,v_agreement_a,1),(v_version_rule_b,v_agreement_a,2),
+    (v_version_other,v_agreement_b,1)
+):
+    val_exec("Valuation fixture agreement version",
+             """INSERT INTO agreement_versions
+             (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+              raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+             VALUES(?,?,?,?,?,?,?,?,?,?)""",
+             (version_id,agreement_id,version_no,"ACTIVE","2026-01-01",None,
+              "Agreed","Agreed","2026-01-01T00:00:00.000000Z",v_user))
+for rule_id,version_id,valuation_required in (
+    (v_rule_a,v_version_a,1),(v_rule_b,v_version_rule_b,0)
+):
+    val_exec("Valuation fixture contribution rule",
+             """INSERT INTO agreement_contribution_rules
+             (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+              method_version_id,measurement_required,acceptance_required,valuation_required,rule_parameters)
+             VALUES(?,?,?,?,?,?,?,?)""",
+             (rule_id,version_id,v_type,None,0,0,valuation_required,None))
+for profile_id,version_no,code in (
+    (v_profile_full,1,"FULL"),(v_profile_extended,2,"EXTENDED")
+):
+    val_exec("Valuation fixture process profile",
+             """INSERT INTO project_process_profile_versions
+             (project_process_profile_version_id,project_id,version_no,profile_code,
+              specification_revision,valid_from,created_by_user_id,created_at,reason)
+             VALUES(?,?,?,?,?,?,?,?,?)""",
+             (profile_id,v_project,version_no,code,"TEST","2026-01-01T00:00:00.000000Z",
+              v_user,v_time,"Fixture"))
+for input_id in (v_input_a,v_input_b):
+    val_exec("Valuation fixture ContributionInput",
+             """INSERT INTO contribution_inputs
+             (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+              contribution_type_id,input_kind,description,occurred_at,submitted_at,
+              submitted_by_user_id,status,parameters_json)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+             (input_id,v_project,v_participant,v_rule_a,v_type,"WORK","Source",None,
+              "2026-01-02T00:00:00.000000Z",v_user,"SUBMITTED",'{"schema_version":1}'))
+    val_exec("Valuation fixture FULL profile assignment",
+             """INSERT INTO contribution_input_profile_assignments
+             (contribution_input_profile_assignment_id,project_id,contribution_input_id,
+              project_process_profile_version_id,valid_from,valid_to,assigned_by_user_id,reason)
+             VALUES(?,?,?,?,?,?,?,?)""",
+             (bytes([70 if input_id==v_input_a else 71])*16,v_project,input_id,
+              v_profile_full,"2026-01-01T00:00:00.000000Z",None,v_user,"Initial FULL"))
+val_exec("Valuation fixture Contribution",
+         """INSERT INTO contributions
+         (contribution_id,project_id,project_participant_id,contribution_type_id,
+          recognized_at,status,created_at,supersedes_contribution_id)
+         VALUES(?,?,?,?,?,?,?,?)""",
+         (v_contribution,v_project,v_participant,v_type,v_time,"ACTIVE",v_time,None))
+for idx,input_id in enumerate((v_input_a,v_input_b),start=1):
+    val_exec("Valuation fixture qualitative source",
+             """INSERT INTO contribution_sources
+             (contribution_source_id,contribution_id,contribution_input_id,
+              contribution_input_value_id,allocated_value,unit,source_role)
+             VALUES(?,?,?,?,?,?,?)""",
+             (bytes([72+idx])*16,v_contribution,input_id,None,None,None,"SOURCE_"+str(idx)))
+val_exec("Valuation fixture ContributionValuation",
+         """INSERT INTO contribution_valuations
+         (contribution_valuation_id,contribution_id,amount,currency_or_unit,valuation_basis,
+          valued_at,agreement_version_id,created_by_user_id,status,supersedes_valuation_id)
+         VALUES(?,?,?,?,?,?,?,?,?,?)""",
+         (v_valuation,v_contribution,"100","EUR","AGREED",v_time,v_version_a,
+          v_user,"ACTIVE",None))
+
+def valuation_command_violations():
+    non_full = val_db.execute("""
+    SELECT cs.contribution_input_id
+    FROM contribution_sources cs
+    JOIN contribution_valuations cv ON cv.contribution_id=cs.contribution_id
+    JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+    WHERE cv.contribution_valuation_id=?
+      AND NOT EXISTS (
+        SELECT 1
+        FROM contribution_input_profile_assignments pa
+        JOIN project_process_profile_versions ppv
+          ON ppv.project_process_profile_version_id=pa.project_process_profile_version_id
+        WHERE pa.contribution_input_id=i.contribution_input_id
+          AND pa.valid_from<=i.submitted_at
+          AND (pa.valid_to IS NULL OR i.submitted_at<pa.valid_to)
+          AND ppv.profile_code='FULL'
+      )
+    """,(v_valuation,)).fetchall()
+    rule_conflicts = val_db.execute("""
+    SELECT cs.contribution_input_id
+    FROM contribution_sources cs
+    JOIN contribution_valuations cv ON cv.contribution_id=cs.contribution_id
+    JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+    LEFT JOIN agreement_contribution_rules r
+      ON r.agreement_contribution_rule_id=i.agreement_contribution_rule_id
+    WHERE cv.contribution_valuation_id=?
+    GROUP BY cs.contribution_id
+    HAVING COUNT(r.agreement_contribution_rule_id)<>COUNT(cs.contribution_input_id)
+       OR COUNT(DISTINCT r.valuation_required)<>1
+    """,(v_valuation,)).fetchall()
+    agreement_project = val_db.execute("""
+    SELECT cv.contribution_valuation_id
+    FROM contribution_valuations cv
+    JOIN contributions c ON c.contribution_id=cv.contribution_id
+    JOIN agreement_versions av ON av.agreement_version_id=cv.agreement_version_id
+    JOIN agreements a ON a.agreement_id=av.agreement_id
+    WHERE cv.contribution_valuation_id=? AND a.project_id<>c.project_id
+    """,(v_valuation,)).fetchall()
+    return non_full,rule_conflicts,agreement_project
+
+def valuation_assert_clean(label):
+    violations=valuation_command_violations()
+    if any(violations):
+        raise AssertionError(f"{label}: valid valuation fixture flagged: {violations!r}")
+
+def valuation_assert_flags(label,index):
+    violations=valuation_command_violations()
+    if not violations[index]:
+        raise AssertionError(f"{label}: expected valuation command violation not detected")
+
+valuation_assert_clean("ContributionValuation all sources FULL, rules agree, AgreementVersion same Project")
+# Change the historical profile effective at Input submission to EXTENDED.
+val_db.execute("""UPDATE contribution_input_profile_assignments
+SET project_process_profile_version_id=?
+WHERE contribution_input_id=?""",(v_profile_extended,v_input_b))
+valuation_assert_flags("ContributionValuation rejects any non-FULL source Input",0)
+val_db.execute("""UPDATE contribution_input_profile_assignments
+SET project_process_profile_version_id=?
+WHERE contribution_input_id=?""",(v_profile_full,v_input_b))
+# Different source rules disagree on valuation_required.
+val_db.execute("UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+               (v_rule_b,v_input_b))
+valuation_assert_flags("ContributionValuation rejects conflicting source rule requirements",1)
+val_db.execute("UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+               (v_rule_a,v_input_b))
+# A foreign Project's AgreementVersion is a valid FK but invalid valuation context.
+val_db.execute("UPDATE contribution_valuations SET agreement_version_id=? WHERE contribution_valuation_id=?",
+               (v_version_other,v_valuation))
+valuation_assert_flags("ContributionValuation rejects AgreementVersion from another Project",2)
+val_db.close()
+
 print("SEMANTIC_SMOKE=PASS")
 print("FK_STRUCTURAL_AUDIT=PASS")
 print("APPEND_ONLY_AUDIT=PASS")
 print(f"APPEND_ONLY_TRIGGERS={trigger_count}")
 print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
-print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
+print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
