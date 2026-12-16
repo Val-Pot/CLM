@@ -135,7 +135,7 @@ DELIMITER ;
 CALL assert_reviewer_replacement_rollback();
 SQL
 
-rollback_result="$("\${MYSQL[@]}" clm_mysql84_reviewer_smoke <<'SQL'
+rollback_result="$("${MYSQL[@]}" clm_mysql84_reviewer_smoke <<'SQL'
 DELIMITER $$
 CREATE PROCEDURE assert_reviewer_replacement_rollback()
 BEGIN
