@@ -163,9 +163,9 @@ for spec_path in SPEC_FILES:
                 if f"length({column})<={varbinary_length}" not in declaration:
                     errors.append(f"{key}: expected VARBINARY maximum length {varbinary_length}")
 
-if counts != {"FIELDS": 447, "NULLABILITY": 447, "VARCHAR_CHAR_LENGTH": 87,
-               "ASCII": 75, "DATETIME": 64, "DATE": 4, "DECIMAL": 13, "VARBINARY": 3,
-               "BINARY16": 211, "BINARY32": 2, "BOOLEAN": 3, "INT_UNSIGNED": 8,
+if counts != {"FIELDS": 454, "NULLABILITY": 454, "VARCHAR_CHAR_LENGTH": 88,
+               "ASCII": 76, "DATETIME": 68, "DATE": 4, "DECIMAL": 13, "VARBINARY": 3,
+               "BINARY16": 212, "BINARY32": 2, "BOOLEAN": 3, "INT_UNSIGNED": 8,
                "JSON": 9, "LONGTEXT": 4, "TEXT": 35, "BIGINT_UNSIGNED": 1}:
     errors.append(f"Unexpected physical-spec inventory: {counts}")
 
