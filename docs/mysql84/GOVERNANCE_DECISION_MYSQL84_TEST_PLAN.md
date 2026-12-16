@@ -88,3 +88,8 @@ Required additional MySQL tests:
 - duplicate concurrent tally/advance cannot create two rounds;
 - vote-vs-round-close race is serialized under Decision anchor;
 - final-round tie closes by TIE_WINNER draw.
+
+
+## 7. SQLite evidence after GD-05 implementation
+
+GitHub Actions #198 (49920812565), commit 2a14d053881a3e337f2e485e5fe72dc6925120c5, SUCCESS for SQLite DDL, physical parity, UUID vectors, semantic smoke, GovernancePolicy command probes, GovernanceDecision command probes and ACL validation. The SQLite harness validates round-specific deadlines and round history, but all MySQL 8.4 DDL, InnoDB transaction and concurrency scenarios in sections 1–6 remain pending.
