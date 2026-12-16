@@ -318,3 +318,19 @@ Positive/negative row-level и FK tests завершились успешно: r
 Command-level acceptance matrix for Identity / ACL / Delegation / Governance is recorded in `docs/IDENTITY_ACL_GOVERNANCE_COMMAND_TEST_MATRIX.md`. It covers IDA-01…IDA-07, GovernancePolicy publication, electorate snapshot, vote lifecycle and random-draw replay. It is a plan only; command/seed/runtime cases are NOT EXECUTED.
 
 The final test-label-only commit `98e7907a5a48b947f4fcdd83d8ebb477d47e2ca5` also passed GitHub Actions run **49878203431**. It does not change schema or test logic.
+
+
+## PK / UNIQUE / FK static audit — 16.12.2026
+
+Сопоставлены явные PK, UNIQUE/candidate keys и composite FK пяти поколоночных спецификаций с SQLite DDL.
+
+Исправлены найденные расхождения:
+- добавлены шесть явно заданных UNIQUE keys: AgreementParty, AgreementContributionRule, ContributionInput (participant-scoped), ProjectDecisionParticipant, ContributionInputEvidence, MeasurementEvidence;
+- добавлен отсутствовавший nullable composite FK WorkLog → ContributionInput по (project_participant_id, contribution_input_id), а также необходимый parent candidate key;
+- добавлен локальный CHECK для AgreementContributionRule: measurement_required=FALSE либо method_version_id NOT NULL.
+
+Подробности и границы решений: `docs/sqlite-audit/KEY_FK_AUDIT.md`.
+
+CI run **#51** (49878613052) на schema commit `da39a75ad2abc30faf6ee5bbd87f4bd9825deb96` завершился SUCCESS: DDL validation и существовавший на тот момент semantic smoke прошли. Регрессионные структурные assertions для шести ключей и WorkLog composite FK добавлены следующим commit `cce6616fd6ee388df51d4431b0597ac01f81d53c`; отдельного CI run для него в Actions не найдено. Поэтому именно новые assertions пока имеют статус **COMMITTED / CI NOT CONFIRMED**.
+
+Остаётся завершить полный FK target/action parity и CHECK semantics. MySQL 8.4 execution и concurrency tests не выполнялись.
