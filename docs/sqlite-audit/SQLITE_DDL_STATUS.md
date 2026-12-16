@@ -569,3 +569,8 @@ MySQL 8.4.13 reviewer replacement rollback was also exercised in workflow run **
 ## GovernancePolicy interval predicate — 16.12.2026
 
 Added command-level half-open interval checks for same-Project overlap, cross-Project isolation and adjacent non-overlapping intervals. CI run **#143**, run ID **49891661351**, commit `f310a7e6e6ea5a81619516a6d59b3be14d27d5f0`: **SUCCESS**. This is SQLite predicate evidence, not MySQL concurrency/serialization or policy approval verification.
+
+
+## MySQL 8.4 Reviewer isolated-engine gate — 16.12.2026
+
+A separate real MySQL 8.4.13 GitHub Actions smoke test passed: workflow run #7, ID `49890710235`, commit `695c00b7bc76bbbc6c8f800aab97acd7baf82442`. The isolated six-table WorkLog/Correction/ReviewerAssignment fixture passed DDL, CHECK/generated-column/UNIQUE metadata, positive/negative FK and constraint assertions, two-session duplicate-active-assignment race, and revoke/replacement rollback. This is not full CLM schema verification or runtime ACL proof. Detailed scope and limitations are in `docs/CLM_MYSQL_84_REVIEWER_SCHEMA_SMOKE_TEST_PLAN.md`.
