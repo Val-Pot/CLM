@@ -152,6 +152,7 @@ def run():
       VALUES(?,?,?,?,?,?,?,?)""",
       (bytes([73])*16,pid,3,"DRAFT",None,'{"schema_version":1}',
        "2026-01-01T00:00:00.000000Z",uid))
+    db.commit()
     expect_reject("unknown status", lambda: db.execute("""INSERT INTO governance_policies
       (governance_policy_id,project_id,version_no,status,valid_from,decision_rules,
        created_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?)""",
