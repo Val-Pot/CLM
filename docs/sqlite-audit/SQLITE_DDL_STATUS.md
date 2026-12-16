@@ -203,3 +203,19 @@ GitHub Actions run **49875835432** завершился **SUCCESS** на commit 
 Эти документы — планы приёмки, не результаты тестирования. Текущий репозиторий не содержит подтверждённого production command service для выполнения таких сценариев. Не подменять эти проверки прямыми INSERT/UPDATE в SQLite.
 
 Последний полный SQLite semantic smoke с добавленными ReviewItem stage checks и LedgerCorrection same-Project FK tests: run **49875944157**, commit `319828cc3b764d78646b6da367d807cf34cf16fe`, **SUCCESS**. Последующие коммиты в этой ветке затрагивали только документацию; это не означает, что command-level планы исполнены.
+
+
+## Verification / Acceptance / Contribution / ContributionSource / Valuation — lineage and typed-source constraints
+
+Статическая сверка с physical specifications выявила отсутствующие в производной SQLite schema ограничения. Добавлены:
+- VerificationRecord: candidate key по (contribution_input_id, verification_record_id), composite self-FK по тому же Input, UNIQUE predecessor, запрет self-link, CHECK result и record_status.
+- Acceptance: candidate key по (contribution_input_id, acceptance_id), composite self-FK по тому же Input, UNIQUE predecessor, запрет self-link, CHECK record_status.
+- Contribution: candidate key по (project_id, project_participant_id, contribution_type_id, contribution_id), composite self-FK, UNIQUE predecessor, запрет self-link и CHECK status.
+- ContributionSource: composite FK (contribution_input_id, contribution_input_value_id) на точное значение того же Input; allocated_value и unit должны быть заполнены вместе с value ID или все три поля NULL.
+- ContributionValuation: self-FK, UNIQUE predecessor, запрет self-link и CHECK status.
+
+Добавлены positive/negative tests: допустимая same-Input lineage и отказ cross-Input/branch/self-link для Verification и Acceptance; same-identity lineage и отказ branch/cross-Participant/cross-Type/self-link для Contribution; valid/invalid InputValue association и allocation shape для ContributionSource; linear/non-self lineage и status для Valuation.
+
+GitHub Actions run **49876876147** завершился **SUCCESS** на commit `231d85c7c341b19106faeab54b65febc8f23cd59`. DDL execution и semantic smoke прошли. Следующий commit меняет только список CASES в итоговой строке; его CI проверяется отдельно.
+
+Граница: SQLite row-level evidence. Циклы длиной более одного ребра, неизменяемость/DELETE guards, Project/Participant/ContributionType согласованность ContributionSource, source allocation суммарные пределы, self-acceptance запрет, reviewer/user identity, Acceptance/Contribution recognition conditions и FULL-only Valuation остаются command-level. MySQL 8.4 DDL не проверялся.
