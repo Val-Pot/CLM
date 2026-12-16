@@ -684,7 +684,7 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   subject TEXT NOT NULL CHECK (subject IS NULL OR length(subject)<=200),
   description TEXT,
   options TEXT NOT NULL CHECK (options IS NULL OR (json_valid(options) AND json_type(options)='object')),
-  current_round_no INTEGER NOT NULL CHECK (current_round_no>=1),
+  current_round_no INTEGER NOT NULL DEFAULT 1 CHECK (current_round_no>=1),
   status TEXT NOT NULL CHECK (status IS NULL OR length(status)<=32),
   opened_at TEXT,
   voting_deadline TEXT,
