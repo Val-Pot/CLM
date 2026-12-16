@@ -1883,6 +1883,8 @@ if val_db.execute(measurement_guard_sql,measurement_ids).fetchall():
 val_db.execute("""UPDATE contribution_input_profile_assignments
 SET project_process_profile_version_id=?
 WHERE contribution_input_id=?""",(v_profile_extended,v_input_b))
+if val_db.execute(measurement_guard_sql,measurement_ids).fetchall():
+    raise AssertionError("EXTENDED profile should permit MeasurementRecord when the rule requires measurement")
 # Add a BASIC version and switch the historical assignment for Input B.
 v_profile_basic=bytes([84])*16
 val_exec("Measurement eligibility BASIC profile",
