@@ -383,7 +383,19 @@ def main():
     open_decision(db4,c4,c4["participants"],
         {p0[0]:"ELIGIBLE",p1[0]:"ELIGIBLE",p2[0]:"NOT_ELIGIBLE"},
         {p0[0]:"2",p1[0]:"1",p2[0]:"0"},T0,T2)
+    # A later effective weight change must not alter the already frozen snapshot.
+    db4.execute("UPDATE voting_weight_assignments SET valid_to=? WHERE project_participant_id=? AND valid_to IS NULL",
+                (T1,p0[0]))
+    db4.execute("""INSERT INTO voting_weight_assignments
+        (voting_weight_assignment_id,project_participant_id,weight,valid_from,valid_to,
+         assigned_by_user_id,reason,created_at)
+        VALUES(?,?,?,?,NULL,?,?,?)""",
+        (ident(190),p0[0],"7",T1,c4["user"],"Later weight change",T1))
+    db4.commit()
     assert cast_vote(db4,c4,p0[0],"A",T1)==1
+    frozen = db4.execute("SELECT applied_weight FROM governance_votes WHERE governance_decision_id=? AND project_participant_id=? AND version_no=1",
+                         (c4["decision"],p0[0])).fetchone()[0]
+    assert frozen=="2"
     expect_reject("same timestamp vote version",cast_vote,db4,c4,p0[0],"B",T1)
     assert cast_vote(db4,c4,p0[0],"B","2026-01-02T00:00:01.000000Z")==2
     cast_vote(db4,c4,p1[0],"A","2026-01-02T00:00:02.000000Z")
