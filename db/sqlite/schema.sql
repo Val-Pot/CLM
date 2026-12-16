@@ -684,13 +684,37 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   decision_type TEXT COLLATE BINARY NOT NULL CHECK (decision_type IS NULL OR length(decision_type)<=64) CHECK (decision_type IS NULL OR decision_type NOT GLOB '*[^ -~]*'),
   subject TEXT NOT NULL CHECK (subject IS NULL OR length(subject)<=200),
   description TEXT,
-  options TEXT NOT NULL CHECK (options IS NULL OR (json_valid(options) AND json_type(options)='object')),
+  options TEXT NOT NULL CHECK (
+    CASE WHEN json_valid(options) THEN
+      json_type(options)='object'
+      AND json_type(options,'$.schema_version')='integer'
+      AND json_extract(options,'$.schema_version')=1
+      AND json_type(options,'$.options')='array'
+      AND json_array_length(options,'$.options')>0
+    ELSE 0 END
+  ),
   current_round_no INTEGER NOT NULL DEFAULT 1 CHECK (current_round_no>=1 AND current_round_no<=4294967295),
-  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IN ('DRAFT','OPEN','CLOSED')) CHECK (length(status)<=32) CHECK (status NOT GLOB '*[^ -~]*'),
   opened_at TEXT CHECK (opened_at IS NULL OR (length(opened_at)=27 AND opened_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(opened_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(opened_at,1,19))=substr(opened_at,1,19))),
   voting_deadline TEXT CHECK (voting_deadline IS NULL OR (length(voting_deadline)=27 AND voting_deadline GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(voting_deadline,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(voting_deadline,1,19))=substr(voting_deadline,1,19))),
   closed_at TEXT CHECK (closed_at IS NULL OR (length(closed_at)=27 AND closed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(closed_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(closed_at,1,19))=substr(closed_at,1,19))),
-  result TEXT CHECK (result IS NULL OR (json_valid(result) AND json_type(result)='object')),
+  result TEXT CHECK (
+    CASE WHEN result IS NULL THEN 1
+    WHEN json_valid(result) THEN
+      json_type(result)='object'
+      AND json_type(result,'$.schema_version')='integer'
+      AND json_extract(result,'$.schema_version')=1
+      AND json_extract(result,'$.outcome') IN ('WINNER','NO_WINNER')
+      AND (
+        (json_extract(result,'$.outcome')='WINNER'
+          AND json_type(result,'$.option_key')='text'
+          AND length(json_extract(result,'$.option_key'))>0)
+        OR
+        (json_extract(result,'$.outcome')='NO_WINNER'
+          AND (json_type(result,'$.option_key') IS NULL OR json_type(result,'$.option_key')='null'))
+      )
+    ELSE 0 END
+  ),
   close_reason TEXT,
   created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
   closed_by_user_id BLOB CHECK (closed_by_user_id IS NULL OR (typeof(closed_by_user_id)='blob' AND length(closed_by_user_id)=16)),
@@ -700,7 +724,16 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   FOREIGN KEY (project_id, governance_policy_id) REFERENCES governance_policies (project_id, governance_policy_id),
   FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
   FOREIGN KEY (closed_by_user_id) REFERENCES users (user_id),
-  CHECK (opened_at IS NULL OR voting_deadline IS NULL OR voting_deadline > opened_at)
+  CHECK (opened_at IS NULL OR voting_deadline IS NULL OR voting_deadline > opened_at),
+  CHECK (
+    (status='DRAFT' AND opened_at IS NULL AND closed_at IS NULL AND result IS NULL)
+    OR
+    (status='OPEN' AND opened_at IS NOT NULL AND voting_deadline IS NOT NULL
+      AND closed_at IS NULL AND result IS NULL)
+    OR
+    (status='CLOSED' AND opened_at IS NOT NULL AND voting_deadline IS NOT NULL
+      AND closed_at IS NOT NULL AND result IS NOT NULL)
+  )
 );
 
 CREATE TABLE IF NOT EXISTS governance_electorate_entries (
@@ -709,7 +742,7 @@ CREATE TABLE IF NOT EXISTS governance_electorate_entries (
   governance_decision_id BLOB NOT NULL CHECK (governance_decision_id IS NULL OR (typeof(governance_decision_id)='blob' AND length(governance_decision_id)=16)),
   project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
   applied_weight TEXT NOT NULL,
-  eligibility_status TEXT COLLATE BINARY NOT NULL CHECK (eligibility_status IS NULL OR length(eligibility_status)<=24) CHECK (eligibility_status IS NULL OR eligibility_status NOT GLOB '*[^ -~]*'),
+  eligibility_status TEXT COLLATE BINARY NOT NULL CHECK (eligibility_status IN ('ELIGIBLE','NOT_ELIGIBLE')) CHECK (length(eligibility_status)<=24) CHECK (eligibility_status NOT GLOB '*[^ -~]*'),
   eligibility_reason TEXT NOT NULL,
   captured_at TEXT NOT NULL CHECK (captured_at IS NULL OR (length(captured_at)=27 AND captured_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(captured_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(captured_at,1,19))=substr(captured_at,1,19))),
   PRIMARY KEY (governance_electorate_entry_id),
@@ -1029,6 +1062,49 @@ END;
 -- GovernancePolicy lifecycle: draft can be prepared freely; approval and publication are
 -- explicit command transitions. Published policy content is immutable; valid_to may
 -- be set once to close the prior interval when a successor is published.
+CREATE TRIGGER IF NOT EXISTS trg_governance_decision_lifecycle_guard
+BEFORE UPDATE ON governance_decisions
+WHEN
+  (NEW.status<>OLD.status AND NOT (
+    (OLD.status='DRAFT' AND NEW.status='OPEN')
+    OR (OLD.status='OPEN' AND NEW.status='CLOSED')
+  ))
+  OR (OLD.opened_at IS NOT NULL AND NEW.opened_at IS NOT OLD.opened_at)
+  OR (OLD.voting_deadline IS NOT NULL AND NEW.voting_deadline IS NOT OLD.voting_deadline)
+  OR (OLD.status='CLOSED' AND (
+    NEW.closed_at IS NOT OLD.closed_at OR NEW.result IS NOT OLD.result
+    OR NEW.close_reason IS NOT OLD.close_reason
+    OR NEW.closed_by_user_id IS NOT OLD.closed_by_user_id
+  ))
+BEGIN
+  SELECT RAISE(ABORT, 'governance decision lifecycle fields are immutable or transition is invalid');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_decision_options_guard_insert
+BEFORE INSERT ON governance_decisions
+BEGIN
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM json_each(NEW.options,'$.options') AS item
+    WHERE json_type(item.value) IS NOT 'object'
+       OR json_type(item.value,'$.key') IS NOT 'text'
+       OR length(json_extract(item.value,'$.key'))=0
+       OR json_type(item.value,'$.label') IS NOT 'text'
+       OR length(json_extract(item.value,'$.label'))=0
+  ) THEN RAISE(ABORT, 'governance decision options require non-empty key and label') END;
+  SELECT CASE WHEN (
+    SELECT COUNT(*) FROM json_each(NEW.options,'$.options')
+  ) <> (
+    SELECT COUNT(DISTINCT json_extract(value,'$.key'))
+    FROM json_each(NEW.options,'$.options')
+  ) THEN RAISE(ABORT, 'governance decision option keys must be unique') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_decision_options_guard_update
+BEFORE UPDATE OF options ON governance_decisions
+BEGIN
+  SELECT RAISE(ABORT, 'governance decision original options are immutable');
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_governance_policy_approved_immutable
 BEFORE UPDATE ON governance_policies
 WHEN OLD.status IN ('APPROVED','PUBLISHED','REJECTED','WITHDRAWN')
