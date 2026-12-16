@@ -368,3 +368,12 @@ Additional schema constraints recorded in the latest DDL checkpoint:
 The explicit index inventory is now **46**: 41 secondary access-path indexes plus 5 partial/expression UNIQUE indexes. The fifth integrity index is ux_contribution_input_profile_assignment_current. See INDEX_ACCESS_PATH_MATRIX.md.
 
 Remaining: complete semantic review of all unique/prose relationships; type/default/precision parity; MySQL 8.4 clean-install DDL; command, transaction and concurrency tests. The structural SQLite pass does not authorize MySQL production DDL.
+
+
+## Append-only / immutable-record enforcement — 16.12.2026
+
+Добавлены 10 SQLite triggers (BEFORE UPDATE и BEFORE DELETE) для пяти явно write-once классов: `audit_events`, `contribution_ledger_entries`, `work_log_revisions`, `governance_random_draws`, `governance_electorate_entries`. Lifecycle-сущности с допустимыми UPDATE (GovernanceVote, MeasurementRecord, VerificationRecord, Acceptance, Contribution и др.) намеренно не блокировались. Обоснование и таблица scope: `docs/sqlite-audit/APPEND_ONLY_AUDIT.md`.
+
+CI run **#64** (49879685952), commit `113e2bb140d4c4197d992a7b3e03b98b1a79f99f`: **SUCCESS**. DDL validation PASS; semantic smoke PASS; `APPEND_ONLY_AUDIT=PASS`; проверено 10 триггеров и 152 FK. Для каждого из пяти типов записей smoke test подтвердил отказ как UPDATE, так и DELETE.
+
+Это SQLite derivative enforcement, не MySQL migration. Для MySQL отдельно потребуются триггеры/права DB principal и clean-install test на выбранной patch-версии 8.4.
