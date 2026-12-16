@@ -696,6 +696,7 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   status TEXT COLLATE BINARY NOT NULL CHECK (status IN ('DRAFT','OPEN','CLOSED')) CHECK (length(status)<=32) CHECK (status NOT GLOB '*[^ -~]*'),
   opened_at TEXT CHECK (opened_at IS NULL OR (length(opened_at)=27 AND opened_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(opened_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(opened_at,1,19))=substr(opened_at,1,19))),
   voting_deadline TEXT CHECK (voting_deadline IS NULL OR (length(voting_deadline)=27 AND voting_deadline GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(voting_deadline,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(voting_deadline,1,19))=substr(voting_deadline,1,19))),
+  overall_voting_deadline TEXT CHECK (overall_voting_deadline IS NULL OR (length(overall_voting_deadline)=27 AND overall_voting_deadline GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(overall_voting_deadline,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(overall_voting_deadline,1,19))=substr(overall_voting_deadline,1,19))),
   closed_at TEXT CHECK (closed_at IS NULL OR (length(closed_at)=27 AND closed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(closed_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(closed_at,1,19))=substr(closed_at,1,19))),
   result TEXT CHECK (result IS NULL OR (json_valid(result) AND CASE WHEN json_valid(result) THEN
       json_type(result)='object'
@@ -721,6 +722,8 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
   FOREIGN KEY (closed_by_user_id) REFERENCES users (user_id),
   CHECK (opened_at IS NULL OR voting_deadline IS NULL OR voting_deadline > opened_at),
+  CHECK (overall_voting_deadline IS NULL OR (opened_at IS NOT NULL AND overall_voting_deadline > opened_at)),
+  CHECK (overall_voting_deadline IS NULL OR voting_deadline IS NULL OR voting_deadline <= overall_voting_deadline),
   CHECK (
     (status='DRAFT' AND opened_at IS NULL AND closed_at IS NULL AND result IS NULL)
     OR
@@ -731,6 +734,30 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
       AND closed_at IS NOT NULL AND result IS NOT NULL)
   )
 );
+
+CREATE TABLE IF NOT EXISTS governance_decision_rounds (
+  governance_decision_id BLOB NOT NULL CHECK (typeof(governance_decision_id)='blob' AND length(governance_decision_id)=16),
+  round_no INTEGER NOT NULL CHECK (round_no>=1 AND round_no<=10),
+  opened_at TEXT NOT NULL CHECK (length(opened_at)=27),
+  voting_deadline TEXT NOT NULL CHECK (length(voting_deadline)=27 AND voting_deadline>opened_at),
+  closed_at TEXT CHECK (closed_at IS NULL OR (length(closed_at)=27 AND closed_at>=voting_deadline)),
+  round_status TEXT COLLATE BINARY NOT NULL CHECK (round_status IN ('OPEN','CLOSED')),
+  PRIMARY KEY (governance_decision_id,round_no),
+  FOREIGN KEY (governance_decision_id) REFERENCES governance_decisions (governance_decision_id),
+  CHECK ((round_status='OPEN' AND closed_at IS NULL) OR (round_status='CLOSED' AND closed_at IS NOT NULL))
+);
+
+CREATE TRIGGER IF NOT EXISTS governance_decision_round_deadline_immutable
+BEFORE UPDATE OF opened_at,voting_deadline ON governance_decision_rounds
+BEGIN
+  SELECT RAISE(ABORT,'decision round dates are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS governance_decision_round_no_delete
+BEFORE DELETE ON governance_decision_rounds
+BEGIN
+  SELECT RAISE(ABORT,'decision round history is immutable');
+END;
 
 CREATE TABLE IF NOT EXISTS governance_electorate_entries (
   governance_electorate_entry_id BLOB NOT NULL CHECK (governance_electorate_entry_id IS NULL OR (typeof(governance_electorate_entry_id)='blob' AND length(governance_electorate_entry_id)=16)),
