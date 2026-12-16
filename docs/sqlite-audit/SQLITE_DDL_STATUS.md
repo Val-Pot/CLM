@@ -179,3 +179,16 @@ GitHub Actions run **49874974873** завершился **SUCCESS** на commit 
 GitHub Actions run **49875559130** завершился **SUCCESS** на commit `70c969eafcb84ae68d91b02796ac8f1ec45026ad`: DDL execution PASS, 54 таблицы, integrity_check=ok, foreign_key_check=PASS, semantic smoke PASS. Следующий commit обновляет только метку набора CASES и не меняет тестовую логику; его CI будет проверен отдельно.
 
 Граница доказательства: это SQLite row-level CHECK/UNIQUE evidence. Совпадение source/replacement объектов с WorkLogCorrection и конкретными downstream сущностями, включая равенство `source_ledger_entry_id` и `LedgerCorrection.source_entry_id`, остаётся command-level NOT_VERIFIED. MySQL 8.4 CHECK/generated-column/UNIQUE semantics не проверены.
+
+
+## LedgerCorrection — same-Project composite FK coverage
+
+В FK-enabled SQLite fixture добавлены LedgerEntry для двух Project и проверены:
+- допустимая LedgerCorrection, у которой source, reversal и replacement принадлежат одному Project;
+- отказ при source leg из другого Project;
+- отказ при reversal leg из другого Project;
+- отказ при replacement leg из другого Project.
+
+GitHub Actions run **49875835432** завершился **SUCCESS** на commit `2f0f969fdbb4d035f38133a06dea1e771ed5609c`: DDL execution PASS, 54 таблицы, integrity_check=ok, foreign_key_check=PASS, semantic smoke PASS.
+
+Это подтверждает только same-Project composite FK. Совпадение ProjectParticipant, balance_type и unit/currency между legs, full reversal, current-effective source, атомарность создания legs и Correction, повторное исправление только актуальной replacement leg и конкурентная гонка не проверялись. Формула reversal/entry_type остаётся OPEN; нельзя трактовать этот FK smoke как доказательство финансовой корректности сторно.
