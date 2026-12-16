@@ -313,3 +313,8 @@ Positive/negative row-level и FK tests завершились успешно: r
 **Статус:** table/ordinary-column inventory и NULLability — PASS на уровне статического сравнения. Это не подтверждает типовые домены, precision/scale, unsigned ranges, charset/collation, DEFAULT, PK/UNIQUE, FK action parity, CHECK parity или MySQL 8.4 behavior.
 
 **Следующий этап:** сверка PK, UNIQUE/candidate keys и FK (порядок source/target columns и referential actions). Затем CHECK и отдельный аудит типов/DEFAULT. Неразрешённые решения Physical Model не заполнять предположениями.
+
+
+Command-level acceptance matrix for Identity / ACL / Delegation / Governance is recorded in `docs/IDENTITY_ACL_GOVERNANCE_COMMAND_TEST_MATRIX.md`. It covers IDA-01…IDA-07, GovernancePolicy publication, electorate snapshot, vote lifecycle and random-draw replay. It is a plan only; command/seed/runtime cases are NOT EXECUTED.
+
+The final test-label-only commit `98e7907a5a48b947f4fcdd83d8ebb477d47e2ca5` also passed GitHub Actions run **49878203431**. It does not change schema or test logic.
