@@ -533,6 +533,10 @@ must_reject("Evidence checksum must be 32-byte BLOB",evidence_sql,
 
 must_accept("Evidence size permits zero bytes",evidence_sql,
             (bytes([244])*16,)+evidence_base[1:8]+("0",)+evidence_base[9:])
+must_reject("Evidence size rejects leading zero",evidence_sql,
+            (bytes([247])*16,)+evidence_base[1:8]+("010",)+evidence_base[9:])
+must_reject("Evidence size rejects multiple zero digits",evidence_sql,
+            (bytes([248])*16,)+evidence_base[1:8]+("00",)+evidence_base[9:])
 must_accept("Evidence size preserves unsigned BIGINT maximum",evidence_sql,
             (bytes([245])*16,)+evidence_base[1:8]+("18446744073709551615",)+evidence_base[9:])
 must_reject("Evidence size rejects negative value",evidence_sql,
