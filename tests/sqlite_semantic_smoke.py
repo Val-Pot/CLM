@@ -1047,6 +1047,88 @@ fk_must_reject("MeasurementRecord project must match its ContributionInput",
                fk_measurement_sql,
                (bytes([214])*16,fk_project_2,fk_input,fk_method_version,"11","HOUR",
                 "2026-01-02T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","ACTIVE",fk_user,None))
+
+# Contribution recognition command guard: an applicable AgreementContributionRule
+# must match Input Project/ContributionType; a positive current Acceptance is
+# required only when acceptance_required=1. Decision-code catalogue remains open,
+# so this test uses the ACCEPTED/REJECTED values already present in fixtures.
+recognition_agreement_a,recognition_agreement_b = bytes([215])*16,bytes([216])*16
+for agreement_id,project_id in ((recognition_agreement_a,fk_project),
+                                (recognition_agreement_b,fk_project_2)):
+    fk_db.execute("""INSERT INTO agreements
+    (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+    VALUES(?,?,?,?,?,?)""",
+    (agreement_id,project_id,"COLLABORATION","ACTIVE","2026-01-01T00:00:00.000000Z",fk_user))
+recognition_version_a,recognition_version_b=bytes([217])*16,bytes([218])*16
+for version_id,agreement_id,version_no in (
+    (recognition_version_a,recognition_agreement_a,1),
+    (recognition_version_b,recognition_agreement_b,1)
+):
+    fk_db.execute("""INSERT INTO agreement_versions
+    (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+     raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+    (version_id,agreement_id,version_no,"ACTIVE","2026-01-01",None,
+     "Agreed","Agreed","2026-01-01T00:00:00.000000Z",fk_user))
+recognition_rule_a,recognition_rule_wrong_type,recognition_rule_wrong_project = (
+    bytes([219])*16,bytes([220])*16,bytes([221])*16)
+for rule_id,version_id,type_id in (
+    (recognition_rule_a,recognition_version_a,fk_type),
+    (recognition_rule_wrong_type,recognition_version_a,type2),
+    (recognition_rule_wrong_project,recognition_version_b,fk_type)
+):
+    fk_db.execute("""INSERT INTO agreement_contribution_rules
+    (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+     method_version_id,measurement_required,acceptance_required,valuation_required,rule_parameters)
+    VALUES(?,?,?,?,?,?,?,?)""",
+    (rule_id,version_id,type_id,None,0,1,0,None))
+fk_db.execute("UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id IN (?,?)",
+              (recognition_rule_a,fk_input,fk_input_2))
+# Input A has a positive CURRENT Acceptance (a_a/a_b); Input B has a negative one only.
+fk_db.execute("""INSERT INTO acceptances
+(acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,
+ decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
+VALUES(?,?,?,?,?,?,?,?,?,?)""",
+              (bytes([222])*16,fk_input_2,"REJECTED","CURRENT",participant2,user2,
+               "2026-01-03T00:00:00.000000Z",None,None,'{"schema_version":1}'))
+recognition_guard_sql = """
+SELECT i.contribution_input_id
+FROM contribution_inputs i
+LEFT JOIN agreement_contribution_rules r
+  ON r.agreement_contribution_rule_id=i.agreement_contribution_rule_id
+LEFT JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
+WHERE i.contribution_input_id IN (?,?)
+  AND (r.agreement_contribution_rule_id IS NULL
+       OR r.contribution_type_id<>i.contribution_type_id
+       OR a.project_id<>i.project_id
+       OR (r.acceptance_required=1 AND NOT EXISTS (
+           SELECT 1 FROM acceptances ac
+           WHERE ac.contribution_input_id=i.contribution_input_id
+             AND ac.record_status='CURRENT' AND ac.decision='ACCEPTED'
+       )))
+"""
+recognition_ids=(fk_input,fk_input_2)
+recognition_rows=fk_db.execute(recognition_guard_sql,recognition_ids).fetchall()
+if [row[0] for row in recognition_rows] != [fk_input_2]:
+    raise AssertionError(f"Recognition guard should accept only positively accepted Input A: {recognition_rows!r}")
+# When Acceptance is optional, missing/negative Acceptance alone does not block recognition.
+fk_db.execute("UPDATE agreement_contribution_rules SET acceptance_required=0 WHERE agreement_contribution_rule_id=?",
+              (recognition_rule_a,))
+if fk_db.execute(recognition_guard_sql,recognition_ids).fetchall():
+    raise AssertionError("Recognition guard incorrectly requires Acceptance when acceptance_required=0")
+fk_db.execute("UPDATE agreement_contribution_rules SET acceptance_required=1 WHERE agreement_contribution_rule_id=?",
+              (recognition_rule_a,))
+# An otherwise valid rule with a different ContributionType is not applicable.
+fk_db.execute("UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+              (recognition_rule_wrong_type,fk_input_2))
+if not fk_db.execute(recognition_guard_sql,recognition_ids).fetchall():
+    raise AssertionError("Recognition guard failed to detect AgreementContributionRule type mismatch")
+# A rule whose Agreement belongs to another Project is not applicable either.
+fk_db.execute("UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+              (recognition_rule_wrong_project,fk_input_2))
+if not fk_db.execute(recognition_guard_sql,recognition_ids).fetchall():
+    raise AssertionError("Recognition guard failed to detect Agreement Project mismatch")
 fk_must_reject("Used MethodVersion cannot be deleted",
                "DELETE FROM method_versions WHERE method_version_id=?",
                (fk_method_version,))
@@ -2099,4 +2181,4 @@ print("FK_STRUCTURAL_AUDIT=PASS")
 print("APPEND_ONLY_AUDIT=PASS")
 print(f"APPEND_ONLY_TRIGGERS={trigger_count}")
 print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
-print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,SUPERSESSION_CYCLE_GUARDS,VERIFICATION_ACCEPTANCE_IDENTITY_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,MEASUREMENT_PROFILE_RULE_METHOD_GUARDS,VERIFICATION_ACCEPTANCE_ACTOR_AND_SELF_ACCEPTANCE_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
+print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,CONTRIBUTION_RECOGNITION_RULE_AND_ACCEPTANCE_GUARDS,SUPERSESSION_CYCLE_GUARDS,VERIFICATION_ACCEPTANCE_IDENTITY_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,MEASUREMENT_PROFILE_RULE_METHOD_GUARDS,VERIFICATION_ACCEPTANCE_ACTOR_AND_SELF_ACCEPTANCE_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
