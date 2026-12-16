@@ -9,9 +9,9 @@ The configured source is database valpotapov on sql.z1q.ru. A TCP connection att
 
 ## 2. Repository physical catalogue
 
-The MySQL physical ER catalogue contains 53 table rows across seven subject areas. It separately describes balances as a VIEW or optional cache rather than a primary business table. It explicitly marks balance_types as a supporting reference table, not part of the stated 51 subject-table set.
+The MySQL physical ER catalogue contains 53 table rows across seven subject areas. It explicitly identifies balance_types as a supporting reference table, not a subject table. The catalogue's later note states that the MVP contains 52 subject tables after adding work_log_correction_reviewer_assignments. It also states that Review Lock Registry is technical and does not increase the subject-table count, while balances is a derived SQL VIEW, not a primary table.
 
-The 53 rows comprise 52 catalogue entities excluding balance_types. This does not reconcile to the user's expected 51 live tables. Do not silently remove an additional entity or infer that the catalogue equals the live database. The discrepancy is an OPEN QUESTION.
+Therefore the current repository catalogue says 52 subject tables + 1 supporting reference table, while the user-provided expectation for the live database is 51 tables. A plausible explanation is that the live schema predates the added reviewer-assignment entity, but this is only a hypothesis until live MySQL inventory is available.
 
 ### 2.1 Identity, Workspace and Project — 14
 
