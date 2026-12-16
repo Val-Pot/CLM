@@ -298,3 +298,18 @@ GitHub Actions run **49876876147** завершился **SUCCESS** на commit 
 Positive/negative row-level и FK tests завершились успешно: run **49878123764** (commit `3b389cce1e56f7a3b7476e59f7f510497f3975c3`) и run **49878021519** (commit `c6e83052cc72a8a6231d127d4ef04840d85dc537`). DDL execution PASS, 54 tables, integrity_check=ok, foreign_key_check=PASS, semantic smoke PASS.
 
 Не закрыты: active membership uniqueness (IDA-02), role assignment interval overlap/lifecycle (IDA-03), delegation permission transfer/subdelegation/scope/time/actor checks (IDA-01/04), AuditEvent provenance и global scope policy (IDA-01/06), role-permission seed scope validation (IDA-07), WorkspaceRoleAssignment assigned_by nullability (IDA-05), GovernancePolicy non-overlap/publication approval, electorate immutability, applied_weight equality, vote interval continuity/deadline/option validity, random draw commitment replay and seed reveal rules. Это command/seed/runtime gates, не доказанные row-level smoke.
+
+
+## Статическая сверка колонок и NULLability — 16.12.2026
+
+Выполнена машинная сверка пяти актуальных поколоночных Physical Table specifications с `db/sqlite/schema.sql`.
+
+- 54 таблицы спецификаций сопоставлены с 54 таблицами SQLite.
+- Все обычные колонки из спецификаций присутствуют в SQLite; лишних колонок в рассмотренных таблицах не обнаружено.
+- Все явные требования NULL / NOT NULL совпадают для обычных колонок.
+- Одно различие представления: MySQL candidate `active_correction_id` в ReviewerAssignment — generated STORED + UNIQUE; SQLite использует partial UNIQUE index `ux_reviewer_assignment_active_correction` по `work_log_correction_id WHERE revoked_at IS NULL`. Оба механизма обеспечивают не более одного активного назначения на Correction и допускают историю отозванных назначений. Это намеренное engine-specific представление, не пропущенный атрибут.
+- Подробный протокол: `docs/sqlite-audit/COLUMN_NULLABILITY_AUDIT.md`.
+
+**Статус:** table/ordinary-column inventory и NULLability — PASS на уровне статического сравнения. Это не подтверждает типовые домены, precision/scale, unsigned ranges, charset/collation, DEFAULT, PK/UNIQUE, FK action parity, CHECK parity или MySQL 8.4 behavior.
+
+**Следующий этап:** сверка PK, UNIQUE/candidate keys и FK (порядок source/target columns и referential actions). Затем CHECK и отдельный аудит типов/DEFAULT. Неразрешённые решения Physical Model не заполнять предположениями.
