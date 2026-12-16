@@ -61,8 +61,8 @@ Columns such as `created_at`, `created_by_user_id`, `change_reason`, `captured_a
 
 ## 4. Explicit unresolved synchronization items
 
-1. Synchronize the logical ER wording for GovernanceRandomDraw from a plain `seed` to the approved commitment/reveal lifecycle (`seed_commitment` + `revealed_seed`) or document a formal logical-to-physical mapping beside the entity.
-2. Ensure the PT-08 reveal timing, access control, retention and replay procedure are specified consistently in the ER, Physical Model and Governance command specification.
+1. **CLOSED in this pass:** synchronized the logical ER wording for GovernanceRandomDraw to the approved commitment/reveal lifecycle (`seed_commitment` + `revealed_seed`).
+2. Ensure the PT-08 reveal timing, access control, retention and replay procedure are specified consistently in the Physical Model and Governance command specification.
 3. Verify every PD-11 supporting `project_id` has the intended same-Project composite FK, including all association tables and all relevant parent candidate keys.
 4. Review all physical-only metadata and generated columns against their stated purpose and source decision.
 5. Complete the attribute comparison for ACL/supporting entities described in grouped ER prose (WorkspaceRole, WorkspaceRoleAssignment, Permission, role-permission associations, Delegation, AuditEvent) and technical structures.
