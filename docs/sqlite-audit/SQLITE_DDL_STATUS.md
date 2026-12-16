@@ -156,3 +156,17 @@ SQLite evidence не закрывает MySQL 8.4 DDL feasibility, same-Project 
 Добавлен отдельный in-memory SQLite fixture с включёнными FK: проверены валидная цепочка supersedes в пределах одного Input, отказ cross-Input predecessor, отказ mismatched Project/Input и запрет удаления MethodVersion, на которую ссылается MeasurementRecord.
 
 **Не реализовано/не доказано:** UPDATE immutability для MeasurementRecord payload; запрет изменения MethodVersion.definition после использования; отсутствие циклов длиной более одного ребра; applicability к Rule/Profile/measurement_required. Не добавлялись triggers: единый enforcement approach для append-only ещё не утверждён. Эти пункты остаются command/trigger design gates, а не row-level PASS.
+
+
+## WorkLogCorrection / ReviewerAssignment — same-Project composite FK tests
+
+Добавлен отдельный in-memory SQLite fixture с включённым `PRAGMA foreign_keys=ON` после row-level smoke-блока. Проверено:
+- валидные WorkLogCorrection source/replacement внутри одного Project;
+- отказ Correction с source WorkLog из другого Project;
+- отказ Correction с replacement WorkLog из другого Project;
+- валидный ReviewerAssignment с Correction, Reviewer и assigner из одного Project;
+- отказ cross-Project Reviewer, assigner и revoker.
+
+GitHub Actions run **49874974873** завершился **SUCCESS** на commit `ebed1741fbaae17c653888dc1551b7fbbbd7b43b`: DDL execution PASS, 54 таблицы, integrity_check=ok, foreign_key_check=PASS, semantic smoke PASS.
+
+Это доказывает только физические same-Project composite FK. Активность ProjectParticipant, роль REVIEWER, права assigner, CO-02, связь corrected_by с автором WorkLog, downstream lock, атомарность correction/reviewer lifecycle и конкурентные гонки остаются command-level NOT_VERIFIED.
