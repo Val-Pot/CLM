@@ -1,5 +1,6 @@
 name: SQLite schema validation
 # Global FK target-key and referential-action audit included in semantic smoke tests.
+# CI rerun after fixing the ProjectDecisionParticipant smoke fixture.
 
 on:
   push:
