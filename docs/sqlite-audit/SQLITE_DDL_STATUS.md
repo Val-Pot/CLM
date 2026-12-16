@@ -551,3 +551,10 @@ CI run **#140**, run ID **49888525398**, commit `a1bdbd2e141acc67a2e74f431f63335
 Added a command-level check that the source LedgerEntry has not already been used as a reversal. A prior replacement remains eligible as the next correction source. A row using a prior reversal as source passes physical FK/UNIQUE constraints but is rejected by the command predicate.
 
 CI run **#142**, run ID **49888864152**, commit `9715fcdf68551f4de575236fae556e2eeae98216`: **SUCCESS**. Full parity, semantic smoke, 152 FK structural checks, 10 append-only triggers and 26 ACL design tests passed. See `COMMAND_INVARIANT_TEST_AUDIT.md`.
+
+
+## Focused MySQL 8.4 Reviewer schema engine smoke — 16.12.2026
+
+A separate disposable MySQL 8.4.13 CI workflow now executes the existing Reviewer schema subset DDL, positive seed and negative assertions. Run #1, ID `49889189544`, commit `7f76e0301067333c40eb0036a10effeee6015a2c`: **SUCCESS**. The STORED generated active-assignment key, unique active constraint, CHECK enforcement, revocation metadata/time checks and cross-Project FKs passed. Expected engine errors were 1062, 3819 and 1452.
+
+This is only the six-table Reviewer schema slice, not full CLM MySQL DDL or transaction/concurrency proof. Full scope and limitations: `docs/mysql84/REVIEWER_SCHEMA_SMOKE.md`.
