@@ -1367,10 +1367,11 @@ for entry_id, project_id, participant_id in (
     (fk_ledger_a_replacement, project_a, participant_a),
     (fk_ledger_b, project_b, participant_b),
 ):
+    quantity_value = "-1" if entry_id == fk_ledger_a_reversal else "1"
     must_accept("FK fixture LedgerEntry",
                 fk_ledger_entry_sql,
                 (entry_id, project_id, participant_id, "ADJUSTMENT", fk_balance_type,
-                 "1", "HOUR", None, None, "2026-01-01T00:00:00.000000Z",
+                 quantity_value, "HOUR", None, None, "2026-01-01T00:00:00.000000Z",
                  "2026-01-01T00:00:00.000000Z", "test-reference", uid))
 
 fk_ledger_correction_sql = """INSERT INTO contribution_ledger_corrections
@@ -1411,7 +1412,7 @@ must_accept("FK fixture second BalanceType",
 must_accept("LedgerEntry same Project but incompatible correction dimensions",
                fk_ledger_entry_sql,
                (bytes([232])*16,project_a,participant_a,"ADJUSTMENT",bytes([231])*16,
-                "1","MINUTE",None,None,"2026-01-02T00:00:00.000000Z",
+                "-1","MINUTE",None,None,"2026-01-02T00:00:00.000000Z",
                 "2026-01-02T00:00:00.000000Z","mismatch-reference",uid))
 ledger_correction_guard_sql = """
 SELECT lc.ledger_correction_id
@@ -1433,12 +1434,63 @@ WHERE s.project_id<>r.project_id
 """
 assert_db_guard_clean("LedgerCorrection legs share participant/balance/unit dimensions",
                    ledger_correction_guard_sql)
+# Full reversal arithmetic is exact Decimal: same measurement dimension,
+# opposite sign and equal magnitude. Do not use SQLite REAL or NUMERIC casts.
+def ledger_reversal_violations():
+    rows=db.execute("""
+    SELECT lc.ledger_correction_id,s.quantity,s.unit,s.amount,s.currency,
+           r.quantity,r.unit,r.amount,r.currency
+    FROM contribution_ledger_corrections lc
+    JOIN contribution_ledger_entries s ON s.ledger_entry_id=lc.source_entry_id
+    JOIN contribution_ledger_entries r ON r.ledger_entry_id=lc.reversal_entry_id
+    """).fetchall()
+    violations=[]
+    for correction_id,s_qty,s_unit,s_amt,s_currency,r_qty,r_unit,r_amt,r_currency in rows:
+        if s_qty is not None and r_qty is not None and s_amt is None and r_amt is None:
+            if s_unit!=r_unit or Decimal(r_qty)!=-Decimal(s_qty):
+                violations.append(correction_id)
+        elif s_amt is not None and r_amt is not None and s_qty is None and r_qty is None:
+            if s_currency!=r_currency or Decimal(r_amt)!=-Decimal(s_amt):
+                violations.append(correction_id)
+        else:
+            violations.append(correction_id)
+    return violations
+
+if ledger_reversal_violations():
+    raise AssertionError(f"Valid full LedgerCorrection reversals rejected: {ledger_reversal_violations()!r}")
 must_accept("LedgerCorrection incompatible same-Project reversal passes physical FKs",
                fk_ledger_correction_sql,
                (bytes([233])*16,project_a,fk_ledger_a_replacement,bytes([232])*16,
                 None,"Deliberate dimension mismatch",uid,"2026-01-03T00:00:00.000000Z"))
 assert_db_guard_flags("LedgerCorrection command guard detects incompatible legs",
                    ledger_correction_guard_sql)
+# Deliberately wrong full-reversal arithmetic remains physically insertable.
+# Test both quantity and amount forms without assigning DECIMAL(p,s).
+for entry_id,quantity,unit,amount,currency in (
+    (bytes([234])*16,"2","HOUR",None,None),
+    (bytes([235])*16,"-1","HOUR",None,None),
+    (bytes([236])*16,None,None,"12.50","EUR"),
+    (bytes([237])*16,None,None,"-12.49","EUR"),
+    (bytes([240])*16,None,None,"10.25","EUR"),
+    (bytes([241])*16,None,None,"-10.25","EUR"),
+):
+    must_accept("LedgerCorrection arithmetic fixture LedgerEntry",
+                fk_ledger_entry_sql,
+                (entry_id,project_a,participant_a,"ADJUSTMENT",fk_balance_type,
+                 quantity,unit,amount,currency,"2026-01-04T00:00:00.000000Z",
+                 "2026-01-04T00:00:00.000000Z","reversal-test",uid))
+for correction_id,source_id,reversal_id in (
+    (bytes([238])*16,bytes([234])*16,bytes([235])*16),
+    (bytes([239])*16,bytes([236])*16,bytes([237])*16),
+    (bytes([242])*16,bytes([240])*16,bytes([241])*16),
+):
+    must_accept("LedgerCorrection arithmetic fixture",
+                fk_ledger_correction_sql,
+                (correction_id,project_a,source_id,reversal_id,None,
+                 "Full reversal arithmetic test",uid,"2026-01-04T00:00:00.000000Z"))
+reversal_violations=ledger_reversal_violations()
+if len(reversal_violations)!=2:
+    raise AssertionError(f"Expected exactly two incorrect full reversals to be detected, got {reversal_violations!r}")
 
 # Secondary access-path index inventory: exact source-spec column order.
 # Presence is checked here; optimizer plans and write costs are not.
@@ -2181,4 +2233,4 @@ print("FK_STRUCTURAL_AUDIT=PASS")
 print("APPEND_ONLY_AUDIT=PASS")
 print(f"APPEND_ONLY_TRIGGERS={trigger_count}")
 print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
-print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,CONTRIBUTION_RECOGNITION_RULE_AND_ACCEPTANCE_GUARDS,SUPERSESSION_CYCLE_GUARDS,VERIFICATION_ACCEPTANCE_IDENTITY_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,MEASUREMENT_PROFILE_RULE_METHOD_GUARDS,VERIFICATION_ACCEPTANCE_ACTOR_AND_SELF_ACCEPTANCE_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
+print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,CONTRIBUTION_RECOGNITION_RULE_AND_ACCEPTANCE_GUARDS,SUPERSESSION_CYCLE_GUARDS,VERIFICATION_ACCEPTANCE_IDENTITY_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,MEASUREMENT_PROFILE_RULE_METHOD_GUARDS,VERIFICATION_ACCEPTANCE_ACTOR_AND_SELF_ACCEPTANCE_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,LEDGER_CORRECTION_FULL_REVERSAL_ARITHMETIC,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
