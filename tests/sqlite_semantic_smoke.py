@@ -1055,31 +1055,25 @@ fk_must_reject("Used MethodVersion cannot be deleted",
 # missing parents, self-links and branches, but can still permit a longer cycle
 # when an existing root is updated to point at its descendant. Probe all five
 # version chains with the same recursive reachability predicate.
-supersession_cycle_cte = """
-WITH RECURSIVE walk(start_id,current_id,next_id,path,cycle) AS (
-    SELECT id,id,parent_id,'/' || hex(id) || '/',0
-    FROM {table}
-    WHERE parent_id IS NOT NULL
-    UNION ALL
-    SELECT w.start_id,t.id,t.parent_id,
-           w.path || hex(t.id) || '/',
-           CASE WHEN instr(w.path,'/' || hex(t.id) || '/')>0 THEN 1 ELSE 0 END
-    FROM walk w
-    JOIN {table} t ON t.id=w.next_id
-    WHERE w.next_id IS NOT NULL AND w.cycle=0
-)
-SELECT start_id FROM walk WHERE cycle=1
-"""
-def assert_supersession_acyclic(label,table,id_col,parent_col):
-    sql=supersession_cycle_cte.format(table=table).replace("id",id_col).replace("parent_id",parent_col)
-    # The replacement above affects aliases only in identifier positions; use
-    # explicit table/column identifiers supplied from this fixed test matrix.
-    rows=fk_db.execute(sql).fetchall()
-    if rows:
-        raise AssertionError(f"{label}: supersession cycle detected unexpectedly: {rows!r}")
+def supersession_cycle_sql(table,id_col,parent_col):
+    return f"""
+    WITH RECURSIVE walk(start_id,current_id,next_id,path,cycle) AS (
+        SELECT {id_col},{id_col},{parent_col},'/' || hex({id_col}) || '/',0
+        FROM {table}
+        WHERE {parent_col} IS NOT NULL
+        UNION ALL
+        SELECT w.start_id,t.{id_col},t.{parent_col},
+               w.path || hex(t.{id_col}) || '/',
+               CASE WHEN instr(w.path,'/' || hex(t.{id_col}) || '/')>0 THEN 1 ELSE 0 END
+        FROM walk w
+        JOIN {table} t ON t.{id_col}=w.next_id
+        WHERE w.next_id IS NOT NULL AND w.cycle=0
+    )
+    SELECT start_id FROM walk WHERE cycle=1
+    """
 
 def probe_supersession_cycle(label,table,id_col,parent_col,root_id,tail_id):
-    sql=supersession_cycle_cte.format(table=table).replace("id",id_col).replace("parent_id",parent_col)
+    sql=supersession_cycle_sql(table,id_col,parent_col)
     if fk_db.execute(sql).fetchall():
         raise AssertionError(f"{label}: fixture chain must begin acyclic")
     fk_db.execute(f"UPDATE {table} SET {parent_col}=? WHERE {id_col}=?",(tail_id,root_id))
