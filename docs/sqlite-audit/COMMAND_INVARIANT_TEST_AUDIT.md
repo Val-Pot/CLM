@@ -142,3 +142,17 @@ For each chain, the positive fixture is acyclic. The test then updates the root 
 This demonstrates a material schema boundary: the self-FK, self-link CHECK and UNIQUE predecessor constraint prevent invalid references, direct self-links and branching, but do not by themselves prevent a longer cycle introduced by UPDATE. The source specifications assign cycle validation to the server transaction/command layer. Do not add SQLite triggers as a substitute for the MySQL command implementation.
 
 CI run **#130**, run ID **49887224217**, commit `7cc00f6f06649f5923d5e8a516a5251f15384a9b`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152-FK structural audit and 10 append-only triggers passed. The failed run #129 was an intermediate test-query construction error and is superseded by the successful run #130.
+
+
+## 9. Contribution recognition rule and Acceptance gate
+
+Added a command-predicate probe against the FK-enabled fixture. The recognition gate checks:
+- a source ContributionInput has an applicable AgreementContributionRule;
+- the rule's ContributionType matches the Input;
+- the rule's AgreementVersion belongs to the same Project;
+- when `acceptance_required=1`, a positive CURRENT Acceptance (`ACCEPTED` in the existing fixtures) exists;
+- when `acceptance_required=0`, missing or negative Acceptance alone does not block recognition.
+
+Positive and negative fixtures cover an accepted Input, a rejected-only Input, optional Acceptance, a rule with the wrong ContributionType and a rule tied to an Agreement in another Project. The Acceptance decision catalogue remains open; the probe uses the existing `ACCEPTED` / `REJECTED` values and does not claim the catalogue is finalized.
+
+CI run **#138**, run ID **49888189793**, commit `ca95d91da63a52eb889805677a25c1e86590fdba`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152-FK structural audit, 10 append-only triggers and all 26 ACL design unit tests passed.
