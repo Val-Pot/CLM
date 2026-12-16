@@ -133,3 +133,12 @@ Access Model описывает assigned_by_user_id как атрибут, но 
 ## 7. Следующий этап
 
 Продолжить тем же способом для группы Agreement, ContributionInput, Measurement и их project-scoped composite FK chains. Отдельно проверить все связи, в которых project_id добавлен как физическая integrity column по PD-11.
+
+
+## 8. Дополнение: SQLite row-level implementation checkpoint (2026-12-16)
+
+После исходного статического аудита производная SQLite schema получила дополнительные row-level ограничения: интервалы role assignments; Permission.scope_type catalog; Delegation object pair/date/revocation checks; Project (workspace_id, project_id) candidate key и AuditEvent composite FK; GovernancePolicy version/date/approval uniqueness; GovernanceDecision round/deadline checks; ElectorateEntry candidate/unique keys; GovernanceVote version/current uniqueness, electorate composite FK, status/value and interval checks; GovernanceRandomDraw unique round, purpose, JSON array and seed binary-size checks.
+
+Проверки: GitHub Actions run 49878021519 SUCCESS (AuditEvent workspace/project and GovernanceVote electorate composite FK); run 49878123764 SUCCESS (row-level permission/delegation/role/governance boundary tests). DDL execution PASS, 54 tables, integrity_check=ok, foreign_key_check=PASS.
+
+Эти результаты не закрывают IDA-01…IDA-07 полностью. Открыты межтабличные ACL/provenance checks, membership active uniqueness, interval overlap/lifecycle, role assignment authority, delegation permission transfer/object ownership, AuditEvent actor/action/time provenance, seed mapping/scope validation и global AuditEvent policy. MySQL 8.4 DDL/runtime не проверялись.
