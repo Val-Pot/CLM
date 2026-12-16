@@ -1093,7 +1093,17 @@ WHEN
     OR (OLD.status='OPEN' AND NEW.status='CLOSED')
   ))
   OR (OLD.opened_at IS NOT NULL AND NEW.opened_at IS NOT OLD.opened_at)
-  OR (OLD.voting_deadline IS NOT NULL AND NEW.voting_deadline IS NOT OLD.voting_deadline)
+  OR (OLD.overall_voting_deadline IS NOT NULL AND NEW.overall_voting_deadline IS NOT OLD.overall_voting_deadline)
+  OR (OLD.voting_deadline IS NOT NULL AND NEW.voting_deadline IS NOT OLD.voting_deadline
+      AND NOT (OLD.status='OPEN' AND NEW.status='OPEN'
+        AND NEW.current_round_no=OLD.current_round_no+1
+        AND NEW.voting_deadline>OLD.voting_deadline
+        AND NEW.voting_deadline<=OLD.overall_voting_deadline))
+  OR (NEW.current_round_no<>OLD.current_round_no
+      AND NOT (OLD.status='OPEN' AND NEW.status='OPEN'
+        AND NEW.current_round_no=OLD.current_round_no+1
+        AND NEW.voting_deadline>OLD.voting_deadline
+        AND NEW.voting_deadline<=OLD.overall_voting_deadline))
   OR (OLD.status='CLOSED' AND (
     NEW.closed_at IS NOT OLD.closed_at OR NEW.result IS NOT OLD.result
     OR NEW.close_reason IS NOT OLD.close_reason
