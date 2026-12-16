@@ -10,6 +10,7 @@ on:
       - 'db/sqlite/schema.sql'
       - 'tests/sqlite_semantic_smoke.py'
       - 'tests/sqlite_physical_spec_parity.py'
+      - 'tests/uuid_binary_codec_vectors.py'
       - '.github/workflows/sqlite-schema-check.yml'
   pull_request:
     paths:
@@ -58,5 +59,7 @@ jobs:
           PY
       - name: Run physical specification parity audit
         run: python3 tests/sqlite_physical_spec_parity.py
+      - name: Run UUIDv7 binary codec reference vectors
+        run: python3 tests/uuid_binary_codec_vectors.py
       - name: Run semantic constraint smoke tests
         run: python3 tests/sqlite_semantic_smoke.py
