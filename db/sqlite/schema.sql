@@ -433,7 +433,6 @@ CREATE TABLE IF NOT EXISTS work_log_correction_review_items (
   rationale TEXT,
   reviewed_by_user_id BLOB CHECK (reviewed_by_user_id IS NULL OR (typeof(reviewed_by_user_id)='blob' AND length(reviewed_by_user_id)=16)),
   reviewed_at TEXT,
-  stage_level_stage_code TEXT GENERATED ALWAYS AS (CASE WHEN source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL THEN stage_code ELSE NULL END) STORED,
   PRIMARY KEY (work_log_correction_review_item_id),
   FOREIGN KEY (work_log_correction_id) REFERENCES work_log_corrections (work_log_correction_id),
   FOREIGN KEY (source_measurement_record_id) REFERENCES measurement_records (measurement_record_id),
@@ -449,7 +448,6 @@ CREATE TABLE IF NOT EXISTS work_log_correction_review_items (
   FOREIGN KEY (source_ledger_entry_id) REFERENCES contribution_ledger_entries (ledger_entry_id),
   FOREIGN KEY (ledger_correction_id) REFERENCES contribution_ledger_corrections (ledger_correction_id),
   FOREIGN KEY (reviewed_by_user_id) REFERENCES users (user_id),
-  UNIQUE (work_log_correction_id, stage_level_stage_code),
   UNIQUE (work_log_correction_id, source_measurement_record_id),
   UNIQUE (work_log_correction_id, source_verification_record_id),
   UNIQUE (work_log_correction_id, source_acceptance_id),
@@ -464,6 +462,7 @@ CREATE TABLE IF NOT EXISTS work_log_correction_review_items (
   CHECK (decision <> 'NO_CHANGE_REQUIRED' OR ((source_measurement_record_id IS NOT NULL OR source_verification_record_id IS NOT NULL OR source_acceptance_id IS NOT NULL OR source_contribution_id IS NOT NULL OR source_contribution_valuation_id IS NOT NULL OR source_ledger_entry_id IS NOT NULL) AND (replacement_measurement_record_id IS NULL AND replacement_verification_record_id IS NULL AND replacement_acceptance_id IS NULL AND replacement_contribution_id IS NULL AND replacement_contribution_valuation_id IS NULL AND ledger_correction_id IS NULL) AND rationale IS NOT NULL)),
   CHECK (decision NOT IN ('NOT_APPLICABLE','NO_EXISTING_RESULT') OR (source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL AND replacement_measurement_record_id IS NULL AND replacement_verification_record_id IS NULL AND replacement_acceptance_id IS NULL AND replacement_contribution_id IS NULL AND replacement_contribution_valuation_id IS NULL AND ledger_correction_id IS NULL))
 );
+CREATE UNIQUE INDEX IF NOT EXISTS ux_review_item_stage_level ON work_log_correction_review_items (work_log_correction_id, CASE WHEN source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL THEN stage_code ELSE NULL END);
 
 CREATE TABLE IF NOT EXISTS work_log_correction_reviewer_assignments (
   work_log_correction_reviewer_assignment_id BLOB NOT NULL CHECK (work_log_correction_reviewer_assignment_id IS NULL OR (typeof(work_log_correction_reviewer_assignment_id)='blob' AND length(work_log_correction_reviewer_assignment_id)=16)),
@@ -476,7 +475,6 @@ CREATE TABLE IF NOT EXISTS work_log_correction_reviewer_assignments (
   revoked_at TEXT,
   revoked_by_project_participant_id BLOB CHECK (revoked_by_project_participant_id IS NULL OR (typeof(revoked_by_project_participant_id)='blob' AND length(revoked_by_project_participant_id)=16)),
   revocation_reason TEXT,
-  active_correction_id BLOB GENERATED ALWAYS AS (CASE WHEN revoked_at IS NULL THEN work_log_correction_id ELSE NULL END) STORED,
   PRIMARY KEY (work_log_correction_reviewer_assignment_id),
   UNIQUE (active_correction_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
@@ -487,6 +485,7 @@ CREATE TABLE IF NOT EXISTS work_log_correction_reviewer_assignments (
   CHECK ((revoked_at IS NULL AND revoked_by_project_participant_id IS NULL AND revocation_reason IS NULL) OR (revoked_at IS NOT NULL AND revoked_by_project_participant_id IS NOT NULL AND revocation_reason IS NOT NULL)),
   CHECK (revoked_at IS NULL OR revoked_at > assigned_at)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS ux_reviewer_assignment_active_correction ON work_log_correction_reviewer_assignments (work_log_correction_id) WHERE revoked_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS project_decisions (
   project_decision_id BLOB NOT NULL CHECK (project_decision_id IS NULL OR (typeof(project_decision_id)='blob' AND length(project_decision_id)=16)),
@@ -844,10 +843,7 @@ CREATE TABLE IF NOT EXISTS review_lock_registry (
   ledger_entry_id BLOB CHECK (ledger_entry_id IS NULL OR (typeof(ledger_entry_id)='blob' AND length(ledger_entry_id)=16)),
   acquired_at TEXT NOT NULL,
   released_at TEXT,
-  active_resource_type TEXT GENERATED ALWAYS AS (CASE WHEN released_at IS NULL THEN resource_type ELSE NULL END) STORED,
-  active_resource_id BLOB GENERATED ALWAYS AS (CASE WHEN released_at IS NULL THEN resource_id ELSE NULL END) STORED,
   PRIMARY KEY (review_lock_id),
-  UNIQUE (active_resource_type, active_resource_id),
   CHECK (
     (resource_type='CONTRIBUTION_INPUT' AND contribution_input_id=resource_id AND work_log_id IS NULL AND measurement_record_id IS NULL AND verification_record_id IS NULL AND acceptance_id IS NULL AND contribution_id IS NULL AND contribution_valuation_id IS NULL AND ledger_entry_id IS NULL) OR
     (resource_type='WORK_LOG' AND work_log_id=resource_id AND contribution_input_id IS NULL AND measurement_record_id IS NULL AND verification_record_id IS NULL AND acceptance_id IS NULL AND contribution_id IS NULL AND contribution_valuation_id IS NULL AND ledger_entry_id IS NULL) OR
@@ -868,3 +864,4 @@ CREATE TABLE IF NOT EXISTS review_lock_registry (
   FOREIGN KEY (contribution_valuation_id) REFERENCES contribution_valuations (contribution_valuation_id),
   FOREIGN KEY (ledger_entry_id) REFERENCES contribution_ledger_entries (ledger_entry_id)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS ux_review_lock_active_resource ON review_lock_registry (resource_type, resource_id) WHERE released_at IS NULL;
