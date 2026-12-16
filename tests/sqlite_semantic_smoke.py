@@ -118,16 +118,16 @@ must_reject("WorkLogCorrection REPLACE requires replacement", correction_sql,
              "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
 must_accept("WorkLogCorrection CANCEL without replacement", correction_sql,
             (bytes([86])*16, bytes([81])*16, bytes([87])*16, None, "CANCEL",
-             "Reason", uid, "2026-01-01T00:00:00Z", "PENDING"))
+             "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
 must_reject("WorkLogCorrection CANCEL forbids replacement", correction_sql,
             (bytes([88])*16, bytes([81])*16, bytes([89])*16, bytes([90])*16,
-             "CANCEL", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING"))
+             "CANCEL", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
 must_reject("WorkLogCorrection source can be corrected only once", correction_sql,
             (bytes([91])*16, bytes([81])*16, bytes([82])*16, bytes([92])*16,
-             "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING"))
+             "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
 must_reject("WorkLogCorrection replacement has one parent", correction_sql,
             (bytes([93])*16, bytes([81])*16, bytes([94])*16, bytes([83])*16,
-             "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING"))
+             "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
 must_reject("closed WorkLogCorrection requires reviewer and timestamp", correction_sql,
             (bytes([95])*16, bytes([81])*16, bytes([96])*16, None, "CANCEL",
              "Reason", uid, "2026-01-01T00:00:00Z", "COMPLETED", None, None))
