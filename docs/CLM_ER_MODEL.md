@@ -675,7 +675,7 @@ UNIQUE(project_id, version_no). Политика относится к одно�
 - description;
 - options — исходный полный набор вариантов решения; JSON object `schema_version=1`, `options` — непустой массив объектов с уникальными стабильными `key` и непустым `label`;
 - current_round_no — текущий номер раунда, начиная с 1;
-- status;
+- status — `DRAFT` / `OPEN` / `CLOSED`;
 - opened_at;
 - voting_deadline — обязательный для открытого голосования;
 - closed_at — nullable;
