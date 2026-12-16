@@ -710,6 +710,66 @@ must_accept("FK fixture participant A",
 must_accept("FK fixture participant B",
             "INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",
             (participant_b, project_b, user_b, "ACTIVE", "2026-01-01T00:00:00Z"))
+
+# AuditEvent composite Workspace/Project scope and GovernanceVote electorate FK.
+workspace_b = bytes([231])*16
+must_accept("FK fixture second Workspace",
+            "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+            (workspace_b,"Other workspace","ACTIVE","2026-01-01T00:00:00Z"))
+audit_fk_sql="""INSERT INTO audit_events
+(audit_event_id,workspace_id,project_id,actor_user_id,action_code,object_type,object_id,
+ occurred_at,result,denial_reason,delegation_id,context_reference)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"""
+must_accept("AuditEvent same Workspace and Project",
+            audit_fk_sql,(bytes([232])*16,workspace_a,project_a,uid,"TEST","PROJECT",
+                          project_a,"2026-01-01T00:00:00Z","SUCCESS",None,None,None))
+must_reject("AuditEvent rejects mismatched Workspace and Project",
+             audit_fk_sql,(bytes([233])*16,workspace_b,project_a,uid,"TEST","PROJECT",
+                           project_a,"2026-01-01T00:00:00Z","SUCCESS",None,None,None))
+must_accept("AuditEvent Project-only scope",
+            audit_fk_sql,(bytes([234])*16,None,project_a,uid,"TEST","PROJECT",
+                          project_a,"2026-01-01T00:00:00Z","SUCCESS",None,None,None))
+must_accept("AuditEvent Workspace-only scope",
+            audit_fk_sql,(bytes([235])*16,workspace_a,None,uid,"TEST","WORKSPACE",
+                          workspace_a,"2026-01-01T00:00:00Z","SUCCESS",None,None,None))
+
+fk_policy, fk_decision, fk_electorate = bytes([236])*16,bytes([237])*16,bytes([238])*16
+must_accept("GovernancePolicy FK fixture",
+            """INSERT INTO governance_policies
+            (governance_policy_id,project_id,version_no,status,valid_from,valid_to,
+             decision_rules,created_at,created_by_user_id,approved_by_decision_id)
+            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (fk_policy,project_a,1,"PUBLISHED","2026-01-01T00:00:00Z",None,
+             '{"schema_version":1}',"2026-01-01T00:00:00Z",uid,None))
+must_accept("GovernanceDecision FK fixture",
+            """INSERT INTO governance_decisions
+            (governance_decision_id,project_id,governance_policy_id,decision_type,subject,
+             description,options,current_round_no,status,opened_at,voting_deadline,closed_at,
+             result,close_reason,created_by_user_id,closed_by_user_id)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (fk_decision,project_a,fk_policy,"TEST","Test decision",None,
+             '{"schema_version":1,"options":["A","B"]}',1,"OPEN",
+             "2026-01-01T00:00:00Z","2026-01-02T00:00:00Z",None,None,None,uid,None))
+must_accept("GovernanceElectorateEntry FK fixture",
+            """INSERT INTO governance_electorate_entries
+            (governance_electorate_entry_id,project_id,governance_decision_id,
+             project_participant_id,applied_weight,eligibility_status,eligibility_reason,captured_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (fk_electorate,project_a,fk_decision,participant_a,"1.0","ELIGIBLE",
+             "Eligible","2026-01-01T00:00:00Z"))
+vote_fk_sql="""INSERT INTO governance_votes
+(governance_vote_id,governance_decision_id,round_no,project_participant_id,version_no,
+ valid_from,valid_to,vote_status,vote_value,applied_weight,comment,created_by_user_id,created_at)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+must_accept("GovernanceVote participant in electorate snapshot",
+            vote_fk_sql,(bytes([239])*16,fk_decision,1,participant_a,1,
+                         "2026-01-01T00:00:00Z",None,"ACTIVE","A","1.0",None,uid,
+                         "2026-01-01T00:00:00Z"))
+must_reject("GovernanceVote participant absent from electorate snapshot",
+             vote_fk_sql,(bytes([240])*16,fk_decision,1,participant_b,1,
+                          "2026-01-01T00:00:00Z",None,"ACTIVE","A","1.0",None,uid,
+                          "2026-01-01T00:00:00Z"))
+
 for worklog_id, project_id, participant_id, user_id in (
     (worklog_a1, project_a, participant_a, uid),
     (worklog_a2, project_a, participant_a, uid),
