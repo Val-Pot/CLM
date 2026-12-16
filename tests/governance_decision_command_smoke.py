@@ -103,6 +103,7 @@ def assign_weights(db, ctx, values, valid_from=T0, valid_to=None):
             VALUES(?,?,?,?,?,?,?,?)""",
             (ident(170+i),participant_id,str(weight),valid_from,valid_to,
              ctx["user"],"Command smoke fixture",T0))
+    db.commit()
 
 
 def open_decision(db, ctx, roster, eligibility, weights, opened_at, deadline,
