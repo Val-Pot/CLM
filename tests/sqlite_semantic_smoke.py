@@ -296,7 +296,7 @@ decision_base=(bytes([170])*16,bytes([167])*16,bytes([171])*16,"TEST","Decision"
                '{"schema_version":1,"options":["A","B"]}',1,"DRAFT",None,None,None,None,None,uid,None)
 must_accept("GovernanceDecision initial round",decision_sql,decision_base)
 must_reject("GovernanceDecision current_round_no starts at one",decision_sql,
-            (bytes([172])*16,)+decision_base[1:8]+(0,)+decision_base[9:])
+            (bytes([172])*16,)+decision_base[1:7]+(0,)+decision_base[8:])
 must_reject("GovernanceDecision deadline after opened_at",decision_sql,
             (bytes([173])*16,)+decision_base[1:9]+("2026-01-02T00:00:00Z","2026-01-02T00:00:00Z")+decision_base[11:])
 
