@@ -235,7 +235,8 @@ CREATE TABLE IF NOT EXISTS agreement_terms (
   parameters TEXT CHECK (parameters IS NULL OR (json_valid(parameters) AND json_type(parameters)='object')),
   description TEXT,
   PRIMARY KEY (agreement_term_id),
-  FOREIGN KEY (agreement_version_id) REFERENCES agreement_versions (agreement_version_id)
+  FOREIGN KEY (agreement_version_id) REFERENCES agreement_versions (agreement_version_id),
+  CHECK ((term_type='HOURLY_RATE' AND rate_amount IS NOT NULL AND currency_code IS NOT NULL AND risk_coefficient IS NULL) OR (term_type='RISK_COEFFICIENT' AND risk_coefficient IS NOT NULL AND rate_amount IS NULL AND currency_code IS NULL))
 );
 
 CREATE TABLE IF NOT EXISTS contribution_types (
@@ -376,14 +377,16 @@ CREATE TABLE IF NOT EXISTS work_logs (
   unit TEXT CHECK (unit IS NULL OR length(unit)<=64),
   description TEXT,
   created_at TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IS NULL OR length(status)<=32),
+  status TEXT NOT NULL CHECK (status IN ('ACTIVE','CANCELLED','SUPERSEDED')),
   PRIMARY KEY (work_log_id),
   UNIQUE (project_id, work_log_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (project_id, work_item_id) REFERENCES work_items (project_id, work_item_id),
   FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
   FOREIGN KEY (project_participant_id, contribution_input_id) REFERENCES contribution_inputs (project_participant_id, contribution_input_id),
-  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  CHECK (ended_at IS NULL OR ended_at >= started_at),
+  CHECK (quantity IS NULL OR unit IS NOT NULL)
 );
 
 CREATE TABLE IF NOT EXISTS work_log_measurements (
@@ -405,7 +408,7 @@ CREATE TABLE IF NOT EXISTS work_log_revisions (
   changed_by_user_id BLOB NOT NULL CHECK (changed_by_user_id IS NULL OR (typeof(changed_by_user_id)='blob' AND length(changed_by_user_id)=16)),
   changed_at TEXT NOT NULL,
   reason TEXT NOT NULL,
-  change_type TEXT NOT NULL CHECK (change_type IS NULL OR length(change_type)<=16),
+  change_type TEXT NOT NULL CHECK (change_type IN ('UPDATE','CANCEL')),
   PRIMARY KEY (work_log_revision_id),
   FOREIGN KEY (work_log_id) REFERENCES work_logs (work_log_id),
   FOREIGN KEY (changed_by_user_id) REFERENCES users (user_id)
@@ -528,12 +531,14 @@ CREATE TABLE IF NOT EXISTS project_decisions (
   rationale TEXT,
   recorded_by_user_id BLOB NOT NULL CHECK (recorded_by_user_id IS NULL OR (typeof(recorded_by_user_id)='blob' AND length(recorded_by_user_id)=16)),
   recorded_at TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IS NULL OR length(status)<=16),
+  status TEXT NOT NULL CHECK (status IN ('RECORDED','SUPERSEDED')),
   supersedes_decision_id BLOB CHECK (supersedes_decision_id IS NULL OR (typeof(supersedes_decision_id)='blob' AND length(supersedes_decision_id)=16)),
   PRIMARY KEY (project_decision_id),
   UNIQUE (project_id, project_decision_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
-  FOREIGN KEY (recorded_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (project_id, supersedes_decision_id) REFERENCES project_decisions (project_id, project_decision_id),
+  FOREIGN KEY (recorded_by_user_id) REFERENCES users (user_id),
+  CHECK (supersedes_decision_id IS NULL OR supersedes_decision_id <> project_decision_id)
 );
 
 CREATE TABLE IF NOT EXISTS project_decision_participants (
@@ -546,9 +551,12 @@ CREATE TABLE IF NOT EXISTS project_decision_participants (
   acknowledged_at TEXT,
   comment TEXT,
   PRIMARY KEY (project_decision_participant_id),
+  UNIQUE (project_id, project_decision_participant_id),
   FOREIGN KEY (project_id, project_decision_id) REFERENCES project_decisions (project_id, project_decision_id),
   FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
-  UNIQUE (project_decision_id, project_participant_id)
+  UNIQUE (project_decision_id, project_participant_id),
+  CHECK (acknowledgement_status IN ('NOT_REQUIRED','PENDING','ACKNOWLEDGED','DISAGREED')),
+  CHECK ((acknowledgement_status IN ('ACKNOWLEDGED','DISAGREED') AND acknowledged_at IS NOT NULL) OR (acknowledgement_status IN ('NOT_REQUIRED','PENDING') AND acknowledged_at IS NULL))
 );
 
 CREATE TABLE IF NOT EXISTS project_process_profile_versions (
@@ -563,8 +571,10 @@ CREATE TABLE IF NOT EXISTS project_process_profile_versions (
   reason TEXT NOT NULL,
   PRIMARY KEY (project_process_profile_version_id),
   UNIQUE (project_id, project_process_profile_version_id),
+  UNIQUE (project_id, version_no),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
-  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  CHECK (profile_code IN ('BASIC','EXTENDED','FULL'))
 );
 
 CREATE TABLE IF NOT EXISTS contribution_input_profile_assignments (
@@ -577,9 +587,11 @@ CREATE TABLE IF NOT EXISTS contribution_input_profile_assignments (
   assigned_by_user_id BLOB NOT NULL CHECK (assigned_by_user_id IS NULL OR (typeof(assigned_by_user_id)='blob' AND length(assigned_by_user_id)=16)),
   reason TEXT NOT NULL,
   PRIMARY KEY (contribution_input_profile_assignment_id),
+  UNIQUE (project_id, contribution_input_profile_assignment_id),
   FOREIGN KEY (project_id, contribution_input_id) REFERENCES contribution_inputs (project_id, contribution_input_id),
   FOREIGN KEY (project_id, project_process_profile_version_id) REFERENCES project_process_profile_versions (project_id, project_process_profile_version_id),
-  FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id),
+  CHECK (valid_to IS NULL OR valid_to > valid_from)
 );
 
 CREATE TABLE IF NOT EXISTS evidence (
@@ -594,7 +606,7 @@ CREATE TABLE IF NOT EXISTS evidence (
   size_bytes TEXT,
   description TEXT,
   created_at TEXT NOT NULL,
-  checksum TEXT,
+  checksum BLOB CHECK (checksum IS NULL OR (typeof(checksum)='blob' AND length(checksum)=32)),
   PRIMARY KEY (evidence_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (owner_user_id) REFERENCES users (user_id),
@@ -608,6 +620,7 @@ CREATE TABLE IF NOT EXISTS contribution_input_evidence (
   evidence_id BLOB NOT NULL CHECK (evidence_id IS NULL OR (typeof(evidence_id)='blob' AND length(evidence_id)=16)),
   relation_description TEXT,
   PRIMARY KEY (contribution_input_evidence_id),
+  UNIQUE (project_id, contribution_input_evidence_id),
   FOREIGN KEY (project_id, contribution_input_id) REFERENCES contribution_inputs (project_id, contribution_input_id),
   FOREIGN KEY (project_id, evidence_id) REFERENCES evidence (project_id, evidence_id),
   UNIQUE (contribution_input_id, evidence_id)
@@ -620,6 +633,7 @@ CREATE TABLE IF NOT EXISTS measurement_evidence (
   evidence_id BLOB NOT NULL CHECK (evidence_id IS NULL OR (typeof(evidence_id)='blob' AND length(evidence_id)=16)),
   relation_description TEXT,
   PRIMARY KEY (measurement_evidence_id),
+  UNIQUE (project_id, measurement_evidence_id),
   FOREIGN KEY (project_id, measurement_record_id) REFERENCES measurement_records (project_id, measurement_record_id),
   FOREIGN KEY (project_id, evidence_id) REFERENCES evidence (project_id, evidence_id),
   UNIQUE (measurement_record_id, evidence_id)
@@ -989,3 +1003,5 @@ CREATE INDEX IF NOT EXISTS ix_governance_decisions_governance_policy_id ON gover
 CREATE INDEX IF NOT EXISTS ix_governance_decisions_created_by_user_id_opened_at ON governance_decisions (created_by_user_id, opened_at);
 CREATE INDEX IF NOT EXISTS ix_governance_electorate_entries_governance_decision_id_eligibility_status ON governance_electorate_entries (governance_decision_id, eligibility_status);
 CREATE INDEX IF NOT EXISTS ix_governance_electorate_entries_project_participant_id ON governance_electorate_entries (project_participant_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contribution_input_profile_assignment_current ON contribution_input_profile_assignments (contribution_input_id) WHERE valid_to IS NULL;
