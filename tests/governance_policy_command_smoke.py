@@ -220,6 +220,7 @@ def run():
     insert_policy(db, other_prior, other_pid, other_uid, 1, "PUBLISHED", "2026-01-01T00:00:00.000000Z")
     insert_policy(db, other_candidate, other_pid, other_uid, 2, "DRAFT", None)
     insert_decision(db, other_decision, other_pid, other_prior, other_uid, "CLOSED", "APPROVED")
+    db.commit()
     # Effective predecessor is project-scoped; another Project's approval cannot be substituted.
     expect_reject("cross-project approval", lambda: publish_policy(
         db,other_candidate,positive,other_uid,"2026-02-01T00:00:00.000000Z"))
