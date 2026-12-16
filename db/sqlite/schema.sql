@@ -460,7 +460,9 @@ CREATE TABLE IF NOT EXISTS work_log_correction_review_items (
   CHECK ((decision IS NULL AND reviewed_by_user_id IS NULL AND reviewed_at IS NULL) OR (decision IS NOT NULL AND reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL)),
   CHECK (decision <> 'REVISED' OR ((source_measurement_record_id IS NOT NULL OR source_verification_record_id IS NOT NULL OR source_acceptance_id IS NOT NULL OR source_contribution_id IS NOT NULL OR source_contribution_valuation_id IS NOT NULL OR source_ledger_entry_id IS NOT NULL) AND (replacement_measurement_record_id IS NOT NULL OR replacement_verification_record_id IS NOT NULL OR replacement_acceptance_id IS NOT NULL OR replacement_contribution_id IS NOT NULL OR replacement_contribution_valuation_id IS NOT NULL OR ledger_correction_id IS NOT NULL))),
   CHECK (decision <> 'NO_CHANGE_REQUIRED' OR ((source_measurement_record_id IS NOT NULL OR source_verification_record_id IS NOT NULL OR source_acceptance_id IS NOT NULL OR source_contribution_id IS NOT NULL OR source_contribution_valuation_id IS NOT NULL OR source_ledger_entry_id IS NOT NULL) AND (replacement_measurement_record_id IS NULL AND replacement_verification_record_id IS NULL AND replacement_acceptance_id IS NULL AND replacement_contribution_id IS NULL AND replacement_contribution_valuation_id IS NULL AND ledger_correction_id IS NULL) AND rationale IS NOT NULL)),
-  CHECK (decision NOT IN ('NOT_APPLICABLE','NO_EXISTING_RESULT') OR (source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL AND replacement_measurement_record_id IS NULL AND replacement_verification_record_id IS NULL AND replacement_acceptance_id IS NULL AND replacement_contribution_id IS NULL AND replacement_contribution_valuation_id IS NULL AND ledger_correction_id IS NULL))
+  CHECK (decision NOT IN ('NOT_APPLICABLE','NO_EXISTING_RESULT') OR (source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL AND replacement_measurement_record_id IS NULL AND replacement_verification_record_id IS NULL AND replacement_acceptance_id IS NULL AND replacement_contribution_id IS NULL AND replacement_contribution_valuation_id IS NULL AND ledger_correction_id IS NULL)),
+  CHECK (decision NOT IN ('NO_CHANGE_REQUIRED','NOT_APPLICABLE') OR rationale IS NOT NULL),
+  CHECK (decision IS NOT NULL OR (replacement_measurement_record_id IS NULL AND replacement_verification_record_id IS NULL AND replacement_acceptance_id IS NULL AND replacement_contribution_id IS NULL AND replacement_contribution_valuation_id IS NULL AND ledger_correction_id IS NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_review_item_stage_level ON work_log_correction_review_items (work_log_correction_id, CASE WHEN source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL THEN stage_code ELSE NULL END);
 
@@ -825,7 +827,12 @@ CREATE TABLE IF NOT EXISTS contribution_ledger_corrections (
   FOREIGN KEY (project_id, source_entry_id) REFERENCES contribution_ledger_entries (project_id, ledger_entry_id),
   FOREIGN KEY (project_id, reversal_entry_id) REFERENCES contribution_ledger_entries (project_id, ledger_entry_id),
   FOREIGN KEY (project_id, replacement_entry_id) REFERENCES contribution_ledger_entries (project_id, ledger_entry_id),
-  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  UNIQUE (source_entry_id),
+  UNIQUE (reversal_entry_id),
+  UNIQUE (replacement_entry_id),
+  CHECK (source_entry_id <> reversal_entry_id),
+  CHECK (replacement_entry_id IS NULL OR (replacement_entry_id <> source_entry_id AND replacement_entry_id <> reversal_entry_id))
 );
 
 CREATE TABLE IF NOT EXISTS review_lock_registry (
