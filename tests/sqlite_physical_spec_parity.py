@@ -120,7 +120,7 @@ for spec_path in SPEC_FILES:
             if source_type == "INT UNSIGNED":
                 counts["INT_UNSIGNED"] += 1
                 if not declaration.startswith(column + " INTEGER") or not re.search(
-                    rf"CHECK\s*\(\s*{re.escape(column)}\s*(?:>|>=)\s*0", declaration
+                    rf"CHECK\s*\(\s*{re.escape(column)}\s*(?:>\s*0|>=\s*[01])", declaration
                 ):
                     errors.append(f"{key}: expected non-negative/positive INTEGER mapping")
 
