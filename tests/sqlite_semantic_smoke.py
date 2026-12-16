@@ -69,6 +69,25 @@ must_accept("NO_EXISTING_RESULT has no source",
             VALUES(?,?,?,?,?,?)""",
             (bytes([16])*16, base[1], "MEASUREMENT", "NO_EXISTING_RESULT", uid, "2026-01-01T00:00:00Z"))
 
+must_reject("NOT_APPLICABLE requires rationale",
+            """INSERT INTO work_log_correction_review_items
+            (work_log_correction_review_item_id,work_log_correction_id,stage_code,
+             decision,reviewed_by_user_id,reviewed_at)
+            VALUES(?,?,?,?,?,?)""",
+            (bytes([17])*16, base[1], "MEASUREMENT", "NOT_APPLICABLE", uid, "2026-01-01T00:00:00Z"))
+must_accept("NOT_APPLICABLE with rationale",
+            """INSERT INTO work_log_correction_review_items
+            (work_log_correction_review_item_id,work_log_correction_id,stage_code,
+             decision,rationale,reviewed_by_user_id,reviewed_at)
+            VALUES(?,?,?,?,?,?,?)""",
+            (bytes([18])*16, base[1], "MEASUREMENT", "NOT_APPLICABLE", "Out of scope", uid, "2026-01-01T00:00:00Z"))
+must_reject("pending review item cannot contain replacement",
+            """INSERT INTO work_log_correction_review_items
+            (work_log_correction_review_item_id,work_log_correction_id,stage_code,
+             replacement_measurement_record_id)
+            VALUES(?,?,?,?)""",
+            (bytes([19])*16, base[1], "MEASUREMENT", bytes([20])*16))
+
 # Active lock is unique per typed resource; released locks may be followed by a new lock.
 lock_cols = """(review_lock_id,work_log_correction_id,resource_type,resource_id,
  contribution_input_id,acquired_at,released_at)"""
@@ -102,5 +121,27 @@ must_reject("ledger incomplete quantity pair", ledger_sql,
 must_reject("ledger empty measurement", ledger_sql,
             (bytes([38])*16,)+ledger_prefix[1:]+(None,None,None,None)+ledger_suffix)
 
+# LedgerCorrection: all legs are distinct and each source/reversal/replacement
+# participates in at most one correction. FK is disabled for this row-level test.
+correction_sql = """INSERT INTO contribution_ledger_corrections
+(ledger_correction_id,project_id,source_entry_id,reversal_entry_id,
+ replacement_entry_id,reason,created_by_user_id,created_at)
+VALUES(?,?,?,?,?,?,?,?)"""
+correction_base = (bytes([41])*16, bytes([42])*16, bytes([43])*16, bytes([44])*16,
+                   bytes([45])*16, "Correction reason", uid, "2026-01-01T00:00:00Z")
+must_accept("LedgerCorrection with distinct legs", correction_sql, correction_base)
+must_reject("LedgerCorrection cannot reuse source as reversal", correction_sql,
+            (bytes([46])*16, bytes([42])*16, bytes([47])*16, bytes([47])*16,
+             None, "Reason", uid, "2026-01-01T00:00:00Z"))
+must_reject("LedgerCorrection cannot reuse source as replacement", correction_sql,
+            (bytes([48])*16, bytes([42])*16, bytes([49])*16, bytes([50])*16,
+             bytes([49])*16, "Reason", uid, "2026-01-01T00:00:00Z"))
+must_reject("LedgerEntry source cannot be corrected twice", correction_sql,
+            (bytes([51])*16, bytes([42])*16, bytes([43])*16, bytes([52])*16,
+             None, "Reason", uid, "2026-01-01T00:00:00Z"))
+must_reject("LedgerEntry reversal cannot be reused", correction_sql,
+            (bytes([53])*16, bytes([42])*16, bytes([54])*16, bytes([44])*16,
+             None, "Reason", uid, "2026-01-01T00:00:00Z"))
+
 print("SEMANTIC_SMOKE=PASS")
-print("CASES=UUID,JSON,FK,REVIEW_REVISED,NO_EXISTING_RESULT,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR")
+print("CASES=UUID,JSON,FK,REVIEW_REVISED,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY")
