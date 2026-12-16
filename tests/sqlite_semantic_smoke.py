@@ -262,7 +262,7 @@ must_accept("ASCII binary collation keeps case distinct",permission_sql,
 must_reject("ASCII code rejects non-ASCII characters",permission_sql,
             (bytes([145])*16,"тест.permission",None,"PROJECT"))
 must_reject("ASCII code rejects control characters",permission_sql,
-            (bytes([146])*16,"test\\npermission",None,"PROJECT"))
+            (bytes([146])*16,"test"+chr(10)+"permission",None,"PROJECT"))
 
 workspace_assignment_sql="""INSERT INTO workspace_role_assignments
 (workspace_role_assignment_id,workspace_member_id,workspace_role_id,valid_from,valid_to,assigned_by_user_id)
