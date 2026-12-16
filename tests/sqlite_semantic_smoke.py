@@ -260,28 +260,28 @@ must_accept("WorkLogCorrection REPLACE with replacement", correction_worklog_sql
             (bytes([110])*16, bytes([111])*16, bytes([112])*16, bytes([113])*16,
              "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
 must_reject("WorkLogCorrection REPLACE requires replacement", correction_worklog_sql,
-            (bytes([114])*16, bytes([111])*16, bytes([112])*16, None, "REPLACE",
+            (bytes([114])*16, bytes([111])*16, bytes([114])*16, None, "REPLACE",
              "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
 must_accept("WorkLogCorrection CANCEL without replacement", correction_worklog_sql,
-            (bytes([115])*16, bytes([111])*16, bytes([112])*16, None, "CANCEL",
+            (bytes([115])*16, bytes([111])*16, bytes([115])*16, None, "CANCEL",
              "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
 must_reject("WorkLogCorrection CANCEL forbids replacement", correction_worklog_sql,
-            (bytes([116])*16, bytes([111])*16, bytes([112])*16, bytes([117])*16,
+            (bytes([116])*16, bytes([111])*16, bytes([116])*16, bytes([117])*16,
              "CANCEL", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
 must_reject("WorkLogCorrection unknown status rejected", correction_worklog_sql,
-            (bytes([118])*16, bytes([111])*16, bytes([112])*16, None, "CANCEL",
+            (bytes([118])*16, bytes([111])*16, bytes([118])*16, None, "CANCEL",
              "Reason", uid, "2026-01-01T00:00:00Z", "UNKNOWN", None, None))
 must_reject("closed WorkLogCorrection review requires reviewer and time",
             correction_worklog_sql,
-            (bytes([119])*16, bytes([111])*16, bytes([112])*16, None, "CANCEL",
+            (bytes([119])*16, bytes([111])*16, bytes([119])*16, None, "CANCEL",
              "Reason", uid, "2026-01-01T00:00:00Z", "COMPLETED", None, None))
 must_reject("WorkLogCorrection reviewer and timestamp must be paired",
             correction_worklog_sql,
-            (bytes([130])*16, bytes([111])*16, bytes([112])*16, None, "CANCEL",
+            (bytes([130])*16, bytes([111])*16, bytes([130])*16, None, "CANCEL",
              "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", uid, None))
 must_reject("NOT_APPLICABLE WorkLogCorrection has no reviewer",
             correction_worklog_sql,
-            (bytes([131])*16, bytes([111])*16, bytes([112])*16, None, "CANCEL",
+            (bytes([131])*16, bytes([111])*16, bytes([131])*16, None, "CANCEL",
              "Reason", uid, "2026-01-01T00:00:00Z", "NOT_APPLICABLE", uid,
              "2026-01-02T00:00:00Z"))
 
