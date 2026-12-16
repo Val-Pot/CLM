@@ -2,7 +2,7 @@
 
 **Branch:** `physical/mysql-design`  
 **Status:** PLAN ONLY until executed against the declared MySQL 8.4 patch version.  
-**Approved model decisions:** GD-01 through GD-04.
+**Approved model decisions:** GD-01 through GD-05.
 
 ## 1. DDL acceptance
 
@@ -32,7 +32,9 @@ Use independent InnoDB connections and explicit transactions. Every command must
 | GD-M10 | Vote uses an option removed by a prior draw | Rejected |
 | GD-M11 | Draw selected_candidate absent from canonical candidate set | Rejected |
 | GD-M12 | Commitment or deterministic replay mismatch | Rejected; no state transition |
-| GD-M13 | More-than-two-way maximum tie | One ELIMINATE_OPTION draw and round increment commit atomically |
+| GD-M13 | More-than-two-way maximum tie before final round | One ELIMINATE_OPTION draw, close old round, create next round with bounded deadline and update Decision mirror atomically |
+| GD-M17 | Round 10 multi-way maximum tie | TIE_WINNER draw closes Decision; no round 11 |
+| GD-M18 | Attempt to mutate historical round dates or exceed overall hard deadline | Rejected; no partial state change |
 | GD-M14 | Two-way maximum tie | TIE_WINNER draw closes Decision with winner |
 | GD-M15 | Quorum not reached by common deadline | CLOSED with explicit NO_WINNER result |
 | GD-M16 | AuditEvent failure during open, vote, draw or close | Entire command transaction rolls back |
@@ -63,3 +65,26 @@ SQLite command-shaped test harness `tests/governance_decision_command_smoke.py` 
 This does not satisfy any MySQL 8.4 gate above. Before porting the multi-round command, resolve the model contradiction: a new round currently begins at/after the common voting_deadline while all rounds are required to retain that same deadline. A strict deadline check consequently prevents any vote in the new round. Do not implement or test an assumed extension until the model is approved.
 
 The SQLite harness injects the eligibility result, quorum threshold and draw selection. It is not a production command service, policy evaluator, quorum parser or cryptographic draw implementation.
+
+
+## 6. GD-05 — approved round deadline model
+
+Use a dedicated `GovernanceDecisionRound` table keyed by (governance_decision_id, round_no). Store immutable `opened_at` and `voting_deadline`, plus `round_status` and `closed_at`. The Decision row's `voting_deadline` mirrors the active round only. Add `overall_voting_deadline` to Decision.
+
+MVP bounds:
+- Maximum 10 rounds.
+- `overall_voting_deadline = initial opened_at + 10 × initial round duration`.
+- Each subsequent round gets the initial round duration, capped at the overall hard deadline.
+- No next round if the resulting window is empty.
+- At round 10, resolve a multi-way maximum tie by TIE_WINNER draw; never create round 11.
+- Round history dates are immutable. Round close, draw insertion, next-round insertion, Decision current_round_no/deadline mirror and AuditEvent must commit atomically.
+
+Required additional MySQL tests:
+- round 1 closure and round 2 creation with distinct deadline;
+- vote accepted in round 2 before its deadline and rejected at/after it;
+- historical round dates cannot be changed or deleted;
+- exactly one OPEN round per OPEN Decision and its key matches current_round_no;
+- overall hard deadline and max-round enforcement;
+- duplicate concurrent tally/advance cannot create two rounds;
+- vote-vs-round-close race is serialized under Decision anchor;
+- final-round tie closes by TIE_WINNER draw.
