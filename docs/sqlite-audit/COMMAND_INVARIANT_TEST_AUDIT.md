@@ -114,3 +114,14 @@ An isolated fixture tests:
 Positive FULL and EXTENDED fixtures pass. BASIC and measurement-not-required negative fixtures are detected. The predicate also verifies that the MeasurementRecord uses the exact MethodVersion selected by the source AgreementContributionRule.
 
 CI run **#125**, run ID **49886204953**, commit `d83901ea047b7eca6d7052270c4772fcc3409ec1`: **SUCCESS**. The full physical parity (447 columns), semantic smoke, 152-FK audit and 10 append-only triggers passed.
+
+
+## 7. VerificationRecord and Acceptance actor identity
+
+Added an isolated fixture with two Users and two ProjectParticipants. The valid external reviewer/decider case passes. Two negative cases prove that independent foreign keys alone do not enforce:
+- the supplied actor User is the User bound to the supplied ProjectParticipant;
+- a contributor cannot verify or accept their own ContributionInput.
+
+The command predicate checks Project membership, Participant-to-User correspondence and self-actor exclusion for both VerificationRecord and Acceptance. It does not decide the full reviewer/decider permission matrix, which remains an ACL/command-layer responsibility.
+
+CI run **#126**, run ID **49886480954**, reports SUCCESS: 447-column physical parity, semantic smoke, 152-FK audit and 10 append-only triggers. The run's head SHA is `d7c67a53741fd94bcc8060006ed9b50f8913c626`; a later commit is currently at branch HEAD, so this run is not represented as validation of that later SHA. A fresh CI run is being triggered.
