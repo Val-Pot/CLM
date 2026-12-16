@@ -9,6 +9,7 @@ on:
     paths:
       - 'db/sqlite/schema.sql'
       - 'tests/sqlite_semantic_smoke.py'
+      - 'tests/sqlite_physical_spec_parity.py'
       - '.github/workflows/sqlite-schema-check.yml'
   pull_request:
     paths:
@@ -55,5 +56,7 @@ jobs:
           print(f"INTEGRITY_CHECK={integrity}")
           print(f"FOREIGN_KEY_CHECK=PASS")
           PY
+      - name: Run physical specification parity audit
+        run: python3 tests/sqlite_physical_spec_parity.py
       - name: Run semantic constraint smoke tests
         run: python3 tests/sqlite_semantic_smoke.py
