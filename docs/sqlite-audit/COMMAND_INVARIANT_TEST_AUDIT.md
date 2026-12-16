@@ -90,3 +90,27 @@ Positive fixtures: partial inclusion 4 + 5 against WorkLog quantity 10; one full
 All three violations are detected by the command probes. Exact arithmetic uses Python Decimal; SQLite numeric casts are not used.
 
 CI run **#122**, run ID **49885662315**, commit `4bc91f9023a5b4a4ff744a09d92a5479cf89f8ff`: **SUCCESS**. The full 447-column parity, semantic smoke, 152-FK audit and 10 append-only triggers passed.
+
+
+## 5. ContributionValuation FULL-profile, rule agreement and Project scope
+
+An isolated FK-enabled fixture now tests the PD-09 / PD-11 command rules:
+
+- Every ContributionSource Input must have a historical ProfileAssignment of FULL effective for that Input.
+- All source AgreementContributionRules must agree on `valuation_required`; a missing rule or conflicting values blocks valuation.
+- Optional AgreementVersion must belong to the same Project as the Contribution.
+
+The positive fixture has two FULL source Inputs, agreeing rules and an AgreementVersion in the Contribution Project. Negative probes switch one source Input to EXTENDED, assign it a rule with a conflicting `valuation_required`, and point the valuation at an AgreementVersion belonging to another Project. Each is detected by the command predicate.
+
+The fixture uses a single assignment row per Input; the query resolves the assignment effective at Input submission time. This test does not settle every possible policy for retroactive profile corrections or overlapping historical assignments.
+
+## 6. MeasurementRecord profile/rule/MethodVersion eligibility
+
+An isolated fixture tests:
+- FULL and EXTENDED profiles allow MeasurementRecord when the source rule requires measurement and specifies a MethodVersion.
+- BASIC forbids MeasurementRecord.
+- A source rule with `measurement_required=0` or no matching MethodVersion makes the record ineligible.
+
+Positive FULL and EXTENDED fixtures pass. BASIC and measurement-not-required negative fixtures are detected. The predicate also verifies that the MeasurementRecord uses the exact MethodVersion selected by the source AgreementContributionRule.
+
+CI run **#125**, run ID **49886204953**, commit `d83901ea047b7eca6d7052270c4772fcc3409ec1`: **SUCCESS**. The full physical parity (447 columns), semantic smoke, 152-FK audit and 10 append-only triggers passed.
