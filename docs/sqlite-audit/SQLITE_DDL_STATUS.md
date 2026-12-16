@@ -92,3 +92,18 @@ GitHub Actions run #49836219002 завершился SUCCESS на commit cab8875
 GitHub Actions run #49837909017 завершился SUCCESS на commit 12cc1e58138cf12cf639f1789b410a09667d429f. Проверка DDL, 54 таблиц, integrity_check, foreign_key_check и все семантические smoke cases прошли.
 
 Граница проверки: полное равенство source/reversal по сумме и знаку, совпадение participant/balance_type/unit/currency, проверка source как текущей эффективной записи и запрет повторного исправления неактуальной replacement leg остаются транзакционными правилами и не доказываются этими row-level тестами. Не добавлялись фиктивные SQL CHECK для этих межстрочных условий. Schema остаётся DRAFT / MODEL_DERIVED.
+
+
+## AgreementVersion и MeasurementRecord — семантические проверки
+
+По сверке с physical specs дополнена производная SQLite схема:
+
+- AgreementVersion: version_no строго положительный; valid_to не может быть раньше valid_from (равные даты допустимы по текущей спецификации).
+- MethodVersion: version_no строго положительный; UNIQUE(measurement_method_id, version_no); valid_to строго позже valid_from, что соответствует полуоткрытому интервалу [valid_from, valid_to).
+- MeasurementRecord: добавлен candidate key (contribution_input_id, measurement_record_id), composite self-FK для supersedes в пределах одного ContributionInput, запрет самоссылки и UNIQUE(supersedes_measurement_record_id), исключающий двух непосредственных преемников.
+
+Добавлены положительные и отрицательные INSERT tests для границ интервалов, нулевого version_no, уникальности MethodVersion и цепочки supersedes.
+
+GitHub Actions run #49838162889 завершился SUCCESS на commit b2a0b03a4aafaa5341f8b8d957108fd54c076674. DDL smoke и семантический набор прошли.
+
+Не проверены этим набором: запрет UPDATE использованной MethodVersion/MeasurementRecord, отсутствие циклов в supersedes chain, фактическая применимость MethodVersion к AgreementContributionRule и MeasurementRequired, непересечение AgreementVersion intervals (оно остаётся открытым бизнес-решением). Эти правила требуют command-level транзакционных проверок и/или отдельного тестового сценария с полноценными parent fixtures. Статус схемы остаётся DRAFT / MODEL_DERIVED.
