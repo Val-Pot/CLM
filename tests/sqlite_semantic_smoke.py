@@ -1107,12 +1107,38 @@ def has_unique_key(table_name, expected_columns):
     return False
 
 for table_name, columns in (
+    ("projects", ("workspace_id", "project_id")),
+    ("project_participants", ("project_id", "project_participant_id")),
+    ("agreements", ("project_id", "agreement_id")),
     ("agreement_parties", ("agreement_id", "project_participant_id", "party_role")),
+    ("agreement_versions", ("agreement_id", "agreement_version_id")),
     ("agreement_contribution_rules", ("agreement_version_id", "contribution_type_id")),
+    ("contribution_inputs", ("project_id", "contribution_input_id")),
     ("contribution_inputs", ("project_participant_id", "contribution_input_id")),
+    ("contribution_input_values", ("contribution_input_id", "contribution_input_value_id")),
+    ("measurement_records", ("project_id", "measurement_record_id")),
+    ("measurement_records", ("contribution_input_id", "measurement_record_id")),
+    ("work_items", ("project_id", "work_item_id")),
+    ("work_logs", ("project_id", "work_log_id")),
+    ("work_log_corrections", ("project_id", "work_log_correction_id")),
+    ("project_decisions", ("project_id", "project_decision_id")),
+    ("project_decision_participants", ("project_id", "project_decision_participant_id")),
     ("project_decision_participants", ("project_decision_id", "project_participant_id")),
+    ("project_process_profile_versions", ("project_id", "project_process_profile_version_id")),
+    ("project_process_profile_versions", ("project_id", "version_no")),
+    ("contribution_input_profile_assignments", ("project_id", "contribution_input_profile_assignment_id")),
+    ("evidence", ("project_id", "evidence_id")),
+    ("contribution_input_evidence", ("project_id", "contribution_input_evidence_id")),
     ("contribution_input_evidence", ("contribution_input_id", "evidence_id")),
+    ("measurement_evidence", ("project_id", "measurement_evidence_id")),
     ("measurement_evidence", ("measurement_record_id", "evidence_id")),
+    ("governance_policies", ("project_id", "governance_policy_id")),
+    ("governance_decisions", ("project_id", "governance_decision_id")),
+    ("governance_electorate_entries", ("project_id", "governance_electorate_entry_id")),
+    ("governance_electorate_entries", ("governance_decision_id", "project_participant_id")),
+    ("contributions", ("project_id", "contribution_id")),
+    ("contributions", ("project_id", "project_participant_id", "contribution_type_id", "contribution_id")),
+    ("contribution_ledger_entries", ("project_id", "ledger_entry_id")),
 ):
     if not has_unique_key(table_name, columns):
         raise AssertionError(
