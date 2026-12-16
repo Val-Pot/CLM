@@ -80,7 +80,7 @@ for spec_path in SPEC_FILES:
                 if not declaration.startswith(column + " BLOB"):
                     errors.append(f"{key}: expected BLOB representation")
 
-if counts != {"ASCII": 77, "DATETIME": 65, "DATE": 4, "DECIMAL": 13, "VARBINARY": 2}:
+if counts != {"ASCII": 75, "DATETIME": 64, "DATE": 4, "DECIMAL": 13, "VARBINARY": 3}:
     errors.append(f"Unexpected physical-spec inventory: {counts}")
 
 for key in ("agreement_terms.currency_code", "contribution_input_values.currency_code",
