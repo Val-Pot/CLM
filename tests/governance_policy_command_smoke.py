@@ -41,10 +41,10 @@ def insert_decision(db, decision_id, project_id, policy_id, uid, status, outcome
        created_by_user_id)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
       (decision_id, project_id, policy_id, "POLICY_APPROVAL", "Approve policy v2",
-       '{"schema_version":1,"options":["APPROVE","REJECT"]}', 1, status,
+       '{"schema_version":1,"options":[{"key":"APPROVE","label":"Approve"},{"key":"REJECT","label":"Reject"}]}', 1, status,
        "2026-01-02T00:00:00.000000Z", "2026-01-03T00:00:00.000000Z",
        "2026-01-04T00:00:00.000000Z" if status == "CLOSED" else None,
-       json.dumps({"outcome": outcome}) if outcome else None, uid))
+       json.dumps({"schema_version": 1, "outcome": "WINNER", "option_key": "APPROVE" if outcome == "APPROVED" else "REJECT"}) if outcome else None, uid))
 
 
 def publish_policy(db, candidate_id, decision_id, actor_id, effective_from, audit_id=None):
@@ -72,7 +72,7 @@ def publish_policy(db, candidate_id, decision_id, actor_id, effective_from, audi
         if decision_status != "CLOSED":
             raise ValueError("approval decision must be CLOSED")
         result = json.loads(result_json or "{}")
-        if result.get("outcome") != "APPROVED":
+        if result.get("outcome") != "WINNER" or result.get("option_key") != "APPROVE":
             raise ValueError("approval decision is not positive")
         used = db.execute("""SELECT 1 FROM governance_policies
           WHERE project_id=? AND approved_by_decision_id=?""",
