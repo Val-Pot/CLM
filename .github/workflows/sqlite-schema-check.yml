@@ -12,10 +12,26 @@ on:
       - 'tests/sqlite_physical_spec_parity.py'
       - 'tests/uuid_binary_codec_vectors.py'
       - '.github/workflows/sqlite-schema-check.yml'
+      - 'config/acl/**'
+      - 'tools/acl/**'
+      - 'tests/acl/**'
+      - 'docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md'
+      - 'docs/CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md'
+      - 'docs/CLM_ACL_SEED_VALIDATION_AND_TESTS.md'
+      - 'docs/CLM_ACL_PERMISSION_COMMAND_AUDIT.md'
+      - 'docs/CLM_ACL_COMMAND_MATRIX_MVP.md'
   pull_request:
     paths:
       - 'db/sqlite/schema.sql'
       - '.github/workflows/sqlite-schema-check.yml'
+      - 'config/acl/**'
+      - 'tools/acl/**'
+      - 'tests/acl/**'
+      - 'docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md'
+      - 'docs/CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md'
+      - 'docs/CLM_ACL_SEED_VALIDATION_AND_TESTS.md'
+      - 'docs/CLM_ACL_PERMISSION_COMMAND_AUDIT.md'
+      - 'docs/CLM_ACL_COMMAND_MATRIX_MVP.md'
   workflow_dispatch:
 
 jobs:
@@ -63,3 +79,7 @@ jobs:
         run: python3 tests/uuid_binary_codec_vectors.py
       - name: Run semantic constraint smoke tests
         run: python3 tests/sqlite_semantic_smoke.py
+      - name: Validate ACL role matrix, permission catalog and versioned manifest
+        run: python3 tools/acl/validate_seed_matrix.py --json
+      - name: Run ACL seed design unit tests
+        run: python3 -m unittest discover -s tests/acl -p 'test_*.py' -v
