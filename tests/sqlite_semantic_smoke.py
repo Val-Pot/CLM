@@ -1145,6 +1145,45 @@ for table_name, columns in (
             f"Missing declared candidate key: {table_name}({', '.join(columns)})"
         )
 
+# Append-only and immutable records: both UPDATE and DELETE must fail.
+for label, sql, params in (
+    ("AuditEvent UPDATE", "UPDATE audit_events SET result='DENIED' WHERE audit_event_id=?",
+     (bytes([232])*16,)),
+    ("AuditEvent DELETE", "DELETE FROM audit_events WHERE audit_event_id=?",
+     (bytes([232])*16,)),
+    ("LedgerEntry UPDATE", "UPDATE contribution_ledger_entries SET source_reference='changed' WHERE ledger_entry_id=?",
+     (bytes([31])*16,)),
+    ("LedgerEntry DELETE", "DELETE FROM contribution_ledger_entries WHERE ledger_entry_id=?",
+     (bytes([31])*16,)),
+    ("WorkLogRevision UPDATE", "UPDATE work_log_revisions SET reason='changed' WHERE work_log_revision_id=?",
+     (bytes([216])*16,)),
+    ("WorkLogRevision DELETE", "DELETE FROM work_log_revisions WHERE work_log_revision_id=?",
+     (bytes([216])*16,)),
+    ("GovernanceRandomDraw UPDATE", "UPDATE governance_random_draws SET algorithm_version='2' WHERE governance_random_draw_id=?",
+     (bytes([183])*16,)),
+    ("GovernanceRandomDraw DELETE", "DELETE FROM governance_random_draws WHERE governance_random_draw_id=?",
+     (bytes([183])*16,)),
+    ("GovernanceElectorateEntry UPDATE", "UPDATE governance_electorate_entries SET applied_weight='2.0' WHERE governance_electorate_entry_id=?",
+     (bytes([174])*16,)),
+    ("GovernanceElectorateEntry DELETE", "DELETE FROM governance_electorate_entries WHERE governance_electorate_entry_id=?",
+     (bytes([174])*16,)),
+):
+    must_reject(label, sql, params)
+
+trigger_count = db.execute(
+    """SELECT COUNT(*) FROM sqlite_master
+       WHERE type='trigger' AND name IN (
+         'trg_audit_events_no_update','trg_audit_events_no_delete',
+         'trg_ledger_entries_no_update','trg_ledger_entries_no_delete',
+         'trg_work_log_revisions_no_update','trg_work_log_revisions_no_delete',
+         'trg_governance_random_draws_no_update','trg_governance_random_draws_no_delete',
+         'trg_governance_electorate_entries_no_update',
+         'trg_governance_electorate_entries_no_delete'
+       )"""
+).fetchone()[0]
+if trigger_count != 10:
+    raise AssertionError(f"Expected 10 append-only triggers, got {trigger_count}")
+
 work_log_input_fk = db.execute(
     "PRAGMA foreign_key_list('work_logs')"
 ).fetchall()
@@ -1236,5 +1275,7 @@ for (table_row,) in db.execute(
 
 print("SEMANTIC_SMOKE=PASS")
 print("FK_STRUCTURAL_AUDIT=PASS")
+print("APPEND_ONLY_AUDIT=PASS")
+print(f"APPEND_ONLY_TRIGGERS={trigger_count}")
 print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
-print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,VALUATION_LINEAGE,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT")
+print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,VALUATION_LINEAGE,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
