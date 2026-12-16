@@ -63,3 +63,14 @@ The tested MySQL 8.4.13 engine accepts this exact DDL subset and enforces the ge
 - It does not validate production migrations or generated-column designs outside this fixture.
 
 The next MySQL engine gate remains the complete DDL migration set, followed by multi-connection transaction/concurrency tests. No external database was used.
+
+
+## Concurrent active-assignment race
+
+A second MySQL 8.4.13 run added a two-session race against the same Correction. Session A inserted an active assignment and held its transaction open. Session B attempted a different active assignment for that same Correction while A's unique-key lock was held. After A committed, B received the expected duplicate-key error **1062**. A final query confirmed exactly one active row, the one committed by A.
+
+CI workflow run **#3**, run ID **49889671152**, commit `0ab87a0e2d8717a49d80bb9a6c698a15f7688e9f`: **SUCCESS**. Markers:
+- `MYSQL84_REVIEWER_SCHEMA_SMOKE=PASS`
+- `MYSQL84_CONCURRENT_ACTIVE_ASSIGNMENT=PASS`
+
+This proves the tested unique generated-column key prevents two concurrent active assignments in this fixture. It does not prove the wider Project-anchor lock order, Reviewer eligibility/ACL, assignment replacement atomicity, or concurrent role/membership revocation.
