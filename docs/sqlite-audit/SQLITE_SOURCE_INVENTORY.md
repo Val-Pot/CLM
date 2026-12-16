@@ -1,129 +1,71 @@
-# SQLite audit — source inventory
+# CLM schema inventory — repository sources
 
-**Status:** repository-derived catalogue inventory complete; live MySQL inventory BLOCKED.  
-**Authority:** this document does not claim that the following objects exist in the live MySQL database.
+**Status:** repository-derived inventory; no external database is in scope.  
+**Authority:** this document inventories project artifacts, not a deployed database.
 
-## 1. Live database status
+## 1. Scope
 
-The configured source is database valpotapov on sql.z1q.ru. A TCP connection attempt from the current execution environment to 93.123.30.209:3306 returned Connection refused. No SQL query was executed. Consequently, the actual BASE TABLE, VIEW, column, key, index, trigger, routine, event and partition counts remain UNKNOWN.
+The CLM project currently has no external/live MySQL database to inspect for this task. No server version, live table count, live grants, TLS state or live schema facts are claimed. All findings below are derived from the Git repository branch `physical/mysql-design`.
 
-## 2. Repository physical catalogue
+## 2. MySQL physical design catalogue
 
-The MySQL physical ER catalogue contains 53 table rows across seven subject areas. It explicitly identifies balance_types as a supporting reference table, not a subject table. The catalogue's later note states that the MVP contains 52 subject tables after adding work_log_correction_reviewer_assignments. It also states that Review Lock Registry is technical and does not increase the subject-table count, while balances is a derived SQL VIEW, not a primary table.
+The MySQL Physical ER catalogue contains 53 table rows:
+- 52 subject tables, according to its later count note;
+- 1 supporting reference table: `balance_types`.
 
-Therefore the current repository catalogue says 52 subject tables + 1 supporting reference table, while the user-provided expectation for the live database is 51 tables. A plausible explanation is that the live schema predates the added reviewer-assignment entity, but this is only a hypothesis until live MySQL inventory is available.
+The catalogue describes Review Lock Registry as technical and not an additional subject table. It describes `balances` as a derived SQL VIEW or optional cache, not a primary table. These classifications must be preserved in future counts.
 
-### 2.1 Identity, Workspace and Project — 14
+The subject table groups are:
+- Identity, Workspace and Project — 14;
+- Decisions and process-profile versions — 4;
+- Agreements and contribution rules — 6;
+- Facts, work and evidence — 15;
+- Verification, acceptance, recognition and valuation — 5;
+- Ledger — 2 subject tables plus supporting `balance_types`;
+- Governance and voting — 6.
 
-| Candidate table | Provenance |
-|---|---|
-| users | MODEL_ONLY |
-| workspaces | MODEL_ONLY |
-| workspace_members | MODEL_ONLY |
-| workspace_roles | MODEL_ONLY |
-| workspace_role_assignments | MODEL_ONLY |
-| workspace_role_permissions | MODEL_ONLY |
-| projects | MODEL_ONLY |
-| project_participants | MODEL_ONLY |
-| project_roles | MODEL_ONLY |
-| project_role_assignments | MODEL_ONLY |
-| project_role_permissions | MODEL_ONLY |
-| permissions | MODEL_ONLY |
-| delegations | MODEL_ONLY |
-| audit_events | MODEL_ONLY |
+Total: 52 subject tables + 1 supporting reference table = 53 catalogue table rows.
 
-### 2.2 Decisions and process-profile versions — 4
+All entries are MODEL_ONLY until executable DDL is created and tested.
 
-| Candidate table | Provenance |
-|---|---|
-| project_decisions | MODEL_ONLY |
-| project_decision_participants | MODEL_ONLY |
-| project_process_profile_versions | MODEL_ONLY |
-| contribution_input_profile_assignments | MODEL_ONLY |
+## 3. Historical SQLite migrations
 
-### 2.3 Agreements and contribution rules — 6
+The repository contains:
+- `db/migrations/0001_bootstrap.sql`: 8 tables;
+- `db/migrations/0002_agreements.sql`: 6 tables;
+- `db/migrations/0003_contribution_workflow.sql`: 7 tables;
+- `db/migrations/0004_json_parameters.sql`: no new tables; adds JSON parameter columns.
 
-| Candidate table | Provenance |
-|---|---|
-| agreements | MODEL_ONLY |
-| agreement_parties | MODEL_ONLY |
-| agreement_versions | MODEL_ONLY |
-| agreement_terms | MODEL_ONLY |
-| contribution_types | MODEL_ONLY |
-| agreement_contribution_rules | MODEL_ONLY |
+The first three migrations define 21 tables in total. They also contain 12 SQLite triggers and 13 explicit indexes. These files are historical SQLite prototype migrations, not MySQL DDL and not a complete representation of the current MySQL catalogue.
 
-### 2.4 Facts, work and evidence — 15
+The seed `db/seeds/0001_self_pilot_bootstrap.sql` is bootstrap data, not a schema source.
 
-| Candidate table | Provenance |
-|---|---|
-| contribution_inputs | MODEL_ONLY |
-| contribution_input_values | MODEL_ONLY |
-| work_items | MODEL_ONLY |
-| work_logs | MODEL_ONLY |
-| work_log_revisions | MODEL_ONLY |
-| work_log_corrections | MODEL_ONLY |
-| work_log_correction_review_items | MODEL_ONLY |
-| work_log_correction_reviewer_assignments | MODEL_ONLY |
-| evidence | MODEL_ONLY |
-| contribution_input_evidence | MODEL_ONLY |
-| measurement_methods | MODEL_ONLY |
-| method_versions | MODEL_ONLY |
-| measurement_records | MODEL_ONLY |
-| work_log_measurements | MODEL_ONLY |
-| measurement_evidence | MODEL_ONLY |
+## 4. MySQL test fixture
 
-### 2.5 Verification, acceptance, recognition and valuation — 5
+The repository contains a MySQL 8.4 reviewer smoke fixture and seed. The fixture defines six narrowly scoped test tables, including reviewer workflow structures. It is TEST_ONLY and does not establish the complete production schema.
 
-| Candidate table | Provenance |
-|---|---|
-| verification_records | MODEL_ONLY |
-| acceptances | MODEL_ONLY |
-| contributions | MODEL_ONLY |
-| contribution_sources | MODEL_ONLY |
-| contribution_valuations | MODEL_ONLY |
+## 5. Physical design documents
 
-### 2.6 Ledger — 3
+Relevant artifacts include:
+- `docs/CLM_PHYSICAL_MODEL_MYSQL.md`;
+- `docs/CLM_PHYSICAL_ER_CATALOG_MYSQL.md`;
+- `docs/CLM_PHYSICAL_ER_AUDIT_MYSQL.md`;
+- `docs/CLM_PHYSICAL_INTEGRITY_MATRIX_MYSQL.md`;
+- `docs/CLM_PHYSICAL_DECISION_REGISTER_MYSQL.md`;
+- the six `docs/CLM_PHYSICAL_TABLES_*_MYSQL.md` subject-area specifications.
 
-| Candidate table | Provenance |
-|---|---|
-| balance_types | MODEL_ONLY; explicitly identified as supporting reference table |
-| contribution_ledger_entries | MODEL_ONLY |
-| contribution_ledger_corrections | MODEL_ONLY |
+The Physical Model explicitly says it is a design specification, not ready-to-run DDL. The catalogue and table specifications therefore need reconciliation before DDL generation.
 
-Balances is described in the catalogue as a derived VIEW or optional cache, not counted among the 53 table rows.
+## 6. Inventory status
 
-### 2.7 Governance and voting — 6
-
-| Candidate table | Provenance |
-|---|---|
-| governance_policies | MODEL_ONLY |
-| voting_weight_assignments | MODEL_ONLY |
-| governance_decisions | MODEL_ONLY |
-| governance_electorate_entries | MODEL_ONLY |
-| governance_votes | MODEL_ONLY |
-| governance_random_draws | MODEL_ONLY |
-
-## 3. Repository SQLite migration inventory
-
-The existing historical SQLite migrations define 21 tables:
-- 0001_bootstrap.sql: 8 tables;
-- 0002_agreements.sql: 6 tables;
-- 0003_contribution_workflow.sql: 7 tables;
-- 0004_json_parameters.sql: no new table; adds parameters_json to contribution_input and acceptance.
-
-The migrations also define 12 triggers and 13 explicit indexes. Their table names are predominantly singular (for example project, app_user, contribution_input), whereas the MySQL physical catalogue uses plural names (for example projects, users, contribution_inputs). This is a naming and model-version difference to investigate, not evidence that the objects are equivalent.
-
-The separate MySQL 8.4 reviewer smoke fixture contains six test-only tables. It is not a full schema source.
-
-## 4. Inventory status
-
-| Source | Objects observed | Status |
+| Source | Observed scope | Status |
 |---|---:|---|
-| Live MySQL valpotapov | UNKNOWN | BLOCKED — no TCP connection |
-| MySQL physical ER catalogue | 53 table rows | MODEL_ONLY |
-| Catalogue support object balance_types | 1 of the 53 rows | MODEL_ONLY / supporting |
-| balances | VIEW or optional cache, not a table row | MODEL_ONLY |
+| MySQL Physical ER catalogue | 53 table rows | MODEL_ONLY |
+| Subject tables | 52 | MODEL_ONLY |
+| Supporting reference table | 1 (`balance_types`) | MODEL_ONLY |
+| `balances` | derived VIEW / optional cache | MODEL_ONLY |
 | Historical SQLite migrations | 21 tables | REPO_SQLITE |
-| MySQL reviewer test fixture | 6 tables | TEST_ONLY |
+| MySQL reviewer smoke fixture | 6 test tables | TEST_ONLY |
+| Full executable MySQL production DDL | not found in inspected branch tree | NOT CREATED |
 
-No object above is marked MYSQL_LIVE until confirmed by live MySQL metadata.
+No row in this inventory should be labelled MYSQL_LIVE.
