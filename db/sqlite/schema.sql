@@ -4,6 +4,7 @@
 -- DECIMAL -> canonical decimal TEXT to avoid IEEE-754 loss; no arithmetic via SQLite REAL.
 -- JSON -> TEXT with JSON1 checks; SQLite JSON1 must be available.
 -- Candidate-key parity: scoped association keys and WorkLog→ContributionInput same-participant FK.
+-- All declared FK targets are PK/UNIQUE tuples; FK actions intentionally remain NO ACTION.
 PRAGMA foreign_keys = ON;
 PRAGMA recursive_triggers = ON;
 
