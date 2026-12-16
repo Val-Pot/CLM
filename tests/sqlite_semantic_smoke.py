@@ -581,5 +581,60 @@ must_reject("ReviewerAssignment rejects cross-Project revoker",
              "2026-01-01T00:00:00Z", "Cross-Project revoker",
              "2026-01-02T00:00:00Z", participant_b, "Revoked"))
 
+
+# LedgerCorrection legs must all reference LedgerEntries from the declared Project.
+fk_balance_type = bytes([218]) * 16
+must_accept("FK fixture BalanceType",
+            "INSERT INTO balance_types(balance_type_id,code,name,status) VALUES(?,?,?,?)",
+            (fk_balance_type, "TEST_BALANCE", "Test balance", "ACTIVE"))
+fk_ledger_entry_sql = """INSERT INTO contribution_ledger_entries
+(ledger_entry_id,project_id,project_participant_id,entry_type,balance_type_id,
+ quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,created_by_user_id)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+fk_ledger_a_source = bytes([219]) * 16
+fk_ledger_a_reversal = bytes([220]) * 16
+fk_ledger_a_replacement = bytes([221]) * 16
+fk_ledger_b = bytes([222]) * 16
+for entry_id, project_id, participant_id in (
+    (fk_ledger_a_source, project_a, participant_a),
+    (fk_ledger_a_reversal, project_a, participant_a),
+    (fk_ledger_a_replacement, project_a, participant_a),
+    (fk_ledger_b, project_b, participant_b),
+):
+    must_accept("FK fixture LedgerEntry",
+                fk_ledger_entry_sql,
+                (entry_id, project_id, participant_id, "ADJUSTMENT", fk_balance_type,
+                 "1", "HOUR", None, None, "2026-01-01T00:00:00Z",
+                 "2026-01-01T00:00:00Z", "test-reference", uid))
+
+fk_ledger_correction_sql = """INSERT INTO contribution_ledger_corrections
+(ledger_correction_id,project_id,source_entry_id,reversal_entry_id,
+ replacement_entry_id,reason,created_by_user_id,created_at)
+VALUES(?,?,?,?,?,?,?,?)"""
+must_accept(
+    "same-Project LedgerCorrection with replacement",
+    fk_ledger_correction_sql,
+    (bytes([223])*16, project_a, fk_ledger_a_source, fk_ledger_a_reversal,
+     fk_ledger_a_replacement, "FK scope test", uid, "2026-01-01T00:00:00Z"),
+)
+must_reject(
+    "LedgerCorrection rejects cross-Project source leg",
+    fk_ledger_correction_sql,
+    (bytes([224])*16, project_a, fk_ledger_b, bytes([225])*16,
+     None, "Cross-Project source", uid, "2026-01-01T00:00:00Z"),
+)
+must_reject(
+    "LedgerCorrection rejects cross-Project reversal leg",
+    fk_ledger_correction_sql,
+    (bytes([226])*16, project_a, bytes([227])*16, fk_ledger_b,
+     None, "Cross-Project reversal", uid, "2026-01-01T00:00:00Z"),
+)
+must_reject(
+    "LedgerCorrection rejects cross-Project replacement leg",
+    fk_ledger_correction_sql,
+    (bytes([228])*16, project_a, bytes([229])*16, bytes([230])*16,
+     fk_ledger_b, "Cross-Project replacement", uid, "2026-01-01T00:00:00Z"),
+)
+
 print("SEMANTIC_SMOKE=PASS")
 print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION")
