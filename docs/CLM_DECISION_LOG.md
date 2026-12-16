@@ -2,7 +2,7 @@
 
 Журнал фиксирует решения инициатора, согласованные направления, проектные предложения и открытые вопросы. Включение предложения в документ не означает его автоматического утверждения.
 
-## 2026-12-16 — KZ Onboarding & Mediation Protocol
+## 2026-12-16 — Onboarding & Mediation Protocol
 
 **Идентификатор:** DEC-KZ-ONB-001  
 **Статус:** направление согласовано; детали спецификации в работе  
@@ -22,7 +22,7 @@
 
 ### Документированная работа
 
-Создана проектная редакция docs/CLM_KZ_ONBOARDING_MEDIATION_PROTOCOL.md (0.1). Она включает:
+Создана проектная редакция docs/CLM_ONBOARDING_MEDIATION_PROTOCOL.md (0.1). Она включает:
 - гибридную модель двух потоков онбординга;
 - концептуальное разделение Project Profile, Project Terms, индивидуальных позиций, Negotiation Case и Participation Agreement;
 - предварительную структуру опросников фаундера и кандидата;
@@ -45,10 +45,10 @@
 
 ### Следующие вопросы
 
-См. раздел 11 CLM_KZ_ONBOARDING_MEDIATION_PROTOCOL.md. Следующий этап — сверка с существующими Vision, Domain Model, Economic Model, Access Model и MVP Scope, затем согласование прав доступа и минимального набора параметров пилотного КЗ.
+См. раздел 11 CLM_ONBOARDING_MEDIATION_PROTOCOL.md. Следующий этап — сверка с существующими Vision, Domain Model, Economic Model, Access Model и MVP Scope, затем согласование прав доступа и минимального набора параметров пилотного КЗ.
 
 
-## 2026-12-16 — Сверка KZ Onboarding & Mediation Protocol с моделями CLM
+## 2026-12-16 — Сверка Onboarding & Mediation Protocol с моделями CLM
 
 **Идентификатор:** AUD-KZ-ONB-001  
 **Статус:** сверка выполнена; выявленные вопросы ожидают решений владельца проекта.
@@ -74,23 +74,23 @@
 
 ### Открытые решения
 
-KZ-G01 — режим Медиатора в MVP.  
-KZ-G02 — представление Project Profile и Project Terms.  
-KZ-G03 — доступ кандидата до вступления.  
-KZ-G04 — конфиденциальность переговоров.  
-KZ-G05 — полномочия публикации общих условий.  
-KZ-G06 — статусы и события Negotiation Case.
+ONB-G01 — режим Медиатора в MVP.  
+ONB-G02 — представление Project Profile и Project Terms.  
+ONB-G03 — доступ кандидата до вступления.  
+ONB-G04 — конфиденциальность переговоров.  
+ONB-G05 — полномочия публикации общих условий.  
+ONB-G06 — статусы и события Negotiation Case.
 
 ### Изменения репозитория
 
-- Создан docs/CLM_KZ_ONBOARDING_RECONCILIATION.md.
-- В docs/CLM_KZ_ONBOARDING_MEDIATION_PROTOCOL.md добавлен раздел 13 с результатами сверки.
+- Создан docs/CLM_ONBOARDING_RECONCILIATION.md.
+- В docs/CLM_ONBOARDING_MEDIATION_PROTOCOL.md добавлен раздел 13 с результатами сверки.
 - ER Model, DDL и реализация не изменялись.
-- Решения по KZ-G01…KZ-G06 не принимались автоматически.
+- Решения по ONB-G01…ONB-G06 не принимались автоматически.
 
 
 
-## 2026-12-16 — KZ-G01: вспомогательный Медиатор включён в MVP
+## 2026-12-16 — ONB-G01: вспомогательный Медиатор включён в MVP
 
 **Статус:** СОГЛАСОВАНО ИНИЦИАТОРОМ.
 
@@ -104,4 +104,4 @@ KZ-G06 — статусы и события Negotiation Case.
 
 Решение не утверждает автономный Negotiation Case engine, новые таблицы, статусы или API. Процесс должен быть спроектирован на базе существующих сущностей до предложений по Domain/ER/DDL.
 
-Документы обновлены: CLM_KZ_ONBOARDING_RECONCILIATION.md (раздел 6), CLM_KZ_ONBOARDING_MEDIATION_PROTOCOL.md (раздел 14).
+Документы обновлены: CLM_ONBOARDING_RECONCILIATION.md (раздел 6), CLM_ONBOARDING_MEDIATION_PROTOCOL.md (раздел 14).
