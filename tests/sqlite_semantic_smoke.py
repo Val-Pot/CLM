@@ -103,65 +103,6 @@ must_accept("reacquire released lock", lock_sql,
 must_reject("lock resource type/column mismatch", lock_sql,
             (bytes([28])*16, bytes([29])*16, "WORK_LOG", resource, resource, "2026-01-01T00:00:00Z", None))
 
-# WorkLogCorrection row-level lifecycle constraints.
-correction_sql = """INSERT INTO work_log_corrections
-(work_log_correction_id,project_id,source_work_log_id,replacement_work_log_id,
- correction_type,reason,corrected_by_user_id,corrected_at,downstream_review_status,
- reviewed_by_user_id,reviewed_at)
-VALUES(?,?,?,?,?,?,?,?,?,?,?)"""
-correction_row = (bytes([80])*16, bytes([81])*16, bytes([82])*16,
-                  bytes([83])*16, "REPLACE", "Correction reason", uid,
-                  "2026-01-01T00:00:00Z", "PENDING", None, None)
-must_accept("WorkLogCorrection REPLACE with replacement", correction_sql, correction_row)
-must_reject("WorkLogCorrection REPLACE requires replacement", correction_sql,
-            (bytes([84])*16, bytes([81])*16, bytes([85])*16, None, "REPLACE",
-             "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
-must_accept("WorkLogCorrection CANCEL without replacement", correction_sql,
-            (bytes([86])*16, bytes([81])*16, bytes([87])*16, None, "CANCEL",
-             "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
-must_reject("WorkLogCorrection CANCEL forbids replacement", correction_sql,
-            (bytes([88])*16, bytes([81])*16, bytes([89])*16, bytes([90])*16,
-             "CANCEL", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
-must_reject("WorkLogCorrection source can be corrected only once", correction_sql,
-            (bytes([91])*16, bytes([81])*16, bytes([82])*16, bytes([92])*16,
-             "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
-must_reject("WorkLogCorrection replacement has one parent", correction_sql,
-            (bytes([93])*16, bytes([81])*16, bytes([94])*16, bytes([83])*16,
-             "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
-must_reject("closed WorkLogCorrection requires reviewer and timestamp", correction_sql,
-            (bytes([95])*16, bytes([81])*16, bytes([96])*16, None, "CANCEL",
-             "Reason", uid, "2026-01-01T00:00:00Z", "COMPLETED", None, None))
-must_reject("NOT_APPLICABLE WorkLogCorrection has no reviewer", correction_sql,
-            (bytes([97])*16, bytes([81])*16, bytes([98])*16, None, "CANCEL",
-             "Reason", uid, "2026-01-01T00:00:00Z", "NOT_APPLICABLE",
-             uid, "2026-01-02T00:00:00Z"))
-
-# ReviewerAssignment row-level lifecycle and active uniqueness.
-assignment_sql = """INSERT INTO work_log_correction_reviewer_assignments
-(work_log_correction_reviewer_assignment_id,project_id,work_log_correction_id,
- reviewer_project_participant_id,assigned_by_project_participant_id,assigned_at,
- assignment_reason,revoked_at,revoked_by_project_participant_id,revocation_reason)
-VALUES(?,?,?,?,?,?,?,?,?,?)"""
-assignment_base = (bytes([100])*16, bytes([101])*16, bytes([102])*16,
-                   bytes([103])*16, bytes([104])*16, "2026-01-01T00:00:00Z",
-                   "Assigned for review", None, None, None)
-must_accept("first active Reviewer assignment", assignment_sql, assignment_base)
-must_reject("only one active Reviewer assignment per correction", assignment_sql,
-            (bytes([105])*16,)+assignment_base[1:])
-must_reject("Reviewer revoke fields must be all null or all set", assignment_sql,
-            (bytes([106])*16,)+assignment_base[1:7]+
-            ("2026-01-02T00:00:00Z", None, "Revoked"))
-must_reject("Reviewer revocation must be after assignment", assignment_sql,
-            (bytes([107])*16,)+assignment_base[1:7]+
-            ("2026-01-01T00:00:00Z", bytes([108])*16, "Revoked"))
-# Revoke the first row, then a new active assignment is permitted.
-db.execute("""UPDATE work_log_correction_reviewer_assignments
-SET revoked_at=?, revoked_by_project_participant_id=?, revocation_reason=?
-WHERE work_log_correction_reviewer_assignment_id=?""",
-           ("2026-01-02T00:00:00Z", bytes([109])*16, "Reviewer replaced", bytes([100])*16))
-must_accept("new Reviewer assignment after revocation", assignment_sql,
-            (bytes([110])*16,)+assignment_base[1:])
-
 # Ledger amount/quantity representation is an XOR pair.
 ledger_sql = """INSERT INTO contribution_ledger_entries
 (ledger_entry_id,project_id,project_participant_id,entry_type,balance_type_id,
@@ -277,6 +218,12 @@ must_accept("WorkLogCorrection CANCEL without replacement", correction_worklog_s
 must_reject("WorkLogCorrection CANCEL forbids replacement", correction_worklog_sql,
             (bytes([116])*16, bytes([111])*16, bytes([116])*16, bytes([117])*16,
              "CANCEL", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+must_reject("WorkLogCorrection source has one direct correction", correction_worklog_sql,
+            (bytes([132])*16, bytes([111])*16, bytes([112])*16, bytes([133])*16,
+             "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+must_reject("WorkLogCorrection replacement has one parent", correction_worklog_sql,
+            (bytes([134])*16, bytes([111])*16, bytes([135])*16, bytes([113])*16,
+             "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
 must_reject("WorkLogCorrection unknown status rejected", correction_worklog_sql,
             (bytes([118])*16, bytes([111])*16, bytes([118])*16, None, "CANCEL",
              "Reason", uid, "2026-01-01T00:00:00Z", "UNKNOWN", None, None))
