@@ -355,11 +355,11 @@ db.execute("UPDATE governance_policies SET valid_to=NULL WHERE governance_policy
 
 decision_sql="""INSERT INTO governance_decisions
 (governance_decision_id,project_id,governance_policy_id,decision_type,subject,description,
- options,current_round_no,status,opened_at,voting_deadline,closed_at,result,close_reason,
+ options,current_round_no,status,opened_at,voting_deadline,overall_voting_deadline,closed_at,result,close_reason,
  created_by_user_id,closed_by_user_id)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
 decision_base=(bytes([170])*16,bytes([167])*16,bytes([171])*16,"TEST","Decision",None,
-               '{"schema_version":1,"options":[{"key":"A","label":"Option A"},{"key":"B","label":"Option B"}]}',1,"DRAFT",None,None,None,None,None,uid,None)
+               '{"schema_version":1,"options":[{"key":"A","label":"Option A"},{"key":"B","label":"Option B"}]}',1,"DRAFT",None,None,None,None,None,None,uid,None)
 must_accept("GovernanceDecision initial round",decision_sql,decision_base)
 default_decision_id = bytes([195])*16
 must_accept("GovernanceDecision defaults current_round_no to one",
@@ -391,10 +391,10 @@ must_reject("GovernanceDecision options require unique keys",decision_sql,
 must_reject("GovernanceDecision OPEN requires opening timestamp and deadline",decision_sql,
             (bytes([180])*16,)+decision_base[1:8]+("OPEN",)+decision_base[9:])
 must_reject("GovernanceDecision CLOSED requires structured result",decision_sql,
-            (bytes([181])*16,)+decision_base[1:8]+("CLOSED",)+("2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",None,None)+decision_base[14:])
+            (bytes([181])*16,)+decision_base[1:8]+("CLOSED",)+("2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","2026-01-20T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",None,None)+decision_base[15:])
 must_reject("GovernanceDecision CLOSED requires explicit NO_WINNER or WINNER result",decision_sql,
-            (bytes([182])*16,)+decision_base[1:8]+("CLOSED",)+("2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",'{"schema_version":1,"outcome":"NO_QUORUM"}',None)+decision_base[14:])
-opened_decision=(bytes([183])*16,)+decision_base[1:8]+("OPEN","2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",None,None,None)+decision_base[14:]
+            (bytes([182])*16,)+decision_base[1:8]+("CLOSED",)+("2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","2026-01-20T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",'{"schema_version":1,"outcome":"NO_QUORUM"}',None)+decision_base[15:])
+opened_decision=(bytes([183])*16,)+decision_base[1:8]+("OPEN","2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","2026-01-20T00:00:00.000000Z",None,None,None)+decision_base[15:]
 must_accept("GovernanceDecision valid OPEN lifecycle row",decision_sql,opened_decision)
 must_reject("GovernanceDecision cannot change its fixed deadline", 
             "UPDATE governance_decisions SET voting_deadline=? WHERE governance_decision_id=?",
