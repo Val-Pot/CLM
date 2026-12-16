@@ -684,8 +684,7 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   decision_type TEXT COLLATE BINARY NOT NULL CHECK (decision_type IS NULL OR length(decision_type)<=64) CHECK (decision_type IS NULL OR decision_type NOT GLOB '*[^ -~]*'),
   subject TEXT NOT NULL CHECK (subject IS NULL OR length(subject)<=200),
   description TEXT,
-  options TEXT NOT NULL CHECK (
-    CASE WHEN json_valid(options) THEN
+  options TEXT NOT NULL CHECK (json_valid(options) AND CASE WHEN json_valid(options) THEN
       json_type(options)='object'
       AND json_type(options,'$.schema_version')='integer'
       AND json_extract(options,'$.schema_version')=1
@@ -698,9 +697,7 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   opened_at TEXT CHECK (opened_at IS NULL OR (length(opened_at)=27 AND opened_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(opened_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(opened_at,1,19))=substr(opened_at,1,19))),
   voting_deadline TEXT CHECK (voting_deadline IS NULL OR (length(voting_deadline)=27 AND voting_deadline GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(voting_deadline,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(voting_deadline,1,19))=substr(voting_deadline,1,19))),
   closed_at TEXT CHECK (closed_at IS NULL OR (length(closed_at)=27 AND closed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(closed_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(closed_at,1,19))=substr(closed_at,1,19))),
-  result TEXT CHECK (
-    CASE WHEN result IS NULL THEN 1
-    WHEN json_valid(result) THEN
+  result TEXT CHECK (result IS NULL OR (json_valid(result) AND CASE WHEN json_valid(result) THEN
       json_type(result)='object'
       AND json_type(result,'$.schema_version')='integer'
       AND json_extract(result,'$.schema_version')=1
@@ -713,8 +710,7 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
         (json_extract(result,'$.outcome')='NO_WINNER'
           AND (json_type(result,'$.option_key') IS NULL OR json_type(result,'$.option_key')='null'))
       )
-    ELSE 0 END
-  ),
+    ELSE 0 END)),
   close_reason TEXT,
   created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
   closed_by_user_id BLOB CHECK (closed_by_user_id IS NULL OR (typeof(closed_by_user_id)='blob' AND length(closed_by_user_id)=16)),
