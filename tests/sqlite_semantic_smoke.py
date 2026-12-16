@@ -1,4 +1,5 @@
 import sqlite3
+from decimal import Decimal
 from pathlib import Path
 
 DDL = Path("db/sqlite/schema.sql").read_text(encoding="utf-8")
@@ -783,6 +784,17 @@ def fk_must_accept(label, sql, params=()):
     except sqlite3.IntegrityError as exc:
         raise AssertionError(f"{label}: valid row rejected: {exc}") from exc
 
+def assert_guard_clean(label, sql, params=()):
+    rows = fk_db.execute(sql, params).fetchall()
+    if rows:
+        raise AssertionError(f"{label}: command guard flagged valid fixture rows: {rows!r}")
+
+def assert_guard_flags(label, sql, params=()):
+    rows = fk_db.execute(sql, params).fetchall()
+    if not rows:
+        raise AssertionError(f"{label}: command guard did not detect invalid fixture")
+    return rows
+
 fk_user = bytes([200])*16
 fk_workspace = bytes([201])*16
 fk_project = bytes([202])*16
@@ -897,6 +909,67 @@ fk_must_reject("ContributionSource cross-InputValue",source_sql,(bytes([5])*16,c
 fk_must_reject("ContributionSource missing allocation",source_sql,(bytes([6])*16,c_a,fk_input,value_a,None,"HOUR","PRIMARY"))
 fk_must_reject("ContributionSource allocation without InputValue",source_sql,(bytes([7])*16,c_a,fk_input,None,"5","HOUR","PRIMARY"))
 
+# Command-level ContributionSource invariants. The DDL proves the selected
+# InputValue belongs to the declared Input, but not the full identity chain,
+# unit equality or aggregate allocation ceiling.
+const_source_identity_guard = """
+SELECT cs.contribution_source_id
+FROM contribution_sources cs
+JOIN contributions c ON c.contribution_id=cs.contribution_id
+JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+WHERE c.project_id<>i.project_id
+   OR c.project_participant_id<>i.project_participant_id
+   OR c.contribution_type_id<>i.contribution_type_id
+"""
+const_source_unit_guard = """
+SELECT cs.contribution_source_id
+FROM contribution_sources cs
+JOIN contribution_input_values iv
+  ON iv.contribution_input_id=cs.contribution_input_id
+ AND iv.contribution_input_value_id=cs.contribution_input_value_id
+WHERE cs.contribution_input_value_id IS NOT NULL AND cs.unit<>iv.unit
+"""
+assert_guard_clean("ContributionSource identity and unit guards accept valid rows",
+                   const_source_identity_guard)
+assert_guard_clean("ContributionSource unit guard accepts valid rows",const_source_unit_guard)
+# Deliberately create a Contribution with a different participant/type and
+# show that the current physical FK set alone does not reject its source row.
+fk_must_accept("Contribution fixture with alternate identity",
+               contrib_sql,(bytes([252])*16,fk_project,participant2,type2,
+                            "2026-01-04T00:00:00.000000Z","ACTIVE",
+                            "2026-01-04T00:00:00.000000Z",None))
+fk_must_accept("ContributionSource cross-identity row passes only physical FKs",
+               source_sql,(bytes([253])*16,bytes([252])*16,fk_input,value_a,
+                           "1","HOUR","PRIMARY"))
+assert_guard_flags("ContributionSource command guard detects Project/Participant/Type mismatch",
+                   const_source_identity_guard)
+fk_must_accept("ContributionSource unit mismatch passes row-local DDL",
+               source_sql,(bytes([254])*16,c_a,fk_input,value_a,"1","MINUTE","PRIMARY"))
+assert_guard_flags("ContributionSource command guard detects unit mismatch",
+                   const_source_unit_guard)
+# Exact Decimal aggregation is performed in Python, not SQLite REAL/CAST.
+fk_must_accept("ContributionSource second partial allocation",
+               source_sql,(bytes([255])*16,c_b,fk_input,value_a,"6","HOUR","SECONDARY"))
+allocation_rows = fk_db.execute("""
+SELECT cs.contribution_input_value_id, iv.value, cs.allocated_value
+FROM contribution_sources cs
+JOIN contributions c ON c.contribution_id=cs.contribution_id
+JOIN contribution_input_values iv
+  ON iv.contribution_input_id=cs.contribution_input_id
+ AND iv.contribution_input_value_id=cs.contribution_input_value_id
+WHERE c.status='ACTIVE' AND cs.contribution_input_value_id IS NOT NULL
+ORDER BY cs.contribution_input_value_id
+""").fetchall()
+allocation_totals = {}
+allocation_limits = {}
+for value_id, source_value, allocated in allocation_rows:
+    allocation_totals[value_id] = allocation_totals.get(value_id, Decimal("0")) + Decimal(allocated)
+    allocation_limits[value_id] = Decimal(source_value)
+if any(total > allocation_limits[value_id] for value_id,total in allocation_totals.items()):
+    pass  # The deliberate 5 + 6 > 10 case below is asserted explicitly.
+else:
+    raise AssertionError("ContributionSource aggregate allocation guard failed to detect over-allocation")
+
 # ContributionValuation supersedes is linear and non-self-referential.
 valuation_sql="""INSERT INTO contribution_valuations
 (contribution_valuation_id,contribution_id,amount,currency_or_unit,valuation_basis,valued_at,
@@ -1010,6 +1083,29 @@ must_reject("GovernanceVote participant absent from electorate snapshot",
                           "2026-01-01T00:00:00.000000Z",None,"ACTIVE","A","1.0",None,uid,
                           "2026-01-01T00:00:00.000000Z"))
 
+# Command-level vote guard: applied weight must equal the immutable electorate
+# snapshot and the value must be one of the decision's stored option keys.
+vote_guard_sql = """
+SELECT v.governance_vote_id
+FROM governance_votes v
+JOIN governance_decisions d ON d.governance_decision_id=v.governance_decision_id
+JOIN governance_electorate_entries e
+  ON e.governance_decision_id=v.governance_decision_id
+ AND e.project_participant_id=v.project_participant_id
+WHERE v.vote_status='ACTIVE'
+  AND (v.applied_weight <> e.applied_weight
+       OR NOT EXISTS (
+         SELECT 1 FROM json_each(json_extract(d.options,'$.options')) opt
+         WHERE opt.value=v.vote_value
+       ))
+"""
+assert_guard_clean("GovernanceVote matches electorate weight and option",vote_guard_sql)
+fk_must_accept("GovernanceVote row with invalid snapshot values is physically insertable",
+               vote_fk_sql,(bytes([241])*16,fk_decision,2,participant_a,1,
+                            "2026-01-02T00:00:00.000000Z",None,"ACTIVE","UNKNOWN","2.0",None,uid,
+                            "2026-01-02T00:00:00.000000Z"))
+assert_guard_flags("GovernanceVote command guard detects weight and option mismatch",vote_guard_sql)
+
 for worklog_id, project_id, participant_id, user_id in (
     (worklog_a1, project_a, participant_a, uid),
     (worklog_a2, project_a, participant_a, uid),
@@ -1117,6 +1213,44 @@ must_reject(
     (bytes([228])*16, project_a, bytes([229])*16, bytes([230])*16,
      fk_ledger_b, "Cross-Project replacement", uid, "2026-01-01T00:00:00.000000Z"),
 )
+
+# Command-level LedgerCorrection compatibility guard. Composite FKs enforce
+# Project scope; participant, balance type and unit/currency compatibility
+# still require the correction command.
+fk_must_accept("FK fixture second BalanceType",
+               "INSERT INTO balance_types(balance_type_id,code,name,status) VALUES(?,?,?,?)",
+               (bytes([231])*16,"OTHER_BALANCE","Other balance","ACTIVE"))
+fk_must_accept("LedgerEntry same Project but incompatible correction dimensions",
+               fk_ledger_entry_sql,
+               (bytes([232])*16,project_a,participant_a,"ADJUSTMENT",bytes([231])*16,
+                "1","MINUTE",None,None,"2026-01-02T00:00:00.000000Z",
+                "2026-01-02T00:00:00.000000Z","mismatch-reference",uid))
+ledger_correction_guard_sql = """
+SELECT lc.ledger_correction_id
+FROM contribution_ledger_corrections lc
+JOIN contribution_ledger_entries s ON s.ledger_entry_id=lc.source_entry_id
+JOIN contribution_ledger_entries r ON r.ledger_entry_id=lc.reversal_entry_id
+LEFT JOIN contribution_ledger_entries p ON p.ledger_entry_id=lc.replacement_entry_id
+WHERE s.project_id<>r.project_id
+   OR s.project_id<>lc.project_id
+   OR s.project_participant_id<>r.project_participant_id
+   OR s.balance_type_id<>r.balance_type_id
+   OR (s.unit IS NOT r.unit)
+   OR (s.currency IS NOT r.currency)
+   OR (p.ledger_entry_id IS NOT NULL AND (
+       s.project_participant_id<>p.project_participant_id
+       OR s.balance_type_id<>p.balance_type_id
+       OR s.unit IS NOT p.unit
+       OR s.currency IS NOT p.currency))
+"""
+assert_guard_clean("LedgerCorrection legs share participant/balance/unit dimensions",
+                   ledger_correction_guard_sql)
+fk_must_accept("LedgerCorrection incompatible same-Project reversal passes physical FKs",
+               fk_ledger_correction_sql,
+               (bytes([233])*16,project_a,fk_ledger_a_source,bytes([232])*16,
+                None,"Deliberate dimension mismatch",uid,"2026-01-03T00:00:00.000000Z"))
+assert_guard_flags("LedgerCorrection command guard detects incompatible legs",
+                   ledger_correction_guard_sql)
 
 # Secondary access-path index inventory: exact source-spec column order.
 # Presence is checked here; optimizer plans and write costs are not.
@@ -1363,4 +1497,4 @@ print("FK_STRUCTURAL_AUDIT=PASS")
 print("APPEND_ONLY_AUDIT=PASS")
 print(f"APPEND_ONLY_TRIGGERS={trigger_count}")
 print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
-print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,VALUATION_LINEAGE,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
+print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
