@@ -1832,6 +1832,80 @@ val_db.execute("UPDATE contribution_inputs SET agreement_contribution_rule_id=? 
 val_db.execute("UPDATE contribution_valuations SET agreement_version_id=? WHERE contribution_valuation_id=?",
                (v_version_other,v_valuation))
 valuation_assert_flags("ContributionValuation rejects AgreementVersion from another Project",2)
+# MeasurementRecord eligibility: BASIC forbids measurement; EXTENDED/FULL require
+# measurement_required=1 and the exact MethodVersion selected by the source rule.
+v_method, v_method_version = bytes([80])*16, bytes([81])*16
+val_exec("Measurement eligibility fixture method",
+         "INSERT INTO measurement_methods(measurement_method_id,code,name,status) VALUES(?,?,?,?)",
+         (v_method,"MEASURE_TEST","Measurement test","ACTIVE"))
+val_exec("Measurement eligibility fixture MethodVersion",
+         """INSERT INTO method_versions
+         (method_version_id,measurement_method_id,version_no,status,definition,valid_from,
+          valid_to,created_at,created_by_user_id)
+         VALUES(?,?,?,?,?,?,?,?,?)""",
+         (v_method_version,v_method,1,"ACTIVE",'{"schema_version":1}',
+          "2026-01-01",None,v_time,v_user))
+val_db.execute("""UPDATE agreement_contribution_rules
+SET method_version_id=?,measurement_required=1
+WHERE agreement_contribution_rule_id IN (?,?)""",
+               (v_method_version,v_rule_a,v_rule_b))
+v_measurement_a,v_measurement_b=bytes([82])*16,bytes([83])*16
+for measurement_id,input_id in ((v_measurement_a,v_input_a),(v_measurement_b,v_input_b)):
+    val_exec("Measurement eligibility fixture MeasurementRecord",
+             """INSERT INTO measurement_records
+             (measurement_record_id,project_id,contribution_input_id,method_version_id,
+              measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+              supersedes_measurement_record_id)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+             (measurement_id,v_project,input_id,v_method_version,"1","HOUR",
+              v_time,v_time,"ACTIVE",v_user,None))
+measurement_guard_sql = """
+SELECT mr.measurement_record_id
+FROM measurement_records mr
+JOIN contribution_inputs i ON i.contribution_input_id=mr.contribution_input_id
+LEFT JOIN contribution_input_profile_assignments pa
+  ON pa.contribution_input_id=i.contribution_input_id
+ AND pa.valid_from<=i.submitted_at
+ AND (pa.valid_to IS NULL OR i.submitted_at<pa.valid_to)
+LEFT JOIN project_process_profile_versions ppv
+  ON ppv.project_process_profile_version_id=pa.project_process_profile_version_id
+LEFT JOIN agreement_contribution_rules r
+  ON r.agreement_contribution_rule_id=i.agreement_contribution_rule_id
+WHERE mr.measurement_record_id IN (?,?)
+  AND (ppv.profile_code IS NULL OR ppv.profile_code='BASIC'
+       OR r.measurement_required<>1 OR r.method_version_id IS NULL
+       OR mr.method_version_id<>r.method_version_id)
+"""
+measurement_ids=(v_measurement_a,v_measurement_b)
+if val_db.execute(measurement_guard_sql,measurement_ids).fetchall():
+    raise AssertionError("Valid EXTENDED/FULL MeasurementRecord fixture was rejected")
+# BASIC profile is not eligible even if the rule and method are otherwise valid.
+val_db.execute("""UPDATE contribution_input_profile_assignments
+SET project_process_profile_version_id=?
+WHERE contribution_input_id=?""",(v_profile_extended,v_input_b))
+# Add a BASIC version and switch the historical assignment for Input B.
+v_profile_basic=bytes([84])*16
+val_exec("Measurement eligibility BASIC profile",
+         """INSERT INTO project_process_profile_versions
+         (project_process_profile_version_id,project_id,version_no,profile_code,
+          specification_revision,valid_from,created_by_user_id,created_at,reason)
+         VALUES(?,?,?,?,?,?,?,?,?)""",
+         (v_profile_basic,v_project,3,"BASIC","TEST",v_time,v_user,v_time,"Fixture"))
+val_db.execute("""UPDATE contribution_input_profile_assignments
+SET project_process_profile_version_id=?
+WHERE contribution_input_id=?""",(v_profile_basic,v_input_b))
+if not val_db.execute(measurement_guard_sql,measurement_ids).fetchall():
+    raise AssertionError("BASIC profile command guard failed to reject MeasurementRecord")
+val_db.execute("""UPDATE contribution_input_profile_assignments
+SET project_process_profile_version_id=?
+WHERE contribution_input_id=?""",(v_profile_full,v_input_b))
+# A source rule with measurement_required=0 makes the MeasurementRecord ineligible.
+val_db.execute("UPDATE agreement_contribution_rules SET measurement_required=0,method_version_id=NULL WHERE agreement_contribution_rule_id=?",
+               (v_rule_b,))
+val_db.execute("UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+               (v_rule_b,v_input_b))
+if not val_db.execute(measurement_guard_sql,measurement_ids).fetchall():
+    raise AssertionError("measurement_required command guard failed to reject MeasurementRecord")
 val_db.close()
 
 print("SEMANTIC_SMOKE=PASS")
@@ -1839,4 +1913,4 @@ print("FK_STRUCTURAL_AUDIT=PASS")
 print("APPEND_ONLY_AUDIT=PASS")
 print(f"APPEND_ONLY_TRIGGERS={trigger_count}")
 print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
-print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
+print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,MEASUREMENT_PROFILE_RULE_METHOD_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
