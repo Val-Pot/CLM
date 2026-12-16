@@ -220,13 +220,13 @@
 | decision_type | VARCHAR(64) ASCII | NO | Код категории |
 | subject | VARCHAR(200) | NO | |
 | description | LONGTEXT | YES | |
-| options | JSON | NO | Исходный полный набор вариантов, object/array согласно schema |
+| options | JSON | NO | Object: `schema_version=1`, непустой `options` array; каждый элемент `{key,label}`, key уникален и стабилен, label непустой |
 | current_round_no | INT UNSIGNED | NO | >= 1; default 1 |
-| status | VARCHAR(32) ASCII | NO | Каталог жизненного цикла уточнить |
+| status | VARCHAR(32) ASCII | NO | `DRAFT` / `OPEN` / `CLOSED`; переходы DRAFT→OPEN→CLOSED, без CANCELLED в MVP |
 | opened_at | DATETIME(6) | YES | UTC; обязателен при открытии |
 | voting_deadline | DATETIME(6) | YES | UTC; обязателен для открытого голосования |
 | closed_at | DATETIME(6) | YES | UTC |
-| result | JSON | YES | Структурированный итог; schema/version |
+| result | JSON | YES | NULL до CLOSED; при CLOSED обязателен object `schema_version=1`, outcome WINNER + option_key либо NO_WINNER без option_key |
 | close_reason | TEXT | YES | |
 | created_by_user_id | BINARY(16) | NO | FK → users |
 | closed_by_user_id | BINARY(16) | YES | FK → users; NULL для автоматического закрытия системой |
@@ -234,7 +234,7 @@
 Ограничения:
 - GovernancePolicy принадлежит тому же Project; составной FK по (project_id, governance_policy_id) обеспечивает это на уровне БД.
 - Открытое решение фиксирует конкретную версию Policy; более поздняя Policy не меняет расчёт.
-- opened_at и voting_deadline обязательны при открытом голосовании; deadline > opened_at.
+- DRAFT: opened_at/closed_at/result NULL. OPEN: opened_at и voting_deadline обязательны, deadline > opened_at, closed_at/result NULL. CLOSED: closed_at и структурированный result обязательны; outcome — WINNER или NO_WINNER. Отмена отдельным статусом в MVP не предусмотрена. opened_at и voting_deadline фиксируются при открытии; CLOSED терминален.
 - options — исходный набор, не переписывается при переголосовании. Доступные варианты раунда вычисляются вычитанием снятых вариантов из журнала жеребьёвок.
 - current_round_no увеличивается только атомарно при переходе к новому раунду.
 - Закрытие автоматически выполняется системной командой; closed_by_user_id остаётся NULL. Досрочное закрытие/продление требует отдельного permission, причины и AuditEvent.
@@ -251,7 +251,7 @@
 | governance_decision_id | BINARY(16) | NO | Composite FK (project_id, governance_decision_id) → governance_decisions(project_id, governance_decision_id) |
 | project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants(project_id, project_participant_id) |
 | applied_weight | DECIMAL(p,s) | NO | Снимок веса |
-| eligibility_status | VARCHAR(24) ASCII | NO | ELIGIBLE / NOT_ELIGIBLE либо каталог |
+| eligibility_status | VARCHAR(24) ASCII | NO | Закрытый код: `ELIGIBLE` / `NOT_ELIGIBLE` |
 | eligibility_reason | TEXT | NO | Основание включения/исключения |
 | captured_at | DATETIME(6) | NO | UTC |
 
