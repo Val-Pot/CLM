@@ -558,3 +558,6 @@ CI run **#142**, run ID **49888864152**, commit `9715fcdf68551f4de575236fae556e2
 A separate disposable MySQL 8.4.13 CI workflow now executes the existing Reviewer schema subset DDL, positive seed and negative assertions. Run #1, ID `49889189544`, commit `7f76e0301067333c40eb0036a10effeee6015a2c`: **SUCCESS**. The STORED generated active-assignment key, unique active constraint, CHECK enforcement, revocation metadata/time checks and cross-Project FKs passed. Expected engine errors were 1062, 3819 and 1452.
 
 This is only the six-table Reviewer schema slice, not full CLM MySQL DDL or transaction/concurrency proof. Full scope and limitations: `docs/mysql84/REVIEWER_SCHEMA_SMOKE.md`.
+
+
+Дополнительно: MySQL 8.4.13 двухсессионный race test (workflow #3, run ID `49889671152`, commit `0ab87a0e2d8717a49d80bb9a6c698a15f7688e9f`) подтвердил, что UNIQUE STORED generated active key не допускает две конкурентные active ReviewerAssignment для одной Correction: одна транзакция фиксируется, вторая получает duplicate-key 1062. Это не заменяет Project-anchor lock-order и более широкие multi-command concurrency tests. См. `docs/mysql84/REVIEWER_SCHEMA_SMOKE.md`.
