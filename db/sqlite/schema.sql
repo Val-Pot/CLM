@@ -196,10 +196,10 @@ CREATE TABLE IF NOT EXISTS agreement_parties (
 CREATE TABLE IF NOT EXISTS agreement_versions (
   agreement_version_id BLOB NOT NULL CHECK (agreement_version_id IS NULL OR (typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16)),
   agreement_id BLOB NOT NULL CHECK (agreement_id IS NULL OR (typeof(agreement_id)='blob' AND length(agreement_id)=16)),
-  version_no INTEGER NOT NULL CHECK (version_no>=0),
+  version_no INTEGER NOT NULL CHECK (version_no>0),
   status TEXT NOT NULL CHECK (status IS NULL OR length(status)<=32),
   valid_from TEXT NOT NULL,
-  valid_to TEXT,
+  valid_to TEXT CHECK (valid_to IS NULL OR valid_to>=valid_from),
   raw_agreed_text TEXT NOT NULL,
   parameterized_agreed_text TEXT NOT NULL,
   raw_text_hash TEXT,
@@ -300,14 +300,15 @@ CREATE TABLE IF NOT EXISTS measurement_methods (
 CREATE TABLE IF NOT EXISTS method_versions (
   method_version_id BLOB NOT NULL CHECK (method_version_id IS NULL OR (typeof(method_version_id)='blob' AND length(method_version_id)=16)),
   measurement_method_id BLOB NOT NULL CHECK (measurement_method_id IS NULL OR (typeof(measurement_method_id)='blob' AND length(measurement_method_id)=16)),
-  version_no INTEGER NOT NULL CHECK (version_no>=0),
+  version_no INTEGER NOT NULL CHECK (version_no>0),
   status TEXT NOT NULL CHECK (status IS NULL OR length(status)<=32),
   definition TEXT NOT NULL,
   valid_from TEXT NOT NULL,
-  valid_to TEXT,
+  valid_to TEXT CHECK (valid_to IS NULL OR valid_to>valid_from),
   created_at TEXT NOT NULL,
   created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
   PRIMARY KEY (method_version_id),
+  UNIQUE (measurement_method_id, version_no),
   FOREIGN KEY (measurement_method_id) REFERENCES measurement_methods (measurement_method_id),
   FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
 );
@@ -326,7 +327,11 @@ CREATE TABLE IF NOT EXISTS measurement_records (
   supersedes_measurement_record_id BLOB CHECK (supersedes_measurement_record_id IS NULL OR (typeof(supersedes_measurement_record_id)='blob' AND length(supersedes_measurement_record_id)=16)),
   PRIMARY KEY (measurement_record_id),
   UNIQUE (project_id, measurement_record_id),
+  UNIQUE (contribution_input_id, measurement_record_id),
+  UNIQUE (supersedes_measurement_record_id),
+  CHECK (supersedes_measurement_record_id IS NULL OR supersedes_measurement_record_id<>measurement_record_id),
   FOREIGN KEY (project_id, contribution_input_id) REFERENCES contribution_inputs (project_id, contribution_input_id),
+  FOREIGN KEY (contribution_input_id, supersedes_measurement_record_id) REFERENCES measurement_records (contribution_input_id, measurement_record_id),
   FOREIGN KEY (method_version_id) REFERENCES method_versions (method_version_id),
   FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
 );
