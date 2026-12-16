@@ -37,12 +37,12 @@ def insert_policy(db, policy_id, project_id, uid, version, status, valid_from, v
 def insert_decision(db, decision_id, project_id, policy_id, uid, status, outcome):
     db.execute("""INSERT INTO governance_decisions
       (governance_decision_id,project_id,governance_policy_id,decision_type,subject,
-       options,current_round_no,status,opened_at,voting_deadline,closed_at,result,
+       options,current_round_no,status,opened_at,voting_deadline,overall_voting_deadline,closed_at,result,
        created_by_user_id)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
       (decision_id, project_id, policy_id, "POLICY_APPROVAL", "Approve policy v2",
        '{"schema_version":1,"options":[{"key":"APPROVE","label":"Approve"},{"key":"REJECT","label":"Reject"}]}', 1, status,
-       "2026-01-02T00:00:00.000000Z", "2026-01-03T00:00:00.000000Z",
+       "2026-01-02T00:00:00.000000Z", "2026-01-03T00:00:00.000000Z", "2026-01-12T00:00:00.000000Z",
        "2026-01-04T00:00:00.000000Z" if status == "CLOSED" else None,
        json.dumps({"schema_version": 1, "outcome": "WINNER", "option_key": "APPROVE" if outcome == "APPROVED" else "REJECT"}) if outcome else None, uid))
 
