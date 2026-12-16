@@ -180,8 +180,9 @@ The user approved all four proposals GD-01…GD-04.
 
 ### SQLite changes
 - `db/sqlite/schema.sql`: added row checks for status/lifecycle/result/options and electorate eligibility; added JSON option-entry validation, unique-key validation, immutable original options and Decision lifecycle transition guard.
-- `tests/sqlite_semantic_smoke.py`: added positive/negative probes for the approved catalogues, option schema and duplicate keys, OPEN/CLOSED requirements, terminal closure and immutable deadline.
+- `tests/sqlite_semantic_smoke.py`: positive/negative probes for the approved catalogues, option schema and duplicate keys, OPEN/CLOSED requirements, terminal closure, immutable deadline and vote-option lookup by stable key.
+- `tests/governance_policy_command_smoke.py`: existing Policy approval command fixture now uses the approved options/result v1 contract; positive approval is represented by `WINNER` + `option_key=APPROVE`.
 - ER Model, MySQL Physical Model, command test matrix and correction register updated. Correction register entry: COR-CMD-030.
 
 ### Explicit limits
-The new DDL/test changes are SQLite probes only until the current GitHub Actions run is confirmed. They do not validate MySQL 8.4 JSON/CHECK/trigger compatibility. Command-level electorate completeness, weight capture/equality, vote-version continuity, option availability after draws, cryptographic replay, round atomicity, audit rollback and concurrent serialization remain open. No MySQL runtime or concurrency claim is made.
+GitHub Actions run #169 (`49906284116`), commit `d4b2fff40190f171cad61937558267accf310ef1`, completed SUCCESS: SQLite DDL creation, physical parity, UUID vectors, semantic smoke tests, GovernancePolicy command lifecycle probes and ACL validation all passed. They do not validate MySQL 8.4 JSON/CHECK/trigger compatibility. Command-level electorate completeness, weight capture/equality, vote-version continuity, option availability after draws, cryptographic replay, round atomicity, audit rollback and concurrent serialization remain open. No MySQL runtime or concurrency claim is made.
