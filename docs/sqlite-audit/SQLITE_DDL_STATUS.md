@@ -506,3 +506,10 @@ Added isolated command-level test fixtures for:
 Positive and negative cases pass. CI run **#125**, run ID **49886204953**, commit `d83901ea047b7eca6d7052270c4772fcc3409ec1`: **SUCCESS**. Full physical parity, semantic smoke, 152 FK structural checks and 10 append-only triggers passed.
 
 See `COMMAND_INVARIANT_TEST_AUDIT.md`. These tests exercise command predicates only; the production command layer, ACL checks and InnoDB serialization remain separate implementation/engine gates.
+
+
+## VerificationRecord and Acceptance actor checks — 16.12.2026
+
+Added command-level probes for actor Project membership, Participant-to-User correspondence and self-verification/self-acceptance exclusion. Valid external actor passes; mismatched User/Participant and self-acceptance are detected. Full reviewer/decider ACL remains outside the physical schema.
+
+See `COMMAND_INVARIANT_TEST_AUDIT.md`. CI run #126 passed on commit `d7c67a53741fd94bcc8060006ed9b50f8913c626`; a fresh run is required for the subsequent branch HEAD.
