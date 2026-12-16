@@ -88,6 +88,140 @@ must_reject("pending review item cannot contain replacement",
             VALUES(?,?,?,?)""",
             (bytes([19])*16, base[1], "MEASUREMENT", bytes([20])*16))
 
+
+# Exhaustive ReviewItem stage/source/replacement CHECK and uniqueness coverage.
+review_source_cols = {
+    "MEASUREMENT": "source_measurement_record_id",
+    "VERIFICATION": "source_verification_record_id",
+    "ACCEPTANCE": "source_acceptance_id",
+    "CONTRIBUTION": "source_contribution_id",
+    "VALUATION": "source_contribution_valuation_id",
+    "LEDGER": "source_ledger_entry_id",
+}
+review_replacement_cols = {
+    "MEASUREMENT": "replacement_measurement_record_id",
+    "VERIFICATION": "replacement_verification_record_id",
+    "ACCEPTANCE": "replacement_acceptance_id",
+    "CONTRIBUTION": "replacement_contribution_id",
+    "VALUATION": "replacement_contribution_valuation_id",
+    "LEDGER": "ledger_correction_id",
+}
+review_all_source_cols = list(review_source_cols.values())
+review_all_replacement_cols = list(review_replacement_cols.values())
+review_item_cols = [
+    "work_log_correction_review_item_id", "work_log_correction_id", "stage_code",
+    *review_all_source_cols, *review_all_replacement_cols,
+    "decision", "rationale", "reviewed_by_user_id", "reviewed_at",
+]
+review_item_sql = (
+    "INSERT INTO work_log_correction_review_items ("
+    + ",".join(review_item_cols)
+    + ") VALUES("
+    + ",".join("?" for _ in review_item_cols)
+    + ")"
+)
+
+def review_item_values(item_id, correction_id, stage, source_col=None,
+                       replacement_col=None, decision="REVISED", rationale=None):
+    values = {
+        "work_log_correction_review_item_id": bytes([item_id]) * 16,
+        "work_log_correction_id": bytes([correction_id]) * 16,
+        "stage_code": stage,
+        "decision": decision,
+        "rationale": rationale,
+        "reviewed_by_user_id": uid if decision is not None else None,
+        "reviewed_at": "2026-01-01T00:00:00Z" if decision is not None else None,
+    }
+    for col in review_all_source_cols + review_all_replacement_cols:
+        values[col] = None
+    if source_col:
+        values[source_col] = bytes([item_id + 1]) * 16
+    if replacement_col:
+        values[replacement_col] = bytes([item_id + 2]) * 16
+    return tuple(values[col] for col in review_item_cols)
+
+for item_no, stage in enumerate(review_source_cols, start=230):
+    must_accept(
+        f"ReviewItem REVISED stage mapping {stage}",
+        review_item_sql,
+        review_item_values(item_no, 220, stage,
+                           review_source_cols[stage], review_replacement_cols[stage]),
+    )
+
+must_reject(
+    "ReviewItem rejects source column for wrong stage",
+    review_item_sql,
+    review_item_values(240, 221, "VERIFICATION",
+                       "source_measurement_record_id", "replacement_verification_record_id"),
+)
+must_reject(
+    "ReviewItem rejects replacement column for wrong stage",
+    review_item_sql,
+    review_item_values(241, 222, "MEASUREMENT",
+                       "source_measurement_record_id", "replacement_verification_record_id"),
+)
+multi_source_values = list(review_item_values(
+    242, 223, "MEASUREMENT", "source_measurement_record_id",
+    "replacement_measurement_record_id"))
+multi_source_values[review_item_cols.index("source_verification_record_id")] = bytes([243]) * 16
+must_reject("ReviewItem rejects multiple source identities", review_item_sql, tuple(multi_source_values))
+must_reject(
+    "ReviewItem rejects unknown stage",
+    review_item_sql,
+    review_item_values(244, 224, "UNKNOWN", decision="NO_EXISTING_RESULT"),
+)
+must_reject(
+    "ReviewItem REVISED requires replacement for every stage",
+    review_item_sql,
+    review_item_values(245, 225, "LEDGER", "source_ledger_entry_id"),
+)
+must_accept(
+    "ReviewItem NO_CHANGE_REQUIRED requires source and rationale",
+    review_item_sql,
+    review_item_values(246, 226, "VALUATION", "source_contribution_valuation_id",
+                       decision="NO_CHANGE_REQUIRED", rationale="No change required"),
+)
+must_reject(
+    "ReviewItem NO_CHANGE_REQUIRED requires rationale",
+    review_item_sql,
+    review_item_values(247, 227, "VALUATION", "source_contribution_valuation_id",
+                       decision="NO_CHANGE_REQUIRED"),
+)
+must_reject(
+    "ReviewItem NO_CHANGE_REQUIRED forbids replacement",
+    review_item_sql,
+    review_item_values(248, 228, "ACCEPTANCE", "source_acceptance_id",
+                       "replacement_acceptance_id", decision="NO_CHANGE_REQUIRED",
+                       rationale="No change required"),
+)
+must_reject(
+    "ReviewItem NOT_APPLICABLE forbids source",
+    review_item_sql,
+    review_item_values(249, 229, "CONTRIBUTION", "source_contribution_id",
+                       decision="NOT_APPLICABLE", rationale="Not applicable"),
+)
+must_reject(
+    "ReviewItem decision requires reviewer and timestamp",
+    review_item_sql,
+    review_item_values(250, 230, "MEASUREMENT", decision="NO_EXISTING_RESULT"),
+)
+must_accept(
+    "ReviewItem pending stage-level row",
+    review_item_sql,
+    review_item_values(251, 231, "LEDGER", decision=None),
+)
+must_reject(
+    "ReviewItem one stage-level row per correction and stage",
+    review_item_sql,
+    review_item_values(252, 231, "LEDGER", decision=None),
+)
+must_reject(
+    "ReviewItem one source identity per correction and stage",
+    review_item_sql,
+    review_item_values(253, 232, "MEASUREMENT",
+                       "source_measurement_record_id", "replacement_measurement_record_id"),
+)
+
 # Active lock is unique per typed resource; released locks may be followed by a new lock.
 lock_cols = """(review_lock_id,work_log_correction_id,resource_type,resource_id,
  contribution_input_id,acquired_at,released_at)"""
