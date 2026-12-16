@@ -51,5 +51,5 @@
 
 - DDL пересобран после исправления извлечения вложенных секций спецификации и разрешения FK на родительские PK.
 - Добавлен GitHub Actions workflow `.github/workflows/sqlite-schema-check.yml` для запуска DDL в SQLite in-memory и выполнения `integrity_check` / `foreign_key_check`; ожидаемое количество таблиц — 54.
-- На момент последней проверки GitHub Actions run для проверяемого commit не возвращён. Поэтому runtime PASS пока НЕ ПОДТВЕРЖДЁН.
-- До runtime проверки файл остаётся DRAFT / MODEL_DERIVED. Нельзя считать его готовой или полностью эквивалентной MySQL схемой.
+- GitHub Actions run #8 завершился SUCCESS на commit `1d064d4210ebe91cb38a2549b5b1e324b03dd41`: SQLite исполнила весь DDL; создано 54 таблицы; `integrity_check=ok`; `foreign_key_check` не выявил ошибок.
+- Файл остаётся DRAFT / MODEL_DERIVED: успешный синтаксический/runtime smoke не подтверждает все бизнес-инварианты, полноту индексов или эквивалентность MySQL. Нельзя считать его готовой или полностью эквивалентной MySQL схемой.
