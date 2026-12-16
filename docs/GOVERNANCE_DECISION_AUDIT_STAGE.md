@@ -270,3 +270,17 @@ Boundaries adopted for the MVP:
 - AuditEvent, draw, round closure/creation and Decision current-round/deadline update are one transaction.
 
 The 10-round cap and derived hard deadline are MVP safeguards, not a claim that the platform's future policy engine has configurable values. SQLite command probes validate the model; MySQL 8.4 transaction/concurrency gates remain open.
+
+
+### GD-05 — SQLite implementation evidence
+
+Implemented in db/sqlite/schema.sql and tests/governance_decision_command_smoke.py:
+- Added governance_decision_rounds with composite PK, immutable round dates, one-open-round partial UNIQUE index and one-way OPEN → CLOSED guard.
+- Added overall_voting_deadline to GovernanceDecision; voting_deadline mirrors the current round.
+- Enforced a 10-round MVP cap; overall deadline is 10 × first-round duration; subsequent rounds receive the same duration capped by the overall deadline.
+- Updated semantic fixtures and GovernancePolicy approval fixture for the new required deadline field.
+- Updated logical ER and MySQL physical model, command matrix, MySQL 8.4 test plan and correction register.
+
+GitHub Actions #198, run ID 49920812565, commit 2a14d053881a3e337f2e485e5fe72dc6925120c5: SUCCESS. DDL execution, physical specification parity, UUID vectors, semantic smoke, GovernancePolicy command probes, GovernanceDecision command probes and ACL checks all passed.
+
+This is SQLite validation only. MySQL 8.4 DDL compatibility, InnoDB locking, transactional races, concurrent advancement, deadlock recovery and production service implementation remain open.
