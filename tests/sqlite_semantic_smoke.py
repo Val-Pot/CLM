@@ -38,6 +38,8 @@ must_accept("JSON object accepted",
             (bytes([3])*16, bytes([4])*16, "CUSTOM", '{"schema_version":1}'))
 
 # FK enforcement is independently exercised with a missing parent.
+db.commit()
+db.execute("PRAGMA foreign_keys=ON")
 must_reject("FK missing workspace",
             "INSERT INTO workspace_members(workspace_member_id,workspace_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",
             (bytes([5])*16, bytes([6])*16, uid, "ACTIVE", "2026-01-01T00:00:00Z"))
