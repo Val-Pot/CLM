@@ -504,11 +504,6 @@ CREATE TABLE IF NOT EXISTS work_log_correction_reviewer_assignments (
   CHECK (revoked_at IS NULL OR revoked_at > assigned_at)
 );
 
--- At most one active Reviewer assignment per WorkLogCorrection.
--- Historical revoked assignments remain available.
-CREATE UNIQUE INDEX IF NOT EXISTS ux_reviewer_assignment_active_correction
-ON work_log_correction_reviewer_assignments(work_log_correction_id)
-WHERE revoked_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_reviewer_assignment_active_correction ON work_log_correction_reviewer_assignments (work_log_correction_id) WHERE revoked_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS project_decisions (
