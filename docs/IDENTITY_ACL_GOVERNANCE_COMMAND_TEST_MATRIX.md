@@ -82,6 +82,10 @@ Required scenarios:
 ## 6. GovernancePolicy publication and lifecycle
 
 - version_no starts at 1; versions for a Project do not overlap; at most one Policy is active at a time.
+- Status catalogue: DRAFT, APPROVED, PUBLISHED, REJECTED, WITHDRAWN. Transitions: DRAFT → APPROVED → PUBLISHED; DRAFT → REJECTED/WITHDRAWN. PUBLISHED may have a future valid_from; no separate SCHEDULED status.
+- valid_from may be NULL only in DRAFT; it is the effective-from date, not approval/publication timestamp.
+- Actual approval/publication time and actor are recorded in AuditEvent; no duplicate approved_at/published_at/published_by_user_id columns.
+- APPROVED content is immutable; APPROVED → PUBLISHED changes status only. PUBLISHED permits only one valid_to closure by a successor publication. REJECTED/WITHDRAWN are terminal; non-DRAFT rows cannot be deleted.
 - New version is approved by a closed positive GovernanceDecision under the previously active Policy, not by itself.
 - approved_by_decision_id belongs to the same Project and is used for at most one new Policy version.
 - Policy becomes immutable after approval/publication; changes create a new version.
@@ -89,7 +93,7 @@ Required scenarios:
 - Permission governance.policy.manage and AuditEvent are checked and written atomically.
 - decision_rules JSON is validated against a versioned schema; backward compatibility is tested.
 
-**Status:** PARTIAL row-level PASS; publication/overlap/approval semantics NOT EXECUTED.
+**Status:** PARTIAL row-level PASS; SQLite lifecycle probes are tracked in `tests/governance_policy_command_smoke.py`; MySQL 8.4 publication and concurrency remain NOT EXECUTED.
 
 ## 7. GovernanceDecision / Electorate / Vote
 
