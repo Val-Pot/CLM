@@ -350,3 +350,21 @@ CI run **#60** (49879195037), commit `6935582124c317528dafbd7c508750428952ffee`:
 Проведена статическая инвентаризация 380 CHECK выражений в 54 таблицах SQLite относительно пяти физических спецификаций. Создан `docs/sqlite-audit/CHECK_CONSTRAINT_AUDIT.md`: перечислены уже представленные row-local ограничения и отдельно выделены cross-table, cross-row, ACL, lifecycle и transaction invariants, которые CHECK не может надёжно обеспечить.
 
 Новых CHECK/DDL в этом проходе не добавлял: оставшиеся кандидаты зависят от незакрытого каталога статусов GovernancePolicy, точной области append-only защиты или транзакционных правил. В частности, нет триггеров (0); необходимо отдельно определить защиту AuditEvent, LedgerEntry, WorkLogRevision и других исторических таблиц, не блокируя разрешённые статусные переходы.
+
+
+## PK / UNIQUE / FK candidate-key regression checkpoint
+
+The semantic smoke now checks 32 exact ordered candidate-key tuples from the Physical Integrity Matrix and physical specifications. CI run **49879458442** on commit e27b96337f297827952c2a06d3fc6f04a1dd4f42 completed SUCCESS. The same run includes the global FK structural audit: 152 FK constraints, exact ordered PK/UNIQUE target and NO ACTION actions.
+
+Additional schema constraints recorded in the latest DDL checkpoint:
+- ProjectDecision same-Project supersedes FK and self-link/status checks.
+- ProjectDecisionParticipant scoped candidate key and acknowledgement metadata pairing.
+- ProjectProcessProfileVersion per-Project version uniqueness and profile allowlist.
+- ContributionInputProfileAssignment scoped candidate key, valid interval and one-current-row partial UNIQUE.
+- Evidence checksum BLOB(32); scoped candidate keys and pair uniqueness for ContributionInputEvidence/MeasurementEvidence.
+- PD-04 AgreementTerm typed-value CHECK.
+- WorkLog temporal/quantity/status checks and WorkLogRevision change_type allowlist.
+
+The explicit index inventory is now **46**: 41 secondary access-path indexes plus 5 partial/expression UNIQUE indexes. The fifth integrity index is ux_contribution_input_profile_assignment_current. See INDEX_ACCESS_PATH_MATRIX.md.
+
+Remaining: complete semantic review of all unique/prose relationships; type/default/precision parity; MySQL 8.4 clean-install DDL; command, transaction and concurrency tests. The structural SQLite pass does not authorize MySQL production DDL.
