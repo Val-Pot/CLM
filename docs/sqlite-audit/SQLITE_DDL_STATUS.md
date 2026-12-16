@@ -441,3 +441,12 @@ GitHub Actions run **#90**, run ID **49882174526**, commit `0bd01c0e90b42d6cf52e
 The only explicit column default in the current five physical specifications is `governance_decisions.current_round_no DEFAULT 1`; it is present and tested. `created_at` remains application-supplied under the current source wording; no DB default was invented.
 
 Next type-domain pass: BINARY(16)/BINARY(32), BOOLEAN, INT UNSIGNED, JSON/LONGTEXT, BIGINT UNSIGNED and DECIMAL precision/scale boundaries. MySQL 8.4 remains a separate engine-validation stage.
+
+
+## Binary UUID codec and JSON domain follow-up — 16.12.2026
+
+The source specifications explicitly choose UUIDv7 in BINARY(16), canonical RFC byte order, with no time-part swapping. All 211 UUID BINARY(16) columns map to exact 16-byte SQLite BLOB checks; the parity validator now checks this mapping. Added a deterministic reference vector and round-trip test in `tests/uuid_binary_codec_vectors.py`; the workflow runs it. The Python helper is a conformance reference, not yet the production codec shared by application services. Runtime implementation and MySQL round-trip remain release gates. See `UUID_BINARY_CODEC.md`.
+
+JSON audit: nine JSON fields map to SQLite TEXT with JSON validity/root-type checks (eight object roots, one candidates array). Two source-level ambiguities are documented, not guessed away: GovernanceDecision.options says object/array according to schema while SQLite currently enforces object; MethodVersion.definition allows structured JSON object or DSL/LONGTEXT and currently has no representation discriminator. See `JSON_DOMAIN_AUDIT.md`. JSON schema_version/required-key validation remains application-level.
+
+The unsigned/binary physical mapping pass was confirmed by CI run **#106**, run ID **49883043028**, commit `2b8ff2c12e97057f5f56ea0443db4a3c120152f4`: SUCCESS. The current follow-up adds the UUID vector test to CI; its result is pending until the new workflow run completes.
