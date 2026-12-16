@@ -33,7 +33,7 @@
 1. Межстрочные и транзакционные правила: active membership, интервалы, lock order, ACL/delegation, самоприёмка, allocation totals, profile/rule compatibility, Ledger correction lifecycle.
 2. Полные каталоги кодов и seed mappings: они остаются отдельными seed artifacts.
 3. Индексы производительности: нужно перенести только после проверки точных access paths из спецификаций.
-4. Append-only enforcement и triggers: требуют отдельного набора SQLite triggers и тестов.
+4. Append-only enforcement: реализованы узкие SQLite triggers для пяти строго неизменяемых таблиц; остальные lifecycle/versioned records требуют отдельной проверки.
 5. Все FK, которые в исходнике обозначены только как command-level validation, намеренно не превращены в выдуманные FK.
 6. SQLite JSON functions availability зависит от сборки SQLite.
 7. DECIMAL TEXT сохраняет точность, но не обеспечивает числовое сравнение/суммирование обычными SQLite операторами.
@@ -411,3 +411,22 @@ These are SQLite derivative results only. MySQL 8.4 clean-install, trigger/privi
 ## DECIMAL precision/scale backlog — 16.12.2026
 
 Сформирован перечень 13 полей DECIMAL(p,s), для которых исходные спецификации оставляют точность/scale открытыми. Значения p/s не назначались произвольно. Создан `docs/sqlite-audit/DECIMAL_PRECISION_SCALE_REGISTER.md` с доменами, зависимостями, требованиями к диапазону, округлению, единицам и точности. Это следующий блок решений до фиксации MySQL DDL; SQLite TEXT representation не обеспечивает арифметическую проверку DECIMAL.
+
+
+## Physical type / domain parity — итерация 1
+
+По пяти поколоночным спецификациям уточнено отображение физических доменов в SQLite:
+
+- 75 ASCII/code fields получили `COLLATE BINARY` и CHECK, исключающий символы вне печатного ASCII. Это сохраняет регистрозависимую семантику кодов и не позволяет скрыто принимать Unicode/control characters.
+- Три поля валютного кода (`agreement_terms.currency_code`, `contribution_input_values.currency_code`, `contribution_ledger_entries.currency`) проверяют ровно три заглавные ASCII-буквы. Это проверка формы ISO 4217 code, а не проверка существования кода в актуальном ISO registry.
+- 65 полей `DATETIME(6)` проверяют каноническую форму UTC `YYYY-MM-DDTHH:MM:SS.ffffffZ`, включая шесть цифр микросекунд и календарную валидность даты/времени.
+- Четыре поля `DATE` проверяют форму `YYYY-MM-DD` и календарную валидность. Они не смешиваются с timestamp semantics.
+- Для кода, ASCII и temporal domain добавлены positive/negative smoke cases. Значения времени в фикстурах нормализованы к шести знакам микросекунд.
+
+GitHub Actions run **#82**, run ID **49881179899**, commit `6e6a831e70a8265fcb314d6cfa68ebc54beee71f`: **SUCCESS**. DDL execution PASS, 54 tables, integrity_check=ok, foreign_key_check=PASS, semantic smoke PASS, FK structural audit PASS (152 constraints), append-only audit PASS (10 triggers).
+
+Ограничения:
+- SQLite CHECK/strftime не заменяет MySQL 8.4 DATETIME(6) parser и не доказывает timezone/session behavior. Приложение обязано передавать UTC.
+- ASCII constraint охватывает печатный ASCII диапазон; Unicode display names и свободный текст не следует автоматически включать в этот домен.
+- Три буквенных currency code не подтверждают ISO registry membership.
+- Полный аудит точного соответствия каждого VARCHAR length, DECIMAL precision/scale, NULL/NOT NULL и DEFAULT ещё не завершён.
