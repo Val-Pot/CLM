@@ -49,3 +49,36 @@ It does not provide a full CLM schema or establish that these definitions match 
 5. The live database name valpotapov must be confirmed as the intended CLM source rather than inferred from repository context.
 
 No discrepancies were silently reconciled.
+
+
+## 5. Candidate name correspondences — NOT semantic equivalence
+
+The following 21 pairs are only name-based candidates between the legacy SQLite migrations and the MySQL catalogue. They must be compared column-by-column and constraint-by-constraint before any mapping is accepted.
+
+| SQLite migration table | MySQL catalogue candidate | Status |
+|---|---|---|
+| app_user | users | NAME_CANDIDATE_ONLY |
+| workspace | workspaces | NAME_CANDIDATE_ONLY |
+| workspace_member | workspace_members | NAME_CANDIDATE_ONLY |
+| project | projects | NAME_CANDIDATE_ONLY |
+| project_participant | project_participants | NAME_CANDIDATE_ONLY |
+| project_role | project_roles | NAME_CANDIDATE_ONLY |
+| project_role_assignment | project_role_assignments | NAME_CANDIDATE_ONLY |
+| audit_event | audit_events | NAME_CANDIDATE_ONLY |
+| agreement | agreements | NAME_CANDIDATE_ONLY |
+| agreement_party | agreement_parties | NAME_CANDIDATE_ONLY |
+| agreement_version | agreement_versions | NAME_CANDIDATE_ONLY |
+| agreement_term | agreement_terms | NAME_CANDIDATE_ONLY |
+| contribution_type | contribution_types | NAME_CANDIDATE_ONLY |
+| agreement_contribution_rule | agreement_contribution_rules | NAME_CANDIDATE_ONLY |
+| contribution_input | contribution_inputs | NAME_CANDIDATE_ONLY |
+| contribution_input_value | contribution_input_values | NAME_CANDIDATE_ONLY |
+| evidence | evidence | NAME_CANDIDATE_ONLY |
+| contribution_input_evidence | contribution_input_evidence | NAME_CANDIDATE_ONLY |
+| acceptance | acceptances | NAME_CANDIDATE_ONLY |
+| contribution | contributions | NAME_CANDIDATE_ONLY |
+| contribution_source | contribution_sources | NAME_CANDIDATE_ONLY |
+
+The following catalogue entities have no same-name or obvious singular/plural counterpart in the 21 legacy migration CREATE TABLE statements and require explicit review: workspace_roles, workspace_role_permissions, workspace_role_assignments, project_role_permissions, permissions, delegations, project_decisions, project_decision_participants, project_process_profile_versions, contribution_input_profile_assignments, work_items, work_logs, work_log_revisions, work_log_corrections, work_log_correction_review_items, work_log_correction_reviewer_assignments, measurement_methods, method_versions, measurement_records, work_log_measurements, measurement_evidence, verification_records, contribution_valuations, balance_types, contribution_ledger_entries, contribution_ledger_corrections, governance_policies, voting_weight_assignments, governance_decisions, governance_electorate_entries, governance_votes, governance_random_draws.
+
+This list is a repository-level comparison only. It does not establish that a table is absent from the live database.
