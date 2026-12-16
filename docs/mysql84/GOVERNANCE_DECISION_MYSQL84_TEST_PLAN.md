@@ -54,3 +54,12 @@ Record exact server version, isolation level, SQL statements, lock order, connec
 ## 4. Non-goals of SQLite probes
 
 SQLite smoke tests do not establish InnoDB row-lock behavior, isolation semantics, deadlock handling, JSON enforcement parity, generated-column behavior or concurrent correctness. Keep these gates OPEN until the MySQL run evidence is committed.
+
+
+## 5. Current SQLite command-probe evidence and unresolved precondition
+
+SQLite command-shaped test harness `tests/governance_decision_command_smoke.py` passed in GitHub Actions #177 (`49913239402`), commit `60360d21faf34541a8a75602eae10d9ee8142d02`. The harness covers snapshot creation from effective VotingWeightAssignment rows, vote versioning/withdrawal, deadline enforcement, tally result branches, draw-driven transition, and AuditEvent rollback.
+
+This does not satisfy any MySQL 8.4 gate above. Before porting the multi-round command, resolve the model contradiction: a new round currently begins at/after the common voting_deadline while all rounds are required to retain that same deadline. A strict deadline check consequently prevents any vote in the new round. Do not implement or test an assumed extension until the model is approved.
+
+The SQLite harness injects the eligibility result, quorum threshold and draw selection. It is not a production command service, policy evaluator, quorum parser or cryptographic draw implementation.
