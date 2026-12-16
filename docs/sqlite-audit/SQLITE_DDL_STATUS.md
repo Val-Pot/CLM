@@ -76,3 +76,19 @@ GitHub Actions run #49836219002 завершился SUCCESS на commit cab8875
 - Semantic smoke PASS по перечисленным сценариям.
 
 Это ограниченный набор row-level smoke tests, а не исчерпывающая проверка всех CHECK/FK/индексов и не доказательство MySQL 8.4 совместимости. В частности, LedgerCorrection sign/dimension consistency, decimal precision/arithmetic, complete code catalogs, full stage/source semantics, transactional invariants, append-only behavior и concurrent lock protocol остаются за пределами данного набора. SQLite schema остаётся DRAFT / MODEL_DERIVED.
+
+
+## Дополнительные семантические проверки — LedgerCorrection и ReviewItem
+
+В SQLite DDL уточнены ограничения, прямо зафиксированные в физических спецификациях:
+
+- LedgerCorrection: source, reversal и optional replacement legs не могут повторять ID друг друга.
+- Каждая source leg может быть источником только одной непосредственной LedgerCorrection; reversal и replacement legs также не могут повторно использоваться в других corrections.
+- ReviewItem: NOT_APPLICABLE, как и NO_CHANGE_REQUIRED, требует rationale.
+- ReviewItem без принятого decision не может содержать replacement leg.
+
+Добавлены INSERT-negative/positive сценарии для этих условий в tests/sqlite_semantic_smoke.py. При проверке stage-level ReviewItem тесты разделены по correction_id: уникальность одного stage-level item на correction/stage является ожидаемым ограничением, а не дефектом схемы.
+
+GitHub Actions run #49837909017 завершился SUCCESS на commit 12cc1e58138cf12cf639f1789b410a09667d429f. Проверка DDL, 54 таблиц, integrity_check, foreign_key_check и все семантические smoke cases прошли.
+
+Граница проверки: полное равенство source/reversal по сумме и знаку, совпадение participant/balance_type/unit/currency, проверка source как текущей эффективной записи и запрет повторного исправления неактуальной replacement leg остаются транзакционными правилами и не доказываются этими row-level тестами. Не добавлялись фиктивные SQL CHECK для этих межстрочных условий. Schema остаётся DRAFT / MODEL_DERIVED.
