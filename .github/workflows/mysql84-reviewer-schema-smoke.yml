@@ -1,0 +1,50 @@
+name: MySQL 8.4 Reviewer schema smoke
+
+on:
+  push:
+    branches: [physical/mysql-design]
+    paths:
+      - 'tests/mysql84/**'
+      - '.github/workflows/mysql84-reviewer-schema-smoke.yml'
+  pull_request:
+    paths:
+      - 'tests/mysql84/**'
+      - '.github/workflows/mysql84-reviewer-schema-smoke.yml'
+  workflow_dispatch:
+
+jobs:
+  reviewer-schema-smoke:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MySQL-compatible client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y default-mysql-client
+      - name: Run Reviewer schema DDL smoke fixture
+        env:
+          MYSQL_PWD: root
+        run: |
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot --show-warnings < tests/mysql84/reviewer_schema_smoke_fixture.sql
+      - name: Load positive Reviewer fixtures
+        env:
+          MYSQL_PWD: root
+        run: |
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot --show-warnings < tests/mysql84/reviewer_schema_smoke_seed.sql
+      - name: Run negative and metadata assertions
+        env:
+          MYSQL_PWD: root
+        run: |
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot --show-warnings < tests/mysql84/reviewer_schema_smoke_assertions.sql
