@@ -1,4 +1,5 @@
 name: SQLite schema validation
+# Global FK target-key and referential-action audit included in semantic smoke tests.
 
 on:
   push:
