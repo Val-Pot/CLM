@@ -118,7 +118,7 @@ Required scenarios:
 - New round reuses same electorate snapshot and deadline; prior-round votes do not count.
 - Concurrent vote updates serialize under Decision anchor; exactly one current version remains.
 
-**Status:** Row-level keys/status/shape/FK checks PASS. Eligibility, snapshot immutability, weight equality, intervals, deadline and option semantics NOT EXECUTED.
+**Status:** SQLite command harness PASS — GitHub Actions #177 (`49913239402`), commit `60360d21faf34541a8a75602eae10d9ee8142d02`. Covered supplied roster completeness, effective VotingWeightAssignment capture, NOT_ELIGIBLE zero weight, snapshot immutability, vote eligibility, frozen weight, vote version/change/withdrawal, deadline, option availability, winner/no-quorum closure, draw-driven transition and AuditEvent rollback. This is a test harness, not a production command service; eligibility evaluator and quorum rule are injected inputs. MySQL 8.4 and concurrency remain NOT EXECUTED.
 
 ## 8. GovernanceRandomDraw
 
@@ -130,7 +130,11 @@ Required scenarios:
 - For >2 options tied at maximum, eliminate exactly one and start next round; for two tied options, select winner.
 - Draw record is immutable; AuditEvent and Decision transition are atomic.
 
-**Status:** Row-level shape/uniqueness PASS; cryptographic replay, reveal policy and state transitions NOT EXECUTED.
+**Status:** SQLite command harness tests TIE_WINNER and ELIMINATE_OPTION state transitions with injected draw selection. Production cryptographic replay, canonical serialization, seed/reveal policy and MySQL 8.4 execution remain NOT EXECUTED.
+
+### Open round/deadline contradiction
+
+The current model keeps one common voting_deadline for every round, but advances to a new round only after tally at/after that deadline. A new round therefore cannot accept votes under the strict `now < voting_deadline` rule. This is documented in `docs/GOVERNANCE_DECISION_AUDIT_STAGE.md` §8 and requires a model decision before multi-round voting is operational.
 
 ## 9. Execution prerequisites
 
