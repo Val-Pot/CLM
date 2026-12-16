@@ -192,7 +192,8 @@ def cast_vote(db, ctx, participant_id, vote_value, at, actor_id=None):
              version_no,valid_from,valid_to,vote_status,vote_value,applied_weight,
              comment,created_by_user_id,created_at)
             VALUES(?,?,?,?,?,?,NULL,'ACTIVE',?,?,NULL,?,?)""",
-            (ident(160 + (round_no * 10) + version + (participant_id[0] % 10)),
+            (hashlib.sha256(ctx["decision"] + round_no.to_bytes(4,"big") +
+                participant_id + version.to_bytes(4,"big")).digest()[:16],
              ctx["decision"], round_no, participant_id, version, at, vote_value,
              electorate[1], actor_id or ctx["user"], at))
         audit(db, ctx["project"], actor_id or ctx["user"], "GOVERNANCE_VOTE.CAST",
@@ -232,7 +233,8 @@ def withdraw_vote(db, ctx, participant_id, at):
              version_no,valid_from,valid_to,vote_status,vote_value,applied_weight,
              comment,created_by_user_id,created_at)
             VALUES(?,?,?,?,?,?,NULL,'WITHDRAWN',NULL,?,NULL,?,?)""",
-            (ident(220 + (round_no * 10) + version + (participant_id[0] % 10)),
+            (hashlib.sha256(ctx["decision"] + round_no.to_bytes(4,"big") +
+                participant_id + version.to_bytes(4,"big")).digest()[:16],
              ctx["decision"], round_no, participant_id, version, at, snap[1], ctx["user"], at))
         audit(db, ctx["project"], ctx["user"], "GOVERNANCE_VOTE.WITHDRAW",
               "GOVERNANCE_DECISION", ctx["decision"], at, ctx["workspace"])
