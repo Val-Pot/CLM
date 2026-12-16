@@ -66,3 +66,10 @@ CI run **#105**, run ID **49883003726**, commit `2933545c3a27c39a32f6090de42ec5b
 The project UUID contract is UUIDv7 in canonical RFC byte order with no time-part swapping. A deterministic reference encode/decode vector now runs in CI (#107, SUCCESS). This is not yet the production codec shared across application runtimes; MySQL BINARY(16) round-trip remains a separate engine gate.
 
 Negative boundary coverage now includes BINARY(32) commitment/checksum and all VARBINARY families (64-byte agreement hashes, 128-byte revealed seed). CI run #109 (49883637660) passed the complete parity and semantic suites.
+
+
+## Canonical unsigned BIGINT decimal-text representation
+
+Evidence.size_bytes is represented as decimal TEXT to preserve the full MySQL BIGINT UNSIGNED range. The SQLite CHECK now rejects non-digits, empty values, leading-zero forms other than the single value "0", and values above 18446744073709551615. Semantic smoke covers zero, maximum, negative, nonnumeric, overflow, "010" and "00". This canonical representation is necessary because length-plus-lexical maximum comparison is only reliable when leading zeros are prohibited.
+
+CI run #110 (schema guard), #111/#112 (parity and initial semantic coverage) passed; the latest negative cases are in run #113 and pending at the time of this note.
