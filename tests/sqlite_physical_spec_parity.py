@@ -29,7 +29,7 @@ errors = []
 for spec_path in SPEC_FILES:
     current_table = None
     lines = Path(spec_path).read_text(encoding="utf-8").splitlines()
-    for line in lines:
+    for line_index, line in enumerate(lines):
         heading = re.match(
             r"^##\s+\d+(?:\.\d+)?\.?\s+([A-Z][A-Z0-9_ ]+?)(?:\s+[—–-].*)?$",
             line,
@@ -42,8 +42,7 @@ for spec_path in SPEC_FILES:
             continue
 
         # Read the field rows immediately following the Markdown table header.
-        row_index = lines.index(line)
-        for row in lines[row_index + 2:]:
+        for row in lines[line_index + 2:]:
             if not row.startswith("|"):
                 break
             cells = [cell.strip() for cell in row.split("|")[1:-1]]
