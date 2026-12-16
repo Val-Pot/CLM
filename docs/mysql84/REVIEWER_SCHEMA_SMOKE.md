@@ -74,3 +74,20 @@ CI workflow run **#3**, run ID **49889671152**, commit `0ab87a0e2d8717a49d80bb9a
 - `MYSQL84_CONCURRENT_ACTIVE_ASSIGNMENT=PASS`
 
 This proves the tested unique generated-column key prevents two concurrent active assignments in this fixture. It does not prove the wider Project-anchor lock order, Reviewer eligibility/ACL, assignment replacement atomicity, or concurrent role/membership revocation.
+
+
+## Replacement rollback atomicity
+
+The MySQL smoke now also exercises a replacement transaction in a stored-procedure test harness:
+
+1. Begin a transaction.
+2. Revoke the current active assignment.
+3. Attempt to insert the replacement with deliberately invalid partial revocation metadata.
+4. The CHECK violation is caught by an exception handler, which rolls back the transaction.
+5. Verify the original assignment is still active and the failed replacement row does not exist.
+
+CI workflow run **#7**, run ID **49890710235**, commit `695c00b7bc76bbbc6c8f800aab97acd7baf82442`: **SUCCESS** on MySQL 8.4.13. Both markers passed:
+- `MYSQL84_REVIEWER_REPLACEMENT_ROLLBACK=PASS`
+- `MYSQL84_CONCURRENT_ACTIVE_ASSIGNMENT=PASS`
+
+This validates database rollback behavior for the focused two-table replacement operation. It is not an application command implementation and does not cover Project-anchor locking, AuditEvent insertion, role/membership revalidation or a complete Reviewer reassignment workflow.
