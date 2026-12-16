@@ -192,3 +192,14 @@ GitHub Actions run **49875559130** завершился **SUCCESS** на commit 
 GitHub Actions run **49875835432** завершился **SUCCESS** на commit `2f0f969fdbb4d035f38133a06dea1e771ed5609c`: DDL execution PASS, 54 таблицы, integrity_check=ok, foreign_key_check=PASS, semantic smoke PASS.
 
 Это подтверждает только same-Project composite FK. Совпадение ProjectParticipant, balance_type и unit/currency между legs, full reversal, current-effective source, атомарность создания legs и Correction, повторное исправление только актуальной replacement leg и конкурентная гонка не проверялись. Формула reversal/entry_type остаётся OPEN; нельзя трактовать этот FK smoke как доказательство финансовой корректности сторно.
+
+
+## Command-level test plans — LedgerCorrection и MeasurementRecord/MethodVersion
+
+Подготовлены два acceptance matrix документа:
+- `docs/LEDGER_CORRECTION_COMMAND_TEST_MATRIX.md` — LC-CMD-001…020: effective lineage, dimensions, full reversal, atomicity, Review Lock integration, ACL и InnoDB concurrency. Все command-level cases остаются NOT EXECUTED; sign/entry_type matrix остаётся OPEN.
+- `docs/MEASUREMENT_METHOD_COMMAND_TEST_MATRIX.md` — MR-CMD-001…020: profile/rule applicability, append-only lifecycle, supersedes cycle detection, MethodVersion immutability и concurrency. Все command-level cases остаются NOT EXECUTED; AGI-03 и единый append-only enforcement остаются открытыми.
+
+Эти документы — планы приёмки, не результаты тестирования. Текущий репозиторий не содержит подтверждённого production command service для выполнения таких сценариев. Не подменять эти проверки прямыми INSERT/UPDATE в SQLite.
+
+Последний полный SQLite semantic smoke с добавленными ReviewItem stage checks и LedgerCorrection same-Project FK tests: run **49875944157**, commit `319828cc3b764d78646b6da367d807cf34cf16fe`, **SUCCESS**. Последующие коммиты в этой ветке затрагивали только документацию; это не означает, что command-level планы исполнены.
