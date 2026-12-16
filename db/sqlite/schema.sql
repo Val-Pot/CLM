@@ -936,3 +936,47 @@ CREATE TABLE IF NOT EXISTS review_lock_registry (
 CREATE UNIQUE INDEX IF NOT EXISTS ux_review_lock_active_resource ON review_lock_registry (resource_type, resource_id) WHERE released_at IS NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_governance_vote_current ON governance_votes (governance_decision_id, round_no, project_participant_id) WHERE valid_to IS NULL;
+
+-- Secondary access-path indexes transcribed from current MySQL Physical Table specifications.
+-- These improve representative lookups; they do not prove MySQL query-plan quality.
+CREATE INDEX IF NOT EXISTS ix_workspace_members_user_id_workspace_id ON workspace_members (user_id, workspace_id);
+CREATE INDEX IF NOT EXISTS ix_workspace_role_assignments_workspace_member_id_valid_from ON workspace_role_assignments (workspace_member_id, valid_from);
+CREATE INDEX IF NOT EXISTS ix_workspace_role_assignments_workspace_role_id_valid_from ON workspace_role_assignments (workspace_role_id, valid_from);
+CREATE INDEX IF NOT EXISTS ix_workspace_role_assignments_assigned_by_user_id ON workspace_role_assignments (assigned_by_user_id);
+CREATE INDEX IF NOT EXISTS ix_project_participants_user_id_project_id ON project_participants (user_id, project_id);
+CREATE INDEX IF NOT EXISTS ix_contribution_inputs_project_id_submitted_at ON contribution_inputs (project_id, submitted_at);
+CREATE INDEX IF NOT EXISTS ix_contribution_inputs_project_participant_id_occurred_at ON contribution_inputs (project_participant_id, occurred_at);
+CREATE INDEX IF NOT EXISTS ix_contribution_inputs_agreement_contribution_rule_id ON contribution_inputs (agreement_contribution_rule_id);
+CREATE INDEX IF NOT EXISTS ix_contribution_inputs_contribution_type_id_status ON contribution_inputs (contribution_type_id, status);
+CREATE INDEX IF NOT EXISTS ix_evidence_project_id_created_at ON evidence (project_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_evidence_owner_user_id_created_at ON evidence (owner_user_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_evidence_evidence_type_created_at ON evidence (evidence_type, created_at);
+CREATE INDEX IF NOT EXISTS ix_work_logs_project_participant_id_started_at ON work_logs (project_participant_id, started_at);
+CREATE INDEX IF NOT EXISTS ix_work_logs_contribution_input_id ON work_logs (contribution_input_id);
+CREATE INDEX IF NOT EXISTS ix_work_logs_work_item_id ON work_logs (work_item_id);
+CREATE INDEX IF NOT EXISTS ix_work_logs_created_by_user_id_created_at ON work_logs (created_by_user_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_work_logs_status_created_at ON work_logs (status, created_at);
+CREATE INDEX IF NOT EXISTS ix_work_log_revisions_work_log_id_changed_at ON work_log_revisions (work_log_id, changed_at);
+CREATE INDEX IF NOT EXISTS ix_work_log_revisions_changed_by_user_id_changed_at ON work_log_revisions (changed_by_user_id, changed_at);
+CREATE INDEX IF NOT EXISTS ix_work_log_measurements_measurement_record_id_work_log_id ON work_log_measurements (measurement_record_id, work_log_id);
+CREATE INDEX IF NOT EXISTS ix_work_log_corrections_downstream_review_status_corrected_at ON work_log_corrections (downstream_review_status, corrected_at);
+CREATE INDEX IF NOT EXISTS ix_work_log_correction_review_items_work_log_correction_id_stage_code_decision ON work_log_correction_review_items (work_log_correction_id, stage_code, decision);
+CREATE INDEX IF NOT EXISTS ix_verification_records_contribution_input_id_verified_at ON verification_records (contribution_input_id, verified_at);
+CREATE INDEX IF NOT EXISTS ix_verification_records_verified_by_participant_id_verified_at ON verification_records (verified_by_participant_id, verified_at);
+CREATE INDEX IF NOT EXISTS ix_contributions_project_id_project_participant_id_recognized_at ON contributions (project_id, project_participant_id, recognized_at);
+CREATE INDEX IF NOT EXISTS ix_contributions_project_id_contribution_type_id_status ON contributions (project_id, contribution_type_id, status);
+CREATE INDEX IF NOT EXISTS ix_contribution_sources_contribution_id ON contribution_sources (contribution_id);
+CREATE INDEX IF NOT EXISTS ix_contribution_sources_contribution_input_id ON contribution_sources (contribution_input_id);
+CREATE INDEX IF NOT EXISTS ix_contribution_valuations_contribution_id_status_valued_at ON contribution_valuations (contribution_id, status, valued_at);
+CREATE INDEX IF NOT EXISTS ix_contribution_valuations_agreement_version_id ON contribution_valuations (agreement_version_id);
+CREATE INDEX IF NOT EXISTS ix_contribution_ledger_entries_project_id_project_participant_id_occurred_at ON contribution_ledger_entries (project_id, project_participant_id, occurred_at);
+CREATE INDEX IF NOT EXISTS ix_contribution_ledger_entries_contribution_id_occurred_at ON contribution_ledger_entries (contribution_id, occurred_at);
+CREATE INDEX IF NOT EXISTS ix_contribution_ledger_entries_project_id_entry_type_occurred_at ON contribution_ledger_entries (project_id, entry_type, occurred_at);
+CREATE INDEX IF NOT EXISTS ix_contribution_ledger_entries_source_reference ON contribution_ledger_entries (source_reference);
+CREATE INDEX IF NOT EXISTS ix_contribution_ledger_corrections_project_id_created_at ON contribution_ledger_corrections (project_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_governance_policies_project_id_status_valid_from ON governance_policies (project_id, status, valid_from);
+CREATE INDEX IF NOT EXISTS ix_governance_decisions_project_id_status_voting_deadline ON governance_decisions (project_id, status, voting_deadline);
+CREATE INDEX IF NOT EXISTS ix_governance_decisions_governance_policy_id ON governance_decisions (governance_policy_id);
+CREATE INDEX IF NOT EXISTS ix_governance_decisions_created_by_user_id_opened_at ON governance_decisions (created_by_user_id, opened_at);
+CREATE INDEX IF NOT EXISTS ix_governance_electorate_entries_governance_decision_id_eligibility_status ON governance_electorate_entries (governance_decision_id, eligibility_status);
+CREATE INDEX IF NOT EXISTS ix_governance_electorate_entries_project_participant_id ON governance_electorate_entries (project_participant_id);
