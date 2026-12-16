@@ -17,6 +17,14 @@ The parity validator now parses all five column specifications and compares each
 | DATETIME(6) fields | 64 |
 | DATE fields | 4 |
 | DECIMAL fields mapped to TEXT | 13 |
+| BINARY(16) UUID fields mapped to exact 16-byte BLOB | 211 / 211 |
+| BINARY(32) fields mapped to exact 32-byte BLOB | 2 / 2 |
+| BOOLEAN fields mapped to INTEGER 0/1 | 3 / 3 |
+| INT UNSIGNED fields mapped to bounded INTEGER | 8 / 8 |
+| JSON fields mapped to validated TEXT | 9 / 9 |
+| LONGTEXT fields mapped to TEXT | 4 / 4 |
+| TEXT fields mapped to TEXT | 35 / 35 |
+| BIGINT UNSIGNED full-range field mapped to decimal TEXT | 1 / 1 |
 | VARBINARY fields mapped to BLOB | 3 |
 
 The 9 missing character-length CHECKs found in the first comparison were added. They covered currency-code fields and status/type fields whose allowlists already limited values but did not explicitly mirror the declared maximum length. Currency fields retain the stricter exact-three-uppercase-letter check.
@@ -40,5 +48,14 @@ The Identity specification leaves `created_at` defaulting to application code or
 
 - All 13 DECIMAL columns are represented as TEXT to preserve decimal input without binary floating-point loss. The source specifications deliberately use symbolic precision/scale placeholders (`DECIMAL(p,s)`, `DECIMAL(p_rate,s_rate)`, `DECIMAL(p_risk,s_risk)`); no fixed precision/scale can be enforced until the numeric domain is approved. SQLite arithmetic on these TEXT values is not exact DECIMAL arithmetic.
 - MySQL-specific storage and behavior still require a separate review: BINARY UUID codec/golden vectors, BOOLEAN/TINYINT mapping, unsigned integer ranges, JSON validity/type requirements, BINARY(32), BIGINT UNSIGNED full range, and MySQL collation/temporal semantics.
-- The parity script currently asserts the inventory above plus source field presence, nullability, character lengths, ASCII semantics, temporal shape, DECIMAL representation, VARBINARY representation, currency-code shape, the single explicit default, and active ReviewerAssignment uniqueness.
+- The parity script asserts the inventory above plus source field presence, nullability, character lengths, ASCII semantics, temporal shape, BINARY/VARBINARY lengths, BOOLEAN 0/1 mapping, INT UNSIGNED lower and upper bounds, JSON validity, DECIMAL representation, BIGINT UNSIGNED full-range mapping, currency-code shape, the single explicit default, and active ReviewerAssignment uniqueness.
 - This is a source-to-SQLite structural parity check. It does not validate MySQL 8.4 DDL execution, exact DECIMAL arithmetic, locking, generated columns, or transaction semantics.
+
+
+## Unsigned INT range completion
+
+All 8 `INT UNSIGNED` columns now enforce the MySQL upper bound `4,294,967,295` in addition to their source-specific positive/non-negative lower bound. The semantic smoke accepts `current_round_no=4294967295` and rejects `4294967296`.
+
+All 3 `VARBINARY` fields are now included in the parity validator with their declared maximum byte lengths. BINARY(16), BINARY(32), BOOLEAN, JSON, TEXT/LONGTEXT and BIGINT UNSIGNED mappings are also asserted.
+
+CI run **#105**, run ID **49883003726**, commit `2933545c3a27c39a32f6090de42ec5bd3805f30a`: **SUCCESS**. Full physical parity, DDL execution, semantic smoke, 152-FK structural audit and 10-trigger append-only audit passed.
