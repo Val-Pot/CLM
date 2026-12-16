@@ -644,7 +644,7 @@ CREATE TABLE IF NOT EXISTS governance_policies (
   governance_policy_id BLOB NOT NULL CHECK (governance_policy_id IS NULL OR (typeof(governance_policy_id)='blob' AND length(governance_policy_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
   version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
-  status TEXT COLLATE BINARY NOT NULL CHECK (status IN ('DRAFT','APPROVED','PUBLISHED','REJECTED','WITHDRAWN')),
+  status TEXT COLLATE BINARY NOT NULL CHECK (length(status)<=24) CHECK (status NOT GLOB '*[^ -~]*') CHECK (status IN ('DRAFT','APPROVED','PUBLISHED','REJECTED','WITHDRAWN')),
   valid_from TEXT CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
   valid_to TEXT CHECK (valid_to IS NULL OR (length(valid_to)=27 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_to,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_to,1,19))=substr(valid_to,1,19))),
   decision_rules TEXT NOT NULL CHECK (decision_rules IS NULL OR (json_valid(decision_rules) AND json_type(decision_rules)='object')),
