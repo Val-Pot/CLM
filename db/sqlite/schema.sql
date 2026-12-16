@@ -3,6 +3,7 @@
 -- UUID BINARY(16) -> 16-byte BLOB; DATETIME(6)/DATE -> canonical TEXT.
 -- DECIMAL -> canonical decimal TEXT to avoid IEEE-754 loss; no arithmetic via SQLite REAL.
 -- JSON -> TEXT with JSON1 checks; SQLite JSON1 must be available.
+-- Candidate-key parity: scoped association keys and WorkLog→ContributionInput same-participant FK.
 PRAGMA foreign_keys = ON;
 PRAGMA recursive_triggers = ON;
 
