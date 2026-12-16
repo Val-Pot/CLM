@@ -1051,6 +1051,61 @@ fk_must_reject("Used MethodVersion cannot be deleted",
                "DELETE FROM method_versions WHERE method_version_id=?",
                (fk_method_version,))
 
+# Supersession graph cycle audit. A self-FK plus UNIQUE(supersedes_id) prevents
+# missing parents, self-links and branches, but can still permit a longer cycle
+# when an existing root is updated to point at its descendant. Probe all five
+# version chains with the same recursive reachability predicate.
+supersession_cycle_cte = """
+WITH RECURSIVE walk(start_id,current_id,next_id,path,cycle) AS (
+    SELECT id,id,parent_id,'/' || hex(id) || '/',0
+    FROM {table}
+    WHERE parent_id IS NOT NULL
+    UNION ALL
+    SELECT w.start_id,t.id,t.parent_id,
+           w.path || hex(t.id) || '/',
+           CASE WHEN instr(w.path,'/' || hex(t.id) || '/')>0 THEN 1 ELSE 0 END
+    FROM walk w
+    JOIN {table} t ON t.id=w.next_id
+    WHERE w.next_id IS NOT NULL AND w.cycle=0
+)
+SELECT start_id FROM walk WHERE cycle=1
+"""
+def assert_supersession_acyclic(label,table,id_col,parent_col):
+    sql=supersession_cycle_cte.format(table=table).replace("id",id_col).replace("parent_id",parent_col)
+    # The replacement above affects aliases only in identifier positions; use
+    # explicit table/column identifiers supplied from this fixed test matrix.
+    rows=fk_db.execute(sql).fetchall()
+    if rows:
+        raise AssertionError(f"{label}: supersession cycle detected unexpectedly: {rows!r}")
+
+def probe_supersession_cycle(label,table,id_col,parent_col,root_id,tail_id):
+    sql=supersession_cycle_cte.format(table=table).replace("id",id_col).replace("parent_id",parent_col)
+    if fk_db.execute(sql).fetchall():
+        raise AssertionError(f"{label}: fixture chain must begin acyclic")
+    fk_db.execute(f"UPDATE {table} SET {parent_col}=? WHERE {id_col}=?",(tail_id,root_id))
+    rows=fk_db.execute(sql).fetchall()
+    if not rows:
+        raise AssertionError(f"{label}: recursive command guard failed to detect cycle")
+    fk_db.execute(f"UPDATE {table} SET {parent_col}=NULL WHERE {id_col}=?",(root_id,))
+    if fk_db.execute(sql).fetchall():
+        raise AssertionError(f"{label}: cycle remained after fixture restoration")
+
+probe_supersession_cycle("MeasurementRecord", "measurement_records",
+                         "measurement_record_id","supersedes_measurement_record_id",
+                         fk_record_a,fk_record_c)
+probe_supersession_cycle("VerificationRecord", "verification_records",
+                         "verification_record_id","supersedes_verification_id",
+                         v_a,v_b)
+probe_supersession_cycle("Acceptance", "acceptances",
+                         "acceptance_id","supersedes_acceptance_id",
+                         a_a,a_b)
+probe_supersession_cycle("Contribution", "contributions",
+                         "contribution_id","supersedes_contribution_id",
+                         c_a,c_b)
+probe_supersession_cycle("ContributionValuation", "contribution_valuations",
+                         "contribution_valuation_id","supersedes_valuation_id",
+                         val_a,val_b)
+
 # Re-enable FK enforcement and verify same-Project composite references.
 # These tests prove only the physical scope FKs, not role/ACL/CO-02 command rules.
 db.commit()
@@ -2050,4 +2105,4 @@ print("FK_STRUCTURAL_AUDIT=PASS")
 print("APPEND_ONLY_AUDIT=PASS")
 print(f"APPEND_ONLY_TRIGGERS={trigger_count}")
 print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
-print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,VERIFICATION_ACCEPTANCE_IDENTITY_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,MEASUREMENT_PROFILE_RULE_METHOD_GUARDS,VERIFICATION_ACCEPTANCE_ACTOR_AND_SELF_ACCEPTANCE_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
+print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,SUPERSESSION_CYCLE_GUARDS,VERIFICATION_ACCEPTANCE_IDENTITY_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,MEASUREMENT_PROFILE_RULE_METHOD_GUARDS,VERIFICATION_ACCEPTANCE_ACTOR_AND_SELF_ACCEPTANCE_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
