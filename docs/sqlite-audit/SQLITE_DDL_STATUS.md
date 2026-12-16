@@ -377,3 +377,12 @@ Remaining: complete semantic review of all unique/prose relationships; type/defa
 CI run **#64** (49879685952), commit `113e2bb140d4c4197d992a7b3e03b98b1a79f99f`: **SUCCESS**. DDL validation PASS; semantic smoke PASS; `APPEND_ONLY_AUDIT=PASS`; проверено 10 триггеров и 152 FK. Для каждого из пяти типов записей smoke test подтвердил отказ как UPDATE, так и DELETE.
 
 Это SQLite derivative enforcement, не MySQL migration. Для MySQL отдельно потребуются триггеры/права DB principal и clean-install test на выбранной patch-версии 8.4.
+
+
+## Column type / NULL / DEFAULT parity audit — 16.12.2026
+
+Сверены 447 обычных колонок из пяти физических спецификаций с SQLite DDL. По NULL/NOT NULL расхождений не найдено. Исправлены два расхождения представления: AgreementVersion hashes `VARBINARY(64)` переведены из TEXT в BLOB с ограничением 64 байта; Evidence.size_bytes сохранён как TEXT для полного диапазона BIGINT UNSIGNED, но теперь CHECK ограничивает значение цифрами от 0 до 18446744073709551615. Добавлен отсутствовавший `DEFAULT 1` для GovernanceDecision.current_round_no. `active_correction_id` в MySQL спецификации является generated column; в SQLite эквивалент обеспечен partial UNIQUE index по work_log_correction_id для строк revoked_at IS NULL.
+
+CI run **#71** (49880155079), commit `ab6f22ddcd513f407af5353f0ed626fdd126986f`: **SUCCESS**. DDL validation PASS; semantic smoke PASS; проверки бинарных hash, диапазона unsigned BIGINT и default round включены.
+
+Подробности: `docs/sqlite-audit/COLUMN_TYPE_NULL_DEFAULT_AUDIT.md`. Точность/scale DECIMAL, charset/collation, temporal semantics и MySQL generated-column behavior остаются отдельными MySQL 8.4 gates.
