@@ -1012,6 +1012,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_contribution_input_profile_assignment_curre
 -- Append-only / immutable records explicitly required by the physical model.
 -- State-bearing entities with permitted lifecycle transitions are intentionally
 -- excluded (for example GovernanceVote, MeasurementRecord and WorkLogCorrection).
+CREATE TRIGGER IF NOT EXISTS trg_governance_policy_transition_guard
+BEFORE UPDATE ON governance_policies
+WHEN
+  (OLD.status='DRAFT' AND NEW.status NOT IN ('DRAFT','APPROVED','REJECTED','WITHDRAWN'))
+  OR (OLD.status='DRAFT' AND NEW.status='APPROVED'
+      AND (NEW.valid_from IS NULL OR NEW.approved_by_decision_id IS NULL))
+  OR (OLD.status='APPROVED' AND NEW.status='PUBLISHED'
+      AND (OLD.valid_from IS NULL OR OLD.approved_by_decision_id IS NULL))
+  OR (OLD.status='APPROVED' AND NEW.status NOT IN ('APPROVED','PUBLISHED'))
+  OR (OLD.status IN ('PUBLISHED','REJECTED','WITHDRAWN') AND NEW.status<>OLD.status)
+BEGIN
+  SELECT RAISE(ABORT, 'invalid governance policy status transition');
+END;
+
 -- GovernancePolicy lifecycle: draft can be prepared freely; approval and publication are
 -- explicit command transitions. Published policy content is immutable; valid_to may
 -- be set once to close the prior interval when a successor is published.
