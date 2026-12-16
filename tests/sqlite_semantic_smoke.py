@@ -1306,12 +1306,12 @@ must_accept("GovernancePolicy FK fixture",
 must_accept("GovernanceDecision FK fixture",
             """INSERT INTO governance_decisions
             (governance_decision_id,project_id,governance_policy_id,decision_type,subject,
-             description,options,current_round_no,status,opened_at,voting_deadline,closed_at,
+             description,options,current_round_no,status,opened_at,voting_deadline,overall_voting_deadline,closed_at,
              result,close_reason,created_by_user_id,closed_by_user_id)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (fk_decision,project_a,fk_policy,"TEST","Test decision",None,
              '{"schema_version":1,"options":[{"key":"A","label":"Option A"},{"key":"B","label":"Option B"}]}',1,"OPEN",
-             "2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",None,None,None,uid,None))
+             "2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","2026-01-11T00:00:00.000000Z",None,None,None,uid,None))
 must_accept("GovernanceElectorateEntry FK fixture",
             """INSERT INTO governance_electorate_entries
             (governance_electorate_entry_id,project_id,governance_decision_id,
