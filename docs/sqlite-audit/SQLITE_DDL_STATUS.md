@@ -170,3 +170,12 @@ SQLite evidence не закрывает MySQL 8.4 DDL feasibility, same-Project 
 GitHub Actions run **49874974873** завершился **SUCCESS** на commit `ebed1741fbaae17c653888dc1551b7fbbbd7b43b`: DDL execution PASS, 54 таблицы, integrity_check=ok, foreign_key_check=PASS, semantic smoke PASS.
 
 Это доказывает только физические same-Project composite FK. Активность ProjectParticipant, роль REVIEWER, права assigner, CO-02, связь corrected_by с автором WorkLog, downstream lock, атомарность correction/reviewer lifecycle и конкурентные гонки остаются command-level NOT_VERIFIED.
+
+
+## ReviewItem — полный row-level stage CHECK coverage
+
+Расширен `tests/sqlite_semantic_smoke.py` для всех шести стадий: MEASUREMENT, VERIFICATION, ACCEPTANCE, CONTRIBUTION, VALUATION и LEDGER. Для каждой стадии проверена допустимая пара source/replacement. Дополнительно проверены отрицательные случаи: source из другой стадии, replacement из другой стадии, несколько source identities, неизвестный stage, отсутствие replacement для REVISED, replacement при NO_CHANGE_REQUIRED, source при NOT_APPLICABLE, отсутствие rationale для NO_CHANGE_REQUIRED и отсутствие reviewer/timestamp при принятом decision. Проверены уникальность source identity и stage-level item в рамках Correction, а также допустимость pending stage-level item.
+
+GitHub Actions run **49875559130** завершился **SUCCESS** на commit `70c969eafcb84ae68d91b02796ac8f1ec45026ad`: DDL execution PASS, 54 таблицы, integrity_check=ok, foreign_key_check=PASS, semantic smoke PASS. Следующий commit обновляет только метку набора CASES и не меняет тестовую логику; его CI будет проверен отдельно.
+
+Граница доказательства: это SQLite row-level CHECK/UNIQUE evidence. Совпадение source/replacement объектов с WorkLogCorrection и конкретными downstream сущностями, включая равенство `source_ledger_entry_id` и `LedgerCorrection.source_entry_id`, остаётся command-level NOT_VERIFIED. MySQL 8.4 CHECK/generated-column/UNIQUE semantics не проверены.
