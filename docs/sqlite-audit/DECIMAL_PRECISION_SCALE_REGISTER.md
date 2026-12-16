@@ -51,3 +51,8 @@ For each field or compatible field family, establish:
 ## Result
 
 The inventory is complete as a list of source-declared DECIMAL fields found in the five specifications. No precision or scale values were invented. This register is a decision backlog, not approval of a physical numeric type.
+
+
+## Domain grouping
+
+The 13 fields are grouped into monetary values, unit-based quantities, voting weights and risk coefficients. Cross-field exactness requirements and a recommended decision sequence are documented in `DECIMAL_DOMAIN_GROUPING.md`. This grouping does not assign precision/scale; all ranges, units, currencies, rounding and overflow rules remain to be agreed.
