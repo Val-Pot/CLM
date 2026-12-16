@@ -536,3 +536,7 @@ The SQLite schema workflow now also runs:
 The workflow is triggered by changes to the ACL manifest/schema, role-permission matrix, physical permission catalog, ACL test specification, validator and its unit tests. This executes the static design validator and its 21 design unit tests in CI. It does **not** generate seed rows, connect to MySQL, or execute runtime allow/deny authorization tests. The 93 ACL-SEED scenarios remain test specifications, not runtime PASS evidence. Candidate grants remain candidate and seed generation remains disabled.
 
 The previous statement in §13 that these Python tests had not been run is a historical snapshot, not the status after this CI integration. The exact run result and commit must be recorded after the new workflow completes.
+
+
+
+CI run **#131**, run ID **49887673109**, commit `7cf605cdd0df3f93d7bfb31eac4f436fbcc570f4`: **SUCCESS**. Static validator: 57 catalog codes / 57 unique, 57 matrix rows / 57 unique, 93 documented ACL test IDs, 57 manifest permissions, 157 candidate mappings, seed generation disabled, `errors=[]`. All 21 ACL design unit tests passed. This is static cross-artifact validation only; runtime authorization and delegation tests remain NOT EXECUTED.
