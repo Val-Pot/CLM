@@ -229,6 +229,119 @@ must_reject(
     tuple(duplicate_source_values),
 )
 
+
+# Identity, delegation and governance row-level interval/scope constraints.
+permission_sql="""INSERT INTO permissions(permission_id,code,description,scope_type) VALUES(?,?,?,?)"""
+must_accept("Permission PROJECT scope",permission_sql,(bytes([140])*16,"test.project",None,"PROJECT"))
+must_accept("Permission BOTH scope",permission_sql,(bytes([141])*16,"test.both",None,"BOTH"))
+must_reject("Permission unknown scope",permission_sql,(bytes([142])*16,"test.unknown",None,"GLOBAL"))
+
+workspace_assignment_sql="""INSERT INTO workspace_role_assignments
+(workspace_role_assignment_id,workspace_member_id,workspace_role_id,valid_from,valid_to,assigned_by_user_id)
+VALUES(?,?,?,?,?,?)"""
+must_accept("WorkspaceRoleAssignment positive interval",workspace_assignment_sql,
+            (bytes([143])*16,bytes([144])*16,bytes([145])*16,"2026-01-01T00:00:00Z","2026-01-02T00:00:00Z",uid))
+must_reject("WorkspaceRoleAssignment empty interval",workspace_assignment_sql,
+            (bytes([146])*16,bytes([147])*16,bytes([148])*16,"2026-01-01T00:00:00Z","2026-01-01T00:00:00Z",uid))
+
+project_assignment_sql="""INSERT INTO project_role_assignments
+(role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+VALUES(?,?,?,?,?,?)"""
+must_accept("ProjectRoleAssignment positive interval",project_assignment_sql,
+            (bytes([149])*16,bytes([150])*16,bytes([151])*16,"2026-01-01T00:00:00Z","2026-01-02T00:00:00Z",None))
+must_reject("ProjectRoleAssignment empty interval",project_assignment_sql,
+            (bytes([152])*16,bytes([153])*16,bytes([154])*16,"2026-01-01T00:00:00Z","2026-01-01T00:00:00Z",None))
+
+delegation_sql="""INSERT INTO delegations
+(delegation_id,project_id,delegator_participant_id,delegate_user_id,permission_code,
+ object_type,object_id,valid_from,valid_to,status,created_at,revoked_at,reason,created_by_user_id)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+delegation_base=(bytes([155])*16,bytes([156])*16,bytes([157])*16,uid,"test.project",
+                 "CONTRIBUTION_INPUT",bytes([158])*16,"2026-01-01T00:00:00Z",
+                 "2026-01-02T00:00:00Z","ACTIVE","2026-01-01T00:00:00Z",None,"Reason",uid)
+must_accept("Delegation complete object scope and positive interval",delegation_sql,delegation_base)
+must_reject("Delegation object type and ID must be paired",delegation_sql,
+            (bytes([159])*16,)+delegation_base[1:5]+("CONTRIBUTION_INPUT",None)+delegation_base[7:])
+must_reject("Delegation interval must be positive",delegation_sql,
+            (bytes([160])*16,)+delegation_base[1:8]+("2026-01-01T00:00:00Z",)+delegation_base[9:])
+must_reject("Delegation revocation cannot precede creation",delegation_sql,
+            (bytes([161])*16,)+delegation_base[1:11]+("2025-12-31T00:00:00Z",)+delegation_base[12:])
+
+audit_sql="""INSERT INTO audit_events
+(audit_event_id,workspace_id,project_id,actor_user_id,action_code,object_type,object_id,
+ occurred_at,result,denial_reason,delegation_id,context_reference)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"""
+must_reject("Delegated AuditEvent requires Project scope",audit_sql,
+            (bytes([162])*16,None,bytes([163])*16,uid,"ACTION","OBJECT",bytes([164])*16,
+             "2026-01-01T00:00:00Z","SUCCESS",None,bytes([165])*16,None))
+
+policy_sql="""INSERT INTO governance_policies
+(governance_policy_id,project_id,version_no,status,valid_from,valid_to,decision_rules,
+ created_at,created_by_user_id,approved_by_decision_id)
+VALUES(?,?,?,?,?,?,?,?,?,?)"""
+policy_base=(bytes([166])*16,bytes([167])*16,1,"DRAFT","2026-01-01T00:00:00Z",None,
+             '{"schema_version":1}',"2026-01-01T00:00:00Z",uid,None)
+must_accept("GovernancePolicy positive version and open interval",policy_sql,policy_base)
+must_reject("GovernancePolicy version must be positive",policy_sql,
+            (bytes([168])*16,)+policy_base[1:2]+(0,)+policy_base[3:])
+must_reject("GovernancePolicy interval must be positive",policy_sql,
+            (bytes([169])*16,)+policy_base[1:5]+("2026-01-01T00:00:00Z",)+policy_base[6:])
+
+decision_sql="""INSERT INTO governance_decisions
+(governance_decision_id,project_id,governance_policy_id,decision_type,subject,description,
+ options,current_round_no,status,opened_at,voting_deadline,closed_at,result,close_reason,
+ created_by_user_id,closed_by_user_id)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+decision_base=(bytes([170])*16,bytes([167])*16,bytes([171])*16,"TEST","Decision",None,
+               '{"schema_version":1,"options":["A","B"]}',1,"DRAFT",None,None,None,None,None,uid,None)
+must_accept("GovernanceDecision initial round",decision_sql,decision_base)
+must_reject("GovernanceDecision current_round_no starts at one",decision_sql,
+            (bytes([172])*16,)+decision_base[1:8]+(0,)+decision_base[9:])
+must_reject("GovernanceDecision deadline after opened_at",decision_sql,
+            (bytes([173])*16,)+decision_base[1:9]+("2026-01-02T00:00:00Z","2026-01-02T00:00:00Z")+decision_base[11:])
+
+electorate_sql="""INSERT INTO governance_electorate_entries
+(governance_electorate_entry_id,project_id,governance_decision_id,project_participant_id,
+ applied_weight,eligibility_status,eligibility_reason,captured_at)
+VALUES(?,?,?,?,?,?,?,?)"""
+electorate_base=(bytes([174])*16,bytes([167])*16,bytes([170])*16,bytes([175])*16,
+                 "1.0","ELIGIBLE","Eligible","2026-01-01T00:00:00Z")
+must_accept("GovernanceElectorateEntry row",electorate_sql,electorate_base)
+must_reject("GovernanceElectorateEntry one row per decision and participant",electorate_sql,
+            (bytes([176])*16,)+electorate_base[1:])
+
+vote_sql="""INSERT INTO governance_votes
+(governance_vote_id,governance_decision_id,round_no,project_participant_id,version_no,
+ valid_from,valid_to,vote_status,vote_value,applied_weight,comment,created_by_user_id,created_at)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+vote_base=(bytes([177])*16,bytes([170])*16,1,bytes([175])*16,1,
+           "2026-01-01T00:00:00Z",None,"ACTIVE","A","1.0",None,uid,"2026-01-01T00:00:00Z")
+must_accept("GovernanceVote active current version",vote_sql,vote_base)
+must_reject("GovernanceVote one current version per participant and round",vote_sql,
+            (bytes([178])*16,)+vote_base[1:4]+(2,)+vote_base[5:])
+must_reject("GovernanceVote ACTIVE requires value",vote_sql,
+            (bytes([179])*16,)+vote_base[1:7]+("ACTIVE",None)+vote_base[9:])
+must_accept("GovernanceVote WITHDRAWN has no value after closing prior version",vote_sql,
+            (bytes([180])*16,)+vote_base[1:6]+("2026-01-02T00:00:00Z","WITHDRAWN",None)+vote_base[9:])
+must_reject("GovernanceVote WITHDRAWN forbids value",vote_sql,
+            (bytes([181])*16,)+vote_base[1:7]+("WITHDRAWN","A")+vote_base[9:])
+must_reject("GovernanceVote interval must be positive",vote_sql,
+            (bytes([182])*16,)+vote_base[1:6]+("2026-01-01T00:00:00Z")+vote_base[7:])
+
+draw_sql="""INSERT INTO governance_random_draws
+(governance_random_draw_id,governance_decision_id,round_no,draw_purpose,candidates,
+ algorithm_id,algorithm_version,seed_commitment,revealed_seed,selected_candidate,drawn_at)
+VALUES(?,?,?,?,?,?,?,?,?,?,?)"""
+draw_base=(bytes([183])*16,bytes([170])*16,1,"TIE_WINNER",'["A","B"]',"TEST","1",
+           bytes([184])*32,None,"A","2026-01-01T00:00:00Z")
+must_accept("GovernanceRandomDraw array and 32-byte commitment",draw_sql,draw_base)
+must_reject("GovernanceRandomDraw candidates must be array",draw_sql,
+            (bytes([185])*16,)+draw_base[1:4]+('{"A":1,"B":2}',)+draw_base[5:])
+must_reject("GovernanceRandomDraw commitment must be 32 bytes",draw_sql,
+            (bytes([186])*16,)+draw_base[1:7]+(bytes([187])*31,)+draw_base[8:])
+must_reject("GovernanceRandomDraw unique per decision and round",draw_sql,
+            (bytes([188])*16,)+draw_base[1:])
+
 # Active lock is unique per typed resource; released locks may be followed by a new lock.
 lock_cols = """(review_lock_id,work_log_correction_id,resource_type,resource_id,
  contribution_input_id,acquired_at,released_at)"""
