@@ -604,7 +604,7 @@ CREATE TABLE IF NOT EXISTS evidence (
   uri_or_storage_key TEXT NOT NULL,
   filename TEXT CHECK (filename IS NULL OR length(filename)<=255),
   mime_type TEXT CHECK (mime_type IS NULL OR length(mime_type)<=127),
-  size_bytes TEXT,
+  size_bytes TEXT CHECK (size_bytes IS NULL OR (typeof(size_bytes)='text' AND length(size_bytes) BETWEEN 1 AND 20 AND size_bytes NOT GLOB '*[^0-9]*' AND (length(size_bytes)<20 OR size_bytes<='18446744073709551615'))),
   description TEXT,
   created_at TEXT NOT NULL,
   checksum BLOB CHECK (checksum IS NULL OR (typeof(checksum)='blob' AND length(checksum)=32)),
