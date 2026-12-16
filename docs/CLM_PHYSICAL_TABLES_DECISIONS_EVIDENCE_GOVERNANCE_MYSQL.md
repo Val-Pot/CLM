@@ -251,10 +251,10 @@
 | round_no | TINYINT UNSIGNED | NO | PK часть; диапазон 1–10 |
 | opened_at | DATETIME(6) | NO | UTC; неизменяемое начало раунда |
 | voting_deadline | DATETIME(6) | NO | UTC; > opened_at, неизменяемый срок раунда |
-| closed_at | DATETIME(6) | YES | UTC; при закрытии >= voting_deadline |
+| closed_at | DATETIME(6) | YES | UTC; при закрытии >= opened_at; досрочное закрытие возможно по permission |
 | round_status | VARCHAR(16) ASCII | NO | OPEN / CLOSED |
 
-PK(governance_decision_id, round_no); FK → governance_decisions. Даты не обновляются и строки не удаляются. Разрешён только переход OPEN → CLOSED с однократным заполнением closed_at. Для OPEN Decision существует ровно один OPEN round, и его round_no = current_round_no; у CLOSED Decision все созданные rounds закрыты. Эти межстрочные условия проверяются транзакционной командой под блокировкой Decision anchor.
+PK(governance_decision_id, round_no); FK → governance_decisions. Даты не обновляются и строки не удаляются. Разрешён только переход OPEN → CLOSED с однократным заполнением closed_at; closed_at >= opened_at. UNIQUE(governance_decision_id) WHERE round_status='OPEN' гарантирует не более одного открытого раунда. Для OPEN Decision существует ровно один OPEN round, и его round_no = current_round_no; у CLOSED Decision все созданные rounds закрыты. Эти межстрочные условия проверяются транзакционной командой под блокировкой Decision anchor.
 
 ## 12. GOVERNANCE_ELECTORATE_ENTRIES
 
