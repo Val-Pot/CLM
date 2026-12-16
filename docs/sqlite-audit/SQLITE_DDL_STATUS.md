@@ -219,3 +219,18 @@ GitHub Actions run **49875835432** завершился **SUCCESS** на commit 
 GitHub Actions run **49876876147** завершился **SUCCESS** на commit `231d85c7c341b19106faeab54b65febc8f23cd59`. DDL execution и semantic smoke прошли. Следующий commit меняет только список CASES в итоговой строке; его CI проверяется отдельно.
 
 Граница: SQLite row-level evidence. Циклы длиной более одного ребра, неизменяемость/DELETE guards, Project/Participant/ContributionType согласованность ContributionSource, source allocation суммарные пределы, self-acceptance запрет, reviewer/user identity, Acceptance/Contribution recognition conditions и FULL-only Valuation остаются command-level. MySQL 8.4 DDL не проверялся.
+
+## Статическая инвентаризация индексов SQLite DDL — 16.12.2026
+
+Повторно разобран текущий `db/sqlite/schema.sql` на ветке `physical/mysql-design` без изменения DDL.
+
+Результат машинной инвентаризации:
+- таблиц: **54**;
+- деклараций FOREIGN KEY: **148**;
+- явных деклараций `CREATE INDEX` / `CREATE UNIQUE INDEX`: **0**.
+
+Следствие: в производной схеме пока нет явно созданных вспомогательных индексов для дочерних FK-колонок. PK и UNIQUE constraints создают собственные индексы SQLite, но это не заменяет индексы для всех путей выборки и соединений. Наличие 148 FK само по себе не означает, что для каждого FK нужен отдельный индекс: составные индексы могут покрывать несколько запросов, а порядок колонок имеет значение.
+
+**Статус: OPEN — INDEX ACCESS-PATH AUDIT.** Не добавлять автоматически по одному индексу на каждый FK. Следующий шаг — извлечь из пяти исходных поколоночных спецификаций и command/query requirements конкретные access paths (WHERE, JOIN, ORDER BY, pagination, uniqueness/active-row lookup), сопоставить их с PK/UNIQUE и уже существующими индексами, затем сформировать обоснованный минимальный набор индексов. До этой сверки отсутствие индексов зафиксировано как пробел производной схемы, но не как 148 доказанных дефектов.
+
+Граница доказательства: это структурная инвентаризация текста SQLite DDL. Она не подтверждает полноту индексов относительно исходной MySQL Physical Model, не оценивает планы запросов и не является тестом MySQL 8.4.
