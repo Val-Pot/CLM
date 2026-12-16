@@ -727,9 +727,15 @@ CREATE TABLE IF NOT EXISTS verification_records (
   comment TEXT,
   supersedes_verification_id BLOB CHECK (supersedes_verification_id IS NULL OR (typeof(supersedes_verification_id)='blob' AND length(supersedes_verification_id)=16)),
   PRIMARY KEY (verification_record_id),
+  UNIQUE (contribution_input_id, verification_record_id),
+  UNIQUE (supersedes_verification_id),
   FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
+  FOREIGN KEY (contribution_input_id, supersedes_verification_id) REFERENCES verification_records (contribution_input_id, verification_record_id),
   FOREIGN KEY (verified_by_participant_id) REFERENCES project_participants (project_participant_id),
-  FOREIGN KEY (verified_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (verified_by_user_id) REFERENCES users (user_id),
+  CHECK (result IN ('VERIFIED','NOT_VERIFIED','NEEDS_CLARIFICATION')),
+  CHECK (record_status IN ('CURRENT','SUPERSEDED')),
+  CHECK (supersedes_verification_id IS NULL OR supersedes_verification_id <> verification_record_id)
 );
 
 CREATE TABLE IF NOT EXISTS acceptances (
@@ -744,9 +750,14 @@ CREATE TABLE IF NOT EXISTS acceptances (
   supersedes_acceptance_id BLOB CHECK (supersedes_acceptance_id IS NULL OR (typeof(supersedes_acceptance_id)='blob' AND length(supersedes_acceptance_id)=16)),
   parameters_json TEXT NOT NULL CHECK (parameters_json IS NULL OR (json_valid(parameters_json) AND json_type(parameters_json)='object')),
   PRIMARY KEY (acceptance_id),
+  UNIQUE (contribution_input_id, acceptance_id),
+  UNIQUE (supersedes_acceptance_id),
   FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
+  FOREIGN KEY (contribution_input_id, supersedes_acceptance_id) REFERENCES acceptances (contribution_input_id, acceptance_id),
   FOREIGN KEY (decided_by_participant_id) REFERENCES project_participants (project_participant_id),
-  FOREIGN KEY (decided_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (decided_by_user_id) REFERENCES users (user_id),
+  CHECK (record_status IN ('CURRENT','SUPERSEDED')),
+  CHECK (supersedes_acceptance_id IS NULL OR supersedes_acceptance_id <> acceptance_id)
 );
 
 CREATE TABLE IF NOT EXISTS contributions (
@@ -760,9 +771,14 @@ CREATE TABLE IF NOT EXISTS contributions (
   supersedes_contribution_id BLOB CHECK (supersedes_contribution_id IS NULL OR (typeof(supersedes_contribution_id)='blob' AND length(supersedes_contribution_id)=16)),
   PRIMARY KEY (contribution_id),
   UNIQUE (project_id, contribution_id),
+  UNIQUE (project_id, project_participant_id, contribution_type_id, contribution_id),
+  UNIQUE (supersedes_contribution_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
-  FOREIGN KEY (contribution_type_id) REFERENCES contribution_types (contribution_type_id)
+  FOREIGN KEY (contribution_type_id) REFERENCES contribution_types (contribution_type_id),
+  FOREIGN KEY (project_id, project_participant_id, contribution_type_id, supersedes_contribution_id) REFERENCES contributions (project_id, project_participant_id, contribution_type_id, contribution_id),
+  CHECK (status IN ('ACTIVE','SUPERSEDED','WITHDRAWN')),
+  CHECK (supersedes_contribution_id IS NULL OR supersedes_contribution_id <> contribution_id)
 );
 
 CREATE TABLE IF NOT EXISTS contribution_sources (
@@ -775,7 +791,9 @@ CREATE TABLE IF NOT EXISTS contribution_sources (
   source_role TEXT NOT NULL CHECK (source_role IS NULL OR length(source_role)<=64),
   PRIMARY KEY (contribution_source_id),
   FOREIGN KEY (contribution_id) REFERENCES contributions (contribution_id),
-  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id)
+  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
+  FOREIGN KEY (contribution_input_id, contribution_input_value_id) REFERENCES contribution_input_values (contribution_input_id, contribution_input_value_id),
+  CHECK ((contribution_input_value_id IS NULL AND allocated_value IS NULL AND unit IS NULL) OR (contribution_input_value_id IS NOT NULL AND allocated_value IS NOT NULL AND unit IS NOT NULL))
 );
 
 CREATE TABLE IF NOT EXISTS contribution_valuations (
@@ -790,9 +808,13 @@ CREATE TABLE IF NOT EXISTS contribution_valuations (
   status TEXT NOT NULL CHECK (status IS NULL OR length(status)<=16),
   supersedes_valuation_id BLOB CHECK (supersedes_valuation_id IS NULL OR (typeof(supersedes_valuation_id)='blob' AND length(supersedes_valuation_id)=16)),
   PRIMARY KEY (contribution_valuation_id),
+  UNIQUE (supersedes_valuation_id),
   FOREIGN KEY (contribution_id) REFERENCES contributions (contribution_id),
   FOREIGN KEY (agreement_version_id) REFERENCES agreement_versions (agreement_version_id),
-  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  FOREIGN KEY (supersedes_valuation_id) REFERENCES contribution_valuations (contribution_valuation_id),
+  CHECK (status IN ('ACTIVE','SUPERSEDED','WITHDRAWN')),
+  CHECK (supersedes_valuation_id IS NULL OR supersedes_valuation_id <> contribution_valuation_id)
 );
 
 CREATE TABLE IF NOT EXISTS balance_types (
