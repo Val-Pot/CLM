@@ -121,3 +121,14 @@ GitHub Actions run #49838162889 завершился SUCCESS на commit b2a0b03
 
 
 Повторный GitHub Actions run **49874202472** завершился **SUCCESS** на commit `3c51c8f4c009a948f46fbb974792e0be16c62658` (push, ветка `physical/mysql-design`): DDL execution PASS, 54 таблицы, `integrity_check=ok`, `foreign_key_check=PASS`, semantic smoke PASS, включая новые WorkLogCorrection и ReviewerAssignment сценарии. Это SQLite row-level evidence; MySQL 8.4 DDL и транзакционные/конкурентные проверки не выполнялись.
+
+
+## LedgerCorrection — расширение row-level identity tests
+
+По §9 и §9.1 Recognition/Ledger specification расширены проверки leg identity:
+- replacement_entry_id остаётся необязательным;
+- replacement leg одной correction может стать source следующей correction;
+- одна replacement leg не может повторно использоваться в роли replacement;
+- ранее проверенные запреты повторного source/reversal и совпадения legs в одной correction сохранены.
+
+Тесты ограничены UNIQUE/CHECK semantics. Они не доказывают, что source является текущей effective entry, что reversal полностью компенсирует source, что совпадают participant/balance_type/unit/currency, либо что знаки совместимы с entry_type. Эти правила остаются COR-CMD-006/007 и требуют транзакционного command layer; точная формула знака остаётся OPEN.
