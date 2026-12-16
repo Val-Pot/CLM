@@ -487,6 +487,73 @@ fk_db.execute("""INSERT INTO contribution_inputs
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
               (fk_input_2,fk_project,fk_participant,None,fk_type,"TEST",None,None,
                "2026-01-01T00:00:00Z",fk_user,"SUBMITTED",'{"schema_version":1}'))
+
+# VerificationRecord and Acceptance same-Input supersedes lineage.
+verify_sql = """INSERT INTO verification_records
+(verification_record_id,contribution_input_id,result,record_status,
+ verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id)
+VALUES(?,?,?,?,?,?,?,?,?)"""
+v_a,v_b=bytes([235])*16,bytes([236])*16
+fk_must_accept("Verification root",verify_sql,(v_a,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-01T00:00:00Z",None,None))
+fk_must_accept("Verification same-Input successor",verify_sql,(v_b,fk_input,"NOT_VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-02T00:00:00Z",None,v_a))
+fk_must_reject("Verification cross-Input predecessor",verify_sql,(bytes([237])*16,fk_input_2,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,v_a))
+fk_must_reject("Verification predecessor branch",verify_sql,(bytes([238])*16,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,v_a))
+fk_must_reject("Verification self-link",verify_sql,(bytes([239])*16,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,bytes([239])*16))
+fk_must_reject("Verification invalid result",verify_sql,(bytes([240])*16,fk_input,"UNKNOWN","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,None))
+
+accept_sql = """INSERT INTO acceptances
+(acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,
+ decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
+VALUES(?,?,?,?,?,?,?,?,?,?)"""
+a_a,a_b=bytes([241])*16,bytes([242])*16
+fk_must_accept("Acceptance root",accept_sql,(a_a,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-01T00:00:00Z",None,None,'{"schema_version":1}'))
+fk_must_accept("Acceptance same-Input successor",accept_sql,(a_b,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-02T00:00:00Z",None,a_a,'{"schema_version":1}'))
+fk_must_reject("Acceptance cross-Input predecessor",accept_sql,(bytes([243])*16,fk_input_2,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,a_a,'{"schema_version":1}'))
+fk_must_reject("Acceptance predecessor branch",accept_sql,(bytes([244])*16,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,a_a,'{"schema_version":1}'))
+fk_must_reject("Acceptance self-link",accept_sql,(bytes([245])*16,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,bytes([245])*16,'{"schema_version":1}'))
+
+# Contribution supersedes preserves Project, Participant and ContributionType.
+user2,participant2,type2=bytes([246])*16,bytes([247])*16,bytes([248])*16
+fk_db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",(user2,"ACTIVE","2026-01-01T00:00:00Z"))
+fk_db.execute("INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",(participant2,fk_project,user2,"ACTIVE","2026-01-01T00:00:00Z"))
+fk_db.execute("INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,?)",(type2,"TEST_TYPE_2","Test type 2","ACTIVE"))
+contrib_sql="""INSERT INTO contributions
+(contribution_id,project_id,project_participant_id,contribution_type_id,recognized_at,status,created_at,supersedes_contribution_id)
+VALUES(?,?,?,?,?,?,?,?)"""
+c_a,c_b=bytes([249])*16,bytes([250])*16
+fk_must_accept("Contribution root",contrib_sql,(c_a,fk_project,fk_participant,fk_type,"2026-01-01T00:00:00Z","ACTIVE","2026-01-01T00:00:00Z",None))
+fk_must_accept("Contribution same-identity successor",contrib_sql,(c_b,fk_project,fk_participant,fk_type,"2026-01-02T00:00:00Z","ACTIVE","2026-01-02T00:00:00Z",c_a))
+fk_must_reject("Contribution predecessor branch",contrib_sql,(bytes([251])*16,fk_project,fk_participant,fk_type,"2026-01-03T00:00:00Z","ACTIVE","2026-01-03T00:00:00Z",c_a))
+fk_must_reject("Contribution cross-Participant supersedes",contrib_sql,(bytes([252])*16,fk_project,participant2,fk_type,"2026-01-03T00:00:00Z","ACTIVE","2026-01-03T00:00:00Z",c_a))
+fk_must_reject("Contribution cross-Type supersedes",contrib_sql,(bytes([253])*16,fk_project,fk_participant,type2,"2026-01-03T00:00:00Z","ACTIVE","2026-01-03T00:00:00Z",c_a))
+fk_must_reject("Contribution self-link",contrib_sql,(bytes([254])*16,fk_project,fk_participant,fk_type,"2026-01-03T00:00:00Z","ACTIVE","2026-01-03T00:00:00Z",bytes([254])*16))
+fk_must_reject("Contribution invalid status",contrib_sql,(bytes([255])*16,fk_project,fk_participant,fk_type,"2026-01-03T00:00:00Z","INVALID","2026-01-03T00:00:00Z",None))
+
+# ContributionSource value identity and all-or-none allocation shape.
+value_a,value_b=bytes([1])*16,bytes([2])*16
+for value_id,input_id,val in ((value_a,fk_input,"10"),(value_b,fk_input_2,"20")):
+    fk_db.execute("INSERT INTO contribution_input_values(contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code) VALUES(?,?,?,?,?,?)",(value_id,input_id,val,"HOUR","WORK","EUR"))
+source_sql="""INSERT INTO contribution_sources
+(contribution_source_id,contribution_id,contribution_input_id,contribution_input_value_id,allocated_value,unit,source_role)
+VALUES(?,?,?,?,?,?,?)"""
+fk_must_accept("ContributionSource matching InputValue",source_sql,(bytes([3])*16,c_a,fk_input,value_a,"5","HOUR","PRIMARY"))
+fk_must_accept("Qualitative ContributionSource",source_sql,(bytes([4])*16,c_a,fk_input,None,None,None,"QUALITATIVE"))
+fk_must_reject("ContributionSource cross-InputValue",source_sql,(bytes([5])*16,c_a,fk_input_2,value_a,"5","HOUR","PRIMARY"))
+fk_must_reject("ContributionSource missing allocation",source_sql,(bytes([6])*16,c_a,fk_input,value_a,None,"HOUR","PRIMARY"))
+fk_must_reject("ContributionSource allocation without InputValue",source_sql,(bytes([7])*16,c_a,fk_input,None,"5","HOUR","PRIMARY"))
+
+# ContributionValuation supersedes is linear and non-self-referential.
+valuation_sql="""INSERT INTO contribution_valuations
+(contribution_valuation_id,contribution_id,amount,currency_or_unit,valuation_basis,valued_at,
+ agreement_version_id,created_by_user_id,status,supersedes_valuation_id)
+VALUES(?,?,?,?,?,?,?,?,?,?)"""
+val_a,val_b=bytes([8])*16,bytes([9])*16
+fk_must_accept("Valuation root",valuation_sql,(val_a,c_a,"100","EUR","AGREED","2026-01-01T00:00:00Z",None,fk_user,"ACTIVE",None))
+fk_must_accept("Valuation successor",valuation_sql,(val_b,c_a,"120","EUR","AGREED","2026-01-02T00:00:00Z",None,fk_user,"ACTIVE",val_a))
+fk_must_reject("Valuation predecessor branch",valuation_sql,(bytes([10])*16,c_a,"130","EUR","AGREED","2026-01-03T00:00:00Z",None,fk_user,"ACTIVE",val_a))
+fk_must_reject("Valuation self-link",valuation_sql,(bytes([11])*16,c_a,"130","EUR","AGREED","2026-01-03T00:00:00Z",None,fk_user,"ACTIVE",bytes([11])*16))
+fk_must_reject("Valuation invalid status",valuation_sql,(bytes([12])*16,c_a,"130","EUR","AGREED","2026-01-03T00:00:00Z",None,fk_user,"INVALID",None))
+
 fk_must_reject("MeasurementRecord cannot supersede another Input's record",
                fk_measurement_sql,
                (bytes([212])*16,fk_project,fk_input_2,fk_method_version,"11","HOUR",
