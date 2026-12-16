@@ -527,3 +527,6 @@ CI run **#130**, run ID **49887224217**, commit `7cc00f6f06649f5923d5e8a516a5251
 ## ACL static design validation CI — 16.12.2026
 
 Extended `.github/workflows/sqlite-schema-check.yml` to run the ACL role-matrix/permission-catalog/versioned-manifest validator and `tests/acl` design unit tests. CI run **#131**, run ID **49887673109**, commit `7cf605cdd0df3f93d7bfb31eac4f436fbcc570f4`: **SUCCESS**. Results: 57/57 unique permission catalog codes, 57/57 unique role matrix rows, 93 documented ACL test IDs, 57 manifest permissions, 157 candidate mappings, seed generation remains disabled, zero validator errors; all 21 design unit tests passed. This is static design validation, not runtime allow/deny, delegation, or MySQL transaction testing.
+
+
+ACL static validator regression coverage was expanded with five negative tests (seed enablement, premature approval, permission scope drift, DEL-01 allowlist expansion and FND-01 role-assignment allowlist expansion). CI run **#134**, run ID **49887878792**, commit `d7c8e279394fa44375f464277e433fdd5e2814c0`: **SUCCESS**; all **26** ACL design unit tests passed. Runtime authorization remains unimplemented/unverified.
