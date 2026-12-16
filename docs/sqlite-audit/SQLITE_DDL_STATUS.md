@@ -347,7 +347,7 @@ CI run **#60** (49879195037), commit `6935582124c317528dafbd7c508750428952ffee`:
 
 ## CHECK / row-level invariant audit — 16.12.2026
 
-Проведена статическая инвентаризация 380 CHECK выражений в 54 таблицах SQLite относительно пяти физических спецификаций. Создан `docs/sqlite-audit/CHECK_CONSTRAINT_AUDIT.md`: перечислены уже представленные row-local ограничения и отдельно выделены cross-table, cross-row, ACL, lifecycle и transaction invariants, которые CHECK не может надёжно обеспечить.
+Проведена статическая инвентаризация 383 CHECK выражений в 54 таблицах SQLite относительно пяти физических спецификаций. Создан `docs/sqlite-audit/CHECK_CONSTRAINT_AUDIT.md`: перечислены уже представленные row-local ограничения и отдельно выделены cross-table, cross-row, ACL, lifecycle и transaction invariants, которые CHECK не может надёжно обеспечить.
 
 Новых CHECK/DDL в этом проходе не добавлял: оставшиеся кандидаты зависят от незакрытого каталога статусов GovernancePolicy, точной области append-only защиты или транзакционных правил. В частности, нет триггеров (0); необходимо отдельно определить защиту AuditEvent, LedgerEntry, WorkLogRevision и других исторических таблиц, не блокируя разрешённые статусные переходы.
 
@@ -386,3 +386,23 @@ CI run **#64** (49879685952), commit `113e2bb140d4c4197d992a7b3e03b98b1a79f99f`:
 CI run **#71** (49880155079), commit `ab6f22ddcd513f407af5353f0ed626fdd126986f`: **SUCCESS**. DDL validation PASS; semantic smoke PASS; проверки бинарных hash, диапазона unsigned BIGINT и default round включены.
 
 Подробности: `docs/sqlite-audit/COLUMN_TYPE_NULL_DEFAULT_AUDIT.md`. Точность/scale DECIMAL, charset/collation, temporal semantics и MySQL generated-column behavior остаются отдельными MySQL 8.4 gates.
+
+
+## Current SQLite derivative snapshot — latest CI
+
+- Tables: 54
+- Declared foreign keys: 152; global exact ordered PK/UNIQUE target and NO ACTION audit PASS
+- CHECK expressions: 383
+- Explicit indexes: 46 (41 secondary access-path + 5 partial/expression UNIQUE)
+- Append-only triggers: 10 across 5 explicitly write-once tables
+- Candidate-key parity assertions: 32 exact ordered tuples
+- Semantic smoke categories: 41
+
+Latest complete run: **49880061785**, commit 88793b0361fdd1626062923b8b70d47094659e0f — **SUCCESS**. It includes binary agreement hash representation, Evidence unsigned-size boundary checks, GovernanceDecision current_round_no default, append-only UPDATE/DELETE guards, FK structural audit and semantic smoke.
+
+Representation notes:
+- AgreementVersion hashes use SQLite BLOB with maximum 64 bytes, corresponding to MySQL VARBINARY(64); algorithm/encoding remains OPEN.
+- Evidence.size_bytes uses decimal TEXT in SQLite to preserve the entire MySQL BIGINT UNSIGNED range; the application adapter must not coerce it through signed 64-bit or floating-point arithmetic.
+- GovernanceDecision.current_round_no defaults to 1.
+
+These are SQLite derivative results only. MySQL 8.4 clean-install, trigger/privilege, binary codec, optimizer and InnoDB concurrency tests remain NOT EXECUTED.
