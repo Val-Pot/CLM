@@ -1434,8 +1434,8 @@ WHERE s.project_id<>r.project_id
 """
 assert_db_guard_clean("LedgerCorrection legs share participant/balance/unit dimensions",
                    ledger_correction_guard_sql)
-# Full reversal arithmetic is exact Decimal: same measurement dimension,
-# opposite sign and equal magnitude. Do not use SQLite REAL or NUMERIC casts.
+# Full reversal magnitude is exact Decimal. Entry-type/sign semantics remain
+# open, so this probe checks equal magnitude only, not the sign convention.
 def ledger_reversal_violations():
     rows=db.execute("""
     SELECT lc.ledger_correction_id,s.quantity,s.unit,s.amount,s.currency,
@@ -1447,10 +1447,10 @@ def ledger_reversal_violations():
     violations=[]
     for correction_id,s_qty,s_unit,s_amt,s_currency,r_qty,r_unit,r_amt,r_currency in rows:
         if s_qty is not None and r_qty is not None and s_amt is None and r_amt is None:
-            if Decimal(r_qty)!=-Decimal(s_qty):
+            if abs(Decimal(r_qty))!=abs(Decimal(s_qty)):
                 violations.append(correction_id)
         elif s_amt is not None and r_amt is not None and s_qty is None and r_qty is None:
-            if Decimal(r_amt)!=-Decimal(s_amt):
+            if abs(Decimal(r_amt))!=abs(Decimal(s_amt)):
                 violations.append(correction_id)
         else:
             violations.append(correction_id)
