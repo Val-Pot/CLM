@@ -430,3 +430,14 @@ GitHub Actions run **#82**, run ID **49881179899**, commit `6e6a831e70a8265fcb31
 - ASCII constraint охватывает печатный ASCII диапазон; Unicode display names и свободный текст не следует автоматически включать в этот домен.
 - Три буквенных currency code не подтверждают ISO registry membership.
 - Полный аудит точного соответствия каждого VARCHAR length, DECIMAL precision/scale, NULL/NOT NULL и DEFAULT ещё не завершён.
+
+
+## Physical specification column parity — iteration 1
+
+An automated validator, `tests/sqlite_physical_spec_parity.py`, now compares every field row in the five source physical specifications with the SQLite DDL. It checks source column presence, NULL/NOT NULL, exact VARCHAR/CHAR maximum length, ASCII binary semantics, canonical DATETIME(6), calendar DATE, DECIMAL-as-TEXT and VARBINARY-as-BLOB mappings, currency shape, the explicit `current_round_no DEFAULT 1`, and active ReviewerAssignment uniqueness.
+
+GitHub Actions run **#90**, run ID **49882174526**, commit `0bd01c0e90b42d6cf52e6478666f0ce151546f4f`: **SUCCESS**. Counts: 447/447 fields matched; 447/447 nullability declarations matched; 87 VARCHAR/CHAR limits checked; 75 ASCII fields; 64 DATETIME(6); 4 DATE; 13 DECIMAL; 3 VARBINARY. Semantic smoke, global FK audit (152) and append-only audit (10 triggers) also passed.
+
+The only explicit column default in the current five physical specifications is `governance_decisions.current_round_no DEFAULT 1`; it is present and tested. `created_at` remains application-supplied under the current source wording; no DB default was invented.
+
+Next type-domain pass: BINARY(16)/BINARY(32), BOOLEAN, INT UNSIGNED, JSON/LONGTEXT, BIGINT UNSIGNED and DECIMAL precision/scale boundaries. MySQL 8.4 remains a separate engine-validation stage.
