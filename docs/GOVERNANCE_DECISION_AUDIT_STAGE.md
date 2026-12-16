@@ -254,3 +254,19 @@ The command probe proves the existing combination is not executable: round N+1 s
 - Avoids new round-deadline storage but changes the approved multi-option tie procedure.
 
 No DDL or command behavior is changed until GD-05 is approved.
+
+
+### GD-05 — approved: independent bounded deadline per round
+
+Approved decision: each GovernanceDecision round has its own immutable `opened_at` and `voting_deadline`, persisted in `governance_decision_rounds`. The Decision row mirrors the current round deadline for command lookup; the round table is the authoritative history. The electorate snapshot is reused unchanged; prior-round votes remain attached to their original round.
+
+Boundaries adopted for the MVP:
+- Maximum 10 rounds per Decision.
+- At opening, calculate the overall hard deadline as 10 × the first round duration from the initial opened_at.
+- Each subsequent round receives the same duration as round 1, capped at the overall hard deadline.
+- No round can open if no positive voting window remains before the hard deadline.
+- If round 10 ends with a multi-option maximum tie, resolve it with a final TIE_WINNER draw among tied candidates; do not create round 11.
+- Every round's date interval is immutable; only its OPEN → CLOSED status and closed_at are updated.
+- AuditEvent, draw, round closure/creation and Decision current-round/deadline update are one transaction.
+
+The 10-round cap and derived hard deadline are MVP safeguards, not a claim that the platform's future policy engine has configurable values. SQLite command probes validate the model; MySQL 8.4 transaction/concurrency gates remain open.
