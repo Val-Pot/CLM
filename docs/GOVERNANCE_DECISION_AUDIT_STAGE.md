@@ -186,3 +186,51 @@ The user approved all four proposals GD-01…GD-04.
 
 ### Explicit limits
 GitHub Actions run #169 (`49906284116`), commit `d4b2fff40190f171cad61937558267accf310ef1`, completed SUCCESS: SQLite DDL creation, physical parity, UUID vectors, semantic smoke tests, GovernancePolicy command lifecycle probes and ACL validation all passed. They do not validate MySQL 8.4 JSON/CHECK/trigger compatibility. Command-level electorate completeness, weight capture/equality, vote-version continuity, option availability after draws, cryptographic replay, round atomicity, audit rollback and concurrent serialization remain open. No MySQL runtime or concurrency claim is made.
+
+
+## 8. SQLite command-level probe stage — run #177
+
+**Test file:** `tests/governance_decision_command_smoke.py`  
+**CI:** GitHub Actions run #177, ID `49913239402`, commit `60360d21faf34541a8a75602eae10d9ee8142d02` — SUCCESS.
+
+The test harness executes command-shaped transactions (not production service code) and covers:
+
+1. Opening DRAFT → OPEN and writing the full supplied roster snapshot in the same transaction.
+2. Eligibility result must cover the complete roster; duplicate/empty roster rejected.
+3. Effective VotingWeightAssignment lookup at opened_at: an ELIGIBLE participant must have exactly one effective assignment with positive weight; NOT_ELIGIBLE is frozen at zero even if an assignment exists.
+4. Snapshot rows are immutable; an AuditEvent failure rolls back both opening and snapshot.
+5. Vote by eligible participant only; frozen snapshot weight is copied to every vote version.
+6. A later VotingWeightAssignment change does not rewrite the snapshot or applied_weight of a later vote.
+7. Vote option must be in the active option set; version timestamps must increase; each change closes the previous version and inserts the next.
+8. Withdrawal creates a WITHDRAWN version with NULL vote_value; repeated withdrawal is rejected.
+9. Vote at/after deadline is rejected.
+10. At the deadline, tally supports a unique winner, explicit NO_WINNER for a test-supplied unmet quorum, a two-option TIE_WINNER draw and a multi-option ELIMINATE_OPTION round transition.
+11. Round transition retains the same snapshot and common deadline; prior-round votes do not become current-round votes.
+12. AuditEvent failure during close/draw rolls back Decision state and Draw insertion.
+
+### Important test boundaries
+
+- Eligibility is supplied as the result of a policy evaluator; the JSON schema and executable evaluator for `decision_type` remain undefined.
+- Quorum threshold is injected into the test command; it is not yet read from a finalized `decision_rules` schema.
+- Draw candidate selection is injected as a deterministic test vector. The stored commitment uses a test-only encoding; production algorithm, canonical encoding, seed source, reveal timing and independent cryptographic replay remain unimplemented.
+- The harness is not a production command service. It proves the stated SQLite transaction/command invariants in a single connection only.
+- GitHub Actions #177 does not establish MySQL 8.4 behavior, transaction isolation, InnoDB locking, deadlock retry or concurrency.
+
+### Model contradiction discovered: common deadline vs. multiple rounds
+
+The current rule says that all rounds retain one common `voting_deadline`, while the multi-option tie procedure starts a new round after tally at/after that deadline. Under the tested command guard (`now < voting_deadline`), the new round cannot accept any further votes. The test records this contradiction explicitly; it does not silently extend the deadline or permit post-deadline voting.
+
+This needs a model decision before the multi-round procedure can be considered operational:
+- perform tie elimination and round advancement before the common deadline, leaving time for the next round; or
+- assign a new deadline to each subsequent round (with a defined maximum extension); or
+- retain one hard deadline but define a non-voting resolution procedure after it.
+
+No option has been selected or implemented.
+
+### Remaining command-level gates
+
+- Formal Policy JSON schema and evaluator for eligibility/quorum by decision_type.
+- A clear multi-round deadline rule.
+- Production draw algorithm, canonical candidate serialization, seed commitment/reveal protocol and replay verifier.
+- Draw/round state invariants against tampering and duplicate commands.
+- MySQL 8.4 transaction tests, two-connection races, deadlock and retry behavior.
