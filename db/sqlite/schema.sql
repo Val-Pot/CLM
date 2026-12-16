@@ -644,8 +644,8 @@ CREATE TABLE IF NOT EXISTS governance_policies (
   governance_policy_id BLOB NOT NULL CHECK (governance_policy_id IS NULL OR (typeof(governance_policy_id)='blob' AND length(governance_policy_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
   version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
-  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=24) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
-  valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IN ('DRAFT','APPROVED','PUBLISHED','REJECTED','WITHDRAWN')),
+  valid_from TEXT CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
   valid_to TEXT CHECK (valid_to IS NULL OR (length(valid_to)=27 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_to,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_to,1,19))=substr(valid_to,1,19))),
   decision_rules TEXT NOT NULL CHECK (decision_rules IS NULL OR (json_valid(decision_rules) AND json_type(decision_rules)='object')),
   created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
@@ -658,7 +658,8 @@ CREATE TABLE IF NOT EXISTS governance_policies (
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
   FOREIGN KEY (project_id, approved_by_decision_id) REFERENCES governance_decisions (project_id, governance_decision_id),
-  CHECK (valid_to IS NULL OR valid_to > valid_from)
+  CHECK (valid_from IS NOT NULL OR status='DRAFT'),
+  CHECK (valid_to IS NULL OR (valid_from IS NOT NULL AND valid_to > valid_from))
 );
 
 CREATE TABLE IF NOT EXISTS voting_weight_assignments (
@@ -1011,6 +1012,43 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_contribution_input_profile_assignment_curre
 -- Append-only / immutable records explicitly required by the physical model.
 -- State-bearing entities with permitted lifecycle transitions are intentionally
 -- excluded (for example GovernanceVote, MeasurementRecord and WorkLogCorrection).
+-- GovernancePolicy lifecycle: draft can be prepared freely; approval and publication are
+-- explicit command transitions. Published policy content is immutable; valid_to may
+-- be set once to close the prior interval when a successor is published.
+CREATE TRIGGER IF NOT EXISTS trg_governance_policy_approved_immutable
+BEFORE UPDATE ON governance_policies
+WHEN OLD.status IN ('APPROVED','PUBLISHED','REJECTED','WITHDRAWN')
+ AND NOT (
+   OLD.status='APPROVED' AND NEW.status='PUBLISHED'
+   AND NEW.governance_policy_id=OLD.governance_policy_id
+   AND NEW.project_id=OLD.project_id AND NEW.version_no=OLD.version_no
+   AND NEW.valid_from=OLD.valid_from AND NEW.valid_to IS OLD.valid_to
+   AND NEW.decision_rules=OLD.decision_rules AND NEW.created_at=OLD.created_at
+   AND NEW.created_by_user_id=OLD.created_by_user_id
+   AND NEW.approved_by_decision_id=OLD.approved_by_decision_id
+ )
+ AND NOT (
+   OLD.status='PUBLISHED' AND NEW.status='PUBLISHED'
+   AND NEW.governance_policy_id=OLD.governance_policy_id
+   AND NEW.project_id=OLD.project_id AND NEW.version_no=OLD.version_no
+   AND NEW.valid_from=OLD.valid_from
+   AND NEW.valid_to IS NOT NULL AND OLD.valid_to IS NULL
+   AND NEW.valid_to>OLD.valid_from
+   AND NEW.decision_rules=OLD.decision_rules AND NEW.created_at=OLD.created_at
+   AND NEW.created_by_user_id=OLD.created_by_user_id
+   AND NEW.approved_by_decision_id=OLD.approved_by_decision_id
+ )
+BEGIN
+  SELECT RAISE(ABORT, 'governance policy approved/published content is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_policy_terminal_delete
+BEFORE DELETE ON governance_policies
+WHEN OLD.status<>'DRAFT'
+BEGIN
+  SELECT RAISE(ABORT, 'governance policy cannot be deleted after draft');
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_audit_events_no_update
 BEFORE UPDATE ON audit_events
 BEGIN
