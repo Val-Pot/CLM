@@ -1948,9 +1948,106 @@ if not val_db.execute(measurement_guard_sql,measurement_ids).fetchall():
     raise AssertionError("measurement_required command guard failed to reject MeasurementRecord")
 val_db.close()
 
+# Isolated command-level actor/participant identity probes for Verification
+# and Acceptance. The physical FKs independently prove membership and user
+# existence but do not prove that the acting User owns the acting Participant,
+# nor do they prohibit self-verification/self-acceptance.
+actor_db = sqlite3.connect(":memory:")
+actor_db.execute("PRAGMA foreign_keys=ON")
+actor_db.executescript(DDL)
+
+def actor_exec(label,sql,params=()):
+    try:
+        actor_db.execute(sql,params)
+    except sqlite3.IntegrityError as exc:
+        raise AssertionError(f"{label}: fixture rejected: {exc}") from exc
+
+actor_user_a,actor_user_b=bytes([90])*16,bytes([91])*16
+actor_workspace,actor_project=bytes([92])*16,bytes([93])*16
+actor_part_a,actor_part_b=bytes([94])*16,bytes([95])*16
+actor_type,actor_input=bytes([96])*16,bytes([97])*16
+actor_time="2026-01-01T00:00:00.000000Z"
+for user_id in (actor_user_a,actor_user_b):
+    actor_exec("Actor fixture User","INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+               (user_id,"ACTIVE",actor_time))
+actor_exec("Actor fixture Workspace",
+           "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+           (actor_workspace,"Actor fixture","ACTIVE",actor_time))
+actor_exec("Actor fixture Project",
+           "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+           (actor_project,actor_workspace,"Actor Project","ACTIVE",actor_time))
+for participant_id,user_id in ((actor_part_a,actor_user_a),(actor_part_b,actor_user_b)):
+    actor_exec("Actor fixture ProjectParticipant",
+               "INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",
+               (participant_id,actor_project,user_id,"ACTIVE",actor_time))
+actor_exec("Actor fixture ContributionType",
+           "INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,?)",
+           (actor_type,"ACTOR_TEST","Actor test","ACTIVE"))
+actor_exec("Actor fixture ContributionInput",
+           """INSERT INTO contribution_inputs
+           (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+            contribution_type_id,input_kind,description,occurred_at,submitted_at,
+            submitted_by_user_id,status,parameters_json)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+           (actor_input,actor_project,actor_part_a,None,actor_type,"TEST","Actor input",None,
+            actor_time,actor_user_a,"SUBMITTED",'{"schema_version":1}'))
+actor_verify_sql="""INSERT INTO verification_records
+(verification_record_id,contribution_input_id,result,record_status,verified_by_participant_id,
+ verified_by_user_id,verified_at,comment,supersedes_verification_id)
+VALUES(?,?,?,?,?,?,?,?,?)"""
+actor_accept_sql="""INSERT INTO acceptances
+(acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,
+ decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
+VALUES(?,?,?,?,?,?,?,?,?,?)"""
+actor_exec("Verification fixture valid external reviewer",
+           actor_verify_sql,(bytes([98])*16,actor_input,"VERIFIED","CURRENT",actor_part_b,
+                             actor_user_b,actor_time,None,None))
+actor_exec("Acceptance fixture valid external decider",
+           actor_accept_sql,(bytes([99])*16,actor_input,"ACCEPTED","CURRENT",actor_part_b,
+                             actor_user_b,actor_time,None,None,'{"schema_version":1}'))
+actor_guard_sql="""
+SELECT 'VERIFICATION' AS kind,vr.verification_record_id AS record_id
+FROM verification_records vr
+JOIN contribution_inputs i ON i.contribution_input_id=vr.contribution_input_id
+JOIN project_participants pp ON pp.project_participant_id=vr.verified_by_participant_id
+WHERE pp.project_id<>(SELECT project_id FROM contribution_inputs
+                      WHERE contribution_input_id=vr.contribution_input_id)
+   OR pp.user_id<>vr.verified_by_user_id
+   OR pp.project_participant_id=i.project_participant_id
+UNION ALL
+SELECT 'ACCEPTANCE',a.acceptance_id
+FROM acceptances a
+JOIN contribution_inputs i ON i.contribution_input_id=a.contribution_input_id
+JOIN project_participants pp ON pp.project_participant_id=a.decided_by_participant_id
+WHERE pp.project_id<>(SELECT project_id FROM contribution_inputs
+                      WHERE contribution_input_id=a.contribution_input_id)
+   OR pp.user_id<>a.decided_by_user_id
+   OR pp.project_participant_id=i.project_participant_id
+"""
+def actor_assert_clean(label):
+    rows=actor_db.execute(actor_guard_sql).fetchall()
+    if rows: raise AssertionError(f"{label}: valid external actor flagged: {rows!r}")
+def actor_assert_flags(label,kind):
+    rows=actor_db.execute(actor_guard_sql).fetchall()
+    if not any(row[0]==kind for row in rows):
+        raise AssertionError(f"{label}: expected {kind} violation not detected")
+actor_assert_clean("Verification and Acceptance external actor identity")
+# The actor's User must be the User bound to the supplied ProjectParticipant.
+actor_exec("Verification mismatched participant/user identity passes independent FKs",
+           actor_verify_sql,(bytes([100])*16,actor_input,"VERIFIED","CURRENT",
+                             actor_part_b,actor_user_a,actor_time,None,None))
+actor_assert_flags("Verification rejects mismatched participant/user", "VERIFICATION")
+actor_db.execute("DELETE FROM verification_records WHERE verification_record_id=?",(bytes([100])*16,))
+# Acceptance cannot be made by the contributor themself.
+actor_exec("Acceptance self-acceptance passes independent FKs",
+           actor_accept_sql,(bytes([101])*16,actor_input,"ACCEPTED","CURRENT",
+                             actor_part_a,actor_user_a,actor_time,None,None,'{"schema_version":1}'))
+actor_assert_flags("Acceptance rejects self-acceptance","ACCEPTANCE")
+actor_db.close()
+
 print("SEMANTIC_SMOKE=PASS")
 print("FK_STRUCTURAL_AUDIT=PASS")
 print("APPEND_ONLY_AUDIT=PASS")
 print(f"APPEND_ONLY_TRIGGERS={trigger_count}")
 print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
-print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,VERIFICATION_ACCEPTANCE_IDENTITY_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,MEASUREMENT_PROFILE_RULE_METHOD_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
+print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,VERIFICATION_ACCEPTANCE_IDENTITY_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,MEASUREMENT_PROFILE_RULE_METHOD_GUARDS,VERIFICATION_ACCEPTANCE_ACTOR_AND_SELF_ACCEPTANCE_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
