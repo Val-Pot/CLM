@@ -27,6 +27,8 @@ must_accept("UUID valid", "INSERT INTO users(user_id,status,created_at) VALUES(?
             (uid, "ACTIVE", "2026-01-01T00:00:00Z"))
 
 # JSON fields must contain JSON objects, not arrays/scalars/malformed text.
+# Disable FK temporarily so this probe isolates JSON CHECK semantics.
+db.execute("PRAGMA foreign_keys=OFF")
 must_reject("JSON array rejected",
             "INSERT INTO agreement_terms(agreement_term_id,agreement_version_id,term_type,parameters) VALUES(?,?,?,?)",
             (bytes([1])*16, bytes([2])*16, "CUSTOM", "[]"))
