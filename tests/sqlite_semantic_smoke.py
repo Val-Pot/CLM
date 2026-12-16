@@ -268,5 +268,98 @@ WHERE work_log_correction_reviewer_assignment_id=?""",
 must_accept("ReviewerAssignment new active row after revocation", assignment_sql,
             (bytes([129])*16,)+assignment_base[1:])
 
+# Re-run selected MeasurementRecord checks with FK enforcement enabled.
+# The earlier row-level probes intentionally disabled FKs to isolate CHECK/UNIQUE behavior.
+fk_db = sqlite3.connect(":memory:")
+fk_db.execute("PRAGMA foreign_keys=ON")
+fk_db.executescript(DDL)
+
+def fk_must_reject(label, sql, params=()):
+    try:
+        fk_db.execute(sql, params)
+    except sqlite3.IntegrityError:
+        return
+    raise AssertionError(f"{label}: invalid row was accepted")
+
+def fk_must_accept(label, sql, params=()):
+    try:
+        fk_db.execute(sql, params)
+    except sqlite3.IntegrityError as exc:
+        raise AssertionError(f"{label}: valid row rejected: {exc}") from exc
+
+fk_user = bytes([200])*16
+fk_workspace = bytes([201])*16
+fk_project = bytes([202])*16
+fk_participant = bytes([203])*16
+fk_type = bytes([204])*16
+fk_method = bytes([205])*16
+fk_method_version = bytes([206])*16
+fk_input = bytes([207])*16
+fk_db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+              (fk_user,"ACTIVE","2026-01-01T00:00:00Z"))
+fk_db.execute("INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+              (fk_workspace,"Test workspace","ACTIVE","2026-01-01T00:00:00Z"))
+fk_db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+              (fk_project,fk_workspace,"Test project","ACTIVE","2026-01-01T00:00:00Z"))
+fk_db.execute("""INSERT INTO project_participants
+(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)""",
+              (fk_participant,fk_project,fk_user,"ACTIVE","2026-01-01T00:00:00Z"))
+fk_db.execute("""INSERT INTO contribution_types
+(contribution_type_id,code,name,status) VALUES(?,?,?,?)""",
+              (fk_type,"TEST_TYPE","Test type","ACTIVE"))
+fk_db.execute("""INSERT INTO measurement_methods
+(measurement_method_id,code,name,status) VALUES(?,?,?,?)""",
+              (fk_method,"TEST_METHOD","Test method","ACTIVE"))
+fk_db.execute("""INSERT INTO method_versions
+(method_version_id,measurement_method_id,version_no,status,definition,valid_from,
+ valid_to,created_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?)""",
+              (fk_method_version,fk_method,1,"ACTIVE",'{"schema_version":1}',
+               "2026-01-01",None,"2026-01-01T00:00:00Z",fk_user))
+fk_db.execute("""INSERT INTO contribution_inputs
+(contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+ contribution_type_id,input_kind,description,occurred_at,submitted_at,
+ submitted_by_user_id,status,parameters_json)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+              (fk_input,fk_project,fk_participant,None,fk_type,"TEST",None,None,
+               "2026-01-01T00:00:00Z",fk_user,"SUBMITTED",'{"schema_version":1}'))
+
+fk_measurement_sql = """INSERT INTO measurement_records
+(measurement_record_id,project_id,contribution_input_id,method_version_id,
+ measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+ supersedes_measurement_record_id)
+VALUES(?,?,?,?,?,?,?,?,?,?,?)"""
+fk_record_a, fk_record_b, fk_record_c = (bytes([208])*16,bytes([209])*16,bytes([210])*16)
+fk_measurement_base = (fk_project,fk_input,fk_method_version,"10","HOUR",
+                       "2026-01-01T00:00:00Z","2026-01-01T00:00:00Z","ACTIVE",fk_user)
+fk_must_accept("MeasurementRecord root row with FK", fk_measurement_sql,
+               (fk_record_a,)+fk_measurement_base+(None,))
+fk_must_accept("MeasurementRecord same-Input predecessor FK", fk_measurement_sql,
+               (fk_record_b,)+fk_measurement_base+(fk_record_a,))
+fk_must_accept("MeasurementRecord multi-step supersedes chain", fk_measurement_sql,
+               (fk_record_c,)+fk_measurement_base+(fk_record_b,))
+
+fk_input_2 = bytes([211])*16
+fk_db.execute("""INSERT INTO contribution_inputs
+(contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+ contribution_type_id,input_kind,description,occurred_at,submitted_at,
+ submitted_by_user_id,status,parameters_json)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+              (fk_input_2,fk_project,fk_participant,None,fk_type,"TEST",None,None,
+               "2026-01-01T00:00:00Z",fk_user,"SUBMITTED",'{"schema_version":1}'))
+fk_must_reject("MeasurementRecord cannot supersede another Input's record",
+               fk_measurement_sql,
+               (bytes([212])*16,fk_project,fk_input_2,fk_method_version,"11","HOUR",
+                "2026-01-02T00:00:00Z","2026-01-02T00:00:00Z","ACTIVE",fk_user,fk_record_a))
+fk_project_2 = bytes([213])*16
+fk_db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+              (fk_project_2,fk_workspace,"Other project","ACTIVE","2026-01-01T00:00:00Z"))
+fk_must_reject("MeasurementRecord project must match its ContributionInput",
+               fk_measurement_sql,
+               (bytes([214])*16,fk_project_2,fk_input,fk_method_version,"11","HOUR",
+                "2026-01-02T00:00:00Z","2026-01-02T00:00:00Z","ACTIVE",fk_user,None))
+fk_must_reject("Used MethodVersion cannot be deleted",
+               "DELETE FROM method_versions WHERE method_version_id=?",
+               (fk_method_version,))
+
 print("SEMANTIC_SMOKE=PASS")
 print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION")
