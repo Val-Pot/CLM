@@ -1,10 +1,30 @@
-# SQLite audit — open questions
+# CLM schema audit — open questions
 
-1. Does the live database valpotapov on sql.z1q.ru contain the CLM source schema intended by this repository? Repository context suggests CLM, but the live database has not been queried.
-2. The user expects 51 live tables. The current MySQL Physical ER catalogue explicitly says there are 52 subject tables after adding work_log_correction_reviewer_assignments, plus supporting balance_types; Review Lock Registry is technical and balances is a VIEW. Does the live database contain the earlier 51-table version, or has the live schema already been updated to 52 subject tables?
-3. Is there a full original MySQL DDL dump outside the current repository? The inspected branch contains design documents and a six-table reviewer test fixture, but no full production MySQL DDL.
-4. What is the actual MySQL server version and patch release? The CA subject identifies a generated CA for MySQL Server 8.4.13, but that does not prove the live server version.
-5. Can the source host be reached from the authorized execution environment? The current runtime receives TCP Connection refused at 93.123.30.209:3306; the server state and network policy are not distinguishable from this probe alone.
-6. Can the provider supply a dedicated read-only database account or confirm that the supplied account has SELECT/metadata privileges only?
+**Scope:** repository-only. An external/live MySQL database is not part of this project stage.
 
-No SQLite generation may start while questions 1–3 remain unresolved and checkpoint A is not reviewed.
+## Closed scope corrections
+
+- No external MySQL database is being inventoried.
+- No connection to sql.z1q.ru, no credentials, TLS, grants or live metadata checks are required.
+- The previous external-database questions and network blocker are obsolete and must not guide further work.
+
+## Questions to resolve from repository artifacts
+
+1. Reconcile the 52 subject tables in the current MySQL Physical ER catalogue with all table-level specifications and the integrity matrix. Confirm whether every catalogue entry has a complete column/key/constraint definition.
+2. Reconcile the 53 catalogue table rows: 52 subject tables plus supporting reference table balance_types. Confirm that technical lock structures are represented consistently and that balances remains a VIEW/derived object rather than a base table.
+3. Identify all remaining conflicts between Domain Model, ER Model, Physical Model, table specifications, decision register and SQL fixtures.
+4. Confirm exact DECIMAL precision/scale and ranges for each semantic group before DDL.
+5. Confirm the complete JSON schema inventory and per-document schema versions before DDL.
+6. Verify the full typed lock-resource whitelist and dependency-closure coverage against all write commands.
+7. Complete the code/catalogue inventory and distinguish fixed technical codes from extensible business reference data.
+8. Determine whether the MySQL reviewer smoke fixture accurately reflects the latest approved physical decisions; do not treat its six tables as production schema.
+9. Define which historical SQLite migration artifacts remain useful for prototype testing and which should be marked legacy; do not silently repurpose them.
+10. Decide when Physical ER is sufficiently complete for user checkpoint A and explicit approval.
+
+## Current blockers
+
+- Full executable MySQL production DDL has not been created.
+- Physical ER must be fully reconciled and approved before DDL.
+- SQLite generation remains NOT STARTED until checkpoint A is explicitly approved.
+
+Every answer must cite a repository artifact or remain PROPOSED / NOT VERIFIED.
