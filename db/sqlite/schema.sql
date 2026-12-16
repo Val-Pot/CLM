@@ -207,7 +207,7 @@ CREATE TABLE IF NOT EXISTS agreement_parties (
 CREATE TABLE IF NOT EXISTS agreement_versions (
   agreement_version_id BLOB NOT NULL CHECK (agreement_version_id IS NULL OR (typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16)),
   agreement_id BLOB NOT NULL CHECK (agreement_id IS NULL OR (typeof(agreement_id)='blob' AND length(agreement_id)=16)),
-  version_no INTEGER NOT NULL CHECK (version_no>0),
+  version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
   status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
   valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=10 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND substr(valid_from,1,4)>='1000' AND date(valid_from,'+0 days')=valid_from)),
   valid_to TEXT CHECK (valid_to IS NULL OR valid_to>=valid_from) CHECK (valid_to IS NULL OR (length(valid_to)=10 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND substr(valid_to,1,4)>='1000' AND date(valid_to,'+0 days')=valid_to)),
@@ -315,7 +315,7 @@ CREATE TABLE IF NOT EXISTS measurement_methods (
 CREATE TABLE IF NOT EXISTS method_versions (
   method_version_id BLOB NOT NULL CHECK (method_version_id IS NULL OR (typeof(method_version_id)='blob' AND length(method_version_id)=16)),
   measurement_method_id BLOB NOT NULL CHECK (measurement_method_id IS NULL OR (typeof(measurement_method_id)='blob' AND length(measurement_method_id)=16)),
-  version_no INTEGER NOT NULL CHECK (version_no>0),
+  version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
   status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
   definition TEXT NOT NULL,
   valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=10 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND substr(valid_from,1,4)>='1000' AND date(valid_from,'+0 days')=valid_from)),
@@ -563,7 +563,7 @@ CREATE TABLE IF NOT EXISTS project_decision_participants (
 CREATE TABLE IF NOT EXISTS project_process_profile_versions (
   project_process_profile_version_id BLOB NOT NULL CHECK (project_process_profile_version_id IS NULL OR (typeof(project_process_profile_version_id)='blob' AND length(project_process_profile_version_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
-  version_no INTEGER NOT NULL CHECK (version_no>0),
+  version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
   profile_code TEXT COLLATE BINARY NOT NULL CHECK (profile_code IS NULL OR length(profile_code)<=16) CHECK (profile_code IS NULL OR profile_code NOT GLOB '*[^ -~]*'),
   specification_revision TEXT COLLATE BINARY NOT NULL CHECK (specification_revision IS NULL OR length(specification_revision)<=32) CHECK (specification_revision IS NULL OR specification_revision NOT GLOB '*[^ -~]*'),
   valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
@@ -643,7 +643,7 @@ CREATE TABLE IF NOT EXISTS measurement_evidence (
 CREATE TABLE IF NOT EXISTS governance_policies (
   governance_policy_id BLOB NOT NULL CHECK (governance_policy_id IS NULL OR (typeof(governance_policy_id)='blob' AND length(governance_policy_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
-  version_no INTEGER NOT NULL CHECK (version_no>0),
+  version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
   status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=24) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
   valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
   valid_to TEXT CHECK (valid_to IS NULL OR (length(valid_to)=27 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_to,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_to,1,19))=substr(valid_to,1,19))),
@@ -684,7 +684,7 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   subject TEXT NOT NULL CHECK (subject IS NULL OR length(subject)<=200),
   description TEXT,
   options TEXT NOT NULL CHECK (options IS NULL OR (json_valid(options) AND json_type(options)='object')),
-  current_round_no INTEGER NOT NULL DEFAULT 1 CHECK (current_round_no>=1),
+  current_round_no INTEGER NOT NULL DEFAULT 1 CHECK (current_round_no>=1 AND current_round_no<=4294967295),
   status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
   opened_at TEXT CHECK (opened_at IS NULL OR (length(opened_at)=27 AND opened_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(opened_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(opened_at,1,19))=substr(opened_at,1,19))),
   voting_deadline TEXT CHECK (voting_deadline IS NULL OR (length(voting_deadline)=27 AND voting_deadline GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(voting_deadline,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(voting_deadline,1,19))=substr(voting_deadline,1,19))),
@@ -721,9 +721,9 @@ CREATE TABLE IF NOT EXISTS governance_electorate_entries (
 CREATE TABLE IF NOT EXISTS governance_votes (
   governance_vote_id BLOB NOT NULL CHECK (governance_vote_id IS NULL OR (typeof(governance_vote_id)='blob' AND length(governance_vote_id)=16)),
   governance_decision_id BLOB NOT NULL CHECK (governance_decision_id IS NULL OR (typeof(governance_decision_id)='blob' AND length(governance_decision_id)=16)),
-  round_no INTEGER NOT NULL CHECK (round_no>=1),
+  round_no INTEGER NOT NULL CHECK (round_no>=1 AND round_no<=4294967295),
   project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
-  version_no INTEGER NOT NULL CHECK (version_no>0),
+  version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
   valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
   valid_to TEXT CHECK (valid_to IS NULL OR (length(valid_to)=27 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_to,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_to,1,19))=substr(valid_to,1,19))),
   vote_status TEXT COLLATE BINARY NOT NULL CHECK (vote_status IS NULL OR length(vote_status)<=16) CHECK (vote_status IS NULL OR vote_status NOT GLOB '*[^ -~]*'),
@@ -746,7 +746,7 @@ CREATE TABLE IF NOT EXISTS governance_votes (
 CREATE TABLE IF NOT EXISTS governance_random_draws (
   governance_random_draw_id BLOB NOT NULL CHECK (governance_random_draw_id IS NULL OR (typeof(governance_random_draw_id)='blob' AND length(governance_random_draw_id)=16)),
   governance_decision_id BLOB NOT NULL CHECK (governance_decision_id IS NULL OR (typeof(governance_decision_id)='blob' AND length(governance_decision_id)=16)),
-  round_no INTEGER NOT NULL CHECK (round_no>=1),
+  round_no INTEGER NOT NULL CHECK (round_no>=1 AND round_no<=4294967295),
   draw_purpose TEXT COLLATE BINARY NOT NULL CHECK (draw_purpose IN ('TIE_WINNER','ELIMINATE_OPTION')) CHECK (draw_purpose IS NULL OR draw_purpose NOT GLOB '*[^ -~]*') CHECK (draw_purpose IS NULL OR length(draw_purpose)<=32),
   candidates TEXT NOT NULL CHECK (json_valid(candidates) AND json_type(candidates)='array'),
   algorithm_id TEXT COLLATE BINARY NOT NULL CHECK (algorithm_id IS NULL OR length(algorithm_id)<=64) CHECK (algorithm_id IS NULL OR algorithm_id NOT GLOB '*[^ -~]*'),
