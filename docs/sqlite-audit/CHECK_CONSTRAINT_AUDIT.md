@@ -5,7 +5,7 @@ Branch: `physical/mysql-design`
 
 ## Scope
 
-Static comparison of the five MySQL physical specifications with the 380 CHECK expressions currently present in `db/sqlite/schema.sql` (54 tables). This pass distinguishes row-local conditions that can be expressed as CHECK from cross-row, cross-table, authorization, lifecycle and transaction invariants.
+Static comparison of the five MySQL physical specifications with the 383 CHECK expressions currently present in `db/sqlite/schema.sql` (54 tables). This pass distinguishes row-local conditions that can be expressed as CHECK from cross-row, cross-table, authorization, lifecycle and transaction invariants.
 
 ## Row-local conditions represented in SQLite
 
@@ -13,7 +13,7 @@ Static comparison of the five MySQL physical specifications with the 380 CHECK e
 |---|---|---|
 | UUID representation | BLOB length 16 for identifier columns | SQLite representation of BINARY(16) |
 | JSON objects | JSON validity and object root for object-valued columns | Implemented where defined |
-| AgreementVersion | positive version number; valid_to not earlier than valid_from | Matches source rule; open/overlap policy remains unresolved |
+| AgreementVersion | positive version number; valid_to not earlier than valid_from; optional raw_text_hash and parameterized_text_hash are BLOBs up to 64 bytes | Matches source VARBINARY(64); hash algorithm/format remains unresolved |
 | AgreementTerm | exact HOURLY_RATE / RISK_COEFFICIENT shape; rejects unknown type | Matches explicit CHECK candidate |
 | AgreementContributionRule | measurement_required implies method_version_id | Matches explicit local CHECK |
 | MethodVersion | positive version; half-open interval with valid_to > valid_from | Matches source |
@@ -30,6 +30,7 @@ Static comparison of the five MySQL physical specifications with the 380 CHECK e
 | GovernanceDecision | positive round; voting_deadline > opened_at when both supplied | Implemented |
 | GovernanceVote | positive round/version; valid interval; ACTIVE requires value and WITHDRAWN forbids it | Implemented |
 | GovernanceRandomDraw | purpose allowlist; candidates JSON array; seed commitment representation | Implemented |
+| Evidence | size_bytes is stored as a decimal TEXT string, constrained to unsigned 64-bit range 0…18446744073709551615; checksum is optional 32-byte BLOB | SQLite preserves the full MySQL BIGINT UNSIGNED domain without signed 64-bit overflow; adapter must bind/parse decimal text |
 | VerificationRecord / Acceptance / Contribution / Valuation | status/result allowlists and self-supersession prohibition | Implemented |
 | ContributionSource | allocation fields either all absent or all present | Row-local portion implemented |
 | LedgerEntry | exactly one complete quantity/unit or amount/currency pair | Matches PD-02 |
