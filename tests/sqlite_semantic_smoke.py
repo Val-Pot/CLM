@@ -1109,7 +1109,8 @@ JOIN governance_electorate_entries e
   ON e.governance_decision_id=v.governance_decision_id
  AND e.project_participant_id=v.project_participant_id
 WHERE v.vote_status='ACTIVE'
-  AND (v.applied_weight <> e.applied_weight
+  AND (v.round_no <> d.current_round_no
+       OR v.applied_weight <> e.applied_weight
        OR NOT EXISTS (
          SELECT 1 FROM json_each(json_extract(d.options,'$.options')) opt
          WHERE opt.value=v.vote_value
@@ -1117,7 +1118,7 @@ WHERE v.vote_status='ACTIVE'
 """
 assert_db_guard_clean("GovernanceVote matches electorate weight and option",vote_guard_sql)
 must_accept("GovernanceVote row with invalid snapshot values is physically insertable",
-            vote_fk_sql,(bytes([241])*16,fk_decision,2,participant_a,1,
+            vote_fk_sql,(bytes([241])*16,fk_decision,1,participant_a,2,
                          "2026-01-02T00:00:00.000000Z",None,"ACTIVE","UNKNOWN","2.0",None,uid,
                          "2026-01-02T00:00:00.000000Z"))
 assert_db_guard_flags("GovernanceVote command guard detects weight and option mismatch",vote_guard_sql)
