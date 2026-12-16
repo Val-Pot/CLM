@@ -604,7 +604,7 @@ CREATE TABLE IF NOT EXISTS evidence (
   uri_or_storage_key TEXT NOT NULL,
   filename TEXT CHECK (filename IS NULL OR length(filename)<=255),
   mime_type TEXT COLLATE BINARY CHECK (mime_type IS NULL OR length(mime_type)<=127) CHECK (mime_type IS NULL OR mime_type NOT GLOB '*[^ -~]*'),
-  size_bytes TEXT CHECK (size_bytes IS NULL OR (typeof(size_bytes)='text' AND length(size_bytes) BETWEEN 1 AND 20 AND size_bytes NOT GLOB '*[^0-9]*' AND (length(size_bytes)<20 OR size_bytes<='18446744073709551615'))),
+  size_bytes TEXT CHECK (size_bytes IS NULL OR (typeof(size_bytes)='text' AND length(size_bytes) BETWEEN 1 AND 20 AND size_bytes NOT GLOB '*[^0-9]*' AND (size_bytes='0' OR substr(size_bytes,1,1) BETWEEN '1' AND '9') AND (length(size_bytes)<20 OR size_bytes<='18446744073709551615'))),
   description TEXT,
   created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
   checksum BLOB CHECK (checksum IS NULL OR (typeof(checksum)='blob' AND length(checksum)=32)),
