@@ -68,6 +68,12 @@
 | COR-REV-035 | Evidence / checksum representation | Optional checksum is exactly 32-byte BLOB in SQLite, corresponding to BINARY(32) in MySQL. | SQLite valid 32-byte BLOB accepted; wrong length rejected, run 49879458442 SUCCESS. | Use BINARY(32) nullable in MySQL; verify codec and NULL behavior. | PORT_REQUIRED |
 | COR-REV-036 | Evidence association candidate keys | ContributionInputEvidence and MeasurementEvidence expose scoped (project_id, link_id) candidate keys and UNIQUE parent/evidence link pairs. | 32-key candidate parity assertion plus duplicate-link negative tests, run 49879458442 SUCCESS. | Перенести scoped candidate keys and pair UNIQUEs; validate MySQL FK target indexes. | PORT_REQUIRED |
 
+
+| COR-REV-038 | Append-only record classes | AuditEvent, LedgerEntry, WorkLogRevision, GovernanceRandomDraw and GovernanceElectorateEntry reject UPDATE and DELETE; INSERT remains allowed. | Ten SQLite triggers (BEFORE UPDATE/DELETE) tested; run 49880061785 SUCCESS, APPEND_ONLY_AUDIT=PASS. | Create equivalent MySQL triggers and restrict application DB principal from UPDATE/DELETE; define privileged maintenance/retention procedure before production. | PORT_REQUIRED / MYSQL_TRIGGER_TEST |
+| COR-REV-039 | AgreementVersion / hash representation | raw_text_hash and parameterized_text_hash are optional binary values up to 64 bytes, matching VARBINARY(64). | SQLite BLOB type/length checks and binary hash tests; runs 49880012560 and 49880061785 SUCCESS. | Use VARBINARY(64); define hash algorithm/encoding and golden vectors before codec approval. | PORT_REQUIRED / HASH_FORMAT_OPEN |
+| COR-REV-040 | Evidence / size_bytes unsigned domain | MySQL BIGINT UNSIGNED domain is represented as decimal TEXT in SQLite to preserve values through 18446744073709551615 without signed 64-bit or floating-point coercion. | SQLite numeric-string format and unsigned upper-bound checks; run 49880061785 SUCCESS. | Use BIGINT UNSIGNED in MySQL; adapter must read/write exact decimal strings or arbitrary-precision integers. Test zero, max, overflow and invalid strings. | PORT_REQUIRED / ADAPTER_TEST |
+| COR-REV-041 | GovernanceDecision / current round default | current_round_no defaults to 1 and must remain >= 1. | SQLite DEFAULT 1 and CHECK; run 49880061785 SUCCESS. | Add DEFAULT 1 and CHECK(current_round_no >= 1); verify insert omitting field and explicit boundary on MySQL 8.4. | PORT_REQUIRED |
+
 ## 3. Правила, обнаруженные, но не доказанные row-level SQLite тестами
 
 | ID | Область | Требуемая проверка | Класс реализации | MySQL migration action | Статус |
@@ -182,3 +188,5 @@
 | 2026-12-16 | 0759676552aaec507eb3d037dd4e16b1ba961923 | Added command-level acceptance matrix for IDA-01…07 and Governance; not executed. |
 
 | 2026-12-16 | e27b96337f297827952c2a06d3fc6f04a1dd4f42 | 32 candidate-key assertions, 152 FK structural checks and additional row-level constraints pass in SQLite CI run 49879458442. Index inventory reconciled to 46 total indexes. |
+
+| 2026-12-16 | 88793b0361fdd1626062923b8b70d47094659e0f | Append-only guards, binary AgreementVersion hashes, unsigned Evidence size and GovernanceDecision default validated by SQLite CI run 49880061785 SUCCESS. |
