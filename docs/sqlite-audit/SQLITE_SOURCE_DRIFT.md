@@ -1,36 +1,38 @@
-# SQLite audit — source drift register
+# CLM schema drift register — repository artifacts
 
-**Status:** preliminary repository comparison; live comparison BLOCKED.
+**Status:** preliminary repository comparison.  
+**Scope:** MySQL design documents, historical SQLite prototype migrations and MySQL test fixtures in this repository. No external/live database is in scope.
 
-## 1. MySQL live schema versus repository
+## 1. Source status
 
-| Area | Repository evidence | Live MySQL evidence | Status |
-|---|---|---|---|
-| Full production MySQL DDL | No complete production DDL file found in branch tree | Not accessible | BLOCKED |
-| Physical table inventory | 53 rows in MySQL Physical ER catalogue | Not read | UNVERIFIED |
-| Expected live table count | User-provided expectation: 51 | Not read | UNVERIFIED |
-| Column definitions | Physical model and table-design docs are specifications, not executable full DDL | Not read | BLOCKED |
-| PK/FK/index/CHECK definitions | Candidate designs in docs; reviewer test fixture only for six tables | Not read | BLOCKED |
-| Triggers/routines/events | Some SQLite prototype triggers; no full MySQL routine source found | Not read | BLOCKED |
+| Artifact | Repository evidence | Status |
+|---|---|---|
+| MySQL production DDL | No complete executable production DDL found in inspected branch tree | NOT CREATED |
+| MySQL Physical ER catalogue | 53 table rows: 52 subject + supporting balance_types | MODEL_ONLY |
+| MySQL Physical Model | Explicitly a design specification, not executable DDL | MODEL_ONLY |
+| Subject-area table specifications | Six detailed specification documents | MODEL_ONLY; reconcile |
+| Integrity matrix and decision register | Repository design artifacts | MODEL_ONLY / USER_APPROVED entries as stated |
+| Historical SQLite migrations | 21 tables, 12 triggers, 13 explicit indexes | REPO_SQLITE |
+| MySQL reviewer smoke fixture | Six test tables | TEST_ONLY |
 
 ## 2. MySQL catalogue versus historical SQLite migrations
 
-The MySQL Physical ER catalogue lists plural table names and 53 table rows. The historical SQLite migrations define 21 tables with mostly singular names. Examples:
-- app_user versus users;
-- workspace versus workspaces;
-- project versus projects;
-- project_participant versus project_participants;
-- agreement versus agreements;
-- contribution_input versus contribution_inputs;
-- acceptance versus acceptances.
+The MySQL Physical ER catalogue uses plural table names and lists 52 subject tables plus supporting `balance_types`. The historical SQLite migrations define 21 tables with mostly singular names. Examples:
+- `app_user` versus `users`;
+- `workspace` versus `workspaces`;
+- `project` versus `projects`;
+- `project_participant` versus `project_participants`;
+- `agreement` versus `agreements`;
+- `contribution_input` versus `contribution_inputs`;
+- `acceptance` versus `acceptances`.
 
-These pairs are plausible naming correspondences only. They are not declared equivalent until every column, relationship, constraint and lifecycle rule is compared.
+These are naming candidates only, not accepted semantic mappings. Every column, relationship, constraint, lifecycle and authorization rule must be compared before mapping.
 
-SQLite migrations 0001–0003 contain 12 SQLite triggers for cross-project/actor consistency and 13 explicit indexes. Those constructs cannot be assumed to exist in the live MySQL schema. Migration 0004 uses SQLite JSON functions and ALTER TABLE syntax; it is not portable MySQL DDL.
+SQLite-specific constructs in historical migrations (including SQLite trigger syntax, `INSERT OR IGNORE`, `strftime` and JSON functions) must not be mechanically translated to MySQL.
 
-## 3. MySQL design docs versus executable DDL
+## 3. Test fixture coverage
 
-The MySQL Physical Model and Physical ER catalogue are design documents. The repository contains a focused MySQL 8.4 Reviewer smoke fixture, but it covers only:
+The MySQL 8.4 reviewer smoke fixture covers six test tables:
 - projects;
 - project_participants;
 - work_items;
@@ -38,22 +40,19 @@ The MySQL Physical Model and Physical ER catalogue are design documents. The rep
 - work_log_corrections;
 - work_log_correction_reviewer_assignments.
 
-It does not provide a full CLM schema or establish that these definitions match the live valpotapov database.
+It is a focused test fixture, not a full CLM production schema. Its definitions must be checked against the current approved physical model before reuse.
 
-## 4. Known discrepancies and blockers
+## 4. Known repository-level gaps
 
-1. User expectation is 51 live tables; current MySQL Physical ER catalogue explicitly states 52 subject tables after addition of work_log_correction_reviewer_assignments. The 53rd table row is supporting balance_types. Review Lock Registry is described as technical and does not increase the subject-table count; balances is a VIEW. The live count remains unverified, so the live schema may be an earlier 51-subject-table revision.
-2. Live MySQL connection is unavailable from this execution environment. No claim about actual live table count or schema drift is possible.
-3. Repository SQLite migrations define 21 tables, not the full catalogue.
-4. No full production MySQL DDL file is present in the inspected branch tree.
-5. The live database name valpotapov must be confirmed as the intended CLM source rather than inferred from repository context.
+1. No complete executable MySQL production DDL has been created.
+2. The Physical ER catalogue has 52 subject tables plus one supporting reference table; table-level column and constraint coverage must be reconciled against all specifications.
+3. Historical SQLite migrations define only 21 tables and are from an earlier prototype lineage.
+4. Six MySQL smoke-fixture tables cannot establish completeness or consistency of the full model.
+5. The current set of MySQL design documents must be checked for duplicate, conflicting or stale decisions before DDL.
 
-No discrepancies were silently reconciled.
-
+No claims are made about objects in an external database.
 
 ## 5. Candidate name correspondences — NOT semantic equivalence
-
-The following 21 pairs are only name-based candidates between the legacy SQLite migrations and the MySQL catalogue. They must be compared column-by-column and constraint-by-constraint before any mapping is accepted.
 
 | SQLite migration table | MySQL catalogue candidate | Status |
 |---|---|---|
@@ -79,6 +78,4 @@ The following 21 pairs are only name-based candidates between the legacy SQLite 
 | contribution | contributions | NAME_CANDIDATE_ONLY |
 | contribution_source | contribution_sources | NAME_CANDIDATE_ONLY |
 
-The following catalogue entities have no same-name or obvious singular/plural counterpart in the 21 legacy migration CREATE TABLE statements and require explicit review: workspace_roles, workspace_role_permissions, workspace_role_assignments, project_role_permissions, permissions, delegations, project_decisions, project_decision_participants, project_process_profile_versions, contribution_input_profile_assignments, work_items, work_logs, work_log_revisions, work_log_corrections, work_log_correction_review_items, work_log_correction_reviewer_assignments, measurement_methods, method_versions, measurement_records, work_log_measurements, measurement_evidence, verification_records, contribution_valuations, balance_types, contribution_ledger_entries, contribution_ledger_corrections, governance_policies, voting_weight_assignments, governance_decisions, governance_electorate_entries, governance_votes, governance_random_draws.
-
-This list is a repository-level comparison only. It does not establish that a table is absent from the live database.
+The remaining catalogue entities without obvious counterparts in the 21 legacy SQLite CREATE TABLE statements require explicit review. Their absence from the legacy SQLite prototype is not evidence that they are absent from the current MySQL design.
