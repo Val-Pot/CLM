@@ -1117,6 +1117,8 @@ WHERE v.vote_status='ACTIVE'
        ))
 """
 assert_db_guard_clean("GovernanceVote matches electorate weight and option",vote_guard_sql)
+db.execute("UPDATE governance_votes SET valid_to=? WHERE governance_vote_id=?",
+           ("2026-01-02T00:00:00.000000Z",bytes([239])*16))
 must_accept("GovernanceVote row with invalid snapshot values is physically insertable",
             vote_fk_sql,(bytes([241])*16,fk_decision,1,participant_a,2,
                          "2026-01-02T00:00:00.000000Z",None,"ACTIVE","UNKNOWN","2.0",None,uid,
