@@ -10,6 +10,7 @@ SQLite BEGIN IMMEDIATE is not evidence of MySQL/InnoDB concurrency behavior.
 import hashlib
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -22,6 +23,14 @@ T3 = "2026-01-04T00:00:00.000000Z"
 
 class CommandError(Exception):
     pass
+
+
+MAX_ROUNDS = 10
+
+
+def add_duration(value, seconds):
+    dt = datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc)
+    return (dt + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def ident(n):
@@ -76,9 +85,9 @@ def seed(n=1, option_keys=("A", "B", "C")):
         {"key": key, "label": f"Option {key}"} for key in option_keys]})
     db.execute("""INSERT INTO governance_decisions
         (governance_decision_id,project_id,governance_policy_id,decision_type,subject,
-         options,current_round_no,status,opened_at,voting_deadline,closed_at,result,
+         options,current_round_no,status,opened_at,voting_deadline,overall_voting_deadline,closed_at,result,
          close_reason,created_by_user_id,closed_by_user_id)
-        VALUES(?,?,?,?,?,?,1,'DRAFT',NULL,NULL,NULL,NULL,NULL,?,NULL)""",
+        VALUES(?,?,?,?,?,?,1,'DRAFT',NULL,NULL,NULL,NULL,NULL,NULL,?,NULL)""",
         (decision, project, policy, "TEST_DECISION", "Test governance decision",
          options, user))
     participants = []
@@ -106,7 +115,7 @@ def assign_weights(db, ctx, values, valid_from=T0, valid_to=None):
     db.commit()
 
 
-def open_decision(db, ctx, roster, eligibility, weights, opened_at, deadline,
+def open_decision(db, ctx, roster, eligibility, opened_at, deadline,
                   actor_id=None, fail_audit=False):
     """Open and snapshot a caller-supplied, policy-evaluated roster atomically."""
     db.execute("BEGIN IMMEDIATE")
@@ -148,9 +157,10 @@ def open_decision(db, ctx, roster, eligibility, weights, opened_at, deadline,
                  ctx["decision"], participant_id, str(raw_weight), state,
                  "Policy evaluation fixture", opened_at))
         db.execute("""UPDATE governance_decisions
-            SET status='OPEN',opened_at=?,voting_deadline=?
+            SET status='OPEN',opened_at=?,voting_deadline=?,overall_voting_deadline=?
             WHERE governance_decision_id=? AND status='DRAFT'""",
-            (opened_at, deadline, ctx["decision"]))
+            (opened_at, deadline, add_duration(opened_at, (datetime.strptime(deadline, "%Y-%m-%dT%H:%M:%S.%fZ")-datetime.strptime(opened_at, "%Y-%m-%dT%H:%M:%S.%fZ")).total_seconds()*MAX_ROUNDS), ctx["decision"]))
+        db.execute("INSERT INTO governance_decision_rounds(governance_decision_id,round_no,opened_at,voting_deadline,closed_at,round_status) VALUES(?,1,?,?,NULL,'OPEN')",(ctx["decision"],opened_at,deadline))
         actor = ident(250) if fail_audit else (actor_id or ctx["user"])
         audit(db, ctx["project"], actor, "GOVERNANCE_DECISION.OPEN",
               "GOVERNANCE_DECISION", ctx["decision"], opened_at, ctx["workspace"])
@@ -259,15 +269,15 @@ def withdraw_vote(db, ctx, participant_id, at):
 
 
 def close_or_advance(db, ctx, at, quorum_weight, draw_selection=None):
-    """Tally current-round votes; injected draw_selection is only a deterministic test seam."""
+    """Tally current round; each round has a bounded window and shared hard stop."""
     db.execute("BEGIN IMMEDIATE")
     try:
-        d = db.execute("""SELECT status,current_round_no,voting_deadline,options
+        d = db.execute("""SELECT status,current_round_no,voting_deadline,options,overall_voting_deadline
             FROM governance_decisions WHERE governance_decision_id=?""",
             (ctx["decision"],)).fetchone()
         if d is None or d[0] != "OPEN" or at < d[2]:
             raise CommandError("tally is allowed only at/after the common deadline")
-        round_no, options = d[1], [x["key"] for x in json.loads(d[3])["options"]]
+        round_no, options, overall_deadline = d[1], [x["key"] for x in json.loads(d[3])["options"]], d[4]
         removed = {r[0] for r in db.execute("""SELECT selected_candidate
             FROM governance_random_draws WHERE governance_decision_id=?
               AND draw_purpose='ELIMINATE_OPTION'""", (ctx["decision"],))}
@@ -284,6 +294,8 @@ def close_or_advance(db, ctx, at, quorum_weight, draw_selection=None):
             db.execute("""UPDATE governance_decisions
                 SET status='CLOSED',closed_at=?,result=?,close_reason='QUORUM_NOT_REACHED'
                 WHERE governance_decision_id=?""", (at,result,ctx["decision"]))
+            db.execute("UPDATE governance_decision_rounds SET round_status='CLOSED',closed_at=? WHERE governance_decision_id=? AND round_no=? AND round_status='OPEN'",(at,ctx["decision"],round_no))
+            db.execute("UPDATE governance_decision_rounds SET round_status='CLOSED',closed_at=? WHERE governance_decision_id=? AND round_no=? AND round_status='OPEN'",(at,ctx["decision"],round_no))
             audit(db,ctx["project"],ctx["user"],"GOVERNANCE_DECISION.CLOSE",
                   "GOVERNANCE_DECISION",ctx["decision"],at,ctx["workspace"])
             db.commit()
@@ -305,7 +317,7 @@ def close_or_advance(db, ctx, at, quorum_weight, draw_selection=None):
             return "CLOSED_WINNER"
         if draw_selection is None or draw_selection not in tied:
             raise CommandError("draw selection must be one of the tied maximum candidates")
-        purpose = "TIE_WINNER" if len(options) == 2 else "ELIMINATE_OPTION"
+        purpose = "TIE_WINNER" if len(options) == 2 or round_no >= MAX_ROUNDS else "ELIMINATE_OPTION"
         seed = b"test-only-seed-for-command-probe"
         commitment = hashlib.sha256(b"CLM-TEST-ONLY:" + ctx["project"] +
             ctx["decision"] + round_no.to_bytes(4,"big") + seed).digest()
@@ -325,8 +337,15 @@ def close_or_advance(db, ctx, at, quorum_weight, draw_selection=None):
             action = "GOVERNANCE_DECISION.CLOSE_BY_DRAW"
             outcome = "CLOSED_TIE_WINNER"
         else:
-            db.execute("""UPDATE governance_decisions SET current_round_no=current_round_no+1
-                WHERE governance_decision_id=? AND status='OPEN'""", (ctx["decision"],))
+            current_round = db.execute("SELECT opened_at,voting_deadline FROM governance_decision_rounds WHERE governance_decision_id=? AND round_no=?",(ctx["decision"],round_no)).fetchone()
+            duration = (datetime.strptime(current_round[1], "%Y-%m-%dT%H:%M:%S.%fZ")-datetime.strptime(current_round[0], "%Y-%m-%dT%H:%M:%S.%fZ")).total_seconds()
+            next_deadline = min(add_duration(at,duration),overall_deadline)
+            if next_deadline <= at:
+                raise CommandError("overall hard deadline reached; another round cannot open")
+            db.execute("UPDATE governance_decision_rounds SET round_status='CLOSED',closed_at=? WHERE governance_decision_id=? AND round_no=? AND round_status='OPEN'",(at,ctx["decision"],round_no))
+            db.execute("INSERT INTO governance_decision_rounds(governance_decision_id,round_no,opened_at,voting_deadline,closed_at,round_status) VALUES(?,?,?,?,NULL,'OPEN')",(ctx["decision"],round_no+1,at,next_deadline))
+            db.execute("""UPDATE governance_decisions SET current_round_no=current_round_no+1,voting_deadline=?
+                WHERE governance_decision_id=? AND status='OPEN'""", (next_deadline,ctx["decision"]))
             action = "GOVERNANCE_DECISION.NEXT_ROUND"
             outcome = "ADVANCED_ROUND"
         audit(db,ctx["project"],ctx["user"],action,
@@ -345,7 +364,7 @@ def main():
     eligibility = {roster[0][0]:"ELIGIBLE",roster[1][0]:"ELIGIBLE",roster[2][0]:"NOT_ELIGIBLE"}
     weights = {roster[0][0]:"2.0",roster[1][0]:"1.0",roster[2][0]:"9.0"}
     assign_weights(db,c,{roster[0][0]:"2.0",roster[1][0]:"1.0",roster[2][0]:"9.0"})
-    open_decision(db,c,roster,eligibility,weights,T0,T2)
+    open_decision(db,c,roster,eligibility,T0,T2)
     rows = db.execute("""SELECT eligibility_status,applied_weight FROM governance_electorate_entries
         WHERE governance_decision_id=? ORDER BY project_participant_id""",(c["decision"],)).fetchall()
     assert len(rows)==3 and sorted((r[0],r[1]) for r in rows)==[
@@ -372,9 +391,9 @@ def main():
     # Reject incomplete/duplicate roster and zero/negative eligible weights.
     db3,c3=seed(3)
     expect_reject("incomplete eligibility map",open_decision,db3,c3,c3["participants"],
-        {c3["participants"][0][0]:"ELIGIBLE"},{c3["participants"][0][0]:"1"},T0,T2)
+        {c3["participants"][0][0]:"ELIGIBLE"},T0,T2)
     expect_reject("eligible participant without positive weight",open_decision,db3,c3,c3["participants"],
-        {p[0]:"ELIGIBLE" for p in c3["participants"]},{p[0]:"0" for p in c3["participants"]},T0,T2)
+        {p[0]:"ELIGIBLE" for p in c3["participants"]},T0,T2)
 
     # Vote lifecycle: eligible only, frozen weight, version chain, withdrawal, deadline.
     db4,c4=seed(4)
@@ -382,7 +401,7 @@ def main():
     assign_weights(db4,c4,{p0[0]:"2",p1[0]:"1",p2[0]:"9"})
     open_decision(db4,c4,c4["participants"],
         {p0[0]:"ELIGIBLE",p1[0]:"ELIGIBLE",p2[0]:"NOT_ELIGIBLE"},
-        {p0[0]:"2",p1[0]:"1",p2[0]:"0"},T0,T2)
+        T0,T2)
     # A later effective weight change must not alter the already frozen snapshot.
     db4.execute("UPDATE voting_weight_assignments SET valid_to=? WHERE project_participant_id=? AND valid_to IS NULL",
                 (T1,p0[0]))
@@ -414,7 +433,7 @@ def main():
     q0,q1,q2=c5["participants"]
     assign_weights(db5,c5,{q0[0]:"2",q1[0]:"1",q2[0]:"9"})
     open_decision(db5,c5,c5["participants"],{q0[0]:"ELIGIBLE",q1[0]:"ELIGIBLE",q2[0]:"NOT_ELIGIBLE"},
-        {q0[0]:"2",q1[0]:"1",q2[0]:"0"},T0,T2)
+        T0,T2)
     cast_vote(db5,c5,q0[0],"A",T1)
     cast_vote(db5,c5,q1[0],"A","2026-01-02T00:00:01.000000Z")
     assert close_or_advance(db5,c5,T2,"2")=="CLOSED_WINNER"
@@ -426,7 +445,7 @@ def main():
     z0,z1,z2=c6["participants"]
     assign_weights(db6,c6,{z0[0]:"1"})
     open_decision(db6,c6,c6["participants"],{z0[0]:"ELIGIBLE",z1[0]:"NOT_ELIGIBLE",z2[0]:"NOT_ELIGIBLE"},
-        {z0[0]:"1",z1[0]:"0",z2[0]:"0"},T0,T2)
+        T0,T2)
     assert close_or_advance(db6,c6,T2,"1.1")=="CLOSED_NO_WINNER"
     result=json.loads(db6.execute("SELECT result FROM governance_decisions WHERE governance_decision_id=?",
         (c6["decision"],)).fetchone()[0])
@@ -438,30 +457,31 @@ def main():
     x0,x1,x2=c7["participants"]
     assign_weights(db7,c7,{x0[0]:"1",x1[0]:"1",x2[0]:"1"})
     open_decision(db7,c7,c7["participants"],{x0[0]:"ELIGIBLE",x1[0]:"ELIGIBLE",x2[0]:"ELIGIBLE"},
-        {x0[0]:"1",x1[0]:"1",x2[0]:"1"},T0,T2)
+        T0,T2)
     cast_vote(db7,c7,x0[0],"A",T1)
     cast_vote(db7,c7,x1[0],"B","2026-01-02T00:00:01.000000Z")
     cast_vote(db7,c7,x2[0],"C","2026-01-02T00:00:02.000000Z")
     assert close_or_advance(db7,c7,T2,"1","B")=="ADVANCED_ROUND"
     state=db7.execute("""SELECT status,current_round_no,voting_deadline FROM governance_decisions
         WHERE governance_decision_id=?""",(c7["decision"],)).fetchone()
-    assert state==("OPEN",2,T2)
+    assert state==("OPEN",2,"2026-01-05T00:00:00.000000Z")
+    round_history=db7.execute("SELECT round_no,opened_at,voting_deadline,round_status FROM governance_decision_rounds WHERE governance_decision_id=? ORDER BY round_no",(c7["decision"],)).fetchall()
+    assert round_history==[(1,T0,T2,"CLOSED"),(2,T2,"2026-01-05T00:00:00.000000Z","OPEN")]
     assert active_options(db7,c7["decision"])==["A","C"]
     assert db7.execute("SELECT COUNT(*) FROM governance_electorate_entries WHERE governance_decision_id=?",
         (c7["decision"],)).fetchone()[0]==3
     assert "B" not in active_options(db7,c7["decision"])
-    # The approved rule keeps one common deadline for all rounds. Since this
-    # round begins at the deadline, no further vote can be cast; this exposes
-    # the unresolved round/deadline contradiction rather than hiding it.
-    expect_reject("new round cannot accept votes after the common deadline",
-                  cast_vote,db7,c7,x0[0],"A",T2)
+    # Round 2 has its own bounded deadline and accepts votes after round 1 closes.
+    assert cast_vote(db7,c7,x0[0],"A","2026-01-03T00:00:00.000000Z")==1
+    expect_reject("vote at round-2 deadline rejected",cast_vote,db7,c7,x1[0],"A","2026-01-05T00:00:00.000000Z")
+    expect_reject("round history deadline immutable",lambda: db7.execute("UPDATE governance_decision_rounds SET voting_deadline=? WHERE governance_decision_id=? AND round_no=1",(T3,c7["decision"])))
 
     # A two-way maximum tie uses TIE_WINNER draw and closes.
     db8,c8=seed(8,("A","B"))
     y0,y1,y2=c8["participants"]
     assign_weights(db8,c8,{y0[0]:"1",y1[0]:"1",y2[0]:"9"})
     open_decision(db8,c8,c8["participants"],{y0[0]:"ELIGIBLE",y1[0]:"ELIGIBLE",y2[0]:"NOT_ELIGIBLE"},
-        {y0[0]:"1",y1[0]:"1",y2[0]:"0"},T0,T2)
+        T0,T2)
     cast_vote(db8,c8,y0[0],"A",T1)
     cast_vote(db8,c8,y1[0],"B","2026-01-02T00:00:01.000000Z")
     assert close_or_advance(db8,c8,T2,"1","B")=="CLOSED_TIE_WINNER"
@@ -474,7 +494,7 @@ def main():
     r0,r1,r2=c9["participants"]
     assign_weights(db9,c9,{r0[0]:"1",r1[0]:"1",r2[0]:"9"})
     open_decision(db9,c9,c9["participants"],{r0[0]:"ELIGIBLE",r1[0]:"ELIGIBLE",r2[0]:"NOT_ELIGIBLE"},
-        {r0[0]:"1",r1[0]:"1",r2[0]:"0"},T0,T2)
+        T0,T2)
     cast_vote(db9,c9,r0[0],"A",T1)
     cast_vote(db9,c9,r1[0],"B","2026-01-02T00:00:01.000000Z")
     # Force the AuditEvent FK to fail by replacing the actor id in the helper's
@@ -490,7 +510,7 @@ def main():
                        (c9["decision"],)).fetchone()[0]==0
 
     print("GOVERNANCE_DECISION_COMMAND_SMOKE=PASS")
-    print("SCENARIOS=OPEN_SNAPSHOT,VOTE_VERSION,WITHDRAW,DEADLINE,NO_QUORUM,WINNER,ELIMINATION_ROUND,TIE_WINNER,AUDIT_ROLLBACK")
+    print("SCENARIOS=OPEN_SNAPSHOT,VOTE_VERSION,WITHDRAW,ROUND_DEADLINES,ROUND_HISTORY,NO_QUORUM,WINNER,ELIMINATION_ROUND,TIE_WINNER,AUDIT_ROLLBACK")
 
 
 if __name__ == "__main__":
