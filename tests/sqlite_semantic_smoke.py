@@ -959,3 +959,47 @@ for table_name, columns in expected_secondary_indexes:
         raise AssertionError(
             f"Missing secondary index: {table_name}({columns})"
         )
+
+
+# Candidate-key and same-Participant FK parity from the Physical Model.
+def has_unique_key(table_name, expected_columns):
+    expected = list(expected_columns)
+    for index in db.execute(f"PRAGMA index_list('{table_name}')").fetchall():
+        if index[2] != 1:
+            continue
+        actual = [row[2] for row in db.execute(
+            f"PRAGMA index_info('{index[1]}')").fetchall()]
+        if actual == expected:
+            return True
+    return False
+
+for table_name, columns in (
+    ("agreement_parties", ("agreement_id", "project_participant_id", "party_role")),
+    ("agreement_contribution_rules", ("agreement_version_id", "contribution_type_id")),
+    ("contribution_inputs", ("project_participant_id", "contribution_input_id")),
+    ("project_decision_participants", ("project_decision_id", "project_participant_id")),
+    ("contribution_input_evidence", ("contribution_input_id", "evidence_id")),
+    ("measurement_evidence", ("measurement_record_id", "evidence_id")),
+):
+    if not has_unique_key(table_name, columns):
+        raise AssertionError(
+            f"Missing declared candidate key: {table_name}({', '.join(columns)})"
+        )
+
+work_log_input_fk = db.execute(
+    "PRAGMA foreign_key_list('work_logs')"
+).fetchall()
+if not any(
+    row[2] == "contribution_inputs"
+    and row[3] == "project_participant_id"
+    and row[4] == "project_participant_id"
+    for row in work_log_input_fk
+) or not any(
+    row[2] == "contribution_inputs"
+    and row[3] == "contribution_input_id"
+    and row[4] == "contribution_input_id"
+    for row in work_log_input_fk
+):
+    raise AssertionError(
+        "Missing composite WorkLog → ContributionInput same-Participant FK"
+    )
