@@ -415,7 +415,19 @@ CREATE TABLE IF NOT EXISTS work_log_corrections (
   FOREIGN KEY (project_id, source_work_log_id) REFERENCES work_logs (project_id, work_log_id),
   FOREIGN KEY (project_id, replacement_work_log_id) REFERENCES work_logs (project_id, work_log_id),
   FOREIGN KEY (corrected_by_user_id) REFERENCES users (user_id),
-  FOREIGN KEY (reviewed_by_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (reviewed_by_user_id) REFERENCES users (user_id),
+  UNIQUE (source_work_log_id),
+  UNIQUE (replacement_work_log_id),
+  CHECK ((correction_type='REPLACE' AND replacement_work_log_id IS NOT NULL) OR
+         (correction_type='CANCEL' AND replacement_work_log_id IS NULL)),
+  CHECK (downstream_review_status IN
+         ('NOT_APPLICABLE','PENDING','IN_PROGRESS','COMPLETED','NO_CHANGE_REQUIRED')),
+  CHECK ((reviewed_by_user_id IS NULL AND reviewed_at IS NULL) OR
+         (reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL)),
+  CHECK (downstream_review_status NOT IN ('COMPLETED','NO_CHANGE_REQUIRED') OR
+         (reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL)),
+  CHECK (downstream_review_status <> 'NOT_APPLICABLE' OR
+         (reviewed_by_user_id IS NULL AND reviewed_at IS NULL))
 );
 
 CREATE TABLE IF NOT EXISTS work_log_correction_review_items (
@@ -491,6 +503,12 @@ CREATE TABLE IF NOT EXISTS work_log_correction_reviewer_assignments (
   CHECK ((revoked_at IS NULL AND revoked_by_project_participant_id IS NULL AND revocation_reason IS NULL) OR (revoked_at IS NOT NULL AND revoked_by_project_participant_id IS NOT NULL AND revocation_reason IS NOT NULL)),
   CHECK (revoked_at IS NULL OR revoked_at > assigned_at)
 );
+
+-- At most one active Reviewer assignment per WorkLogCorrection.
+-- Historical revoked assignments remain available.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_reviewer_assignment_active_correction
+ON work_log_correction_reviewer_assignments(work_log_correction_id)
+WHERE revoked_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_reviewer_assignment_active_correction ON work_log_correction_reviewer_assignments (work_log_correction_id) WHERE revoked_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS project_decisions (
