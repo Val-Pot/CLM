@@ -820,3 +820,63 @@ must_reject(
 
 print("SEMANTIC_SMOKE=PASS")
 print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,VALUATION_LINEAGE")
+
+# Secondary access-path index inventory: exact source-spec column order.
+# Presence is checked here; optimizer plans and write costs are not.
+expected_secondary_indexes = [
+    ("workspace_members", "user_id, workspace_id"),
+    ("workspace_role_assignments", "workspace_member_id, valid_from"),
+    ("workspace_role_assignments", "workspace_role_id, valid_from"),
+    ("workspace_role_assignments", "assigned_by_user_id"),
+    ("project_participants", "user_id, project_id"),
+    ("contribution_inputs", "project_id, submitted_at"),
+    ("contribution_inputs", "project_participant_id, occurred_at"),
+    ("contribution_inputs", "agreement_contribution_rule_id"),
+    ("contribution_inputs", "contribution_type_id, status"),
+    ("evidence", "project_id, created_at"),
+    ("evidence", "owner_user_id, created_at"),
+    ("evidence", "evidence_type, created_at"),
+    ("work_logs", "project_participant_id, started_at"),
+    ("work_logs", "contribution_input_id"),
+    ("work_logs", "work_item_id"),
+    ("work_logs", "created_by_user_id, created_at"),
+    ("work_logs", "status, created_at"),
+    ("work_log_revisions", "work_log_id, changed_at"),
+    ("work_log_revisions", "changed_by_user_id, changed_at"),
+    ("work_log_measurements", "measurement_record_id, work_log_id"),
+    ("work_log_corrections", "downstream_review_status, corrected_at"),
+    ("work_log_correction_review_items", "work_log_correction_id, stage_code, decision"),
+    ("verification_records", "contribution_input_id, verified_at"),
+    ("verification_records", "verified_by_participant_id, verified_at"),
+    ("contributions", "project_id, project_participant_id, recognized_at"),
+    ("contributions", "project_id, contribution_type_id, status"),
+    ("contribution_sources", "contribution_id"),
+    ("contribution_sources", "contribution_input_id"),
+    ("contribution_valuations", "contribution_id, status, valued_at"),
+    ("contribution_valuations", "agreement_version_id"),
+    ("contribution_ledger_entries", "project_id, project_participant_id, occurred_at"),
+    ("contribution_ledger_entries", "contribution_id, occurred_at"),
+    ("contribution_ledger_entries", "project_id, entry_type, occurred_at"),
+    ("contribution_ledger_entries", "source_reference"),
+    ("contribution_ledger_corrections", "project_id, created_at"),
+    ("governance_policies", "project_id, status, valid_from"),
+    ("governance_decisions", "project_id, status, voting_deadline"),
+    ("governance_decisions", "governance_policy_id"),
+    ("governance_decisions", "created_by_user_id, opened_at"),
+    ("governance_electorate_entries", "governance_decision_id, eligibility_status"),
+    ("governance_electorate_entries", "project_participant_id"),
+]
+for table_name, columns in expected_secondary_indexes:
+    expected_columns = [part.strip() for part in columns.split(",")]
+    found = False
+    for index in db.execute(f"PRAGMA index_list('{table_name}')").fetchall():
+        index_name = index[1]
+        actual_columns = [row[2] for row in db.execute(
+            f"PRAGMA index_info('{index_name}')").fetchall()]
+        if actual_columns == expected_columns:
+            found = True
+            break
+    if not found:
+        raise AssertionError(
+            f"Missing secondary index: {table_name}({columns})"
+        )
