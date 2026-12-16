@@ -344,6 +344,25 @@ must_reject("GovernanceRandomDraw commitment must be 32 bytes",draw_sql,
 must_reject("GovernanceRandomDraw unique per decision and round",draw_sql,
             (bytes([188])*16,)+draw_base[1:])
 
+must_reject("GovernanceRandomDraw invalid purpose",draw_sql,
+            (bytes([189])*16,)+draw_base[1:3]+("UNKNOWN",)+draw_base[4:])
+must_reject("GovernanceRandomDraw round starts at one",draw_sql,
+            (bytes([190])*16,)+draw_base[1:2]+(0,)+draw_base[3:])
+must_reject("GovernanceVote round starts at one",vote_sql,
+            (bytes([191])*16,)+vote_base[1:2]+(0,)+vote_base[3:])
+must_reject("GovernanceVote version starts at one",vote_sql,
+            (bytes([192])*16,)+vote_base[1:4]+(0,)+vote_base[5:])
+weight_assignment_sql="""INSERT INTO voting_weight_assignments
+(voting_weight_assignment_id,project_participant_id,weight,valid_from,valid_to,
+ assigned_by_user_id,reason,created_at)
+VALUES(?,?,?,?,?,?,?,?)"""
+must_accept("VotingWeightAssignment positive interval",weight_assignment_sql,
+            (bytes([193])*16,bytes([194])*16,"1.0","2026-01-01T00:00:00Z",
+             "2026-01-02T00:00:00Z",uid,"Initial","2026-01-01T00:00:00Z"))
+must_reject("VotingWeightAssignment empty interval",weight_assignment_sql,
+            (bytes([195])*16,bytes([196])*16,"1.0","2026-01-01T00:00:00Z",
+             "2026-01-01T00:00:00Z",uid,"Invalid","2026-01-01T00:00:00Z"))
+
 # Active lock is unique per typed resource; released locks may be followed by a new lock.
 lock_cols = """(review_lock_id,work_log_correction_id,resource_type,resource_id,
  contribution_input_id,acquired_at,released_at)"""
