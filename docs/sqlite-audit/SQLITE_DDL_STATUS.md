@@ -564,3 +564,8 @@ This is only the six-table Reviewer schema slice, not full CLM MySQL DDL or tran
 
 
 MySQL 8.4.13 reviewer replacement rollback was also exercised in workflow run **#7**, ID `49890710235`, commit `695c00b7bc76bbbc6c8f800aab97acd7baf82442`: after revoking the active assignment, a deliberately invalid replacement insert caused CHECK failure and the transaction handler rolled back; the original assignment remained active and no replacement row persisted. Marker: `MYSQL84_REVIEWER_REPLACEMENT_ROLLBACK=PASS`. This is a database transaction fixture, not the full application Reviewer command.
+
+
+## GovernancePolicy interval predicate — 16.12.2026
+
+Added command-level half-open interval checks for same-Project overlap, cross-Project isolation and adjacent non-overlapping intervals. CI run **#143**, run ID **49891661351**, commit `f310a7e6e6ea5a81619516a6d59b3be14d27d5f0`: **SUCCESS**. This is SQLite predicate evidence, not MySQL concurrency/serialization or policy approval verification.
