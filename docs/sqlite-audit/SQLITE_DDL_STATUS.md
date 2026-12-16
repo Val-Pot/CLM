@@ -471,3 +471,18 @@ Created `CHARSET_COLLATION_TEMPORAL_AUDIT.md`.
 - SQLite smoke/parity checks cover temporal shape and calendar validity. MySQL 8.4 timezone/session behavior and exact microsecond round-trip remain engine tests.
 
 No schema change was needed in this audit. See `CHARSET_COLLATION_TEMPORAL_AUDIT.md`.
+
+
+## Cross-table command-invariant probes — 16.12.2026
+
+Added three command-level predicate test groups to `tests/sqlite_semantic_smoke.py` and documented scope/limitations in `COMMAND_INVARIANT_TEST_AUDIT.md`:
+
+- ContributionSource: Project/Participant/ContributionType identity, source unit equality, and ACTIVE-source allocation ceiling using Python `Decimal`.
+- GovernanceVote: current decision round, exact applied-weight snapshot equality and vote option membership in saved decision options.
+- LedgerCorrection: same-Project legs (already guaranteed by composite FKs) plus same Participant, balance_type, unit and currency compatibility.
+
+The tests deliberately insert invalid rows that the physical schema alone permits, then verify that the command predicate flags them. This is an executable specification probe, not a production command implementation or concurrency proof.
+
+CI run **#121**, run ID **49885417791**, commit `ee8a4c63a632bc14fac45f247a22a6025ab351b2`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152-FK structural audit and 10 append-only triggers all passed.
+
+Remaining high-priority command probes are WorkLogMeasurement partial/full allocation, ContributionValuation FULL-profile and Project checks, MeasurementRecord profile/rule eligibility, Verification/Acceptance identity and self-acceptance, ACL/delegation and supersession-cycle detection. InnoDB locking/concurrency remains a separate MySQL 8.4 stage.
