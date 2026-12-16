@@ -239,9 +239,34 @@ def run():
                       (other_candidate,)).fetchone() == ("2027-01-01T00:00:00.000000Z","PUBLISHED")
     assert db.execute("SELECT valid_to FROM governance_policies WHERE governance_policy_id=?",
                       (other_prior,)).fetchone()[0] == "2027-01-01T00:00:00.000000Z"
+
+    # A pre-existing future published interval blocks an overlapping publication.
+    overlap_uid, overlap_wid, overlap_pid = seed_project(db, 3)
+    overlap_prior, overlap_candidate = bytes([90])*16, bytes([91])*16
+    overlap_future, overlap_decision = bytes([92])*16, bytes([93])*16
+    insert_policy(db, overlap_prior, overlap_pid, overlap_uid, 1, "PUBLISHED",
+                  "2026-01-01T00:00:00.000000Z")
+    insert_policy(db, overlap_candidate, overlap_pid, overlap_uid, 2, "DRAFT", None)
+    insert_policy(db, overlap_future, overlap_pid, overlap_uid, 3, "PUBLISHED",
+                  "2026-03-01T00:00:00.000000Z", "2026-04-01T00:00:00.000000Z")
+    insert_decision(db, overlap_decision, overlap_pid, overlap_prior, overlap_uid,
+                    "CLOSED", "APPROVED")
+    db.commit()
+    expect_reject("overlapping future published interval", lambda: publish_policy(
+        db,overlap_candidate,overlap_decision,overlap_uid,"2026-02-01T00:00:00.000000Z"))
+    assert db.execute("SELECT status FROM governance_policies WHERE governance_policy_id=?",
+                      (overlap_candidate,)).fetchone()[0] == "DRAFT"
+
+    # A closed positive decision under a policy that is not effective at valid_from is invalid.
+    wrong_lineage_decision = bytes([94])*16
+    insert_decision(db, wrong_lineage_decision, overlap_pid, overlap_future, overlap_uid,
+                    "CLOSED", "APPROVED")
+    db.commit()
+    expect_reject("approval must use effective predecessor", lambda: publish_policy(
+        db,overlap_candidate,wrong_lineage_decision,overlap_uid,"2026-02-01T00:00:00.000000Z"))
     db.close()
     print("GOVERNANCE_POLICY_COMMAND_SMOKE=PASS")
-    print("CASES=STATUS_CATALOG,DRAFT_NULL_VALID_FROM,STATUS_TRANSITION_GUARDS,APPROVAL_POSITIVE_CLOSED,APPROVAL_OPEN_REJECTED,APPROVAL_NEGATIVE_REJECTED,PROJECT_SCOPE,PREVIOUS_POLICY_LINEAGE,APPROVAL_DECISION_SINGLE_USE,SELF_APPROVAL,FUTURE_PUBLICATION,HALF_OPEN_ADJACENCY,ATOMIC_PREDECESSOR_CLOSURE,AUDIT_ROLLBACK,APPROVED_PUBLISHED_IMMUTABILITY,TERMINAL_DELETE")
+    print("CASES=STATUS_CATALOG,DRAFT_NULL_VALID_FROM,STATUS_TRANSITION_GUARDS,APPROVAL_POSITIVE_CLOSED,APPROVAL_OPEN_REJECTED,APPROVAL_NEGATIVE_REJECTED,PROJECT_SCOPE,PREVIOUS_POLICY_LINEAGE,APPROVAL_DECISION_SINGLE_USE,SELF_APPROVAL,FUTURE_PUBLICATION,HALF_OPEN_ADJACENCY,OVERLAP_REJECTION,PREVIOUS_POLICY_LINEAGE,ATOMIC_PREDECESSOR_CLOSURE,AUDIT_ROLLBACK,APPROVED_PUBLISHED_IMMUTABILITY,TERMINAL_DELETE")
 
 
 if __name__ == "__main__":
