@@ -12,7 +12,8 @@ DDL = Path("db/sqlite/schema.sql").read_text(encoding="utf-8")
 
 tables = {}
 for match in re.finditer(
-    r"CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\(([\s\S]*?)\n\);", DDL
+    r"CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\(([\s\S]*?)
+\);", DDL
 ):
     table, body = match.groups()
     tables[table] = {
@@ -24,7 +25,9 @@ for match in re.finditer(
     }
 
 counts = {"FIELDS": 0, "NULLABILITY": 0, "VARCHAR_CHAR_LENGTH": 0,
-          "ASCII": 0, "DATETIME": 0, "DATE": 0, "DECIMAL": 0, "VARBINARY": 0,\n          "BINARY16": 0, "BINARY32": 0, "BOOLEAN": 0, "INT_UNSIGNED": 0,\n          "JSON": 0, "LONGTEXT": 0, "TEXT": 0, "BIGINT_UNSIGNED": 0}
+          "ASCII": 0, "DATETIME": 0, "DATE": 0, "DECIMAL": 0, "VARBINARY": 0,
+          "BINARY16": 0, "BINARY32": 0, "BOOLEAN": 0, "INT_UNSIGNED": 0,
+          "JSON": 0, "LONGTEXT": 0, "TEXT": 0, "BIGINT_UNSIGNED": 0}
 errors = []
 
 for spec_path in SPEC_FILES:
@@ -177,7 +180,8 @@ if not re.search(
     errors.append("ReviewerAssignment active-correction uniqueness equivalent missing")
 
 if errors:
-    raise SystemExit("\n".join(errors))
+    raise SystemExit("
+".join(errors))
 
 print("PHYSICAL_SPEC_PARITY=PASS")
 for name, value in counts.items():
