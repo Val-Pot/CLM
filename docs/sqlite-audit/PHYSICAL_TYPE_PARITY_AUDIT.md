@@ -47,7 +47,7 @@ The Identity specification leaves `created_at` defaulting to application code or
 ## Type-domain boundaries still open
 
 - All 13 DECIMAL columns are represented as TEXT to preserve decimal input without binary floating-point loss. The source specifications deliberately use symbolic precision/scale placeholders (`DECIMAL(p,s)`, `DECIMAL(p_rate,s_rate)`, `DECIMAL(p_risk,s_risk)`); no fixed precision/scale can be enforced until the numeric domain is approved. SQLite arithmetic on these TEXT values is not exact DECIMAL arithmetic.
-- MySQL-specific storage and behavior still require a separate review: BINARY UUID codec/golden vectors, BOOLEAN/TINYINT mapping, unsigned integer ranges, JSON validity/type requirements, BINARY(32), BIGINT UNSIGNED full range, and MySQL collation/temporal semantics.
+- MySQL-specific storage and behavior still require a separate review: Production UUID codec integration (the canonical reference vector now passes), BOOLEAN/TINYINT mapping, unsigned integer ranges, JSON validity/type requirements, BINARY(32), BIGINT UNSIGNED full range, and MySQL collation/temporal semantics.
 - The parity script asserts the inventory above plus source field presence, nullability, character lengths, ASCII semantics, temporal shape, BINARY/VARBINARY lengths, BOOLEAN 0/1 mapping, INT UNSIGNED lower and upper bounds, JSON validity, DECIMAL representation, BIGINT UNSIGNED full-range mapping, currency-code shape, the single explicit default, and active ReviewerAssignment uniqueness.
 - This is a source-to-SQLite structural parity check. It does not validate MySQL 8.4 DDL execution, exact DECIMAL arithmetic, locking, generated columns, or transaction semantics.
 
@@ -59,3 +59,10 @@ All 8 `INT UNSIGNED` columns now enforce the MySQL upper bound `4,294,967,295` i
 All 3 `VARBINARY` fields are now included in the parity validator with their declared maximum byte lengths. BINARY(16), BINARY(32), BOOLEAN, JSON, TEXT/LONGTEXT and BIGINT UNSIGNED mappings are also asserted.
 
 CI run **#105**, run ID **49883003726**, commit `2933545c3a27c39a32f6090de42ec5bd3805f30a`: **SUCCESS**. Full physical parity, DDL execution, semantic smoke, 152-FK structural audit and 10-trigger append-only audit passed.
+
+
+## UUID and binary boundary follow-up
+
+The project UUID contract is UUIDv7 in canonical RFC byte order with no time-part swapping. A deterministic reference encode/decode vector now runs in CI (#107, SUCCESS). This is not yet the production codec shared across application runtimes; MySQL BINARY(16) round-trip remains a separate engine gate.
+
+Negative boundary coverage now includes BINARY(32) commitment/checksum and all VARBINARY families (64-byte agreement hashes, 128-byte revealed seed). CI run #109 (49883637660) passed the complete parity and semantic suites.
