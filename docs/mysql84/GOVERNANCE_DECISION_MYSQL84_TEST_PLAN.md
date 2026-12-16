@@ -1,0 +1,56 @@
+# GovernanceDecision, Electorate, Vote and RandomDraw — MySQL 8.4 test plan
+
+**Branch:** `physical/mysql-design`  
+**Status:** PLAN ONLY until executed against the declared MySQL 8.4 patch version.  
+**Approved model decisions:** GD-01 through GD-04.
+
+## 1. DDL acceptance
+
+1. Create all Governance tables on the target MySQL 8.4 patch version.
+2. Verify `status` accepts only DRAFT / OPEN / CLOSED and the approved lifecycle CHECK/trigger rules.
+3. Verify options JSON v1: object root, integer schema_version=1, non-empty options array, object entries, non-empty key/label and unique keys.
+4. Verify result JSON v1: CLOSED requires WINNER + option_key or NO_WINNER without option_key.
+5. Verify electorate eligibility accepts only ELIGIBLE / NOT_ELIGIBLE.
+6. Verify JSON functions and CHECK enforcement on the exact server patch; do not infer from SQLite.
+7. Verify decision lifecycle and original options are immutable as specified.
+
+## 2. Transactional command tests
+
+Use independent InnoDB connections and explicit transactions. Every command must acquire the GovernanceDecision anchor first, then the electorate/vote/draw rows in the documented global lock order.
+
+| ID | Scenario | Expected result |
+|---|---|---|
+| GD-M01 | DRAFT → OPEN with complete electorate snapshot | Decision and all snapshot rows commit together |
+| GD-M02 | Inject failure during snapshot creation | Decision remains DRAFT; no snapshot rows persist |
+| GD-M03 | Participant eligibility/weight differs from policy-effective source | Open rejected; no partial snapshot |
+| GD-M04 | NOT_ELIGIBLE with no effective weight assignment | Snapshot row remains, applied_weight exactly zero |
+| GD-M05 | Vote by NOT_ELIGIBLE participant | Rejected |
+| GD-M06 | Vote applied_weight differs from frozen snapshot | Rejected |
+| GD-M07 | Vote after deadline or after CLOSED | Rejected |
+| GD-M08 | Vote change / withdrawal | Previous version closes and next contiguous version is inserted atomically |
+| GD-M09 | Version gap, overlap or duplicate current version | Rejected |
+| GD-M10 | Vote uses an option removed by a prior draw | Rejected |
+| GD-M11 | Draw selected_candidate absent from canonical candidate set | Rejected |
+| GD-M12 | Commitment or deterministic replay mismatch | Rejected; no state transition |
+| GD-M13 | More-than-two-way maximum tie | One ELIMINATE_OPTION draw and round increment commit atomically |
+| GD-M14 | Two-way maximum tie | TIE_WINNER draw closes Decision with winner |
+| GD-M15 | Quorum not reached by common deadline | CLOSED with explicit NO_WINNER result |
+| GD-M16 | AuditEvent failure during open, vote, draw or close | Entire command transaction rolls back |
+
+## 3. Concurrency and recovery tests
+
+Run each race repeatedly with two or more independent connections:
+
+- two simultaneous vote changes for one participant/round: one serialized version chain, exactly one current row;
+- vote change vs close: either vote commits before close or is rejected after close; never both inconsistent states;
+- vote change vs draw/tally: draw uses one consistent current-round snapshot;
+- draw vs close: no partial draw and no stale round transition;
+- simultaneous open commands: one snapshot only;
+- concurrent weight assignment change vs open: snapshot reflects one serializable point-in-time state;
+- force deadlock and lock timeout: retry the whole idempotent command transaction, never only the final statement.
+
+Record exact server version, isolation level, SQL statements, lock order, connection timelines, transaction outcomes and before/after rows.
+
+## 4. Non-goals of SQLite probes
+
+SQLite smoke tests do not establish InnoDB row-lock behavior, isolation semantics, deadlock handling, JSON enforcement parity, generated-column behavior or concurrent correctness. Keep these gates OPEN until the MySQL run evidence is committed.
