@@ -74,13 +74,13 @@ must_reject("NOT_APPLICABLE requires rationale",
             (work_log_correction_review_item_id,work_log_correction_id,stage_code,
              decision,reviewed_by_user_id,reviewed_at)
             VALUES(?,?,?,?,?,?)""",
-            (bytes([17])*16, base[1], "MEASUREMENT", "NOT_APPLICABLE", uid, "2026-01-01T00:00:00Z"))
+            (bytes([17])*16, bytes([57])*16, "MEASUREMENT", "NOT_APPLICABLE", uid, "2026-01-01T00:00:00Z"))
 must_accept("NOT_APPLICABLE with rationale",
             """INSERT INTO work_log_correction_review_items
             (work_log_correction_review_item_id,work_log_correction_id,stage_code,
              decision,rationale,reviewed_by_user_id,reviewed_at)
             VALUES(?,?,?,?,?,?,?)""",
-            (bytes([18])*16, base[1], "MEASUREMENT", "NOT_APPLICABLE", "Out of scope", uid, "2026-01-01T00:00:00Z"))
+            (bytes([18])*16, bytes([58])*16, "MEASUREMENT", "NOT_APPLICABLE", "Out of scope", uid, "2026-01-01T00:00:00Z"))
 must_reject("pending review item cannot contain replacement",
             """INSERT INTO work_log_correction_review_items
             (work_log_correction_review_item_id,work_log_correction_id,stage_code,
