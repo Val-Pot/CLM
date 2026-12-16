@@ -23,6 +23,8 @@ Run 49878123764 SUCCESS:
 
 These are REPO_SQLITE tests only. They do not establish MySQL 8.4 compatibility or command-level behavior.
 
+GovernanceDecision/Options approved row-level contract (SQLite probes): status is exactly DRAFT/OPEN/CLOSED; DRAFT has no open/close timestamps or result; OPEN requires opened_at and voting_deadline and has no close result; CLOSED requires closed_at and a versioned WINNER/NO_WINNER result. Options are versioned object JSON with a non-empty array of unique `{key,label}` objects. Electorate eligibility is exactly ELIGIBLE/NOT_ELIGIBLE. Command-level snapshot capture, weight equality, vote lifecycle, draw replay and concurrency remain separate gates.
+
 ## 2. IDA-01 — AuditEvent / Delegation provenance
 
 For every delegated command, atomically validate:
