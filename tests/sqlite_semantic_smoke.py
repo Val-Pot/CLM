@@ -1102,7 +1102,7 @@ WHERE v.vote_status='ACTIVE'
 assert_guard_clean("GovernanceVote matches electorate weight and option",vote_guard_sql)
 fk_must_accept("GovernanceVote row with invalid snapshot values is physically insertable",
                vote_fk_sql,(bytes([241])*16,fk_decision,2,participant_a,1,
-                            "2026-01-02T00:00:00.000000Z",None,"ACTIVE","UNKNOWN","2.0",None,uid,
+                            "2026-01-02T00:00:00.000000Z",None,"ACTIVE","UNKNOWN","2.0",None,fk_user,
                             "2026-01-02T00:00:00.000000Z"))
 assert_guard_flags("GovernanceVote command guard detects weight and option mismatch",vote_guard_sql)
 
