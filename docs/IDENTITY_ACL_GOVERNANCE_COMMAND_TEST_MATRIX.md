@@ -140,3 +140,6 @@ Do not simulate these command tests with isolated INSERT statements. Until the c
 ## 10. Static ACL design validation CI boundary
 
 The SQLite schema workflow has been extended to run the ACL role-matrix/permission-catalog/manifest validator and the 21 design unit tests under `tests/acl`. This validates cross-artifact design consistency only. It does not implement or execute command-level authorization, delegation provenance, membership lifecycle, transactional revocation, or MySQL concurrency. Sections 2–9 above remain NOT EXECUTED for runtime command behavior until a command/service implementation and its tests exist.
+
+
+CI run **#131**, run ID **49887673109**, commit `7cf605cdd0df3f93d7bfb31eac4f436fbcc570f4`: **SUCCESS** for static ACL design validation and 21 unit tests. It does not change the NOT EXECUTED status of runtime command scenarios in sections 2–9.
