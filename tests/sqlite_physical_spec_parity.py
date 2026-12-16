@@ -23,7 +23,8 @@ for match in re.finditer(
         )
     }
 
-counts = {"ASCII": 0, "DATETIME": 0, "DATE": 0, "DECIMAL": 0, "VARBINARY": 0}
+counts = {"FIELDS": 0, "NULLABILITY": 0, "VARCHAR_CHAR_LENGTH": 0,
+          "ASCII": 0, "DATETIME": 0, "DATE": 0, "DECIMAL": 0, "VARBINARY": 0}
 errors = []
 
 for spec_path in SPEC_FILES:
@@ -54,6 +55,36 @@ for spec_path in SPEC_FILES:
                 continue
 
             key = f"{current_table}.{column}"
+            counts["FIELDS"] += 1
+
+            # Column nullability is part of the physical specification.
+            source_nullable = cells[2]
+            ddl_not_null = "NOT NULL" in declaration
+            if source_nullable not in ("NO", "YES"):
+                errors.append(f"{key}: unrecognized source nullability {source_nullable!r}")
+            else:
+                counts["NULLABILITY"] += 1
+                if (source_nullable == "NO") != ddl_not_null:
+                    errors.append(
+                        f"{key}: source NULL={source_nullable}, SQLite NOT NULL={ddl_not_null}"
+                    )
+
+            # Exact VARCHAR/CHAR limits are checked unless the source explicitly
+            # allows TEXT as an alternative representation.
+            char_match = re.match(r"^(?:VARCHAR|CHAR)\\((\\d+)\\)", source_type)
+            if char_match and "или TEXT" not in source_type:
+                source_length = int(char_match.group(1))
+                length_pattern = re.compile(
+                    rf"length\\(\\s*{re.escape(column)}\\s*\\)\\s*<=\\s*(\\d+)"
+                )
+                ddl_length = length_pattern.search(declaration)
+                counts["VARCHAR_CHAR_LENGTH"] += 1
+                if not ddl_length or int(ddl_length.group(1)) != source_length:
+                    actual = ddl_length.group(1) if ddl_length else "missing"
+                    errors.append(
+                        f"{key}: source length {source_length}, SQLite length {actual}"
+                    )
+
             if "ASCII" in source_type and "или TEXT" not in source_type:
                 counts["ASCII"] += 1
                 if "COLLATE BINARY" not in declaration:
@@ -80,7 +111,8 @@ for spec_path in SPEC_FILES:
                 if not declaration.startswith(column + " BLOB"):
                     errors.append(f"{key}: expected BLOB representation")
 
-if counts != {"ASCII": 75, "DATETIME": 64, "DATE": 4, "DECIMAL": 13, "VARBINARY": 3}:
+if counts != {"FIELDS": 447, "NULLABILITY": 447, "VARCHAR_CHAR_LENGTH": 85,
+               "ASCII": 75, "DATETIME": 64, "DATE": 4, "DECIMAL": 13, "VARBINARY": 3}:
     errors.append(f"Unexpected physical-spec inventory: {counts}")
 
 for key in ("agreement_terms.currency_code", "contribution_input_values.currency_code",
