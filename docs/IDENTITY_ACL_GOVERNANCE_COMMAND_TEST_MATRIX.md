@@ -115,7 +115,7 @@ Required scenarios:
 - Each logical (Decision,round,participant) has one current version; versions have non-overlapping contiguous intervals.
 - ACTIVE requires a valid option key or ABSTAIN; WITHDRAWN requires vote_value NULL.
 - Option key is validated against immutable options minus options removed by completed Draws.
-- New round reuses same electorate snapshot and deadline; prior-round votes do not count.
+- New round reuses the immutable electorate snapshot but has its own round-specific deadline; prior-round votes do not count. Round history is retained in GovernanceDecisionRound.
 - Concurrent vote updates serialize under Decision anchor; exactly one current version remains.
 
 **Status:** SQLite command harness PASS — GitHub Actions #177 (`49913239402`), commit `60360d21faf34541a8a75602eae10d9ee8142d02`. Covered supplied roster completeness, effective VotingWeightAssignment capture, NOT_ELIGIBLE zero weight, snapshot immutability, vote eligibility, frozen weight, vote version/change/withdrawal, deadline, option availability, winner/no-quorum closure, draw-driven transition and AuditEvent rollback. This is a test harness, not a production command service; eligibility evaluator and quorum rule are injected inputs. MySQL 8.4 and concurrency remain NOT EXECUTED.
@@ -161,3 +161,13 @@ The ACL static design suite now contains **26** passing unit tests, including fi
 
 
 The GovernancePolicy interval-overlap predicate now has SQLite command-level probes for same-Project overlap rejection, cross-Project isolation and half-open adjacency. This does not close the remaining publication/approval semantics or concurrent publisher serialization requirements. CI #143 passed the full current validation workflow.
+
+
+### GD-05 approved — round-specific deadlines
+
+- Each Decision round stores immutable opened_at and voting_deadline in GovernanceDecisionRound.
+- The Decision row's voting_deadline mirrors the current round only; it is not the historical source.
+- Maximum 10 rounds. Overall hard deadline = initial round duration × 10; each next round receives the same duration, capped by the hard deadline.
+- At round 10, a multi-option maximum tie is resolved by TIE_WINNER draw rather than creating another round.
+- SQLite command harness validates independent deadlines, vote acceptance in round 2, rejection at its own deadline, immutable round history and retained electorate snapshot.
+- MySQL 8.4 atomicity, lock order, concurrency and deadlock recovery remain NOT EXECUTED.
