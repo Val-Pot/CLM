@@ -72,7 +72,13 @@ Columns such as `created_at`, `created_by_user_id`, `change_reason`, `captured_a
 
 The grouped ACL/supporting entities in the first identity-area pass have now been compared against the Access Model and physical column specification: WorkspaceRole, WorkspaceRoleAssignment, Permission, ProjectRolePermission, WorkspaceRolePermission, Delegation and AuditEvent. Attribute presence is reconciled; key/FK and command-level findings are recorded in `docs/sqlite-audit/IDENTITY_ACL_KEY_FK_AUDIT.md`. This closes the grouped ACL attribute-presence gap only; it does not close the full physical constraint audit.
 
-## 6. Status
+## 7. Agreement / Input / Measurement constraint crosswalk
+
+Static key/FK and integrity review of Agreements, AgreementParty, AgreementVersion, AgreementTerm, AgreementContributionRule, ContributionInput, ContributionInputValue, MethodVersion and MeasurementRecord is recorded in `docs/sqlite-audit/AGREEMENT_INPUT_MEASUREMENT_KEY_FK_AUDIT.md`. PD-11 supporting scope links for ContributionInputProfileAssignment, ContributionInputEvidence and MeasurementEvidence were checked against their physical specification.
+
+The review found no proven direct PK/FK contradiction. Eight open clarifications and acceptance gates AGI-01…AGI-08 are recorded. In particular, AgreementParty uniqueness wording, AgreementVersion period overlap, Rule-to-Input Project/type checks, exact MethodVersion binding, and profile-assignment conditional uniqueness must be resolved or covered by explicit transactional command tests before DDL.
+
+## 8. Status
 
 | Check | Status |
 |---|---|
@@ -80,7 +86,7 @@ The grouped ACL/supporting entities in the first identity-area pass have now bee
 | Direct attribute presence, matched explicit ER blocks | PASS (0 missing detected in 42 matched entities) |
 | Grouped ACL/supporting entity attribute crosswalk | PASS (7 entities); constraints tracked separately |
 | Intentional physical extensions documented | PARTIAL |
-| Identity/Workspace/Project PK/FK audit | STATIC PASS WITH OPEN INVARIANTS (see IDA-01…IDA-07) |
+| Identity/Workspace/Project PK/FK audit | STATIC PASS WITH OPEN INVARIANTS (see IDA-01…IDA-07) |\n| Agreement/Input/Measurement PK/FK audit | STATIC PASS WITH OPEN INVARIANTS (see AGI-01…AGI-08) |
 | CHECK/index audit | NOT COMPLETE |
 | Transaction/concurrency audit | NOT COMPLETE |
 | Physical ER approval | NOT APPROVED |
