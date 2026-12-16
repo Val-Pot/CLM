@@ -334,3 +334,12 @@ The final test-label-only commit `98e7907a5a48b947f4fcdd83d8ebb477d47e2ca5` also
 CI run **#51** (49878613052) на schema commit `da39a75ad2abc30faf6ee5bbd87f4bd9825deb96` завершился SUCCESS: DDL validation и существовавший на тот момент semantic smoke прошли. Регрессионные структурные assertions для шести ключей и WorkLog composite FK добавлены следующим commit `cce6616fd6ee388df51d4431b0597ac01f81d53c`; отдельного CI run для него в Actions не найдено. Поэтому именно новые assertions пока имеют статус **COMMITTED / CI NOT CONFIRMED**.
 
 Остаётся завершить полный FK target/action parity и CHECK semantics. MySQL 8.4 execution и concurrency tests не выполнялись.
+
+
+## Полная структурная проверка FK — 16.12.2026
+
+В `tests/sqlite_semantic_smoke.py` добавлен общий обход всех FK через `PRAGMA foreign_key_list`: проверяются существование родительских колонок, точный ordered PK/UNIQUE target key и действия ON UPDATE / ON DELETE. Все FK должны оставаться NO ACTION (без CASCADE).
+
+CI run **#60** (49879195037), commit `6935582124c317528dafbd7c508750428952ffee`: **SUCCESS**. DDL validation PASS; semantic smoke PASS; `FK_STRUCTURAL_AUDIT=PASS`; проверено **152 FK constraints**. Также исправлен тестовый сценарий ProjectDecisionParticipant: подтверждение участника теперь моделируется UPDATE существующей строки, а не второй INSERT, противоречащий UNIQUE ключу.
+
+Детали и перечень отношений, которые остаются command-/transaction-level или требуют отдельного решения: `docs/sqlite-audit/KEY_FK_AUDIT.md`. Эта проверка подтверждает структурную корректность всех объявленных SQLite FK, но не означает автоматической полноты переноса всех prose-level отношений спецификаций. MySQL 8.4 DDL и concurrency tests не выполнялись.
