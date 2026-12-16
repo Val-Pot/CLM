@@ -200,10 +200,14 @@ must_reject(
     review_item_values(249, 229, "CONTRIBUTION", "source_contribution_id",
                        decision="NOT_APPLICABLE", rationale="Not applicable"),
 )
+no_review_metadata = list(
+    review_item_values(250, 230, "MEASUREMENT", decision="NO_EXISTING_RESULT"))
+no_review_metadata[review_item_cols.index("reviewed_by_user_id")] = None
+no_review_metadata[review_item_cols.index("reviewed_at")] = None
 must_reject(
     "ReviewItem decision requires reviewer and timestamp",
     review_item_sql,
-    review_item_values(250, 230, "MEASUREMENT", decision="NO_EXISTING_RESULT"),
+    tuple(no_review_metadata),
 )
 must_accept(
     "ReviewItem pending stage-level row",
@@ -215,11 +219,14 @@ must_reject(
     review_item_sql,
     review_item_values(252, 231, "LEDGER", decision=None),
 )
+duplicate_source_values = list(review_item_values(
+    253, 220, "MEASUREMENT", "source_measurement_record_id",
+    "replacement_measurement_record_id"))
+duplicate_source_values[review_item_cols.index("source_measurement_record_id")] = bytes([231]) * 16
 must_reject(
     "ReviewItem one source identity per correction and stage",
     review_item_sql,
-    review_item_values(253, 232, "MEASUREMENT",
-                       "source_measurement_record_id", "replacement_measurement_record_id"),
+    tuple(duplicate_source_values),
 )
 
 # Active lock is unique per typed resource; released locks may be followed by a new lock.
