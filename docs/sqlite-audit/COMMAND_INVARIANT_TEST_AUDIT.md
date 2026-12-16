@@ -125,3 +125,20 @@ Added an isolated fixture with two Users and two ProjectParticipants. The valid 
 The command predicate checks Project membership, Participant-to-User correspondence and self-actor exclusion for both VerificationRecord and Acceptance. It does not decide the full reviewer/decider permission matrix, which remains an ACL/command-layer responsibility.
 
 CI run **#126**, run ID **49886480954**, reports SUCCESS: 447-column physical parity, semantic smoke, 152-FK audit and 10 append-only triggers. The run's head SHA is `d7c67a53741fd94bcc8060006ed9b50f8913c626`; a later commit is currently at branch HEAD, so this run is not represented as validation of that later SHA. A fresh CI run is being triggered.
+
+
+## 8. Supersession cycle detection across version chains
+
+Added a recursive-CTE command predicate and exercised it against five existing fixture chains:
+
+- MeasurementRecord;
+- VerificationRecord;
+- Acceptance;
+- Contribution;
+- ContributionValuation.
+
+For each chain, the positive fixture is acyclic. The test then updates the root to point to its tail, creating a multi-row cycle while preserving the self-FK and UNIQUE(supersedes_id) constraints. The recursive predicate detects the cycle; the fixture is restored and rechecked as acyclic.
+
+This demonstrates a material schema boundary: the self-FK, self-link CHECK and UNIQUE predecessor constraint prevent invalid references, direct self-links and branching, but do not by themselves prevent a longer cycle introduced by UPDATE. The source specifications assign cycle validation to the server transaction/command layer. Do not add SQLite triggers as a substitute for the MySQL command implementation.
+
+CI run **#130**, run ID **49887224217**, commit `7cc00f6f06649f5923d5e8a516a5251f15384a9b`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152-FK structural audit and 10 append-only triggers passed. The failed run #129 was an intermediate test-query construction error and is superseded by the successful run #130.
