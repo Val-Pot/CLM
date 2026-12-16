@@ -1,31 +1,32 @@
-# SQLite audit — baseline
+# CLM schema audit — repository baseline
 
-**Status:** Stage 0 partially complete; live MySQL inventory BLOCKED.  
+**Status:** repository baseline complete; static model reconciliation in progress.  
 **Repository:** Val-Pot/CLM  
 **Branch:** physical/mysql-design  
-**HEAD at baseline:** 09bcbdf0f729fc7a3753efcde153cc8b395345cc  
-**Specification:** docs/CLM_MYSQL_SOURCE_SQLITE_AUDIT_TZ.md
+**HEAD before scope correction:** 8156918ec199f0c354e54d2a0f4839b02ca2f9fe
 
-## Purpose and safety boundary
+## Scope correction
 
-The source MySQL database remains read-only. No DDL/DML, migration, seed, lock, schema change, or test write was executed. No SQLite database, generator, or fixtures for the 51-table copy were created. The only repository addition so far is the audit specification and the read-only audit documents.
+There is no external/live MySQL database in this task. All source materials are in the CLM repository. Earlier notes about sql.z1q.ru, database valpotapov, CA certificate, credentials and TCP Connection refused were based on a mistaken assumption and are superseded. No further network connection or external database inventory is to be attempted.
+
+The local read-only extractor under `tools/mysql_audit/` was prepared for that mistaken scenario. It has not been executed and is not part of the current workflow.
 
 ## Repository snapshot
 
-The recursive Git tree at the baseline contains:
+The inspected branch tree contains:
 - 7 SQL files;
 - 4 historical SQLite migrations;
 - 1 historical SQLite seed;
-- 2 isolated MySQL 8.4 Reviewer smoke-test SQL files;
-- no full MySQL production DDL file;
-- no existing full-schema MySQL-to-SQLite generator;
-- no SQLite test database artifact.
+- 2 MySQL 8.4 Reviewer smoke-test SQL files;
+- no complete executable MySQL production DDL;
+- no full-schema MySQL-to-SQLite generator;
+- no generated SQLite database artifact.
 
-The repository has an explicit MySQL Physical Model document stating that it is a design specification, not executable DDL. The historical SQLite migrations are explicitly SQLite-specific and are not MySQL migrations.
+The MySQL Physical Model explicitly describes itself as a design specification, not executable DDL.
 
 ## SQL source file integrity
 
-SHA-256 values below were computed from the exact UTF-8 contents returned by GitHub for branch physical/mysql-design. Git blob SHA is also recorded as an independent repository locator.
+The following hashes were computed from exact UTF-8 contents returned by GitHub for branch `physical/mysql-design` at the baseline commit. Git blob SHA is recorded as an independent repository locator.
 
 | File | Bytes | SHA-256 | Git blob SHA |
 |---|---:|---|---|
@@ -37,39 +38,27 @@ SHA-256 values below were computed from the exact UTF-8 contents returned by Git
 | tests/mysql84/reviewer_schema_smoke_fixture.sql | 7976 | fcccd956700ad860ee92c5b38af11ddd253868a606f27f114d3da0a9befcc9fc | 59ef113f9812005ff90e2a876e3b8bcdbeffcda4 |
 | tests/mysql84/reviewer_schema_smoke_seed.sql | 5684 | 5dfb78c7a22a496f436d562649782bb44708e677abd2e3711136b3a2ec3c13d8 | a6037e4f7db2fee595c565e34cd4338fbd892a14 |
 
+These hashes describe the repository baseline, not a deployed database snapshot.
+
 ## Existing repository SQL contents
 
-- SQLite migrations 0001–0003 define 21 tables in total (8 + 6 + 7), 12 triggers and 13 explicit indexes. Migration 0004 adds JSON parameter columns to contribution_input and acceptance.
-- The seed file inserts bootstrap data; it is not a schema source.
-- MySQL Reviewer smoke fixture defines six narrowly scoped test tables, 13 foreign keys and two CHECK constraints. It is not the full CLM schema or a source schema snapshot.
-- No SQL file in the repository currently provides the complete production MySQL DDL.
+- SQLite migrations 0001–0003 define 21 tables (8 + 6 + 7), 12 triggers and 13 explicit indexes.
+- Migration 0004 adds JSON parameter columns to two tables.
+- The seed is bootstrap data, not a schema source.
+- MySQL Reviewer smoke fixture defines six test-only tables, 13 foreign keys and two CHECK constraints; it is not the full CLM schema.
+- No SQL file in the inspected branch provides complete production MySQL DDL.
 
-## Source database connectivity attempt
+## Current stage status
 
-The provided CA file exists at /mnt/data/mysql-ca.pem. Its certificate subject and issuer are both CN=MySQL_Server_8.4.13_Auto_Generated_CA_Certificate. Its validity is 2026-12-16 10:01:16 GMT through 2036-12-13 10:01:16 GMT. SHA-256 fingerprint:
+| Work item | Status |
+|---|---|
+| Repository tree and SQL inventory | PASS |
+| SQL baseline hashes | PASS |
+| External database inventory | OUT OF SCOPE |
+| MySQL Physical ER completeness audit | IN PROGRESS |
+| MySQL production DDL | NOT CREATED |
+| Checkpoint A | NOT PRESENTED |
+| SQLite mapping/generator/database | NOT STARTED |
+| MySQL 8.4 runtime tests | NOT RUN |
 
-32:1D:14:75:30:F2:13:EE:0A:63:D1:6A:92:38:95:05:55:12:13:FC:BD:F3:53:64:75:F3:0F:34:10:D1:E3:81
-
-A TCP probe from the current execution environment to 93.123.30.209:3306 returned Connection refused. The TLS handshake did not start. This does not prove that the MySQL service is down; it only proves that this execution environment did not establish TCP connectivity. No MySQL client or Python MySQL driver is installed in this environment, and no MySQL connector tool is exposed to this chat. Therefore VERSION(), TLS cipher, grants and INFORMATION_SCHEMA have NOT BEEN READ.
-
-## Stage 0 result
-
-- Repository baseline: PASS.
-- SQL source file SHA-256 inventory: PASS.
-- Read-only source DB connection: BLOCKED.
-- Live MySQL 8.4 version/TLS verification: NOT RUN.
-- Full live schema inventory: BLOCKED.
-- SQLite copy/generator: NOT CREATED, as required before checkpoint A.
-
-No source database changes were made.
-
-
-## Follow-up after baseline: read-only extractor prepared
-
-A guarded local runner is now stored in:
-- tools/mysql_audit/inventory_readonly.py
-- tools/mysql_audit/README.md
-
-It requires a matching CA file and TLS certificate identity verification, refuses any database name other than valpotapov, starts a READ ONLY transaction, and reads INFORMATION_SCHEMA plus SHOW CREATE definitions. It does not query application rows and contains no DDL/DML. Credentials are read from process environment; the README gives an interactive PowerShell password prompt and removes the environment variable after execution.
-
-The runner has **not** been executed against the source database because the current runtime still receives TCP Connection refused at 93.123.30.209:3306. Its execution on the Windows machine with network access is pending. Do not treat the script's existence as a successful inventory.
+No external connection, credentials, TLS or live schema metadata are required for the current stage.
