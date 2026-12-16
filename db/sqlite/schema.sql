@@ -564,7 +564,8 @@ CREATE TABLE IF NOT EXISTS evidence (
   checksum TEXT,
   PRIMARY KEY (evidence_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
-  FOREIGN KEY (owner_user_id) REFERENCES users (user_id)
+  FOREIGN KEY (owner_user_id) REFERENCES users (user_id),
+  UNIQUE (project_id, evidence_id)
 );
 
 CREATE TABLE IF NOT EXISTS contribution_input_evidence (
