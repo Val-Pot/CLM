@@ -406,3 +406,8 @@ Representation notes:
 - GovernanceDecision.current_round_no defaults to 1.
 
 These are SQLite derivative results only. MySQL 8.4 clean-install, trigger/privilege, binary codec, optimizer and InnoDB concurrency tests remain NOT EXECUTED.
+
+
+## DECIMAL precision/scale backlog — 16.12.2026
+
+Сформирован перечень 13 полей DECIMAL(p,s), для которых исходные спецификации оставляют точность/scale открытыми. Значения p/s не назначались произвольно. Создан `docs/sqlite-audit/DECIMAL_PRECISION_SCALE_REGISTER.md` с доменами, зависимостями, требованиями к диапазону, округлению, единицам и точности. Это следующий блок решений до фиксации MySQL DDL; SQLite TEXT representation не обеспечивает арифметическую проверку DECIMAL.
