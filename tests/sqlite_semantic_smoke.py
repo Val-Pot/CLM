@@ -272,7 +272,7 @@ audit_sql="""INSERT INTO audit_events
  occurred_at,result,denial_reason,delegation_id,context_reference)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"""
 must_reject("Delegated AuditEvent requires Project scope",audit_sql,
-            (bytes([162])*16,None,bytes([163])*16,uid,"ACTION","OBJECT",bytes([164])*16,
+            (bytes([162])*16,None,None,uid,"ACTION","OBJECT",bytes([164])*16,
              "2026-01-01T00:00:00Z","SUCCESS",None,bytes([165])*16,None))
 
 policy_sql="""INSERT INTO governance_policies
@@ -320,13 +320,15 @@ must_accept("GovernanceVote active current version",vote_sql,vote_base)
 must_reject("GovernanceVote one current version per participant and round",vote_sql,
             (bytes([178])*16,)+vote_base[1:4]+(2,)+vote_base[5:])
 must_reject("GovernanceVote ACTIVE requires value",vote_sql,
-            (bytes([179])*16,)+vote_base[1:7]+("ACTIVE",None)+vote_base[9:])
+            (bytes([179])*16,)+vote_base[1:3]+(bytes([189])*16,)+vote_base[4:7]+("ACTIVE",None)+vote_base[9:])
+db.execute("UPDATE governance_votes SET valid_to=? WHERE governance_vote_id=?",
+           ("2026-01-02T00:00:00Z",bytes([177])*16))
 must_accept("GovernanceVote WITHDRAWN has no value after closing prior version",vote_sql,
-            (bytes([180])*16,)+vote_base[1:6]+("2026-01-02T00:00:00Z","WITHDRAWN",None)+vote_base[9:])
+            (bytes([180])*16,)+vote_base[1:4]+(2,"2026-01-02T00:00:00Z",None,"WITHDRAWN",None)+vote_base[9:])
 must_reject("GovernanceVote WITHDRAWN forbids value",vote_sql,
-            (bytes([181])*16,)+vote_base[1:7]+("WITHDRAWN","A")+vote_base[9:])
+            (bytes([181])*16,)+vote_base[1:3]+(bytes([190])*16,)+vote_base[4:7]+("WITHDRAWN","A")+vote_base[9:])
 must_reject("GovernanceVote interval must be positive",vote_sql,
-            (bytes([182])*16,)+vote_base[1:6]+("2026-01-01T00:00:00Z")+vote_base[7:])
+            (bytes([182])*16,)+vote_base[1:3]+(bytes([191])*16,)+vote_base[4:6]+("2026-01-01T00:00:00Z")+vote_base[7:])
 
 draw_sql="""INSERT INTO governance_random_draws
 (governance_random_draw_id,governance_decision_id,round_no,draw_purpose,candidates,
