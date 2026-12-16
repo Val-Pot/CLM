@@ -20,7 +20,9 @@
 
 ## Что уже включено
 
-- Таблицы из пяти текущих поколоночных физических спецификаций, включая supporting `balance_types` и технический Review Lock Registry.
+- 53 таблицы из пяти текущих поколоночных физических спецификаций, включая supporting `balance_types`; дополнительно создана техническая `review_lock_registry`. Всего в SQLite DDL — 54 таблицы.
+- Отдельные `work_log_measurements` и `work_log_correction_reviewer_assignments`, ранее ошибочно не выделенные при первом извлечении, теперь включены.
+- Простые FK направлены на PK родительских таблиц, а не на одноимённые колонки дочерних таблиц.
 - Колонки и nullability из спецификаций.
 - PK, простые UNIQUE и явно записанные candidate UNIQUE.
 - Простые FK и составные FK, явно указанные в строках колонок.
@@ -43,3 +45,11 @@
 - Добавить тесты валидных/невалидных BLOB UUID и JSON.
 - Отдельно составить список пропущенных composite FK/candidate keys и индексов.
 - Не маркировать SQLite PASS как MySQL 8.4 compatibility.
+
+
+## Текущее состояние проверки
+
+- DDL пересобран после исправления извлечения вложенных секций спецификации и разрешения FK на родительские PK.
+- Добавлен GitHub Actions workflow `.github/workflows/sqlite-schema-check.yml` для запуска DDL в SQLite in-memory и выполнения `integrity_check` / `foreign_key_check`; ожидаемое количество таблиц — 54.
+- На момент последней проверки GitHub Actions run для проверяемого commit не возвращён. Поэтому runtime PASS пока НЕ ПОДТВЕРЖДЁН.
+- До runtime проверки файл остаётся DRAFT / MODEL_DERIVED. Нельзя считать его готовой или полностью эквивалентной MySQL схемой.
