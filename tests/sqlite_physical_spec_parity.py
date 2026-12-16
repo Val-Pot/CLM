@@ -119,9 +119,12 @@ for spec_path in SPEC_FILES:
 
             if source_type == "INT UNSIGNED":
                 counts["INT_UNSIGNED"] += 1
-                if not declaration.startswith(column + " INTEGER") or not re.search(
-                    rf"CHECK\s*\(\s*{re.escape(column)}\s*(?:>\s*0|>=\s*[01])", declaration
-                ):
+                if (not declaration.startswith(column + " INTEGER")
+                    or not re.search(
+                        rf"CHECK\\s*\\(\\s*{re.escape(column)}\\s*(?:>\\s*0|>=\\s*[01])",
+                        declaration,
+                    )
+                    or f"{column}<=4294967295" not in declaration):
                     errors.append(f"{key}: expected non-negative/positive INTEGER mapping")
 
             if source_type == "BIGINT UNSIGNED":
@@ -153,6 +156,9 @@ for spec_path in SPEC_FILES:
                 counts["VARBINARY"] += 1
                 if not declaration.startswith(column + " BLOB"):
                     errors.append(f"{key}: expected BLOB representation")
+                varbinary_length = int(re.search(r"VARBINARY\\((\\d+)\\)", source_type).group(1))
+                if f"length({column})<={varbinary_length}" not in declaration:
+                    errors.append(f"{key}: expected VARBINARY maximum length {varbinary_length}
 
 if counts != {"FIELDS": 447, "NULLABILITY": 447, "VARCHAR_CHAR_LENGTH": 87,
                "ASCII": 75, "DATETIME": 64, "DATE": 4, "DECIMAL": 13, "VARBINARY": 3,
