@@ -427,14 +427,26 @@ VALUES(?,?,?,?,?,?,?,?)"""
 dp_base=(bytes([222])*16,bytes([220])*16,pd_a,bytes([223])*16,
          "DISCUSSANT","PENDING",None,None)
 must_accept("ProjectDecisionParticipant pending acknowledgement",decision_participant_sql,dp_base)
-must_accept("ProjectDecisionParticipant acknowledged",decision_participant_sql,
-            (bytes([224])*16,)+dp_base[1:5]+("ACKNOWLEDGED","2026-01-02T00:00:00Z",None))
-must_reject("ProjectDecisionParticipant ACKNOWLEDGED requires timestamp",decision_participant_sql,
-            (bytes([225])*16,)+dp_base[1:5]+("ACKNOWLEDGED",None,None))
-must_reject("ProjectDecisionParticipant PENDING forbids timestamp",decision_participant_sql,
-            (bytes([226])*16,)+dp_base[1:5]+("PENDING","2026-01-02T00:00:00Z",None))
+must_accept("ProjectDecisionParticipant acknowledged transition",
+            """UPDATE project_decision_participants
+               SET acknowledgement_status=?, acknowledged_at=?
+               WHERE project_decision_participant_id=?""",
+            ("ACKNOWLEDGED","2026-01-02T00:00:00Z",bytes([222])*16))
+must_reject("ProjectDecisionParticipant ACKNOWLEDGED requires timestamp",
+            """UPDATE project_decision_participants
+               SET acknowledgement_status=?, acknowledged_at=NULL
+               WHERE project_decision_participant_id=?""",
+            ("ACKNOWLEDGED",bytes([222])*16))
+must_reject("ProjectDecisionParticipant PENDING forbids timestamp",
+            """INSERT INTO project_decision_participants
+               (project_decision_participant_id,project_id,project_decision_id,
+                project_participant_id,participation_role,acknowledgement_status,
+                acknowledged_at,comment)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (bytes([226])*16,bytes([220])*16,pd_a,bytes([227])*16,
+             "DISCUSSANT","PENDING","2026-01-02T00:00:00Z",None))
 must_reject("ProjectDecisionParticipant duplicate participant per decision",decision_participant_sql,
-            (bytes([227])*16,)+dp_base[1:])
+            (bytes([228])*16,)+dp_base[1:])
 
 profile_version_sql="""INSERT INTO project_process_profile_versions
 (project_process_profile_version_id,project_id,version_no,profile_code,specification_revision,
