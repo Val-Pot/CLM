@@ -30,7 +30,7 @@
 8. Original options are immutable. A completed ELIMINATE_OPTION draw removes one option from subsequent rounds without rewriting the original options.
 9. A TIE_WINNER draw selects a winner for a two-option tie. For more than two options tied at the maximum, one is removed and a new round starts.
 10. A new round increments current_round_no atomically, reuses the same snapshot/deadline, and ignores all prior-round votes.
-11. A Decision closes without a winner if the current round has not met quorum by the common deadline.
+11. A Decision closes without a winner if the current round has not met quorum by that round's deadline.
 12. Random draws are immutable and intended to be independently reproducible from the committed seed, context, algorithm/version and canonical candidate order.
 
 ## 3. Static findings and open design details
@@ -205,7 +205,7 @@ The test harness executes command-shaped transactions (not production service co
 8. Withdrawal creates a WITHDRAWN version with NULL vote_value; repeated withdrawal is rejected.
 9. Vote at/after deadline is rejected.
 10. At the deadline, tally supports a unique winner, explicit NO_WINNER for a test-supplied unmet quorum, a two-option TIE_WINNER draw and a multi-option ELIMINATE_OPTION round transition.
-11. Round transition retains the same snapshot and common deadline; prior-round votes do not become current-round votes.
+11. (Historical behavior before GD-05.) Round transition retained the same snapshot and common deadline; this was superseded by the approved round-specific deadline model below.
 12. AuditEvent failure during close/draw rolls back Decision state and Draw insertion.
 
 ### Important test boundaries
@@ -216,7 +216,7 @@ The test harness executes command-shaped transactions (not production service co
 - The harness is not a production command service. It proves the stated SQLite transaction/command invariants in a single connection only.
 - GitHub Actions #177 does not establish MySQL 8.4 behavior, transaction isolation, InnoDB locking, deadlock retry or concurrency.
 
-### Model contradiction discovered: common deadline vs. multiple rounds
+### Historical model contradiction discovered before GD-05 approval
 
 The current rule says that all rounds retain one common `voting_deadline`, while the multi-option tie procedure starts a new round after tally at/after that deadline. Under the tested command guard (`now < voting_deadline`), the new round cannot accept any further votes. The test records this contradiction explicitly; it does not silently extend the deadline or permit post-deadline voting.
 
@@ -236,7 +236,7 @@ No option has been selected or implemented.
 - MySQL 8.4 transaction tests, two-connection races, deadlock and retry behavior.
 
 
-### GD-05 — decision required: deadline model for subsequent rounds
+### GD-05 — decision options (resolved below)
 
 The command probe proves the existing combination is not executable: round N+1 starts after tally at the common deadline, but the same deadline rejects every subsequent vote.
 
@@ -253,7 +253,7 @@ The command probe proves the existing combination is not executable: round N+1 s
 - For a multi-option maximum tie, replace eliminate-and-revote with a direct `TIE_WINNER` draw among the tied maximum candidates.
 - Avoids new round-deadline storage but changes the approved multi-option tie procedure.
 
-No DDL or command behavior is changed until GD-05 is approved.
+This decision was subsequently approved as Option A; see the implementation and current model below.
 
 
 ### GD-05 — approved: independent bounded deadline per round
