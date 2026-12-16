@@ -1,7 +1,7 @@
 name: SQLite schema validation
 # Global FK target-key and referential-action audit included in semantic smoke tests.
 # CI rerun after fixing the ProjectDecisionParticipant smoke fixture.
-# Validate append-only guards, ASCII binary codes, ISO currency shape, UTC microsecond timestamps, and calendar dates.
+# Validate append-only guards, ASCII binary codes, ISO currency shape, fixed UTC microseconds, and DATE calendar validity.
 
 on:
   push:
