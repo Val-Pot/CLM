@@ -198,7 +198,8 @@ CREATE TABLE IF NOT EXISTS agreement_parties (
   party_role TEXT NOT NULL CHECK (party_role IS NULL OR length(party_role)<=64),
   PRIMARY KEY (agreement_party_id),
   FOREIGN KEY (project_id, agreement_id) REFERENCES agreements (project_id, agreement_id),
-  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id)
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  UNIQUE (agreement_id, project_participant_id, party_role)
 );
 
 CREATE TABLE IF NOT EXISTS agreement_versions (
@@ -258,7 +259,9 @@ CREATE TABLE IF NOT EXISTS agreement_contribution_rules (
   PRIMARY KEY (agreement_contribution_rule_id),
   FOREIGN KEY (agreement_version_id) REFERENCES agreement_versions (agreement_version_id),
   FOREIGN KEY (contribution_type_id) REFERENCES contribution_types (contribution_type_id),
-  FOREIGN KEY (method_version_id) REFERENCES method_versions (method_version_id)
+  FOREIGN KEY (method_version_id) REFERENCES method_versions (method_version_id),
+  UNIQUE (agreement_version_id, contribution_type_id),
+  CHECK (measurement_required=0 OR method_version_id IS NOT NULL)
 );
 
 CREATE TABLE IF NOT EXISTS contribution_inputs (
@@ -276,6 +279,7 @@ CREATE TABLE IF NOT EXISTS contribution_inputs (
   parameters_json TEXT NOT NULL CHECK (parameters_json IS NULL OR (json_valid(parameters_json) AND json_type(parameters_json)='object')),
   PRIMARY KEY (contribution_input_id),
   UNIQUE (project_id, contribution_input_id),
+  UNIQUE (project_participant_id, contribution_input_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
   FOREIGN KEY (agreement_contribution_rule_id) REFERENCES agreement_contribution_rules (agreement_contribution_rule_id),
@@ -377,6 +381,7 @@ CREATE TABLE IF NOT EXISTS work_logs (
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (project_id, work_item_id) REFERENCES work_items (project_id, work_item_id),
   FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (project_participant_id, contribution_input_id) REFERENCES contribution_inputs (project_participant_id, contribution_input_id),
   FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
 );
 
@@ -541,7 +546,8 @@ CREATE TABLE IF NOT EXISTS project_decision_participants (
   comment TEXT,
   PRIMARY KEY (project_decision_participant_id),
   FOREIGN KEY (project_id, project_decision_id) REFERENCES project_decisions (project_id, project_decision_id),
-  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id)
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  UNIQUE (project_decision_id, project_participant_id)
 );
 
 CREATE TABLE IF NOT EXISTS project_process_profile_versions (
@@ -602,7 +608,8 @@ CREATE TABLE IF NOT EXISTS contribution_input_evidence (
   relation_description TEXT,
   PRIMARY KEY (contribution_input_evidence_id),
   FOREIGN KEY (project_id, contribution_input_id) REFERENCES contribution_inputs (project_id, contribution_input_id),
-  FOREIGN KEY (project_id, evidence_id) REFERENCES evidence (project_id, evidence_id)
+  FOREIGN KEY (project_id, evidence_id) REFERENCES evidence (project_id, evidence_id),
+  UNIQUE (contribution_input_id, evidence_id)
 );
 
 CREATE TABLE IF NOT EXISTS measurement_evidence (
@@ -613,7 +620,8 @@ CREATE TABLE IF NOT EXISTS measurement_evidence (
   relation_description TEXT,
   PRIMARY KEY (measurement_evidence_id),
   FOREIGN KEY (project_id, measurement_record_id) REFERENCES measurement_records (project_id, measurement_record_id),
-  FOREIGN KEY (project_id, evidence_id) REFERENCES evidence (project_id, evidence_id)
+  FOREIGN KEY (project_id, evidence_id) REFERENCES evidence (project_id, evidence_id),
+  UNIQUE (measurement_record_id, evidence_id)
 );
 
 CREATE TABLE IF NOT EXISTS governance_policies (
