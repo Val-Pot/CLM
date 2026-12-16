@@ -1,0 +1,53 @@
+name: SQLite schema validation
+
+on:
+  push:
+    branches: [physical/mysql-design]
+    paths:
+      - 'db/sqlite/schema.sql'
+      - '.github/workflows/sqlite-schema-check.yml'
+  pull_request:
+    paths:
+      - 'db/sqlite/schema.sql'
+      - '.github/workflows/sqlite-schema-check.yml'
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate SQLite DDL
+        run: |
+          python3 - <<'PY'
+          import sqlite3
+          from pathlib import Path
+
+          ddl = Path("db/sqlite/schema.sql").read_text(encoding="utf-8")
+          db = sqlite3.connect(":memory:")
+          db.execute("PRAGMA foreign_keys = ON")
+          db.executescript(ddl)
+
+          tables = db.execute("""
+              SELECT name FROM sqlite_master
+              WHERE type='table' AND name NOT LIKE 'sqlite_%'
+              ORDER BY name
+          """).fetchall()
+          expected = 52
+          actual = len(tables)
+          if actual != expected:
+              raise SystemExit(f"Expected {expected} tables, got {actual}")
+
+          integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+          if integrity != "ok":
+              raise SystemExit(f"integrity_check failed: {integrity}")
+
+          fk_errors = db.execute("PRAGMA foreign_key_check").fetchall()
+          if fk_errors:
+              raise SystemExit(f"foreign_key_check failed: {fk_errors[:10]}")
+
+          print(f"DDL_EXECUTION=PASS")
+          print(f"TABLE_COUNT={actual}")
+          print(f"INTEGRITY_CHECK={integrity}")
+          print(f"FOREIGN_KEY_CHECK=PASS")
+          PY
