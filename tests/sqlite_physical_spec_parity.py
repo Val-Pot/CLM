@@ -129,7 +129,10 @@ for spec_path in SPEC_FILES:
 
             if source_type == "BIGINT UNSIGNED":
                 counts["BIGINT_UNSIGNED"] += 1
-                if not declaration.startswith(column + " TEXT") or "18446744073709551615" not in declaration:
+                if (not declaration.startswith(column + " TEXT")
+                    or "18446744073709551615" not in declaration
+                    or "substr(size_bytes,1,1)" not in declaration
+                    or "size_bytes='0'" not in declaration):
                     errors.append(f"{key}: expected full-range unsigned BIGINT decimal-text mapping")
 
             if source_type == "JSON":
