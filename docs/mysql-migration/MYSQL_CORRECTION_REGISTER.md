@@ -110,4 +110,4 @@
 | Дата | Commit | Изменение |
 |---|---|---|
 | 2026-12-16 | `6f30b110c81cfde0ad432fb9047b6e71ab027d5b` | Первичная консолидация ранее выявленных SQLite корректировок, MySQL migration actions и непроверенных command-level правил. |
-| 2026-12-16 | pending | Дополнено тестовое покрытие существующих WorkLogCorrection CHECK и ReviewerAssignment lifecycle; schema unchanged; CI pending. |\n
+| 2026-12-16 | pending | Дополнено тестовое покрытие существующих WorkLogCorrection CHECK и ReviewerAssignment lifecycle; schema unchanged; CI pending. |
