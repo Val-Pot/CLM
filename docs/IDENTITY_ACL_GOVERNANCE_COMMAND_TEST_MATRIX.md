@@ -93,7 +93,7 @@ Required scenarios:
 - Permission governance.policy.manage and AuditEvent are checked and written atomically.
 - decision_rules JSON is validated against a versioned schema; backward compatibility is tested.
 
-**Status:** PARTIAL row-level PASS; SQLite lifecycle probes are tracked in `tests/governance_policy_command_smoke.py`; MySQL 8.4 publication and concurrency remain NOT EXECUTED.
+**Status:** SQLite row-level and command lifecycle probes PASS (GitHub Actions #157, run ID `49902377225`, commit `69f59605cfebe5fc836201abbbc4167a370f4ea9`). MySQL 8.4 publication, transactional authorization and multi-connection concurrency remain NOT EXECUTED.
 
 ## 7. GovernanceDecision / Electorate / Vote
 
