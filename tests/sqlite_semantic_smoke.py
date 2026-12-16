@@ -250,5 +250,67 @@ must_reject("LedgerEntry reversal cannot be reused", correction_sql,
             (bytes([53])*16, bytes([42])*16, bytes([54])*16, bytes([44])*16,
              None, "Reason", uid, "2026-01-01T00:00:00Z"))
 
+# WorkLogCorrection row-level shape and closed-review metadata.
+correction_worklog_sql = """INSERT INTO work_log_corrections
+(work_log_correction_id,project_id,source_work_log_id,replacement_work_log_id,
+ correction_type,reason,corrected_by_user_id,corrected_at,downstream_review_status,
+ reviewed_by_user_id,reviewed_at)
+VALUES(?,?,?,?,?,?,?,?,?,?,?)"""
+must_accept("WorkLogCorrection REPLACE with replacement", correction_worklog_sql,
+            (bytes([110])*16, bytes([111])*16, bytes([112])*16, bytes([113])*16,
+             "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+must_reject("WorkLogCorrection REPLACE requires replacement", correction_worklog_sql,
+            (bytes([114])*16, bytes([111])*16, bytes([112])*16, None, "REPLACE",
+             "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+must_accept("WorkLogCorrection CANCEL without replacement", correction_worklog_sql,
+            (bytes([115])*16, bytes([111])*16, bytes([112])*16, None, "CANCEL",
+             "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+must_reject("WorkLogCorrection CANCEL forbids replacement", correction_worklog_sql,
+            (bytes([116])*16, bytes([111])*16, bytes([112])*16, bytes([117])*16,
+             "CANCEL", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+must_reject("WorkLogCorrection unknown status rejected", correction_worklog_sql,
+            (bytes([118])*16, bytes([111])*16, bytes([112])*16, None, "CANCEL",
+             "Reason", uid, "2026-01-01T00:00:00Z", "UNKNOWN", None, None))
+must_reject("closed WorkLogCorrection review requires reviewer and time",
+            correction_worklog_sql,
+            (bytes([119])*16, bytes([111])*16, bytes([112])*16, None, "CANCEL",
+             "Reason", uid, "2026-01-01T00:00:00Z", "COMPLETED", None, None))
+must_reject("WorkLogCorrection reviewer and timestamp must be paired",
+            correction_worklog_sql,
+            (bytes([130])*16, bytes([111])*16, bytes([112])*16, None, "CANCEL",
+             "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", uid, None))
+must_reject("NOT_APPLICABLE WorkLogCorrection has no reviewer",
+            correction_worklog_sql,
+            (bytes([131])*16, bytes([111])*16, bytes([112])*16, None, "CANCEL",
+             "Reason", uid, "2026-01-01T00:00:00Z", "NOT_APPLICABLE", uid,
+             "2026-01-02T00:00:00Z"))
+
+# ReviewerAssignment row-level lifecycle and active uniqueness.
+assignment_sql = """INSERT INTO work_log_correction_reviewer_assignments
+(work_log_correction_reviewer_assignment_id,project_id,work_log_correction_id,
+ reviewer_project_participant_id,assigned_by_project_participant_id,assigned_at,
+ assignment_reason,revoked_at,revoked_by_project_participant_id,revocation_reason)
+VALUES(?,?,?,?,?,?,?,?,?,?)"""
+assignment_base = (bytes([120])*16, bytes([121])*16, bytes([122])*16,
+                   bytes([123])*16, bytes([124])*16, "2026-01-01T00:00:00Z",
+                   "Assigned for review", None, None, None)
+must_accept("ReviewerAssignment active row", assignment_sql, assignment_base)
+must_reject("ReviewerAssignment one active row per correction", assignment_sql,
+            (bytes([125])*16,)+assignment_base[1:])
+must_reject("ReviewerAssignment revoke metadata must be all present",
+            assignment_sql,
+            (bytes([126])*16,)+assignment_base[1:7]+
+            ("2026-01-02T00:00:00Z", bytes([127])*16, None))
+must_reject("ReviewerAssignment revoked_at must be after assigned_at",
+            assignment_sql,
+            (bytes([128])*16,)+assignment_base[1:7]+
+            ("2026-01-01T00:00:00Z", bytes([127])*16, "Revoked"))
+db.execute("""UPDATE work_log_correction_reviewer_assignments
+SET revoked_at=?,revoked_by_project_participant_id=?,revocation_reason=?
+WHERE work_log_correction_reviewer_assignment_id=?""",
+           ("2026-01-02T00:00:00Z", bytes([127])*16, "Reassigned", bytes([120])*16))
+must_accept("ReviewerAssignment new active row after revocation", assignment_sql,
+            (bytes([129])*16,)+assignment_base[1:])
+
 print("SEMANTIC_SMOKE=PASS")
-print("CASES=UUID,JSON,FK,REVIEW_REVISED,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION")
+print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION")
