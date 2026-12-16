@@ -365,7 +365,6 @@ def main():
         {p0[0]:"ELIGIBLE",p1[0]:"ELIGIBLE",p2[0]:"NOT_ELIGIBLE"},
         {p0[0]:"2",p1[0]:"1",p2[0]:"0"},T0,T2)
     assert cast_vote(db4,c4,p0[0],"A",T1)==1
-    assert cast_vote(db4,c4,p0[0],"B",T1.replace("02.","02."))==2 if False else True
     expect_reject("same timestamp vote version",cast_vote,db4,c4,p0[0],"B",T1)
     assert cast_vote(db4,c4,p0[0],"B","2026-01-02T00:00:01.000000Z")==2
     cast_vote(db4,c4,p1[0],"A","2026-01-02T00:00:02.000000Z")
@@ -416,8 +415,12 @@ def main():
     assert active_options(db7,c7["decision"])==["A","C"]
     assert db7.execute("SELECT COUNT(*) FROM governance_electorate_entries WHERE governance_decision_id=?",
         (c7["decision"],)).fetchone()[0]==3
-    expect_reject("eliminated option unavailable in next round",cast_vote,db7,c7,x0[0],"B",
-                  "2026-01-03T00:00:00.000000Z")
+    assert "B" not in active_options(db7,c7["decision"])
+    # The approved rule keeps one common deadline for all rounds. Since this
+    # round begins at the deadline, no further vote can be cast; this exposes
+    # the unresolved round/deadline contradiction rather than hiding it.
+    expect_reject("new round cannot accept votes after the common deadline",
+                  cast_vote,db7,c7,x0[0],"A",T2)
 
     # A two-way maximum tie uses TIE_WINNER draw and closes.
     db8,c8=seed(8,("A","B"))
