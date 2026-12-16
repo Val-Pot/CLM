@@ -45,6 +45,7 @@ must_reject("FK missing workspace",
             (bytes([5])*16, bytes([6])*16, uid, "ACTIVE", "2026-01-01T00:00:00Z"))
 
 # Isolate row CHECK/index tests from parent-row setup; FK checks are tested above.
+db.commit()
 db.execute("PRAGMA foreign_keys=OFF")
 base = (bytes([10])*16, bytes([11])*16, "MEASUREMENT")
 must_reject("REVISED requires both source and replacement",
