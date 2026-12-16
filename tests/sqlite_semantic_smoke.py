@@ -361,5 +361,84 @@ fk_must_reject("Used MethodVersion cannot be deleted",
                "DELETE FROM method_versions WHERE method_version_id=?",
                (fk_method_version,))
 
+# Re-enable FK enforcement and verify same-Project composite references.
+# These tests prove only the physical scope FKs, not role/ACL/CO-02 command rules.
+db.commit()
+db.execute("PRAGMA foreign_keys=ON")
+user_b = bytes([201])*16
+workspace_a, project_a, project_b = bytes([202])*16, bytes([203])*16, bytes([204])*16
+participant_a, participant_b = bytes([205])*16, bytes([206])*16
+worklog_a1, worklog_a2, worklog_b = bytes([207])*16, bytes([208])*16, bytes([209])*16
+correction_a1, correction_a2 = bytes([210])*16, bytes([211])*16
+
+must_accept("FK fixture user B",
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+            (user_b, "ACTIVE", "2026-01-01T00:00:00Z"))
+must_accept("FK fixture workspace",
+            "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+            (workspace_a, "FK test", "ACTIVE", "2026-01-01T00:00:00Z"))
+for project_id, name in ((project_a, "Project A"), (project_b, "Project B")):
+    must_accept("FK fixture project",
+                "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+                (project_id, workspace_a, name, "ACTIVE", "2026-01-01T00:00:00Z"))
+must_accept("FK fixture participant A",
+            "INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",
+            (participant_a, project_a, uid, "ACTIVE", "2026-01-01T00:00:00Z"))
+must_accept("FK fixture participant B",
+            "INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",
+            (participant_b, project_b, user_b, "ACTIVE", "2026-01-01T00:00:00Z"))
+for worklog_id, project_id, participant_id, user_id in (
+    (worklog_a1, project_a, participant_a, uid),
+    (worklog_a2, project_a, participant_a, uid),
+    (worklog_b, project_b, participant_b, user_b),
+):
+    must_accept("FK fixture WorkLog",
+                """INSERT INTO work_logs
+                (work_log_id,project_id,project_participant_id,created_by_user_id,
+                 started_at,created_at,status)
+                VALUES(?,?,?,?,?,?,?)""",
+                (worklog_id, project_id, participant_id, user_id,
+                 "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", "ACTIVE"))
+
+must_accept("same-Project WorkLogCorrection",
+            correction_worklog_sql,
+            (correction_a1, project_a, worklog_a1, worklog_a2, "REPLACE",
+             "FK scope test", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+must_reject("WorkLogCorrection rejects cross-Project source WorkLog",
+            correction_worklog_sql,
+            (bytes([212])*16, project_a, worklog_b, None, "CANCEL",
+             "Cross-Project source", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+must_reject("WorkLogCorrection rejects cross-Project replacement WorkLog",
+            correction_worklog_sql,
+            (bytes([213])*16, project_a, worklog_a2, worklog_b, "REPLACE",
+             "Cross-Project replacement", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+must_accept("second same-Project Correction for Reviewer FK tests",
+            correction_worklog_sql,
+            (correction_a2, project_a, worklog_a2, None, "CANCEL",
+             "Reviewer FK scope test", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+
+fk_assignment_sql = """INSERT INTO work_log_correction_reviewer_assignments
+(work_log_correction_reviewer_assignment_id,project_id,work_log_correction_id,
+ reviewer_project_participant_id,assigned_by_project_participant_id,assigned_at,
+ assignment_reason,revoked_at,revoked_by_project_participant_id,revocation_reason)
+VALUES(?,?,?,?,?,?,?,?,?,?)"""
+must_accept("same-Project ReviewerAssignment",
+            fk_assignment_sql,
+            (bytes([214])*16, project_a, correction_a2, participant_a, participant_a,
+             "2026-01-01T00:00:00Z", "FK scope test", None, None, None))
+must_reject("ReviewerAssignment rejects cross-Project Reviewer",
+            fk_assignment_sql,
+            (bytes([215])*16, project_a, correction_a2, participant_b, participant_a,
+             "2026-01-01T00:00:00Z", "Cross-Project Reviewer", None, None, None))
+must_reject("ReviewerAssignment rejects cross-Project assigner",
+            fk_assignment_sql,
+            (bytes([216])*16, project_a, correction_a2, participant_a, participant_b,
+             "2026-01-01T00:00:00Z", "Cross-Project assigner", None, None, None))
+must_reject("ReviewerAssignment rejects cross-Project revoker",
+            fk_assignment_sql,
+            (bytes([217])*16, project_a, correction_a2, participant_a, participant_a,
+             "2026-01-01T00:00:00Z", "Cross-Project revoker",
+             "2026-01-02T00:00:00Z", participant_b, "Revoked"))
+
 print("SEMANTIC_SMOKE=PASS")
-print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION")
+print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION")
