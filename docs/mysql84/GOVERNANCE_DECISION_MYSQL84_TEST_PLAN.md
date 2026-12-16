@@ -36,7 +36,7 @@ Use independent InnoDB connections and explicit transactions. Every command must
 | GD-M17 | Round 10 multi-way maximum tie | TIE_WINNER draw closes Decision; no round 11 |
 | GD-M18 | Attempt to mutate historical round dates or exceed overall hard deadline | Rejected; no partial state change |
 | GD-M14 | Two-way maximum tie | TIE_WINNER draw closes Decision with winner |
-| GD-M15 | Quorum not reached by common deadline | CLOSED with explicit NO_WINNER result |
+| GD-M15 | Quorum not reached by current round deadline | CLOSED with explicit NO_WINNER result |
 | GD-M16 | AuditEvent failure during open, vote, draw or close | Entire command transaction rolls back |
 
 ## 3. Concurrency and recovery tests
@@ -62,7 +62,7 @@ SQLite smoke tests do not establish InnoDB row-lock behavior, isolation semantic
 
 SQLite command-shaped test harness `tests/governance_decision_command_smoke.py` passed in GitHub Actions #177 (`49913239402`), commit `60360d21faf34541a8a75602eae10d9ee8142d02`. The harness covers snapshot creation from effective VotingWeightAssignment rows, vote versioning/withdrawal, deadline enforcement, tally result branches, draw-driven transition, and AuditEvent rollback.
 
-This does not satisfy any MySQL 8.4 gate above. Before porting the multi-round command, resolve the model contradiction: a new round currently begins at/after the common voting_deadline while all rounds are required to retain that same deadline. A strict deadline check consequently prevents any vote in the new round. Do not implement or test an assumed extension until the model is approved.
+This does not satisfy any MySQL 8.4 gate above. The earlier common-deadline contradiction was resolved by GD-05 (approved Option A): each round now has its own immutable deadline and the Decision stores an overall hard deadline. The MySQL 8.4 implementation and runtime proof remain pending.
 
 The SQLite harness injects the eligibility result, quorum threshold and draw selection. It is not a production command service, policy evaluator, quorum parser or cryptographic draw implementation.
 
