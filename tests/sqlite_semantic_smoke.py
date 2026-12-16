@@ -28,6 +28,7 @@ must_accept("UUID valid", "INSERT INTO users(user_id,status,created_at) VALUES(?
 
 # JSON fields must contain JSON objects, not arrays/scalars/malformed text.
 # Disable FK temporarily so this probe isolates JSON CHECK semantics.
+db.commit()
 db.execute("PRAGMA foreign_keys=OFF")
 must_reject("JSON array rejected",
             "INSERT INTO agreement_terms(agreement_term_id,agreement_version_id,term_type,parameters) VALUES(?,?,?,?)",
