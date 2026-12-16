@@ -530,3 +530,10 @@ Extended `.github/workflows/sqlite-schema-check.yml` to run the ACL role-matrix/
 
 
 ACL static validator regression coverage was expanded with five negative tests (seed enablement, premature approval, permission scope drift, DEL-01 allowlist expansion and FND-01 role-assignment allowlist expansion). CI run **#134**, run ID **49887878792**, commit `d7c8e279394fa44375f464277e433fdd5e2814c0`: **SUCCESS**; all **26** ACL design unit tests passed. Runtime authorization remains unimplemented/unverified.
+
+
+## Contribution recognition command gate — 16.12.2026
+
+Added a predicate probe for applicable AgreementContributionRule, same Project and ContributionType, and conditional positive Acceptance. Tests cover positive accepted Input, rejected-only Input, optional Acceptance, mismatched ContributionType and AgreementVersion from another Project. The decision catalogue remains open; the test uses existing ACCEPTED/REJECTED fixture values.
+
+CI run **#138**, run ID **49888189793**, commit `ca95d91da63a52eb889805677a25c1e86590fdba`: **SUCCESS**. Full 447-column parity, semantic smoke, 152 FK structural checks, 10 append-only triggers and 26 ACL design tests passed. See `COMMAND_INVARIANT_TEST_AUDIT.md`.
