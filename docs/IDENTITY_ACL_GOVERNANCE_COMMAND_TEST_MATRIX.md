@@ -146,3 +146,6 @@ CI run **#131**, run ID **49887673109**, commit `7cf605cdd0df3f93d7bfb31eac4f436
 
 
 The ACL static design suite now contains **26** passing unit tests, including five negative/fail-closed cases for seed enablement, premature manifest approval, permission scope drift, delegation allowlist expansion and role-assignment allowlist expansion. CI run #134 (run ID `49887878792`) passed. Runtime command scenarios in sections 2–9 remain NOT EXECUTED.
+
+
+The GovernancePolicy interval-overlap predicate now has SQLite command-level probes for same-Project overlap rejection, cross-Project isolation and half-open adjacency. This does not close the remaining publication/approval semantics or concurrent publisher serialization requirements. CI #143 passed the full current validation workflow.
