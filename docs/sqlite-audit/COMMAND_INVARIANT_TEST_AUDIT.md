@@ -156,3 +156,13 @@ Added a command-predicate probe against the FK-enabled fixture. The recognition 
 Positive and negative fixtures cover an accepted Input, a rejected-only Input, optional Acceptance, a rule with the wrong ContributionType and a rule tied to an Agreement in another Project. The Acceptance decision catalogue remains open; the probe uses the existing `ACCEPTED` / `REJECTED` values and does not claim the catalogue is finalized.
 
 CI run **#138**, run ID **49888189793**, commit `ca95d91da63a52eb889805677a25c1e86590fdba`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152-FK structural audit, 10 append-only triggers and all 26 ACL design unit tests passed.
+
+
+
+## 10. LedgerCorrection full reversal arithmetic
+
+The approved MVP policy requires full reversal, not partial reversal. Added exact-arithmetic probes for both quantity/unit and amount/currency forms. A valid correction has reversal value exactly equal to the negative source value. The test uses Python `Decimal` and text-backed fixture values; SQLite `REAL` and numeric casts are not used, and no DECIMAL(p,s) has been selected.
+
+Positive fixtures: +1 HOUR / -1 HOUR and +10.25 EUR / -10.25 EUR. Negative fixtures: +2 HOUR / -1 HOUR and +12.50 EUR / -12.49 EUR. The current physical FK/row checks accept the deliberately incorrect arithmetic, while the command predicate detects exactly those two violations. Dimension compatibility remains a separate guard (Project, Participant, balance type, unit/currency).
+
+CI run **#140**, run ID **49888525398**, commit `a1bdbd2e141acc67a2e74f431f6333584adb1a78`: **SUCCESS**. Full parity 447/447, semantic smoke, 152 FK structural checks, 10 append-only triggers and 26 ACL design tests passed.
