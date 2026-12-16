@@ -111,7 +111,7 @@ for spec_path in SPEC_FILES:
                 if not declaration.startswith(column + " BLOB"):
                     errors.append(f"{key}: expected BLOB representation")
 
-if counts != {"FIELDS": 447, "NULLABILITY": 447, "VARCHAR_CHAR_LENGTH": 85,
+if counts != {"FIELDS": 447, "NULLABILITY": 447, "VARCHAR_CHAR_LENGTH": 87,
                "ASCII": 75, "DATETIME": 64, "DATE": 4, "DECIMAL": 13, "VARBINARY": 3}:
     errors.append(f"Unexpected physical-spec inventory: {counts}")
 
