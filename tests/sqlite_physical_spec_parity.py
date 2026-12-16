@@ -24,7 +24,7 @@ for match in re.finditer(
     }
 
 counts = {"FIELDS": 0, "NULLABILITY": 0, "VARCHAR_CHAR_LENGTH": 0,
-          "ASCII": 0, "DATETIME": 0, "DATE": 0, "DECIMAL": 0, "VARBINARY": 0}
+          "ASCII": 0, "DATETIME": 0, "DATE": 0, "DECIMAL": 0, "VARBINARY": 0,\n          "BINARY16": 0, "BINARY32": 0, "BOOLEAN": 0, "INT_UNSIGNED": 0,\n          "JSON": 0, "LONGTEXT": 0, "TEXT": 0, "BIGINT_UNSIGNED": 0}
 errors = []
 
 for spec_path in SPEC_FILES:
@@ -101,6 +101,47 @@ for spec_path in SPEC_FILES:
                 if "length(" + column + ")=10" not in declaration or "date(" not in declaration:
                     errors.append(f"{key}: missing calendar DATE CHECK")
 
+            if source_type.startswith("BINARY(16)"):
+                counts["BINARY16"] += 1
+                if not declaration.startswith(column + " BLOB") or f"length({column})=16" not in declaration:
+                    errors.append(f"{key}: expected 16-byte BLOB mapping")
+            elif source_type.startswith("BINARY(32)"):
+                counts["BINARY32"] += 1
+                if not declaration.startswith(column + " BLOB") or f"length({column})=32" not in declaration:
+                    errors.append(f"{key}: expected 32-byte BLOB mapping")
+
+            if source_type == "BOOLEAN":
+                counts["BOOLEAN"] += 1
+                if not declaration.startswith(column + " INTEGER") or f"{column} IN (0,1)" not in declaration:
+                    errors.append(f"{key}: expected INTEGER 0/1 mapping")
+
+            if source_type == "INT UNSIGNED":
+                counts["INT_UNSIGNED"] += 1
+                if not declaration.startswith(column + " INTEGER") or not re.search(
+                    rf"CHECK\\s*\\(\\s*{re.escape(column)}\\s*(?:>|>=)\\s*0", declaration
+                ):
+                    errors.append(f"{key}: expected non-negative/positive INTEGER mapping")
+
+            if source_type == "BIGINT UNSIGNED":
+                counts["BIGINT_UNSIGNED"] += 1
+                if not declaration.startswith(column + " TEXT") or "18446744073709551615" not in declaration:
+                    errors.append(f"{key}: expected full-range unsigned BIGINT decimal-text mapping")
+
+            if source_type == "JSON":
+                counts["JSON"] += 1
+                if not declaration.startswith(column + " TEXT") or "json_valid(" not in declaration:
+                    errors.append(f"{key}: expected validated JSON TEXT mapping")
+
+            if source_type == "LONGTEXT":
+                counts["LONGTEXT"] += 1
+                if not declaration.startswith(column + " TEXT"):
+                    errors.append(f"{key}: expected TEXT mapping for LONGTEXT")
+
+            if source_type == "TEXT":
+                counts["TEXT"] += 1
+                if not declaration.startswith(column + " TEXT"):
+                    errors.append(f"{key}: expected TEXT mapping")
+
             if source_type.startswith("DECIMAL("):
                 counts["DECIMAL"] += 1
                 if not declaration.startswith(column + " TEXT"):
@@ -112,7 +153,9 @@ for spec_path in SPEC_FILES:
                     errors.append(f"{key}: expected BLOB representation")
 
 if counts != {"FIELDS": 447, "NULLABILITY": 447, "VARCHAR_CHAR_LENGTH": 87,
-               "ASCII": 75, "DATETIME": 64, "DATE": 4, "DECIMAL": 13, "VARBINARY": 3}:
+               "ASCII": 75, "DATETIME": 64, "DATE": 4, "DECIMAL": 13, "VARBINARY": 3,
+               "BINARY16": 211, "BINARY32": 2, "BOOLEAN": 3, "INT_UNSIGNED": 8,
+               "JSON": 9, "LONGTEXT": 4, "TEXT": 35, "BIGINT_UNSIGNED": 1}:
     errors.append(f"Unexpected physical-spec inventory: {counts}")
 
 for key in ("agreement_terms.currency_code", "contribution_input_values.currency_code",
