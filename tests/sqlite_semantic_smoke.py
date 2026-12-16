@@ -31,11 +31,11 @@ must_accept("UUID valid", "INSERT INTO users(user_id,status,created_at) VALUES(?
 db.commit()
 db.execute("PRAGMA foreign_keys=OFF")
 must_reject("JSON array rejected",
-            "INSERT INTO agreement_terms(agreement_term_id,agreement_version_id,term_type,parameters) VALUES(?,?,?,?)",
-            (bytes([1])*16, bytes([2])*16, "CUSTOM", "[]"))
+            "INSERT INTO agreement_terms(agreement_term_id,agreement_version_id,term_type,rate_amount,currency_code,parameters) VALUES(?,?,?,?,?,?)",
+            (bytes([1])*16, bytes([2])*16, "HOURLY_RATE", "100.00", "EUR", "[]"))
 must_accept("JSON object accepted",
-            "INSERT INTO agreement_terms(agreement_term_id,agreement_version_id,term_type,parameters) VALUES(?,?,?,?)",
-            (bytes([3])*16, bytes([4])*16, "CUSTOM", '{"schema_version":1}'))
+            "INSERT INTO agreement_terms(agreement_term_id,agreement_version_id,term_type,rate_amount,currency_code,parameters) VALUES(?,?,?,?,?,?)",
+            (bytes([3])*16, bytes([4])*16, "HOURLY_RATE", "100.00", "EUR", '{"schema_version":1}'))
 
 # FK enforcement is independently exercised with a missing parent.
 db.commit()
