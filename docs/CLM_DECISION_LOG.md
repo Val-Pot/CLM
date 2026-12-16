@@ -243,3 +243,15 @@ ONB-G06 — статусы и события Negotiation Case.
 Модель сверена концептуально с назначением Project, User, ProjectParticipant, Agreement, AgreementParty, AgreementVersion, AgreementTerm, ProjectDecision, ProjectDecisionParticipant и AuditEvent, а также общими принципами Access Model. Новые логические объекты предложены, но не утверждены в Domain Model. Физическая схема, ACL permissions, DDL, API и миграции не создавались.
 
 Подробности и открытые вопросы: CLM_ONBOARDING_RECONCILIATION.md, разделы 11.7.4–11.7.8.
+
+### Дополнение ONB-G06 — результаты предметного аудита логических объектов
+
+Проведён аудит NegotiationProcess, NegotiationParticipant, NegotiationEvent, NegotiationArtifact, DisclosureGrant и NegotiationItem по атрибутам, связям, версиям, операциям чтения/записи/раскрытия и сценариям кандидата, нескольких Founder и администратора.
+
+Рекомендовано сохранить все шесть объектов в проектной логической модели MVP. Они не дублируют существующие сущности: Agreement-контур остаётся источником индивидуальных договорённостей; ProjectDecision — обычных проектных решений; AuditEvent — системного аудита; ProjectParticipant — факта уже состоявшегося вступления в Project.
+
+Выявлены обязательные уточнения: история и причины переходов процесса; фиксация состава сторон Agreement; разделение автора артефакта, субъекта позиции и разрешающего раскрытие; неизменяемые версии Artifact и NegotiationItem; точная область, адресат, цель и срок DisclosureGrant; раздельная проверка доступа к метаданным и содержимому; атомарный запрет параллельных активных процессов одного кандидата в Project.
+
+Рекомендация сохранить шесть объектов не является утверждением их включения в Domain Model. Открытые вопросы и детальный перечень операций зафиксированы в CLM_ONBOARDING_RECONCILIATION.md, разделы 11.7.9–11.7.13.
+
+Domain Model, ER Model и Access Model не менялись; DDL, таблицы, индексы, API, ACL-коды и миграции не создавались.
