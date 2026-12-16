@@ -16,6 +16,7 @@ on:
       - 'config/acl/**'
       - 'tools/acl/**'
       - 'tests/acl/**'
+      - 'tests/governance_policy_command_smoke.py'
       - 'docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md'
       - 'docs/CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md'
       - 'docs/CLM_ACL_SEED_VALIDATION_AND_TESTS.md'
