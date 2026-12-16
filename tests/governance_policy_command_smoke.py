@@ -91,12 +91,12 @@ def publish_policy(db, candidate_id, decision_id, actor_id, effective_from, audi
         if version_no <= prior[1]:
             raise ValueError("new policy version must be greater than effective predecessor")
         overlap = db.execute("""SELECT 1 FROM governance_policies
-          WHERE project_id=? AND governance_policy_id<>?
+          WHERE project_id=? AND governance_policy_id NOT IN (?,?)
             AND status IN ('APPROVED','PUBLISHED')
             AND (? IS NULL OR valid_from<?)
             AND (valid_to IS NULL OR ?<valid_to)
           LIMIT 1""",
-          (project_id, candidate_id, candidate_to, candidate_to, effective_from)).fetchone()
+          (project_id, candidate_id, prior[0], candidate_to, candidate_to, effective_from)).fetchone()
         if overlap:
             raise ValueError("policy interval overlaps an approved/published version")
         if prior[3] is None:
