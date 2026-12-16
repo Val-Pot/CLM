@@ -295,7 +295,6 @@ def close_or_advance(db, ctx, at, quorum_weight, draw_selection=None):
                 SET status='CLOSED',closed_at=?,result=?,close_reason='QUORUM_NOT_REACHED'
                 WHERE governance_decision_id=?""", (at,result,ctx["decision"]))
             db.execute("UPDATE governance_decision_rounds SET round_status='CLOSED',closed_at=? WHERE governance_decision_id=? AND round_no=? AND round_status='OPEN'",(at,ctx["decision"],round_no))
-            db.execute("UPDATE governance_decision_rounds SET round_status='CLOSED',closed_at=? WHERE governance_decision_id=? AND round_no=? AND round_status='OPEN'",(at,ctx["decision"],round_no))
             audit(db,ctx["project"],ctx["user"],"GOVERNANCE_DECISION.CLOSE",
                   "GOVERNANCE_DECISION",ctx["decision"],at,ctx["workspace"])
             db.commit()
@@ -311,6 +310,7 @@ def close_or_advance(db, ctx, at, quorum_weight, draw_selection=None):
             db.execute("""UPDATE governance_decisions SET status='CLOSED',closed_at=?,result=?,
                 close_reason='WINNER' WHERE governance_decision_id=?""",
                 (at,result,ctx["decision"]))
+            db.execute("UPDATE governance_decision_rounds SET round_status='CLOSED',closed_at=? WHERE governance_decision_id=? AND round_no=? AND round_status='OPEN'",(at,ctx["decision"],round_no))
             audit(db,ctx["project"],ctx["user"],"GOVERNANCE_DECISION.CLOSE",
                   "GOVERNANCE_DECISION",ctx["decision"],at,ctx["workspace"])
             db.commit()
@@ -334,6 +334,7 @@ def close_or_advance(db, ctx, at, quorum_weight, draw_selection=None):
             db.execute("""UPDATE governance_decisions SET status='CLOSED',closed_at=?,result=?,
                 close_reason='TIE_WINNER_DRAW' WHERE governance_decision_id=?""",
                 (at,result,ctx["decision"]))
+            db.execute("UPDATE governance_decision_rounds SET round_status='CLOSED',closed_at=? WHERE governance_decision_id=? AND round_no=? AND round_status='OPEN'",(at,ctx["decision"],round_no))
             action = "GOVERNANCE_DECISION.CLOSE_BY_DRAW"
             outcome = "CLOSED_TIE_WINNER"
         else:
