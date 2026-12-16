@@ -48,3 +48,5 @@ jobs:
           MYSQL_PWD: root
         run: |
           mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot --show-warnings < tests/mysql84/reviewer_schema_smoke_assertions.sql
+      - name: Verify concurrent active Reviewer assignment serialization by unique key
+        run: bash tests/mysql84/reviewer_schema_concurrency.sh
