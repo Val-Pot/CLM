@@ -88,3 +88,29 @@ The global 152-FK check proves that every FK declared in SQLite has a valid exac
 - ReviewLockRegistry typed resource identity and active-lock lifecycle are row CHECK/unique rules, not full transaction protocol verification.
 
 All declared SQLite FK actions are NO ACTION. Source-level requirement says RESTRICT/NO ACTION, not CASCADE; exact MySQL 8.4 behavior still needs the dedicated clean-install DDL test.
+
+
+## Candidate-key parity regression assertions — completed
+
+The semantic smoke now asserts **32 exact ordered PRIMARY/UNIQUE candidate-key tuples** drawn from the Physical Integrity Matrix and the five table specifications. The set includes scoped keys for Project, Participant, Agreement, AgreementVersion, ContributionInput/InputValue, MeasurementRecord, WorkItem/WorkLog/WorkLogCorrection, ProjectDecision and participants, ProfileVersion/ProfileAssignment, Evidence links, GovernancePolicy/Decision/Electorate, Contribution and LedgerEntry.
+
+CI run 49879458442, commit e27b96337f297827952c2a06d3fc6f04a1dd4f42: **SUCCESS**. The DDL validator and semantic smoke passed, including all 32 candidate-key assertions and the global FK target/action audit (152 FK constraints).
+
+Additional row-level corrections now represented and tested in the same schema checkpoint:
+- ProjectDecision composite same-Project supersedes FK, self-link prohibition and status allowlist.
+- ProjectDecisionParticipant scoped candidate key and one row per decision/participant; acknowledgement timestamp/status pairing.
+- ProjectProcessProfileVersion UNIQUE(project_id, version_no), positive version and BASIC/EXTENDED/FULL allowlist.
+- ContributionInputProfileAssignment scoped candidate key, positive interval and at most one current assignment per Input (SQLite partial UNIQUE).
+- Evidence checksum as exactly 32-byte BLOB.
+- ContributionInputEvidence and MeasurementEvidence scoped candidate keys plus unique link pairs.
+- AgreementTerm PD-04 typed HOURLY_RATE / RISK_COEFFICIENT shape.
+- WorkLog end-time, quantity/unit and status checks; WorkLogRevision UPDATE/CANCEL code check.
+
+The 32 assertions are a regression inventory of explicit candidate keys, not a claim that every UNIQUE constraint in every table has a separate duplicate-insert test. The unconditional AgreementParty UNIQUE is present as written in the current physical specification; AGI-01 still records the business question of conditional versus unconditional uniqueness and must be resolved before MySQL DDL approval.
+
+## Updated boundary
+
+- Declared SQLite FK metadata: 152/152 structurally validated for exact ordered PK/UNIQUE target and NO ACTION referential behavior.
+- Candidate keys explicitly enumerated in the Physical Integrity Matrix/specification: 32 exact ordered tuples asserted.
+- Row-level tests cover selected important uniqueness and temporal constraints.
+- Still open: complete semantic comparison of every UNIQUE constraint and prose-level relationship; MySQL 8.4 FK/index/nullable-composite behavior; command/transaction/concurrency rules; type/default/precision parity.
