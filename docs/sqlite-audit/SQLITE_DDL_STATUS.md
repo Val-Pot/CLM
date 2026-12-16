@@ -53,3 +53,26 @@
 - Добавлен GitHub Actions workflow `.github/workflows/sqlite-schema-check.yml` для запуска DDL в SQLite in-memory и выполнения `integrity_check` / `foreign_key_check`; ожидаемое количество таблиц — 54.
 - GitHub Actions run #8 завершился SUCCESS на commit `1d064d4210ebe91cb38a2549b5b1e324b03dd41`: SQLite исполнила весь DDL; создано 54 таблицы; `integrity_check=ok`; `foreign_key_check` не выявил ошибок.
 - Файл остаётся DRAFT / MODEL_DERIVED: успешный синтаксический/runtime smoke не подтверждает все бизнес-инварианты, полноту индексов или эквивалентность MySQL. Нельзя считать его готовой или полностью эквивалентной MySQL схемой.
+
+## Семантический smoke — 16.12.2026
+
+В tests/sqlite_semantic_smoke.py добавлены тесты на реальные INSERT/UPDATE в in-memory SQLite:
+
+- UUID: короткий BLOB отклоняется, 16-байтовый BLOB принимается.
+- JSON: массив отклоняется, JSON object принимается.
+- FK: ссылка на отсутствующий Workspace отклоняется при включённом PRAGMA foreign_keys.
+- WorkLogCorrection ReviewItem: REVISED требует одновременно source и replacement; NO_EXISTING_RESULT допускает отсутствие source.
+- ReviewLockRegistry: второй активный lock на тот же typed resource отклоняется; после release повторное получение допускается; несовпадение resource_type и typed ID отклоняется.
+- LedgerEntry: допускается quantity/unit XOR amount/currency; смешанная, неполная и пустая формы отклоняются.
+
+В ходе тестирования исправлены два дефекта схемы:
+1. Скобки в REVISED CHECK были расставлены так, что обязательность replacement фактически относилась только к Ledger source. Теперь source и replacement проверяются как две обязательные группы для всех стадий.
+2. В contribution_ledger_entries отсутствовал согласованный PD-02 CHECK для XOR двух форм измерения. Ограничение добавлено.
+
+GitHub Actions run #49836219002 завершился SUCCESS на commit cab8875e65452daa03353e69e278198956f9a7b4:
+- DDL execution PASS; 54 таблицы.
+- integrity_check=ok.
+- foreign_key_check=PASS.
+- Semantic smoke PASS по перечисленным сценариям.
+
+Это ограниченный набор row-level smoke tests, а не исчерпывающая проверка всех CHECK/FK/индексов и не доказательство MySQL 8.4 совместимости. В частности, LedgerCorrection sign/dimension consistency, decimal precision/arithmetic, complete code catalogs, full stage/source semantics, transactional invariants, append-only behavior и concurrent lock protocol остаются за пределами данного набора. SQLite schema остаётся DRAFT / MODEL_DERIVED.
