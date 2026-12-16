@@ -253,3 +253,18 @@ A full test run must add the remaining cases from Section 5 (Correction cross-Pr
 ## 9. Current execution state
 
 The fixture and positive seed were committed as test-only SQL. Static inspection confirmed that every `UNHEX(...)` literal in the seed has 32 hexadecimal characters. The local environment has no MySQL or MariaDB client, so SQL syntax, CREATE TABLE execution, FK enforcement, CHECK enforcement, generated-column indexing, and seed inserts have **not** been executed. The fixture remains unverified until run on the pinned MySQL 8.4 patch.
+
+
+## 9. Executed MySQL 8.4 evidence — 16.12.2026
+
+**Status:** EXECUTED / PASS on the GitHub Actions MySQL service.
+
+- Workflow run **#7**, run ID **49890710235**, commit `695c00b7bc76bbbc6c8f800aab97acd7baf82442`.
+- Exact server reported by the fixture: **MySQL 8.4.13**.
+- The six-table isolated DDL fixture was created successfully with InnoDB, strict SQL mode and `foreign_key_checks=1`.
+- Metadata assertions confirmed all fixture CHECK constraints are enforced, `active_correction_id` is STORED GENERATED, and its active-correction UNIQUE key exists.
+- Positive seed and negative assertions passed: duplicate active assignment, incomplete revocation tuple, non-increasing revocation timestamp, cross-Project Reviewer assignment, and cross-Project replacement WorkLog were rejected as expected.
+- Two-session race test passed: exactly one concurrent active Reviewer assignment committed; the other failed on the expected duplicate-key conflict.
+- Forced failure during revoke-and-replace rolled back the prior revocation and left no replacement row (`MYSQL84_REVIEWER_REPLACEMENT_ROLLBACK=PASS`).
+
+**Scope boundary:** this is real MySQL 8.4 engine evidence for the isolated six-table Reviewer/WorkLog FK and generated-key design. It is not the full CLM schema, not production migration DDL, and not runtime authorization/role/membership/CO-02 enforcement. The test uses a dedicated disposable schema and no production data. The warning about legacy SQL modes `NO_ZERO_DATE`, `NO_ZERO_IN_DATE` and `ERROR_FOR_DIVISION_BY_ZERO` was informational; the job completed successfully.
