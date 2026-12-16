@@ -198,8 +198,8 @@ def run():
 
     # Approved/published content is immutable; only one predecessor interval closure is allowed.
     expect_reject("published rules immutable", lambda: db.execute(
-        "UPDATE governance_policies SET decision_rules='{"schema_version":2}' WHERE governance_policy_id=?",
-        (candidate,)))
+        "UPDATE governance_policies SET decision_rules=? WHERE governance_policy_id=?",
+        ('{"schema_version":2}', candidate)))
     expect_reject("published row cannot be deleted", lambda: db.execute(
         "DELETE FROM governance_policies WHERE governance_policy_id=?", (candidate,)))
     expect_reject("approval decision cannot be reused", lambda: publish_policy(
