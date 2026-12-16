@@ -163,7 +163,7 @@
 | governance_policy_id | BINARY(16) | NO | PK |
 | project_id | BINARY(16) | NO | FK → projects |
 | version_no | INT UNSIGNED | NO | > 0; UNIQUE(project_id, version_no) |
-| status | VARCHAR(24) ASCII | NO | DRAFT, APPROVED, PUBLISHED, REJECTED, WITHDRAWN |
+| status | VARCHAR(24) ASCII | NO | CHECK IN (DRAFT, APPROVED, PUBLISHED, REJECTED, WITHDRAWN) |
 | valid_from | DATETIME(6) | YES | UTC; NULL только для DRAFT; дата вступления в силу |
 | valid_to | DATETIME(6) | YES | UTC; > valid_from |
 | decision_rules | JSON | NO | Корень object; schema/version обязателен |
