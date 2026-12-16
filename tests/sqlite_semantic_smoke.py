@@ -954,10 +954,15 @@ allocation_rows = fk_db.execute("""
 SELECT cs.contribution_input_value_id, iv.value, cs.allocated_value
 FROM contribution_sources cs
 JOIN contributions c ON c.contribution_id=cs.contribution_id
+JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
 JOIN contribution_input_values iv
   ON iv.contribution_input_id=cs.contribution_input_id
  AND iv.contribution_input_value_id=cs.contribution_input_value_id
 WHERE c.status='ACTIVE' AND cs.contribution_input_value_id IS NOT NULL
+  AND c.project_id=i.project_id
+  AND c.project_participant_id=i.project_participant_id
+  AND c.contribution_type_id=i.contribution_type_id
+  AND cs.unit=iv.unit
 ORDER BY cs.contribution_input_value_id
 """).fetchall()
 allocation_totals = {}
