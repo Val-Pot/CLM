@@ -68,15 +68,19 @@ Columns such as `created_at`, `created_by_user_id`, `change_reason`, `captured_a
 5. Complete the attribute comparison for ACL/supporting entities described in grouped ER prose (WorkspaceRole, WorkspaceRoleAssignment, Permission, role-permission associations, Delegation, AuditEvent) and technical structures.
 6. Continue with key/FK/UNIQUE/CHECK/index and transaction-invariant comparison table by table.
 
-## 5. Status
+## 5. Additional grouped ACL crosswalk
+
+The grouped ACL/supporting entities in the first identity-area pass have now been compared against the Access Model and physical column specification: WorkspaceRole, WorkspaceRoleAssignment, Permission, ProjectRolePermission, WorkspaceRolePermission, Delegation and AuditEvent. Attribute presence is reconciled; key/FK and command-level findings are recorded in `docs/sqlite-audit/IDENTITY_ACL_KEY_FK_AUDIT.md`. This closes the grouped ACL attribute-presence gap only; it does not close the full physical constraint audit.
+
+## 6. Status
 
 | Check | Status |
 |---|---|
 | Catalogue-to-physical-section coverage | PASS (53/53 sections) |
 | Direct attribute presence, matched explicit ER blocks | PASS (0 missing detected in 42 matched entities) |
-| Grouped ACL/supporting entity crosswalk | IN PROGRESS |
+| Grouped ACL/supporting entity attribute crosswalk | PASS (7 entities); constraints tracked separately |
 | Intentional physical extensions documented | PARTIAL |
-| Full PK/candidate key/FK audit | NOT COMPLETE |
+| Identity/Workspace/Project PK/FK audit | STATIC PASS WITH OPEN INVARIANTS (see IDA-01…IDA-07) |
 | CHECK/index audit | NOT COMPLETE |
 | Transaction/concurrency audit | NOT COMPLETE |
 | Physical ER approval | NOT APPROVED |
