@@ -112,3 +112,19 @@ All publication paths, including scheduled publication workers, must use the sam
 - Physical DDL/migrations: **not changed by this audit**.
 
 Next action: resolve GP-01, GP-02 and GP-05 as explicit model decisions; then implement GP-T05–GP-T14 as SQLite command-level probes, followed by GP-T15–GP-T17 on real MySQL 8.4.
+
+## 7. User decisions and implementation progress
+
+The user approved all three proposed model decisions:
+- GP-01: status catalogue is DRAFT, APPROVED, PUBLISHED, REJECTED, WITHDRAWN; DRAFT → APPROVED → PUBLISHED and DRAFT → REJECTED/WITHDRAWN. A future-dated version is PUBLISHED, not a separate SCHEDULED state.
+- GP-02: approval/publication timestamps and actors are recorded through GovernanceDecision/AuditEvent; no duplicate approved_at, published_at or published_by_user_id columns are added to GovernancePolicy.
+- GP-05: valid_from may be NULL only while DRAFT; it is required for approval/publication and represents effective-from time.
+
+Implemented on this branch:
+- SQLite GovernancePolicy status CHECK and draft-only NULL valid_from rule.
+- SQLite lifecycle triggers: approved/published content immutability, controlled APPROVED → PUBLISHED transition, one-time published predecessor valid_to closure, and delete protection outside DRAFT.
+- New executable command-level probe: `tests/governance_policy_command_smoke.py`.
+- Workflow step added for the new probe.
+- MySQL correction register entry COR-CMD-029 added.
+
+**Execution status:** GitHub Actions result has not yet been verified. No MySQL 8.4 runtime or concurrency result is claimed.
