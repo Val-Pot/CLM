@@ -359,7 +359,7 @@ decision_sql="""INSERT INTO governance_decisions
  created_by_user_id,closed_by_user_id)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
 decision_base=(bytes([170])*16,bytes([167])*16,bytes([171])*16,"TEST","Decision",None,
-               '{"schema_version":1,"options":["A","B"]}',1,"DRAFT",None,None,None,None,None,uid,None)
+               '{"schema_version":1,"options":[{"key":"A","label":"Option A"},{"key":"B","label":"Option B"}]}',1,"DRAFT",None,None,None,None,None,uid,None)
 must_accept("GovernanceDecision initial round",decision_sql,decision_base)
 default_decision_id = bytes([195])*16
 must_accept("GovernanceDecision defaults current_round_no to one",
@@ -368,7 +368,7 @@ must_accept("GovernanceDecision defaults current_round_no to one",
              subject,options,status,created_by_user_id)
             VALUES(?,?,?,?,?,?,?,?)""",
             (default_decision_id,bytes([167])*16,bytes([171])*16,"TEST","Default round",
-             '{"schema_version":1,"options":["A","B"]}',"DRAFT",uid))
+             '{"schema_version":1,"options":[{"key":"A","label":"Option A"},{"key":"B","label":"Option B"}]}',"DRAFT",uid))
 if db.execute("SELECT current_round_no FROM governance_decisions WHERE governance_decision_id=?",
               (default_decision_id,)).fetchone()[0] != 1:
     raise AssertionError("GovernanceDecision current_round_no default must be 1")
@@ -380,6 +380,31 @@ must_reject("GovernanceDecision rejects round above MySQL INT UNSIGNED maximum",
             decision_sql,(bytes([175])*16,)+decision_base[1:7]+(4294967296,)+decision_base[8:])
 must_reject("GovernanceDecision deadline after opened_at",decision_sql,
             (bytes([173])*16,)+decision_base[1:9]+("2026-01-02T00:00:00.000000Z","2026-01-02T00:00:00.000000Z")+decision_base[11:])
+must_reject("GovernanceDecision status catalog is closed",decision_sql,
+            (bytes([176])*16,)+decision_base[1:8]+("CANCELLED",)+decision_base[9:])
+must_reject("GovernanceDecision options require schema version 1",decision_sql,
+            (bytes([177])*16,)+decision_base[1:6]+('{"options":[{"key":"A","label":"A"}]}',)+decision_base[7:])
+must_reject("GovernanceDecision options require key and label objects",decision_sql,
+            (bytes([178])*16,)+decision_base[1:6]+('{"schema_version":1,"options":["A","B"]}',)+decision_base[7:])
+must_reject("GovernanceDecision options require unique keys",decision_sql,
+            (bytes([179])*16,)+decision_base[1:6]+('{"schema_version":1,"options":[{"key":"A","label":"A"},{"key":"A","label":"Again"}]}',)+decision_base[7:])
+must_reject("GovernanceDecision OPEN requires opening timestamp and deadline",decision_sql,
+            (bytes([180])*16,)+decision_base[1:8]+("OPEN",)+decision_base[9:])
+must_reject("GovernanceDecision CLOSED requires structured result",decision_sql,
+            (bytes([181])*16,)+decision_base[1:8]+("CLOSED",)+("2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",None,None)+decision_base[14:])
+must_reject("GovernanceDecision CLOSED requires explicit NO_WINNER or WINNER result",decision_sql,
+            (bytes([182])*16,)+decision_base[1:8]+("CLOSED",)+("2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",'{"schema_version":1,"outcome":"NO_QUORUM"}',None)+decision_base[14:])
+opened_decision=(bytes([183])*16,)+decision_base[1:8]+("OPEN","2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",None,None)+decision_base[14:]
+must_accept("GovernanceDecision valid OPEN lifecycle row",decision_sql,opened_decision)
+must_reject("GovernanceDecision cannot change its fixed deadline", 
+            "UPDATE governance_decisions SET voting_deadline=? WHERE governance_decision_id=?",
+            ("2026-01-03T00:00:00.000000Z",bytes([183])*16))
+must_accept("GovernanceDecision closes with explicit NO_WINNER",
+            "UPDATE governance_decisions SET status='CLOSED',closed_at=?,result=? WHERE governance_decision_id=?",
+            ("2026-01-02T00:00:00.000000Z",'{"schema_version":1,"outcome":"NO_WINNER"}',bytes([183])*16))
+must_reject("GovernanceDecision CLOSED is terminal",
+            "UPDATE governance_decisions SET status='OPEN' WHERE governance_decision_id=?",
+            (bytes([183])*16,))
 
 electorate_sql="""INSERT INTO governance_electorate_entries
 (governance_electorate_entry_id,project_id,governance_decision_id,project_participant_id,
@@ -390,6 +415,8 @@ electorate_base=(bytes([174])*16,bytes([167])*16,bytes([170])*16,bytes([175])*16
 must_accept("GovernanceElectorateEntry row",electorate_sql,electorate_base)
 must_reject("GovernanceElectorateEntry one row per decision and participant",electorate_sql,
             (bytes([176])*16,)+electorate_base[1:])
+must_reject("GovernanceElectorateEntry eligibility catalog is closed",electorate_sql,
+            (bytes([177])*16,)+electorate_base[1:5]+("PENDING",)+electorate_base[6:])
 
 vote_sql="""INSERT INTO governance_votes
 (governance_vote_id,governance_decision_id,round_no,project_participant_id,version_no,
@@ -1283,7 +1310,7 @@ must_accept("GovernanceDecision FK fixture",
              result,close_reason,created_by_user_id,closed_by_user_id)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (fk_decision,project_a,fk_policy,"TEST","Test decision",None,
-             '{"schema_version":1,"options":["A","B"]}',1,"OPEN",
+             '{"schema_version":1,"options":[{"key":"A","label":"Option A"},{"key":"B","label":"Option B"}]}',1,"OPEN",
              "2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",None,None,None,uid,None))
 must_accept("GovernanceElectorateEntry FK fixture",
             """INSERT INTO governance_electorate_entries
