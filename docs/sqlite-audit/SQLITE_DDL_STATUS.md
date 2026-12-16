@@ -280,3 +280,21 @@ GitHub Actions run **49876876147** завершился **SUCCESS** на commit 
 - Test commit: `a1320e112100df7e476249ec27448900fb68deb9` — run **#47**, conclusion `success`.
 - В run #47 успешно завершились оба шага: `Validate SQLite DDL` и `Run semantic constraint smoke tests`. Последний включает проверку всех 41 индексов через PRAGMA.
 - Документационные commits после этих запусков не меняли DDL или тесты.
+
+
+## Identity / ACL / Governance — row-level integrity additions
+
+В производную SQLite schema добавлены ограничения, прямо предусмотренные physical specifications:
+- WorkspaceRoleAssignment, ProjectRoleAssignment и VotingWeightAssignment: valid_to строго позже valid_from, если задан.
+- Permission.scope_type ограничен WORKSPACE / PROJECT / BOTH.
+- Delegation: object_type и object_id либо оба NULL, либо оба заданы; valid_to > valid_from; revoked_at не раньше created_at.
+- Project: candidate key (workspace_id, project_id). AuditEvent: composite FK workspace/project и запрет delegation_id без project_id.
+- GovernancePolicy: version_no > 0, положительный интервал и уникальность approval Decision в Project.
+- GovernanceDecision: current_round_no >= 1 и deadline позже opened_at, если обе даты заданы.
+- GovernanceElectorateEntry: UNIQUE(project_id, entry_id) и UNIQUE(decision_id, participant_id).
+- GovernanceVote: version_no/round_no положительны, UNIQUE версии, composite FK в electorate snapshot, один текущий vote per decision/round/participant, valid interval и status/value pairing.
+- GovernanceRandomDraw: одна запись на Decision/round, только TIE_WINNER/ELIMINATE_OPTION, candidates — JSON array, seed_commitment — BLOB ровно 32 bytes, revealed_seed — BLOB до 128 bytes.
+
+Positive/negative row-level и FK tests завершились успешно: run **49878123764** (commit `3b389cce1e56f7a3b7476e59f7f510497f3975c3`) и run **49878021519** (commit `c6e83052cc72a8a6231d127d4ef04840d85dc537`). DDL execution PASS, 54 tables, integrity_check=ok, foreign_key_check=PASS, semantic smoke PASS.
+
+Не закрыты: active membership uniqueness (IDA-02), role assignment interval overlap/lifecycle (IDA-03), delegation permission transfer/subdelegation/scope/time/actor checks (IDA-01/04), AuditEvent provenance и global scope policy (IDA-01/06), role-permission seed scope validation (IDA-07), WorkspaceRoleAssignment assigned_by nullability (IDA-05), GovernancePolicy non-overlap/publication approval, electorate immutability, applied_weight equality, vote interval continuity/deadline/option validity, random draw commitment replay and seed reveal rules. Это command/seed/runtime gates, не доказанные row-level smoke.
