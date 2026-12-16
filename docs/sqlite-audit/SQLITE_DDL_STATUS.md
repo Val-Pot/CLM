@@ -263,3 +263,12 @@ GitHub Actions run **49876876147** завершился **SUCCESS** на commit 
 Перед добавлением каждого индекса нужно проверить, не покрывается ли он уже PK/UNIQUE или левым префиксом другого индекса, а также подтвердить соответствующий SELECT/UPDATE path. Для MySQL generated/partial uniqueness механизмы не переносить механически в SQLite: в SQLite используются expression/partial indexes, а в MySQL 8.4 — отдельно согласованные generated-column конструкции.
 
 **Следующий шаг:** составить таблицу access-path → query shape → existing key/index → candidate index → decision (ADD / COVERED / DEFER), затем добавить в SQLite только те secondary indexes, которые однозначно обоснованы и нужны производной схеме. Проверить их через `PRAGMA index_list/index_info` и regression smoke. Representative MySQL EXPLAIN и MySQL 8.4 DDL/concurrency tests остаются отдельным этапом.
+
+
+## Индексный access-path audit — реализация 41 кандидата
+
+В `db/sqlite/schema.sql` добавлены 41 secondary index по кандидатам из пяти поколоночных спецификаций. В `tests/sqlite_semantic_smoke.py` добавлена проверка наличия каждого индекса и точного порядка колонок через `PRAGMA index_list/index_info`.
+
+Подробная матрица таблица → индекс → предполагаемый access path находится в `docs/sqlite-audit/INDEX_ACCESS_PATH_MATRIX.md`. Access paths выведены из физических требований и назначения сущностей; фактические production SELECT и планы выполнения в этой итерации не исследовались.
+
+Статус: **структурное покрытие кандидатов реализовано в SQLite; оптимальность и необходимость индексов не доказаны**. Финальная консолидация и EXPLAIN остаются для representative SQL и MySQL 8.4.
