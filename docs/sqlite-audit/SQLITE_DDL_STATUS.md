@@ -272,3 +272,11 @@ GitHub Actions run **49876876147** завершился **SUCCESS** на commit 
 Подробная матрица таблица → индекс → предполагаемый access path находится в `docs/sqlite-audit/INDEX_ACCESS_PATH_MATRIX.md`. Access paths выведены из физических требований и назначения сущностей; фактические production SELECT и планы выполнения в этой итерации не исследовались.
 
 Статус: **структурное покрытие кандидатов реализовано в SQLite; оптимальность и необходимость индексов не доказаны**. Финальная консолидация и EXPLAIN остаются для representative SQL и MySQL 8.4.
+
+
+### CI после добавления 41 secondary indexes
+
+- Schema commit: `ca6d697896fe5ef00bc401394229b2d6438dcc37` — SQLite schema validation run **#46**, conclusion `success`.
+- Test commit: `a1320e112100df7e476249ec27448900fb68deb9` — run **#47**, conclusion `success`.
+- В run #47 успешно завершились оба шага: `Validate SQLite DDL` и `Run semantic constraint smoke tests`. Последний включает проверку всех 41 индексов через PRAGMA.
+- Документационные commits после этих запусков не меняли DDL или тесты.
