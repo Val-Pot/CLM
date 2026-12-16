@@ -476,7 +476,6 @@ CREATE TABLE IF NOT EXISTS work_log_correction_reviewer_assignments (
   revoked_by_project_participant_id BLOB CHECK (revoked_by_project_participant_id IS NULL OR (typeof(revoked_by_project_participant_id)='blob' AND length(revoked_by_project_participant_id)=16)),
   revocation_reason TEXT,
   PRIMARY KEY (work_log_correction_reviewer_assignment_id),
-  UNIQUE (active_correction_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (project_id, work_log_correction_id) REFERENCES work_log_corrections (project_id, work_log_correction_id),
   FOREIGN KEY (project_id, reviewer_project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
