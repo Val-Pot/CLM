@@ -42,7 +42,7 @@ It does not provide a full CLM schema or establish that these definitions match 
 
 ## 4. Known discrepancies and blockers
 
-1. User expectation is 51 live tables; MySQL Physical ER catalogue contains 53 table rows. balance_types is marked supporting, leaving 52 non-supporting catalogue entities. The remaining one-table difference is unresolved.
+1. User expectation is 51 live tables; current MySQL Physical ER catalogue explicitly states 52 subject tables after addition of work_log_correction_reviewer_assignments. The 53rd table row is supporting balance_types. Review Lock Registry is described as technical and does not increase the subject-table count; balances is a VIEW. The live count remains unverified, so the live schema may be an earlier 51-subject-table revision.
 2. Live MySQL connection is unavailable from this execution environment. No claim about actual live table count or schema drift is possible.
 3. Repository SQLite migrations define 21 tables, not the full catalogue.
 4. No full production MySQL DDL file is present in the inspected branch tree.
