@@ -1346,7 +1346,7 @@ WHERE v.vote_status='ACTIVE'
        OR v.applied_weight <> e.applied_weight
        OR NOT EXISTS (
          SELECT 1 FROM json_each(json_extract(d.options,'$.options')) opt
-         WHERE opt.value=v.vote_value
+         WHERE json_extract(opt.value,'$.key')=v.vote_value
        ))
 """
 assert_db_guard_clean("GovernanceVote matches electorate weight and option",vote_guard_sql)
