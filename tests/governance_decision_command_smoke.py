@@ -219,10 +219,10 @@ def withdraw_vote(db, ctx, participant_id, at):
         if snap is None or snap[0] != "ELIGIBLE":
             raise CommandError("participant is not eligible")
         round_no = decision[1]
-        prior = db.execute("""SELECT version_no,valid_from FROM governance_votes
+        prior = db.execute("""SELECT version_no,valid_from,vote_status FROM governance_votes
             WHERE governance_decision_id=? AND round_no=? AND project_participant_id=?
               AND valid_to IS NULL""", (ctx["decision"], round_no, participant_id)).fetchone()
-        if prior is None or at <= prior[1]:
+        if prior is None or prior[2] != "ACTIVE" or at <= prior[1]:
             raise CommandError("no current vote to withdraw")
         db.execute("""UPDATE governance_votes SET valid_to=?
             WHERE governance_decision_id=? AND round_no=? AND project_participant_id=?
