@@ -166,3 +166,11 @@ The approved MVP policy requires full reversal, not partial reversal. Added exac
 Positive fixtures: +1 HOUR / -1 HOUR and +10.25 EUR / -10.25 EUR. Negative fixtures: +2 HOUR / -1 HOUR and +12.50 EUR / -12.49 EUR. The current physical FK/row checks accept the deliberately incorrect arithmetic, while the command predicate detects exactly those two violations. Dimension compatibility remains a separate guard (Project, Participant, balance type, unit/currency).
 
 CI run **#140**, run ID **49888525398**, commit `a1bdbd2e141acc67a2e74f431f6333584adb1a78`: **SUCCESS**. Full parity 447/447, semantic smoke, 152 FK structural checks, 10 append-only triggers and 26 ACL design tests passed.
+
+
+
+## 11. LedgerCorrection current-source eligibility
+
+Added a command predicate that rejects a source LedgerEntry which has already been used as a reversal leg in an earlier correction. A previous replacement leg remains eligible as the next correction's source, as required by the approved correction chain. The negative fixture uses a prior reversal as a new source; the physical FK/UNIQUE constraints accept the row, but the current-source predicate rejects it.
+
+CI run **#142**, run ID **49888864152**, commit `9715fcdf68551f4de575236fae556e2eeae98216`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152 FK structural checks, 10 append-only triggers and 26 ACL design tests passed.
