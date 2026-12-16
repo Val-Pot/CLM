@@ -151,3 +151,37 @@ After status/JSON decisions and SQLite command probes:
 4. **GD-02 closed result:** require a structured result for every CLOSED Decision, including an explicit NO_WINNER outcome when quorum is not reached?
 
 No schema changes for GovernanceDecision/Vote/Draw are made until these points are confirmed.
+
+
+## 7. Approved decisions and SQLite implementation — stage 2
+
+The user approved all four proposals GD-01…GD-04.
+
+### GD-01 — status catalogue
+- Complete MVP catalogue: `DRAFT`, `OPEN`, `CLOSED`.
+- Allowed lifecycle: `DRAFT → OPEN → CLOSED`.
+- No separate `CANCELLED` status in MVP; no-quorum closure is represented by `CLOSED` plus an explicit `NO_WINNER` result.
+
+### GD-02 — lifecycle/result invariants
+- `DRAFT`: `opened_at`, `closed_at`, and `result` are NULL.
+- `OPEN`: `opened_at` and `voting_deadline` are required; deadline is later than opened_at; `closed_at` and `result` are NULL.
+- `CLOSED`: `closed_at` and a structured result are required.
+- A CLOSED decision is terminal. Once set, opened_at and voting_deadline cannot be changed.
+- Result schema v1: `WINNER` requires a non-empty `option_key`; `NO_WINNER` has no option_key.
+
+### GD-03 — options JSON
+- Root is an object with `schema_version=1`.
+- `options` is a non-empty array.
+- Each entry is an object with non-empty `key` and `label`.
+- Keys are unique and stable. Original options cannot be updated after insert.
+
+### GD-04 — electorate eligibility
+- Closed catalogue: `ELIGIBLE` / `NOT_ELIGIBLE`.
+
+### SQLite changes
+- `db/sqlite/schema.sql`: added row checks for status/lifecycle/result/options and electorate eligibility; added JSON option-entry validation, unique-key validation, immutable original options and Decision lifecycle transition guard.
+- `tests/sqlite_semantic_smoke.py`: added positive/negative probes for the approved catalogues, option schema and duplicate keys, OPEN/CLOSED requirements, terminal closure and immutable deadline.
+- ER Model, MySQL Physical Model, command test matrix and correction register updated. Correction register entry: COR-CMD-030.
+
+### Explicit limits
+The new DDL/test changes are SQLite probes only until the current GitHub Actions run is confirmed. They do not validate MySQL 8.4 JSON/CHECK/trigger compatibility. Command-level electorate completeness, weight capture/equality, vote-version continuity, option availability after draws, cryptographic replay, round atomicity, audit rollback and concurrent serialization remain open. No MySQL runtime or concurrency claim is made.
