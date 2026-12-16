@@ -224,7 +224,8 @@
 | current_round_no | INT UNSIGNED | NO | >= 1; default 1 |
 | status | VARCHAR(32) ASCII | NO | `DRAFT` / `OPEN` / `CLOSED`; переходы DRAFT→OPEN→CLOSED, без CANCELLED в MVP |
 | opened_at | DATETIME(6) | YES | UTC; обязателен при открытии |
-| voting_deadline | DATETIME(6) | YES | UTC; обязателен для открытого голосования |
+| voting_deadline | DATETIME(6) | YES | UTC; срок текущего раунда, обязателен при OPEN |
+| overall_voting_deadline | DATETIME(6) | YES | UTC; общий жёсткий предел процедуры, фиксируется при открытии |
 | closed_at | DATETIME(6) | YES | UTC |
 | result | JSON | YES | NULL до CLOSED; при CLOSED обязателен object `schema_version=1`, outcome WINNER + option_key либо NO_WINNER без option_key |
 | close_reason | TEXT | YES | |
@@ -234,13 +235,26 @@
 Ограничения:
 - GovernancePolicy принадлежит тому же Project; составной FK по (project_id, governance_policy_id) обеспечивает это на уровне БД.
 - Открытое решение фиксирует конкретную версию Policy; более поздняя Policy не меняет расчёт.
-- DRAFT: opened_at/closed_at/result NULL. OPEN: opened_at и voting_deadline обязательны, deadline > opened_at, closed_at/result NULL. CLOSED: closed_at и структурированный result обязательны; outcome — WINNER или NO_WINNER. Отмена отдельным статусом в MVP не предусмотрена. opened_at и voting_deadline фиксируются при открытии; CLOSED терминален.
+- DRAFT: opened_at/voting_deadline/overall_voting_deadline/closed_at/result NULL. OPEN: opened_at, текущий voting_deadline и overall_voting_deadline обязательны; deadline > opened_at, voting_deadline <= overall_voting_deadline; closed_at/result NULL. CLOSED: closed_at и структурированный result обязательны; outcome — WINNER или NO_WINNER. Отмена отдельным статусом в MVP не предусмотрена. CLOSED терминален.
 - options — исходный набор, не переписывается при переголосовании. Доступные варианты раунда вычисляются вычитанием снятых вариантов из журнала жеребьёвок.
 - current_round_no увеличивается только атомарно при переходе к новому раунду.
 - Закрытие автоматически выполняется системной командой; closed_by_user_id остаётся NULL. Досрочное закрытие/продление требует отдельного permission, причины и AuditEvent.
 - JSON options/result должны иметь версионированную схему и каноническое представление для аудита.
 
 Индексы: (project_id, status, voting_deadline), UNIQUE(project_id, governance_decision_id), (governance_policy_id), (created_by_user_id, opened_at).
+
+## 11.1. GOVERNANCE_DECISION_ROUNDS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| governance_decision_id | BINARY(16) | NO | PK часть; FK → governance_decisions |
+| round_no | TINYINT UNSIGNED | NO | PK часть; диапазон 1–10 |
+| opened_at | DATETIME(6) | NO | UTC; неизменяемое начало раунда |
+| voting_deadline | DATETIME(6) | NO | UTC; > opened_at, неизменяемый срок раунда |
+| closed_at | DATETIME(6) | YES | UTC; при закрытии >= voting_deadline |
+| round_status | VARCHAR(16) ASCII | NO | OPEN / CLOSED |
+
+PK(governance_decision_id, round_no); FK → governance_decisions. Даты не обновляются и строки не удаляются. Разрешён только переход OPEN → CLOSED с однократным заполнением closed_at. Для OPEN Decision существует ровно один OPEN round, и его round_no = current_round_no; у CLOSED Decision все созданные rounds закрыты. Эти межстрочные условия проверяются транзакционной командой под блокировкой Decision anchor.
 
 ## 12. GOVERNANCE_ELECTORATE_ENTRIES
 
@@ -292,7 +306,7 @@
 - Composite FK (governance_decision_id, project_participant_id) → governance_electorate_entries(governance_decision_id, project_participant_id) гарантирует наличие участника в snapshot. Дополнительно голосующий должен иметь eligibility_status=ELIGIBLE; этот статус и совпадение applied_weight проверяются транзакционной командой/триггером.
 - applied_weight должен совпадать с snapshot; повторно текущее назначение веса не читается.
 - Голосование/изменение/отзыв разрешены только до voting_deadline и закрытия Decision.
-- Новые раунды используют тот же electorate snapshot и deadline; голоса предыдущих раундов не переносятся и не участвуют в новом подсчёте.
+- Новые раунды используют тот же electorate snapshot, но имеют собственные deadline в GovernanceDecisionRound; голоса предыдущих раундов не переносятся и не участвуют в новом подсчёте.
 - Отсутствие пересечения/непрерывность проверяются транзакционно под блокировкой Decision anchor.
 - vote_value допустимые варианты проверяются по исходному options минус снятые в предыдущих Draw.
 
@@ -320,7 +334,8 @@
 - candidates хранится в каноническом порядке; selected_candidate входит в candidates.
 - До раскрытия проверяется seed_commitment; после безопасного раскрытия независимый пересчёт по algorithm_id/version + revealed_seed + canonical candidates должен дать тот же результат. Seed не хранится открытым до завершения.
 - При >2 вариантах, делящих максимум, draw снимает один вариант, Decision переходит к следующему round_no; при равенстве двух вариантов draw выбирает победителя.
-- Все раунды имеют общий voting_deadline и electorate snapshot.
+- Все раунды используют общий неизменяемый electorate snapshot, но каждый имеет собственный voting_deadline; общий предел хранится в GovernanceDecision.overall_voting_deadline.
+- MVP ограничивает число раундов десятью. Overall deadline = opened_at первого раунда + 10 × длительность первого раунда. Каждый следующий раунд получает длительность первого раунда, но не выходит за общий предел. На десятом раунде многовариантная ничья разрешается TIE_WINNER draw.
 
 ## 15. Транзакционные команды Governance
 
@@ -337,7 +352,7 @@
 2. Заблокировать Project/Policy anchor.
 3. Зафиксировать актуальные VotingWeightAssignment и eligibility по конкретному decision_type.
 4. Создать GovernanceDecision и полный GovernanceElectorateEntry snapshot.
-5. Установить opened_at, voting_deadline, current_round_no=1.
+5. Установить opened_at, deadline первого раунда, overall_voting_deadline = opened_at + 10 × длительность первого раунда, current_round_no=1; создать GovernanceDecisionRound(1).
 6. Commit; snapshot далее неизменяем.
 
 ### 15.3. Голос / изменение / отзыв
@@ -353,8 +368,8 @@
 2. Использовать только последнюю действующую версию каждого участника в current_round_no.
 3. Рассчитать кворум и веса вариантов по snapshot.
 4. При двух вариантах с равным максимумом — протоколируемый draw победителя.
-5. При более двух вариантах с равным максимумом — draw снимает один вариант; увеличить current_round_no, сохранив исходный options, deadline и electorate.
-6. Если к общему deadline кворум не достигнут — закрыть без победителя.
+5. При более двух вариантах с равным максимумом до раунда 10 — draw снимает один вариант; закрыть текущий round и атомарно создать следующий с отдельным deadline, сохранив исходный options и electorate. В раунде 10 использовать TIE_WINNER draw.
+6. Если к deadline текущего раунда кворум не достигнут — закрыть без победителя.
 7. Сохранить result и все draw records; закрыть Decision атомарно.
 
 ## 16. Открытые решения до DDL
@@ -379,7 +394,7 @@
 - GovernanceDecision фиксирует конкретную версию Policy.
 - Electorate snapshot и вес не меняются после открытия.
 - Голос версии хранится исторически, интервалы непрерывны и не пересекаются.
-- Голоса прошлых раундов не учитываются в новых; один deadline и один snapshot на всё решение.
+- Голоса прошлых раундов не учитываются в новых; deadline отдельный для каждого раунда, electorate snapshot общий.
 - Случайный выбор воспроизводим и аудируем.
 - GovernanceVote не заменяет Acceptance.
 
