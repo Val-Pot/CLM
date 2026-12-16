@@ -227,9 +227,9 @@ GitHub Actions run **49876876147** завершился **SUCCESS** на commit 
 Результат машинной инвентаризации:
 - таблиц: **54**;
 - деклараций FOREIGN KEY: **148**;
-- явных деклараций `CREATE INDEX` / `CREATE UNIQUE INDEX`: **4** (см. уточнение ниже).
+- явных деклараций `CREATE INDEX` / `CREATE UNIQUE INDEX`: **46** (41 secondary access-path + 5 partial/expression UNIQUE).
 
-Следствие: в производной схеме есть четыре явно созданных UNIQUE indexes; наличие и полнота остальных индексов требуют сверки с query paths. Наличие 148 FK само по себе не означает, что для каждого FK нужен отдельный индекс: составные индексы могут покрывать несколько запросов, а порядок колонок имеет значение.
+Следствие: в производной схеме есть 5 явно созданных partial/expression UNIQUE indexes и 41 secondary access-path index; необходимость и оптимальность secondary indexes требуют query-plan review. Наличие 148 FK само по себе не означает, что для каждого FK нужен отдельный индекс: составные индексы могут покрывать несколько запросов, а порядок колонок имеет значение.
 
 **Статус: OPEN — INDEX ACCESS-PATH AUDIT.** Не добавлять автоматически по одному индексу на каждый FK. Следующий шаг — извлечь из пяти исходных поколоночных спецификаций и command/query requirements конкретные access paths (WHERE, JOIN, ORDER BY, pagination, uniqueness/active-row lookup), сопоставить их с PK/UNIQUE и уже существующими индексами, затем сформировать обоснованный минимальный набор индексов. До этой сверки отсутствие индексов зафиксировано как пробел производной схемы, но не как 148 доказанных дефектов.
 
@@ -238,14 +238,14 @@ GitHub Actions run **49876876147** завершился **SUCCESS** на commit 
 
 ## Уточнение инвентаризации индексов — исправление результата парсинга
 
-Первичная автоматическая проверка ошибочно не распознала форму `CREATE UNIQUE INDEX IF NOT EXISTS`. Повторная проверка по фактическим строкам DDL исправляет результат: в SQLite schema **4 явных UNIQUE indexes**, а не 0:
+Первичная автоматическая проверка ошибочно не распознала форму `CREATE UNIQUE INDEX IF NOT EXISTS`. Повторная проверка по фактическим строкам DDL исправляет результат: в SQLite schema **5 явных UNIQUE indexes**, а не 0:
 
 1. `ux_review_item_stage_level` — уникальность stage-level ReviewItem через expression index.
 2. `ux_reviewer_assignment_active_correction` — не более одного активного ReviewerAssignment на Correction (partial unique).
 3. `ux_review_lock_active_resource` — не более одной активной блокировки на resource (partial unique).
 4. `ux_governance_vote_current` — не более одного текущего голоса участника в решении/раунде (partial unique).
 
-Дополнительные UNIQUE candidate keys заданы непосредственно в CREATE TABLE constraints; они не учитываются в числе четырёх явных индексов. В частности, текущий DDL содержит scoped candidate keys для ContributionInput, WorkLog, WorkLogCorrection, Evidence, GovernancePolicy/Decision/Electorate, VerificationRecord, Contribution, LedgerEntry и других таблиц.
+Дополнительные UNIQUE candidate keys заданы непосредственно в CREATE TABLE constraints; они не учитываются в числе пяти явных UNIQUE индексов. В частности, текущий DDL содержит scoped candidate keys для ContributionInput, WorkLog, WorkLogCorrection, Evidence, GovernancePolicy/Decision/Electorate, VerificationRecord, Contribution, LedgerEntry и других таблиц.
 
 ## Сопоставление индексных требований пяти Physical Table specifications
 
@@ -262,7 +262,7 @@ GitHub Actions run **49876876147** завершился **SUCCESS** на commit 
 
 Перед добавлением каждого индекса нужно проверить, не покрывается ли он уже PK/UNIQUE или левым префиксом другого индекса, а также подтвердить соответствующий SELECT/UPDATE path. Для MySQL generated/partial uniqueness механизмы не переносить механически в SQLite: в SQLite используются expression/partial indexes, а в MySQL 8.4 — отдельно согласованные generated-column конструкции.
 
-**Следующий шаг:** составить таблицу access-path → query shape → existing key/index → candidate index → decision (ADD / COVERED / DEFER), затем добавить в SQLite только те secondary indexes, которые однозначно обоснованы и нужны производной схеме. Проверить их через `PRAGMA index_list/index_info` и regression smoke. Representative MySQL EXPLAIN и MySQL 8.4 DDL/concurrency tests остаются отдельным этапом.
+**Выполнение:** таблица access-path → query shape → existing key/index → candidate index → decision оформлена в `INDEX_ACCESS_PATH_MATRIX.md`; 41 secondary candidate index добавлен и проверен через `PRAGMA index_list/index_info`. Representative MySQL EXPLAIN и MySQL 8.4 DDL/concurrency tests остаются отдельным этапом.
 
 
 ## Индексный access-path audit — реализация 41 кандидата
