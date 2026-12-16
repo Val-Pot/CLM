@@ -125,16 +125,22 @@ def publish_policy(db, candidate_id, decision_id, actor_id, effective_from, audi
         raise
 
 
+ACTIVE_DB = None
+
 def expect_reject(label, fn):
     try:
         fn()
     except (ValueError, sqlite3.IntegrityError):
+        if ACTIVE_DB is not None:
+            ACTIVE_DB.rollback()
         return
     raise AssertionError(f"{label}: invalid operation was accepted")
 
 
 def run():
+    global ACTIVE_DB
     db = new_db()
+    ACTIVE_DB = db
     uid, wid, pid = seed_project(db, 1)
     prior, candidate, decision = bytes([70])*16, bytes([71])*16, bytes([72])*16
     insert_policy(db, prior, pid, uid, 1, "PUBLISHED", "2026-01-01T00:00:00.000000Z")
@@ -157,6 +163,7 @@ def run():
       (bytes([75])*16,pid,5,"PUBLISHED",None,'{"schema_version":1}',
        "2026-01-01T00:00:00.000000Z",uid)))
 
+    db.commit()
     # OPEN and CLOSED-negative decisions cannot approve a new policy.
     open_decision, negative_decision = bytes([76])*16, bytes([77])*16
     insert_decision(db, open_decision, pid, prior, uid, "OPEN", None)
@@ -198,6 +205,7 @@ def run():
     expect_reject("approval decision cannot be reused", lambda: publish_policy(
         db,bytes([73])*16,positive,uid,"2026-03-01T00:00:00.000000Z"))
 
+    db.commit()
     # Same-project overlap guard and cross-project isolation.
     other_uid, other_wid, other_pid = seed_project(db, 2)
     other_prior, other_candidate, other_decision = bytes([80])*16, bytes([81])*16, bytes([82])*16
@@ -208,6 +216,7 @@ def run():
     expect_reject("cross-project approval", lambda: publish_policy(
         db,other_candidate,positive,other_uid,"2026-02-01T00:00:00.000000Z"))
 
+    db.commit()
     # Half-open adjacency and future valid_from are accepted as one scheduled publication.
     publish_policy(db,other_candidate,other_decision,other_uid,"2027-01-01T00:00:00.000000Z",
                    audit_id=bytes([83])*16)
