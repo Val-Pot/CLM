@@ -709,3 +709,37 @@ Nullable composite FK корректны при NOT NULL `project_id` и nullabl
 - Python tests, CI и MySQL DDL в этой работе не запускались; production DDL/migrations не создавались.
 
 PT-11 остаётся: **LOGICAL ENTITY APPROVED; COLUMN/INDEX/FK DESIGN CANDIDATE; DDL PENDING**.
+
+
+## 17. Актуализация статусов после согласования решений и расширения каталога
+
+Этот раздел является актуальным статусным срезом и имеет приоритет над более ранними промежуточными снимками внутри документа.
+
+### 17.1. Число таблиц
+
+Текущий каталог содержит **52 предметные таблицы + 1 supporting reference table `balance_types` = 53 строки каталога**. Ранее встречающееся число 51 — исторический снимок до добавления `work_log_correction_reviewer_assignments`; оно больше не является текущим количеством. Review Lock Registry — техническая таблица и отдельно от предметного счёта; `balances` — производный VIEW/optional cache.
+
+### 17.2. Решения, которые уже согласованы
+
+- **PD-04 AgreementTerm:** `HOURLY_RATE` → `rate_amount` + `currency_code`; `RISK_COEFFICIENT` → `risk_coefficient`; CHECK исключает смешанное/частичное заполнение. Открыты только точные DECIMAL precision/range и полный code inventory.
+- **PD-05 MethodVersion:** `valid_from` / `valid_to` — DATE, календарный полуоткрытый интервал `[valid_from, valid_to)`; версия неизменяема после использования.
+- **PD-08 GovernancePolicy:** будущие версии без пересечений, не более одной действующей Policy на Project; новая версия утверждается по действующей ранее Policy; Decision ссылается на конкретную версию.
+- **PD-11:** простые association tables используют supporting `project_id` и composite FK; сложные цепочки обеспечиваются транзакционными командами под Project anchor.
+- **PT-03:** typed resource whitelist и глобальный lock order согласованы. Открыты проверка полноты dependency closure и будущие runtime tests, а не выбор архитектуры/порядка.
+- **PT-04:** JSON object + `schema_version`, backward-compatible readers; конкретные схемы полей остаются до DDL.
+- **PT-05:** VARCHAR+CHECK для малых закрытых кодов; lookup tables для расширяемых бизнес-каталогов. Полный inventory кодов остаётся до DDL.
+- **LedgerCorrection:** полное сторно в той же форме и с теми же balance dimensions; replacement необязателен. Матрица entry_type/sign compatibility остаётся обязательным открытым пунктом.
+- **PT-11 Reviewer Assignment:** логическая сущность одобрена; column/index/FK design остаётся candidate; DDL и runtime проверки не выполнены.
+
+### 17.3. Остаточные gates перед утверждением Physical ER / DDL
+
+1. Точные DECIMAL precision, scale, ranges, signs и rounding boundaries по семантическим группам.
+2. Полный inventory status/action/result/role/permission и BalanceType codes, сверенный с утверждённой ACL seed matrix.
+3. Конкретные JSON schemas: root, required keys, types, enums, version compatibility.
+4. UUIDv7 BINARY(16) codec и golden test vectors.
+5. Полная проверка PT-03 dependency closure против всех downstream write commands.
+6. Завершение column/key/FK/CHECK/index audit для всех 52 subject tables и supporting `balance_types`.
+7. Финализация Ledger entry_type/sign compatibility.
+8. Согласование технических параметров retention и deployment environment до production; они не должны блокировать фиксацию бизнес-смысла полей, но остаются operational gates.
+
+**Статус:** Physical ER всё ещё не утверждена. MySQL DDL/migrations не созданы; MySQL 8.4 DDL/concurrency tests не запускались.
