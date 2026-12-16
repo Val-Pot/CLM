@@ -106,15 +106,16 @@ must_reject("lock resource type/column mismatch", lock_sql,
 # WorkLogCorrection row-level lifecycle constraints.
 correction_sql = """INSERT INTO work_log_corrections
 (work_log_correction_id,project_id,source_work_log_id,replacement_work_log_id,
- correction_type,reason,corrected_by_user_id,corrected_at,downstream_review_status)
-VALUES(?,?,?,?,?,?,?,?,?)"""
+ correction_type,reason,corrected_by_user_id,corrected_at,downstream_review_status,
+ reviewed_by_user_id,reviewed_at)
+VALUES(?,?,?,?,?,?,?,?,?,?,?)"""
 correction_row = (bytes([80])*16, bytes([81])*16, bytes([82])*16,
                   bytes([83])*16, "REPLACE", "Correction reason", uid,
-                  "2026-01-01T00:00:00Z", "PENDING")
+                  "2026-01-01T00:00:00Z", "PENDING", None, None)
 must_accept("WorkLogCorrection REPLACE with replacement", correction_sql, correction_row)
 must_reject("WorkLogCorrection REPLACE requires replacement", correction_sql,
             (bytes([84])*16, bytes([81])*16, bytes([85])*16, None, "REPLACE",
-             "Reason", uid, "2026-01-01T00:00:00Z", "PENDING"))
+             "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
 must_accept("WorkLogCorrection CANCEL without replacement", correction_sql,
             (bytes([86])*16, bytes([81])*16, bytes([87])*16, None, "CANCEL",
              "Reason", uid, "2026-01-01T00:00:00Z", "PENDING"))
@@ -129,7 +130,7 @@ must_reject("WorkLogCorrection replacement has one parent", correction_sql,
              "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING"))
 must_reject("closed WorkLogCorrection requires reviewer and timestamp", correction_sql,
             (bytes([95])*16, bytes([81])*16, bytes([96])*16, None, "CANCEL",
-             "Reason", uid, "2026-01-01T00:00:00Z", "COMPLETED"))
+             "Reason", uid, "2026-01-01T00:00:00Z", "COMPLETED", None, None))
 must_reject("NOT_APPLICABLE WorkLogCorrection has no reviewer", correction_sql,
             (bytes([97])*16, bytes([81])*16, bytes([98])*16, None, "CANCEL",
              "Reason", uid, "2026-01-01T00:00:00Z", "NOT_APPLICABLE",
