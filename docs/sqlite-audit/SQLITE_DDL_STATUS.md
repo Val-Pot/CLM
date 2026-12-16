@@ -227,10 +227,39 @@ GitHub Actions run **49876876147** завершился **SUCCESS** на commit 
 Результат машинной инвентаризации:
 - таблиц: **54**;
 - деклараций FOREIGN KEY: **148**;
-- явных деклараций `CREATE INDEX` / `CREATE UNIQUE INDEX`: **0**.
+- явных деклараций `CREATE INDEX` / `CREATE UNIQUE INDEX`: **4** (см. уточнение ниже).
 
-Следствие: в производной схеме пока нет явно созданных вспомогательных индексов для дочерних FK-колонок. PK и UNIQUE constraints создают собственные индексы SQLite, но это не заменяет индексы для всех путей выборки и соединений. Наличие 148 FK само по себе не означает, что для каждого FK нужен отдельный индекс: составные индексы могут покрывать несколько запросов, а порядок колонок имеет значение.
+Следствие: в производной схеме есть четыре явно созданных UNIQUE indexes; наличие и полнота остальных индексов требуют сверки с query paths. Наличие 148 FK само по себе не означает, что для каждого FK нужен отдельный индекс: составные индексы могут покрывать несколько запросов, а порядок колонок имеет значение.
 
 **Статус: OPEN — INDEX ACCESS-PATH AUDIT.** Не добавлять автоматически по одному индексу на каждый FK. Следующий шаг — извлечь из пяти исходных поколоночных спецификаций и command/query requirements конкретные access paths (WHERE, JOIN, ORDER BY, pagination, uniqueness/active-row lookup), сопоставить их с PK/UNIQUE и уже существующими индексами, затем сформировать обоснованный минимальный набор индексов. До этой сверки отсутствие индексов зафиксировано как пробел производной схемы, но не как 148 доказанных дефектов.
 
 Граница доказательства: это структурная инвентаризация текста SQLite DDL. Она не подтверждает полноту индексов относительно исходной MySQL Physical Model, не оценивает планы запросов и не является тестом MySQL 8.4.
+
+
+## Уточнение инвентаризации индексов — исправление результата парсинга
+
+Первичная автоматическая проверка ошибочно не распознала форму `CREATE UNIQUE INDEX IF NOT EXISTS`. Повторная проверка по фактическим строкам DDL исправляет результат: в SQLite schema **4 явных UNIQUE indexes**, а не 0:
+
+1. `ux_review_item_stage_level` — уникальность stage-level ReviewItem через expression index.
+2. `ux_reviewer_assignment_active_correction` — не более одного активного ReviewerAssignment на Correction (partial unique).
+3. `ux_review_lock_active_resource` — не более одной активной блокировки на resource (partial unique).
+4. `ux_governance_vote_current` — не более одного текущего голоса участника в решении/раунде (partial unique).
+
+Дополнительные UNIQUE candidate keys заданы непосредственно в CREATE TABLE constraints; они не учитываются в числе четырёх явных индексов. В частности, текущий DDL содержит scoped candidate keys для ContributionInput, WorkLog, WorkLogCorrection, Evidence, GovernancePolicy/Decision/Electorate, VerificationRecord, Contribution, LedgerEntry и других таблиц.
+
+## Сопоставление индексных требований пяти Physical Table specifications
+
+Выполнена первичная сверка индексных разделов пяти документов `CLM_PHYSICAL_TABLES_*_MYSQL.md` с текущими SQLite таблицами и явными индексами.
+
+Подтверждены следующие группы **не реализованных как отдельные secondary indexes** (это индексные кандидаты из спецификаций, не утверждение о том, что каждый из них обязателен без проверки запросов):
+
+- Identity/ACL: `workspace_members(user_id, workspace_id)`; `workspace_role_assignments(workspace_member_id, valid_from)`, `(workspace_role_id, valid_from)`; `project_participants(user_id, project_id)`.
+- ContributionInput: `(project_id, submitted_at)`, `(project_participant_id, occurred_at)`, `(agreement_contribution_rule_id)`, `(contribution_type_id, status)`.
+- Evidence: `(project_id, created_at)`, `(owner_user_id, created_at)`, `(evidence_type, created_at)`.
+- WorkLog/review: `work_logs(project_participant_id, started_at)`, `(contribution_input_id)`, `(work_item_id)`, `(created_by_user_id, created_at)`, `(status, created_at)`; `work_log_revisions(work_log_id, changed_at)`, `(changed_by_user_id, changed_at)`; `work_log_measurements(measurement_record_id, work_log_id)`; `work_log_corrections(downstream_review_status, corrected_at)`; ReviewItem `(work_log_correction_id, stage_code, decision)`.
+- Recognition/ledger: `verification_records(contribution_input_id, verified_at)`, `(verified_by_participant_id, verified_at)`; `contributions(project_id, project_participant_id, recognized_at)`, `(project_id, contribution_type_id, status)`; `contribution_sources(contribution_id)`, `(contribution_input_id)`; `contribution_valuations(contribution_id, status, valued_at)`, `(agreement_version_id)`; LedgerEntry `(project_id, project_participant_id, occurred_at)`, `(contribution_id, occurred_at)`, `(project_id, entry_type, occurred_at)`, `(source_reference)`; LedgerCorrection `(project_id, created_at)`.
+- Governance: Policy `(project_id, status, valid_from)`; Decision `(project_id, status, voting_deadline)`, `(governance_policy_id)`, `(created_by_user_id, opened_at)`; Electorate `(governance_decision_id, eligibility_status)`, `(project_participant_id)`; voting round/validity lookup indexes described in the source specification.
+
+Перед добавлением каждого индекса нужно проверить, не покрывается ли он уже PK/UNIQUE или левым префиксом другого индекса, а также подтвердить соответствующий SELECT/UPDATE path. Для MySQL generated/partial uniqueness механизмы не переносить механически в SQLite: в SQLite используются expression/partial indexes, а в MySQL 8.4 — отдельно согласованные generated-column конструкции.
+
+**Следующий шаг:** составить таблицу access-path → query shape → existing key/index → candidate index → decision (ADD / COVERED / DEFER), затем добавить в SQLite только те secondary indexes, которые однозначно обоснованы и нужны производной схеме. Проверить их через `PRAGMA index_list/index_info` и regression smoke. Representative MySQL EXPLAIN и MySQL 8.4 DDL/concurrency tests остаются отдельным этапом.
