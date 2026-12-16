@@ -363,6 +363,130 @@ must_reject("VotingWeightAssignment empty interval",weight_assignment_sql,
             (bytes([195])*16,bytes([196])*16,"1.0","2026-01-01T00:00:00Z",
              "2026-01-01T00:00:00Z",uid,"Invalid","2026-01-01T00:00:00Z"))
 
+
+# AgreementTerm typed PD-04 shape and WorkLog/ProjectDecision/profile integrity checks.
+term_sql="""INSERT INTO agreement_terms
+(agreement_term_id,agreement_version_id,term_type,rate_amount,currency_code,
+ risk_coefficient,unit,parameters,description)
+VALUES(?,?,?,?,?,?,?,?,?)"""
+must_accept("AgreementTerm HOURLY_RATE",term_sql,
+            (bytes([200])*16,bytes([201])*16,"HOURLY_RATE","100.00","EUR",None,"HOUR",None,None))
+must_accept("AgreementTerm RISK_COEFFICIENT",term_sql,
+            (bytes([202])*16,bytes([203])*16,"RISK_COEFFICIENT",None,None,"1.25",None,None,None))
+must_reject("AgreementTerm rejects mixed typed values",term_sql,
+            (bytes([204])*16,bytes([205])*16,"HOURLY_RATE","100.00","EUR","1.25","HOUR",None,None))
+must_reject("AgreementTerm rejects partial hourly rate",term_sql,
+            (bytes([206])*16,bytes([207])*16,"HOURLY_RATE","100.00",None,None,"HOUR",None,None))
+must_reject("AgreementTerm rejects unknown term type",term_sql,
+            (bytes([208])*16,bytes([209])*16,"UNKNOWN",None,None,"1.25",None,None,None))
+
+work_log_sql="""INSERT INTO work_logs
+(work_log_id,project_id,work_item_id,project_participant_id,contribution_input_id,
+ created_by_user_id,started_at,ended_at,quantity,unit,description,created_at,status)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+wl_base=(bytes([210])*16,bytes([211])*16,None,bytes([212])*16,None,uid,
+         "2026-01-01T10:00:00Z","2026-01-01T11:00:00Z","1","HOUR",None,
+         "2026-01-01T11:00:00Z","ACTIVE")
+must_accept("WorkLog valid temporal and quantity shape",work_log_sql,wl_base)
+must_reject("WorkLog ended_at before started_at",work_log_sql,
+            (bytes([213])*16,)+wl_base[1:7]+("2026-01-01T09:59:59Z",)+wl_base[8:])
+must_reject("WorkLog quantity requires unit",work_log_sql,
+            (bytes([214])*16,)+wl_base[1:9]+(None,)+wl_base[10:])
+must_reject("WorkLog status catalog",work_log_sql,
+            (bytes([215])*16,)+wl_base[1:12]+("INVALID",))
+
+revision_sql="""INSERT INTO work_log_revisions
+(work_log_revision_id,work_log_id,previous_values,changed_by_user_id,changed_at,reason,change_type)
+VALUES(?,?,?,?,?,?,?)"""
+must_accept("WorkLogRevision UPDATE",revision_sql,
+            (bytes([216])*16,bytes([210])*16,'{"title":"before"}',uid,
+             "2026-01-01T12:00:00Z","Correction","UPDATE"))
+must_reject("WorkLogRevision rejects unknown change_type",revision_sql,
+            (bytes([217])*16,bytes([210])*16,'{"title":"before"}',uid,
+             "2026-01-01T12:00:00Z","Correction","DELETE"))
+
+project_decision_sql="""INSERT INTO project_decisions
+(project_decision_id,project_id,title,decision_text,rationale,recorded_by_user_id,
+ recorded_at,status,supersedes_decision_id)
+VALUES(?,?,?,?,?,?,?,?,?)"""
+pd_a,pd_b=bytes([218])*16,bytes([219])*16
+must_accept("ProjectDecision root",project_decision_sql,
+            (pd_a,bytes([220])*16,"Decision","Original",None,uid,
+             "2026-01-01T00:00:00Z","RECORDED",None))
+must_reject("ProjectDecision rejects self-link",project_decision_sql,
+            (pd_b,bytes([220])*16,"Decision","Changed",None,uid,
+             "2026-01-02T00:00:00Z","RECORDED",pd_b))
+must_reject("ProjectDecision status catalog",project_decision_sql,
+            (bytes([221])*16,bytes([220])*16,"Decision","Changed",None,uid,
+             "2026-01-02T00:00:00Z","INVALID",None))
+
+decision_participant_sql="""INSERT INTO project_decision_participants
+(project_decision_participant_id,project_id,project_decision_id,project_participant_id,
+ participation_role,acknowledgement_status,acknowledged_at,comment)
+VALUES(?,?,?,?,?,?,?,?)"""
+dp_base=(bytes([222])*16,bytes([220])*16,pd_a,bytes([223])*16,
+         "DISCUSSANT","PENDING",None,None)
+must_accept("ProjectDecisionParticipant pending acknowledgement",decision_participant_sql,dp_base)
+must_accept("ProjectDecisionParticipant acknowledged",decision_participant_sql,
+            (bytes([224])*16,)+dp_base[1:5]+("ACKNOWLEDGED","2026-01-02T00:00:00Z",None))
+must_reject("ProjectDecisionParticipant ACKNOWLEDGED requires timestamp",decision_participant_sql,
+            (bytes([225])*16,)+dp_base[1:5]+("ACKNOWLEDGED",None,None))
+must_reject("ProjectDecisionParticipant PENDING forbids timestamp",decision_participant_sql,
+            (bytes([226])*16,)+dp_base[1:5]+("PENDING","2026-01-02T00:00:00Z",None))
+must_reject("ProjectDecisionParticipant duplicate participant per decision",decision_participant_sql,
+            (bytes([227])*16,)+dp_base[1:])
+
+profile_version_sql="""INSERT INTO project_process_profile_versions
+(project_process_profile_version_id,project_id,version_no,profile_code,specification_revision,
+ valid_from,created_by_user_id,created_at,reason)
+VALUES(?,?,?,?,?,?,?,?,?)"""
+pv_base=(bytes([228])*16,bytes([229])*16,1,"BASIC","v1","2026-01-01T00:00:00Z",uid,
+         "2026-01-01T00:00:00Z","Initial")
+must_accept("ProjectProcessProfileVersion BASIC",profile_version_sql,pv_base)
+must_reject("ProjectProcessProfileVersion duplicate project version",profile_version_sql,
+            (bytes([230])*16,)+pv_base[1:])
+must_reject("ProjectProcessProfileVersion invalid profile",profile_version_sql,
+            (bytes([231])*16,)+pv_base[1:3]+("INVALID",)+pv_base[4:])
+
+profile_assignment_sql="""INSERT INTO contribution_input_profile_assignments
+(contribution_input_profile_assignment_id,project_id,contribution_input_id,
+ project_process_profile_version_id,valid_from,valid_to,assigned_by_user_id,reason)
+VALUES(?,?,?,?,?,?,?,?)"""
+pa_base=(bytes([232])*16,bytes([233])*16,bytes([234])*16,bytes([235])*16,
+         "2026-01-01T00:00:00Z",None,uid,"Initial")
+must_accept("ProfileAssignment current row",profile_assignment_sql,pa_base)
+must_reject("ProfileAssignment second current row per Input",profile_assignment_sql,
+            (bytes([236])*16,)+pa_base[1:])
+must_accept("ProfileAssignment historical closed row",profile_assignment_sql,
+            (bytes([237])*16,)+pa_base[1:4]+("2025-12-01T00:00:00Z","2025-12-31T00:00:00Z")+pa_base[6:])
+must_reject("ProfileAssignment interval must be positive",profile_assignment_sql,
+            (bytes([238])*16,)+pa_base[1:5]+("2026-01-01T00:00:00Z",)+pa_base[6:])
+
+evidence_sql="""INSERT INTO evidence
+(evidence_id,project_id,owner_user_id,evidence_type,storage_provider,uri_or_storage_key,
+ filename,mime_type,size_bytes,description,created_at,checksum)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"""
+evidence_base=(bytes([239])*16,bytes([240])*16,uid,"DOCUMENT","S3","key",
+               None,"application/pdf","10",None,"2026-01-01T00:00:00Z",bytes([241])*32)
+must_accept("Evidence 32-byte binary checksum",evidence_sql,evidence_base)
+must_reject("Evidence checksum must be 32-byte BLOB",evidence_sql,
+            (bytes([242])*16,)+evidence_base[1:11]+(bytes([243])*31,))
+
+input_evidence_sql="""INSERT INTO contribution_input_evidence
+(contribution_input_evidence_id,project_id,contribution_input_id,evidence_id,relation_description)
+VALUES(?,?,?,?,?)"""
+ie_base=(bytes([244])*16,bytes([245])*16,bytes([246])*16,bytes([247])*16,None)
+must_accept("ContributionInputEvidence link",input_evidence_sql,ie_base)
+must_reject("ContributionInputEvidence duplicate input/evidence pair",input_evidence_sql,
+            (bytes([248])*16,)+ie_base[1:])
+measurement_evidence_sql="""INSERT INTO measurement_evidence
+(measurement_evidence_id,project_id,measurement_record_id,evidence_id,relation_description)
+VALUES(?,?,?,?,?)"""
+me_base=(bytes([249])*16,bytes([250])*16,bytes([251])*16,bytes([252])*16,None)
+must_accept("MeasurementEvidence link",measurement_evidence_sql,me_base)
+must_reject("MeasurementEvidence duplicate measurement/evidence pair",measurement_evidence_sql,
+            (bytes([253])*16,)+me_base[1:])
+
 # Active lock is unique per typed resource; released locks may be followed by a new lock.
 lock_cols = """(review_lock_id,work_log_correction_id,resource_type,resource_id,
  contribution_input_id,acquired_at,released_at)"""
