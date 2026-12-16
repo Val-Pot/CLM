@@ -384,6 +384,10 @@ must_reject("GovernanceRandomDraw candidates must be array",draw_sql,
             (bytes([185])*16,)+draw_base[1:4]+('{"A":1,"B":2}',)+draw_base[5:])
 must_reject("GovernanceRandomDraw commitment must be 32 bytes",draw_sql,
             (bytes([186])*16,)+draw_base[1:7]+(bytes([187])*31,)+draw_base[8:])
+must_reject("GovernanceRandomDraw revealed seed max 128 bytes",draw_sql,
+            (bytes([188])*16,)+draw_base[1:8]+(bytes([189])*129,)+draw_base[9:])
+must_reject("GovernanceRandomDraw commitment must be 32 bytes",draw_sql,
+            (bytes([186])*16,)+draw_base[1:7]+(bytes([187])*31,)+draw_base[8:])
 must_reject("GovernanceRandomDraw unique per decision and round",draw_sql,
             (bytes([188])*16,)+draw_base[1:])
 
@@ -616,6 +620,8 @@ agreement_hash_base = (bytes([192])*16,bytes([62])*16,3,"DRAFT","2026-01-03",Non
 must_accept("AgreementVersion hashes use bounded BLOB",agreement_hash_sql,agreement_hash_base)
 must_reject("AgreementVersion raw hash rejects TEXT",agreement_hash_sql,
             (bytes([193])*16,)+agreement_hash_base[1:8]+("text-hash",)+agreement_hash_base[9:])
+must_reject("AgreementVersion raw hash max 64 bytes",agreement_hash_sql,
+            (bytes([196])*16,)+agreement_hash_base[1:8]+(b"x"*65,)+agreement_hash_base[9:])
 must_reject("AgreementVersion parameterized hash max 64 bytes",agreement_hash_sql,
             (bytes([194])*16,)+agreement_hash_base[1:9]+(b"x"*65,)+agreement_hash_base[10:])
 
