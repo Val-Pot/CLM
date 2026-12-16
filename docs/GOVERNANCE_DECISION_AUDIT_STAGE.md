@@ -1,0 +1,153 @@
+# GovernanceDecision, Electorate, Vote and RandomDraw — audit stage 1
+
+**Branch:** `physical/mysql-design`  
+**Scope:** static comparison of ER Model §§10.3–10.7, MySQL Physical Model §§11–14, SQLite DDL and semantic smoke probes, and Governance command test matrix §§7–8.  
+**Boundary:** no MySQL 8.4 execution is claimed. This stage records source consistency and test gaps before changing status/catalogue rules.
+
+## 1. Evidence baseline
+
+| Area | Existing evidence | Status |
+|---|---|---|
+| GovernanceDecision row shape | PK/FK, current_round_no range/default, deadline ordering | PARTIAL PASS |
+| Electorate uniqueness/scope | one participant per decision; same-Project composite FKs | ROW-LEVEL PASS |
+| Snapshot immutability | SQLite UPDATE/DELETE triggers exist | STRUCTURAL PASS; snapshot creation and weight capture not tested |
+| GovernanceVote row shape | current-row partial UNIQUE, status/value pairing, positive interval | PARTIAL PASS |
+| Vote version lifecycle | interval continuity/non-overlap, snapshot weight equality, eligibility and deadline | NOT TESTED |
+| GovernanceRandomDraw row shape | candidates array, seed commitment length, purpose and per-round uniqueness | ROW-LEVEL PASS |
+| RandomDraw cryptographic replay | commitment, canonical candidate membership, seed reveal, selection replay | NOT TESTED |
+| Decision round transitions | atomic draw + round increment + same snapshot/deadline | NOT TESTED |
+| MySQL 8.4 transactions/concurrency | no Governance runtime command implementation/engine test | NOT TESTED |
+
+## 2. Confirmed rules that are internally consistent
+
+1. Every GovernanceDecision references one exact GovernancePolicy version and one Project.
+2. Opening a Decision freezes an electorate snapshot. The snapshot contains eligible and not-eligible participants; one row per participant per Decision.
+3. applied_weight is copied from the applicable VotingWeightAssignment at opening. A NOT_ELIGIBLE participant without an assignment receives zero. Votes use the frozen snapshot weight, not a live assignment.
+4. All rounds reuse the same electorate snapshot and original voting_deadline.
+5. Votes are versioned by (Decision, round, participant); at most one current version exists. Prior versions remain history.
+6. Only ELIGIBLE snapshot participants may vote. Vote changes/withdrawals are permitted only while the Decision is OPEN and before voting_deadline.
+7. ACTIVE vote requires an option key or ABSTAIN; WITHDRAWN requires NULL vote_value.
+8. Original options are immutable. A completed ELIMINATE_OPTION draw removes one option from subsequent rounds without rewriting the original options.
+9. A TIE_WINNER draw selects a winner for a two-option tie. For more than two options tied at the maximum, one is removed and a new round starts.
+10. A new round increments current_round_no atomically, reuses the same snapshot/deadline, and ignores all prior-round votes.
+11. A Decision closes without a winner if the current round has not met quorum by the common deadline.
+12. Random draws are immutable and intended to be independently reproducible from the committed seed, context, algorithm/version and canonical candidate order.
+
+## 3. Static findings and open design details
+
+### GD-01 — GovernanceDecision status catalogue is undefined
+The MySQL physical spec says the status catalogue remains to be clarified; SQLite accepts arbitrary printable ASCII status strings. The ER model defines lifecycle behavior but not the exact code list.
+
+Minimal candidate:
+- DRAFT — editable, not yet open for voting;
+- OPEN — voting is active;
+- CLOSED — terminal, whether a winner exists or not.
+
+No CANCELLED/REJECTED status is proposed yet: no separate cancellation workflow or permission is specified. A no-quorum close is represented as CLOSED with a structured no-winner result and close_reason.
+
+### GD-02 — OPEN/CLOSED row invariants are not enforced
+Current row CHECK only verifies voting_deadline > opened_at when both values exist. It does not enforce:
+- OPEN ⇒ opened_at and voting_deadline are non-NULL;
+- DRAFT ⇒ closed_at is NULL;
+- CLOSED ⇒ closed_at is non-NULL and the close result/reason follows the selected outcome;
+- opened_at is fixed once the Decision opens;
+- closed_at and result are fixed once closed.
+
+These are lifecycle command rules; some may be expressed with SQLite transition triggers, but the command must still own the atomic snapshot/decision transition.
+
+### GD-03 — Options JSON contract is ambiguous between source documents
+ER model calls options the original full option set. MySQL Physical says object/array according to schema, while SQLite requires a JSON object and current fixtures use:
+`{"schema_version":1,"options":["APPROVE","REJECT"]}`.
+
+The current SQLite DDL checks only that the root is an object; it does not check schema_version or that $.options is an array. A versioned JSON schema must specify stable option keys, labels, uniqueness, canonical ordering and backward-compatible readers.
+
+### GD-04 — Electorate eligibility and weight capture are command-only
+SQLite enforces same-Project scope and one participant per Decision, and protects snapshot rows from UPDATE/DELETE. It does not prove that:
+- snapshot creation is atomic with DRAFT → OPEN;
+- every in-scope ProjectParticipant appears exactly once;
+- eligibility is computed from the exact Policy version;
+- applied_weight equals the assignment effective at opened_at;
+- NOT_ELIGIBLE without an assignment stores exactly zero;
+- no participant is silently added/removed after opening.
+
+The eligibility status catalogue is also not constrained to exactly ELIGIBLE / NOT_ELIGIBLE.
+
+### GD-05 — GovernanceVote version invariants are incomplete
+Current DDL provides:
+- unique version number per (Decision, round, participant);
+- one current row via partial UNIQUE index;
+- positive valid_to interval;
+- ACTIVE/WITHDRAWN value pairing;
+- FK to the participant's electorate entry.
+
+It does not enforce:
+- applied_weight equals the corresponding frozen electorate weight;
+- eligibility_status is ELIGIBLE;
+- vote interval continuity and no overlap across historical versions;
+- version_no increments exactly by one;
+- valid_from of the new version equals previous valid_to;
+- immutable historical content except one-time closure of valid_to;
+- OPEN status and now < voting_deadline;
+- option key belongs to the current available option set after completed draws.
+
+### GD-06 — RandomDraw shape is stronger than its semantic validation
+SQLite checks candidates is an array, commitment is 32 bytes, draw_purpose is in the allowed set, and one draw exists per Decision/round. It does not prove:
+- selected_candidate belongs to candidates;
+- candidate list is canonical, unique and in the expected order;
+- candidate list is the actual tie set from the completed vote tally;
+- TIE_WINNER is used only for exactly two tied options;
+- ELIMINATE_OPTION is used only for more than two tied maximum options;
+- commitment matches the revealed seed and domain-separated context;
+- algorithm_id/version replay produces selected_candidate;
+- revealed_seed is absent before safe completion and immutable afterward.
+
+### GD-07 — Round transition must be one command transaction
+For ELIMINATE_OPTION, the Draw insert, current_round_no increment, Decision transition, audit event and any state needed to expose the new round must commit together. A failure must leave the Decision in its previous round and must not leave a partial Draw. The same electorate snapshot and original deadline must remain unchanged.
+
+### GD-08 — Concurrency requires a stable Decision anchor
+Vote/change/withdraw/count/draw/close commands must serialize under the GovernanceDecision row (or another stable Decision anchor) using one canonical lock order. Concurrent vote changes must leave exactly one current version. A draw must not race a vote update or Decision close. SQLite's single-connection smoke tests cannot prove this.
+
+## 4. Next SQLite command-level probes
+
+| ID | Scenario | Expected result |
+|---|---|---|
+| GD-T01 | DRAFT → OPEN without opened_at or deadline | Reject |
+| GD-T02 | OPEN with deadline <= opened_at | Reject |
+| GD-T03 | Open Decision and snapshot insert | Atomic: all snapshot rows and OPEN state persist or none |
+| GD-T04 | Duplicate participant in snapshot | Reject |
+| GD-T05 | Snapshot UPDATE/DELETE after opening | Reject |
+| GD-T06 | applied_weight differs from effective assignment | Reject |
+| GD-T07 | NOT_ELIGIBLE without assignment and non-zero weight | Reject |
+| GD-T08 | Vote by NOT_ELIGIBLE participant | Reject |
+| GD-T09 | Vote applied_weight differs from snapshot | Reject |
+| GD-T10 | Vote after deadline or after close | Reject |
+| GD-T11 | Vote change/withdraw | Close previous version and create next contiguous version atomically |
+| GD-T12 | Overlapping/gapped vote version intervals | Reject |
+| GD-T13 | Vote option absent from original options or removed by Draw | Reject |
+| GD-T14 | Invalid Draw candidate/selected_candidate pairing | Reject |
+| GD-T15 | Draw commitment mismatch / replay mismatch | Reject |
+| GD-T16 | More-than-two-way tie | One ELIMINATE_OPTION Draw and round increment atomically |
+| GD-T17 | Two-way tie | TIE_WINNER Draw closes Decision with selected winner |
+| GD-T18 | New round | Same snapshot and deadline; prior-round votes excluded |
+| GD-T19 | No quorum at common deadline | CLOSED without winner |
+| GD-T20 | Concurrent vote updates for one participant | Exactly one current version |
+| GD-T21 | Concurrent vote update and close/draw | Serialized; no vote accepted after close/deadline |
+| GD-T22 | AuditEvent failure during open/close/draw | Entire command transaction rolls back |
+
+## 5. MySQL 8.4 test plan requirements
+
+After status/JSON decisions and SQLite command probes:
+- Project/Decision anchor lock order must be explicit and common to every Governance command.
+- Use separate InnoDB connections to race vote updates, vote-vs-close, draw-vs-vote and draw-vs-close.
+- Verify interval continuity, no-overlap and one-current-version constraints under concurrent updates.
+- Force AuditEvent failures and deadlocks; retry the whole command transaction.
+- Preserve the exact MySQL patch version, isolation level, transaction timeline and before/after rows.
+
+## 6. Questions requiring model approval before DDL changes
+
+1. **GD-01 status catalogue:** accept DRAFT / OPEN / CLOSED as the complete status list, with no CANCELLED state for MVP?
+2. **GD-03 options JSON:** accept a versioned object root with `schema_version` and an `options` array of unique stable option keys and labels?
+3. **GD-04 eligibility codes:** confirm exactly ELIGIBLE / NOT_ELIGIBLE?
+4. **GD-02 closed result:** require a structured result for every CLOSED Decision, including an explicit NO_WINNER outcome when quorum is not reached?
+
+No schema changes for GovernanceDecision/Vote/Draw are made until these points are confirmed.
