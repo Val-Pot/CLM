@@ -419,3 +419,10 @@ CHECK constraints должны гарантировать, что ровно о�
 - Project anchor сериализует все согласованные Project-scoped commands; обход command service/anchor запрещён. Межпроектные команды должны брать несколько Project anchors в порядке project_id BINARY(16) ascending до любых дочерних locks.
 
 Этот порядок заменяет прежнюю неполную формулу `PROJECT → WORK_LOG_CORRECTION → PROJECT_PARTICIPANT_ROLE`. Он не меняет PT-03 whitelist; он добавляет Reviewer lifecycle после PT-03 resource classes.
+
+
+## MySQL 8.4 isolated Reviewer DDL verification
+
+An isolated six-table fixture derived from the candidate WorkLog/Correction/ReviewerAssignment design passed on MySQL **8.4.13** in GitHub Actions workflow run **#7** (run ID **49890710235**, commit `695c00b7bc76bbbc6c8f800aab97acd7baf82442`). Verified: same-Project composite FKs, enforced CHECKs, STORED generated active-correction key, UNIQUE active assignment, revocation all-or-none/order checks, duplicate active assignment rejection, and two-session concurrency serialization by the unique key. A forced failure after revoking the old assignment also proved transaction rollback restored the old active assignment and did not leave a replacement.
+
+This is bounded engine evidence for the isolated DDL only. It does not prove full-schema DDL compatibility, runtime ACL/Reviewer authority, active membership/role checks, CO-02, or complete review-command atomicity. Production DDL remains pending.
