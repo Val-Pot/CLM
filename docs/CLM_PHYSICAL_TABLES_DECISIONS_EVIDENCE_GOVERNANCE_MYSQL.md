@@ -221,7 +221,7 @@
 | subject | VARCHAR(200) | NO | |
 | description | LONGTEXT | YES | |
 | options | JSON | NO | Object: `schema_version=1`, непустой `options` array; каждый элемент `{key,label}`, key уникален и стабилен, label непустой |
-| current_round_no | INT UNSIGNED | NO | >= 1; default 1 |
+| current_round_no | TINYINT UNSIGNED | NO | 1–10; default 1 |
 | status | VARCHAR(32) ASCII | NO | `DRAFT` / `OPEN` / `CLOSED`; переходы DRAFT→OPEN→CLOSED, без CANCELLED в MVP |
 | opened_at | DATETIME(6) | YES | UTC; обязателен при открытии |
 | voting_deadline | DATETIME(6) | YES | UTC; срок текущего раунда, обязателен при OPEN |
