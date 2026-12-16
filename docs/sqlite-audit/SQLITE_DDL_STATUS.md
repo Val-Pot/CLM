@@ -486,3 +486,12 @@ The tests deliberately insert invalid rows that the physical schema alone permit
 CI run **#121**, run ID **49885417791**, commit `ee8a4c63a632bc14fac45f247a22a6025ab351b2`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152-FK structural audit and 10 append-only triggers all passed.
 
 Remaining high-priority command probes are WorkLogMeasurement partial/full allocation, ContributionValuation FULL-profile and Project checks, MeasurementRecord profile/rule eligibility, Verification/Acceptance identity and self-acceptance, ACL/delegation and supersession-cycle detection. InnoDB locking/concurrency remains a separate MySQL 8.4 stage.
+
+
+## WorkLogMeasurement command probes — 16.12.2026
+
+Extended semantic smoke with an isolated, FK-enabled fixture for WorkLogMeasurement. It now tests shared Project/Participant/ContributionInput identity, exact Decimal sum of included_quantity against WorkLog.quantity, and NULL-as-full inclusion exclusivity. Positive cases (4 + 5 of 10; one NULL full inclusion) and negative cases (4 + 5 + 2; NULL mixed with another link; cross-Input MeasurementRecord) pass.
+
+CI run **#122**, run ID **49885662315**, commit `4bc91f9023a5b4a4ff744a09d92a5479cf89f8ff`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152-FK structural audit and 10 append-only triggers passed.
+
+See `COMMAND_INVARIANT_TEST_AUDIT.md`. These remain command-predicate tests, not an application service or InnoDB locking/concurrency proof.
