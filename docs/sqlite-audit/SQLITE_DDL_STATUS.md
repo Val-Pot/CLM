@@ -541,6 +541,6 @@ CI run **#138**, run ID **49888189793**, commit `ca95d91da63a52eb889805677a25c1e
 
 ## LedgerCorrection full reversal arithmetic — 16.12.2026
 
-Added exact Python `Decimal` command-predicate checks for full reversal in both quantity/unit and amount/currency forms. Valid positive/negative pairs pass; mismatched magnitudes (+2/-1 HOUR and +12.50/-12.49 EUR) are detected. No DECIMAL precision/scale is assigned; SQLite REAL is not used. The existing dimension guard remains separate.
+Added exact Python `Decimal` command-predicate checks for full-reversal magnitude in both quantity/unit and amount/currency forms. Valid equal-magnitude pairs pass; mismatched magnitudes (+2/-1 HOUR and +12.50/-12.49 EUR) are detected. The probe checks exact absolute-magnitude equality only. Reversal sign direction and permitted `entry_type` transitions remain open and are not inferred from the full-reversal approval. No DECIMAL precision/scale is assigned; SQLite REAL is not used. The existing dimension guard remains separate.
 
 CI run **#140**, run ID **49888525398**, commit `a1bdbd2e141acc67a2e74f431f6333584adb1a78`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152 FK structural checks, 10 append-only triggers and 26 ACL design tests passed. See `COMMAND_INVARIANT_TEST_AUDIT.md`.
