@@ -686,9 +686,9 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   description TEXT,
   options TEXT NOT NULL CHECK (json_valid(options) AND CASE WHEN json_valid(options) THEN
       json_type(options)='object'
-      AND json_type(options,'$.schema_version')='integer'
-      AND json_extract(options,'$.schema_version')=1
-      AND json_type(options,'$.options')='array'
+      AND json_type(options,'$.schema_version') IS 'integer'
+      AND json_extract(options,'$.schema_version') IS 1
+      AND json_type(options,'$.options') IS 'array'
       AND json_array_length(options,'$.options')>0
     ELSE 0 END
   ),
@@ -699,15 +699,15 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   closed_at TEXT CHECK (closed_at IS NULL OR (length(closed_at)=27 AND closed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(closed_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(closed_at,1,19))=substr(closed_at,1,19))),
   result TEXT CHECK (result IS NULL OR (json_valid(result) AND CASE WHEN json_valid(result) THEN
       json_type(result)='object'
-      AND json_type(result,'$.schema_version')='integer'
-      AND json_extract(result,'$.schema_version')=1
-      AND json_extract(result,'$.outcome') IN ('WINNER','NO_WINNER')
+      AND json_type(result,'$.schema_version') IS 'integer'
+      AND json_extract(result,'$.schema_version') IS 1
+      AND (json_extract(result,'$.outcome') IS 'WINNER' OR json_extract(result,'$.outcome') IS 'NO_WINNER')
       AND (
-        (json_extract(result,'$.outcome')='WINNER'
-          AND json_type(result,'$.option_key')='text'
+        (json_extract(result,'$.outcome') IS 'WINNER'
+          AND json_type(result,'$.option_key') IS 'text'
           AND length(json_extract(result,'$.option_key'))>0)
         OR
-        (json_extract(result,'$.outcome')='NO_WINNER'
+        (json_extract(result,'$.outcome') IS 'NO_WINNER'
           AND (json_type(result,'$.option_key') IS NULL OR json_type(result,'$.option_key')='null'))
       )
     ELSE 0 END)),
