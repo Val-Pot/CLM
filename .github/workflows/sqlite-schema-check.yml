@@ -1,5 +1,5 @@
 name: SQLite schema validation
-# Global FK target-key and referential-action audit included in semantic smoke tests.
+# Global FK metadata, cross-table command-invariant probes and referential-action audits run in semantic smoke tests.
 # CI rerun after fixing the ProjectDecisionParticipant smoke fixture.
 # Validate append-only guards, ASCII binary codes, ISO currency shape, fixed UTC microseconds, DATE calendar validity, and source VARCHAR/CHAR length limits and per-column NULL parity and binary, boolean, integer, JSON, and unsigned mappings (INT UNSIGNED upper bounds and VARBINARY lengths asserted).
 
