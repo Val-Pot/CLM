@@ -422,3 +422,16 @@ Unified lock order is now fixed in `CLM_PHYSICAL_TABLES_WORKLOG_REVIEW_MYSQL.md`
 Reviewer role/membership termination first discovers affected Correction IDs using current reads after the Project anchor, then locks Correction and assignment rows in PK order before Participant/Role rows. If downstream resources are also changed, their PT-03 locks precede Correction. Cross-Project transactions acquire all Project anchors in ascending binary project_id order before child locks. This closes the prior combined-order question at specification level; implementation deadlock/retry tests remain pending.
 
 No runtime concurrency test has been executed. These are acceptance scenarios for the future MySQL integration suite.
+
+
+## 10. Актуализация статусов после согласования PT-03 и Reviewer lifecycle
+
+Этот раздел имеет приоритет над более ранними промежуточными списками открытых решений выше.
+
+- PT-03 architecture is **USER APPROVED**: краткоживущий Project serialization anchor + persistent lock records with typed resource whitelist. Whitelist: CONTRIBUTION_INPUT, WORK_LOG, MEASUREMENT_RECORD, VERIFICATION_RECORD, ACCEPTANCE, CONTRIBUTION, CONTRIBUTION_VALUATION, LEDGER_ENTRY. Evidence is not a separate lock resource.
+- PT-03 global lock order is **USER APPROVED**: Project anchor → ContributionInput → ContributionInputValue → WorkLog → MeasurementRecord → VerificationRecord → Acceptance → Contribution → ContributionValuation → LedgerEntry; within each type, ascending BINARY(16) PK.
+- Reviewer lifecycle and PT-03 order have been reconciled at specification level. Reviewer Assignment operations use Project → Correction(s) → Participant/Role order, with PT-03 downstream locks acquired before Correction where applicable. Multi-Project commands lock Project anchors in ascending binary project_id order.
+- The remaining PT-03 work is dependency-closure completeness validation against every downstream write command and later MySQL runtime concurrency/deadlock/retry tests. The architecture and global order are not open design choices.
+- PT-11 remains a candidate physical design: generated active key + UNIQUE, nullable composite FK/CHECK feasibility, cross-Project negative tests and reviewer lifecycle race tests are still pending.
+- No MySQL production DDL or runtime tests have been created/executed.
+
