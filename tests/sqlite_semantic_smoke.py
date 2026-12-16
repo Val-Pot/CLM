@@ -394,7 +394,7 @@ must_reject("GovernanceDecision CLOSED requires structured result",decision_sql,
             (bytes([181])*16,)+decision_base[1:8]+("CLOSED",)+("2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",None,None)+decision_base[14:])
 must_reject("GovernanceDecision CLOSED requires explicit NO_WINNER or WINNER result",decision_sql,
             (bytes([182])*16,)+decision_base[1:8]+("CLOSED",)+("2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",'{"schema_version":1,"outcome":"NO_QUORUM"}',None)+decision_base[14:])
-opened_decision=(bytes([183])*16,)+decision_base[1:8]+("OPEN","2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",None,None)+decision_base[14:]
+opened_decision=(bytes([183])*16,)+decision_base[1:8]+("OPEN","2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",None,None,None)+decision_base[14:]
 must_accept("GovernanceDecision valid OPEN lifecycle row",decision_sql,opened_decision)
 must_reject("GovernanceDecision cannot change its fixed deadline", 
             "UPDATE governance_decisions SET voting_deadline=? WHERE governance_decision_id=?",
