@@ -1006,3 +1006,67 @@ CREATE INDEX IF NOT EXISTS ix_governance_electorate_entries_governance_decision_
 CREATE INDEX IF NOT EXISTS ix_governance_electorate_entries_project_participant_id ON governance_electorate_entries (project_participant_id);
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_contribution_input_profile_assignment_current ON contribution_input_profile_assignments (contribution_input_id) WHERE valid_to IS NULL;
+
+
+-- Append-only / immutable records explicitly required by the physical model.
+-- State-bearing entities with permitted lifecycle transitions are intentionally
+-- excluded (for example GovernanceVote, MeasurementRecord and WorkLogCorrection).
+CREATE TRIGGER IF NOT EXISTS trg_audit_events_no_update
+BEFORE UPDATE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'audit_events is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_audit_events_no_delete
+BEFORE DELETE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'audit_events is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ledger_entries_no_update
+BEFORE UPDATE ON contribution_ledger_entries
+BEGIN
+  SELECT RAISE(ABORT, 'contribution_ledger_entries is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ledger_entries_no_delete
+BEFORE DELETE ON contribution_ledger_entries
+BEGIN
+  SELECT RAISE(ABORT, 'contribution_ledger_entries is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_work_log_revisions_no_update
+BEFORE UPDATE ON work_log_revisions
+BEGIN
+  SELECT RAISE(ABORT, 'work_log_revisions is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_work_log_revisions_no_delete
+BEFORE DELETE ON work_log_revisions
+BEGIN
+  SELECT RAISE(ABORT, 'work_log_revisions is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_random_draws_no_update
+BEFORE UPDATE ON governance_random_draws
+BEGIN
+  SELECT RAISE(ABORT, 'governance_random_draws is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_random_draws_no_delete
+BEFORE DELETE ON governance_random_draws
+BEGIN
+  SELECT RAISE(ABORT, 'governance_random_draws is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_electorate_entries_no_update
+BEFORE UPDATE ON governance_electorate_entries
+BEGIN
+  SELECT RAISE(ABORT, 'governance_electorate_entries snapshot is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_electorate_entries_no_delete
+BEFORE DELETE ON governance_electorate_entries
+BEGIN
+  SELECT RAISE(ABORT, 'governance_electorate_entries snapshot is immutable');
+END;
