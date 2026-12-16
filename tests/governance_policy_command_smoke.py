@@ -163,6 +163,12 @@ def run():
        created_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?)""",
       (bytes([75])*16,pid,5,"PUBLISHED",None,'{"schema_version":1}',
        "2026-01-01T00:00:00.000000Z",uid)))
+    expect_reject("DRAFT cannot jump directly to PUBLISHED", lambda: db.execute(
+        "UPDATE governance_policies SET status='PUBLISHED',valid_from=? WHERE governance_policy_id=?",
+        ("2026-02-01T00:00:00.000000Z",candidate)))
+    expect_reject("APPROVED requires decision reference", lambda: db.execute(
+        "UPDATE governance_policies SET status='APPROVED',valid_from=? WHERE governance_policy_id=?",
+        ("2026-02-01T00:00:00.000000Z",candidate)))
 
     db.commit()
     # OPEN and CLOSED-negative decisions cannot approve a new policy.
@@ -235,7 +241,7 @@ def run():
                       (other_prior,)).fetchone()[0] == "2027-01-01T00:00:00.000000Z"
     db.close()
     print("GOVERNANCE_POLICY_COMMAND_SMOKE=PASS")
-    print("CASES=STATUS_CATALOG,DRAFT_NULL_VALID_FROM,APPROVAL_POSITIVE_CLOSED,APPROVAL_OPEN_REJECTED,APPROVAL_NEGATIVE_REJECTED,PROJECT_SCOPE,PREVIOUS_POLICY_LINEAGE,APPROVAL_DECISION_SINGLE_USE,SELF_APPROVAL,FUTURE_PUBLICATION,HALF_OPEN_ADJACENCY,ATOMIC_PREDECESSOR_CLOSURE,AUDIT_ROLLBACK,APPROVED_PUBLISHED_IMMUTABILITY,TERMINAL_DELETE")
+    print("CASES=STATUS_CATALOG,DRAFT_NULL_VALID_FROM,STATUS_TRANSITION_GUARDS,APPROVAL_POSITIVE_CLOSED,APPROVAL_OPEN_REJECTED,APPROVAL_NEGATIVE_REJECTED,PROJECT_SCOPE,PREVIOUS_POLICY_LINEAGE,APPROVAL_DECISION_SINGLE_USE,SELF_APPROVAL,FUTURE_PUBLICATION,HALF_OPEN_ADJACENCY,ATOMIC_PREDECESSOR_CLOSURE,AUDIT_ROLLBACK,APPROVED_PUBLISHED_IMMUTABILITY,TERMINAL_DELETE")
 
 
 if __name__ == "__main__":
