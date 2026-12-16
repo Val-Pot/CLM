@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS projects (
   status TEXT NOT NULL CHECK (status IS NULL OR length(status)<=32),
   created_at TEXT NOT NULL,
   PRIMARY KEY (project_id),
+  UNIQUE (workspace_id, project_id),
   FOREIGN KEY (workspace_id) REFERENCES workspaces (workspace_id)
 );
 
@@ -170,6 +171,7 @@ CREATE TABLE IF NOT EXISTS audit_events (
   PRIMARY KEY (audit_event_id),
   FOREIGN KEY (workspace_id) REFERENCES workspaces (workspace_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (workspace_id, project_id) REFERENCES projects (workspace_id, project_id),
   FOREIGN KEY (actor_user_id) REFERENCES users (user_id),
   FOREIGN KEY (delegation_id) REFERENCES delegations (delegation_id),
   CHECK (delegation_id IS NULL OR project_id IS NOT NULL)
