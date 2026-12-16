@@ -118,3 +118,6 @@ GitHub Actions run #49838162889 завершился SUCCESS на commit b2a0b03
 - ReviewerAssignment: только одно активное назначение на Correction; revoke metadata — все три поля NULL либо все NOT NULL; revoked_at строго позже assigned_at; после отзыва допускается новое активное назначение.
 
 **Граница доказательства:** `REPO_SQLITE`, row-level only. Same-Project FK behavior в этом блоке не тестировался; также не проверены source WorkLog ACTIVE/downstream lock, identity автора, активность Reviewer/роль, права назначающего, CO-02, атомарность назначения/замены/отзыва, role-loss и конкурентные гонки. SQLite partial UNIQUE не доказывает MySQL 8.4 generated-column feasibility.
+
+
+Повторный GitHub Actions run **49874202472** завершился **SUCCESS** на commit `3c51c8f4c009a948f46fbb974792e0be16c62658` (push, ветка `physical/mysql-design`): DDL execution PASS, 54 таблицы, `integrity_check=ok`, `foreign_key_check=PASS`, semantic smoke PASS, включая новые WorkLogCorrection и ReviewerAssignment сценарии. Это SQLite row-level evidence; MySQL 8.4 DDL и транзакционные/конкурентные проверки не выполнялись.
