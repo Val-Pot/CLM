@@ -51,3 +51,5 @@ jobs:
           print(f"INTEGRITY_CHECK={integrity}")
           print(f"FOREIGN_KEY_CHECK=PASS")
           PY
+      - name: Run semantic constraint smoke tests
+        run: python3 tests/sqlite_semantic_smoke.py
