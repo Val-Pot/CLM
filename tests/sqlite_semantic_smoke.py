@@ -1021,9 +1021,6 @@ must_reject(
      fk_ledger_b, "Cross-Project replacement", uid, "2026-01-01T00:00:00Z"),
 )
 
-print("SEMANTIC_SMOKE=PASS")
-print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,VALUATION_LINEAGE")
-
 # Secondary access-path index inventory: exact source-spec column order.
 # Presence is checked here; optimizer plans and write costs are not.
 expected_secondary_indexes = [
@@ -1127,3 +1124,79 @@ if not any(
     raise AssertionError(
         "Missing composite WorkLog → ContributionInput same-Participant FK"
     )
+
+
+# Global FK structural audit: every referenced ordered column tuple must be
+# backed by a PRIMARY KEY or UNIQUE index; no FK may silently cascade.
+fk_count = 0
+for (table_row,) in db.execute(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+):
+    table_name = table_row
+    grouped = {}
+    for row in db.execute(f"PRAGMA foreign_key_list('{table_name}')").fetchall():
+        grouped.setdefault(row[0], []).append(row)
+    for fk_rows in grouped.values():
+        fk_rows.sort(key=lambda row: row[1])
+        parent_table = fk_rows[0][2]
+        child_columns = [row[3] for row in fk_rows]
+        parent_columns = [row[4] for row in fk_rows]
+        if any(not col for col in parent_columns):
+            parent_info = db.execute(
+                f"PRAGMA table_info('{parent_table}')"
+            ).fetchall()
+            parent_columns = [
+                row[1] for row in sorted(
+                    (row for row in parent_info if row[5] > 0),
+                    key=lambda row: row[5],
+                )
+            ]
+        if not child_columns or not parent_columns or len(child_columns) != len(parent_columns):
+            raise AssertionError(
+                f"Malformed FK mapping: {table_name}({child_columns}) -> "
+                f"{parent_table}({parent_columns})"
+            )
+        parent_info = db.execute(
+            f"PRAGMA table_info('{parent_table}')"
+        ).fetchall()
+        parent_column_names = {row[1] for row in parent_info}
+        if not set(parent_columns).issubset(parent_column_names):
+            raise AssertionError(
+                f"FK references missing parent column: {table_name} -> "
+                f"{parent_table}({parent_columns})"
+            )
+        pk_columns = [
+            row[1] for row in sorted(
+                (row for row in parent_info if row[5] > 0),
+                key=lambda row: row[5],
+            )
+        ]
+        unique_targets = [pk_columns] if pk_columns else []
+        for index in db.execute(f"PRAGMA index_list('{parent_table}')").fetchall():
+            if index[2] != 1:
+                continue
+            indexed = [
+                row[2] for row in db.execute(
+                    f"PRAGMA index_info('{index[1]}')"
+                ).fetchall()
+            ]
+            if indexed and None not in indexed:
+                unique_targets.append(indexed)
+        if parent_columns not in unique_targets:
+            raise AssertionError(
+                f"FK target is not an exact ordered PK/UNIQUE key: "
+                f"{table_name}({child_columns}) -> "
+                f"{parent_table}({parent_columns})"
+            )
+        for row in fk_rows:
+            if row[5] != "NO ACTION" or row[6] != "NO ACTION":
+                raise AssertionError(
+                    f"Unexpected referential action on {table_name} FK to "
+                    f"{parent_table}: ON UPDATE {row[5]}, ON DELETE {row[6]}"
+                )
+        fk_count += 1
+
+print("SEMANTIC_SMOKE=PASS")
+print("FK_STRUCTURAL_AUDIT=PASS")
+print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
+print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,VALUATION_LINEAGE,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT")
