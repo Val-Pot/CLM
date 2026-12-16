@@ -725,13 +725,14 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
   CHECK (overall_voting_deadline IS NULL OR (opened_at IS NOT NULL AND overall_voting_deadline > opened_at)),
   CHECK (overall_voting_deadline IS NULL OR voting_deadline IS NULL OR voting_deadline <= overall_voting_deadline),
   CHECK (
-    (status='DRAFT' AND opened_at IS NULL AND closed_at IS NULL AND result IS NULL)
+    (status='DRAFT' AND opened_at IS NULL AND voting_deadline IS NULL
+      AND overall_voting_deadline IS NULL AND closed_at IS NULL AND result IS NULL)
     OR
     (status='OPEN' AND opened_at IS NOT NULL AND voting_deadline IS NOT NULL
-      AND closed_at IS NULL AND result IS NULL)
+      AND overall_voting_deadline IS NOT NULL AND closed_at IS NULL AND result IS NULL)
     OR
     (status='CLOSED' AND opened_at IS NOT NULL AND voting_deadline IS NOT NULL
-      AND closed_at IS NOT NULL AND result IS NOT NULL)
+      AND overall_voting_deadline IS NOT NULL AND closed_at IS NOT NULL AND result IS NOT NULL)
   )
 );
 
