@@ -1,7 +1,7 @@
 name: SQLite schema validation
 # Global FK target-key and referential-action audit included in semantic smoke tests.
 # CI rerun after fixing the ProjectDecisionParticipant smoke fixture.
-# Validate append-only UPDATE/DELETE guards and immutable electorate/draw snapshots.
+# Validate append-only guards, binary agreement hashes, and unsigned evidence-size boundaries.
 
 on:
   push:
