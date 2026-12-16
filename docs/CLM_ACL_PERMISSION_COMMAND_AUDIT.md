@@ -540,3 +540,11 @@ The previous statement in §13 that these Python tests had not been run is a his
 
 
 CI run **#131**, run ID **49887673109**, commit `7cf605cdd0df3f93d7bfb31eac4f436fbcc570f4`: **SUCCESS**. Static validator: 57 catalog codes / 57 unique, 57 matrix rows / 57 unique, 93 documented ACL test IDs, 57 manifest permissions, 157 candidate mappings, seed generation disabled, `errors=[]`. All 21 ACL design unit tests passed. This is static cross-artifact validation only; runtime authorization and delegation tests remain NOT EXECUTED.
+
+
+
+### 14.1. Fail-closed validator regression tests
+
+Added five negative unit tests to ensure the static validator rejects: enabling seed generation while grants are candidate; promoting the manifest without approval; permission scope drift; expansion of the DEL-01 transferable permission allowlist; and expansion of the FND-01 role-assignment allowlist.
+
+CI run **#134**, run ID **49887878792**, commit `d7c8e279394fa44375f464277e433fdd5e2814c0`: **SUCCESS**. ACL design unit tests increased from 21 to **26**, all passing. Static validator remains at 57/57 catalog/matrix codes, 93 documented test IDs, 57 manifest permissions, 157 candidate grants, seed generation disabled and zero validation errors. No runtime ACL behavior is proven.
