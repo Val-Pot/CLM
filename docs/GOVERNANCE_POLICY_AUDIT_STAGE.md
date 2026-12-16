@@ -9,7 +9,7 @@
 | Evidence level | Current evidence | Result |
 |---|---|---|
 | Static specification review | ER Model §10.1; MySQL physical table spec §9; command test matrix §6; correction register COR-CMD-023 / PD-08 | PARTIAL; gaps listed below |
-| SQLite row/logic probes | `governance_policies` row checks and half-open interval command predicate in `tests/sqlite_semantic_smoke.py`; prior CI #143 noted in the matrix | PARTIAL PASS for interval predicate only; approval/publication lifecycle not tested |
+| SQLite row/logic probes | `tests/sqlite_semantic_smoke.py` and `tests/governance_policy_command_smoke.py`; GitHub Actions #157 | PASS for the implemented SQLite command probe cases; concurrency is not proven |
 | MySQL 8.4 engine | Existing engine suite is Reviewer Assignment only | NOT TESTED for GovernancePolicy |
 
 ## 2. Confirmed consistent rules
@@ -122,7 +122,7 @@ The user approved all three proposed model decisions:
 
 Implemented on this branch:
 - SQLite GovernancePolicy status CHECK and draft-only NULL valid_from rule.
-- SQLite lifecycle triggers: approved/published content immutability, controlled APPROVED → PUBLISHED transition, one-time published predecessor valid_to closure, and delete protection outside DRAFT.
+- SQLite lifecycle triggers: allowed status transition graph, approval preconditions, approved/published content immutability, controlled APPROVED → PUBLISHED transition, one-time published predecessor valid_to closure, and delete protection outside DRAFT.
 - New executable command-level probe: `tests/governance_policy_command_smoke.py`.
 - Workflow step added for the new probe.
 - MySQL correction register entry COR-CMD-029 added.
