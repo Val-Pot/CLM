@@ -1,0 +1,137 @@
+# CLM — Identity / ACL / Delegation / Governance: command-level acceptance matrix
+
+**Статус:** TEST PLAN / NOT EXECUTED  
+**Основание:** docs/sqlite-audit/IDENTITY_ACL_KEY_FK_AUDIT.md IDA-01…IDA-07; docs/CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md §§4–17; docs/CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md §§9–17.  
+**Граница:** command, seed/configuration and runtime acceptance. Не утверждает недостающие business rules и не создаёт MySQL DDL.
+
+## 1. Row-level SQLite evidence
+
+Run 49878021519 SUCCESS:
+- AuditEvent same Workspace/Project accepted; mismatched pair rejected; Project-only and Workspace-only shapes accepted.
+- GovernanceVote requires a participant in the electorate snapshot through composite FK.
+
+Run 49878123764 SUCCESS:
+- Permission scope limited to WORKSPACE / PROJECT / BOTH.
+- WorkspaceRoleAssignment, ProjectRoleAssignment and VotingWeightAssignment positive interval checks.
+- Delegation object_type/object_id pairing, valid_to > valid_from and revoked_at >= created_at.
+- AuditEvent delegation_id requires project_id.
+- GovernancePolicy version_no > 0, valid interval and approval Decision uniqueness per Project.
+- GovernanceDecision current_round_no >= 1 and voting_deadline > opened_at when both exist.
+- GovernanceElectorateEntry unique participant per Decision and scoped candidate key.
+- GovernanceVote version/round positivity, version identity, one current version, status/value pairing and interval.
+- GovernanceRandomDraw one row per Decision/round, allowed purpose, candidates array, 32-byte seed commitment and bounded revealed seed.
+
+These are REPO_SQLITE tests only. They do not establish MySQL 8.4 compatibility or command-level behavior.
+
+## 2. IDA-01 — AuditEvent / Delegation provenance
+
+For every delegated command, atomically validate:
+1. AuditEvent.project_id is NOT NULL when delegation_id is set.
+2. Delegation belongs to the same Project as the command and AuditEvent.
+3. actor_user_id equals Delegation.delegate_user_id.
+4. action_code maps to the exact Delegation.permission_code.
+5. occurred_at is within [valid_from, valid_to) and before revocation.
+6. object_type/object_id match the delegated object scope; unscoped delegation behavior follows explicit ACL rules.
+7. AuditEvent is inserted in the same transaction as the successful or denied operation, with actual actor and delegation provenance.
+
+Global AuditEvent with both workspace_id and project_id NULL remains a policy question; do not prohibit or allow it by inference.
+
+**Status:** NOT EXECUTED. Composite Workspace/Project FK and project-required-for-delegation are SQLite row-level PASS; cross-table provenance is not.
+
+## 3. IDA-02 / IDA-03 — Membership and role assignment lifecycle
+
+Required scenarios:
+- Active WorkspaceMember uniqueness for (workspace_id,user_id).
+- Active ProjectParticipant uniqueness for (project_id,user_id).
+- Historical re-entry creates a new row; old membership/participation row cannot be reactivated.
+- Assignment requires active parent membership/participation.
+- Assigning actor has required permission; self-escalation is rejected.
+- Same role intervals cannot overlap for one member/participant.
+- Leave/termination closes dependent active role assignments atomically.
+- Concurrent assignments for overlapping intervals: at most one transaction commits.
+
+**Blocking decisions:** exact ACTIVE definition (status vs left_at) and MySQL active-key mechanism remain open. Do not add a partial unique rule until those definitions are confirmed.
+
+**Status:** NOT EXECUTED / DESIGN GATE OPEN.
+
+## 4. IDA-04 — Delegation authority, lifecycle and scope
+
+Required scenarios:
+- Delegator is an active ProjectParticipant in delegation.project_id.
+- Delegator has the authority to grant the exact permission_code.
+- Permission scope is PROJECT; WORKSPACE-only permissions are rejected.
+- Delegate receives no wider authority than delegator can transfer.
+- Self-delegation, self-escalation and subdelegation are rejected.
+- Object scope is either unscoped (both fields NULL) or both fields set; object belongs to the same Project and matches object_type.
+- valid_to is exclusive; revoked_at ends authority immediately.
+- Every delegated operation revalidates permission, interval, revocation, Project, action and object scope.
+- Duplicate/overlapping delegation policy is not assumed; exact uniqueness semantics remain an open decision.
+
+**Status:** NOT EXECUTED. Row-level pair/date/revocation checks PASS; authority and object ownership remain command-level.
+
+## 5. IDA-05 / IDA-07 — Workspace assignment authorship and role-permission scope
+
+- Resolve whether WorkspaceRoleAssignment.assigned_by_user_id is mandatory or whether a system/initiating actor may be represented another way. Do not change NULLability until source semantics are confirmed.
+- Validate seed/configuration: ProjectRolePermission accepts only PROJECT or BOTH; WorkspaceRolePermission accepts only WORKSPACE or BOTH.
+- BOTH is not a global grant. Each command still requires a concrete Workspace or Project context.
+- Reject any role-permission seed row whose Permission.scope_type is incompatible.
+- Validate complete role → permission matrix against the approved Access Model; do not infer permissions from role names.
+
+**Status:** NOT EXECUTED / assigned_by nullability OPEN / seed validator absent.
+
+## 6. GovernancePolicy publication and lifecycle
+
+- version_no starts at 1; versions for a Project do not overlap; at most one Policy is active at a time.
+- New version is approved by a closed positive GovernanceDecision under the previously active Policy, not by itself.
+- approved_by_decision_id belongs to the same Project and is used for at most one new Policy version.
+- Policy becomes immutable after approval/publication; changes create a new version.
+- Future valid_from is supported; previous Policy closes at new valid_from.
+- Permission governance.policy.manage and AuditEvent are checked and written atomically.
+- decision_rules JSON is validated against a versioned schema; backward compatibility is tested.
+
+**Status:** PARTIAL row-level PASS; publication/overlap/approval semantics NOT EXECUTED.
+
+## 7. GovernanceDecision / Electorate / Vote
+
+### Open Decision and snapshot
+- Decision references exact GovernancePolicy version.
+- opened_at and voting_deadline are set for OPEN; deadline > opened_at.
+- Electorate snapshot includes eligible and not-eligible participants according to the Policy; snapshot is immutable after opening.
+- applied_weight is copied from the applicable VotingWeightAssignment; NOT_ELIGIBLE without assignment stores zero.
+- Every participant appears at most once in a Decision snapshot.
+
+### Vote lifecycle
+- Only ELIGIBLE snapshot participants may vote.
+- applied_weight equals the frozen snapshot, never current weight assignment.
+- Vote/withdraw/change only before deadline and while Decision is OPEN.
+- Each logical (Decision,round,participant) has one current version; versions have non-overlapping contiguous intervals.
+- ACTIVE requires a valid option key or ABSTAIN; WITHDRAWN requires vote_value NULL.
+- Option key is validated against immutable options minus options removed by completed Draws.
+- New round reuses same electorate snapshot and deadline; prior-round votes do not count.
+- Concurrent vote updates serialize under Decision anchor; exactly one current version remains.
+
+**Status:** Row-level keys/status/shape/FK checks PASS. Eligibility, snapshot immutability, weight equality, intervals, deadline and option semantics NOT EXECUTED.
+
+## 8. GovernanceRandomDraw
+
+- One Draw per completed Decision/round.
+- draw_purpose is TIE_WINNER or ELIMINATE_OPTION; selected_candidate belongs to canonical candidates array.
+- Commitment is SHA-256 with domain separation and Project/Decision/round context.
+- Before reveal, verify commitment; after safe reveal, independently reproduce selection using algorithm_id/version, revealed_seed and canonical candidate order.
+- Seed is not stored openly before completion; reveal occurs only when safe.
+- For >2 options tied at maximum, eliminate exactly one and start next round; for two tied options, select winner.
+- Draw record is immutable; AuditEvent and Decision transition are atomic.
+
+**Status:** Row-level shape/uniqueness PASS; cryptographic replay, reveal policy and state transitions NOT EXECUTED.
+
+## 9. Execution prerequisites
+
+- Approved ACTIVE definition for WorkspaceMember and ProjectParticipant.
+- Confirmed WorkspaceRoleAssignment.assigned_by_user_id semantics.
+- Full approved role → permission seed matrix and permission scope validator.
+- Exact delegation transfer/subdelegation/object-scope rules.
+- Explicit policy for global AuditEvent rows.
+- Versioned JSON schemas and canonicalization rules.
+- Executable command service and MySQL 8.4 multi-connection test environment.
+
+Do not simulate these command tests with isolated INSERT statements. Until the command/seed/runtime layers exist, all scenarios above remain NOT VERIFIED.
