@@ -673,25 +673,25 @@ UNIQUE(project_id, version_no). Политика относится к одно�
 - decision_type;
 - subject;
 - description;
-- options — исходный полный набор вариантов решения;
+- options — исходный полный набор вариантов решения; JSON object `schema_version=1`, `options` — непустой массив объектов с уникальными стабильными `key` и непустым `label`;
 - current_round_no — текущий номер раунда, начиная с 1;
 - status;
 - opened_at;
 - voting_deadline — обязательный для открытого голосования;
 - closed_at — nullable;
-- result — nullable;
+- result — nullable до закрытия; при `CLOSED` обязателен versioned object `schema_version=1` с `outcome=WINNER` и `option_key`, либо `outcome=NO_WINNER` без `option_key`;
 - close_reason — nullable;
 - created_by_user_id — FK → USER;
 - closed_by_user_id — FK → USER, nullable (NULL для автоматического закрытия системой).
 
-Решение фиксирует тип вопроса и версию политики, по которой проводится голосование. Допуск участников определяется типом решения и зафиксированной версией политики; наличие участия или веса само по себе не даёт права голосовать по любому вопросу.
+Жизненный цикл: `DRAFT → OPEN → CLOSED`; отмена отдельным статусом в MVP не предусмотрена. `DRAFT` не имеет `opened_at`/`closed_at`; `OPEN` требует `opened_at` и `voting_deadline > opened_at`, но не имеет `closed_at`/`result`; `CLOSED` требует `closed_at` и структурированный `result`. `opened_at` и `voting_deadline` фиксируются при открытии; закрытое решение терминально. Решение фиксирует тип вопроса и версию политики, по которой проводится голосование. Допуск участников определяется типом решения и зафиксированной версией политики; наличие участия или веса само по себе не даёт права голосовать по любому вопросу.
 
 ### 10.4. GOVERNANCE_ELECTORATE_ENTRY
 - governance_electorate_entry_id — PK;
 - governance_decision_id — FK → GOVERNANCE_DECISION;
 - project_participant_id — FK → PROJECT_PARTICIPANT;
 - applied_weight — вес участника, зафиксированный при открытии решения;
-- eligibility_status — результат допуска к данному решению;
+- eligibility_status — `ELIGIBLE` или `NOT_ELIGIBLE`;
 - eligibility_reason — основание включения или исключения;
 - captured_at.
 
