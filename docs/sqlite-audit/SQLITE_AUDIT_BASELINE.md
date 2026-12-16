@@ -62,3 +62,14 @@ A TCP probe from the current execution environment to 93.123.30.209:3306 returne
 - SQLite copy/generator: NOT CREATED, as required before checkpoint A.
 
 No source database changes were made.
+
+
+## Follow-up after baseline: read-only extractor prepared
+
+A guarded local runner is now stored in:
+- tools/mysql_audit/inventory_readonly.py
+- tools/mysql_audit/README.md
+
+It requires a matching CA file and TLS certificate identity verification, refuses any database name other than valpotapov, starts a READ ONLY transaction, and reads INFORMATION_SCHEMA plus SHOW CREATE definitions. It does not query application rows and contains no DDL/DML. Credentials are read from process environment; the README gives an interactive PowerShell password prompt and removes the environment variable after execution.
+
+The runner has **not** been executed against the source database because the current runtime still receives TCP Connection refused at 93.123.30.209:3306. Its execution on the Windows machine with network access is pending. Do not treat the script's existence as a successful inventory.
