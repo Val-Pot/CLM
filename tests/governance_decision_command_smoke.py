@@ -95,6 +95,16 @@ def seed(n=1, option_keys=("A", "B", "C")):
                 "policy": policy, "decision": decision, "participants": participants}
 
 
+def assign_weights(db, ctx, values, valid_from=T0, valid_to=None):
+    for i, (participant_id, weight) in enumerate(values.items()):
+        db.execute("""INSERT INTO voting_weight_assignments
+            (voting_weight_assignment_id,project_participant_id,weight,valid_from,valid_to,
+             assigned_by_user_id,reason,created_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (ident(170+i),participant_id,str(weight),valid_from,valid_to,
+             ctx["user"],"Command smoke fixture",T0))
+
+
 def open_decision(db, ctx, roster, eligibility, weights, opened_at, deadline,
                   actor_id=None, fail_audit=False):
     """Open and snapshot a caller-supplied, policy-evaluated roster atomically."""
@@ -112,18 +122,21 @@ def open_decision(db, ctx, roster, eligibility, weights, opened_at, deadline,
             raise CommandError("roster must be non-empty and unique")
         if set(eligibility) != set(roster_ids):
             raise CommandError("eligibility result must cover the complete roster")
-        if set(weights) - set(roster_ids):
-            raise CommandError("weight source contains participant outside roster")
         for participant_id, user_id in roster:
             state = eligibility[participant_id]
             if state not in ("ELIGIBLE", "NOT_ELIGIBLE"):
                 raise CommandError("unknown eligibility state")
-            raw_weight = Decimal(str(weights.get(participant_id, "0")))
-            if raw_weight < 0:
-                raise CommandError("weight cannot be negative")
-            if state == "ELIGIBLE" and raw_weight <= 0:
-                raise CommandError("eligible participant requires positive frozen weight")
-            if state == "NOT_ELIGIBLE":
+            effective = db.execute("""SELECT weight FROM voting_weight_assignments
+                WHERE project_participant_id=? AND valid_from<=?
+                  AND (valid_to IS NULL OR valid_to>?)""",
+                (participant_id, opened_at, opened_at)).fetchall()
+            if state == "ELIGIBLE":
+                if len(effective) != 1:
+                    raise CommandError("eligible participant must have exactly one effective weight assignment")
+                raw_weight = Decimal(effective[0][0])
+                if raw_weight <= 0:
+                    raise CommandError("eligible participant requires positive frozen weight")
+            else:
                 raw_weight = Decimal("0")
             db.execute("""INSERT INTO governance_electorate_entries
                 (governance_electorate_entry_id,project_id,governance_decision_id,
