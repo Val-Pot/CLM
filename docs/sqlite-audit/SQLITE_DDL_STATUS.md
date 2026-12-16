@@ -111,10 +111,12 @@ GitHub Actions run #49838162889 завершился SUCCESS на commit b2a0b03
 
 ## WorkLogCorrection и ReviewerAssignment — семантическое покрытие
 
-Сверка физической спецификации с актуальной SQLite-схемой показала, что основные row-level CHECK уже присутствовали; пробел был в отсутствии отдельных тестов. Схему не меняли.
+Сверка физической спецификации с актуальной SQLite-схемой выявила два разных случая:
+- ReviewerAssignment: partial UNIQUE index `ux_reviewer_assignment_active_correction` уже существовал; добавлены отдельные positive/negative тесты его поведения и revoke lifecycle.
+- WorkLogCorrection: отсутствовали UNIQUE(source_work_log_id), UNIQUE(replacement_work_log_id), CHECK связи correction_type/replacement и проверки review status/reviewer metadata; эти row-level ограничения добавлены в производную SQLite schema.
 
 Добавлены positive/negative INSERT/UPDATE tests:
-- WorkLogCorrection: REPLACE требует replacement, CANCEL запрещает replacement; неизвестный review status отклоняется; закрытый review требует reviewer/time; reviewer и timestamp парны; NOT_APPLICABLE не допускает reviewer/time.
+- WorkLogCorrection: REPLACE требует replacement, CANCEL запрещает replacement; source и replacement legs уникальны по роли; неизвестный review status отклоняется; закрытый review требует reviewer/time; reviewer и timestamp парны; NOT_APPLICABLE не допускает reviewer/time.
 - ReviewerAssignment: только одно активное назначение на Correction; revoke metadata — все три поля NULL либо все NOT NULL; revoked_at строго позже assigned_at; после отзыва допускается новое активное назначение.
 
 **Граница доказательства:** `REPO_SQLITE`, row-level only. Same-Project FK behavior в этом блоке не тестировался; также не проверены source WorkLog ACTIVE/downstream lock, identity автора, активность Reviewer/роль, права назначающего, CO-02, атомарность назначения/замены/отзыва, role-loss и конкурентные гонки. SQLite partial UNIQUE не доказывает MySQL 8.4 generated-column feasibility.
@@ -135,3 +137,8 @@ GitHub Actions run #49838162889 завершился SUCCESS на commit b2a0b03
 
 
 LedgerCorrection expanded semantic smoke — GitHub Actions run **49874464060**: **SUCCESS** on test commit `0f5b3532c85dce706ab81d594eb1bf824c12b5e0`. DDL execution, 54 tables, integrity/FK checks and semantic smoke all passed. Covered optional replacement, replacement-as-next-source and duplicate replacement role. This remains row-level SQLite evidence only; current-effective-source, full reversal dimensions/signs and atomic transaction remain unverified.
+
+
+Повторный полный прогон после устранения ошибок тестовых фикстур: GitHub Actions run **49874541373** завершился **SUCCESS** на commit `b62c2c33480c4684f7a0569be1a5bc17a31e4ce8`. DDL execution PASS, 54 таблицы, integrity_check=ok, foreign_key_check=PASS, semantic smoke PASS. Отдельный schema-only run **49874517443** также SUCCESS на commit `88d9694d2c0ae479750b79a6b0912d2f824d17bf`.
+
+SQLite evidence не закрывает MySQL 8.4 DDL feasibility, same-Project command paths, Reviewer role/permission/CO-02, WorkLog source state, atomic lifecycle transitions и concurrent assignment/revocation races.
