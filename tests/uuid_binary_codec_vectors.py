@@ -42,7 +42,7 @@ assert canonical[:6].hex() == "01890f3e7c00"
 assert canonical[6] >> 4 == 7
 assert canonical[8] >> 6 == 2
 
-for invalid in (b"", b"\\x00" * 15, b"\\x00" * 17):
+for invalid in (b"", bytes(15), bytes(17)):
     try:
         decode_uuid_binary(invalid)
     except ValueError:
