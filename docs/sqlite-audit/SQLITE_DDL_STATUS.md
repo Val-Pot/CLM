@@ -132,3 +132,6 @@ GitHub Actions run #49838162889 завершился SUCCESS на commit b2a0b03
 - ранее проверенные запреты повторного source/reversal и совпадения legs в одной correction сохранены.
 
 Тесты ограничены UNIQUE/CHECK semantics. Они не доказывают, что source является текущей effective entry, что reversal полностью компенсирует source, что совпадают participant/balance_type/unit/currency, либо что знаки совместимы с entry_type. Эти правила остаются COR-CMD-006/007 и требуют транзакционного command layer; точная формула знака остаётся OPEN.
+
+
+LedgerCorrection expanded semantic smoke — GitHub Actions run **49874464060**: **SUCCESS** on test commit `0f5b3532c85dce706ab81d594eb1bf824c12b5e0`. DDL execution, 54 tables, integrity/FK checks and semantic smoke all passed. Covered optional replacement, replacement-as-next-source and duplicate replacement role. This remains row-level SQLite evidence only; current-effective-source, full reversal dimensions/signs and atomic transaction remain unverified.
