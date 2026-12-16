@@ -343,6 +343,7 @@ def main():
     roster = c["participants"]
     eligibility = {roster[0][0]:"ELIGIBLE",roster[1][0]:"ELIGIBLE",roster[2][0]:"NOT_ELIGIBLE"}
     weights = {roster[0][0]:"2.0",roster[1][0]:"1.0",roster[2][0]:"9.0"}
+    assign_weights(db,c,{roster[0][0]:"2.0",roster[1][0]:"1.0",roster[2][0]:"9.0"})
     open_decision(db,c,roster,eligibility,weights,T0,T2)
     rows = db.execute("""SELECT eligibility_status,applied_weight FROM governance_electorate_entries
         WHERE governance_decision_id=? ORDER BY project_participant_id""",(c["decision"],)).fetchall()
@@ -357,6 +358,7 @@ def main():
 
     # Open failure after snapshot insertion rolls back both decision and snapshot.
     db2,c2=seed(2)
+    assign_weights(db2,c2,{p[0]:"1.0" for p in c2["participants"]})
     expect_reject("AuditEvent failure rolls back opening",
         open_decision,db2,c2,c2["participants"],
         {p[0]:"ELIGIBLE" for p in c2["participants"]},
@@ -376,6 +378,7 @@ def main():
     # Vote lifecycle: eligible only, frozen weight, version chain, withdrawal, deadline.
     db4,c4=seed(4)
     p0,p1,p2=c4["participants"]
+    assign_weights(db4,c4,{p0[0]:"2",p1[0]:"1",p2[0]:"9"})
     open_decision(db4,c4,c4["participants"],
         {p0[0]:"ELIGIBLE",p1[0]:"ELIGIBLE",p2[0]:"NOT_ELIGIBLE"},
         {p0[0]:"2",p1[0]:"1",p2[0]:"0"},T0,T2)
@@ -396,6 +399,7 @@ def main():
     # Unique winner and explicit no-quorum close.
     db5,c5=seed(5,("A","B"))
     q0,q1,q2=c5["participants"]
+    assign_weights(db5,c5,{q0[0]:"2",q1[0]:"1",q2[0]:"9"})
     open_decision(db5,c5,c5["participants"],{q0[0]:"ELIGIBLE",q1[0]:"ELIGIBLE",q2[0]:"NOT_ELIGIBLE"},
         {q0[0]:"2",q1[0]:"1",q2[0]:"0"},T0,T2)
     cast_vote(db5,c5,q0[0],"A",T1)
@@ -407,6 +411,7 @@ def main():
 
     db6,c6=seed(6,("A","B"))
     z0,z1,z2=c6["participants"]
+    assign_weights(db6,c6,{z0[0]:"1"})
     open_decision(db6,c6,c6["participants"],{z0[0]:"ELIGIBLE",z1[0]:"NOT_ELIGIBLE",z2[0]:"NOT_ELIGIBLE"},
         {z0[0]:"1",z1[0]:"0",z2[0]:"0"},T0,T2)
     assert close_or_advance(db6,c6,T2,"1.1")=="CLOSED_NO_WINNER"
@@ -418,6 +423,7 @@ def main():
     # same snapshot and deadline are retained; next round votes use only new round.
     db7,c7=seed(7,("A","B","C"))
     x0,x1,x2=c7["participants"]
+    assign_weights(db7,c7,{x0[0]:"1",x1[0]:"1",x2[0]:"1"})
     open_decision(db7,c7,c7["participants"],{x0[0]:"ELIGIBLE",x1[0]:"ELIGIBLE",x2[0]:"ELIGIBLE"},
         {x0[0]:"1",x1[0]:"1",x2[0]:"1"},T0,T2)
     cast_vote(db7,c7,x0[0],"A",T1)
@@ -440,6 +446,7 @@ def main():
     # A two-way maximum tie uses TIE_WINNER draw and closes.
     db8,c8=seed(8,("A","B"))
     y0,y1,y2=c8["participants"]
+    assign_weights(db8,c8,{y0[0]:"1",y1[0]:"1",y2[0]:"9"})
     open_decision(db8,c8,c8["participants"],{y0[0]:"ELIGIBLE",y1[0]:"ELIGIBLE",y2[0]:"NOT_ELIGIBLE"},
         {y0[0]:"1",y1[0]:"1",y2[0]:"0"},T0,T2)
     cast_vote(db8,c8,y0[0],"A",T1)
@@ -452,6 +459,7 @@ def main():
     # Audit failure during close/advance rolls back state and draw rows.
     db9,c9=seed(9,("A","B"))
     r0,r1,r2=c9["participants"]
+    assign_weights(db9,c9,{r0[0]:"1",r1[0]:"1",r2[0]:"9"})
     open_decision(db9,c9,c9["participants"],{r0[0]:"ELIGIBLE",r1[0]:"ELIGIBLE",r2[0]:"NOT_ELIGIBLE"},
         {r0[0]:"1",r1[0]:"1",r2[0]:"0"},T0,T2)
     cast_vote(db9,c9,r0[0],"A",T1)
