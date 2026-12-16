@@ -343,3 +343,10 @@ CI run **#51** (49878613052) на schema commit `da39a75ad2abc30faf6ee5bbd87f4bd
 CI run **#60** (49879195037), commit `6935582124c317528dafbd7c508750428952ffee`: **SUCCESS**. DDL validation PASS; semantic smoke PASS; `FK_STRUCTURAL_AUDIT=PASS`; проверено **152 FK constraints**. Также исправлен тестовый сценарий ProjectDecisionParticipant: подтверждение участника теперь моделируется UPDATE существующей строки, а не второй INSERT, противоречащий UNIQUE ключу.
 
 Детали и перечень отношений, которые остаются command-/transaction-level или требуют отдельного решения: `docs/sqlite-audit/KEY_FK_AUDIT.md`. Эта проверка подтверждает структурную корректность всех объявленных SQLite FK, но не означает автоматической полноты переноса всех prose-level отношений спецификаций. MySQL 8.4 DDL и concurrency tests не выполнялись.
+
+
+## CHECK / row-level invariant audit — 16.12.2026
+
+Проведена статическая инвентаризация 380 CHECK выражений в 54 таблицах SQLite относительно пяти физических спецификаций. Создан `docs/sqlite-audit/CHECK_CONSTRAINT_AUDIT.md`: перечислены уже представленные row-local ограничения и отдельно выделены cross-table, cross-row, ACL, lifecycle и transaction invariants, которые CHECK не может надёжно обеспечить.
+
+Новых CHECK/DDL в этом проходе не добавлял: оставшиеся кандидаты зависят от незакрытого каталога статусов GovernancePolicy, точной области append-only защиты или транзакционных правил. В частности, нет триггеров (0); необходимо отдельно определить защиту AuditEvent, LedgerEntry, WorkLogRevision и других исторических таблиц, не блокируя разрешённые статусные переходы.
