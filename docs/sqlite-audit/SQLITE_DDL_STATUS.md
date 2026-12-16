@@ -513,3 +513,12 @@ See `COMMAND_INVARIANT_TEST_AUDIT.md`. These tests exercise command predicates o
 Added command-level probes for actor Project membership, Participant-to-User correspondence and self-verification/self-acceptance exclusion. Valid external actor passes; mismatched User/Participant and self-acceptance are detected. Full reviewer/decider ACL remains outside the physical schema.
 
 See `COMMAND_INVARIANT_TEST_AUDIT.md`. CI run #126 passed on commit `d7c67a53741fd94bcc8060006ed9b50f8913c626`; a fresh run is required for the subsequent branch HEAD.
+
+
+## Supersession cycle probes — 16.12.2026
+
+Added recursive-CTE command-predicate tests for five supersession chains: MeasurementRecord, VerificationRecord, Acceptance, Contribution and ContributionValuation. Each chain is tested acyclic, then changed to a multi-row cycle that remains FK-valid and branch-free; the predicate detects it and the fixture is restored.
+
+This confirms that self-FK + self-link CHECK + UNIQUE(supersedes_id) do not alone prevent longer cycles introduced by UPDATE. Cycle validation remains a transaction/command-layer responsibility per the physical specifications.
+
+CI run **#130**, run ID **49887224217**, commit `7cc00f6f06649f5923d5e8a516a5251f15384a9b`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152 FK structural checks and 10 append-only triggers passed. See `COMMAND_INVARIANT_TEST_AUDIT.md`.
