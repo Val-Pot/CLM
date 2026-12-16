@@ -75,3 +75,20 @@ All 41 candidates passed those structural checks and were added as named `ix_*` 
 **ADD TO SQLITE DERIVATIVE:** all 41 explicitly stated index candidates.  
 **COVERED:** none of these exact ordered candidate keys was covered by an existing key/index at the time of audit.  
 **DEFER:** final MySQL index selection and query-plan tuning until representative SQL and MySQL 8.4 test environment are available.
+
+
+## Conditional uniqueness indexes (not part of the 41 secondary access-path candidates)
+
+The SQLite derivative also uses five explicit UNIQUE indexes for conditional or expression-based business invariants:
+
+| Index | Columns / predicate | Invariant |
+|---|---|---|
+| ux_review_item_stage_level | (work_log_correction_id, CASE stage_code when all source IDs are NULL) | At most one stage-level ReviewItem per Correction/stage |
+| ux_reviewer_assignment_active_correction | work_log_correction_id WHERE revoked_at IS NULL | At most one active ReviewerAssignment per Correction |
+| ux_review_lock_active_resource | (resource_type, resource_id) WHERE released_at IS NULL | At most one active lock per typed resource |
+| ux_governance_vote_current | (governance_decision_id, round_no, project_participant_id) WHERE valid_to IS NULL | At most one current vote version per participant/round |
+| ux_contribution_input_profile_assignment_current | contribution_input_id WHERE valid_to IS NULL | At most one current ProfileAssignment per ContributionInput |
+
+These are integrity indexes, not additional secondary query-path candidates in the 41-row matrix. The MySQL 8.4 equivalents must be designed and tested separately; SQLite partial/expression UNIQUE syntax is not mechanically portable.
+
+**Current explicit index count:** 41 secondary access-path indexes + 5 conditional/expression UNIQUE indexes = 46.
