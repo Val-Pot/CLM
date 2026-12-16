@@ -382,7 +382,7 @@ CHECK constraints должны гарантировать, что ровно о�
 - Типы, длина, signedness и collation для всех пар должны совпадать; здесь все scope/id — BINARY(16).
 - Порядок создания: projects → project_participants → work_logs → work_log_corrections → reviewer_assignments; обратные зависимости не вводить.
 - Для nullable revoked_by composite FK корректен при NOT NULL project_id и nullable participant_id; CHECK согласует NULLability с revoked_at/reason.
-- Нужен clean-install DDL test на точной MySQL 8.4 patch version, включая создание FK, отказ cross-project insert, допустимый same-project insert, revoke и replacement. Пока DDL-тест не выполнен, конструкция остаётся candidate, не approved.
+- Focused clean-install DDL smoke для Project/Participant/WorkLog/WorkLogCorrection/ReviewerAssignment выполнен на MySQL 8.4.13: generated STORED active key, UNIQUE active assignment, CHECK enforcement, revocation metadata/time and cross-Project FK assertions passed. Это подтверждает только данный six-table subset. Полный production DDL, ReviewItem/lock registry и транзакционные команды ещё не прошли MySQL engine tests; поэтому вся physical model и transactional design остаются candidate до полного DDL/concurrency gate. Evidence: `docs/mysql84/REVIEWER_SCHEMA_SMOKE.md`.
 
 
 ### 6.3.7. MySQL 8.4 documentation review
@@ -390,7 +390,7 @@ CHECK constraints должны гарантировать, что ровно о�
 Официальная документация MySQL 8.4 подтверждает:
 - InnoDB requires an index for FK columns and referenced columns; referencing a non-UNIQUE parent key is deprecated. Поэтому все referenced pairs `(project_id, entity_id)` должны быть явными UNIQUE candidate keys, а не полагаться на неуникальный индекс. См. [FOREIGN KEY Constraints](https://dev.mysql.com/doc/refman/8.4/en/create-table-foreign-keys.html).
 - Composite FK uses MATCH SIMPLE semantics: if any child component is NULL, the row can pass without a matching parent. Для nullable revoked_by_participant_id это ожидаемо; CHECK должен связывать его NULLability с revoked_at/revocation_reason. См. [CREATE TABLE Statement](https://dev.mysql.com/doc/refman/8.4/en/create-table.html).
-- STORED generated columns can be indexed; generated-column restrictions apply. This supports the proposed shape in principle, but does not replace an executable DDL test for this exact UNIQUE(active_correction_id) definition. См. [Generated Columns](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html).
+- STORED generated columns can be indexed; generated-column restrictions apply. The exact `active_correction_id` STORED generated column plus UNIQUE key was executed and verified in the focused MySQL 8.4.13 Reviewer smoke fixture; this evidence is limited to that subset. См. [Generated Columns](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html) and `docs/mysql84/REVIEWER_SCHEMA_SMOKE.md`.
 - CHECK may reference columns of the same row, including generated columns, but cannot use subqueries or columns from other tables. Therefore same-Project constraints belong in composite FK, while role status/CO-02 remain command-level checks. См. [CHECK Constraints](https://dev.mysql.com/doc/refman/8.4/en/create-table-check-constraints.html).
 
 Документация подтверждает допустимость выбранных механизмов в общем виде; она не доказывает успешность конкретного CREATE TABLE набора. DDL smoke test на MySQL 8.4 LTS остаётся обязательным gate.
