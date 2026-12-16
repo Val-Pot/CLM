@@ -169,6 +169,7 @@ def run():
     open_decision, negative_decision = bytes([76])*16, bytes([77])*16
     insert_decision(db, open_decision, pid, prior, uid, "OPEN", None)
     insert_decision(db, negative_decision, pid, prior, uid, "CLOSED", "REJECTED")
+    db.commit()
     expect_reject("OPEN approval decision", lambda: publish_policy(
         db,candidate,open_decision,uid,"2026-02-01T00:00:00.000000Z"))
     expect_reject("negative approval decision", lambda: publish_policy(
