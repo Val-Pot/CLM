@@ -328,7 +328,7 @@ must_accept("GovernanceVote WITHDRAWN has no value after closing prior version",
 must_reject("GovernanceVote WITHDRAWN forbids value",vote_sql,
             (bytes([181])*16,)+vote_base[1:3]+(bytes([190])*16,)+vote_base[4:7]+("WITHDRAWN","A")+vote_base[9:])
 must_reject("GovernanceVote interval must be positive",vote_sql,
-            (bytes([182])*16,)+vote_base[1:3]+(bytes([191])*16,)+vote_base[4:6]+("2026-01-01T00:00:00Z")+vote_base[7:])
+            (bytes([182])*16,)+vote_base[1:3]+(bytes([191])*16,)+vote_base[4:6]+("2026-01-01T00:00:00Z",)+vote_base[7:])
 
 draw_sql="""INSERT INTO governance_random_draws
 (governance_random_draw_id,governance_decision_id,round_no,draw_purpose,candidates,
