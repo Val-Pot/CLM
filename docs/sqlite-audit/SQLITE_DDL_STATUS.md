@@ -142,3 +142,17 @@ LedgerCorrection expanded semantic smoke — GitHub Actions run **49874464060**:
 Повторный полный прогон после устранения ошибок тестовых фикстур: GitHub Actions run **49874541373** завершился **SUCCESS** на commit `b62c2c33480c4684f7a0569be1a5bc17a31e4ce8`. DDL execution PASS, 54 таблицы, integrity_check=ok, foreign_key_check=PASS, semantic smoke PASS. Отдельный schema-only run **49874517443** также SUCCESS на commit `88d9694d2c0ae479750b79a6b0912d2f824d17bf`.
 
 SQLite evidence не закрывает MySQL 8.4 DDL feasibility, same-Project command paths, Reviewer role/permission/CO-02, WorkLog source state, atomic lifecycle transitions и concurrent assignment/revocation races.
+
+## MeasurementRecord / MethodVersion — FK и lifecycle enforcement audit
+
+Физические спецификации и integrity matrix сверены:
+- MeasurementRecord имеет same-Project composite FK на ContributionInput и composite self-FK, ограничивающий predecessor тем же ContributionInput.
+- Candidate key и UNIQUE(predecessor) обеспечивают одну непосредственную successor-запись; self-link запрещён.
+- После фиксации MeasurementRecord неизменяемы измеренный результат и основание; lifecycle status может меняться на SUPERSEDED.
+- Использованная MethodVersion должна оставаться доступной, а её definition после использования неизменяема.
+- Supersedes chain должна быть линейной и без циклов; cycle detection — транзакционная команда.
+- Применимость MethodVersion зависит от ContributionInput profile и AgreementContributionRule/MeasurementRequired и проверяется при создании MeasurementRecord.
+
+Добавлен отдельный in-memory SQLite fixture с включёнными FK: проверены валидная цепочка supersedes в пределах одного Input, отказ cross-Input predecessor, отказ mismatched Project/Input и запрет удаления MethodVersion, на которую ссылается MeasurementRecord.
+
+**Не реализовано/не доказано:** UPDATE immutability для MeasurementRecord payload; запрет изменения MethodVersion.definition после использования; отсутствие циклов длиной более одного ребра; applicability к Rule/Profile/measurement_required. Не добавлялись triggers: единый enforcement approach для append-only ещё не утверждён. Эти пункты остаются command/trigger design gates, а не row-level PASS.
