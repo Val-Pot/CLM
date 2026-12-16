@@ -1,0 +1,112 @@
+# CLM — Реестр корректировок для переноса в MySQL
+
+**Назначение:** единый журнал всех отклонений, уточнений и ограничений, обнаруженных при построении и проверке производной SQLite-схемы. При возврате к MySQL этот файл используется как обязательный migration checklist, чтобы не повторять аудит с нуля.
+
+**Ветка фиксации:** `physical/mysql-design`  
+**Базовый HEAD при создании:** `6f30b110c81cfde0ad432fb9047b6e71ab027d5b`  
+**Статус:** ACTIVE / INCOMPLETE. Реестр не означает, что Physical ER утверждена или MySQL DDL готов.
+
+## 1. Правила ведения
+
+1. Каждая найденная корректировка получает постоянный ID (например, `COR-REV-001`).
+2. Запись содержит источник требования, обнаруженную проблему, фактическое изменение SQLite, тестовое доказательство и точное действие для MySQL.
+3. Разделять:
+   - **DDL** — PK, UNIQUE, FK, CHECK, generated columns, индексы;
+   - **COMMAND** — межтабличные/межстрочные проверки, транзакционные правила и ACL;
+   - **RUNTIME** — конкурентность, блокировки, retry/deadlock;
+   - **OPEN** — требование или решение ещё не определено.
+4. Указывать уровень доказательства: `REPO_SQLITE`, `MODEL_ONLY`, `TEST_ONLY`, `PROPOSED`, `NOT_VERIFIED`.
+5. Успех SQLite-теста не считать доказательством MySQL 8.4 совместимости. Для MySQL-кандидатов отдельно написать DDL и выполнить positive/negative tests на MySQL 8.4.
+6. Не изменять Physical Model молча. Если спецификация неоднозначна, записать вопрос как OPEN и не придумывать ограничение.
+7. При возврате к MySQL закрывать записи только после проверки реализации и теста на MySQL, а не после переноса текста или SQLite CHECK.
+8. Любое последующее изменение SQLite schema/tests должно добавлять или обновлять запись здесь и ссылаться на commit/CI run.
+
+## 2. Реестр подтверждённых корректировок
+
+| ID | Область | Корректировка / причина | SQLite evidence | MySQL действие | Статус |
+|---|---|---|---|---|---|
+| COR-REV-001 | ReviewItem / REVISED | Исправлена группировка CHECK: source и replacement обязательны одновременно для REVISED на каждой стадии; прежняя группировка фактически ограничивала replacement только Ledger-веткой. | `REPO_SQLITE`; semantic smoke: REVISED positive/negative cases; CI run `49836219002`. | Перенести эквивалентный stage-aware CHECK; отдельно проверить каждую из шести стадий и replacement FK. | PORT_REQUIRED |
+| COR-REV-002 | ReviewItem / rationale | `NO_CHANGE_REQUIRED` и `NOT_APPLICABLE` требуют непустой rationale согласно принятой проверке. | `REPO_SQLITE`; negative/positive smoke; CI run `49837909017`. | MySQL CHECK на decision/rationale; определить критерий непустоты (NULL и пустая строка; whitespace policy отдельно). | PORT_REQUIRED |
+| COR-REV-003 | ReviewItem / pending | Item без decision не может содержать replacement; `NO_EXISTING_RESULT` допускает отсутствие source/replacement. | `REPO_SQLITE`; semantic smoke; CI run `49837909017`. | Перенести CHECK по decision/source/replacement; не спутать с command-level проверкой исходных сущностей. | PORT_REQUIRED |
+| COR-REV-004 | ReviewItem / stage identity | Один source identity на correction/stage и не более одного stage-level item на correction/stage. Для SQLite проверена stage-level уникальность; MySQL physical spec предлагает шесть UNIQUE по source FK и generated nullable stage-level key. | `REPO_SQLITE`; duplicate fixture был исправлен разными correction_id; CI run `49837909017`. | Реализовать candidate: шесть UNIQUE(correction_id, source_<stage>_id) + generated stage-level key + UNIQUE(correction_id, generated key). Проверить поведение NULL/generated columns на MySQL 8.4. | PORT_REQUIRED / MYSQL_DDL_TEST |
+| COR-REV-005 | ReviewItem / reviewer timestamps | Спецификация формулирует reviewed_by/reviewed_at как обязательные при decision != NULL и взаимно связанные. Семантическое правило «тогда и только тогда» требует подтвердить окончательную workflow-команду. | `MODEL_ONLY`; SQLite smoke этого полного lifecycle не доказывает. | Не усиливать CHECK до подтверждения; зафиксировать решение по парности timestamp/reviewer и pending state. | OPEN |
+| COR-REV-006 | ReviewLockRegistry / active uniqueness | Второй активный lock на тот же typed resource запрещён; после release ресурс можно захватить повторно. | `REPO_SQLITE`; positive/negative smoke; CI run `49836219002`. | Перенести active-key uniqueness с учётом MySQL nullable UNIQUE semantics (вероятно generated active resource key/active marker); проверить конкурентный acquire/release на InnoDB. | PORT_REQUIRED / RUNTIME |
+| COR-REV-007 | ReviewLockRegistry / type identity | `resource_type` должен соответствовать ровно своей typed resource ID колонке; несовпадение отклоняется. | `REPO_SQLITE`; negative smoke; CI run `49836219002`. | Перенести whitelist и взаимоисключающие typed-column CHECK; проверить MySQL CHECK и NULL semantics. | PORT_REQUIRED |
+| COR-REV-008 | LedgerEntry / measurement shape | В LedgerEntry ровно одна форма: (quantity, unit) XOR (amount, currency); смешанная, частичная и пустая формы запрещены. | `REPO_SQLITE`; positive/negative smoke; CI run `49836219002`. | Перенести CHECK с явной проверкой обеих пар и NULL; отдельно определить decimal scale/range и code validation. | PORT_REQUIRED |
+| COR-REV-009 | LedgerCorrection / leg identity | Source, reversal и optional replacement leg не могут совпадать между собой; каждая leg не может повторно участвовать в другой correction по соответствующей роли. | `REPO_SQLITE`; positive/negative smoke; CI run `49837909017`. | Перенести distinct-ID CHECK и отдельные UNIQUE(source_entry_id), UNIQUE(reversal_entry_id), UNIQUE(replacement_entry_id); проверить nullable replacement в MySQL. | PORT_REQUIRED |
+| COR-REV-010 | AgreementVersion | version_no > 0; valid_to не раньше valid_from, равные даты разрешены текущей спецификацией. | `REPO_SQLITE`; boundary smoke; CI run `49838162889`. | Перенести CHECK(version_no > 0, valid_to IS NULL OR valid_to >= valid_from); подтвердить на MySQL 8.4. | PORT_REQUIRED |
+| COR-REV-011 | MethodVersion | version_no > 0; UNIQUE(measurement_method_id, version_no); valid_to строго позже valid_from, интервал полуоткрытый [valid_from, valid_to). | `REPO_SQLITE`; boundary/unique smoke; CI run `49838162889`. | Перенести CHECK/UNIQUE; отдельный тест равных границ и NULL valid_to. | PORT_REQUIRED |
+| COR-REV-012 | MeasurementRecord / supersedes | Candidate key (contribution_input_id, measurement_record_id); composite self-FK ограничивает supersedes тем же ContributionInput; self-link запрещён; у predecessor не более одного непосредственного successor. | `REPO_SQLITE`; positive/negative smoke; CI run `49838162889`. | Перенести composite UNIQUE/FK, self-reference CHECK и UNIQUE(supersedes_measurement_record_id); проверить NULL и InnoDB FK/index requirements. | PORT_REQUIRED |
+
+## 3. Правила, обнаруженные, но не доказанные row-level SQLite тестами
+
+| ID | Область | Требуемая проверка | Класс реализации | MySQL migration action | Статус |
+|---|---|---|---|---|---|
+| COR-CMD-001 | WorkLogCorrection | Source WorkLog должна быть ACTIVE и downstream-locked; source/replacement/project/participant/contribution_input согласованы; replacement обязателен только для REPLACE; CANCEL не имеет replacement; corrected_by совпадает с автором source. | COMMAND + часть composite FK/CHECK | Реализовать атомарную correction command под Project anchor; проверить same-Project composite FK, статусы и отсутствие обходного UPDATE. | NOT_VERIFIED |
+| COR-CMD-002 | WorkLogCorrection | При наличии contribution_input correction и review/items создаются атомарно; без input — NOT_APPLICABLE, без items и reviewer/time. | COMMAND | Транзакционный тест rollback/commit для обоих сценариев. | NOT_VERIFIED |
+| COR-CMD-003 | ReviewerAssignment | Не более одного active assignment на correction; revoked_at/revoked_by/revocation_reason либо все NULL, либо все NOT NULL; revoked_at > assigned_at. | DDL candidate + COMMAND | Проверить generated active key + UNIQUE, CHECK парности revoke-полей и временную границу. | MYSQL_DDL_TEST |
+| COR-CMD-004 | ReviewerAssignment | Correction, reviewer, assigner и revoker принадлежат одному Project; назначенный участник активен и имеет Reviewer role; CO-02 исключает автора correction и владельца source WorkLog. | Composite FK + COMMAND/ACL | Composite FK для scope; проверка роли/активности/CO-02 внутри команды под locks. Добавить cross-Project и permission negative tests. | NOT_VERIFIED |
+| COR-CMD-005 | ReviewItem | stage_code соответствует ровно одной source FK; replacement FK разрешён только для соответствующей стадии; для LEDGER source_ledger_entry_id совпадает с LedgerCorrection.source_entry_id. | CHECK + COMMAND | Перенести stage-aware CHECK; межтабличное соответствие проверять транзакционной командой или обоснованным trigger. | NOT_VERIFIED |
+| COR-CMD-006 | LedgerCorrection | Source — текущая effective entry, не уже superseded/corrected; повторное исправление допускается только для текущей replacement leg. | COMMAND | Проверять effective-chain под Project anchor и lock source/current leg; тестировать повторное и устаревшее исправление. | NOT_VERIFIED |
+| COR-CMD-007 | LedgerCorrection | Reversal полностью компенсирует source в той же форме и с теми же Project, Participant, balance_type, unit/currency; replacement optional, но при наличии сохраняет dimensions. | COMMAND | Транзакционная проверка всех dimensions и полной компенсации; формула/правило знака остаётся открытым до утверждения entry_type/sign matrix. | OPEN |
+| COR-CMD-008 | MeasurementRecord | Запрет UPDATE/DELETE после использования MeasurementRecord; неизменяемость результата и basis. | COMMAND/TRIGGER candidate | Сверить append-only policy; выбрать единый enforcement approach и добавить MySQL tests. | NOT_VERIFIED |
+| COR-CMD-009 | MethodVersion | Запрет UPDATE/DELETE MethodVersion после использования. | COMMAND/TRIGGER candidate | Сверить append-only policy; enforcement и concurrency tests. | NOT_VERIFIED |
+| COR-CMD-010 | Supersedes chain | Запрет циклов длиной более одного ребра; self-link CHECK и один immediate successor не исключают более длинный цикл. | COMMAND | Проверять достижимость/отсутствие цикла при добавлении supersedes под сериализацией ContributionInput; тест cycle > 1. | NOT_VERIFIED |
+| COR-CMD-011 | Method applicability | MethodVersion должен быть допустим для AgreementContributionRule / MeasurementRequired и соответствующего MeasurementRecord. | COMMAND | Проверить согласованность правила, версии метода и measurement-required; добавить positive/negative command tests. | NOT_VERIFIED |
+
+## 4. Ранее согласованные MySQL решения, которые нужно перенести отдельно
+
+Это не обязательно дефекты SQLite. Это зафиксированные решения/кандидаты, которые должны попасть в MySQL design checklist:
+
+- **PD-02:** LedgerEntry — взаимоисключающие формы quantity/unit и amount/currency (см. COR-REV-008).
+- **PD-04:** AgreementTerm: HOURLY_RATE использует rate_amount + currency_code; RISK_COEFFICIENT использует risk_coefficient; CHECK исключает смешанное/частичное заполнение. DECIMAL precision/range и полный code inventory не закрыты.
+- **PD-05:** MethodVersion.valid_from/valid_to — DATE, полуоткрытый интервал [valid_from, valid_to).
+- **PD-08:** GovernancePolicy версии не пересекаются; не более одной действующей Policy на Project; новая версия утверждается по действующей ранее Policy; Decision ссылается на конкретную версию.
+- **PD-11:** association tables используют supporting project_id и composite FK; сложные цепочки обеспечиваются транзакционными командами под Project anchor.
+- **PT-03:** единый lock whitelist/order и dependency closure; runtime concurrency/deadlock/retry ещё не доказаны.
+- **PT-04:** JSON object + schema_version, backward-compatible readers; конкретные JSON schemas остаются открытыми.
+- **PT-05:** VARCHAR+CHECK для малых закрытых кодов; lookup tables для расширяемых бизнес-каталогов; полный code inventory остаётся открытым.
+- **PT-08:** seed commitment хранится до завершения; revealed_seed раскрывается после завершения только если безопасно; replay с сохранённым seed/context подтверждает commitment.
+- **PT-11:** Reviewer Assignment — логическая сущность одобрена; generated active key + UNIQUE, nullable composite FK/CHECK feasibility и race tests требуют MySQL-проверки.
+
+## 5. Открытые gates до утверждения MySQL Physical ER / production DDL
+
+- Точные DECIMAL precision, scale, ranges, signs, rounding boundaries.
+- Полный inventory status/action/result/role/permission/BalanceType codes, сверенный с ACL seed matrix.
+- Конкретные JSON schemas: root, required keys, types, enums, version compatibility.
+- UUIDv7 BINARY(16) codec и golden test vectors.
+- PT-03 dependency closure по всем write commands.
+- Полный column/key/FK/CHECK/index audit для 52 subject tables + supporting `balance_types`; технический `review_lock_registry` учитывать отдельно.
+- Ledger entry_type/sign compatibility и формула reversal.
+- Operational retention/deployment details.
+- Проверка ACL и delegation mapping по операциям.
+- MySQL 8.4 DDL compatibility и integration/concurrency tests.
+
+## 6. Подтверждённая база тестирования на момент создания
+
+Последние известные успешные CI результаты (из `docs/sqlite-audit/SQLITE_DDL_STATUS.md`):
+
+- `49836219002` — semantic smoke: UUID, JSON, FK, ReviewItem базовые правила, locks, LedgerEntry XOR.
+- `49837909017` — ReviewItem rationale/pending replacement и LedgerCorrection identity.
+- `49838162889` — AgreementVersion, MethodVersion, MeasurementRecord supersedes.
+- `49838114925` — DDL smoke после изменения схемы.
+
+Эти результаты относятся к соответствующим тестовым commit SHA, а не автоматически к HEAD данного журнала. Перед любым утверждением о текущем CI необходимо проверить GitHub Actions на актуальном HEAD.
+
+## 7. Порядок работы при возврате к MySQL
+
+1. Прочитать Physical Model, все поколоночные спецификации и этот реестр.
+2. Сверить каждую запись с актуальными спецификациями: если источник изменился, не переносить устаревшее решение молча.
+3. Составить MySQL DDL change plan по ID реестра: конкретные таблицы, ограничения, индексы, generated columns, команды и тесты.
+4. Сначала реализовать и проверить MySQL DDL-кандидаты на MySQL 8.4; SQLite использовать только как вспомогательную проверку логики.
+5. Затем реализовать command-level транзакционные правила и concurrency tests.
+6. Закрывать ID только с указанием MySQL commit, теста и результата.
+7. До закрытия всех обязательных gates не объявлять Physical ER/production DDL завершёнными.
+
+## 8. Журнал новых записей
+
+Новые записи добавлять в соответствующий раздел выше, а здесь фиксировать дату/commit и краткую причину обновления.
+
+| Дата | Commit | Изменение |
+|---|---|---|
+| 2026-12-16 | `6f30b110c81cfde0ad432fb9047b6e71ab027d5b` | Первичная консолидация ранее выявленных SQLite корректировок, MySQL migration actions и непроверенных command-level правил. |
