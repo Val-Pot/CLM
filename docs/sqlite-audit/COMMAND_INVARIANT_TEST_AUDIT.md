@@ -174,3 +174,11 @@ CI run **#140**, run ID **49888525398**, commit `a1bdbd2e141acc67a2e74f431f63335
 Added a command predicate that rejects a source LedgerEntry which has already been used as a reversal leg in an earlier correction. A previous replacement leg remains eligible as the next correction's source, as required by the approved correction chain. The negative fixture uses a prior reversal as a new source; the physical FK/UNIQUE constraints accept the row, but the current-source predicate rejects it.
 
 CI run **#142**, run ID **49888864152**, commit `9715fcdf68551f4de575236fae556e2eeae98216`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152 FK structural checks, 10 append-only triggers and 26 ACL design tests passed.
+
+
+
+## 9. GovernancePolicy effective-interval overlap predicate
+
+Added a command-level half-open interval predicate for GovernancePolicy. Tests cover: (1) an overlapping candidate interval in the same Project is detected; (2) the same dates in another Project do not conflict; (3) adjacent intervals `[start, end)` and `[end, next_end)` are accepted. The fixture's `valid_to` is restored after the adjacency probe. This is a predicate test only; it does not provide transactional serialization against concurrent publishers or prove approval/result semantics.
+
+CI run **#143**, run ID **49891661351**, commit `f310a7e6e6ea5a81619516a6d59b3be14d27d5f0`: **SUCCESS**. DDL, 447-column physical parity, UUID vectors, semantic smoke, ACL validator and 21 ACL design tests passed.
