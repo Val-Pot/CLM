@@ -1511,9 +1511,151 @@ for (table_row,) in db.execute(
                 )
         fk_count += 1
 
+# Isolated command-invariant fixture for WorkLogMeasurement. The link table's
+# independent FKs do not prove shared Project/Participant/Input, exact aggregate
+# ceilings, or NULL-as-full exclusivity; those rules belong to the locked command.
+wm_db = sqlite3.connect(":memory:")
+wm_db.execute("PRAGMA foreign_keys=ON")
+wm_db.executescript(DDL)
+
+def wm_accept(label, sql, params=()):
+    try:
+        wm_db.execute(sql, params)
+    except sqlite3.IntegrityError as exc:
+        raise AssertionError(f"{label}: valid row rejected: {exc}") from exc
+
+wm_user, wm_user_b = bytes([10])*16, bytes([11])*16
+wm_workspace, wm_project = bytes([12])*16, bytes([13])*16
+wm_participant, wm_participant_b = bytes([14])*16, bytes([15])*16
+wm_type, wm_method, wm_method_version = bytes([16])*16, bytes([17])*16, bytes([18])*16
+wm_input, wm_input_b = bytes([19])*16, bytes([20])*16
+wm_measurements = [bytes([21+i])*16 for i in range(4)]
+wm_partial_log, wm_full_log = bytes([30])*16, bytes([31])*16
+wm_time = "2026-01-01T00:00:00.000000Z"
+
+for user_id in (wm_user, wm_user_b):
+    wm_accept("WorkLogMeasurement fixture user",
+              "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+              (user_id,"ACTIVE",wm_time))
+wm_accept("WorkLogMeasurement fixture workspace",
+          "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+          (wm_workspace,"WLM fixture","ACTIVE",wm_time))
+wm_accept("WorkLogMeasurement fixture project",
+          "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+          (wm_project,wm_workspace,"WLM project","ACTIVE",wm_time))
+for participant_id,user_id in ((wm_participant,wm_user),(wm_participant_b,wm_user_b)):
+    wm_accept("WorkLogMeasurement fixture participant",
+              "INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",
+              (participant_id,wm_project,user_id,"ACTIVE",wm_time))
+wm_accept("WorkLogMeasurement fixture contribution type",
+          "INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,?)",
+          (wm_type,"WLM_TEST","WLM test","ACTIVE"))
+wm_accept("WorkLogMeasurement fixture method",
+          "INSERT INTO measurement_methods(measurement_method_id,code,name,status) VALUES(?,?,?,?)",
+          (wm_method,"WLM_METHOD","WLM method","ACTIVE"))
+wm_accept("WorkLogMeasurement fixture method version",
+          """INSERT INTO method_versions
+          (method_version_id,measurement_method_id,version_no,status,definition,valid_from,
+           valid_to,created_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?)""",
+          (wm_method_version,wm_method,1,"ACTIVE",'{"schema_version":1}',
+           "2026-01-01",None,wm_time,wm_user))
+for input_id,participant_id,user_id in (
+    (wm_input,wm_participant,wm_user),(wm_input_b,wm_participant_b,wm_user_b)
+):
+    wm_accept("WorkLogMeasurement fixture input",
+              """INSERT INTO contribution_inputs
+              (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+               contribution_type_id,input_kind,description,occurred_at,submitted_at,
+               submitted_by_user_id,status,parameters_json)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+              (input_id,wm_project,participant_id,None,wm_type,"WORK","WLM input",None,
+               wm_time,user_id,"SUBMITTED",'{"schema_version":1}'))
+for idx,measurement_id in enumerate(wm_measurements):
+    input_id = wm_input_b if idx == 3 else wm_input
+    wm_accept("WorkLogMeasurement fixture measurement",
+              """INSERT INTO measurement_records
+              (measurement_record_id,project_id,contribution_input_id,method_version_id,
+               measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+               supersedes_measurement_record_id)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+              (measurement_id,wm_project,input_id,wm_method_version,"1","TASK",
+               wm_time,wm_time,"ACTIVE",wm_user,None))
+for log_id in (wm_partial_log,wm_full_log):
+    wm_accept("WorkLogMeasurement fixture WorkLog",
+              """INSERT INTO work_logs
+              (work_log_id,project_id,project_participant_id,contribution_input_id,
+               created_by_user_id,started_at,ended_at,quantity,unit,created_at,status)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+              (log_id,wm_project,wm_participant,wm_input,wm_user,
+               wm_time,None,"10","HOUR",wm_time,"ACTIVE"))
+
+wm_link_sql = """INSERT INTO work_log_measurements
+(work_log_measurement_id,work_log_id,measurement_record_id,included_quantity)
+VALUES(?,?,?,?)"""
+wm_accept("WorkLogMeasurement partial allocation 4",
+          wm_link_sql,(bytes([40])*16,wm_partial_log,wm_measurements[0],"4"))
+wm_accept("WorkLogMeasurement partial allocation 5",
+          wm_link_sql,(bytes([41])*16,wm_partial_log,wm_measurements[1],"5"))
+wm_accept("WorkLogMeasurement full inclusion",
+          wm_link_sql,(bytes([42])*16,wm_full_log,wm_measurements[0],None))
+
+wm_identity_guard_sql = """
+SELECT wlm.work_log_measurement_id
+FROM work_log_measurements wlm
+JOIN work_logs wl ON wl.work_log_id=wlm.work_log_id
+JOIN measurement_records mr ON mr.measurement_record_id=wlm.measurement_record_id
+WHERE wl.project_id<>mr.project_id
+   OR wl.contribution_input_id<>mr.contribution_input_id
+   OR wl.project_participant_id<>(
+       SELECT ci.project_participant_id FROM contribution_inputs ci
+       WHERE ci.contribution_input_id=mr.contribution_input_id)
+"""
+def wm_command_violations():
+    identity = wm_db.execute(wm_identity_guard_sql).fetchall()
+    totals = []
+    exclusivity = []
+    logs = wm_db.execute("SELECT work_log_id,quantity FROM work_logs").fetchall()
+    for log_id,quantity in logs:
+        rows = wm_db.execute(
+            "SELECT included_quantity FROM work_log_measurements WHERE work_log_id=?",
+            (log_id,)
+        ).fetchall()
+        values = [row[0] for row in rows]
+        if any(value is None for value in values) and len(values)>1:
+            exclusivity.append(log_id)
+        elif values and all(value is not None for value in values):
+            if sum((Decimal(value) for value in values),Decimal("0")) > Decimal(quantity):
+                totals.append(log_id)
+    return identity,totals,exclusivity
+
+def wm_assert_clean(label):
+    violations = wm_command_violations()
+    if any(violations):
+        raise AssertionError(f"{label}: valid WorkLogMeasurement fixture flagged: {violations!r}")
+
+def wm_assert_flags(label, expected_index):
+    violations = wm_command_violations()
+    if not violations[expected_index]:
+        raise AssertionError(f"{label}: expected command invariant violation not detected")
+
+wm_assert_clean("WorkLogMeasurement valid partial and full inclusion shapes")
+# The physical FKs allow an over-allocation; exact Decimal command validation flags it.
+wm_accept("WorkLogMeasurement deliberate partial over-allocation",
+          wm_link_sql,(bytes([43])*16,wm_partial_log,wm_measurements[2],"2"))
+wm_assert_flags("WorkLogMeasurement aggregate exceeds WorkLog quantity",1)
+# NULL means full inclusion and must be the only link for that WorkLog.
+wm_accept("WorkLogMeasurement deliberate mixed full and partial inclusion",
+          wm_link_sql,(bytes([44])*16,wm_full_log,wm_measurements[1],"1"))
+wm_assert_flags("WorkLogMeasurement NULL full inclusion is exclusive",2)
+# Independent FKs permit a link to a different Input's measurement; command guard rejects it.
+wm_accept("WorkLogMeasurement deliberate cross-Input link",
+          wm_link_sql,(bytes([45])*16,wm_partial_log,wm_measurements[3],"1"))
+wm_assert_flags("WorkLogMeasurement shared Project/Participant/Input identity",0)
+wm_db.close()
+
 print("SEMANTIC_SMOKE=PASS")
 print("FK_STRUCTURAL_AUDIT=PASS")
 print("APPEND_ONLY_AUDIT=PASS")
 print(f"APPEND_ONLY_TRIGGERS={trigger_count}")
 print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
-print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
+print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
