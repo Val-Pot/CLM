@@ -382,8 +382,7 @@ def main():
     assign_weights(db2,c2,{p[0]:"1.0" for p in c2["participants"]})
     expect_reject("AuditEvent failure rolls back opening",
         open_decision,db2,c2,c2["participants"],
-        {p[0]:"ELIGIBLE" for p in c2["participants"]},
-        {p[0]:"1.0" for p in c2["participants"]},T0,T2,None,True)
+        {p[0]:"ELIGIBLE" for p in c2["participants"]},T0,T2,None,True)
     assert db2.execute("SELECT status FROM governance_decisions WHERE governance_decision_id=?",
                        (c2["decision"],)).fetchone()[0]=="DRAFT"
     assert db2.execute("SELECT COUNT(*) FROM governance_electorate_entries WHERE governance_decision_id=?",
