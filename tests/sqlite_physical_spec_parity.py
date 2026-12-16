@@ -179,8 +179,7 @@ if not re.search(
     errors.append("ReviewerAssignment active-correction uniqueness equivalent missing")
 
 if errors:
-    raise SystemExit("
-".join(errors))
+    raise SystemExit("\n".join(errors))
 
 print("PHYSICAL_SPEC_PARITY=PASS")
 for name, value in counts.items():
