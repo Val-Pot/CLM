@@ -161,7 +161,7 @@ CI run **#138**, run ID **49888189793**, commit `ca95d91da63a52eb889805677a25c1e
 
 ## 10. LedgerCorrection full reversal arithmetic
 
-The approved MVP policy requires full reversal, not partial reversal. Added exact-arithmetic probes for both quantity/unit and amount/currency forms. A valid correction has reversal value exactly equal to the negative source value. The test uses Python `Decimal` and text-backed fixture values; SQLite `REAL` and numeric casts are not used, and no DECIMAL(p,s) has been selected.
+The approved MVP policy requires full reversal, not partial reversal. Added exact-arithmetic probes for both quantity/unit and amount/currency forms. A valid correction has reversal magnitude exactly equal to the source magnitude. The test uses Python `Decimal` and text-backed fixture values; SQLite `REAL` and numeric casts are not used, and no DECIMAL(p,s) has been selected. The test checks exact equality of absolute magnitudes, not the sign convention. The physical specification explicitly leaves the source/reversal/replacement `entry_type` and sign matrix open; therefore the test does not infer that every reversal is implemented by simply negating a number. Sign direction and allowed entry-type transitions remain a pre-DDL decision.
 
 Positive fixtures: +1 HOUR / -1 HOUR and +10.25 EUR / -10.25 EUR. Negative fixtures: +2 HOUR / -1 HOUR and +12.50 EUR / -12.49 EUR. The current physical FK/row checks accept the deliberately incorrect arithmetic, while the command predicate detects exactly those two violations. Dimension compatibility remains a separate guard (Project, Participant, balance type, unit/currency).
 
