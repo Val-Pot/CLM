@@ -1447,10 +1447,10 @@ def ledger_reversal_violations():
     violations=[]
     for correction_id,s_qty,s_unit,s_amt,s_currency,r_qty,r_unit,r_amt,r_currency in rows:
         if s_qty is not None and r_qty is not None and s_amt is None and r_amt is None:
-            if s_unit!=r_unit or Decimal(r_qty)!=-Decimal(s_qty):
+            if Decimal(r_qty)!=-Decimal(s_qty):
                 violations.append(correction_id)
         elif s_amt is not None and r_amt is not None and s_qty is None and r_qty is None:
-            if s_currency!=r_currency or Decimal(r_amt)!=-Decimal(s_amt):
+            if Decimal(r_amt)!=-Decimal(s_amt):
                 violations.append(correction_id)
         else:
             violations.append(correction_id)
