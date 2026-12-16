@@ -692,7 +692,7 @@ CREATE TABLE IF NOT EXISTS governance_decisions (
       AND json_array_length(options,'$.options')>0
     ELSE 0 END
   ),
-  current_round_no INTEGER NOT NULL DEFAULT 1 CHECK (current_round_no>=1 AND current_round_no<=4294967295),
+  current_round_no INTEGER NOT NULL DEFAULT 1 CHECK (current_round_no>=1 AND current_round_no<=10),
   status TEXT COLLATE BINARY NOT NULL CHECK (status IN ('DRAFT','OPEN','CLOSED')) CHECK (length(status)<=32) CHECK (status NOT GLOB '*[^ -~]*'),
   opened_at TEXT CHECK (opened_at IS NULL OR (length(opened_at)=27 AND opened_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(opened_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(opened_at,1,19))=substr(opened_at,1,19))),
   voting_deadline TEXT CHECK (voting_deadline IS NULL OR (length(voting_deadline)=27 AND voting_deadline GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(voting_deadline,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(voting_deadline,1,19))=substr(voting_deadline,1,19))),
