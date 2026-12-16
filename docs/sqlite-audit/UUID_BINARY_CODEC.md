@@ -11,7 +11,7 @@ Source decision: PT-01 in the five physical MySQL specifications
 - Time-part swapping: prohibited.
 - One codec contract must be used by every service and migration.
 
-The SQLite derivative stores UUID identifiers as BLOB with an exact 16-byte CHECK. It does not itself define how an application converts textual UUIDs to/from those bytes.
+The SQLite derivative stores UUID identifiers as BLOB with an exact 16-byte CHECK. It does not currently enforce the UUIDv7 version/variant bits in every stored identifier; that validation is performed by the application codec. It also does not itself define how an application converts textual UUIDs to/from those bytes.
 
 ## Reference conformance vector
 
