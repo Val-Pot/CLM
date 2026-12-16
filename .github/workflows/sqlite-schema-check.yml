@@ -10,6 +10,7 @@ on:
       - 'db/sqlite/schema.sql'
       - 'tests/sqlite_semantic_smoke.py'
       - 'tests/governance_policy_command_smoke.py'
+      - 'tests/governance_decision_command_smoke.py'
       - 'tests/sqlite_physical_spec_parity.py'
       - 'tests/uuid_binary_codec_vectors.py'
       - '.github/workflows/sqlite-schema-check.yml'
@@ -84,6 +85,8 @@ jobs:
         run: python3 tests/sqlite_semantic_smoke.py
       - name: Run GovernancePolicy command lifecycle probes
         run: python3 tests/governance_policy_command_smoke.py
+      - name: Run GovernanceDecision command lifecycle probes
+        run: python3 tests/governance_decision_command_smoke.py
       - name: Validate ACL role matrix, permission catalog and versioned manifest
         run: python3 tools/acl/validate_seed_matrix.py --json
       - name: Run ACL seed design unit tests
