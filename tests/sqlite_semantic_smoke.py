@@ -121,6 +121,54 @@ must_reject("ledger incomplete quantity pair", ledger_sql,
 must_reject("ledger empty measurement", ledger_sql,
             (bytes([38])*16,)+ledger_prefix[1:]+(None,None,None,None)+ledger_suffix)
 
+# AgreementVersion / MethodVersion calendar interval and version identity checks.
+agreement_sql = """INSERT INTO agreement_versions
+(agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+ raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+VALUES(?,?,?,?,?,?,?,?,?,?)"""
+agreement_base = (bytes([61])*16, bytes([62])*16, 1, "DRAFT",
+                  "2026-01-01", "2026-01-01", "raw", "parameterized",
+                  "2026-01-01T00:00:00Z", uid)
+must_accept("AgreementVersion same-day inclusive end", agreement_sql, agreement_base)
+must_reject("AgreementVersion version_no must be positive", agreement_sql,
+            (bytes([63])*16, bytes([62])*16, 0, "DRAFT", "2026-01-01", None,
+             "raw", "parameterized", "2026-01-01T00:00:00Z", uid))
+must_reject("AgreementVersion end cannot precede start", agreement_sql,
+            (bytes([64])*16, bytes([62])*16, 2, "DRAFT", "2026-01-02", "2026-01-01",
+             "raw", "parameterized", "2026-01-01T00:00:00Z", uid))
+
+method_sql = """INSERT INTO method_versions
+(method_version_id,measurement_method_id,version_no,status,definition,
+ valid_from,valid_to,created_at,created_by_user_id)
+VALUES(?,?,?,?,?,?,?,?,?)"""
+method_base = (bytes([65])*16, bytes([66])*16, 1, "ACTIVE", '{"schema_version":1}',
+               "2026-01-01", "2026-01-02", "2026-01-01T00:00:00Z", uid)
+must_accept("MethodVersion positive half-open interval", method_sql, method_base)
+must_reject("MethodVersion interval must be non-empty", method_sql,
+            (bytes([67])*16, bytes([66])*16, 2, "ACTIVE", '{"schema_version":1}',
+             "2026-01-01", "2026-01-01", "2026-01-01T00:00:00Z", uid))
+must_reject("MethodVersion version_no must be positive", method_sql,
+            (bytes([68])*16, bytes([66])*16, 0, "ACTIVE", '{"schema_version":1}',
+             "2026-01-01", None, "2026-01-01T00:00:00Z", uid))
+must_reject("MethodVersion number unique within method", method_sql,
+            (bytes([69])*16, bytes([66])*16, 1, "ACTIVE", '{"schema_version":1}',
+             "2026-01-03", None, "2026-01-01T00:00:00Z", uid))
+
+measurement_sql = """INSERT INTO measurement_records
+(measurement_record_id,project_id,contribution_input_id,method_version_id,
+ measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+ supersedes_measurement_record_id)
+VALUES(?,?,?,?,?,?,?,?,?,?,?)"""
+measurement_base = (bytes([70])*16, bytes([71])*16, bytes([72])*16,
+                    bytes([73])*16, "10.5", "HOUR", "2026-01-01T00:00:00Z",
+                    "2026-01-01T00:00:00Z", "ACTIVE", uid)
+must_reject("MeasurementRecord cannot supersede itself", measurement_sql,
+            measurement_base+(bytes([70])*16,))
+must_accept("MeasurementRecord supersedes same-input predecessor", measurement_sql,
+            measurement_base+(bytes([74])*16,))
+must_reject("Measurement predecessor cannot have two direct successors", measurement_sql,
+            (bytes([75])*16,)+measurement_base[1:]+(bytes([74])*16,))
+
 # LedgerCorrection: all legs are distinct and each source/reversal/replacement
 # participates in at most one correction. FK is disabled for this row-level test.
 correction_sql = """INSERT INTO contribution_ledger_corrections
@@ -144,4 +192,4 @@ must_reject("LedgerEntry reversal cannot be reused", correction_sql,
              None, "Reason", uid, "2026-01-01T00:00:00Z"))
 
 print("SEMANTIC_SMOKE=PASS")
-print("CASES=UUID,JSON,FK,REVIEW_REVISED,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY")
+print("CASES=UUID,JSON,FK,REVIEW_REVISED,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION")
