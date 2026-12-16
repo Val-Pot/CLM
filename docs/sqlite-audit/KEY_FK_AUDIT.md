@@ -53,3 +53,38 @@ The following source statements are conditional or deferred rather than mandator
 4. Continue with type/default/domain parity only after key/FK discrepancies are resolved.
 
 No claim of full Physical Model parity is made by this pass.
+
+
+## Full FK metadata validation — completed
+
+The semantic smoke test now enumerates every SQLite foreign-key constraint using `PRAGMA foreign_key_list` and verifies:
+
+1. Child and parent column counts match.
+2. Every referenced parent column exists.
+3. The ordered referenced parent tuple is backed by an exact PRIMARY KEY or UNIQUE key (not merely a left-prefix index).
+4. Every FK currently uses `ON UPDATE NO ACTION` and `ON DELETE NO ACTION`; no implicit cascade is accepted.
+
+CI run **#60**, run ID **49879195037**, commit `6935582124c317528dafbd7c508750428952ffee`: **SUCCESS**. The run executed DDL validation, all semantic smoke cases, and the global FK audit. Result: **152 FK constraints checked**, `FK_STRUCTURAL_AUDIT=PASS`, `SEMANTIC_SMOKE=PASS`.
+
+Two earlier runs failed before reaching this completed test suite:
+- Run #57 exposed a JSON test fixture invalidated by the AgreementTerm CHECK.
+- Run #58 exposed a duplicate ProjectDecisionParticipant fixture: the test attempted a second row where the physical model requires one row per participant/decision. The scenario was corrected to update the existing acknowledgement row, while retaining negative duplicate and timestamp checks.
+These were test-fixture defects, not reasons to weaken the DDL constraints.
+
+## Remaining source-model parity boundaries
+
+The global 152-FK check proves that every FK declared in SQLite has a valid exact parent key and the intended non-cascading action. It does **not** by itself prove that every relationship described in prose across the five source specifications has been implemented. The following relationships remain deliberately command-/transaction-level or unresolved in the source specifications and must not be misreported as database-enforced:
+
+- ContributionInput: AgreementContributionRule must resolve through AgreementVersion/Agreement to the same Project and have matching ContributionType.
+- ContributionInput submitted_by_user_id / WorkLog created_by_user_id and changed_by_user_id identity must match the relevant participant/author.
+- VerificationRecord and Acceptance reviewer/decider participant must belong to the same Project as the ContributionInput; source documents defer same-Project checks.
+- ContributionSource must keep Contribution, ContributionInput, ProjectParticipant and ContributionType consistent; allocation uniqueness remains a business decision.
+- ContributionValuation AgreementVersion must belong to the Contribution's Project.
+- LedgerCorrection legs must share Project, participant, unit/currency and balance_type; SQLite currently guarantees same Project through composite FKs, while the remaining dimensions require command-level checks or a future supporting-key design.
+- GovernanceVote eligibility_status and applied_weight must match the electorate snapshot; command/transaction rule.
+- Delegation permission scope and effective authorization are command-level checks.
+- WorkLog and correction author identity, immutable history, reviewer authorization and lifecycle are not fully enforced by FKs.
+- AuditEvent append-only requires triggers/privileges or command enforcement; FK metadata validation does not test immutability.
+- ReviewLockRegistry typed resource identity and active-lock lifecycle are row CHECK/unique rules, not full transaction protocol verification.
+
+All declared SQLite FK actions are NO ACTION. Source-level requirement says RESTRICT/NO ACTION, not CASCADE; exact MySQL 8.4 behavior still needs the dedicated clean-install DDL test.
