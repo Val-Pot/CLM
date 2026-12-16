@@ -71,11 +71,11 @@ for spec_path in SPEC_FILES:
 
             # Exact VARCHAR/CHAR limits are checked unless the source explicitly
             # allows TEXT as an alternative representation.
-            char_match = re.match(r"^(?:VARCHAR|CHAR)\\((\\d+)\\)", source_type)
+            char_match = re.match(r"^(?:VARCHAR|CHAR)\((\d+)\)", source_type)
             if char_match and "или TEXT" not in source_type:
                 source_length = int(char_match.group(1))
                 length_pattern = re.compile(
-                    rf"length\\(\\s*{re.escape(column)}\\s*\\)\\s*<=\\s*(\\d+)"
+                    rf"length\(\s*{re.escape(column)}\s*\)\s*<=\s*(\d+)"
                 )
                 ddl_length = length_pattern.search(declaration)
                 counts["VARCHAR_CHAR_LENGTH"] += 1
