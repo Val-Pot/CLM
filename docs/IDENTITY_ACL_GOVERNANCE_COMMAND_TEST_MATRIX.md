@@ -135,3 +135,8 @@ Required scenarios:
 - Executable command service and MySQL 8.4 multi-connection test environment.
 
 Do not simulate these command tests with isolated INSERT statements. Until the command/seed/runtime layers exist, all scenarios above remain NOT VERIFIED.
+
+
+## 10. Static ACL design validation CI boundary
+
+The SQLite schema workflow has been extended to run the ACL role-matrix/permission-catalog/manifest validator and the 21 design unit tests under `tests/acl`. This validates cross-artifact design consistency only. It does not implement or execute command-level authorization, delegation provenance, membership lifecycle, transactional revocation, or MySQL concurrency. Sections 2–9 above remain NOT EXECUTED for runtime command behavior until a command/service implementation and its tests exist.
