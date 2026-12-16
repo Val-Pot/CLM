@@ -24,22 +24,29 @@ py -m pip install mysql-connector-python
 
 ## PowerShell setup
 
-Use the actual CA file path available on the machine from which the database is reachable. Do not put the password in the command itself or in a script committed to Git.
+Run this from the Windows machine that can reach the database. Use the CA file path on that machine. The password is read interactively and placed in the process environment only for the duration of the run; it is not embedded in the script or command history.
 
 ```powershell
 $env:MYSQL_HOST = "sql.z1q.ru"
 $env:MYSQL_PORT = "3306"
 $env:MYSQL_DATABASE = "valpotapov"
 $env:MYSQL_USER = "valpotapov_usr"
-$env:MYSQL_PASSWORD = Read-Host "MySQL password" -AsSecureString | ConvertFrom-SecureString
-```
-
-For the password variable, the preceding SecureString conversion is Windows-encrypted text, not the plaintext expected by the Python connector. Prefer setting MYSQL_PASSWORD in the current user/session environment through your existing secure credential workflow, or use the prompt-based helper below rather than storing it in a command history.
-
-```powershell
 $env:MYSQL_SSL_CA = "C:\path\to\mysql-ca.pem"
 $env:MYSQL_AUDIT_OUTPUT = ".\mysql-source-inventory"
-py .\tools\mysql_audit\inventory_readonly.py
+
+$secure = Read-Host "MySQL password" -AsSecureString
+$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+    $env:MYSQL_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+    py .\tools\mysql_audit\inventory_readonly.py
+}
+finally {
+    if ($bstr -ne [IntPtr]::Zero) {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+    }
+    Remove-Item Env:MYSQL_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Variable secure, bstr -ErrorAction SilentlyContinue
+}
 ```
 
 The host name must match the server certificate identity. If verification fails, do not disable verification; ask the provider for the correct DNS name and CA chain.
