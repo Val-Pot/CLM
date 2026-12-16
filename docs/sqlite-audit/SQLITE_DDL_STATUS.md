@@ -449,4 +449,13 @@ The source specifications explicitly choose UUIDv7 in BINARY(16), canonical RFC 
 
 JSON audit: nine JSON fields map to SQLite TEXT with JSON validity/root-type checks (eight object roots, one candidates array). Two source-level ambiguities are documented, not guessed away: GovernanceDecision.options says object/array according to schema while SQLite currently enforces object; MethodVersion.definition allows structured JSON object or DSL/LONGTEXT and currently has no representation discriminator. See `JSON_DOMAIN_AUDIT.md`. JSON schema_version/required-key validation remains application-level.
 
-The unsigned/binary physical mapping pass was confirmed by CI run **#106**, run ID **49883043028**, commit `2b8ff2c12e97057f5f56ea0443db4a3c120152f4`: SUCCESS. The current follow-up adds the UUID vector test to CI; its result is pending until the new workflow run completes.
+The unsigned/binary physical mapping pass was confirmed by CI run **#106**, run ID **49883043028**, commit `2b8ff2c12e97057f5f56ea0443db4a3c120152f4`: SUCCESS. CI run **#107**, run ID **49883348120**, commit `e7a443cbfd3dc7d806d999503d3ea9921d9ccce0`: **SUCCESS**. UUID canonical-order/no-swap reference vector passed.
+
+
+## Binary hash / seed / revealed-seed boundary tests — 16.12.2026
+
+Extended semantic smoke to test all VARBINARY field families and BINARY(32) commitment constraints: raw and parameterized agreement hashes reject values over 64 bytes; revealed random-draw seed rejects values over 128 bytes; seed commitment rejects a 31-byte value; Evidence checksum already rejects a 31-byte value and accepts 32 bytes.
+
+CI run **#109**, run ID **49883637660**, commit `ff7c5ff783dbed72afaca37499b12f7dea0feff6`: **SUCCESS**. Full physical parity (447 columns), UUID canonical codec vector, semantic smoke, 152-FK audit and 10 append-only triggers passed.
+
+DECIMAL fields have been grouped by business domain in `DECIMAL_DOMAIN_GROUPING.md`; p/s remains intentionally unassigned pending currency, unit, measurement, voting-weight and rounding rules.
