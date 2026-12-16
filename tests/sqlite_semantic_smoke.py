@@ -37,6 +37,13 @@ must_accept("JSON object accepted",
             "INSERT INTO agreement_terms(agreement_term_id,agreement_version_id,term_type,rate_amount,currency_code,parameters) VALUES(?,?,?,?,?,?)",
             (bytes([3])*16, bytes([4])*16, "HOURLY_RATE", "100.00", "EUR", '{"schema_version":1}'))
 
+must_reject("ISO currency code rejects lowercase", 
+            "INSERT INTO agreement_terms(agreement_term_id,agreement_version_id,term_type,rate_amount,currency_code) VALUES(?,?,?,?,?)",
+            (bytes([6])*16,bytes([7])*16,"HOURLY_RATE","10.00","eur"))
+must_reject("ISO currency code requires three letters",
+            "INSERT INTO agreement_terms(agreement_term_id,agreement_version_id,term_type,rate_amount,currency_code) VALUES(?,?,?,?,?)",
+            (bytes([8])*16,bytes([9])*16,"HOURLY_RATE","10.00","EU"))
+
 # FK enforcement is independently exercised with a missing parent.
 db.commit()
 db.execute("PRAGMA foreign_keys=ON")
@@ -235,6 +242,15 @@ permission_sql="""INSERT INTO permissions(permission_id,code,description,scope_t
 must_accept("Permission PROJECT scope",permission_sql,(bytes([140])*16,"test.project",None,"PROJECT"))
 must_accept("Permission BOTH scope",permission_sql,(bytes([141])*16,"test.both",None,"BOTH"))
 must_reject("Permission unknown scope",permission_sql,(bytes([142])*16,"test.unknown",None,"GLOBAL"))
+
+must_accept("ASCII code with upper case",permission_sql,
+            (bytes([143])*16,"Case.Sensitive",None,"PROJECT"))
+must_accept("ASCII binary collation keeps case distinct",permission_sql,
+            (bytes([144])*16,"case.sensitive",None,"PROJECT"))
+must_reject("ASCII code rejects non-ASCII characters",permission_sql,
+            (bytes([145])*16,"тест.permission",None,"PROJECT"))
+must_reject("ASCII code rejects control characters",permission_sql,
+            (bytes([146])*16,"test\\npermission",None,"PROJECT"))
 
 workspace_assignment_sql="""INSERT INTO workspace_role_assignments
 (workspace_role_assignment_id,workspace_member_id,workspace_role_id,valid_from,valid_to,assigned_by_user_id)
@@ -1314,4 +1330,4 @@ print("FK_STRUCTURAL_AUDIT=PASS")
 print("APPEND_ONLY_AUDIT=PASS")
 print(f"APPEND_ONLY_TRIGGERS={trigger_count}")
 print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
-print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,VALUATION_LINEAGE,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
+print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,VALUATION_LINEAGE,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
