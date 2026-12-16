@@ -163,8 +163,8 @@
 | governance_policy_id | BINARY(16) | NO | PK |
 | project_id | BINARY(16) | NO | FK → projects |
 | version_no | INT UNSIGNED | NO | > 0; UNIQUE(project_id, version_no) |
-| status | VARCHAR(24) ASCII | NO | Каталог статусов уточнить |
-| valid_from | DATETIME(6) | NO | UTC; дата публикации действия |
+| status | VARCHAR(24) ASCII | NO | DRAFT, APPROVED, PUBLISHED, REJECTED, WITHDRAWN |
+| valid_from | DATETIME(6) | YES | UTC; NULL только для DRAFT; дата вступления в силу |
 | valid_to | DATETIME(6) | YES | UTC; > valid_from |
 | decision_rules | JSON | NO | Корень object; schema/version обязателен |
 | created_at | DATETIME(6) | NO | UTC |
@@ -172,6 +172,10 @@
 | approved_by_decision_id | BINARY(16) | YES | Composite FK (project_id, approved_by_decision_id) → governance_decisions(project_id, governance_decision_id); NULL до одобрения |
 
 Ограничения:
+- Статусы: DRAFT, APPROVED, PUBLISHED, REJECTED, WITHDRAWN. Переходы: DRAFT → APPROVED → PUBLISHED; DRAFT → REJECTED/WITHDRAWN. Статус PUBLISHED включает будущую публикацию по valid_from; отдельный статус SCHEDULED не вводится.
+- valid_from может быть NULL только в DRAFT; при одобрении/публикации обязателен. Это дата начала действия, не timestamp операции.
+- Время и автор одобрения/публикации фиксируются в AuditEvent; отдельные approved_at, published_at и published_by_user_id в GovernancePolicy не добавляются.
+- После APPROVED содержание версии неизменяемо; разрешённый переход APPROVED → PUBLISHED меняет только status. Для PUBLISHED разрешено только однократное закрытие valid_to при публикации следующей версии. REJECTED/WITHDRAWN терминальны; удаление непустого жизненного цикла запрещено.
 - Версия неизменяема после одобрения/публикации; изменение создаёт новую версию.
 - approved_by_decision_id обязателен при публикации; ссылка указывает на закрытое GovernanceDecision с положительным результатом и того же Project. Решение должно быть принято по ранее действовавшей Policy, не по утверждаемой версии. До одобрения ссылка NULL.
 - Проект новой версии требует permission governance.policy.manage.
