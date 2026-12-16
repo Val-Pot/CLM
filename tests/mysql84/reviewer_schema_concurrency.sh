@@ -135,21 +135,57 @@ DELIMITER ;
 CALL assert_reviewer_replacement_rollback();
 SQL
 
-rollback_result="$("${MYSQL[@]}" clm_mysql84_reviewer_smoke -e "
+rollback_result="$("\${MYSQL[@]}" clm_mysql84_reviewer_smoke <<'SQL'
+DELIMITER $$
+CREATE PROCEDURE assert_reviewer_replacement_rollback()
+BEGIN
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    ROLLBACK;
+    SET @replacement_rollback_caught = 1;
+  END;
+  SET @replacement_rollback_caught = 0;
+  SET @replacement_rollback_updated = 0;
+  START TRANSACTION;
+  UPDATE work_log_correction_reviewer_assignments
+  SET revoked_at='2026-12-15 13:20:00.000000',
+      revoked_by_project_participant_id=UNHEX('00000000000000000000000000000021'),
+      revocation_reason='Replacement attempt'
+  WHERE work_log_correction_reviewer_assignment_id=UNHEX('0000000000000000000000000000A010');
+  SET @replacement_rollback_updated = ROW_COUNT();
+  INSERT INTO work_log_correction_reviewer_assignments
+    (work_log_correction_reviewer_assignment_id, project_id, work_log_correction_id,
+     reviewer_project_participant_id, assigned_by_project_participant_id,
+     assigned_at, assignment_reason, revoked_at, revoked_by_project_participant_id,
+     revocation_reason)
+  VALUES
+    (UNHEX('0000000000000000000000000000A012'),
+     UNHEX('00000000000000000000000000000002'),
+     UNHEX('0000000000000000000000000000C003'),
+     UNHEX('00000000000000000000000000000021'),
+     UNHEX('00000000000000000000000000000021'),
+     '2026-12-15 13:21:00.000000', 'Must fail: malformed replacement',
+     '2026-12-15 13:22:00.000000', NULL, NULL);
+  COMMIT;
+END$$
+DELIMITER ;
+CALL assert_reviewer_replacement_rollback();
 SELECT IF(
   @replacement_rollback_caught=1
+  AND @replacement_rollback_updated=1
   AND (SELECT revoked_at IS NULL
        FROM work_log_correction_reviewer_assignments
-       WHERE work_log_correction_reviewer_assignment_id=UNHEX('$A_ID'))
+       WHERE work_log_correction_reviewer_assignment_id=UNHEX('0000000000000000000000000000A010'))
   AND (SELECT COUNT(*)=0
        FROM work_log_correction_reviewer_assignments
        WHERE work_log_correction_reviewer_assignment_id=UNHEX('0000000000000000000000000000A012')),
-  'PASS','FAIL'
-)")"
+  'PASS','FAIL');
+DROP PROCEDURE assert_reviewer_replacement_rollback;
+SQL
+)"
 if [[ "$rollback_result" != "PASS" ]]; then
   echo "Reviewer replacement rollback was not atomic: $rollback_result" >&2
   exit 1
 fi
-"${MYSQL[@]}" clm_mysql84_reviewer_smoke -e "DROP PROCEDURE assert_reviewer_replacement_rollback"
 echo "MYSQL84_REVIEWER_REPLACEMENT_ROLLBACK=PASS"
 echo "MYSQL84_CONCURRENT_ACTIVE_ASSIGNMENT=PASS"
