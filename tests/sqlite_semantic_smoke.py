@@ -1,0 +1,100 @@
+import sqlite3
+from pathlib import Path
+
+DDL = Path("db/sqlite/schema.sql").read_text(encoding="utf-8")
+db = sqlite3.connect(":memory:")
+db.execute("PRAGMA foreign_keys=ON")
+db.executescript(DDL)
+
+def must_reject(label, sql, params=()):
+    try:
+        db.execute(sql, params)
+    except sqlite3.IntegrityError:
+        return
+    raise AssertionError(f"{label}: invalid row was accepted")
+
+def must_accept(label, sql, params=()):
+    try:
+        db.execute(sql, params)
+    except sqlite3.IntegrityError as exc:
+        raise AssertionError(f"{label}: valid row rejected: {exc}") from exc
+
+# UUID storage: exactly 16-byte BLOB.
+must_reject("UUID length", "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+            (b"short", "ACTIVE", "2026-01-01T00:00:00Z"))
+uid = bytes(range(16))
+must_accept("UUID valid", "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+            (uid, "ACTIVE", "2026-01-01T00:00:00Z"))
+
+# JSON fields must contain JSON objects, not arrays/scalars/malformed text.
+must_reject("JSON array rejected",
+            "INSERT INTO agreement_terms(agreement_term_id,agreement_version_id,term_type,parameters) VALUES(?,?,?,?)",
+            (bytes([1])*16, bytes([2])*16, "CUSTOM", "[]"))
+must_accept("JSON object accepted",
+            "INSERT INTO agreement_terms(agreement_term_id,agreement_version_id,term_type,parameters) VALUES(?,?,?,?)",
+            (bytes([3])*16, bytes([4])*16, "CUSTOM", '{"schema_version":1}'))
+
+# FK enforcement is independently exercised with a missing parent.
+must_reject("FK missing workspace",
+            "INSERT INTO workspace_members(workspace_member_id,workspace_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",
+            (bytes([5])*16, bytes([6])*16, uid, "ACTIVE", "2026-01-01T00:00:00Z"))
+
+# Isolate row CHECK/index tests from parent-row setup; FK checks are tested above.
+db.execute("PRAGMA foreign_keys=OFF")
+base = (bytes([10])*16, bytes([11])*16, "MEASUREMENT")
+must_reject("REVISED requires both source and replacement",
+            """INSERT INTO work_log_correction_review_items
+            (work_log_correction_review_item_id,work_log_correction_id,stage_code,
+             source_measurement_record_id,decision,reviewed_by_user_id,reviewed_at)
+            VALUES(?,?,?,?,?,?,?)""",
+            (base[0], base[1], base[2], bytes([12])*16, "REVISED", uid, "2026-01-01T00:00:00Z"))
+must_accept("REVISED with source and replacement",
+            """INSERT INTO work_log_correction_review_items
+            (work_log_correction_review_item_id,work_log_correction_id,stage_code,
+             source_measurement_record_id,replacement_measurement_record_id,
+             decision,reviewed_by_user_id,reviewed_at)
+            VALUES(?,?,?,?,?,?,?,?)""",
+            (bytes([13])*16, base[1], "MEASUREMENT", bytes([14])*16, bytes([15])*16,
+             "REVISED", uid, "2026-01-01T00:00:00Z"))
+must_accept("NO_EXISTING_RESULT has no source",
+            """INSERT INTO work_log_correction_review_items
+            (work_log_correction_review_item_id,work_log_correction_id,stage_code,
+             decision,reviewed_by_user_id,reviewed_at)
+            VALUES(?,?,?,?,?,?)""",
+            (bytes([16])*16, base[1], "MEASUREMENT", "NO_EXISTING_RESULT", uid, "2026-01-01T00:00:00Z"))
+
+# Active lock is unique per typed resource; released locks may be followed by a new lock.
+lock_cols = """(review_lock_id,work_log_correction_id,resource_type,resource_id,
+ contribution_input_id,acquired_at,released_at)"""
+lock_sql = "INSERT INTO review_lock_registry "+lock_cols+" VALUES(?,?,?,?,?,?,?)"
+resource = bytes([21])*16
+must_accept("first active lock", lock_sql,
+            (bytes([22])*16, bytes([23])*16, "CONTRIBUTION_INPUT", resource, resource, "2026-01-01T00:00:00Z", None))
+must_reject("duplicate active lock", lock_sql,
+            (bytes([24])*16, bytes([25])*16, "CONTRIBUTION_INPUT", resource, resource, "2026-01-01T00:00:00Z", None))
+db.execute("UPDATE review_lock_registry SET released_at='2026-01-02T00:00:00Z'")
+must_accept("reacquire released lock", lock_sql,
+            (bytes([26])*16, bytes([27])*16, "CONTRIBUTION_INPUT", resource, resource, "2026-01-03T00:00:00Z", None))
+must_reject("lock resource type/column mismatch", lock_sql,
+            (bytes([28])*16, bytes([29])*16, "WORK_LOG", resource, resource, "2026-01-01T00:00:00Z", None))
+
+# Ledger amount/quantity representation is an XOR pair.
+ledger_sql = """INSERT INTO contribution_ledger_entries
+(ledger_entry_id,project_id,project_participant_id,entry_type,balance_type_id,
+ quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,created_by_user_id)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+ledger_prefix = (bytes([31])*16, bytes([32])*16, bytes([33])*16, "ADJUSTMENT", bytes([34])*16)
+ledger_suffix = ("2026-01-01T00:00:00Z","2026-01-01T00:00:00Z","test",uid)
+must_accept("ledger quantity form", ledger_sql,
+            ledger_prefix+("1.2500","HOUR",None,None)+ledger_suffix)
+must_accept("ledger amount form", ledger_sql,
+            (bytes([35])*16,)+ledger_prefix[1:]+(None,None,"12.50","USD")+ledger_suffix)
+must_reject("ledger mixed quantity and amount", ledger_sql,
+            (bytes([36])*16,)+ledger_prefix[1:]+("1","HOUR","12","USD")+ledger_suffix)
+must_reject("ledger incomplete quantity pair", ledger_sql,
+            (bytes([37])*16,)+ledger_prefix[1:]+("1",None,None,None)+ledger_suffix)
+must_reject("ledger empty measurement", ledger_sql,
+            (bytes([38])*16,)+ledger_prefix[1:]+(None,None,None,None)+ledger_suffix)
+
+print("SEMANTIC_SMOKE=PASS")
+print("CASES=UUID,JSON,FK,REVIEW_REVISED,NO_EXISTING_RESULT,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR")
