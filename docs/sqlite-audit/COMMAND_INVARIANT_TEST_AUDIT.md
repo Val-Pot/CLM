@@ -1,0 +1,74 @@
+# Cross-table command-invariant test audit
+
+Date: 2026-12-16  
+Branch: `physical/mysql-design`  
+Test: `tests/sqlite_semantic_smoke.py`
+
+## Purpose and test boundary
+
+Several CLM rules are intentionally command-/transaction-level, not row-local CHECK or FK constraints. This iteration adds executable SQL probes over a controlled SQLite fixture. Each probe first confirms a valid fixture is clean, then inserts a deliberately invalid row that the physical schema permits, and confirms the corresponding command predicate detects it.
+
+These probes validate the rule and its SQL predicate against the current schema. They do **not** implement or prove a production command service, enforce permissions on direct database writes, or prove transactional serialization/concurrency. Production writes must be routed through the domain command layer and the Project serialization-anchor protocol in the source specifications.
+
+## 1. ContributionSource identity, unit and allocation ceiling
+
+Tested command predicates:
+
+- Contribution and ContributionInput must share Project, ProjectParticipant and ContributionType.
+- If an InputValue is allocated, ContributionSource.unit must equal ContributionInputValue.unit.
+- Sum of `allocated_value` across sources whose parent Contribution is ACTIVE must not exceed the original InputValue.value.
+
+Fixtures:
+- A valid source allocation of 5 against an InputValue of 10.
+- A deliberate cross-identity source row (same Project, different Participant and ContributionType) that passes the current independent FKs but is detected by the command guard.
+- A deliberate unit mismatch (`MINUTE` against source `HOUR`) detected by the unit guard.
+- A second valid-identity allocation of 6; exact Python `Decimal` aggregation detects 5 + 6 > 10. SQLite `REAL` and `CAST(... AS NUMERIC)` are not used for this arithmetic.
+
+The source specification requires Project-anchor serialization and a locking/current read for allocation sums. This SQLite test does not simulate InnoDB locks or concurrent recognition commands.
+
+## 2. GovernanceVote snapshot consistency
+
+Tested command predicate:
+
+- `round_no` equals GovernanceDecision.current_round_no.
+- `applied_weight` exactly equals the immutable GovernanceElectorateEntry.applied_weight snapshot.
+- An ACTIVE vote's `vote_value` is a key/value from the saved GovernanceDecision.options list.
+
+The fixture first confirms a valid vote is clean. It closes the previous vote version, inserts a new version with deliberately mismatched weight and an unknown option, and confirms the command predicate flags it. This illustrates that the electorate FK proves participant membership but does not prove snapshot-weight or option validity.
+
+## 3. LedgerCorrection leg compatibility
+
+The declared composite FKs already guarantee all legs belong to the correction's Project. The added command predicate additionally compares source, reversal and optional replacement for:
+
+- ProjectParticipant;
+- balance_type_id;
+- unit;
+- currency.
+
+A same-Project reversal leg with a different balance type and unit is accepted by the current physical FK set and detected by the command predicate. Amount/sign/reversal arithmetic is not asserted because the source precision/scale, entry-type catalogue and posting arithmetic rules are not yet fully specified.
+
+## CI verification
+
+GitHub Actions run **#121**, run ID **49885417791**, commit `ee8a4c63a632bc14fac45f247a22a6025ab351b2`: **SUCCESS**.
+
+- `PHYSICAL_SPEC_PARITY=PASS` (447 source columns).
+- `SEMANTIC_SMOKE=PASS`.
+- `FK_STRUCTURAL_AUDIT=PASS` (152 FK constraints).
+- `APPEND_ONLY_AUDIT=PASS` (10 triggers).
+- UUIDv7 canonical binary vector and all prior row-level smoke cases passed.
+- New case groups: `CONTRIBUTION_SOURCE_COMMAND_GUARDS`, `GOVERNANCE_VOTE_SNAPSHOT_GUARDS`, `LEDGER_CORRECTION_COMMAND_GUARDS`.
+
+## Remaining command/transaction test backlog
+
+1. WorkLogMeasurement: same Project/Participant/Input linkage; included_quantity sum <= WorkLog.quantity; NULL full inclusion mutually exclusive with any other link; no links added after MeasurementRecord is fixed.
+2. ContributionValuation: all source Inputs have historical ProfileAssignment FULL; all applicable rules agree on valuation_required; optional AgreementVersion belongs to the Contribution Project; supersedes series preserves basis and currency/unit.
+3. MeasurementRecord: profile BASIC/EXTENDED/FULL eligibility and AgreementRule/MethodVersion compatibility.
+4. VerificationRecord and Acceptance: same-Project reviewer/decider identity, User-to-Participant correspondence, self-acceptance prohibition and lifecycle.
+5. Contribution recognition: accepted basis when required, AgreementRule applicability, source identity and atomic creation/status transitions.
+6. LedgerCorrection: current-effective source, one correction per source, compatible participant/balance/unit/currency, reversal/replacement arithmetic, and atomic three-row creation.
+7. ACL and delegation: actor identity, permission scope, delegation window and object scope.
+8. Supersession graph cycle detection and immutable/conditional-update lifecycle.
+9. WorkLogCorrection review: complete dependency closure, persistent lock overlap, atomic revised-result and lock-release protocol.
+10. MySQL 8.4/InnoDB tests for Project-anchor serialization, current reads, deadlock/lock ordering, rollback atomicity and concurrent attempts.
+
+SQLite command probes are not a substitute for the MySQL 8.4 transaction/concurrency stage.
