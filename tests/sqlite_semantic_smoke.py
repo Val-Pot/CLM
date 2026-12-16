@@ -249,6 +249,15 @@ must_reject("LedgerEntry source cannot be corrected twice", correction_sql,
 must_reject("LedgerEntry reversal cannot be reused", correction_sql,
             (bytes([53])*16, bytes([42])*16, bytes([54])*16, bytes([44])*16,
              None, "Reason", uid, "2026-01-01T00:00:00Z"))
+must_accept("LedgerCorrection replacement is optional", correction_sql,
+            (bytes([55])*16, bytes([42])*16, bytes([56])*16, bytes([57])*16,
+             None, "Reason", uid, "2026-01-01T00:00:00Z"))
+must_accept("Current replacement may become next correction source", correction_sql,
+            (bytes([58])*16, bytes([42])*16, bytes([45])*16, bytes([59])*16,
+             None, "Reason", uid, "2026-01-01T00:00:00Z"))
+must_reject("LedgerEntry replacement leg cannot be reused", correction_sql,
+            (bytes([60])*16, bytes([42])*16, bytes([61])*16, bytes([62])*16,
+             bytes([45])*16, "Reason", uid, "2026-01-01T00:00:00Z"))
 
 # WorkLogCorrection row-level shape and closed-review metadata.
 correction_worklog_sql = """INSERT INTO work_log_corrections
@@ -313,4 +322,4 @@ must_accept("ReviewerAssignment new active row after revocation", assignment_sql
             (bytes([129])*16,)+assignment_base[1:])
 
 print("SEMANTIC_SMOKE=PASS")
-print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION")
+print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,METHOD_VERSION,MEASUREMENT_SUPERSESSION")
