@@ -12,8 +12,7 @@ DDL = Path("db/sqlite/schema.sql").read_text(encoding="utf-8")
 
 tables = {}
 for match in re.finditer(
-    r"CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\(([\s\S]*?)
-\);", DDL
+    r"CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\(([\s\S]*?)\n\);", DDL
 ):
     table, body = match.groups()
     tables[table] = {
