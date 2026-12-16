@@ -143,3 +143,6 @@ The SQLite schema workflow has been extended to run the ACL role-matrix/permissi
 
 
 CI run **#131**, run ID **49887673109**, commit `7cf605cdd0df3f93d7bfb31eac4f436fbcc570f4`: **SUCCESS** for static ACL design validation and 21 unit tests. It does not change the NOT EXECUTED status of runtime command scenarios in sections 2–9.
+
+
+The ACL static design suite now contains **26** passing unit tests, including five negative/fail-closed cases for seed enablement, premature manifest approval, permission scope drift, delegation allowlist expansion and role-assignment allowlist expansion. CI run #134 (run ID `49887878792`) passed. Runtime command scenarios in sections 2–9 remain NOT EXECUTED.
