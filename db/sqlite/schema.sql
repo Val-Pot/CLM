@@ -741,7 +741,7 @@ CREATE TABLE IF NOT EXISTS governance_decision_rounds (
   round_no INTEGER NOT NULL CHECK (round_no>=1 AND round_no<=10),
   opened_at TEXT NOT NULL CHECK (opened_at IS NULL OR (length(opened_at)=27 AND opened_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(opened_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(opened_at,1,19))=substr(opened_at,1,19))),
   voting_deadline TEXT NOT NULL CHECK (voting_deadline IS NULL OR (length(voting_deadline)=27 AND voting_deadline GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(voting_deadline,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(voting_deadline,1,19))=substr(voting_deadline,1,19)) AND voting_deadline>opened_at),
-  closed_at TEXT CHECK (closed_at IS NULL OR (length(closed_at)=27 AND closed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(closed_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(closed_at,1,19))=substr(closed_at,1,19)) AND closed_at>=voting_deadline),
+  closed_at TEXT CHECK (closed_at IS NULL OR (length(closed_at)=27 AND closed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(closed_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(closed_at,1,19))=substr(closed_at,1,19)) AND closed_at>=opened_at),
   round_status TEXT COLLATE BINARY NOT NULL CHECK (round_status IN ('OPEN','CLOSED')) CHECK (length(round_status)<=16) CHECK (round_status NOT GLOB '*[^ -~]*'),
   PRIMARY KEY (governance_decision_id,round_no),
   FOREIGN KEY (governance_decision_id) REFERENCES governance_decisions (governance_decision_id),
@@ -753,6 +753,26 @@ BEFORE UPDATE OF opened_at,voting_deadline ON governance_decision_rounds
 BEGIN
   SELECT RAISE(ABORT,'decision round dates are immutable');
 END;
+
+CREATE TRIGGER IF NOT EXISTS governance_decision_round_lifecycle_guard
+BEFORE UPDATE ON governance_decision_rounds
+WHEN NOT (
+  OLD.round_status='OPEN' AND NEW.round_status='CLOSED'
+  AND NEW.governance_decision_id=OLD.governance_decision_id
+  AND NEW.round_no=OLD.round_no
+  AND NEW.opened_at=OLD.opened_at
+  AND NEW.voting_deadline=OLD.voting_deadline
+  AND OLD.closed_at IS NULL
+  AND NEW.closed_at IS NOT NULL
+  AND NEW.closed_at>=OLD.opened_at
+)
+BEGIN
+  SELECT RAISE(ABORT,'decision round may only close once');
+END;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_governance_decision_round_open
+ON governance_decision_rounds (governance_decision_id)
+WHERE round_status='OPEN';
 
 CREATE TRIGGER IF NOT EXISTS governance_decision_round_no_delete
 BEFORE DELETE ON governance_decision_rounds
