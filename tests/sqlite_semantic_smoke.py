@@ -21,10 +21,22 @@ def must_accept(label, sql, params=()):
 
 # UUID storage: exactly 16-byte BLOB.
 must_reject("UUID length", "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
-            (b"short", "ACTIVE", "2026-01-01T00:00:00Z"))
+            (b"short", "ACTIVE", "2026-01-01T00:00:00.000000Z"))
 uid = bytes(range(16))
 must_accept("UUID valid", "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
-            (uid, "ACTIVE", "2026-01-01T00:00:00Z"))
+            (uid, "ACTIVE", "2026-01-01T00:00:00.000000Z"))
+must_accept("UTC DATETIME canonical six-digit microseconds",
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+            (bytes([249])*16,"ACTIVE","2026-01-01T12:30:45.123456Z"))
+must_reject("UTC DATETIME rejects missing microseconds",
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+            (bytes([248])*16,"ACTIVE","2026-01-01T12:30:45Z"))
+must_reject("UTC DATETIME rejects timezone offsets",
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+            (bytes([247])*16,"ACTIVE","2026-01-01T12:30:45.000000+00:00"))
+must_reject("UTC DATETIME rejects invalid calendar date",
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+            (bytes([246])*16,"ACTIVE","2026-02-30T12:30:45.000000Z"))
 
 # JSON fields must contain JSON objects, not arrays/scalars/malformed text.
 # Disable FK temporarily so this probe isolates JSON CHECK semantics.
@@ -49,7 +61,7 @@ db.commit()
 db.execute("PRAGMA foreign_keys=ON")
 must_reject("FK missing workspace",
             "INSERT INTO workspace_members(workspace_member_id,workspace_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",
-            (bytes([5])*16, bytes([6])*16, uid, "ACTIVE", "2026-01-01T00:00:00Z"))
+            (bytes([5])*16, bytes([6])*16, uid, "ACTIVE", "2026-01-01T00:00:00.000000Z"))
 
 # Isolate row CHECK/index tests from parent-row setup; FK checks are tested above.
 db.commit()
@@ -60,7 +72,7 @@ must_reject("REVISED requires both source and replacement",
             (work_log_correction_review_item_id,work_log_correction_id,stage_code,
              source_measurement_record_id,decision,reviewed_by_user_id,reviewed_at)
             VALUES(?,?,?,?,?,?,?)""",
-            (base[0], base[1], base[2], bytes([12])*16, "REVISED", uid, "2026-01-01T00:00:00Z"))
+            (base[0], base[1], base[2], bytes([12])*16, "REVISED", uid, "2026-01-01T00:00:00.000000Z"))
 must_accept("REVISED with source and replacement",
             """INSERT INTO work_log_correction_review_items
             (work_log_correction_review_item_id,work_log_correction_id,stage_code,
@@ -68,26 +80,26 @@ must_accept("REVISED with source and replacement",
              decision,reviewed_by_user_id,reviewed_at)
             VALUES(?,?,?,?,?,?,?,?)""",
             (bytes([13])*16, base[1], "MEASUREMENT", bytes([14])*16, bytes([15])*16,
-             "REVISED", uid, "2026-01-01T00:00:00Z"))
+             "REVISED", uid, "2026-01-01T00:00:00.000000Z"))
 must_accept("NO_EXISTING_RESULT has no source",
             """INSERT INTO work_log_correction_review_items
             (work_log_correction_review_item_id,work_log_correction_id,stage_code,
              decision,reviewed_by_user_id,reviewed_at)
             VALUES(?,?,?,?,?,?)""",
-            (bytes([16])*16, base[1], "MEASUREMENT", "NO_EXISTING_RESULT", uid, "2026-01-01T00:00:00Z"))
+            (bytes([16])*16, base[1], "MEASUREMENT", "NO_EXISTING_RESULT", uid, "2026-01-01T00:00:00.000000Z"))
 
 must_reject("NOT_APPLICABLE requires rationale",
             """INSERT INTO work_log_correction_review_items
             (work_log_correction_review_item_id,work_log_correction_id,stage_code,
              decision,reviewed_by_user_id,reviewed_at)
             VALUES(?,?,?,?,?,?)""",
-            (bytes([17])*16, bytes([57])*16, "MEASUREMENT", "NOT_APPLICABLE", uid, "2026-01-01T00:00:00Z"))
+            (bytes([17])*16, bytes([57])*16, "MEASUREMENT", "NOT_APPLICABLE", uid, "2026-01-01T00:00:00.000000Z"))
 must_accept("NOT_APPLICABLE with rationale",
             """INSERT INTO work_log_correction_review_items
             (work_log_correction_review_item_id,work_log_correction_id,stage_code,
              decision,rationale,reviewed_by_user_id,reviewed_at)
             VALUES(?,?,?,?,?,?,?)""",
-            (bytes([18])*16, bytes([58])*16, "MEASUREMENT", "NOT_APPLICABLE", "Out of scope", uid, "2026-01-01T00:00:00Z"))
+            (bytes([18])*16, bytes([58])*16, "MEASUREMENT", "NOT_APPLICABLE", "Out of scope", uid, "2026-01-01T00:00:00.000000Z"))
 must_reject("pending review item cannot contain replacement",
             """INSERT INTO work_log_correction_review_items
             (work_log_correction_review_item_id,work_log_correction_id,stage_code,
@@ -137,7 +149,7 @@ def review_item_values(item_id, correction_id, stage, source_col=None,
         "decision": decision,
         "rationale": rationale,
         "reviewed_by_user_id": uid if decision is not None else None,
-        "reviewed_at": "2026-01-01T00:00:00Z" if decision is not None else None,
+        "reviewed_at": "2026-01-01T00:00:00.000000Z" if decision is not None else None,
     }
     for col in review_all_source_cols + review_all_replacement_cols:
         values[col] = None
@@ -256,32 +268,32 @@ workspace_assignment_sql="""INSERT INTO workspace_role_assignments
 (workspace_role_assignment_id,workspace_member_id,workspace_role_id,valid_from,valid_to,assigned_by_user_id)
 VALUES(?,?,?,?,?,?)"""
 must_accept("WorkspaceRoleAssignment positive interval",workspace_assignment_sql,
-            (bytes([143])*16,bytes([144])*16,bytes([145])*16,"2026-01-01T00:00:00Z","2026-01-02T00:00:00Z",uid))
+            (bytes([143])*16,bytes([144])*16,bytes([145])*16,"2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",uid))
 must_reject("WorkspaceRoleAssignment empty interval",workspace_assignment_sql,
-            (bytes([146])*16,bytes([147])*16,bytes([148])*16,"2026-01-01T00:00:00Z","2026-01-01T00:00:00Z",uid))
+            (bytes([146])*16,bytes([147])*16,bytes([148])*16,"2026-01-01T00:00:00.000000Z","2026-01-01T00:00:00.000000Z",uid))
 
 project_assignment_sql="""INSERT INTO project_role_assignments
 (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
 VALUES(?,?,?,?,?,?)"""
 must_accept("ProjectRoleAssignment positive interval",project_assignment_sql,
-            (bytes([149])*16,bytes([150])*16,bytes([151])*16,"2026-01-01T00:00:00Z","2026-01-02T00:00:00Z",None))
+            (bytes([149])*16,bytes([150])*16,bytes([151])*16,"2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",None))
 must_reject("ProjectRoleAssignment empty interval",project_assignment_sql,
-            (bytes([152])*16,bytes([153])*16,bytes([154])*16,"2026-01-01T00:00:00Z","2026-01-01T00:00:00Z",None))
+            (bytes([152])*16,bytes([153])*16,bytes([154])*16,"2026-01-01T00:00:00.000000Z","2026-01-01T00:00:00.000000Z",None))
 
 delegation_sql="""INSERT INTO delegations
 (delegation_id,project_id,delegator_participant_id,delegate_user_id,permission_code,
  object_type,object_id,valid_from,valid_to,status,created_at,revoked_at,reason,created_by_user_id)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
 delegation_base=(bytes([155])*16,bytes([156])*16,bytes([157])*16,uid,"test.project",
-                 "CONTRIBUTION_INPUT",bytes([158])*16,"2026-01-01T00:00:00Z",
-                 "2026-01-02T00:00:00Z","ACTIVE","2026-01-01T00:00:00Z",None,"Reason",uid)
+                 "CONTRIBUTION_INPUT",bytes([158])*16,"2026-01-01T00:00:00.000000Z",
+                 "2026-01-02T00:00:00.000000Z","ACTIVE","2026-01-01T00:00:00.000000Z",None,"Reason",uid)
 must_accept("Delegation complete object scope and positive interval",delegation_sql,delegation_base)
 must_reject("Delegation object type and ID must be paired",delegation_sql,
             (bytes([159])*16,)+delegation_base[1:5]+("CONTRIBUTION_INPUT",None)+delegation_base[7:])
 must_reject("Delegation interval must be positive",delegation_sql,
-            (bytes([160])*16,)+delegation_base[1:8]+("2026-01-01T00:00:00Z",)+delegation_base[9:])
+            (bytes([160])*16,)+delegation_base[1:8]+("2026-01-01T00:00:00.000000Z",)+delegation_base[9:])
 must_reject("Delegation revocation cannot precede creation",delegation_sql,
-            (bytes([161])*16,)+delegation_base[1:11]+("2025-12-31T00:00:00Z",)+delegation_base[12:])
+            (bytes([161])*16,)+delegation_base[1:11]+("2025-12-31T00:00:00.000000Z",)+delegation_base[12:])
 
 audit_sql="""INSERT INTO audit_events
 (audit_event_id,workspace_id,project_id,actor_user_id,action_code,object_type,object_id,
@@ -289,19 +301,19 @@ audit_sql="""INSERT INTO audit_events
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"""
 must_reject("Delegated AuditEvent requires Project scope",audit_sql,
             (bytes([162])*16,None,None,uid,"ACTION","OBJECT",bytes([164])*16,
-             "2026-01-01T00:00:00Z","SUCCESS",None,bytes([165])*16,None))
+             "2026-01-01T00:00:00.000000Z","SUCCESS",None,bytes([165])*16,None))
 
 policy_sql="""INSERT INTO governance_policies
 (governance_policy_id,project_id,version_no,status,valid_from,valid_to,decision_rules,
  created_at,created_by_user_id,approved_by_decision_id)
 VALUES(?,?,?,?,?,?,?,?,?,?)"""
-policy_base=(bytes([166])*16,bytes([167])*16,1,"DRAFT","2026-01-01T00:00:00Z",None,
-             '{"schema_version":1}',"2026-01-01T00:00:00Z",uid,None)
+policy_base=(bytes([166])*16,bytes([167])*16,1,"DRAFT","2026-01-01T00:00:00.000000Z",None,
+             '{"schema_version":1}',"2026-01-01T00:00:00.000000Z",uid,None)
 must_accept("GovernancePolicy positive version and open interval",policy_sql,policy_base)
 must_reject("GovernancePolicy version must be positive",policy_sql,
             (bytes([168])*16,)+policy_base[1:2]+(0,)+policy_base[3:])
 must_reject("GovernancePolicy interval must be positive",policy_sql,
-            (bytes([169])*16,)+policy_base[1:5]+("2026-01-01T00:00:00Z",)+policy_base[6:])
+            (bytes([169])*16,)+policy_base[1:5]+("2026-01-01T00:00:00.000000Z",)+policy_base[6:])
 
 decision_sql="""INSERT INTO governance_decisions
 (governance_decision_id,project_id,governance_policy_id,decision_type,subject,description,
@@ -325,14 +337,14 @@ if db.execute("SELECT current_round_no FROM governance_decisions WHERE governanc
 must_reject("GovernanceDecision current_round_no starts at one",decision_sql,
             (bytes([172])*16,)+decision_base[1:7]+(0,)+decision_base[8:])
 must_reject("GovernanceDecision deadline after opened_at",decision_sql,
-            (bytes([173])*16,)+decision_base[1:9]+("2026-01-02T00:00:00Z","2026-01-02T00:00:00Z")+decision_base[11:])
+            (bytes([173])*16,)+decision_base[1:9]+("2026-01-02T00:00:00.000000Z","2026-01-02T00:00:00.000000Z")+decision_base[11:])
 
 electorate_sql="""INSERT INTO governance_electorate_entries
 (governance_electorate_entry_id,project_id,governance_decision_id,project_participant_id,
  applied_weight,eligibility_status,eligibility_reason,captured_at)
 VALUES(?,?,?,?,?,?,?,?)"""
 electorate_base=(bytes([174])*16,bytes([167])*16,bytes([170])*16,bytes([175])*16,
-                 "1.0","ELIGIBLE","Eligible","2026-01-01T00:00:00Z")
+                 "1.0","ELIGIBLE","Eligible","2026-01-01T00:00:00.000000Z")
 must_accept("GovernanceElectorateEntry row",electorate_sql,electorate_base)
 must_reject("GovernanceElectorateEntry one row per decision and participant",electorate_sql,
             (bytes([176])*16,)+electorate_base[1:])
@@ -342,27 +354,27 @@ vote_sql="""INSERT INTO governance_votes
  valid_from,valid_to,vote_status,vote_value,applied_weight,comment,created_by_user_id,created_at)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"""
 vote_base=(bytes([177])*16,bytes([170])*16,1,bytes([175])*16,1,
-           "2026-01-01T00:00:00Z",None,"ACTIVE","A","1.0",None,uid,"2026-01-01T00:00:00Z")
+           "2026-01-01T00:00:00.000000Z",None,"ACTIVE","A","1.0",None,uid,"2026-01-01T00:00:00.000000Z")
 must_accept("GovernanceVote active current version",vote_sql,vote_base)
 must_reject("GovernanceVote one current version per participant and round",vote_sql,
             (bytes([178])*16,)+vote_base[1:4]+(2,)+vote_base[5:])
 must_reject("GovernanceVote ACTIVE requires value",vote_sql,
             (bytes([179])*16,)+vote_base[1:3]+(bytes([189])*16,)+vote_base[4:7]+("ACTIVE",None)+vote_base[9:])
 db.execute("UPDATE governance_votes SET valid_to=? WHERE governance_vote_id=?",
-           ("2026-01-02T00:00:00Z",bytes([177])*16))
+           ("2026-01-02T00:00:00.000000Z",bytes([177])*16))
 must_accept("GovernanceVote WITHDRAWN has no value after closing prior version",vote_sql,
-            (bytes([180])*16,)+vote_base[1:4]+(2,"2026-01-02T00:00:00Z",None,"WITHDRAWN",None)+vote_base[9:])
+            (bytes([180])*16,)+vote_base[1:4]+(2,"2026-01-02T00:00:00.000000Z",None,"WITHDRAWN",None)+vote_base[9:])
 must_reject("GovernanceVote WITHDRAWN forbids value",vote_sql,
             (bytes([181])*16,)+vote_base[1:3]+(bytes([190])*16,)+vote_base[4:7]+("WITHDRAWN","A")+vote_base[9:])
 must_reject("GovernanceVote interval must be positive",vote_sql,
-            (bytes([182])*16,)+vote_base[1:3]+(bytes([191])*16,)+vote_base[4:6]+("2026-01-01T00:00:00Z",)+vote_base[7:])
+            (bytes([182])*16,)+vote_base[1:3]+(bytes([191])*16,)+vote_base[4:6]+("2026-01-01T00:00:00.000000Z",)+vote_base[7:])
 
 draw_sql="""INSERT INTO governance_random_draws
 (governance_random_draw_id,governance_decision_id,round_no,draw_purpose,candidates,
  algorithm_id,algorithm_version,seed_commitment,revealed_seed,selected_candidate,drawn_at)
 VALUES(?,?,?,?,?,?,?,?,?,?,?)"""
 draw_base=(bytes([183])*16,bytes([170])*16,1,"TIE_WINNER",'["A","B"]',"TEST","1",
-           bytes([184])*32,None,"A","2026-01-01T00:00:00Z")
+           bytes([184])*32,None,"A","2026-01-01T00:00:00.000000Z")
 must_accept("GovernanceRandomDraw array and 32-byte commitment",draw_sql,draw_base)
 must_reject("GovernanceRandomDraw candidates must be array",draw_sql,
             (bytes([185])*16,)+draw_base[1:4]+('{"A":1,"B":2}',)+draw_base[5:])
@@ -384,11 +396,11 @@ weight_assignment_sql="""INSERT INTO voting_weight_assignments
  assigned_by_user_id,reason,created_at)
 VALUES(?,?,?,?,?,?,?,?)"""
 must_accept("VotingWeightAssignment positive interval",weight_assignment_sql,
-            (bytes([193])*16,bytes([194])*16,"1.0","2026-01-01T00:00:00Z",
-             "2026-01-02T00:00:00Z",uid,"Initial","2026-01-01T00:00:00Z"))
+            (bytes([193])*16,bytes([194])*16,"1.0","2026-01-01T00:00:00.000000Z",
+             "2026-01-02T00:00:00.000000Z",uid,"Initial","2026-01-01T00:00:00.000000Z"))
 must_reject("VotingWeightAssignment empty interval",weight_assignment_sql,
-            (bytes([195])*16,bytes([196])*16,"1.0","2026-01-01T00:00:00Z",
-             "2026-01-01T00:00:00Z",uid,"Invalid","2026-01-01T00:00:00Z"))
+            (bytes([195])*16,bytes([196])*16,"1.0","2026-01-01T00:00:00.000000Z",
+             "2026-01-01T00:00:00.000000Z",uid,"Invalid","2026-01-01T00:00:00.000000Z"))
 
 
 # AgreementTerm typed PD-04 shape and WorkLog/ProjectDecision/profile integrity checks.
@@ -412,11 +424,11 @@ work_log_sql="""INSERT INTO work_logs
  created_by_user_id,started_at,ended_at,quantity,unit,description,created_at,status)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"""
 wl_base=(bytes([210])*16,bytes([211])*16,None,bytes([212])*16,None,uid,
-         "2026-01-01T10:00:00Z","2026-01-01T11:00:00Z","1","HOUR",None,
-         "2026-01-01T11:00:00Z","ACTIVE")
+         "2026-01-01T10:00:00.000000Z","2026-01-01T11:00:00.000000Z","1","HOUR",None,
+         "2026-01-01T11:00:00.000000Z","ACTIVE")
 must_accept("WorkLog valid temporal and quantity shape",work_log_sql,wl_base)
 must_reject("WorkLog ended_at before started_at",work_log_sql,
-            (bytes([213])*16,)+wl_base[1:7]+("2026-01-01T09:59:59Z",)+wl_base[8:])
+            (bytes([213])*16,)+wl_base[1:7]+("2026-01-01T09:59:59.000000Z",)+wl_base[8:])
 must_reject("WorkLog quantity requires unit",work_log_sql,
             (bytes([214])*16,)+wl_base[1:9]+(None,)+wl_base[10:])
 must_reject("WorkLog status catalog",work_log_sql,
@@ -427,10 +439,10 @@ revision_sql="""INSERT INTO work_log_revisions
 VALUES(?,?,?,?,?,?,?)"""
 must_accept("WorkLogRevision UPDATE",revision_sql,
             (bytes([216])*16,bytes([210])*16,'{"title":"before"}',uid,
-             "2026-01-01T12:00:00Z","Correction","UPDATE"))
+             "2026-01-01T12:00:00.000000Z","Correction","UPDATE"))
 must_reject("WorkLogRevision rejects unknown change_type",revision_sql,
             (bytes([217])*16,bytes([210])*16,'{"title":"before"}',uid,
-             "2026-01-01T12:00:00Z","Correction","DELETE"))
+             "2026-01-01T12:00:00.000000Z","Correction","DELETE"))
 
 project_decision_sql="""INSERT INTO project_decisions
 (project_decision_id,project_id,title,decision_text,rationale,recorded_by_user_id,
@@ -439,13 +451,13 @@ VALUES(?,?,?,?,?,?,?,?,?)"""
 pd_a,pd_b=bytes([218])*16,bytes([219])*16
 must_accept("ProjectDecision root",project_decision_sql,
             (pd_a,bytes([220])*16,"Decision","Original",None,uid,
-             "2026-01-01T00:00:00Z","RECORDED",None))
+             "2026-01-01T00:00:00.000000Z","RECORDED",None))
 must_reject("ProjectDecision rejects self-link",project_decision_sql,
             (pd_b,bytes([220])*16,"Decision","Changed",None,uid,
-             "2026-01-02T00:00:00Z","RECORDED",pd_b))
+             "2026-01-02T00:00:00.000000Z","RECORDED",pd_b))
 must_reject("ProjectDecision status catalog",project_decision_sql,
             (bytes([221])*16,bytes([220])*16,"Decision","Changed",None,uid,
-             "2026-01-02T00:00:00Z","INVALID",None))
+             "2026-01-02T00:00:00.000000Z","INVALID",None))
 
 decision_participant_sql="""INSERT INTO project_decision_participants
 (project_decision_participant_id,project_id,project_decision_id,project_participant_id,
@@ -458,7 +470,7 @@ must_accept("ProjectDecisionParticipant acknowledged transition",
             """UPDATE project_decision_participants
                SET acknowledgement_status=?, acknowledged_at=?
                WHERE project_decision_participant_id=?""",
-            ("ACKNOWLEDGED","2026-01-02T00:00:00Z",bytes([222])*16))
+            ("ACKNOWLEDGED","2026-01-02T00:00:00.000000Z",bytes([222])*16))
 must_reject("ProjectDecisionParticipant ACKNOWLEDGED requires timestamp",
             """UPDATE project_decision_participants
                SET acknowledgement_status=?, acknowledged_at=NULL
@@ -471,7 +483,7 @@ must_reject("ProjectDecisionParticipant PENDING forbids timestamp",
                 acknowledged_at,comment)
                VALUES(?,?,?,?,?,?,?,?)""",
             (bytes([226])*16,bytes([220])*16,pd_a,bytes([227])*16,
-             "DISCUSSANT","PENDING","2026-01-02T00:00:00Z",None))
+             "DISCUSSANT","PENDING","2026-01-02T00:00:00.000000Z",None))
 must_reject("ProjectDecisionParticipant duplicate participant per decision",decision_participant_sql,
             (bytes([228])*16,)+dp_base[1:])
 
@@ -479,8 +491,8 @@ profile_version_sql="""INSERT INTO project_process_profile_versions
 (project_process_profile_version_id,project_id,version_no,profile_code,specification_revision,
  valid_from,created_by_user_id,created_at,reason)
 VALUES(?,?,?,?,?,?,?,?,?)"""
-pv_base=(bytes([228])*16,bytes([229])*16,1,"BASIC","v1","2026-01-01T00:00:00Z",uid,
-         "2026-01-01T00:00:00Z","Initial")
+pv_base=(bytes([228])*16,bytes([229])*16,1,"BASIC","v1","2026-01-01T00:00:00.000000Z",uid,
+         "2026-01-01T00:00:00.000000Z","Initial")
 must_accept("ProjectProcessProfileVersion BASIC",profile_version_sql,pv_base)
 must_reject("ProjectProcessProfileVersion duplicate project version",profile_version_sql,
             (bytes([230])*16,)+pv_base[1:])
@@ -492,21 +504,21 @@ profile_assignment_sql="""INSERT INTO contribution_input_profile_assignments
  project_process_profile_version_id,valid_from,valid_to,assigned_by_user_id,reason)
 VALUES(?,?,?,?,?,?,?,?)"""
 pa_base=(bytes([232])*16,bytes([233])*16,bytes([234])*16,bytes([235])*16,
-         "2026-01-01T00:00:00Z",None,uid,"Initial")
+         "2026-01-01T00:00:00.000000Z",None,uid,"Initial")
 must_accept("ProfileAssignment current row",profile_assignment_sql,pa_base)
 must_reject("ProfileAssignment second current row per Input",profile_assignment_sql,
             (bytes([236])*16,)+pa_base[1:])
 must_accept("ProfileAssignment historical closed row",profile_assignment_sql,
-            (bytes([237])*16,)+pa_base[1:4]+("2025-12-01T00:00:00Z","2025-12-31T00:00:00Z")+pa_base[6:])
+            (bytes([237])*16,)+pa_base[1:4]+("2025-12-01T00:00:00.000000Z","2025-12-31T00:00:00.000000Z")+pa_base[6:])
 must_reject("ProfileAssignment interval must be positive",profile_assignment_sql,
-            (bytes([238])*16,)+pa_base[1:5]+("2026-01-01T00:00:00Z",)+pa_base[6:])
+            (bytes([238])*16,)+pa_base[1:5]+("2026-01-01T00:00:00.000000Z",)+pa_base[6:])
 
 evidence_sql="""INSERT INTO evidence
 (evidence_id,project_id,owner_user_id,evidence_type,storage_provider,uri_or_storage_key,
  filename,mime_type,size_bytes,description,created_at,checksum)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"""
 evidence_base=(bytes([239])*16,bytes([240])*16,uid,"DOCUMENT","S3","key",
-               None,"application/pdf","10",None,"2026-01-01T00:00:00Z",bytes([241])*32)
+               None,"application/pdf","10",None,"2026-01-01T00:00:00.000000Z",bytes([241])*32)
 must_accept("Evidence 32-byte binary checksum",evidence_sql,evidence_base)
 must_reject("Evidence checksum must be 32-byte BLOB",evidence_sql,
             (bytes([242])*16,)+evidence_base[1:11]+(bytes([243])*31,))
@@ -543,14 +555,14 @@ lock_cols = """(review_lock_id,work_log_correction_id,resource_type,resource_id,
 lock_sql = "INSERT INTO review_lock_registry "+lock_cols+" VALUES(?,?,?,?,?,?,?)"
 resource = bytes([21])*16
 must_accept("first active lock", lock_sql,
-            (bytes([22])*16, bytes([23])*16, "CONTRIBUTION_INPUT", resource, resource, "2026-01-01T00:00:00Z", None))
+            (bytes([22])*16, bytes([23])*16, "CONTRIBUTION_INPUT", resource, resource, "2026-01-01T00:00:00.000000Z", None))
 must_reject("duplicate active lock", lock_sql,
-            (bytes([24])*16, bytes([25])*16, "CONTRIBUTION_INPUT", resource, resource, "2026-01-01T00:00:00Z", None))
-db.execute("UPDATE review_lock_registry SET released_at='2026-01-02T00:00:00Z'")
+            (bytes([24])*16, bytes([25])*16, "CONTRIBUTION_INPUT", resource, resource, "2026-01-01T00:00:00.000000Z", None))
+db.execute("UPDATE review_lock_registry SET released_at='2026-01-02T00:00:00.000000Z'")
 must_accept("reacquire released lock", lock_sql,
-            (bytes([26])*16, bytes([27])*16, "CONTRIBUTION_INPUT", resource, resource, "2026-01-03T00:00:00Z", None))
+            (bytes([26])*16, bytes([27])*16, "CONTRIBUTION_INPUT", resource, resource, "2026-01-03T00:00:00.000000Z", None))
 must_reject("lock resource type/column mismatch", lock_sql,
-            (bytes([28])*16, bytes([29])*16, "WORK_LOG", resource, resource, "2026-01-01T00:00:00Z", None))
+            (bytes([28])*16, bytes([29])*16, "WORK_LOG", resource, resource, "2026-01-01T00:00:00.000000Z", None))
 
 # Ledger amount/quantity representation is an XOR pair.
 ledger_sql = """INSERT INTO contribution_ledger_entries
@@ -558,7 +570,7 @@ ledger_sql = """INSERT INTO contribution_ledger_entries
  quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,created_by_user_id)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"""
 ledger_prefix = (bytes([31])*16, bytes([32])*16, bytes([33])*16, "ADJUSTMENT", bytes([34])*16)
-ledger_suffix = ("2026-01-01T00:00:00Z","2026-01-01T00:00:00Z","test",uid)
+ledger_suffix = ("2026-01-01T00:00:00.000000Z","2026-01-01T00:00:00.000000Z","test",uid)
 must_accept("ledger quantity form", ledger_sql,
             ledger_prefix+("1.2500","HOUR",None,None)+ledger_suffix)
 must_accept("ledger amount form", ledger_sql,
@@ -577,14 +589,17 @@ agreement_sql = """INSERT INTO agreement_versions
 VALUES(?,?,?,?,?,?,?,?,?,?)"""
 agreement_base = (bytes([61])*16, bytes([62])*16, 1, "DRAFT",
                   "2026-01-01", "2026-01-01", "raw", "parameterized",
-                  "2026-01-01T00:00:00Z", uid)
+                  "2026-01-01T00:00:00.000000Z", uid)
 must_accept("AgreementVersion same-day inclusive end", agreement_sql, agreement_base)
+must_reject("AgreementVersion DATE rejects invalid calendar date",agreement_sql,
+            (bytes([196])*16,bytes([62])*16,4,"DRAFT","2026-02-30",None,
+             "raw","parameterized","2026-01-01T00:00:00.000000Z",uid))
 must_reject("AgreementVersion version_no must be positive", agreement_sql,
             (bytes([63])*16, bytes([62])*16, 0, "DRAFT", "2026-01-01", None,
-             "raw", "parameterized", "2026-01-01T00:00:00Z", uid))
+             "raw", "parameterized", "2026-01-01T00:00:00.000000Z", uid))
 must_reject("AgreementVersion end cannot precede start", agreement_sql,
             (bytes([64])*16, bytes([62])*16, 2, "DRAFT", "2026-01-02", "2026-01-01",
-             "raw", "parameterized", "2026-01-01T00:00:00Z", uid))
+             "raw", "parameterized", "2026-01-01T00:00:00.000000Z", uid))
 
 agreement_hash_sql = """INSERT INTO agreement_versions
 (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
@@ -593,7 +608,7 @@ agreement_hash_sql = """INSERT INTO agreement_versions
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"""
 agreement_hash_base = (bytes([192])*16,bytes([62])*16,3,"DRAFT","2026-01-03",None,
                        "raw","parameterized",b"raw-hash",b"parameterized-hash",
-                       "2026-01-03T00:00:00Z",uid)
+                       "2026-01-03T00:00:00.000000Z",uid)
 must_accept("AgreementVersion hashes use bounded BLOB",agreement_hash_sql,agreement_hash_base)
 must_reject("AgreementVersion raw hash rejects TEXT",agreement_hash_sql,
             (bytes([193])*16,)+agreement_hash_base[1:8]+("text-hash",)+agreement_hash_base[9:])
@@ -605,17 +620,17 @@ method_sql = """INSERT INTO method_versions
  valid_from,valid_to,created_at,created_by_user_id)
 VALUES(?,?,?,?,?,?,?,?,?)"""
 method_base = (bytes([65])*16, bytes([66])*16, 1, "ACTIVE", '{"schema_version":1}',
-               "2026-01-01", "2026-01-02", "2026-01-01T00:00:00Z", uid)
+               "2026-01-01", "2026-01-02", "2026-01-01T00:00:00.000000Z", uid)
 must_accept("MethodVersion positive half-open interval", method_sql, method_base)
 must_reject("MethodVersion interval must be non-empty", method_sql,
             (bytes([67])*16, bytes([66])*16, 2, "ACTIVE", '{"schema_version":1}',
-             "2026-01-01", "2026-01-01", "2026-01-01T00:00:00Z", uid))
+             "2026-01-01", "2026-01-01", "2026-01-01T00:00:00.000000Z", uid))
 must_reject("MethodVersion version_no must be positive", method_sql,
             (bytes([68])*16, bytes([66])*16, 0, "ACTIVE", '{"schema_version":1}',
-             "2026-01-01", None, "2026-01-01T00:00:00Z", uid))
+             "2026-01-01", None, "2026-01-01T00:00:00.000000Z", uid))
 must_reject("MethodVersion number unique within method", method_sql,
             (bytes([69])*16, bytes([66])*16, 1, "ACTIVE", '{"schema_version":1}',
-             "2026-01-03", None, "2026-01-01T00:00:00Z", uid))
+             "2026-01-03", None, "2026-01-01T00:00:00.000000Z", uid))
 
 measurement_sql = """INSERT INTO measurement_records
 (measurement_record_id,project_id,contribution_input_id,method_version_id,
@@ -623,8 +638,8 @@ measurement_sql = """INSERT INTO measurement_records
  supersedes_measurement_record_id)
 VALUES(?,?,?,?,?,?,?,?,?,?,?)"""
 measurement_base = (bytes([70])*16, bytes([71])*16, bytes([72])*16,
-                    bytes([73])*16, "10.5", "HOUR", "2026-01-01T00:00:00Z",
-                    "2026-01-01T00:00:00Z", "ACTIVE", uid)
+                    bytes([73])*16, "10.5", "HOUR", "2026-01-01T00:00:00.000000Z",
+                    "2026-01-01T00:00:00.000000Z", "ACTIVE", uid)
 must_reject("MeasurementRecord cannot supersede itself", measurement_sql,
             measurement_base+(bytes([70])*16,))
 must_accept("MeasurementRecord supersedes same-input predecessor", measurement_sql,
@@ -639,29 +654,29 @@ correction_sql = """INSERT INTO contribution_ledger_corrections
  replacement_entry_id,reason,created_by_user_id,created_at)
 VALUES(?,?,?,?,?,?,?,?)"""
 correction_base = (bytes([41])*16, bytes([42])*16, bytes([43])*16, bytes([44])*16,
-                   bytes([45])*16, "Correction reason", uid, "2026-01-01T00:00:00Z")
+                   bytes([45])*16, "Correction reason", uid, "2026-01-01T00:00:00.000000Z")
 must_accept("LedgerCorrection with distinct legs", correction_sql, correction_base)
 must_reject("LedgerCorrection cannot reuse source as reversal", correction_sql,
             (bytes([46])*16, bytes([42])*16, bytes([47])*16, bytes([47])*16,
-             None, "Reason", uid, "2026-01-01T00:00:00Z"))
+             None, "Reason", uid, "2026-01-01T00:00:00.000000Z"))
 must_reject("LedgerCorrection cannot reuse source as replacement", correction_sql,
             (bytes([48])*16, bytes([42])*16, bytes([49])*16, bytes([50])*16,
-             bytes([49])*16, "Reason", uid, "2026-01-01T00:00:00Z"))
+             bytes([49])*16, "Reason", uid, "2026-01-01T00:00:00.000000Z"))
 must_reject("LedgerEntry source cannot be corrected twice", correction_sql,
             (bytes([51])*16, bytes([42])*16, bytes([43])*16, bytes([52])*16,
-             None, "Reason", uid, "2026-01-01T00:00:00Z"))
+             None, "Reason", uid, "2026-01-01T00:00:00.000000Z"))
 must_reject("LedgerEntry reversal cannot be reused", correction_sql,
             (bytes([53])*16, bytes([42])*16, bytes([54])*16, bytes([44])*16,
-             None, "Reason", uid, "2026-01-01T00:00:00Z"))
+             None, "Reason", uid, "2026-01-01T00:00:00.000000Z"))
 must_accept("LedgerCorrection replacement is optional", correction_sql,
             (bytes([55])*16, bytes([42])*16, bytes([56])*16, bytes([57])*16,
-             None, "Reason", uid, "2026-01-01T00:00:00Z"))
+             None, "Reason", uid, "2026-01-01T00:00:00.000000Z"))
 must_accept("Current replacement may become next correction source", correction_sql,
             (bytes([58])*16, bytes([42])*16, bytes([45])*16, bytes([59])*16,
-             None, "Reason", uid, "2026-01-01T00:00:00Z"))
+             None, "Reason", uid, "2026-01-01T00:00:00.000000Z"))
 must_reject("LedgerEntry replacement leg cannot be reused", correction_sql,
             (bytes([60])*16, bytes([42])*16, bytes([61])*16, bytes([62])*16,
-             bytes([45])*16, "Reason", uid, "2026-01-01T00:00:00Z"))
+             bytes([45])*16, "Reason", uid, "2026-01-01T00:00:00.000000Z"))
 
 # WorkLogCorrection row-level shape and closed-review metadata.
 correction_worklog_sql = """INSERT INTO work_log_corrections
@@ -671,38 +686,38 @@ correction_worklog_sql = """INSERT INTO work_log_corrections
 VALUES(?,?,?,?,?,?,?,?,?,?,?)"""
 must_accept("WorkLogCorrection REPLACE with replacement", correction_worklog_sql,
             (bytes([110])*16, bytes([111])*16, bytes([112])*16, bytes([113])*16,
-             "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+             "REPLACE", "Reason", uid, "2026-01-01T00:00:00.000000Z", "PENDING", None, None))
 must_reject("WorkLogCorrection REPLACE requires replacement", correction_worklog_sql,
             (bytes([114])*16, bytes([111])*16, bytes([114])*16, None, "REPLACE",
-             "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+             "Reason", uid, "2026-01-01T00:00:00.000000Z", "PENDING", None, None))
 must_accept("WorkLogCorrection CANCEL without replacement", correction_worklog_sql,
             (bytes([115])*16, bytes([111])*16, bytes([115])*16, None, "CANCEL",
-             "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+             "Reason", uid, "2026-01-01T00:00:00.000000Z", "PENDING", None, None))
 must_reject("WorkLogCorrection CANCEL forbids replacement", correction_worklog_sql,
             (bytes([116])*16, bytes([111])*16, bytes([116])*16, bytes([117])*16,
-             "CANCEL", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+             "CANCEL", "Reason", uid, "2026-01-01T00:00:00.000000Z", "PENDING", None, None))
 must_reject("WorkLogCorrection source has one direct correction", correction_worklog_sql,
             (bytes([132])*16, bytes([111])*16, bytes([112])*16, bytes([133])*16,
-             "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+             "REPLACE", "Reason", uid, "2026-01-01T00:00:00.000000Z", "PENDING", None, None))
 must_reject("WorkLogCorrection replacement has one parent", correction_worklog_sql,
             (bytes([134])*16, bytes([111])*16, bytes([135])*16, bytes([113])*16,
-             "REPLACE", "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+             "REPLACE", "Reason", uid, "2026-01-01T00:00:00.000000Z", "PENDING", None, None))
 must_reject("WorkLogCorrection unknown status rejected", correction_worklog_sql,
             (bytes([118])*16, bytes([111])*16, bytes([118])*16, None, "CANCEL",
-             "Reason", uid, "2026-01-01T00:00:00Z", "UNKNOWN", None, None))
+             "Reason", uid, "2026-01-01T00:00:00.000000Z", "UNKNOWN", None, None))
 must_reject("closed WorkLogCorrection review requires reviewer and time",
             correction_worklog_sql,
             (bytes([119])*16, bytes([111])*16, bytes([119])*16, None, "CANCEL",
-             "Reason", uid, "2026-01-01T00:00:00Z", "COMPLETED", None, None))
+             "Reason", uid, "2026-01-01T00:00:00.000000Z", "COMPLETED", None, None))
 must_reject("WorkLogCorrection reviewer and timestamp must be paired",
             correction_worklog_sql,
             (bytes([130])*16, bytes([111])*16, bytes([130])*16, None, "CANCEL",
-             "Reason", uid, "2026-01-01T00:00:00Z", "PENDING", uid, None))
+             "Reason", uid, "2026-01-01T00:00:00.000000Z", "PENDING", uid, None))
 must_reject("NOT_APPLICABLE WorkLogCorrection has no reviewer",
             correction_worklog_sql,
             (bytes([131])*16, bytes([111])*16, bytes([131])*16, None, "CANCEL",
-             "Reason", uid, "2026-01-01T00:00:00Z", "NOT_APPLICABLE", uid,
-             "2026-01-02T00:00:00Z"))
+             "Reason", uid, "2026-01-01T00:00:00.000000Z", "NOT_APPLICABLE", uid,
+             "2026-01-02T00:00:00.000000Z"))
 
 # ReviewerAssignment row-level lifecycle and active uniqueness.
 assignment_sql = """INSERT INTO work_log_correction_reviewer_assignments
@@ -711,7 +726,7 @@ assignment_sql = """INSERT INTO work_log_correction_reviewer_assignments
  assignment_reason,revoked_at,revoked_by_project_participant_id,revocation_reason)
 VALUES(?,?,?,?,?,?,?,?,?,?)"""
 assignment_base = (bytes([120])*16, bytes([121])*16, bytes([122])*16,
-                   bytes([123])*16, bytes([124])*16, "2026-01-01T00:00:00Z",
+                   bytes([123])*16, bytes([124])*16, "2026-01-01T00:00:00.000000Z",
                    "Assigned for review", None, None, None)
 must_accept("ReviewerAssignment active row", assignment_sql, assignment_base)
 must_reject("ReviewerAssignment one active row per correction", assignment_sql,
@@ -719,15 +734,15 @@ must_reject("ReviewerAssignment one active row per correction", assignment_sql,
 must_reject("ReviewerAssignment revoke metadata must be all present",
             assignment_sql,
             (bytes([126])*16,)+assignment_base[1:7]+
-            ("2026-01-02T00:00:00Z", bytes([127])*16, None))
+            ("2026-01-02T00:00:00.000000Z", bytes([127])*16, None))
 must_reject("ReviewerAssignment revoked_at must be after assigned_at",
             assignment_sql,
             (bytes([128])*16,)+assignment_base[1:7]+
-            ("2026-01-01T00:00:00Z", bytes([127])*16, "Revoked"))
+            ("2026-01-01T00:00:00.000000Z", bytes([127])*16, "Revoked"))
 db.execute("""UPDATE work_log_correction_reviewer_assignments
 SET revoked_at=?,revoked_by_project_participant_id=?,revocation_reason=?
 WHERE work_log_correction_reviewer_assignment_id=?""",
-           ("2026-01-02T00:00:00Z", bytes([127])*16, "Reassigned", bytes([120])*16))
+           ("2026-01-02T00:00:00.000000Z", bytes([127])*16, "Reassigned", bytes([120])*16))
 must_accept("ReviewerAssignment new active row after revocation", assignment_sql,
             (bytes([129])*16,)+assignment_base[1:])
 
@@ -759,14 +774,14 @@ fk_method = bytes([205])*16
 fk_method_version = bytes([206])*16
 fk_input = bytes([207])*16
 fk_db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
-              (fk_user,"ACTIVE","2026-01-01T00:00:00Z"))
+              (fk_user,"ACTIVE","2026-01-01T00:00:00.000000Z"))
 fk_db.execute("INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
-              (fk_workspace,"Test workspace","ACTIVE","2026-01-01T00:00:00Z"))
+              (fk_workspace,"Test workspace","ACTIVE","2026-01-01T00:00:00.000000Z"))
 fk_db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
-              (fk_project,fk_workspace,"Test project","ACTIVE","2026-01-01T00:00:00Z"))
+              (fk_project,fk_workspace,"Test project","ACTIVE","2026-01-01T00:00:00.000000Z"))
 fk_db.execute("""INSERT INTO project_participants
 (project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)""",
-              (fk_participant,fk_project,fk_user,"ACTIVE","2026-01-01T00:00:00Z"))
+              (fk_participant,fk_project,fk_user,"ACTIVE","2026-01-01T00:00:00.000000Z"))
 fk_db.execute("""INSERT INTO contribution_types
 (contribution_type_id,code,name,status) VALUES(?,?,?,?)""",
               (fk_type,"TEST_TYPE","Test type","ACTIVE"))
@@ -777,14 +792,14 @@ fk_db.execute("""INSERT INTO method_versions
 (method_version_id,measurement_method_id,version_no,status,definition,valid_from,
  valid_to,created_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?)""",
               (fk_method_version,fk_method,1,"ACTIVE",'{"schema_version":1}',
-               "2026-01-01",None,"2026-01-01T00:00:00Z",fk_user))
+               "2026-01-01",None,"2026-01-01T00:00:00.000000Z",fk_user))
 fk_db.execute("""INSERT INTO contribution_inputs
 (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
  contribution_type_id,input_kind,description,occurred_at,submitted_at,
  submitted_by_user_id,status,parameters_json)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
               (fk_input,fk_project,fk_participant,None,fk_type,"TEST",None,None,
-               "2026-01-01T00:00:00Z",fk_user,"SUBMITTED",'{"schema_version":1}'))
+               "2026-01-01T00:00:00.000000Z",fk_user,"SUBMITTED",'{"schema_version":1}'))
 
 fk_measurement_sql = """INSERT INTO measurement_records
 (measurement_record_id,project_id,contribution_input_id,method_version_id,
@@ -793,7 +808,7 @@ fk_measurement_sql = """INSERT INTO measurement_records
 VALUES(?,?,?,?,?,?,?,?,?,?,?)"""
 fk_record_a, fk_record_b, fk_record_c = (bytes([208])*16,bytes([209])*16,bytes([210])*16)
 fk_measurement_base = (fk_project,fk_input,fk_method_version,"10","HOUR",
-                       "2026-01-01T00:00:00Z","2026-01-01T00:00:00Z","ACTIVE",fk_user)
+                       "2026-01-01T00:00:00.000000Z","2026-01-01T00:00:00.000000Z","ACTIVE",fk_user)
 fk_must_accept("MeasurementRecord root row with FK", fk_measurement_sql,
                (fk_record_a,)+fk_measurement_base+(None,))
 fk_must_accept("MeasurementRecord same-Input predecessor FK", fk_measurement_sql,
@@ -808,7 +823,7 @@ fk_db.execute("""INSERT INTO contribution_inputs
  submitted_by_user_id,status,parameters_json)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
               (fk_input_2,fk_project,fk_participant,None,fk_type,"TEST",None,None,
-               "2026-01-01T00:00:00Z",fk_user,"SUBMITTED",'{"schema_version":1}'))
+               "2026-01-01T00:00:00.000000Z",fk_user,"SUBMITTED",'{"schema_version":1}'))
 
 # VerificationRecord and Acceptance same-Input supersedes lineage.
 verify_sql = """INSERT INTO verification_records
@@ -816,40 +831,40 @@ verify_sql = """INSERT INTO verification_records
  verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id)
 VALUES(?,?,?,?,?,?,?,?,?)"""
 v_a,v_b=bytes([235])*16,bytes([236])*16
-fk_must_accept("Verification root",verify_sql,(v_a,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-01T00:00:00Z",None,None))
-fk_must_accept("Verification same-Input successor",verify_sql,(v_b,fk_input,"NOT_VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-02T00:00:00Z",None,v_a))
-fk_must_reject("Verification cross-Input predecessor",verify_sql,(bytes([237])*16,fk_input_2,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,v_a))
-fk_must_reject("Verification predecessor branch",verify_sql,(bytes([238])*16,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,v_a))
-fk_must_reject("Verification self-link",verify_sql,(bytes([239])*16,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,bytes([239])*16))
-fk_must_reject("Verification invalid result",verify_sql,(bytes([240])*16,fk_input,"UNKNOWN","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,None))
+fk_must_accept("Verification root",verify_sql,(v_a,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-01T00:00:00.000000Z",None,None))
+fk_must_accept("Verification same-Input successor",verify_sql,(v_b,fk_input,"NOT_VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-02T00:00:00.000000Z",None,v_a))
+fk_must_reject("Verification cross-Input predecessor",verify_sql,(bytes([237])*16,fk_input_2,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,v_a))
+fk_must_reject("Verification predecessor branch",verify_sql,(bytes([238])*16,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,v_a))
+fk_must_reject("Verification self-link",verify_sql,(bytes([239])*16,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,bytes([239])*16))
+fk_must_reject("Verification invalid result",verify_sql,(bytes([240])*16,fk_input,"UNKNOWN","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,None))
 
 accept_sql = """INSERT INTO acceptances
 (acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,
  decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
 VALUES(?,?,?,?,?,?,?,?,?,?)"""
 a_a,a_b=bytes([241])*16,bytes([242])*16
-fk_must_accept("Acceptance root",accept_sql,(a_a,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-01T00:00:00Z",None,None,'{"schema_version":1}'))
-fk_must_accept("Acceptance same-Input successor",accept_sql,(a_b,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-02T00:00:00Z",None,a_a,'{"schema_version":1}'))
-fk_must_reject("Acceptance cross-Input predecessor",accept_sql,(bytes([243])*16,fk_input_2,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,a_a,'{"schema_version":1}'))
-fk_must_reject("Acceptance predecessor branch",accept_sql,(bytes([244])*16,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,a_a,'{"schema_version":1}'))
-fk_must_reject("Acceptance self-link",accept_sql,(bytes([245])*16,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00Z",None,bytes([245])*16,'{"schema_version":1}'))
+fk_must_accept("Acceptance root",accept_sql,(a_a,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-01T00:00:00.000000Z",None,None,'{"schema_version":1}'))
+fk_must_accept("Acceptance same-Input successor",accept_sql,(a_b,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-02T00:00:00.000000Z",None,a_a,'{"schema_version":1}'))
+fk_must_reject("Acceptance cross-Input predecessor",accept_sql,(bytes([243])*16,fk_input_2,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,a_a,'{"schema_version":1}'))
+fk_must_reject("Acceptance predecessor branch",accept_sql,(bytes([244])*16,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,a_a,'{"schema_version":1}'))
+fk_must_reject("Acceptance self-link",accept_sql,(bytes([245])*16,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,bytes([245])*16,'{"schema_version":1}'))
 
 # Contribution supersedes preserves Project, Participant and ContributionType.
 user2,participant2,type2=bytes([246])*16,bytes([247])*16,bytes([248])*16
-fk_db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",(user2,"ACTIVE","2026-01-01T00:00:00Z"))
-fk_db.execute("INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",(participant2,fk_project,user2,"ACTIVE","2026-01-01T00:00:00Z"))
+fk_db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",(user2,"ACTIVE","2026-01-01T00:00:00.000000Z"))
+fk_db.execute("INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",(participant2,fk_project,user2,"ACTIVE","2026-01-01T00:00:00.000000Z"))
 fk_db.execute("INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,?)",(type2,"TEST_TYPE_2","Test type 2","ACTIVE"))
 contrib_sql="""INSERT INTO contributions
 (contribution_id,project_id,project_participant_id,contribution_type_id,recognized_at,status,created_at,supersedes_contribution_id)
 VALUES(?,?,?,?,?,?,?,?)"""
 c_a,c_b=bytes([249])*16,bytes([250])*16
-fk_must_accept("Contribution root",contrib_sql,(c_a,fk_project,fk_participant,fk_type,"2026-01-01T00:00:00Z","ACTIVE","2026-01-01T00:00:00Z",None))
-fk_must_accept("Contribution same-identity successor",contrib_sql,(c_b,fk_project,fk_participant,fk_type,"2026-01-02T00:00:00Z","ACTIVE","2026-01-02T00:00:00Z",c_a))
-fk_must_reject("Contribution predecessor branch",contrib_sql,(bytes([251])*16,fk_project,fk_participant,fk_type,"2026-01-03T00:00:00Z","ACTIVE","2026-01-03T00:00:00Z",c_a))
-fk_must_reject("Contribution cross-Participant supersedes",contrib_sql,(bytes([252])*16,fk_project,participant2,fk_type,"2026-01-03T00:00:00Z","ACTIVE","2026-01-03T00:00:00Z",c_a))
-fk_must_reject("Contribution cross-Type supersedes",contrib_sql,(bytes([253])*16,fk_project,fk_participant,type2,"2026-01-03T00:00:00Z","ACTIVE","2026-01-03T00:00:00Z",c_a))
-fk_must_reject("Contribution self-link",contrib_sql,(bytes([254])*16,fk_project,fk_participant,fk_type,"2026-01-03T00:00:00Z","ACTIVE","2026-01-03T00:00:00Z",bytes([254])*16))
-fk_must_reject("Contribution invalid status",contrib_sql,(bytes([255])*16,fk_project,fk_participant,fk_type,"2026-01-03T00:00:00Z","INVALID","2026-01-03T00:00:00Z",None))
+fk_must_accept("Contribution root",contrib_sql,(c_a,fk_project,fk_participant,fk_type,"2026-01-01T00:00:00.000000Z","ACTIVE","2026-01-01T00:00:00.000000Z",None))
+fk_must_accept("Contribution same-identity successor",contrib_sql,(c_b,fk_project,fk_participant,fk_type,"2026-01-02T00:00:00.000000Z","ACTIVE","2026-01-02T00:00:00.000000Z",c_a))
+fk_must_reject("Contribution predecessor branch",contrib_sql,(bytes([251])*16,fk_project,fk_participant,fk_type,"2026-01-03T00:00:00.000000Z","ACTIVE","2026-01-03T00:00:00.000000Z",c_a))
+fk_must_reject("Contribution cross-Participant supersedes",contrib_sql,(bytes([252])*16,fk_project,participant2,fk_type,"2026-01-03T00:00:00.000000Z","ACTIVE","2026-01-03T00:00:00.000000Z",c_a))
+fk_must_reject("Contribution cross-Type supersedes",contrib_sql,(bytes([253])*16,fk_project,fk_participant,type2,"2026-01-03T00:00:00.000000Z","ACTIVE","2026-01-03T00:00:00.000000Z",c_a))
+fk_must_reject("Contribution self-link",contrib_sql,(bytes([254])*16,fk_project,fk_participant,fk_type,"2026-01-03T00:00:00.000000Z","ACTIVE","2026-01-03T00:00:00.000000Z",bytes([254])*16))
+fk_must_reject("Contribution invalid status",contrib_sql,(bytes([255])*16,fk_project,fk_participant,fk_type,"2026-01-03T00:00:00.000000Z","INVALID","2026-01-03T00:00:00.000000Z",None))
 
 # ContributionSource value identity and all-or-none allocation shape.
 value_a,value_b=bytes([1])*16,bytes([2])*16
@@ -870,23 +885,23 @@ valuation_sql="""INSERT INTO contribution_valuations
  agreement_version_id,created_by_user_id,status,supersedes_valuation_id)
 VALUES(?,?,?,?,?,?,?,?,?,?)"""
 val_a,val_b=bytes([8])*16,bytes([9])*16
-fk_must_accept("Valuation root",valuation_sql,(val_a,c_a,"100","EUR","AGREED","2026-01-01T00:00:00Z",None,fk_user,"ACTIVE",None))
-fk_must_accept("Valuation successor",valuation_sql,(val_b,c_a,"120","EUR","AGREED","2026-01-02T00:00:00Z",None,fk_user,"ACTIVE",val_a))
-fk_must_reject("Valuation predecessor branch",valuation_sql,(bytes([10])*16,c_a,"130","EUR","AGREED","2026-01-03T00:00:00Z",None,fk_user,"ACTIVE",val_a))
-fk_must_reject("Valuation self-link",valuation_sql,(bytes([11])*16,c_a,"130","EUR","AGREED","2026-01-03T00:00:00Z",None,fk_user,"ACTIVE",bytes([11])*16))
-fk_must_reject("Valuation invalid status",valuation_sql,(bytes([12])*16,c_a,"130","EUR","AGREED","2026-01-03T00:00:00Z",None,fk_user,"INVALID",None))
+fk_must_accept("Valuation root",valuation_sql,(val_a,c_a,"100","EUR","AGREED","2026-01-01T00:00:00.000000Z",None,fk_user,"ACTIVE",None))
+fk_must_accept("Valuation successor",valuation_sql,(val_b,c_a,"120","EUR","AGREED","2026-01-02T00:00:00.000000Z",None,fk_user,"ACTIVE",val_a))
+fk_must_reject("Valuation predecessor branch",valuation_sql,(bytes([10])*16,c_a,"130","EUR","AGREED","2026-01-03T00:00:00.000000Z",None,fk_user,"ACTIVE",val_a))
+fk_must_reject("Valuation self-link",valuation_sql,(bytes([11])*16,c_a,"130","EUR","AGREED","2026-01-03T00:00:00.000000Z",None,fk_user,"ACTIVE",bytes([11])*16))
+fk_must_reject("Valuation invalid status",valuation_sql,(bytes([12])*16,c_a,"130","EUR","AGREED","2026-01-03T00:00:00.000000Z",None,fk_user,"INVALID",None))
 
 fk_must_reject("MeasurementRecord cannot supersede another Input's record",
                fk_measurement_sql,
                (bytes([212])*16,fk_project,fk_input_2,fk_method_version,"11","HOUR",
-                "2026-01-02T00:00:00Z","2026-01-02T00:00:00Z","ACTIVE",fk_user,fk_record_a))
+                "2026-01-02T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","ACTIVE",fk_user,fk_record_a))
 fk_project_2 = bytes([213])*16
 fk_db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
-              (fk_project_2,fk_workspace,"Other project","ACTIVE","2026-01-01T00:00:00Z"))
+              (fk_project_2,fk_workspace,"Other project","ACTIVE","2026-01-01T00:00:00.000000Z"))
 fk_must_reject("MeasurementRecord project must match its ContributionInput",
                fk_measurement_sql,
                (bytes([214])*16,fk_project_2,fk_input,fk_method_version,"11","HOUR",
-                "2026-01-02T00:00:00Z","2026-01-02T00:00:00Z","ACTIVE",fk_user,None))
+                "2026-01-02T00:00:00.000000Z","2026-01-02T00:00:00.000000Z","ACTIVE",fk_user,None))
 fk_must_reject("Used MethodVersion cannot be deleted",
                "DELETE FROM method_versions WHERE method_version_id=?",
                (fk_method_version,))
@@ -903,42 +918,42 @@ correction_a1, correction_a2 = bytes([210])*16, bytes([211])*16
 
 must_accept("FK fixture user B",
             "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
-            (user_b, "ACTIVE", "2026-01-01T00:00:00Z"))
+            (user_b, "ACTIVE", "2026-01-01T00:00:00.000000Z"))
 must_accept("FK fixture workspace",
             "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
-            (workspace_a, "FK test", "ACTIVE", "2026-01-01T00:00:00Z"))
+            (workspace_a, "FK test", "ACTIVE", "2026-01-01T00:00:00.000000Z"))
 for project_id, name in ((project_a, "Project A"), (project_b, "Project B")):
     must_accept("FK fixture project",
                 "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
-                (project_id, workspace_a, name, "ACTIVE", "2026-01-01T00:00:00Z"))
+                (project_id, workspace_a, name, "ACTIVE", "2026-01-01T00:00:00.000000Z"))
 must_accept("FK fixture participant A",
             "INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",
-            (participant_a, project_a, uid, "ACTIVE", "2026-01-01T00:00:00Z"))
+            (participant_a, project_a, uid, "ACTIVE", "2026-01-01T00:00:00.000000Z"))
 must_accept("FK fixture participant B",
             "INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",
-            (participant_b, project_b, user_b, "ACTIVE", "2026-01-01T00:00:00Z"))
+            (participant_b, project_b, user_b, "ACTIVE", "2026-01-01T00:00:00.000000Z"))
 
 # AuditEvent composite Workspace/Project scope and GovernanceVote electorate FK.
 workspace_b = bytes([231])*16
 must_accept("FK fixture second Workspace",
             "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
-            (workspace_b,"Other workspace","ACTIVE","2026-01-01T00:00:00Z"))
+            (workspace_b,"Other workspace","ACTIVE","2026-01-01T00:00:00.000000Z"))
 audit_fk_sql="""INSERT INTO audit_events
 (audit_event_id,workspace_id,project_id,actor_user_id,action_code,object_type,object_id,
  occurred_at,result,denial_reason,delegation_id,context_reference)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)"""
 must_accept("AuditEvent same Workspace and Project",
             audit_fk_sql,(bytes([232])*16,workspace_a,project_a,uid,"TEST","PROJECT",
-                          project_a,"2026-01-01T00:00:00Z","SUCCESS",None,None,None))
+                          project_a,"2026-01-01T00:00:00.000000Z","SUCCESS",None,None,None))
 must_reject("AuditEvent rejects mismatched Workspace and Project",
              audit_fk_sql,(bytes([233])*16,workspace_b,project_a,uid,"TEST","PROJECT",
-                           project_a,"2026-01-01T00:00:00Z","SUCCESS",None,None,None))
+                           project_a,"2026-01-01T00:00:00.000000Z","SUCCESS",None,None,None))
 must_accept("AuditEvent Project-only scope",
             audit_fk_sql,(bytes([234])*16,None,project_a,uid,"TEST","PROJECT",
-                          project_a,"2026-01-01T00:00:00Z","SUCCESS",None,None,None))
+                          project_a,"2026-01-01T00:00:00.000000Z","SUCCESS",None,None,None))
 must_accept("AuditEvent Workspace-only scope",
             audit_fk_sql,(bytes([235])*16,workspace_a,None,uid,"TEST","WORKSPACE",
-                          workspace_a,"2026-01-01T00:00:00Z","SUCCESS",None,None,None))
+                          workspace_a,"2026-01-01T00:00:00.000000Z","SUCCESS",None,None,None))
 
 fk_policy, fk_decision, fk_electorate = bytes([236])*16,bytes([237])*16,bytes([238])*16
 must_accept("GovernancePolicy FK fixture",
@@ -946,8 +961,8 @@ must_accept("GovernancePolicy FK fixture",
             (governance_policy_id,project_id,version_no,status,valid_from,valid_to,
              decision_rules,created_at,created_by_user_id,approved_by_decision_id)
             VALUES(?,?,?,?,?,?,?,?,?,?)""",
-            (fk_policy,project_a,1,"PUBLISHED","2026-01-01T00:00:00Z",None,
-             '{"schema_version":1}',"2026-01-01T00:00:00Z",uid,None))
+            (fk_policy,project_a,1,"PUBLISHED","2026-01-01T00:00:00.000000Z",None,
+             '{"schema_version":1}',"2026-01-01T00:00:00.000000Z",uid,None))
 must_accept("GovernanceDecision FK fixture",
             """INSERT INTO governance_decisions
             (governance_decision_id,project_id,governance_policy_id,decision_type,subject,
@@ -956,26 +971,26 @@ must_accept("GovernanceDecision FK fixture",
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (fk_decision,project_a,fk_policy,"TEST","Test decision",None,
              '{"schema_version":1,"options":["A","B"]}',1,"OPEN",
-             "2026-01-01T00:00:00Z","2026-01-02T00:00:00Z",None,None,None,uid,None))
+             "2026-01-01T00:00:00.000000Z","2026-01-02T00:00:00.000000Z",None,None,None,uid,None))
 must_accept("GovernanceElectorateEntry FK fixture",
             """INSERT INTO governance_electorate_entries
             (governance_electorate_entry_id,project_id,governance_decision_id,
              project_participant_id,applied_weight,eligibility_status,eligibility_reason,captured_at)
             VALUES(?,?,?,?,?,?,?,?)""",
             (fk_electorate,project_a,fk_decision,participant_a,"1.0","ELIGIBLE",
-             "Eligible","2026-01-01T00:00:00Z"))
+             "Eligible","2026-01-01T00:00:00.000000Z"))
 vote_fk_sql="""INSERT INTO governance_votes
 (governance_vote_id,governance_decision_id,round_no,project_participant_id,version_no,
  valid_from,valid_to,vote_status,vote_value,applied_weight,comment,created_by_user_id,created_at)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"""
 must_accept("GovernanceVote participant in electorate snapshot",
             vote_fk_sql,(bytes([239])*16,fk_decision,1,participant_a,1,
-                         "2026-01-01T00:00:00Z",None,"ACTIVE","A","1.0",None,uid,
-                         "2026-01-01T00:00:00Z"))
+                         "2026-01-01T00:00:00.000000Z",None,"ACTIVE","A","1.0",None,uid,
+                         "2026-01-01T00:00:00.000000Z"))
 must_reject("GovernanceVote participant absent from electorate snapshot",
              vote_fk_sql,(bytes([240])*16,fk_decision,1,participant_b,1,
-                          "2026-01-01T00:00:00Z",None,"ACTIVE","A","1.0",None,uid,
-                          "2026-01-01T00:00:00Z"))
+                          "2026-01-01T00:00:00.000000Z",None,"ACTIVE","A","1.0",None,uid,
+                          "2026-01-01T00:00:00.000000Z"))
 
 for worklog_id, project_id, participant_id, user_id in (
     (worklog_a1, project_a, participant_a, uid),
@@ -988,24 +1003,24 @@ for worklog_id, project_id, participant_id, user_id in (
                  started_at,created_at,status)
                 VALUES(?,?,?,?,?,?,?)""",
                 (worklog_id, project_id, participant_id, user_id,
-                 "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", "ACTIVE"))
+                 "2026-01-01T00:00:00.000000Z", "2026-01-01T00:00:00.000000Z", "ACTIVE"))
 
 must_accept("same-Project WorkLogCorrection",
             correction_worklog_sql,
             (correction_a1, project_a, worklog_a1, worklog_a2, "REPLACE",
-             "FK scope test", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+             "FK scope test", uid, "2026-01-01T00:00:00.000000Z", "PENDING", None, None))
 must_reject("WorkLogCorrection rejects cross-Project source WorkLog",
             correction_worklog_sql,
             (bytes([212])*16, project_a, worklog_b, None, "CANCEL",
-             "Cross-Project source", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+             "Cross-Project source", uid, "2026-01-01T00:00:00.000000Z", "PENDING", None, None))
 must_reject("WorkLogCorrection rejects cross-Project replacement WorkLog",
             correction_worklog_sql,
             (bytes([213])*16, project_a, worklog_a2, worklog_b, "REPLACE",
-             "Cross-Project replacement", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+             "Cross-Project replacement", uid, "2026-01-01T00:00:00.000000Z", "PENDING", None, None))
 must_accept("second same-Project Correction for Reviewer FK tests",
             correction_worklog_sql,
             (correction_a2, project_a, worklog_a2, None, "CANCEL",
-             "Reviewer FK scope test", uid, "2026-01-01T00:00:00Z", "PENDING", None, None))
+             "Reviewer FK scope test", uid, "2026-01-01T00:00:00.000000Z", "PENDING", None, None))
 
 fk_assignment_sql = """INSERT INTO work_log_correction_reviewer_assignments
 (work_log_correction_reviewer_assignment_id,project_id,work_log_correction_id,
@@ -1015,20 +1030,20 @@ VALUES(?,?,?,?,?,?,?,?,?,?)"""
 must_accept("same-Project ReviewerAssignment",
             fk_assignment_sql,
             (bytes([214])*16, project_a, correction_a2, participant_a, participant_a,
-             "2026-01-01T00:00:00Z", "FK scope test", None, None, None))
+             "2026-01-01T00:00:00.000000Z", "FK scope test", None, None, None))
 must_reject("ReviewerAssignment rejects cross-Project Reviewer",
             fk_assignment_sql,
             (bytes([215])*16, project_a, correction_a2, participant_b, participant_a,
-             "2026-01-01T00:00:00Z", "Cross-Project Reviewer", None, None, None))
+             "2026-01-01T00:00:00.000000Z", "Cross-Project Reviewer", None, None, None))
 must_reject("ReviewerAssignment rejects cross-Project assigner",
             fk_assignment_sql,
             (bytes([216])*16, project_a, correction_a2, participant_a, participant_b,
-             "2026-01-01T00:00:00Z", "Cross-Project assigner", None, None, None))
+             "2026-01-01T00:00:00.000000Z", "Cross-Project assigner", None, None, None))
 must_reject("ReviewerAssignment rejects cross-Project revoker",
             fk_assignment_sql,
             (bytes([217])*16, project_a, correction_a2, participant_a, participant_a,
-             "2026-01-01T00:00:00Z", "Cross-Project revoker",
-             "2026-01-02T00:00:00Z", participant_b, "Revoked"))
+             "2026-01-01T00:00:00.000000Z", "Cross-Project revoker",
+             "2026-01-02T00:00:00.000000Z", participant_b, "Revoked"))
 
 
 # LedgerCorrection legs must all reference LedgerEntries from the declared Project.
@@ -1053,8 +1068,8 @@ for entry_id, project_id, participant_id in (
     must_accept("FK fixture LedgerEntry",
                 fk_ledger_entry_sql,
                 (entry_id, project_id, participant_id, "ADJUSTMENT", fk_balance_type,
-                 "1", "HOUR", None, None, "2026-01-01T00:00:00Z",
-                 "2026-01-01T00:00:00Z", "test-reference", uid))
+                 "1", "HOUR", None, None, "2026-01-01T00:00:00.000000Z",
+                 "2026-01-01T00:00:00.000000Z", "test-reference", uid))
 
 fk_ledger_correction_sql = """INSERT INTO contribution_ledger_corrections
 (ledger_correction_id,project_id,source_entry_id,reversal_entry_id,
@@ -1064,25 +1079,25 @@ must_accept(
     "same-Project LedgerCorrection with replacement",
     fk_ledger_correction_sql,
     (bytes([223])*16, project_a, fk_ledger_a_source, fk_ledger_a_reversal,
-     fk_ledger_a_replacement, "FK scope test", uid, "2026-01-01T00:00:00Z"),
+     fk_ledger_a_replacement, "FK scope test", uid, "2026-01-01T00:00:00.000000Z"),
 )
 must_reject(
     "LedgerCorrection rejects cross-Project source leg",
     fk_ledger_correction_sql,
     (bytes([224])*16, project_a, fk_ledger_b, bytes([225])*16,
-     None, "Cross-Project source", uid, "2026-01-01T00:00:00Z"),
+     None, "Cross-Project source", uid, "2026-01-01T00:00:00.000000Z"),
 )
 must_reject(
     "LedgerCorrection rejects cross-Project reversal leg",
     fk_ledger_correction_sql,
     (bytes([226])*16, project_a, bytes([227])*16, fk_ledger_b,
-     None, "Cross-Project reversal", uid, "2026-01-01T00:00:00Z"),
+     None, "Cross-Project reversal", uid, "2026-01-01T00:00:00.000000Z"),
 )
 must_reject(
     "LedgerCorrection rejects cross-Project replacement leg",
     fk_ledger_correction_sql,
     (bytes([228])*16, project_a, bytes([229])*16, bytes([230])*16,
-     fk_ledger_b, "Cross-Project replacement", uid, "2026-01-01T00:00:00Z"),
+     fk_ledger_b, "Cross-Project replacement", uid, "2026-01-01T00:00:00.000000Z"),
 )
 
 # Secondary access-path index inventory: exact source-spec column order.
@@ -1330,4 +1345,4 @@ print("FK_STRUCTURAL_AUDIT=PASS")
 print("APPEND_ONLY_AUDIT=PASS")
 print(f"APPEND_ONLY_TRIGGERS={trigger_count}")
 print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
-print("CASES=UUID,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,VALUATION_LINEAGE,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
+print("CASES=UUID,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,VALUATION_LINEAGE,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
