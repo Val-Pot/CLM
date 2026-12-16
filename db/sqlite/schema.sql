@@ -1,0 +1,814 @@
+-- CLM SQLite schema derived from current MySQL Physical Model specifications.
+-- Status: DRAFT / MODEL_DERIVED. Not a MySQL compatibility proof.
+-- UUID BINARY(16) -> 16-byte BLOB; DATETIME(6)/DATE -> canonical UTC/date TEXT.
+-- DECIMAL(p,s) -> canonical decimal TEXT to avoid IEEE-754 rounding; arithmetic belongs in application/domain layer.
+-- Transactional, temporal-overlap, ACL and cross-row invariants are not all expressible as SQLite DDL.
+PRAGMA foreign_keys = ON;
+PRAGMA recursive_triggers = ON;
+
+CREATE TABLE IF NOT EXISTS users (
+  user_id BLOB NOT NULL CHECK (user_id IS NULL OR (typeof(user_id) = 'blob' AND length(user_id) = 16)),
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS workspaces (
+  workspace_id BLOB NOT NULL CHECK (workspace_id IS NULL OR (typeof(workspace_id) = 'blob' AND length(workspace_id) = 16)),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name) <= 200),
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (workspace_id)
+);
+
+CREATE TABLE IF NOT EXISTS workspace_members (
+  workspace_member_id BLOB NOT NULL CHECK (workspace_member_id IS NULL OR (typeof(workspace_member_id) = 'blob' AND length(workspace_member_id) = 16)),
+  workspace_id BLOB NOT NULL CHECK (workspace_id IS NULL OR (typeof(workspace_id) = 'blob' AND length(workspace_id) = 16)),
+  user_id BLOB NOT NULL CHECK (user_id IS NULL OR (typeof(user_id) = 'blob' AND length(user_id) = 16)),
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  joined_at TEXT NOT NULL,
+  left_at TEXT,
+  PRIMARY KEY (workspace_member_id),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces (workspace_id),
+  FOREIGN KEY (user_id) REFERENCES users (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS workspace_roles (
+  workspace_role_id BLOB NOT NULL CHECK (workspace_role_id IS NULL OR (typeof(workspace_role_id) = 'blob' AND length(workspace_role_id) = 16)),
+  code TEXT NOT NULL CHECK (code IS NULL OR length(code) <= 64),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name) <= 200),
+  description TEXT,
+  PRIMARY KEY (workspace_role_id),
+  UNIQUE (code)
+);
+
+CREATE TABLE IF NOT EXISTS workspace_role_assignments (
+  workspace_role_assignment_id BLOB NOT NULL CHECK (workspace_role_assignment_id IS NULL OR (typeof(workspace_role_assignment_id) = 'blob' AND length(workspace_role_assignment_id) = 16)),
+  workspace_member_id BLOB NOT NULL CHECK (workspace_member_id IS NULL OR (typeof(workspace_member_id) = 'blob' AND length(workspace_member_id) = 16)),
+  workspace_role_id BLOB NOT NULL CHECK (workspace_role_id IS NULL OR (typeof(workspace_role_id) = 'blob' AND length(workspace_role_id) = 16)),
+  valid_from TEXT NOT NULL,
+  valid_to TEXT,
+  assigned_by_user_id BLOB NOT NULL CHECK (assigned_by_user_id IS NULL OR (typeof(assigned_by_user_id) = 'blob' AND length(assigned_by_user_id) = 16)),
+  PRIMARY KEY (workspace_role_assignment_id),
+  FOREIGN KEY (workspace_member_id) REFERENCES workspace_members (workspace_member_id),
+  FOREIGN KEY (workspace_role_id) REFERENCES workspace_roles (workspace_role_id),
+  FOREIGN KEY (assigned_by_user_id) REFERENCES users (assigned_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  workspace_id BLOB NOT NULL CHECK (workspace_id IS NULL OR (typeof(workspace_id) = 'blob' AND length(workspace_id) = 16)),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name) <= 200),
+  description TEXT,
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (project_id),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces (workspace_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_participants (
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id) = 'blob' AND length(project_participant_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  user_id BLOB NOT NULL CHECK (user_id IS NULL OR (typeof(user_id) = 'blob' AND length(user_id) = 16)),
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  joined_at TEXT NOT NULL,
+  left_at TEXT,
+  PRIMARY KEY (project_participant_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (user_id) REFERENCES users (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_roles (
+  project_role_id BLOB NOT NULL CHECK (project_role_id IS NULL OR (typeof(project_role_id) = 'blob' AND length(project_role_id) = 16)),
+  code TEXT NOT NULL CHECK (code IS NULL OR length(code) <= 64),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name) <= 200),
+  description TEXT,
+  PRIMARY KEY (project_role_id),
+  UNIQUE (code)
+);
+
+CREATE TABLE IF NOT EXISTS project_role_assignments (
+  role_assignment_id BLOB NOT NULL CHECK (role_assignment_id IS NULL OR (typeof(role_assignment_id) = 'blob' AND length(role_assignment_id) = 16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id) = 'blob' AND length(project_participant_id) = 16)),
+  project_role_id BLOB NOT NULL CHECK (project_role_id IS NULL OR (typeof(project_role_id) = 'blob' AND length(project_role_id) = 16)),
+  valid_from TEXT NOT NULL,
+  valid_to TEXT,
+  assigned_by_user_id BLOB CHECK (assigned_by_user_id IS NULL OR (typeof(assigned_by_user_id) = 'blob' AND length(assigned_by_user_id) = 16)),
+  PRIMARY KEY (role_assignment_id),
+  FOREIGN KEY (project_participant_id) REFERENCES project_participants (project_participant_id),
+  FOREIGN KEY (project_role_id) REFERENCES project_roles (project_role_id),
+  FOREIGN KEY (assigned_by_user_id) REFERENCES users (assigned_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS permissions (
+  permission_id BLOB NOT NULL CHECK (permission_id IS NULL OR (typeof(permission_id) = 'blob' AND length(permission_id) = 16)),
+  code TEXT NOT NULL CHECK (code IS NULL OR length(code) <= 96),
+  description TEXT,
+  scope_type TEXT NOT NULL CHECK (scope_type IS NULL OR length(scope_type) <= 16),
+  PRIMARY KEY (permission_id),
+  UNIQUE (code)
+);
+
+CREATE TABLE IF NOT EXISTS project_role_permissions (
+  project_role_id BLOB NOT NULL CHECK (project_role_id IS NULL OR (typeof(project_role_id) = 'blob' AND length(project_role_id) = 16)),
+  permission_id BLOB NOT NULL CHECK (permission_id IS NULL OR (typeof(permission_id) = 'blob' AND length(permission_id) = 16)),
+  PRIMARY KEY (project_role_id, permission_id),
+  FOREIGN KEY (project_role_id) REFERENCES project_roles (project_role_id),
+  FOREIGN KEY (permission_id) REFERENCES permissions (permission_id)
+);
+
+CREATE TABLE IF NOT EXISTS workspace_role_permissions (
+  workspace_role_id BLOB NOT NULL CHECK (workspace_role_id IS NULL OR (typeof(workspace_role_id) = 'blob' AND length(workspace_role_id) = 16)),
+  permission_id BLOB NOT NULL CHECK (permission_id IS NULL OR (typeof(permission_id) = 'blob' AND length(permission_id) = 16)),
+  PRIMARY KEY (workspace_role_id, permission_id),
+  FOREIGN KEY (workspace_role_id) REFERENCES workspace_roles (workspace_role_id),
+  FOREIGN KEY (permission_id) REFERENCES permissions (permission_id)
+);
+
+CREATE TABLE IF NOT EXISTS delegations (
+  delegation_id BLOB NOT NULL CHECK (delegation_id IS NULL OR (typeof(delegation_id) = 'blob' AND length(delegation_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  delegator_participant_id BLOB NOT NULL CHECK (delegator_participant_id IS NULL OR (typeof(delegator_participant_id) = 'blob' AND length(delegator_participant_id) = 16)),
+  delegate_user_id BLOB NOT NULL CHECK (delegate_user_id IS NULL OR (typeof(delegate_user_id) = 'blob' AND length(delegate_user_id) = 16)),
+  permission_code TEXT NOT NULL CHECK (permission_code IS NULL OR length(permission_code) <= 96),
+  object_type TEXT CHECK (object_type IS NULL OR length(object_type) <= 64),
+  object_id BLOB CHECK (object_id IS NULL OR (typeof(object_id) = 'blob' AND length(object_id) = 16)),
+  valid_from TEXT NOT NULL,
+  valid_to TEXT,
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  created_at TEXT NOT NULL,
+  revoked_at TEXT,
+  reason TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  PRIMARY KEY (delegation_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, delegator_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (delegate_user_id) REFERENCES users (delegate_user_id),
+  FOREIGN KEY (permission_code) REFERENCES permissions (code),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+  audit_event_id BLOB NOT NULL CHECK (audit_event_id IS NULL OR (typeof(audit_event_id) = 'blob' AND length(audit_event_id) = 16)),
+  workspace_id BLOB CHECK (workspace_id IS NULL OR (typeof(workspace_id) = 'blob' AND length(workspace_id) = 16)),
+  project_id BLOB CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  actor_user_id BLOB NOT NULL CHECK (actor_user_id IS NULL OR (typeof(actor_user_id) = 'blob' AND length(actor_user_id) = 16)),
+  action_code TEXT NOT NULL CHECK (action_code IS NULL OR length(action_code) <= 96),
+  object_type TEXT NOT NULL CHECK (object_type IS NULL OR length(object_type) <= 64),
+  object_id BLOB NOT NULL CHECK (object_id IS NULL OR (typeof(object_id) = 'blob' AND length(object_id) = 16)),
+  occurred_at TEXT NOT NULL,
+  result TEXT NOT NULL CHECK (result IS NULL OR length(result) <= 24),
+  denial_reason TEXT,
+  delegation_id BLOB CHECK (delegation_id IS NULL OR (typeof(delegation_id) = 'blob' AND length(delegation_id) = 16)),
+  context_reference TEXT CHECK (context_reference IS NULL OR length(context_reference) <= 255),
+  PRIMARY KEY (audit_event_id),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces (workspace_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (actor_user_id) REFERENCES users (actor_user_id),
+  FOREIGN KEY (delegation_id) REFERENCES delegations (delegation_id)
+);
+
+CREATE TABLE IF NOT EXISTS agreements (
+  agreement_id BLOB NOT NULL CHECK (agreement_id IS NULL OR (typeof(agreement_id) = 'blob' AND length(agreement_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  agreement_type TEXT NOT NULL CHECK (agreement_type IS NULL OR length(agreement_type) <= 64),
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  created_at TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  PRIMARY KEY (agreement_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS agreement_parties (
+  agreement_party_id BLOB NOT NULL CHECK (agreement_party_id IS NULL OR (typeof(agreement_party_id) = 'blob' AND length(agreement_party_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  agreement_id BLOB NOT NULL CHECK (agreement_id IS NULL OR (typeof(agreement_id) = 'blob' AND length(agreement_id) = 16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id) = 'blob' AND length(project_participant_id) = 16)),
+  party_role TEXT NOT NULL CHECK (party_role IS NULL OR length(party_role) <= 64),
+  PRIMARY KEY (agreement_party_id),
+  FOREIGN KEY (project_id, agreement_id) REFERENCES agreements (project_id, agreement_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id)
+);
+
+CREATE TABLE IF NOT EXISTS agreement_versions (
+  agreement_version_id BLOB NOT NULL CHECK (agreement_version_id IS NULL OR (typeof(agreement_version_id) = 'blob' AND length(agreement_version_id) = 16)),
+  agreement_id BLOB NOT NULL CHECK (agreement_id IS NULL OR (typeof(agreement_id) = 'blob' AND length(agreement_id) = 16)),
+  version_no INTEGER NOT NULL CHECK (version_no >= 0),
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  valid_from TEXT NOT NULL,
+  valid_to TEXT,
+  raw_agreed_text TEXT NOT NULL,
+  parameterized_agreed_text TEXT NOT NULL,
+  raw_text_hash TEXT,
+  parameterized_text_hash TEXT,
+  created_at TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  change_reason TEXT,
+  PRIMARY KEY (agreement_version_id),
+  UNIQUE (agreement_id, version_no),
+  FOREIGN KEY (agreement_id) REFERENCES agreements (agreement_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS agreement_terms (
+  agreement_term_id BLOB NOT NULL CHECK (agreement_term_id IS NULL OR (typeof(agreement_term_id) = 'blob' AND length(agreement_term_id) = 16)),
+  agreement_version_id BLOB NOT NULL CHECK (agreement_version_id IS NULL OR (typeof(agreement_version_id) = 'blob' AND length(agreement_version_id) = 16)),
+  term_type TEXT NOT NULL CHECK (term_type IS NULL OR length(term_type) <= 64),
+  rate_amount TEXT,
+  currency_code TEXT CHECK (currency_code IS NULL OR length(currency_code) <= 3),
+  risk_coefficient TEXT,
+  unit TEXT CHECK (unit IS NULL OR length(unit) <= 64),
+  parameters TEXT CHECK (parameters IS NULL OR (json_valid(parameters) AND json_type(parameters) = 'object')),
+  description TEXT,
+  PRIMARY KEY (agreement_term_id),
+  FOREIGN KEY (agreement_version_id) REFERENCES agreement_versions (agreement_version_id)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_types (
+  contribution_type_id BLOB NOT NULL CHECK (contribution_type_id IS NULL OR (typeof(contribution_type_id) = 'blob' AND length(contribution_type_id) = 16)),
+  code TEXT NOT NULL CHECK (code IS NULL OR length(code) <= 64),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name) <= 200),
+  description TEXT,
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  PRIMARY KEY (contribution_type_id),
+  UNIQUE (code)
+);
+
+CREATE TABLE IF NOT EXISTS agreement_contribution_rules (
+  agreement_contribution_rule_id BLOB NOT NULL CHECK (agreement_contribution_rule_id IS NULL OR (typeof(agreement_contribution_rule_id) = 'blob' AND length(agreement_contribution_rule_id) = 16)),
+  agreement_version_id BLOB NOT NULL CHECK (agreement_version_id IS NULL OR (typeof(agreement_version_id) = 'blob' AND length(agreement_version_id) = 16)),
+  contribution_type_id BLOB NOT NULL CHECK (contribution_type_id IS NULL OR (typeof(contribution_type_id) = 'blob' AND length(contribution_type_id) = 16)),
+  method_version_id BLOB CHECK (method_version_id IS NULL OR (typeof(method_version_id) = 'blob' AND length(method_version_id) = 16)),
+  measurement_required INTEGER NOT NULL CHECK (measurement_required IN (0,1)),
+  acceptance_required INTEGER NOT NULL CHECK (acceptance_required IN (0,1)),
+  valuation_required INTEGER NOT NULL CHECK (valuation_required IN (0,1)),
+  rule_parameters TEXT CHECK (rule_parameters IS NULL OR (json_valid(rule_parameters) AND json_type(rule_parameters) = 'object')),
+  PRIMARY KEY (agreement_contribution_rule_id),
+  FOREIGN KEY (agreement_version_id) REFERENCES agreement_versions (agreement_version_id),
+  FOREIGN KEY (contribution_type_id) REFERENCES contribution_types (contribution_type_id),
+  FOREIGN KEY (method_version_id) REFERENCES method_versions (method_version_id)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_inputs (
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id) = 'blob' AND length(contribution_input_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id) = 'blob' AND length(project_participant_id) = 16)),
+  agreement_contribution_rule_id BLOB CHECK (agreement_contribution_rule_id IS NULL OR (typeof(agreement_contribution_rule_id) = 'blob' AND length(agreement_contribution_rule_id) = 16)),
+  contribution_type_id BLOB NOT NULL CHECK (contribution_type_id IS NULL OR (typeof(contribution_type_id) = 'blob' AND length(contribution_type_id) = 16)),
+  input_kind TEXT NOT NULL CHECK (input_kind IS NULL OR length(input_kind) <= 64),
+  description TEXT,
+  occurred_at TEXT,
+  submitted_at TEXT NOT NULL,
+  submitted_by_user_id BLOB NOT NULL CHECK (submitted_by_user_id IS NULL OR (typeof(submitted_by_user_id) = 'blob' AND length(submitted_by_user_id) = 16)),
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  parameters_json TEXT NOT NULL CHECK (parameters_json IS NULL OR (json_valid(parameters_json) AND json_type(parameters_json) = 'object')),
+  PRIMARY KEY (contribution_input_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (agreement_contribution_rule_id) REFERENCES agreement_contribution_rules (agreement_contribution_rule_id),
+  FOREIGN KEY (contribution_type_id) REFERENCES contribution_types (contribution_type_id),
+  FOREIGN KEY (submitted_by_user_id) REFERENCES users (submitted_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_input_values (
+  contribution_input_value_id BLOB NOT NULL CHECK (contribution_input_value_id IS NULL OR (typeof(contribution_input_value_id) = 'blob' AND length(contribution_input_value_id) = 16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id) = 'blob' AND length(contribution_input_id) = 16)),
+  value TEXT NOT NULL,
+  unit TEXT NOT NULL CHECK (unit IS NULL OR length(unit) <= 64),
+  value_role TEXT NOT NULL CHECK (value_role IS NULL OR length(value_role) <= 64),
+  currency_code TEXT CHECK (currency_code IS NULL OR length(currency_code) <= 3),
+  PRIMARY KEY (contribution_input_value_id),
+  UNIQUE (contribution_input_id, contribution_input_value_id),
+  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id)
+);
+
+CREATE TABLE IF NOT EXISTS measurement_methods (
+  measurement_method_id BLOB NOT NULL CHECK (measurement_method_id IS NULL OR (typeof(measurement_method_id) = 'blob' AND length(measurement_method_id) = 16)),
+  code TEXT NOT NULL CHECK (code IS NULL OR length(code) <= 64),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name) <= 200),
+  description TEXT,
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  PRIMARY KEY (measurement_method_id),
+  UNIQUE (code)
+);
+
+CREATE TABLE IF NOT EXISTS method_versions (
+  method_version_id BLOB NOT NULL CHECK (method_version_id IS NULL OR (typeof(method_version_id) = 'blob' AND length(method_version_id) = 16)),
+  measurement_method_id BLOB NOT NULL CHECK (measurement_method_id IS NULL OR (typeof(measurement_method_id) = 'blob' AND length(measurement_method_id) = 16)),
+  version_no INTEGER NOT NULL CHECK (version_no >= 0),
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  definition TEXT NOT NULL,
+  valid_from TEXT NOT NULL,
+  valid_to TEXT,
+  created_at TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  PRIMARY KEY (method_version_id),
+  FOREIGN KEY (measurement_method_id) REFERENCES measurement_methods (measurement_method_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS measurement_records (
+  measurement_record_id BLOB NOT NULL CHECK (measurement_record_id IS NULL OR (typeof(measurement_record_id) = 'blob' AND length(measurement_record_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id) = 'blob' AND length(contribution_input_id) = 16)),
+  method_version_id BLOB NOT NULL CHECK (method_version_id IS NULL OR (typeof(method_version_id) = 'blob' AND length(method_version_id) = 16)),
+  measured_value TEXT NOT NULL,
+  unit TEXT NOT NULL CHECK (unit IS NULL OR length(unit) <= 64),
+  measured_at TEXT NOT NULL,
+  recorded_at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  supersedes_measurement_record_id BLOB CHECK (supersedes_measurement_record_id IS NULL OR (typeof(supersedes_measurement_record_id) = 'blob' AND length(supersedes_measurement_record_id) = 16)),
+  PRIMARY KEY (measurement_record_id),
+  FOREIGN KEY (project_id, contribution_input_id) REFERENCES contribution_inputs (project_id, contribution_input_id),
+  FOREIGN KEY (method_version_id) REFERENCES method_versions (method_version_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS work_items (
+  work_item_id BLOB NOT NULL CHECK (work_item_id IS NULL OR (typeof(work_item_id) = 'blob' AND length(work_item_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  title TEXT NOT NULL CHECK (title IS NULL OR length(title) <= 200),
+  description TEXT,
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  created_at TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  PRIMARY KEY (work_item_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS work_logs (
+  work_log_id BLOB NOT NULL CHECK (work_log_id IS NULL OR (typeof(work_log_id) = 'blob' AND length(work_log_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  work_item_id BLOB CHECK (work_item_id IS NULL OR (typeof(work_item_id) = 'blob' AND length(work_item_id) = 16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id) = 'blob' AND length(project_participant_id) = 16)),
+  contribution_input_id BLOB CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id) = 'blob' AND length(contribution_input_id) = 16)),
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  quantity TEXT,
+  unit TEXT CHECK (unit IS NULL OR length(unit) <= 64),
+  description TEXT,
+  created_at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  work_log_measurement_id BLOB NOT NULL CHECK (work_log_measurement_id IS NULL OR (typeof(work_log_measurement_id) = 'blob' AND length(work_log_measurement_id) = 16)),
+  work_log_id BLOB NOT NULL CHECK (work_log_id IS NULL OR (typeof(work_log_id) = 'blob' AND length(work_log_id) = 16)),
+  measurement_record_id BLOB NOT NULL CHECK (measurement_record_id IS NULL OR (typeof(measurement_record_id) = 'blob' AND length(measurement_record_id) = 16)),
+  included_quantity TEXT,
+  PRIMARY KEY (work_log_id, work_log_measurement_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, work_item_id) REFERENCES work_items (project_id, work_item_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id),
+  FOREIGN KEY (work_log_id) REFERENCES work_logs (work_log_id),
+  FOREIGN KEY (measurement_record_id) REFERENCES measurement_records (measurement_record_id)
+);
+
+CREATE TABLE IF NOT EXISTS work_log_revisions (
+  work_log_revision_id BLOB NOT NULL CHECK (work_log_revision_id IS NULL OR (typeof(work_log_revision_id) = 'blob' AND length(work_log_revision_id) = 16)),
+  work_log_id BLOB NOT NULL CHECK (work_log_id IS NULL OR (typeof(work_log_id) = 'blob' AND length(work_log_id) = 16)),
+  previous_values TEXT NOT NULL CHECK (previous_values IS NULL OR (json_valid(previous_values) AND json_type(previous_values) = 'object')),
+  changed_by_user_id BLOB NOT NULL CHECK (changed_by_user_id IS NULL OR (typeof(changed_by_user_id) = 'blob' AND length(changed_by_user_id) = 16)),
+  changed_at TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  change_type TEXT NOT NULL CHECK (change_type IS NULL OR length(change_type) <= 16),
+  PRIMARY KEY (work_log_revision_id),
+  FOREIGN KEY (work_log_id) REFERENCES work_logs (work_log_id),
+  FOREIGN KEY (changed_by_user_id) REFERENCES users (changed_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS work_log_corrections (
+  work_log_correction_id BLOB NOT NULL CHECK (work_log_correction_id IS NULL OR (typeof(work_log_correction_id) = 'blob' AND length(work_log_correction_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  source_work_log_id BLOB NOT NULL CHECK (source_work_log_id IS NULL OR (typeof(source_work_log_id) = 'blob' AND length(source_work_log_id) = 16)),
+  replacement_work_log_id BLOB CHECK (replacement_work_log_id IS NULL OR (typeof(replacement_work_log_id) = 'blob' AND length(replacement_work_log_id) = 16)),
+  correction_type TEXT NOT NULL CHECK (correction_type IS NULL OR length(correction_type) <= 16),
+  reason TEXT NOT NULL,
+  corrected_by_user_id BLOB NOT NULL CHECK (corrected_by_user_id IS NULL OR (typeof(corrected_by_user_id) = 'blob' AND length(corrected_by_user_id) = 16)),
+  corrected_at TEXT NOT NULL,
+  downstream_review_status TEXT NOT NULL CHECK (downstream_review_status IS NULL OR length(downstream_review_status) <= 32),
+  reviewed_by_user_id BLOB CHECK (reviewed_by_user_id IS NULL OR (typeof(reviewed_by_user_id) = 'blob' AND length(reviewed_by_user_id) = 16)),
+  reviewed_at TEXT,
+  PRIMARY KEY (work_log_correction_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, source_work_log_id) REFERENCES work_logs (project_id, work_log_id),
+  FOREIGN KEY (project_id, replacement_work_log_id) REFERENCES work_logs (project_id, work_log_id),
+  FOREIGN KEY (corrected_by_user_id) REFERENCES users (corrected_by_user_id),
+  FOREIGN KEY (reviewed_by_user_id) REFERENCES users (reviewed_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS work_log_correction_review_items (
+  work_log_correction_review_item_id BLOB NOT NULL CHECK (work_log_correction_review_item_id IS NULL OR (typeof(work_log_correction_review_item_id) = 'blob' AND length(work_log_correction_review_item_id) = 16)),
+  work_log_correction_id BLOB NOT NULL CHECK (work_log_correction_id IS NULL OR (typeof(work_log_correction_id) = 'blob' AND length(work_log_correction_id) = 16)),
+  stage_code TEXT NOT NULL CHECK (stage_code IS NULL OR length(stage_code) <= 24),
+  source_measurement_record_id BLOB CHECK (source_measurement_record_id IS NULL OR (typeof(source_measurement_record_id) = 'blob' AND length(source_measurement_record_id) = 16)),
+  replacement_measurement_record_id BLOB CHECK (replacement_measurement_record_id IS NULL OR (typeof(replacement_measurement_record_id) = 'blob' AND length(replacement_measurement_record_id) = 16)),
+  source_verification_record_id BLOB CHECK (source_verification_record_id IS NULL OR (typeof(source_verification_record_id) = 'blob' AND length(source_verification_record_id) = 16)),
+  replacement_verification_record_id BLOB CHECK (replacement_verification_record_id IS NULL OR (typeof(replacement_verification_record_id) = 'blob' AND length(replacement_verification_record_id) = 16)),
+  source_acceptance_id BLOB CHECK (source_acceptance_id IS NULL OR (typeof(source_acceptance_id) = 'blob' AND length(source_acceptance_id) = 16)),
+  replacement_acceptance_id BLOB CHECK (replacement_acceptance_id IS NULL OR (typeof(replacement_acceptance_id) = 'blob' AND length(replacement_acceptance_id) = 16)),
+  source_contribution_id BLOB CHECK (source_contribution_id IS NULL OR (typeof(source_contribution_id) = 'blob' AND length(source_contribution_id) = 16)),
+  replacement_contribution_id BLOB CHECK (replacement_contribution_id IS NULL OR (typeof(replacement_contribution_id) = 'blob' AND length(replacement_contribution_id) = 16)),
+  source_contribution_valuation_id BLOB CHECK (source_contribution_valuation_id IS NULL OR (typeof(source_contribution_valuation_id) = 'blob' AND length(source_contribution_valuation_id) = 16)),
+  replacement_contribution_valuation_id BLOB CHECK (replacement_contribution_valuation_id IS NULL OR (typeof(replacement_contribution_valuation_id) = 'blob' AND length(replacement_contribution_valuation_id) = 16)),
+  source_ledger_entry_id BLOB CHECK (source_ledger_entry_id IS NULL OR (typeof(source_ledger_entry_id) = 'blob' AND length(source_ledger_entry_id) = 16)),
+  ledger_correction_id BLOB CHECK (ledger_correction_id IS NULL OR (typeof(ledger_correction_id) = 'blob' AND length(ledger_correction_id) = 16)),
+  decision TEXT CHECK (decision IS NULL OR length(decision) <= 24),
+  rationale TEXT,
+  reviewed_by_user_id BLOB CHECK (reviewed_by_user_id IS NULL OR (typeof(reviewed_by_user_id) = 'blob' AND length(reviewed_by_user_id) = 16)),
+  reviewed_at TEXT,
+  work_log_correction_reviewer_assignment_id BLOB NOT NULL CHECK (work_log_correction_reviewer_assignment_id IS NULL OR (typeof(work_log_correction_reviewer_assignment_id) = 'blob' AND length(work_log_correction_reviewer_assignment_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  work_log_correction_id BLOB NOT NULL CHECK (work_log_correction_id IS NULL OR (typeof(work_log_correction_id) = 'blob' AND length(work_log_correction_id) = 16)),
+  reviewer_project_participant_id BLOB NOT NULL CHECK (reviewer_project_participant_id IS NULL OR (typeof(reviewer_project_participant_id) = 'blob' AND length(reviewer_project_participant_id) = 16)),
+  assigned_by_project_participant_id BLOB NOT NULL CHECK (assigned_by_project_participant_id IS NULL OR (typeof(assigned_by_project_participant_id) = 'blob' AND length(assigned_by_project_participant_id) = 16)),
+  assigned_at TEXT NOT NULL,
+  assignment_reason TEXT NOT NULL,
+  revoked_at TEXT,
+  revoked_by_project_participant_id BLOB CHECK (revoked_by_project_participant_id IS NULL OR (typeof(revoked_by_project_participant_id) = 'blob' AND length(revoked_by_project_participant_id) = 16)),
+  revocation_reason TEXT,
+  PRIMARY KEY (work_log_correction_review_item_id, work_log_correction_reviewer_assignment_id),
+  FOREIGN KEY (work_log_correction_id) REFERENCES work_log_corrections (work_log_correction_id),
+  FOREIGN KEY (source_measurement_record_id) REFERENCES measurement_records (source_measurement_record_id),
+  FOREIGN KEY (replacement_measurement_record_id) REFERENCES measurement_records (replacement_measurement_record_id),
+  FOREIGN KEY (source_verification_record_id) REFERENCES verification_records (source_verification_record_id),
+  FOREIGN KEY (replacement_verification_record_id) REFERENCES verification_records (replacement_verification_record_id),
+  FOREIGN KEY (source_acceptance_id) REFERENCES acceptances (source_acceptance_id),
+  FOREIGN KEY (replacement_acceptance_id) REFERENCES acceptances (replacement_acceptance_id),
+  FOREIGN KEY (source_contribution_id) REFERENCES contributions (source_contribution_id),
+  FOREIGN KEY (replacement_contribution_id) REFERENCES contributions (replacement_contribution_id),
+  FOREIGN KEY (source_contribution_valuation_id) REFERENCES contribution_valuations (source_contribution_valuation_id),
+  FOREIGN KEY (replacement_contribution_valuation_id) REFERENCES contribution_valuations (replacement_contribution_valuation_id),
+  FOREIGN KEY (source_ledger_entry_id) REFERENCES contribution_ledger_entries (source_ledger_entry_id),
+  FOREIGN KEY (ledger_correction_id) REFERENCES contribution_ledger_corrections (ledger_correction_id),
+  FOREIGN KEY (reviewed_by_user_id) REFERENCES users (reviewed_by_user_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, work_log_correction_id) REFERENCES work_log_corrections (project_id, work_log_correction_id),
+  FOREIGN KEY (project_id, reviewer_project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (project_id, assigned_by_project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (project_id, revoked_by_project_participant_id) REFERENCES project_participants (project_id, project_participant_id)
+);
+
+CREATE TABLE IF NOT EXISTS review_lock_registry (
+  review_lock_id BLOB NOT NULL CHECK (review_lock_id IS NULL OR (typeof(review_lock_id) = 'blob' AND length(review_lock_id) = 16)),
+  work_log_correction_id BLOB NOT NULL CHECK (work_log_correction_id IS NULL OR (typeof(work_log_correction_id) = 'blob' AND length(work_log_correction_id) = 16)),
+  resource_type TEXT NOT NULL CHECK (resource_type IS NULL OR length(resource_type) <= 48),
+  resource_id BLOB NOT NULL CHECK (resource_id IS NULL OR (typeof(resource_id) = 'blob' AND length(resource_id) = 16)),
+  contribution_input_id BLOB CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id) = 'blob' AND length(contribution_input_id) = 16)),
+  work_log_id BLOB CHECK (work_log_id IS NULL OR (typeof(work_log_id) = 'blob' AND length(work_log_id) = 16)),
+  measurement_record_id BLOB CHECK (measurement_record_id IS NULL OR (typeof(measurement_record_id) = 'blob' AND length(measurement_record_id) = 16)),
+  verification_record_id BLOB CHECK (verification_record_id IS NULL OR (typeof(verification_record_id) = 'blob' AND length(verification_record_id) = 16)),
+  acceptance_id BLOB CHECK (acceptance_id IS NULL OR (typeof(acceptance_id) = 'blob' AND length(acceptance_id) = 16)),
+  contribution_id BLOB CHECK (contribution_id IS NULL OR (typeof(contribution_id) = 'blob' AND length(contribution_id) = 16)),
+  contribution_valuation_id BLOB CHECK (contribution_valuation_id IS NULL OR (typeof(contribution_valuation_id) = 'blob' AND length(contribution_valuation_id) = 16)),
+  ledger_entry_id BLOB CHECK (ledger_entry_id IS NULL OR (typeof(ledger_entry_id) = 'blob' AND length(ledger_entry_id) = 16)),
+  acquired_at TEXT NOT NULL,
+  released_at TEXT,
+  PRIMARY KEY (review_lock_id),
+  FOREIGN KEY (work_log_correction_id) REFERENCES work_log_corrections (work_log_correction_id),
+  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
+  FOREIGN KEY (work_log_id) REFERENCES work_logs (work_log_id),
+  FOREIGN KEY (measurement_record_id) REFERENCES measurement_records (measurement_record_id),
+  FOREIGN KEY (verification_record_id) REFERENCES verification_records (verification_record_id),
+  FOREIGN KEY (acceptance_id) REFERENCES acceptances (acceptance_id),
+  FOREIGN KEY (contribution_id) REFERENCES contributions (contribution_id),
+  FOREIGN KEY (contribution_valuation_id) REFERENCES contribution_valuations (contribution_valuation_id),
+  FOREIGN KEY (ledger_entry_id) REFERENCES contribution_ledger_entries (ledger_entry_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_decisions (
+  project_decision_id BLOB NOT NULL CHECK (project_decision_id IS NULL OR (typeof(project_decision_id) = 'blob' AND length(project_decision_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  title TEXT NOT NULL CHECK (title IS NULL OR length(title) <= 200),
+  decision_text TEXT NOT NULL,
+  rationale TEXT,
+  recorded_by_user_id BLOB NOT NULL CHECK (recorded_by_user_id IS NULL OR (typeof(recorded_by_user_id) = 'blob' AND length(recorded_by_user_id) = 16)),
+  recorded_at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 16),
+  supersedes_decision_id BLOB CHECK (supersedes_decision_id IS NULL OR (typeof(supersedes_decision_id) = 'blob' AND length(supersedes_decision_id) = 16)),
+  PRIMARY KEY (project_decision_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (recorded_by_user_id) REFERENCES users (recorded_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_decision_participants (
+  project_decision_participant_id BLOB NOT NULL CHECK (project_decision_participant_id IS NULL OR (typeof(project_decision_participant_id) = 'blob' AND length(project_decision_participant_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  project_decision_id BLOB NOT NULL CHECK (project_decision_id IS NULL OR (typeof(project_decision_id) = 'blob' AND length(project_decision_id) = 16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id) = 'blob' AND length(project_participant_id) = 16)),
+  participation_role TEXT NOT NULL CHECK (participation_role IS NULL OR length(participation_role) <= 32),
+  acknowledgement_status TEXT NOT NULL CHECK (acknowledgement_status IS NULL OR length(acknowledgement_status) <= 24),
+  acknowledged_at TEXT,
+  comment TEXT,
+  PRIMARY KEY (project_decision_participant_id),
+  FOREIGN KEY (project_id, project_decision_id) REFERENCES project_decisions (project_id, project_decision_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_process_profile_versions (
+  project_process_profile_version_id BLOB NOT NULL CHECK (project_process_profile_version_id IS NULL OR (typeof(project_process_profile_version_id) = 'blob' AND length(project_process_profile_version_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  version_no INTEGER NOT NULL CHECK (version_no >= 0),
+  profile_code TEXT NOT NULL CHECK (profile_code IS NULL OR length(profile_code) <= 16),
+  specification_revision TEXT NOT NULL CHECK (specification_revision IS NULL OR length(specification_revision) <= 32),
+  valid_from TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  created_at TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  PRIMARY KEY (project_process_profile_version_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_input_profile_assignments (
+  contribution_input_profile_assignment_id BLOB NOT NULL CHECK (contribution_input_profile_assignment_id IS NULL OR (typeof(contribution_input_profile_assignment_id) = 'blob' AND length(contribution_input_profile_assignment_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id) = 'blob' AND length(contribution_input_id) = 16)),
+  project_process_profile_version_id BLOB NOT NULL CHECK (project_process_profile_version_id IS NULL OR (typeof(project_process_profile_version_id) = 'blob' AND length(project_process_profile_version_id) = 16)),
+  valid_from TEXT NOT NULL,
+  valid_to TEXT,
+  assigned_by_user_id BLOB NOT NULL CHECK (assigned_by_user_id IS NULL OR (typeof(assigned_by_user_id) = 'blob' AND length(assigned_by_user_id) = 16)),
+  reason TEXT NOT NULL,
+  PRIMARY KEY (contribution_input_profile_assignment_id),
+  FOREIGN KEY (project_id, contribution_input_id) REFERENCES contribution_inputs (project_id, contribution_input_id),
+  FOREIGN KEY (project_id, project_process_profile_version_id) REFERENCES project_process_profile_versions (project_id, project_process_profile_version_id),
+  FOREIGN KEY (assigned_by_user_id) REFERENCES users (assigned_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS evidence (
+  evidence_id BLOB NOT NULL CHECK (evidence_id IS NULL OR (typeof(evidence_id) = 'blob' AND length(evidence_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  owner_user_id BLOB NOT NULL CHECK (owner_user_id IS NULL OR (typeof(owner_user_id) = 'blob' AND length(owner_user_id) = 16)),
+  evidence_type TEXT NOT NULL CHECK (evidence_type IS NULL OR length(evidence_type) <= 64),
+  storage_provider TEXT NOT NULL CHECK (storage_provider IS NULL OR length(storage_provider) <= 64),
+  uri_or_storage_key TEXT NOT NULL,
+  filename TEXT CHECK (filename IS NULL OR length(filename) <= 255),
+  mime_type TEXT CHECK (mime_type IS NULL OR length(mime_type) <= 127),
+  size_bytes TEXT,
+  description TEXT,
+  created_at TEXT NOT NULL,
+  checksum TEXT,
+  PRIMARY KEY (evidence_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (owner_user_id) REFERENCES users (owner_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_input_evidence (
+  contribution_input_evidence_id BLOB NOT NULL CHECK (contribution_input_evidence_id IS NULL OR (typeof(contribution_input_evidence_id) = 'blob' AND length(contribution_input_evidence_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id) = 'blob' AND length(contribution_input_id) = 16)),
+  evidence_id BLOB NOT NULL CHECK (evidence_id IS NULL OR (typeof(evidence_id) = 'blob' AND length(evidence_id) = 16)),
+  relation_description TEXT,
+  PRIMARY KEY (contribution_input_evidence_id),
+  FOREIGN KEY (project_id, contribution_input_id) REFERENCES contribution_inputs (project_id, contribution_input_id),
+  FOREIGN KEY (project_id, evidence_id) REFERENCES evidence (project_id, evidence_id)
+);
+
+CREATE TABLE IF NOT EXISTS measurement_evidence (
+  measurement_evidence_id BLOB NOT NULL CHECK (measurement_evidence_id IS NULL OR (typeof(measurement_evidence_id) = 'blob' AND length(measurement_evidence_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  measurement_record_id BLOB NOT NULL CHECK (measurement_record_id IS NULL OR (typeof(measurement_record_id) = 'blob' AND length(measurement_record_id) = 16)),
+  evidence_id BLOB NOT NULL CHECK (evidence_id IS NULL OR (typeof(evidence_id) = 'blob' AND length(evidence_id) = 16)),
+  relation_description TEXT,
+  PRIMARY KEY (measurement_evidence_id),
+  FOREIGN KEY (project_id, measurement_record_id) REFERENCES measurement_records (project_id, measurement_record_id),
+  FOREIGN KEY (project_id, evidence_id) REFERENCES evidence (project_id, evidence_id)
+);
+
+CREATE TABLE IF NOT EXISTS governance_policies (
+  governance_policy_id BLOB NOT NULL CHECK (governance_policy_id IS NULL OR (typeof(governance_policy_id) = 'blob' AND length(governance_policy_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  version_no INTEGER NOT NULL CHECK (version_no >= 0),
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 24),
+  valid_from TEXT NOT NULL,
+  valid_to TEXT,
+  decision_rules TEXT NOT NULL CHECK (decision_rules IS NULL OR (json_valid(decision_rules) AND json_type(decision_rules) = 'object')),
+  created_at TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  approved_by_decision_id BLOB CHECK (approved_by_decision_id IS NULL OR (typeof(approved_by_decision_id) = 'blob' AND length(approved_by_decision_id) = 16)),
+  PRIMARY KEY (governance_policy_id),
+  UNIQUE (project_id, version_no),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id),
+  FOREIGN KEY (project_id, approved_by_decision_id) REFERENCES governance_decisions (project_id, governance_decision_id)
+);
+
+CREATE TABLE IF NOT EXISTS voting_weight_assignments (
+  voting_weight_assignment_id BLOB NOT NULL CHECK (voting_weight_assignment_id IS NULL OR (typeof(voting_weight_assignment_id) = 'blob' AND length(voting_weight_assignment_id) = 16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id) = 'blob' AND length(project_participant_id) = 16)),
+  weight TEXT NOT NULL,
+  valid_from TEXT NOT NULL,
+  valid_to TEXT,
+  assigned_by_user_id BLOB NOT NULL CHECK (assigned_by_user_id IS NULL OR (typeof(assigned_by_user_id) = 'blob' AND length(assigned_by_user_id) = 16)),
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (voting_weight_assignment_id),
+  FOREIGN KEY (project_participant_id) REFERENCES project_participants (project_participant_id),
+  FOREIGN KEY (assigned_by_user_id) REFERENCES users (assigned_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS governance_decisions (
+  governance_decision_id BLOB NOT NULL CHECK (governance_decision_id IS NULL OR (typeof(governance_decision_id) = 'blob' AND length(governance_decision_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  governance_policy_id BLOB NOT NULL CHECK (governance_policy_id IS NULL OR (typeof(governance_policy_id) = 'blob' AND length(governance_policy_id) = 16)),
+  decision_type TEXT NOT NULL CHECK (decision_type IS NULL OR length(decision_type) <= 64),
+  subject TEXT NOT NULL CHECK (subject IS NULL OR length(subject) <= 200),
+  description TEXT,
+  options TEXT NOT NULL CHECK (options IS NULL OR (json_valid(options) AND json_type(options) = 'object')),
+  current_round_no INTEGER NOT NULL CHECK (current_round_no >= 0),
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 32),
+  opened_at TEXT,
+  voting_deadline TEXT,
+  closed_at TEXT,
+  result TEXT CHECK (result IS NULL OR (json_valid(result) AND json_type(result) = 'object')),
+  close_reason TEXT,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  closed_by_user_id BLOB CHECK (closed_by_user_id IS NULL OR (typeof(closed_by_user_id) = 'blob' AND length(closed_by_user_id) = 16)),
+  PRIMARY KEY (governance_decision_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, governance_policy_id) REFERENCES governance_policies (project_id, governance_policy_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id),
+  FOREIGN KEY (closed_by_user_id) REFERENCES users (closed_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS governance_electorate_entries (
+  governance_electorate_entry_id BLOB NOT NULL CHECK (governance_electorate_entry_id IS NULL OR (typeof(governance_electorate_entry_id) = 'blob' AND length(governance_electorate_entry_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  governance_decision_id BLOB NOT NULL CHECK (governance_decision_id IS NULL OR (typeof(governance_decision_id) = 'blob' AND length(governance_decision_id) = 16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id) = 'blob' AND length(project_participant_id) = 16)),
+  applied_weight TEXT NOT NULL,
+  eligibility_status TEXT NOT NULL CHECK (eligibility_status IS NULL OR length(eligibility_status) <= 24),
+  eligibility_reason TEXT NOT NULL,
+  captured_at TEXT NOT NULL,
+  PRIMARY KEY (governance_electorate_entry_id),
+  FOREIGN KEY (project_id, governance_decision_id) REFERENCES governance_decisions (project_id, governance_decision_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id)
+);
+
+CREATE TABLE IF NOT EXISTS governance_votes (
+  governance_vote_id BLOB NOT NULL CHECK (governance_vote_id IS NULL OR (typeof(governance_vote_id) = 'blob' AND length(governance_vote_id) = 16)),
+  governance_decision_id BLOB NOT NULL CHECK (governance_decision_id IS NULL OR (typeof(governance_decision_id) = 'blob' AND length(governance_decision_id) = 16)),
+  round_no INTEGER NOT NULL CHECK (round_no >= 0),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id) = 'blob' AND length(project_participant_id) = 16)),
+  version_no INTEGER NOT NULL CHECK (version_no >= 0),
+  valid_from TEXT NOT NULL,
+  valid_to TEXT,
+  vote_status TEXT NOT NULL CHECK (vote_status IS NULL OR length(vote_status) <= 16),
+  vote_value TEXT CHECK (vote_value IS NULL OR length(vote_value) <= 128),
+  applied_weight TEXT NOT NULL,
+  comment TEXT,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (governance_vote_id),
+  FOREIGN KEY (governance_decision_id) REFERENCES governance_decisions (governance_decision_id),
+  FOREIGN KEY (project_participant_id) REFERENCES project_participants (project_participant_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS governance_random_draws (
+  governance_random_draw_id BLOB NOT NULL CHECK (governance_random_draw_id IS NULL OR (typeof(governance_random_draw_id) = 'blob' AND length(governance_random_draw_id) = 16)),
+  governance_decision_id BLOB NOT NULL CHECK (governance_decision_id IS NULL OR (typeof(governance_decision_id) = 'blob' AND length(governance_decision_id) = 16)),
+  round_no INTEGER NOT NULL CHECK (round_no >= 0),
+  draw_purpose TEXT NOT NULL CHECK (draw_purpose IS NULL OR length(draw_purpose) <= 32),
+  candidates TEXT NOT NULL CHECK (candidates IS NULL OR (json_valid(candidates) AND json_type(candidates) = 'object')),
+  algorithm_id TEXT NOT NULL CHECK (algorithm_id IS NULL OR length(algorithm_id) <= 64),
+  algorithm_version TEXT NOT NULL CHECK (algorithm_version IS NULL OR length(algorithm_version) <= 32),
+  seed_commitment TEXT NOT NULL,
+  revealed_seed TEXT,
+  selected_candidate TEXT NOT NULL CHECK (selected_candidate IS NULL OR length(selected_candidate) <= 128),
+  drawn_at TEXT NOT NULL,
+  PRIMARY KEY (governance_random_draw_id),
+  FOREIGN KEY (governance_decision_id) REFERENCES governance_decisions (governance_decision_id)
+);
+
+CREATE TABLE IF NOT EXISTS verification_records (
+  verification_record_id BLOB NOT NULL CHECK (verification_record_id IS NULL OR (typeof(verification_record_id) = 'blob' AND length(verification_record_id) = 16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id) = 'blob' AND length(contribution_input_id) = 16)),
+  result TEXT NOT NULL CHECK (result IS NULL OR length(result) <= 32),
+  record_status TEXT NOT NULL CHECK (record_status IS NULL OR length(record_status) <= 16),
+  verified_by_participant_id BLOB NOT NULL CHECK (verified_by_participant_id IS NULL OR (typeof(verified_by_participant_id) = 'blob' AND length(verified_by_participant_id) = 16)),
+  verified_by_user_id BLOB NOT NULL CHECK (verified_by_user_id IS NULL OR (typeof(verified_by_user_id) = 'blob' AND length(verified_by_user_id) = 16)),
+  verified_at TEXT NOT NULL,
+  comment TEXT,
+  supersedes_verification_id BLOB CHECK (supersedes_verification_id IS NULL OR (typeof(supersedes_verification_id) = 'blob' AND length(supersedes_verification_id) = 16)),
+  PRIMARY KEY (verification_record_id),
+  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
+  FOREIGN KEY (verified_by_participant_id) REFERENCES project_participants (verified_by_participant_id),
+  FOREIGN KEY (verified_by_user_id) REFERENCES users (verified_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS acceptances (
+  acceptance_id BLOB NOT NULL CHECK (acceptance_id IS NULL OR (typeof(acceptance_id) = 'blob' AND length(acceptance_id) = 16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id) = 'blob' AND length(contribution_input_id) = 16)),
+  decision TEXT NOT NULL CHECK (decision IS NULL OR length(decision) <= 24),
+  record_status TEXT NOT NULL CHECK (record_status IS NULL OR length(record_status) <= 16),
+  decided_by_participant_id BLOB NOT NULL CHECK (decided_by_participant_id IS NULL OR (typeof(decided_by_participant_id) = 'blob' AND length(decided_by_participant_id) = 16)),
+  decided_by_user_id BLOB NOT NULL CHECK (decided_by_user_id IS NULL OR (typeof(decided_by_user_id) = 'blob' AND length(decided_by_user_id) = 16)),
+  decided_at TEXT NOT NULL,
+  comment TEXT,
+  supersedes_acceptance_id BLOB CHECK (supersedes_acceptance_id IS NULL OR (typeof(supersedes_acceptance_id) = 'blob' AND length(supersedes_acceptance_id) = 16)),
+  parameters_json TEXT NOT NULL CHECK (parameters_json IS NULL OR (json_valid(parameters_json) AND json_type(parameters_json) = 'object')),
+  PRIMARY KEY (acceptance_id),
+  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
+  FOREIGN KEY (decided_by_participant_id) REFERENCES project_participants (decided_by_participant_id),
+  FOREIGN KEY (decided_by_user_id) REFERENCES users (decided_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS contributions (
+  contribution_id BLOB NOT NULL CHECK (contribution_id IS NULL OR (typeof(contribution_id) = 'blob' AND length(contribution_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id) = 'blob' AND length(project_participant_id) = 16)),
+  contribution_type_id BLOB NOT NULL CHECK (contribution_type_id IS NULL OR (typeof(contribution_type_id) = 'blob' AND length(contribution_type_id) = 16)),
+  recognized_at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 16),
+  created_at TEXT NOT NULL,
+  supersedes_contribution_id BLOB CHECK (supersedes_contribution_id IS NULL OR (typeof(supersedes_contribution_id) = 'blob' AND length(supersedes_contribution_id) = 16)),
+  PRIMARY KEY (contribution_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (contribution_type_id) REFERENCES contribution_types (contribution_type_id)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_sources (
+  contribution_source_id BLOB NOT NULL CHECK (contribution_source_id IS NULL OR (typeof(contribution_source_id) = 'blob' AND length(contribution_source_id) = 16)),
+  contribution_id BLOB NOT NULL CHECK (contribution_id IS NULL OR (typeof(contribution_id) = 'blob' AND length(contribution_id) = 16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id) = 'blob' AND length(contribution_input_id) = 16)),
+  contribution_input_value_id BLOB CHECK (contribution_input_value_id IS NULL OR (typeof(contribution_input_value_id) = 'blob' AND length(contribution_input_value_id) = 16)),
+  allocated_value TEXT,
+  unit TEXT CHECK (unit IS NULL OR length(unit) <= 64),
+  source_role TEXT NOT NULL CHECK (source_role IS NULL OR length(source_role) <= 64),
+  PRIMARY KEY (contribution_source_id),
+  FOREIGN KEY (contribution_id) REFERENCES contributions (contribution_id),
+  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_valuations (
+  contribution_valuation_id BLOB NOT NULL CHECK (contribution_valuation_id IS NULL OR (typeof(contribution_valuation_id) = 'blob' AND length(contribution_valuation_id) = 16)),
+  contribution_id BLOB NOT NULL CHECK (contribution_id IS NULL OR (typeof(contribution_id) = 'blob' AND length(contribution_id) = 16)),
+  amount TEXT NOT NULL,
+  currency_or_unit TEXT NOT NULL CHECK (currency_or_unit IS NULL OR length(currency_or_unit) <= 64),
+  valuation_basis TEXT NOT NULL CHECK (valuation_basis IS NULL OR length(valuation_basis) <= 64),
+  valued_at TEXT NOT NULL,
+  agreement_version_id BLOB CHECK (agreement_version_id IS NULL OR (typeof(agreement_version_id) = 'blob' AND length(agreement_version_id) = 16)),
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 16),
+  supersedes_valuation_id BLOB CHECK (supersedes_valuation_id IS NULL OR (typeof(supersedes_valuation_id) = 'blob' AND length(supersedes_valuation_id) = 16)),
+  PRIMARY KEY (contribution_valuation_id),
+  FOREIGN KEY (contribution_id) REFERENCES contributions (contribution_id),
+  FOREIGN KEY (agreement_version_id) REFERENCES agreement_versions (agreement_version_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS balance_types (
+  balance_type_id BLOB NOT NULL CHECK (balance_type_id IS NULL OR (typeof(balance_type_id) = 'blob' AND length(balance_type_id) = 16)),
+  code TEXT NOT NULL CHECK (code IS NULL OR length(code) <= 64),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name) <= 200),
+  description TEXT,
+  status TEXT NOT NULL CHECK (status IS NULL OR length(status) <= 16),
+  PRIMARY KEY (balance_type_id),
+  UNIQUE (code)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_ledger_entries (
+  ledger_entry_id BLOB NOT NULL CHECK (ledger_entry_id IS NULL OR (typeof(ledger_entry_id) = 'blob' AND length(ledger_entry_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id) = 'blob' AND length(project_participant_id) = 16)),
+  contribution_id BLOB CHECK (contribution_id IS NULL OR (typeof(contribution_id) = 'blob' AND length(contribution_id) = 16)),
+  entry_type TEXT NOT NULL CHECK (entry_type IS NULL OR length(entry_type) <= 32),
+  balance_type_id BLOB NOT NULL CHECK (balance_type_id IS NULL OR (typeof(balance_type_id) = 'blob' AND length(balance_type_id) = 16)),
+  quantity TEXT,
+  unit TEXT CHECK (unit IS NULL OR length(unit) <= 64),
+  amount TEXT,
+  currency TEXT CHECK (currency IS NULL OR length(currency) <= 3),
+  occurred_at TEXT NOT NULL,
+  recorded_at TEXT NOT NULL,
+  source_reference TEXT NOT NULL CHECK (source_reference IS NULL OR length(source_reference) <= 255),
+  reason TEXT,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  PRIMARY KEY (ledger_entry_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (project_id, contribution_id) REFERENCES contributions (project_id, contribution_id),
+  FOREIGN KEY (balance_type_id) REFERENCES balance_types (balance_type_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_ledger_corrections (
+  ledger_correction_id BLOB NOT NULL CHECK (ledger_correction_id IS NULL OR (typeof(ledger_correction_id) = 'blob' AND length(ledger_correction_id) = 16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id) = 'blob' AND length(project_id) = 16)),
+  source_entry_id BLOB NOT NULL CHECK (source_entry_id IS NULL OR (typeof(source_entry_id) = 'blob' AND length(source_entry_id) = 16)),
+  reversal_entry_id BLOB NOT NULL CHECK (reversal_entry_id IS NULL OR (typeof(reversal_entry_id) = 'blob' AND length(reversal_entry_id) = 16)),
+  replacement_entry_id BLOB CHECK (replacement_entry_id IS NULL OR (typeof(replacement_entry_id) = 'blob' AND length(replacement_entry_id) = 16)),
+  reason TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id) = 'blob' AND length(created_by_user_id) = 16)),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (ledger_correction_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, source_entry_id) REFERENCES contribution_ledger_entries (project_id, ledger_entry_id),
+  FOREIGN KEY (project_id, reversal_entry_id) REFERENCES contribution_ledger_entries (project_id, ledger_entry_id),
+  FOREIGN KEY (project_id, replacement_entry_id) REFERENCES contribution_ledger_entries (project_id, ledger_entry_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (created_by_user_id)
+);
+
