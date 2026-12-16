@@ -459,3 +459,15 @@ Extended semantic smoke to test all VARBINARY field families and BINARY(32) comm
 CI run **#109**, run ID **49883637660**, commit `ff7c5ff783dbed72afaca37499b12f7dea0feff6`: **SUCCESS**. Full physical parity (447 columns), UUID canonical codec vector, semantic smoke, 152-FK audit and 10 append-only triggers passed.
 
 DECIMAL fields have been grouped by business domain in `DECIMAL_DOMAIN_GROUPING.md`; p/s remains intentionally unassigned pending currency, unit, measurement, voting-weight and rounding rules.
+
+
+## Charset/collation and temporal audit — 16.12.2026
+
+Created `CHARSET_COLLATION_TEMPORAL_AUDIT.md`.
+
+- 75 ASCII-declared fields are checked by the parity validator for printable ASCII and SQLite BINARY collation. Case-distinct uniqueness is covered by semantic smoke.
+- The source specifications establish ASCII/binary semantics for code values, but only some columns spell out a concrete MySQL collation. Human-readable text columns and database/table defaults do not have one globally fixed MySQL charset/collation. Do not rely on server defaults; explicit utf8mb4 and binary-collation policy remains a MySQL DDL decision.
+- 64 DATETIME(6) fields use canonical fixed-width UTC microsecond text in SQLite; four DATE fields use canonical calendar-date text. Source conventions specify UTC for absolute instants; DATE fields remain calendar semantics. No TIMESTAMP columns are declared.
+- SQLite smoke/parity checks cover temporal shape and calendar validity. MySQL 8.4 timezone/session behavior and exact microsecond round-trip remain engine tests.
+
+No schema change was needed in this audit. See `CHARSET_COLLATION_TEMPORAL_AUDIT.md`.
