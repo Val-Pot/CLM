@@ -866,6 +866,13 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
               (fk_input_2,fk_project,fk_participant,None,fk_type,"TEST",None,None,
                "2026-01-01T00:00:00.000000Z",fk_user,"SUBMITTED",'{"schema_version":1}'))
 
+# Separate approver/reviewer participant: acceptance must not be self-acceptance.
+user2,participant2=bytes([246])*16,bytes([247])*16
+fk_db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+              (user2,"ACTIVE","2026-01-01T00:00:00.000000Z"))
+fk_db.execute("INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",
+              (participant2,fk_project,user2,"ACTIVE","2026-01-01T00:00:00.000000Z"))
+
 # VerificationRecord and Acceptance same-Input supersedes lineage.
 verify_sql = """INSERT INTO verification_records
 (verification_record_id,contribution_input_id,result,record_status,
@@ -884,16 +891,47 @@ accept_sql = """INSERT INTO acceptances
  decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
 VALUES(?,?,?,?,?,?,?,?,?,?)"""
 a_a,a_b=bytes([241])*16,bytes([242])*16
-fk_must_accept("Acceptance root",accept_sql,(a_a,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-01T00:00:00.000000Z",None,None,'{"schema_version":1}'))
-fk_must_accept("Acceptance same-Input successor",accept_sql,(a_b,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-02T00:00:00.000000Z",None,a_a,'{"schema_version":1}'))
-fk_must_reject("Acceptance cross-Input predecessor",accept_sql,(bytes([243])*16,fk_input_2,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,a_a,'{"schema_version":1}'))
-fk_must_reject("Acceptance predecessor branch",accept_sql,(bytes([244])*16,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,a_a,'{"schema_version":1}'))
-fk_must_reject("Acceptance self-link",accept_sql,(bytes([245])*16,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,bytes([245])*16,'{"schema_version":1}'))
+fk_must_accept("Acceptance root",accept_sql,(a_a,fk_input,"ACCEPTED","CURRENT",participant2,user2,"2026-01-01T00:00:00.000000Z",None,None,'{"schema_version":1}'))
+fk_must_accept("Acceptance same-Input successor",accept_sql,(a_b,fk_input,"ACCEPTED","CURRENT",participant2,user2,"2026-01-02T00:00:00.000000Z",None,a_a,'{"schema_version":1}'))
+fk_must_reject("Acceptance cross-Input predecessor",accept_sql,(bytes([243])*16,fk_input_2,"ACCEPTED","CURRENT",participant2,user2,"2026-01-03T00:00:00.000000Z",None,a_a,'{"schema_version":1}'))
+fk_must_reject("Acceptance predecessor branch",accept_sql,(bytes([244])*16,fk_input,"ACCEPTED","CURRENT",participant2,user2,"2026-01-03T00:00:00.000000Z",None,a_a,'{"schema_version":1}'))
+fk_must_reject("Acceptance self-link",accept_sql,(bytes([245])*16,fk_input,"ACCEPTED","CURRENT",participant2,user2,"2026-01-03T00:00:00.000000Z",None,bytes([245])*16,'{"schema_version":1}'))
+
+# Command-level actor identity and self-acceptance guards.
+verification_guard_sql = """
+SELECT vr.verification_record_id
+FROM verification_records vr
+JOIN contribution_inputs i ON i.contribution_input_id=vr.contribution_input_id
+JOIN project_participants p ON p.project_participant_id=vr.verified_by_participant_id
+WHERE p.project_id<>i.project_id OR p.user_id<>vr.verified_by_user_id
+"""
+acceptance_guard_sql = """
+SELECT a.acceptance_id
+FROM acceptances a
+JOIN contribution_inputs i ON i.contribution_input_id=a.contribution_input_id
+JOIN project_participants p ON p.project_participant_id=a.decided_by_participant_id
+WHERE p.project_id<>i.project_id
+   OR p.user_id<>a.decided_by_user_id
+   OR p.project_participant_id=i.project_participant_id
+"""
+assert_guard_clean("VerificationRecord reviewer identity and Project scope",verification_guard_sql)
+assert_guard_clean("Acceptance actor identity, Project scope and no self-acceptance",acceptance_guard_sql)
+fk_must_accept("VerificationRecord mismatched actor user passes physical FKs",
+               verify_sql,(bytes([249])*16,fk_input,"VERIFIED","CURRENT",participant2,fk_user,
+                           "2026-01-03T00:00:00.000000Z",None,None))
+assert_guard_flags("VerificationRecord command guard detects actor/user mismatch",
+                   verification_guard_sql)
+fk_must_accept("Acceptance self-acceptance passes physical FKs",
+               accept_sql,(bytes([250])*16,fk_input,"ACCEPTED","CURRENT",fk_participant,fk_user,
+                           "2026-01-04T00:00:00.000000Z",None,None,'{"schema_version":1}'))
+fk_must_accept("Acceptance mismatched actor user passes physical FKs",
+               accept_sql,(bytes([251])*16,fk_input,"ACCEPTED","CURRENT",participant2,fk_user,
+                           "2026-01-05T00:00:00.000000Z",None,None,'{"schema_version":1}'))
+assert_guard_flags("Acceptance command guard detects self-acceptance and actor/user mismatch",
+                   acceptance_guard_sql)
 
 # Contribution supersedes preserves Project, Participant and ContributionType.
-user2,participant2,type2=bytes([246])*16,bytes([247])*16,bytes([248])*16
-fk_db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",(user2,"ACTIVE","2026-01-01T00:00:00.000000Z"))
-fk_db.execute("INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,?,?)",(participant2,fk_project,user2,"ACTIVE","2026-01-01T00:00:00.000000Z"))
+type2=bytes([248])*16
 fk_db.execute("INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,?)",(type2,"TEST_TYPE_2","Test type 2","ACTIVE"))
 contrib_sql="""INSERT INTO contributions
 (contribution_id,project_id,project_participant_id,contribution_type_id,recognized_at,status,created_at,supersedes_contribution_id)
@@ -1915,4 +1953,4 @@ print("FK_STRUCTURAL_AUDIT=PASS")
 print("APPEND_ONLY_AUDIT=PASS")
 print(f"APPEND_ONLY_TRIGGERS={trigger_count}")
 print(f"FK_CONSTRAINTS_CHECKED={fk_count}")
-print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,MEASUREMENT_PROFILE_RULE_METHOD_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
+print("CASES=UUID,UUID_BINARY_CODEC,UTC_DATETIME_CANONICAL,DATE_CALENDAR_VALIDATION,JSON,BINARY32_BOUNDARIES,VARBINARY64_AND_128_BOUNDARIES,FK,WORKLOG_CORRECTION_ROW_SHAPE,REVIEW_REVISED,REVIEW_ITEM_ALL_STAGES,REVIEW_ITEM_STAGE_MAPPING,REVIEW_ITEM_UNIQUENESS,REVIEW_RATIONALE,PENDING_REPLACEMENT,NO_EXISTING_RESULT,REVIEWER_ASSIGNMENT_LIFECYCLE,SAME_PROJECT_COMPOSITE_FK,LEDGER_CORRECTION_PROJECT_FK,IDENTITY_PERMISSION_SCOPE,ASCII_BINARY_COLLATION,ISO_CURRENCY_SHAPE,ROLE_INTERVALS,DELEGATION_SCOPE,DELEGATION_TIME,AUDIT_DELEGATION_PROJECT,WORKSPACE_PROJECT_AUDIT_FK,GOVERNANCE_POLICY,DECISION_ROUND_DEFAULT,INT_UNSIGNED_BOUNDARY,ELECTORATE_UNIQUENESS,VOTE_VERSIONING,DRAW_ARRAY_SEED,WEIGHT_INTERVAL,ACTIVE_LOCK,LOCK_TYPE,LEDGER_XOR,LEDGER_CORRECTION_IDENTITY,LEDGER_CORRECTION_LINEAGE,AGREEMENT_INTERVAL,AGREEMENT_HASH_BINARY,METHOD_VERSION,MEASUREMENT_SUPERSESSION,VERIFICATION_LINEAGE,ACCEPTANCE_LINEAGE,CONTRIBUTION_LINEAGE,CONTRIBUTION_SOURCE_INPUT_VALUE,CONTRIBUTION_SOURCE_COMMAND_GUARDS,VERIFICATION_ACCEPTANCE_IDENTITY_GUARDS,WORK_LOG_MEASUREMENT_COMMAND_GUARDS,VALUATION_FULL_PROFILE_RULE_AND_PROJECT_GUARDS,MEASUREMENT_PROFILE_RULE_METHOD_GUARDS,VALUATION_LINEAGE,LEDGER_CORRECTION_COMMAND_GUARDS,GOVERNANCE_VOTE_SNAPSHOT_GUARDS,EVIDENCE_SIZE_UNSIGNED_BIGINT,CANDIDATE_KEY_PARITY,FK_TARGET_KEY_AND_ACTION_AUDIT,APPEND_ONLY_UPDATE_DELETE_GUARDS")
