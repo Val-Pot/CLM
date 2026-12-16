@@ -522,3 +522,8 @@ Added recursive-CTE command-predicate tests for five supersession chains: Measur
 This confirms that self-FK + self-link CHECK + UNIQUE(supersedes_id) do not alone prevent longer cycles introduced by UPDATE. Cycle validation remains a transaction/command-layer responsibility per the physical specifications.
 
 CI run **#130**, run ID **49887224217**, commit `7cc00f6f06649f5923d5e8a516a5251f15384a9b`: **SUCCESS**. Physical parity 447/447, semantic smoke, 152 FK structural checks and 10 append-only triggers passed. See `COMMAND_INVARIANT_TEST_AUDIT.md`.
+
+
+## ACL static design validation CI — 16.12.2026
+
+Extended `.github/workflows/sqlite-schema-check.yml` to run the ACL role-matrix/permission-catalog/versioned-manifest validator and `tests/acl` design unit tests. CI run **#131**, run ID **49887673109**, commit `7cf605cdd0df3f93d7bfb31eac4f436fbcc570f4`: **SUCCESS**. Results: 57/57 unique permission catalog codes, 57/57 unique role matrix rows, 93 documented ACL test IDs, 57 manifest permissions, 157 candidate mappings, seed generation remains disabled, zero validator errors; all 21 design unit tests passed. This is static design validation, not runtime allow/deny, delegation, or MySQL transaction testing.
