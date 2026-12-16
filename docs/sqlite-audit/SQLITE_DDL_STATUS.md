@@ -561,3 +561,6 @@ This is only the six-table Reviewer schema slice, not full CLM MySQL DDL or tran
 
 
 Дополнительно: MySQL 8.4.13 двухсессионный race test (workflow #3, run ID `49889671152`, commit `0ab87a0e2d8717a49d80bb9a6c698a15f7688e9f`) подтвердил, что UNIQUE STORED generated active key не допускает две конкурентные active ReviewerAssignment для одной Correction: одна транзакция фиксируется, вторая получает duplicate-key 1062. Это не заменяет Project-anchor lock-order и более широкие multi-command concurrency tests. См. `docs/mysql84/REVIEWER_SCHEMA_SMOKE.md`.
+
+
+MySQL 8.4.13 reviewer replacement rollback was also exercised in workflow run **#7**, ID `49890710235`, commit `695c00b7bc76bbbc6c8f800aab97acd7baf82442`: after revoking the active assignment, a deliberately invalid replacement insert caused CHECK failure and the transaction handler rolled back; the original assignment remained active and no replacement row persisted. Marker: `MYSQL84_REVIEWER_REPLACEMENT_ROLLBACK=PASS`. This is a database transaction fixture, not the full application Reviewer command.
