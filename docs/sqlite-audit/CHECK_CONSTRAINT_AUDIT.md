@@ -52,7 +52,7 @@ Static comparison of the five MySQL physical specifications with the 383 CHECK e
 11. WorkLogMeasurement full-vs-partial mutual exclusion and profile eligibility require transaction/locking logic.
 12. ACL scope, delegation validity, role membership, actor identity and review authorization are command-level checks.
 13. Supersession cycle detection and cross-row immutability are not guaranteed by self-FK plus self-link CHECK alone.
-14. Append-only protections are not represented by SQLite triggers yet. Current schema has zero triggers. AuditEvent, LedgerEntry, WorkLogRevision and other immutable historical records require a separate table-by-table decision on hard UPDATE/DELETE triggers versus command-layer enforcement; do not blanket-block tables whose status transitions are explicitly allowed.
+14. Strict append-only protections are now represented by 10 SQLite triggers on AuditEvent, ContributionLedgerEntry, WorkLogRevision, GovernanceRandomDraw and GovernanceElectorateEntry. Conditional immutability and lifecycle-bearing entities remain command-/column-level rules; see `APPEND_ONLY_IMMUTABILITY_AUDIT.md`.
 
 ## Known CHECK implementation caveats to validate
 
@@ -64,3 +64,8 @@ Static comparison of the five MySQL physical specifications with the 383 CHECK e
 ## Result
 
 This is a static row-level inventory, not a full proof of parity. No additional DDL was changed during this pass because the remaining candidates depend on unresolved status catalogues, cross-table rules, transaction protocols, or explicit immutability scope. The next concrete DDL candidate is the status-dependent GovernancePolicy approval CHECK once status codes are fixed; the next implementation review is append-only trigger scope.
+
+
+## Follow-up: physical text and temporal domains
+
+The derived SQLite schema now applies binary, printable-ASCII semantics to 75 coded fields and validates three currency fields as exactly three uppercase ASCII letters. The 65 DATETIME(6) fields use a canonical UTC representation with six fractional digits and calendar checks; four DATE fields use calendar-date checks. Positive/negative examples are part of semantic smoke. These checks do not validate membership in the ISO 4217 registry and do not replace MySQL 8.4 engine tests. See `SQLITE_DDL_STATUS.md` for the CI run and limitations.
