@@ -374,10 +374,10 @@ if db.execute("SELECT current_round_no FROM governance_decisions WHERE governanc
     raise AssertionError("GovernanceDecision current_round_no default must be 1")
 must_reject("GovernanceDecision current_round_no starts at one",decision_sql,
             (bytes([172])*16,)+decision_base[1:7]+(0,)+decision_base[8:])
-must_accept("GovernanceDecision accepts maximum MySQL INT UNSIGNED round",
-            decision_sql,(bytes([174])*16,)+decision_base[1:7]+(4294967295,)+decision_base[8:])
-must_reject("GovernanceDecision rejects round above MySQL INT UNSIGNED maximum",
-            decision_sql,(bytes([175])*16,)+decision_base[1:7]+(4294967296,)+decision_base[8:])
+must_accept("GovernanceDecision accepts maximum 10 rounds",
+            decision_sql,(bytes([174])*16,)+decision_base[1:7]+(10,)+decision_base[8:])
+must_reject("GovernanceDecision rejects round above MVP maximum",
+            decision_sql,(bytes([175])*16,)+decision_base[1:7]+(11,)+decision_base[8:])
 must_reject("GovernanceDecision deadline after opened_at",decision_sql,
             (bytes([173])*16,)+decision_base[1:9]+("2026-01-02T00:00:00.000000Z","2026-01-02T00:00:00.000000Z")+decision_base[11:])
 must_reject("GovernanceDecision status catalog is closed",decision_sql,
