@@ -795,6 +795,17 @@ def assert_guard_flags(label, sql, params=()):
         raise AssertionError(f"{label}: command guard did not detect invalid fixture")
     return rows
 
+def assert_db_guard_clean(label, sql, params=()):
+    rows = db.execute(sql, params).fetchall()
+    if rows:
+        raise AssertionError(f"{label}: command guard flagged valid fixture rows: {rows!r}")
+
+def assert_db_guard_flags(label, sql, params=()):
+    rows = db.execute(sql, params).fetchall()
+    if not rows:
+        raise AssertionError(f"{label}: command guard did not detect invalid fixture")
+    return rows
+
 fk_user = bytes([200])*16
 fk_workspace = bytes([201])*16
 fk_project = bytes([202])*16
@@ -1104,12 +1115,12 @@ WHERE v.vote_status='ACTIVE'
          WHERE opt.value=v.vote_value
        ))
 """
-assert_guard_clean("GovernanceVote matches electorate weight and option",vote_guard_sql)
-fk_must_accept("GovernanceVote row with invalid snapshot values is physically insertable",
-               vote_fk_sql,(bytes([241])*16,fk_decision,2,participant_a,1,
-                            "2026-01-02T00:00:00.000000Z",None,"ACTIVE","UNKNOWN","2.0",None,fk_user,
-                            "2026-01-02T00:00:00.000000Z"))
-assert_guard_flags("GovernanceVote command guard detects weight and option mismatch",vote_guard_sql)
+assert_db_guard_clean("GovernanceVote matches electorate weight and option",vote_guard_sql)
+must_accept("GovernanceVote row with invalid snapshot values is physically insertable",
+            vote_fk_sql,(bytes([241])*16,fk_decision,2,participant_a,1,
+                         "2026-01-02T00:00:00.000000Z",None,"ACTIVE","UNKNOWN","2.0",None,uid,
+                         "2026-01-02T00:00:00.000000Z"))
+assert_db_guard_flags("GovernanceVote command guard detects weight and option mismatch",vote_guard_sql)
 
 for worklog_id, project_id, participant_id, user_id in (
     (worklog_a1, project_a, participant_a, uid),
@@ -1222,10 +1233,10 @@ must_reject(
 # Command-level LedgerCorrection compatibility guard. Composite FKs enforce
 # Project scope; participant, balance type and unit/currency compatibility
 # still require the correction command.
-fk_must_accept("FK fixture second BalanceType",
+must_accept("FK fixture second BalanceType",
                "INSERT INTO balance_types(balance_type_id,code,name,status) VALUES(?,?,?,?)",
                (bytes([231])*16,"OTHER_BALANCE","Other balance","ACTIVE"))
-fk_must_accept("LedgerEntry same Project but incompatible correction dimensions",
+must_accept("LedgerEntry same Project but incompatible correction dimensions",
                fk_ledger_entry_sql,
                (bytes([232])*16,project_a,participant_a,"ADJUSTMENT",bytes([231])*16,
                 "1","MINUTE",None,None,"2026-01-02T00:00:00.000000Z",
@@ -1248,13 +1259,13 @@ WHERE s.project_id<>r.project_id
        OR s.unit IS NOT p.unit
        OR s.currency IS NOT p.currency))
 """
-assert_guard_clean("LedgerCorrection legs share participant/balance/unit dimensions",
+assert_db_guard_clean("LedgerCorrection legs share participant/balance/unit dimensions",
                    ledger_correction_guard_sql)
-fk_must_accept("LedgerCorrection incompatible same-Project reversal passes physical FKs",
+must_accept("LedgerCorrection incompatible same-Project reversal passes physical FKs",
                fk_ledger_correction_sql,
                (bytes([233])*16,project_a,fk_ledger_a_source,bytes([232])*16,
                 None,"Deliberate dimension mismatch",uid,"2026-01-03T00:00:00.000000Z"))
-assert_guard_flags("LedgerCorrection command guard detects incompatible legs",
+assert_db_guard_flags("LedgerCorrection command guard detects incompatible legs",
                    ledger_correction_guard_sql)
 
 # Secondary access-path index inventory: exact source-spec column order.
