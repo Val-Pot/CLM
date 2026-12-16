@@ -5,6 +5,7 @@ on:
     branches: [physical/mysql-design]
     paths:
       - 'db/sqlite/schema.sql'
+      - 'tests/sqlite_semantic_smoke.py'
       - '.github/workflows/sqlite-schema-check.yml'
   pull_request:
     paths:
