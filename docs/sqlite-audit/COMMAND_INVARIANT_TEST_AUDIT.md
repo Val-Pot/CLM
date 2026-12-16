@@ -72,3 +72,21 @@ GitHub Actions run **#121**, run ID **49885417791**, commit `ee8a4c63a632bc14fac
 10. MySQL 8.4/InnoDB tests for Project-anchor serialization, current reads, deadlock/lock ordering, rollback atomicity and concurrent attempts.
 
 SQLite command probes are not a substitute for the MySQL 8.4 transaction/concurrency stage.
+
+
+## 4. WorkLogMeasurement identity, inclusion and exact aggregate
+
+Added an isolated FK-enabled SQLite fixture with two participants/inputs, four MeasurementRecords and two WorkLogs. The command probe verifies:
+
+- WorkLog and MeasurementRecord share Project, Participant and ContributionInput.
+- If included_quantity values are supplied, their exact Decimal sum does not exceed WorkLog.quantity.
+- NULL means full inclusion and cannot coexist with another WorkLogMeasurement row for that WorkLog.
+
+Positive fixtures: partial inclusion 4 + 5 against WorkLog quantity 10; one full-inclusion NULL row. Negative fixtures:
+- 4 + 5 + 2 exceeds 10;
+- a full-inclusion NULL row plus a second partial link;
+- a link from a WorkLog to a MeasurementRecord belonging to another Input.
+
+All three violations are detected by the command probes. Exact arithmetic uses Python Decimal; SQLite numeric casts are not used.
+
+CI run **#122**, run ID **49885662315**, commit `4bc91f9023a5b4a4ff744a09d92a5479cf89f8ff`: **SUCCESS**. The full 447-column parity, semantic smoke, 152-FK audit and 10 append-only triggers passed.
