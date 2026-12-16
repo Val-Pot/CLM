@@ -180,6 +180,11 @@ def run():
     # Positive closed decision under the previously effective policy.
     positive = bytes([78])*16
     insert_decision(db, positive, pid, prior, uid, "CLOSED", "APPROVED")
+    self_approval = bytes([84])*16
+    insert_decision(db, self_approval, pid, candidate, uid, "CLOSED", "APPROVED")
+    db.commit()
+    expect_reject("self approval", lambda: publish_policy(
+        db,candidate,self_approval,uid,"2026-02-01T00:00:00.000000Z"))
     # Audit insert failure must roll back policy publication and predecessor closure.
     expect_reject("audit failure rollback", lambda: publish_policy(
         db,candidate,positive,bytes([250])*16,"2026-02-01T00:00:00.000000Z"))
@@ -203,8 +208,9 @@ def run():
         ('{"schema_version":2}', candidate)))
     expect_reject("published row cannot be deleted", lambda: db.execute(
         "DELETE FROM governance_policies WHERE governance_policy_id=?", (candidate,)))
-    expect_reject("approval decision cannot be reused", lambda: publish_policy(
-        db,bytes([73])*16,positive,uid,"2026-03-01T00:00:00.000000Z"))
+    expect_reject("approval decision unique per Project", lambda: db.execute(
+        "UPDATE governance_policies SET approved_by_decision_id=? WHERE governance_policy_id=?",
+        (positive, bytes([73])*16)))
 
     db.commit()
     # Same-project overlap guard and cross-project isolation.
@@ -227,7 +233,7 @@ def run():
                       (other_prior,)).fetchone()[0] == "2027-01-01T00:00:00.000000Z"
     db.close()
     print("GOVERNANCE_POLICY_COMMAND_SMOKE=PASS")
-    print("CASES=STATUS_CATALOG,DRAFT_NULL_VALID_FROM,APPROVAL_POSITIVE_CLOSED,APPROVAL_OPEN_REJECTED,APPROVAL_NEGATIVE_REJECTED,PROJECT_SCOPE,PREVIOUS_POLICY_LINEAGE,APPROVAL_DECISION_SINGLE_USE,FUTURE_PUBLICATION,HALF_OPEN_ADJACENCY,ATOMIC_PREDECESSOR_CLOSURE,AUDIT_ROLLBACK,APPROVED_PUBLISHED_IMMUTABILITY,TERMINAL_DELETE")
+    print("CASES=STATUS_CATALOG,DRAFT_NULL_VALID_FROM,APPROVAL_POSITIVE_CLOSED,APPROVAL_OPEN_REJECTED,APPROVAL_NEGATIVE_REJECTED,PROJECT_SCOPE,PREVIOUS_POLICY_LINEAGE,APPROVAL_DECISION_SINGLE_USE,SELF_APPROVAL,FUTURE_PUBLICATION,HALF_OPEN_ADJACENCY,ATOMIC_PREDECESSOR_CLOSURE,AUDIT_ROLLBACK,APPROVED_PUBLISHED_IMMUTABILITY,TERMINAL_DELETE")
 
 
 if __name__ == "__main__":
