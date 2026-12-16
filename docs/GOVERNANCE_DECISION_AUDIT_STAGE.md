@@ -234,3 +234,23 @@ No option has been selected or implemented.
 - Production draw algorithm, canonical candidate serialization, seed commitment/reveal protocol and replay verifier.
 - Draw/round state invariants against tampering and duplicate commands.
 - MySQL 8.4 transaction tests, two-connection races, deadlock and retry behavior.
+
+
+### GD-05 — decision required: deadline model for subsequent rounds
+
+The command probe proves the existing combination is not executable: round N+1 starts after tally at the common deadline, but the same deadline rejects every subsequent vote.
+
+**Option A — deadline per round (recommended).**
+- Each round has its own `opened_at` and `voting_deadline`.
+- A new round receives a fresh, bounded voting window after the elimination draw.
+- Store round history explicitly (candidate `GovernanceDecisionRound` table/entity) rather than overwriting the only Decision deadline.
+- Define a maximum round count or overall decision hard deadline to prevent indefinite extension.
+- Preserves the approved eliminate-one-and-revote procedure.
+
+**Option B — one hard deadline for the whole Decision.**
+- Keep the current single `voting_deadline` immutable across all rounds.
+- At the deadline, no further voting is allowed.
+- For a multi-option maximum tie, replace eliminate-and-revote with a direct `TIE_WINNER` draw among the tied maximum candidates.
+- Avoids new round-deadline storage but changes the approved multi-option tie procedure.
+
+No DDL or command behavior is changed until GD-05 is approved.
