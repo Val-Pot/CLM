@@ -314,3 +314,14 @@ This is genuine MySQL/InnoDB runtime evidence, but it is still isolated to the G
 ### GD-05 — final MySQL 8.4.13 run
 
 After adding a BEFORE INSERT trigger requiring every round to be created OPEN and correcting its SQL delimiter, GitHub Actions workflow run #6 / ID 50001368697, commit c04f1818111e5588ffab96c2bee446258b2fa8da, passed on MySQL 8.4.13. The run confirms DDL, concurrent advance, concurrent vote versioning and close-vs-post-deadline vote. It also exercises second-open-round rejection, direct CLOSED insertion rejection, immutable dates and no-delete history. Earlier runs #4/#5 failed on the delimiter defect; #6 is the corrected pass.
+
+
+### GD-05 — MySQL 8.4 / InnoDB isolated execution evidence
+
+Dedicated workflow `.github/workflows/mysql84-governance-gd05.yml`, run #2 / ID `50000806075`, tested commit `b70ca97b64fd537fa99da9b30cf83247ad392e20`: SUCCESS.
+- Concurrent round advancement is serialized; one of two transactions advances, the other is rejected.
+- Concurrent vote versioning creates versions 1 and 2 with one active version.
+- Closing at the exact deadline prevents a post-deadline vote from persisting.
+- At most one OPEN round is enforced; round date mutation and deletion are rejected.
+
+This is actual MySQL 8.4 / InnoDB execution with independent connections, but it uses a minimal test-only predecessor table. Full canonical GovernanceDecision production DDL integration, production command service, lock dependency closure, deadlock retry and AuditEvent failure rollback are still open. COR-CMD-033 records the boundary.
