@@ -93,3 +93,23 @@ Required additional MySQL tests:
 ## 7. SQLite evidence after GD-05 implementation
 
 GitHub Actions #198 (49920812565), commit 2a14d053881a3e337f2e485e5fe72dc6925120c5, SUCCESS for SQLite DDL, physical parity, UUID vectors, semantic smoke, GovernancePolicy command probes, GovernanceDecision command probes and ACL validation. The SQLite harness validates round-specific deadlines and round history, but all MySQL 8.4 DDL, InnoDB transaction and concurrency scenarios in sections 1–6 remain pending.
+
+
+## 8. GD-05 MySQL 8.4 implementation candidate
+
+Files:
+- `db/mysql84/patches/0005_governance_decision_gd05.sql` — MySQL 8.4 patch candidate. It alters the already-existing GovernanceDecision base table and creates GovernanceDecisionRound, including a generated-column UNIQUE key for at most one OPEN round, CHECK constraints and immutable-history triggers.
+- `tests/mysql84/fixtures/governance_decision_gd05_base.sql` — intentionally minimal test-only predecessor table, not production schema.
+- `tests/mysql84/test_governance_decision_gd05.py` — separate-connection InnoDB command probes.
+- `.github/workflows/mysql84-governance-gd05.yml` — runs against the MySQL 8.4 container image.
+
+The fixture is explicit because the repository still has no canonical MySQL DDL for the full GovernanceDecision dependency graph; existing numbered migrations 0001–0004 are SQLite. Passing this test proves MySQL 8.4 syntax/engine behavior for the GD-05 patch contract and the modeled lock protocol, not compatibility with an as-yet-uncreated full production schema.
+
+Required probes:
+1. MySQL 8.4 executes the patch and enforces round checks / generated unique OPEN-round key.
+2. Two concurrent tally/advance transactions: exactly one advances round 1; the second observes the new deadline and cannot create a duplicate round.
+3. Two concurrent votes by one participant serialize on the Decision anchor and create ordered versions 1 and 2, with exactly one active version.
+4. Concurrent close and vote at the round deadline: Decision and current round close; no post-deadline vote survives.
+5. Round dates cannot be updated, history cannot be deleted, and a second OPEN round is rejected.
+
+This remains a GD-05 patch candidate until reconciled with the canonical MySQL GovernanceDecision base DDL and its real parent keys. It is not yet a numbered production migration.
