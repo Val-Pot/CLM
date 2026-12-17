@@ -1,0 +1,46 @@
+name: MySQL 8.4 WorkLog Review Closure Probe
+
+on:
+  push:
+    branches: [physical/mysql-design]
+    paths:
+      - 'tests/mysql84/review_closure_test_only.sql'
+      - 'tests/mysql84/test_review_closure_mysql84.py'
+      - '.github/workflows/mysql84-review-closure.yml'
+  pull_request:
+    paths:
+      - 'tests/mysql84/review_closure_test_only.sql'
+      - 'tests/mysql84/test_review_closure_mysql84.py'
+      - '.github/workflows/mysql84-review-closure.yml'
+
+jobs:
+  mysql84-review-closure:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: clm_test_password
+          MYSQL_DATABASE: clm_review_closure_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pclm_test_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    env:
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_PORT: 3306
+      MYSQL_USER: root
+      MYSQL_PASSWORD: clm_test_password
+      MYSQL_DATABASE: clm_review_closure_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install MySQL test client
+        run: python -m pip install PyMySQL==1.1.1
+      - name: Run MySQL 8.4 recursive closure probe
+        run: python tests/mysql84/test_review_closure_mysql84.py
