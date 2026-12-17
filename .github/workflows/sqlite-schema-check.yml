@@ -9,6 +9,7 @@ on:
     paths:
       - 'db/sqlite/schema.sql'
       - 'tests/sqlite_semantic_smoke.py'
+      - 'tests/sqlite_review_closure_smoke.py'
       - 'tests/governance_policy_command_smoke.py'
       - 'tests/governance_decision_command_smoke.py'
       - 'tests/sqlite_physical_spec_parity.py'
@@ -87,6 +88,8 @@ jobs:
         run: python3 tests/uuid_binary_codec_vectors.py
       - name: Run semantic constraint smoke tests
         run: python3 tests/sqlite_semantic_smoke.py
+      - name: Run review dependency closure contract probe
+        run: python3 tests/sqlite_review_closure_smoke.py
       - name: Run GovernancePolicy command lifecycle probes
         run: python3 tests/governance_policy_command_smoke.py
       - name: Run GovernanceDecision command lifecycle probes
