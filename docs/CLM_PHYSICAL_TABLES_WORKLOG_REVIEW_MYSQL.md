@@ -426,3 +426,23 @@ CHECK constraints должны гарантировать, что ровно о�
 An isolated six-table fixture derived from the candidate WorkLog/Correction/ReviewerAssignment design passed on MySQL **8.4.13** in GitHub Actions workflow run **#7** (run ID **49890710235**, commit `695c00b7bc76bbbc6c8f800aab97acd7baf82442`). Verified: same-Project composite FKs, enforced CHECKs, STORED generated active-correction key, UNIQUE active assignment, revocation all-or-none/order checks, duplicate active assignment rejection, and two-session concurrency serialization by the unique key. A forced failure after revoking the old assignment also proved transaction rollback restored the old active assignment and did not leave a replacement.
 
 This is bounded engine evidence for the isolated DDL only. It does not prove full-schema DDL compatibility, runtime ACL/Reviewer authority, active membership/role checks, CO-02, or complete review-command atomicity. Production DDL remains pending.
+
+
+## 7.7. SQLite relational dependency-closure probe — evidence and boundary
+
+A relational smoke test now executes the actual `db/sqlite/schema.sql` and derives closure edges directly from the subject tables, rather than from a hand-authored edge list. Test: `tests/sqlite_review_closure_relational_smoke.py`.
+
+The tested fixed-point traversal covers:
+- ContributionInput → WorkLog, MeasurementRecord, VerificationRecord and Acceptance;
+- ContributionInput → Contribution through ContributionSource;
+- Contribution → every ContributionSource sibling ContributionInput, recursively;
+- Contribution → ContributionValuation and ContributionLedgerEntry;
+- WorkLog ↔ MeasurementRecord through WorkLogMeasurement;
+- any reached LedgerEntry → all source/reversal/replacement legs in its LedgerCorrection;
+- ContributionInputValue IDs for reached inputs in the transient PT-03 anchor set (not persistent typed lock rows).
+
+The fixture contains 26 persistent typed resources across three ContributionInputs, two Contributions, WorkLogs, downstream records, valuations and ledger legs. It verifies exact expected closure, insertion into the real typed `review_lock_registry`, and rejection of an overlapping active lock by the actual partial unique index.
+
+GitHub Actions SQLite run **#206**, run ID **50005532426**, commit `34f13ef4b5e765d18f28fed06eb9dfadce333382` — **SUCCESS**. The preceding relational test without the explicit ContributionInputValue anchor assertion passed in run #205 (run ID `50005466401`).
+
+**Boundary:** this is a SQLite derivative test. It validates the edge extraction query over actual table names/relationships and the typed lock registry constraints. It does not prove the Project serialization anchor, InnoDB locking/current-read behavior, deadlock retry, race freedom, or atomic production command service. The command algorithm in §7.2 still requires MySQL 8.4 integration tests before DDL/production approval.
