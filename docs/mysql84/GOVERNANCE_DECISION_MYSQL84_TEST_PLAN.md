@@ -128,3 +128,10 @@ Observed probes:
 The expanded run also checked that a second OPEN round is rejected and that closed round dates cannot be changed or deleted. A separate Reviewer MySQL smoke workflow triggered by the same push also passed (run #10, ID `50000806375`).
 
 Scope remains limited to the GD-05 patch against the minimal test predecessor table. It does not certify integration with the full canonical GovernanceDecision base schema, which is not yet present in the numbered MySQL migration set.
+
+
+### GD-05 trigger lifecycle guard — final verification
+
+The DDL now also requires every new round row to be created as OPEN with `closed_at IS NULL`; a row cannot be inserted directly as CLOSED. GitHub Actions workflow run **#6** (ID `50001368697`), commit `c04f1818111e5588ffab96c2bee446258b2fa8da`, passed on MySQL Server **8.4.13**. The run reports all four probes PASS: DDL, concurrent advance, concurrent vote versioning, and close-vs-post-deadline vote. The test additionally rejects direct CLOSED insertion, a second OPEN round, historical date mutation and history deletion.
+
+Intermediate run #4 exposed a trigger delimiter parsing defect after adding the insert guard; run #5 confirmed it remained. The delimiter was corrected in commit `c04f181`, and run #6 passed. This failure/fix is recorded in COR-CMD-033.
