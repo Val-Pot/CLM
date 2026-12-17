@@ -36,6 +36,7 @@ GD-05 adds `governance_decision_rounds`; the physical ER catalogue and coverage 
 The SQLite GitHub Actions workflow runs:
 - in-memory execution of `db/sqlite/schema.sql`;
 - `tests/sqlite_review_closure_smoke.py`: typed graph fixed-point closure, exact lock-set completeness, overlapping active lock rejection, release/reacquire and partial-lock detection;
+- `tests/sqlite_review_closure_relational_smoke.py`: fixed-point closure extracted from the actual SQLite domain tables, ContributionSource sibling expansion, WorkLogMeasurement links, LedgerCorrection legs, ContributionInputValue transient anchors and typed lock registry checks;
 - expected table-count assertion, `PRAGMA integrity_check`, and `PRAGMA foreign_key_check`;
 - `tests/sqlite_physical_spec_parity.py` (454 source columns and nullability/domain mappings);
 - UUIDv7 binary codec reference vectors;
@@ -44,7 +45,7 @@ The SQLite GitHub Actions workflow runs:
 - GovernanceDecision command lifecycle probes, including GD-05 round history/deadline logic;
 - ACL manifest/role-matrix static validation and ACL design unit tests.
 
-Latest SQLite code-stage evidence: GitHub Actions run **#198**, run ID **49920812565**, commit **2a14d053** — **SUCCESS**. After reconciling the GD-05 catalogue/count documentation and adding audit-document changes to the workflow path filter, a fresh complete run **#200**, run ID **50003370711**, commit **dfa8f91b8463e45062df305252aa4917d9bd3992** — **SUCCESS**. The new review-closure graph probe was then added; run **#203**, run ID **50003608864**, commit **4ee817098f85a84e4dc130bd4c718ca71c507758** — **SUCCESS**, including the new closure/lock-set step. All workflow steps passed: DDL (55 tables), physical parity (454 columns), UUID vectors, semantic smoke, GovernancePolicy, GovernanceDecision/GD-05, ACL static validator and ACL design unit tests. The workflow's current expected table count is 55 and the current parity script expects 454 source columns.
+Latest SQLite code-stage evidence: GitHub Actions run **#198**, run ID **49920812565**, commit **2a14d053** — **SUCCESS**. After reconciling the GD-05 catalogue/count documentation and adding audit-document changes to the workflow path filter, a fresh complete run **#200**, run ID **50003370711**, commit **dfa8f91b8463e45062df305252aa4917d9bd3992** — **SUCCESS**. The abstract review-closure graph probe passed in run **#203**, run ID **50003608864**, commit **4ee817098f85a84e4dc130bd4c718ca71c507758**. The relational probe against actual schema tables passed in run **#205**, run ID **50005466401**, commit **09e214d7086522244435f4429706f6fb74e6d7f4**; the follow-up including explicit ContributionInputValue anchor coverage passed in run **#206**, run ID **50005532426**, commit **34f13ef4b5e765d18f28fed06eb9dfadce333382**. All workflow steps passed: DDL (55 tables), physical parity (454 columns), UUID vectors, semantic smoke, GovernancePolicy, GovernanceDecision/GD-05, ACL static validator and ACL design unit tests. The workflow's current expected table count is 55 and the current parity script expects 454 source columns.
 
 ## 3. Covered semantic areas
 
@@ -69,7 +70,7 @@ These are SQLite derivative and command-predicate tests. They are not production
 
 ## 4. Remaining SQLite-audit work
 
-1. **Review dependency closure:** a typed graph contract probe now passes for transitive fixed-point traversal, expected lock-set equality, active overlap rejection, release/reacquire and partial-set detection (run #203). Still open: map every edge from the actual domain tables/specification into a production-shaped extraction query and test that query against relational fixtures. This SQLite probe does not prove InnoDB serialization.
+1. **Review dependency closure:** both the abstract graph contract (run #203) and the relational extraction over actual schema tables (run #206) pass. The relational fixture covers ContributionSource sibling recursion, WorkLogMeasurement links, LedgerCorrection source/reversal/replacement legs, transient ContributionInputValue anchors, exact typed lock-set equality and overlap rejection. Still open: confirm every relationship against the canonical ER/domain source, add missing edge cases if any, and prove Project-anchor serialization/current reads under MySQL 8.4. SQLite does not prove InnoDB serialization.
 2. **Review lock lifecycle:** test complete lock acquisition/release behavior, no partial lock set on failed review creation, and preservation of locks while review is pending. Production atomicity and concurrency remain MySQL/application gates.
 3. **Conditional immutability:** explicitly test the allowed status-only transitions and immutable payload columns for MeasurementRecord, VerificationRecord, Acceptance, Contribution and ContributionValuation; keep legitimate supersession transitions distinct from blanket append-only rules.
 4. **JSON contracts:** resolve and document the remaining source ambiguity for GovernanceDecision.options root shape and MethodVersion.definition JSON-vs-DSL discrimination. Do not broaden or narrow DDL until the source contract is decided.
