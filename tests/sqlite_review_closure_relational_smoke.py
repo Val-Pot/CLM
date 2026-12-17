@@ -566,10 +566,10 @@ print("WORKLOG_REVIEW_REVISED_WRONG_SUCCESSOR_REJECTED=PASS")
 
 db.execute("""INSERT INTO verification_records
   (verification_record_id,contribution_input_id,result,record_status,verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id)
-  VALUES (?,?,'VERIFIED','CURRENT',?,?,?,NULL,?)""",(uid(197),uid(10),uid(4),uid(1),TS,uid(41)))
+  VALUES (?,?,'VERIFIED','CURRENT',?,?,?,NULL,?)""",(uid(197),uid(11),uid(4),uid(1),TS,uid(41)))
 db.execute("""INSERT INTO verification_records
   (verification_record_id,contribution_input_id,result,record_status,verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id)
-  VALUES (?,?,'VERIFIED','CURRENT',?,?,?,NULL,NULL)""",(uid(198),uid(10),uid(4),uid(1),TS))
+  VALUES (?,?,'VERIFIED','CURRENT',?,?,?,NULL,NULL)""",(uid(198),uid(12),uid(4),uid(1),TS))
 for item_id, source_id, replacement_id in ((uid(211),uid(41),uid(197)),(uid(212),uid(42),uid(198))):
     db.execute("""INSERT INTO work_log_correction_review_items
       (work_log_correction_review_item_id,work_log_correction_id,stage_code,source_verification_record_id,replacement_verification_record_id,decision,reviewed_by_user_id,reviewed_at)
@@ -585,10 +585,10 @@ if not revised_verification_lineage_is_valid(uid(211)) or revised_verification_l
 
 db.execute("""INSERT INTO acceptances
   (acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
-  VALUES (?,?,'ACCEPTED','CURRENT',?,?,?,NULL,?,'{}')""",(uid(199),uid(10),uid(4),uid(1),TS,uid(51)))
+  VALUES (?,?,'ACCEPTED','CURRENT',?,?,?,NULL,?,'{}')""",(uid(199),uid(11),uid(4),uid(1),TS,uid(51)))
 db.execute("""INSERT INTO acceptances
   (acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
-  VALUES (?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",(uid(200),uid(10),uid(4),uid(1),TS))
+  VALUES (?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",(uid(200),uid(12),uid(4),uid(1),TS))
 for item_id, source_id, replacement_id in ((uid(213),uid(51),uid(199)),(uid(214),uid(52),uid(200))):
     db.execute("""INSERT INTO work_log_correction_review_items
       (work_log_correction_review_item_id,work_log_correction_id,stage_code,source_acceptance_id,replacement_acceptance_id,decision,reviewed_by_user_id,reviewed_at)
@@ -636,10 +636,10 @@ db.execute("""INSERT INTO contribution_valuations
   VALUES (?,?,'90.00','USD','FIXTURE',?,NULL,?,'ACTIVE',NULL)""",(uid(224),uid(61),TS,uid(1)))
 db.execute("""INSERT INTO contribution_valuations
   (contribution_valuation_id,contribution_id,amount,currency_or_unit,valuation_basis,valued_at,agreement_version_id,created_by_user_id,status,supersedes_valuation_id)
-  VALUES (?,?,'110.00','USD','FIXTURE',?,NULL,?,'ACTIVE',?)""",(uid(203),uid(60),TS,uid(1),uid(81)))
+  VALUES (?,?,'110.00','USD','FIXTURE',?,NULL,?,'ACTIVE',?)""",(uid(203),uid(61),TS,uid(1),uid(81)))
 db.execute("""INSERT INTO contribution_valuations
   (contribution_valuation_id,contribution_id,amount,currency_or_unit,valuation_basis,valued_at,agreement_version_id,created_by_user_id,status,supersedes_valuation_id)
-  VALUES (?,?,'120.00','USD','FIXTURE',?,NULL,?,'ACTIVE',NULL)""",(uid(204),uid(60),TS,uid(1)))
+  VALUES (?,?,'120.00','USD','FIXTURE',?,NULL,?,'ACTIVE',NULL)""",(uid(204),uid(61),TS,uid(1)))
 for item_id, source_id, replacement_id in ((uid(217),uid(81),uid(203)),(uid(218),uid(224),uid(204))):
     db.execute("""INSERT INTO work_log_correction_review_items
       (work_log_correction_review_item_id,work_log_correction_id,stage_code,source_contribution_valuation_id,replacement_contribution_valuation_id,decision,reviewed_by_user_id,reviewed_at)
