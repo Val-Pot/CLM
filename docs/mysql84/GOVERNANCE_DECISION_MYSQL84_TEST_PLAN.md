@@ -135,3 +135,18 @@ Scope remains limited to the GD-05 patch against the minimal test predecessor ta
 The DDL now also requires every new round row to be created as OPEN with `closed_at IS NULL`; a row cannot be inserted directly as CLOSED. GitHub Actions workflow run **#6** (ID `50001368697`), commit `c04f1818111e5588ffab96c2bee446258b2fa8da`, passed on MySQL Server **8.4.13**. The run reports all four probes PASS: DDL, concurrent advance, concurrent vote versioning, and close-vs-post-deadline vote. The test additionally rejects direct CLOSED insertion, a second OPEN round, historical date mutation and history deletion.
 
 Intermediate run #4 exposed a trigger delimiter parsing defect after adding the insert guard; run #5 confirmed it remained. The delimiter was corrected in commit `c04f181`, and run #6 passed. This failure/fix is recorded in COR-CMD-033.
+
+
+## 9. GD-05 isolated MySQL 8.4 execution evidence
+
+GitHub Actions workflow `.github/workflows/mysql84-governance-gd05.yml`:
+- Run #2, ID `50000806075`, tested commit `b70ca97b64fd537fa99da9b30cf83247ad392e20`: SUCCESS.
+- MySQL 8.4 accepted the GD-05 patch candidate against the explicit minimal predecessor fixture.
+- Concurrent advance: exactly one transaction advances to round 2; the competing transaction is rejected; one OPEN round remains.
+- Concurrent vote versioning: same participant's two transactions serialize to versions 1 and 2; exactly one version remains active.
+- Close-vs-deadline-vote: close wins at the exact deadline; no vote at/after deadline persists.
+- Generated unique OPEN-round key rejects a second OPEN round; triggers reject historical deadline mutation and deletion.
+
+The separate Reviewer MySQL 8.4 workflow also passed on the same commit (run #10, ID `50000806375`); it is unrelated supporting CI and is not counted as GD-05 coverage.
+
+**Scope:** these are real MySQL 8.4 / InnoDB tests using separate connections, but against a minimal test-only predecessor table. They do not certify integration with the full canonical CLM schema, which has not yet been authored as MySQL DDL. Production command service, complete lock dependency order, deadlock retry and audit-failure rollback remain open.
