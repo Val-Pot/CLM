@@ -127,3 +127,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# Workflow trigger commit: keep the test file within the dedicated path filter.
