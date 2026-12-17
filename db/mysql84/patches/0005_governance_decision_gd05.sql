@@ -68,7 +68,17 @@ CREATE TABLE governance_decision_rounds (
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_0900_ai_ci;
 
-DELIMITER $$
+DELIMITER $
+
+CREATE TRIGGER trg_gd_round_bi_open_only
+BEFORE INSERT ON governance_decision_rounds
+FOR EACH ROW
+BEGIN
+  IF NEW.round_status <> 'OPEN' OR NEW.closed_at IS NOT NULL THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'GovernanceDecisionRound must be created OPEN';
+  END IF;
+END$
 
 CREATE TRIGGER trg_gd_round_bu_immutable
 BEFORE UPDATE ON governance_decision_rounds
