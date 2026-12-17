@@ -20,6 +20,7 @@ ALTER TABLE governance_decisions
         AND voting_deadline IS NOT NULL
         AND overall_voting_deadline IS NOT NULL
         AND voting_deadline > opened_at
+        AND overall_voting_deadline > opened_at
         AND voting_deadline <= overall_voting_deadline)
       OR
       (status = 'CLOSED'
@@ -27,6 +28,8 @@ ALTER TABLE governance_decisions
         AND voting_deadline IS NOT NULL
         AND overall_voting_deadline IS NOT NULL
         AND closed_at IS NOT NULL
+        AND voting_deadline > opened_at
+        AND overall_voting_deadline > opened_at
         AND voting_deadline <= overall_voting_deadline)
     );
 
