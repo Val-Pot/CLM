@@ -574,3 +574,17 @@ Added command-level half-open interval checks for same-Project overlap, cross-Pr
 ## MySQL 8.4 Reviewer isolated-engine gate — 16.12.2026
 
 A separate real MySQL 8.4.13 GitHub Actions smoke test passed: workflow run #7, ID `49890710235`, commit `695c00b7bc76bbbc6c8f800aab97acd7baf82442`. The isolated six-table WorkLog/Correction/ReviewerAssignment fixture passed DDL, CHECK/generated-column/UNIQUE metadata, positive/negative FK and constraint assertions, two-session duplicate-active-assignment race, and revoke/replacement rollback. This is not full CLM schema verification or runtime ACL proof. Detailed scope and limitations are in `docs/CLM_MYSQL_84_REVIEWER_SCHEMA_SMOKE_TEST_PLAN.md`.
+
+
+## WorkLogCorrection Review — business-process coverage
+
+SQLite acceptance scope is business-process logic only. It is not a production-engine simulator.
+
+The relational fixture in `tests/sqlite_review_closure_relational_smoke.py` now covers:
+- all six downstream review stages for a WorkLogCorrection linked to a ContributionInput;
+- record-level ReviewItems for existing current/effective downstream results;
+- six stage-level `NO_EXISTING_RESULT` items when the linked input has no downstream results;
+- the distinction between `NO_EXISTING_RESULT` and `NOT_APPLICABLE`;
+- no downstream ReviewItems or resource locks for a WorkLog without ContributionInput.
+
+Excluded from SQLite acceptance: transaction rollback/atomicity, lock contention, concurrent races, deadlocks, load/performance and MySQL/InnoDB implementation behavior. These are production-engine concerns and will be tested separately on MySQL 8.4 if/when required. SQLite results must not be presented as evidence for those properties.
