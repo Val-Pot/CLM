@@ -505,6 +505,61 @@ print("WORKLOG_REVIEW_COMPLETION_GATE=PASS")
 print("WORKLOG_REVIEW_MISSING_STAGE_BLOCK=PASS")
 print("WORKLOG_REVIEW_PENDING_ITEM_BLOCK=PASS")
 
+
+# A REVISED MeasurementRecord item must point to a replacement that is the
+# direct successor of the declared source, in the same Project and
+# ContributionInput. The FKs alone only prove that both rows exist.
+db.execute("""INSERT INTO measurement_records
+  (measurement_record_id,project_id,contribution_input_id,method_version_id,
+   measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+   supersedes_measurement_record_id)
+  VALUES (?,?,?,?,?,'HOUR',?,?,'CURRENT',?,?)""",
+  (uid(193),uid(3),uid(11),uid(7),'1.2500',TS,TS,uid(1),uid(31)))
+db.execute("""INSERT INTO measurement_records
+  (measurement_record_id,project_id,contribution_input_id,method_version_id,
+   measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+   supersedes_measurement_record_id)
+  VALUES (?,?,?,?,?,'HOUR',?,?,'CURRENT',?,NULL)""",
+  (uid(194),uid(3),uid(12),uid(7),'1.5000',TS,TS,uid(1)))
+db.execute("""INSERT INTO work_log_correction_review_items
+  (work_log_correction_review_item_id,work_log_correction_id,stage_code,
+   source_measurement_record_id,replacement_measurement_record_id,decision,
+   reviewed_by_user_id,reviewed_at)
+  VALUES (?,?, 'MEASUREMENT',?,?,'REVISED',?,?)""",
+  (uid(195),uid(120),uid(31),uid(193),uid(1),TS))
+db.execute("""INSERT INTO work_log_correction_review_items
+  (work_log_correction_review_item_id,work_log_correction_id,stage_code,
+   source_measurement_record_id,replacement_measurement_record_id,decision,
+   reviewed_by_user_id,reviewed_at)
+  VALUES (?,?, 'MEASUREMENT',?,?,'REVISED',?,?)""",
+  (uid(196),uid(120),uid(32),uid(194),uid(1),TS))
+
+def revised_measurement_lineage_is_valid(item_id):
+    row = db.execute(
+        """SELECT
+             source.project_id = replacement.project_id
+             AND source.contribution_input_id = replacement.contribution_input_id
+             AND replacement.supersedes_measurement_record_id = source.measurement_record_id
+           FROM work_log_correction_review_items item
+           JOIN measurement_records source
+             ON source.measurement_record_id = item.source_measurement_record_id
+           JOIN measurement_records replacement
+             ON replacement.measurement_record_id = item.replacement_measurement_record_id
+           WHERE item.work_log_correction_review_item_id=?
+             AND item.stage_code='MEASUREMENT'
+             AND item.decision='REVISED'""",
+        (item_id,),
+    ).fetchone()
+    return row == (1,)
+
+if not revised_measurement_lineage_is_valid(uid(195)):
+    raise AssertionError("valid MeasurementRecord successor lineage was rejected")
+if revised_measurement_lineage_is_valid(uid(196)):
+    raise AssertionError("REVISED item accepted a replacement without direct supersedes lineage")
+
+print("WORKLOG_REVIEW_REVISED_MEASUREMENT_LINEAGE=PASS")
+print("WORKLOG_REVIEW_REVISED_WRONG_SUCCESSOR_REJECTED=PASS")
+
 print("REVIEW_CLOSURE_REAL_SCHEMA=PASS")
 print(f"REAL_SCHEMA_RESOURCES={len(expected)}")
 print("CONTRIBUTION_SOURCE_SIBLINGS=PASS")
