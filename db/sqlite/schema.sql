@@ -1039,6 +1039,98 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_review_lock_active_resource ON review_lock_
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_governance_vote_current ON governance_votes (governance_decision_id, round_no, project_participant_id) WHERE valid_to IS NULL;
 
+
+-- Historical result payloads are immutable. Only the documented lifecycle
+-- status transition is permitted; new content is represented by a successor row.
+CREATE TRIGGER IF NOT EXISTS trg_verification_records_status_only
+BEFORE UPDATE ON verification_records
+WHEN NOT (
+  OLD.record_status='CURRENT' AND NEW.record_status='SUPERSEDED'
+  AND NEW.verification_record_id IS OLD.verification_record_id
+  AND NEW.contribution_input_id IS OLD.contribution_input_id
+  AND NEW.result IS OLD.result
+  AND NEW.verified_by_participant_id IS OLD.verified_by_participant_id
+  AND NEW.verified_by_user_id IS OLD.verified_by_user_id
+  AND NEW.verified_at IS OLD.verified_at
+  AND NEW.comment IS OLD.comment
+  AND NEW.supersedes_verification_id IS OLD.supersedes_verification_id
+)
+BEGIN
+  SELECT RAISE(ABORT,'VerificationRecord payload is immutable; only CURRENT to SUPERSEDED is allowed');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_verification_records_no_delete
+BEFORE DELETE ON verification_records
+BEGIN
+  SELECT RAISE(ABORT,'VerificationRecord history cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_acceptances_status_only
+BEFORE UPDATE ON acceptances
+WHEN NOT (
+  OLD.record_status='CURRENT' AND NEW.record_status='SUPERSEDED'
+  AND NEW.acceptance_id IS OLD.acceptance_id
+  AND NEW.contribution_input_id IS OLD.contribution_input_id
+  AND NEW.decision IS OLD.decision
+  AND NEW.decided_by_participant_id IS OLD.decided_by_participant_id
+  AND NEW.decided_by_user_id IS OLD.decided_by_user_id
+  AND NEW.decided_at IS OLD.decided_at
+  AND NEW.comment IS OLD.comment
+  AND NEW.supersedes_acceptance_id IS OLD.supersedes_acceptance_id
+  AND NEW.parameters_json IS OLD.parameters_json
+)
+BEGIN
+  SELECT RAISE(ABORT,'Acceptance payload is immutable; only CURRENT to SUPERSEDED is allowed');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_acceptances_no_delete
+BEFORE DELETE ON acceptances
+BEGIN
+  SELECT RAISE(ABORT,'Acceptance history cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_contributions_status_only
+BEFORE UPDATE ON contributions
+WHEN NOT (
+  OLD.status='ACTIVE' AND NEW.status IN ('SUPERSEDED','WITHDRAWN')
+  AND NEW.contribution_id IS OLD.contribution_id
+  AND NEW.project_id IS OLD.project_id
+  AND NEW.project_participant_id IS OLD.project_participant_id
+  AND NEW.contribution_type_id IS OLD.contribution_type_id
+  AND NEW.recognized_at IS OLD.recognized_at
+  AND NEW.created_at IS OLD.created_at
+  AND NEW.supersedes_contribution_id IS OLD.supersedes_contribution_id
+)
+BEGIN
+  SELECT RAISE(ABORT,'Contribution payload is immutable; only ACTIVE to SUPERSEDED/WITHDRAWN is allowed');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_contributions_no_delete
+BEFORE DELETE ON contributions
+BEGIN
+  SELECT RAISE(ABORT,'Contribution history cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_contribution_valuations_status_only
+BEFORE UPDATE ON contribution_valuations
+WHEN NOT (
+  OLD.status='ACTIVE' AND NEW.status IN ('SUPERSEDED','WITHDRAWN')
+  AND NEW.contribution_valuation_id IS OLD.contribution_valuation_id
+  AND NEW.contribution_id IS OLD.contribution_id
+  AND NEW.amount IS OLD.amount
+  AND NEW.currency_or_unit IS OLD.currency_or_unit
+  AND NEW.valuation_basis IS OLD.valuation_basis
+  AND NEW.valued_at IS OLD.valued_at
+  AND NEW.agreement_version_id IS OLD.agreement_version_id
+  AND NEW.created_by_user_id IS OLD.created_by_user_id
+  AND NEW.supersedes_valuation_id IS OLD.supersedes_valuation_id
+)
+BEGIN
+  SELECT RAISE(ABORT,'ContributionValuation payload is immutable; only ACTIVE to SUPERSEDED/WITHDRAWN is allowed');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_contribution_valuations_no_delete
+BEFORE DELETE ON contribution_valuations
+BEGIN
+  SELECT RAISE(ABORT,'ContributionValuation history cannot be deleted');
+END;
+
 -- Secondary access-path indexes transcribed from current MySQL Physical Table specifications.
 -- These improve representative lookups; they do not prove MySQL query-plan quality.
 CREATE INDEX IF NOT EXISTS ix_workspace_members_user_id_workspace_id ON workspace_members (user_id, workspace_id);
