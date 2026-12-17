@@ -196,3 +196,14 @@ This is a business-rule predicate test against the SQLite derivative schema. It 
 Added a cross-table predicate over actual SQLite tables. A valid `REVISED` Measurement item requires the replacement MeasurementRecord to directly supersede the declared source and to share its Project and ContributionInput. The positive direct-successor fixture passes; an existing replacement row with no matching supersedes link is rejected even though both ReviewItem FKs are valid.
 
 This first probe is limited to MeasurementRecord. Other five review stages need their own lineage predicates. It is SQLite business-logic evidence only, not production command or MySQL engine evidence.
+
+
+## 14. WorkLogCorrection REVISED lineage across the remaining five stages
+
+Extended the actual-schema relational SQLite fixture with positive and negative lineage cases for VerificationRecord, Acceptance, Contribution, ContributionValuation and LedgerCorrection.
+
+VerificationRecord and Acceptance replacements must directly supersede the declared source and share its ContributionInput. Contribution replacement must directly supersede the source while preserving Project, ProjectParticipant and ContributionType. ContributionValuation replacement must directly supersede the source and retain the same Contribution. Ledger ReviewItem must reference a LedgerCorrection whose source_entry_id equals the declared source_ledger_entry_id and whose replacement leg belongs to the same Project.
+
+Each stage has a positive direct-successor case and a negative case where all referenced rows exist but the replacement is not the declared successor (for Ledger, the correction names a different source). This isolates the command-level lineage invariant from FK existence checks.
+
+SQLite predicate evidence only. It does not prove production command atomicity or MySQL/InnoDB behavior. Ledger dimension compatibility and full reversal arithmetic are separate predicates.
