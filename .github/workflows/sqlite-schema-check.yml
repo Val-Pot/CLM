@@ -23,7 +23,11 @@ on:
       - 'docs/CLM_ACL_SEED_VALIDATION_AND_TESTS.md'
       - 'docs/CLM_ACL_PERMISSION_COMMAND_AUDIT.md'
       - 'docs/CLM_ACL_COMMAND_MATRIX_MVP.md'
+      - 'docs/sqlite-audit/**'
+      - 'docs/CLM_PHYSICAL_ER_CATALOG_MYSQL.md'
       - 'docs/IDENTITY_ACL_GOVERNANCE_COMMAND_TEST_MATRIX.md'
+      - 'docs/sqlite-audit/**'
+      - 'docs/CLM_PHYSICAL_ER_CATALOG_MYSQL.md'
   pull_request:
     paths:
       - 'db/sqlite/schema.sql'
