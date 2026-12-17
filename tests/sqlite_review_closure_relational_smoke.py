@@ -560,6 +560,124 @@ if revised_measurement_lineage_is_valid(uid(196)):
 print("WORKLOG_REVIEW_REVISED_MEASUREMENT_LINEAGE=PASS")
 print("WORKLOG_REVIEW_REVISED_WRONG_SUCCESSOR_REJECTED=PASS")
 
+
+# Five additional REVISED-stage lineage predicates. Positive and negative rows
+# satisfy their individual FKs; command predicates check cross-table lineage.
+
+db.execute("""INSERT INTO verification_records
+  (verification_record_id,contribution_input_id,result,record_status,verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id)
+  VALUES (?,?,'VERIFIED','CURRENT',?,?,?,NULL,?)""",(uid(197),uid(10),uid(4),uid(1),TS,uid(40)))
+db.execute("""INSERT INTO verification_records
+  (verification_record_id,contribution_input_id,result,record_status,verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id)
+  VALUES (?,?,'VERIFIED','CURRENT',?,?,?,NULL,NULL)""",(uid(198),uid(10),uid(4),uid(1),TS))
+for item_id, source_id, replacement_id in ((uid(211),uid(40),uid(197)),(uid(212),uid(41),uid(198))):
+    db.execute("""INSERT INTO work_log_correction_review_items
+      (work_log_correction_review_item_id,work_log_correction_id,stage_code,source_verification_record_id,replacement_verification_record_id,decision,reviewed_by_user_id,reviewed_at)
+      VALUES (?,?,'VERIFICATION',?,?,'REVISED',?,?)""",(item_id,uid(120),source_id,replacement_id,uid(1),TS))
+def revised_verification_lineage_is_valid(item_id):
+    row=db.execute("""SELECT source.contribution_input_id=replacement.contribution_input_id AND replacement.supersedes_verification_id=source.verification_record_id
+      FROM work_log_correction_review_items item JOIN verification_records source ON source.verification_record_id=item.source_verification_record_id
+      JOIN verification_records replacement ON replacement.verification_record_id=item.replacement_verification_record_id
+      WHERE item.work_log_correction_review_item_id=? AND item.stage_code='VERIFICATION' AND item.decision='REVISED'""",(item_id,)).fetchone()
+    return row==(1,)
+if not revised_verification_lineage_is_valid(uid(211)) or revised_verification_lineage_is_valid(uid(212)):
+    raise AssertionError("VerificationRecord direct-successor lineage predicate failed")
+
+db.execute("""INSERT INTO acceptances
+  (acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
+  VALUES (?,?,'ACCEPTED','CURRENT',?,?,?,NULL,?,'{}')""",(uid(199),uid(10),uid(4),uid(1),TS,uid(50)))
+db.execute("""INSERT INTO acceptances
+  (acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
+  VALUES (?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",(uid(200),uid(10),uid(4),uid(1),TS))
+for item_id, source_id, replacement_id in ((uid(213),uid(50),uid(199)),(uid(214),uid(51),uid(200))):
+    db.execute("""INSERT INTO work_log_correction_review_items
+      (work_log_correction_review_item_id,work_log_correction_id,stage_code,source_acceptance_id,replacement_acceptance_id,decision,reviewed_by_user_id,reviewed_at)
+      VALUES (?,?,'ACCEPTANCE',?,?,'REVISED',?,?)""",(item_id,uid(120),source_id,replacement_id,uid(1),TS))
+def revised_acceptance_lineage_is_valid(item_id):
+    row=db.execute("""SELECT source.contribution_input_id=replacement.contribution_input_id AND replacement.supersedes_acceptance_id=source.acceptance_id
+      FROM work_log_correction_review_items item JOIN acceptances source ON source.acceptance_id=item.source_acceptance_id
+      JOIN acceptances replacement ON replacement.acceptance_id=item.replacement_acceptance_id
+      WHERE item.work_log_correction_review_item_id=? AND item.stage_code='ACCEPTANCE' AND item.decision='REVISED'""",(item_id,)).fetchone()
+    return row==(1,)
+if not revised_acceptance_lineage_is_valid(uid(213)) or revised_acceptance_lineage_is_valid(uid(214)):
+    raise AssertionError("Acceptance direct-successor lineage predicate failed")
+
+db.execute("""INSERT INTO contributions
+  (contribution_id,project_id,project_participant_id,contribution_type_id,recognized_at,status,created_at,supersedes_contribution_id)
+  VALUES (?,?,?,?,?,'ACTIVE',?,?)""",(uid(201),uid(3),uid(4),uid(5),TS,TS,uid(60)))
+db.execute("""INSERT INTO contributions
+  (contribution_id,project_id,project_participant_id,contribution_type_id,recognized_at,status,created_at,supersedes_contribution_id)
+  VALUES (?,?,?,?,?,'ACTIVE',?,NULL)""",(uid(202),uid(3),uid(4),uid(5),TS,TS))
+for item_id, source_id, replacement_id in ((uid(215),uid(60),uid(201)),(uid(216),uid(61),uid(202))):
+    db.execute("""INSERT INTO work_log_correction_review_items
+      (work_log_correction_review_item_id,work_log_correction_id,stage_code,source_contribution_id,replacement_contribution_id,decision,reviewed_by_user_id,reviewed_at)
+      VALUES (?,?,'CONTRIBUTION',?,?,'REVISED',?,?)""",(item_id,uid(120),source_id,replacement_id,uid(1),TS))
+def revised_contribution_lineage_is_valid(item_id):
+    row=db.execute("""SELECT source.project_id=replacement.project_id AND source.project_participant_id=replacement.project_participant_id
+        AND source.contribution_type_id=replacement.contribution_type_id AND replacement.supersedes_contribution_id=source.contribution_id
+      FROM work_log_correction_review_items item JOIN contributions source ON source.contribution_id=item.source_contribution_id
+      JOIN contributions replacement ON replacement.contribution_id=item.replacement_contribution_id
+      WHERE item.work_log_correction_review_item_id=? AND item.stage_code='CONTRIBUTION' AND item.decision='REVISED'""",(item_id,)).fetchone()
+    return row==(1,)
+if not revised_contribution_lineage_is_valid(uid(215)) or revised_contribution_lineage_is_valid(uid(216)):
+    raise AssertionError("Contribution direct-successor lineage predicate failed")
+
+db.execute("""INSERT INTO contribution_valuations
+  (contribution_valuation_id,contribution_id,amount,currency_or_unit,valuation_basis,valued_at,agreement_version_id,created_by_user_id,status,supersedes_valuation_id)
+  VALUES (?,?,'110.00','USD','FIXTURE',?,NULL,?,'ACTIVE',?)""",(uid(203),uid(60),TS,uid(1),uid(80)))
+db.execute("""INSERT INTO contribution_valuations
+  (contribution_valuation_id,contribution_id,amount,currency_or_unit,valuation_basis,valued_at,agreement_version_id,created_by_user_id,status,supersedes_valuation_id)
+  VALUES (?,?,'120.00','USD','FIXTURE',?,NULL,?,'ACTIVE',NULL)""",(uid(204),uid(60),TS,uid(1)))
+for item_id, source_id, replacement_id in ((uid(217),uid(80),uid(203)),(uid(218),uid(81),uid(204))):
+    db.execute("""INSERT INTO work_log_correction_review_items
+      (work_log_correction_review_item_id,work_log_correction_id,stage_code,source_contribution_valuation_id,replacement_contribution_valuation_id,decision,reviewed_by_user_id,reviewed_at)
+      VALUES (?,?,'VALUATION',?,?,'REVISED',?,?)""",(item_id,uid(120),source_id,replacement_id,uid(1),TS))
+def revised_valuation_lineage_is_valid(item_id):
+    row=db.execute("""SELECT source.contribution_id=replacement.contribution_id AND replacement.supersedes_valuation_id=source.contribution_valuation_id
+      FROM work_log_correction_review_items item JOIN contribution_valuations source ON source.contribution_valuation_id=item.source_contribution_valuation_id
+      JOIN contribution_valuations replacement ON replacement.contribution_valuation_id=item.replacement_contribution_valuation_id
+      WHERE item.work_log_correction_review_item_id=? AND item.stage_code='VALUATION' AND item.decision='REVISED'""",(item_id,)).fetchone()
+    return row==(1,)
+if not revised_valuation_lineage_is_valid(uid(217)) or revised_valuation_lineage_is_valid(uid(218)):
+    raise AssertionError("ContributionValuation direct-successor lineage predicate failed")
+
+# Ledger ReviewItem references a correction. Its source leg must equal the
+# declared source entry; its replacement leg must exist in the same Project.
+for entry_id in (205,206,207,208):
+    db.execute("""INSERT INTO contribution_ledger_entries
+      (ledger_entry_id,project_id,project_participant_id,contribution_id,entry_type,balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,reason,created_by_user_id)
+      VALUES (?,?,?,NULL,'ADJUSTMENT',?,NULL,NULL,'100.00','USD',?,?,?,NULL,?)""",
+      (uid(entry_id),uid(3),uid(4),uid(8),TS,TS,f"review-lineage-{entry_id}",uid(1)))
+for correction_id, source_id, reversal_id, replacement_id in ((209,90,205,206),(210,91,207,208)):
+    db.execute("""INSERT INTO contribution_ledger_corrections
+      (ledger_correction_id,project_id,source_entry_id,reversal_entry_id,replacement_entry_id,reason,created_by_user_id,created_at)
+      VALUES (?,?,?,?,?,'review lineage fixture',?,?)""",
+      (uid(correction_id),uid(3),uid(source_id),uid(reversal_id),uid(replacement_id),uid(1),TS))
+for item_id, source_id, correction_id in ((uid(219),uid(90),uid(209)),(uid(220),uid(91),uid(210))):
+    db.execute("""INSERT INTO work_log_correction_review_items
+      (work_log_correction_review_item_id,work_log_correction_id,stage_code,source_ledger_entry_id,ledger_correction_id,decision,reviewed_by_user_id,reviewed_at)
+      VALUES (?,?,'LEDGER',?,?,'REVISED',?,?)""",(item_id,uid(120),source_id,correction_id,uid(1),TS))
+def revised_ledger_lineage_is_valid(item_id):
+    row=db.execute("""SELECT correction.source_entry_id=source.ledger_entry_id AND correction.project_id=source.project_id AND replacement.project_id=source.project_id
+      FROM work_log_correction_review_items item JOIN contribution_ledger_entries source ON source.ledger_entry_id=item.source_ledger_entry_id
+      JOIN contribution_ledger_corrections correction ON correction.ledger_correction_id=item.ledger_correction_id
+      JOIN contribution_ledger_entries replacement ON replacement.ledger_entry_id=correction.replacement_entry_id
+      WHERE item.work_log_correction_review_item_id=? AND item.stage_code='LEDGER' AND item.decision='REVISED'""",(item_id,)).fetchone()
+    return row==(1,)
+if not revised_ledger_lineage_is_valid(uid(219)) or revised_ledger_lineage_is_valid(uid(220)):
+    raise AssertionError("LedgerCorrection source/replacement lineage predicate failed")
+
+print("WORKLOG_REVIEW_REVISED_VERIFICATION_LINEAGE=PASS")
+print("WORKLOG_REVIEW_REVISED_VERIFICATION_WRONG_SUCCESSOR_REJECTED=PASS")
+print("WORKLOG_REVIEW_REVISED_ACCEPTANCE_LINEAGE=PASS")
+print("WORKLOG_REVIEW_REVISED_ACCEPTANCE_WRONG_SUCCESSOR_REJECTED=PASS")
+print("WORKLOG_REVIEW_REVISED_CONTRIBUTION_LINEAGE=PASS")
+print("WORKLOG_REVIEW_REVISED_CONTRIBUTION_WRONG_SUCCESSOR_REJECTED=PASS")
+print("WORKLOG_REVIEW_REVISED_VALUATION_LINEAGE=PASS")
+print("WORKLOG_REVIEW_REVISED_VALUATION_WRONG_SUCCESSOR_REJECTED=PASS")
+print("WORKLOG_REVIEW_REVISED_LEDGER_LINEAGE=PASS")
+print("WORKLOG_REVIEW_REVISED_LEDGER_WRONG_SOURCE_REJECTED=PASS")
+
 print("REVIEW_CLOSURE_REAL_SCHEMA=PASS")
 print(f"REAL_SCHEMA_RESOURCES={len(expected)}")
 print("CONTRIBUTION_SOURCE_SIBLINGS=PASS")
