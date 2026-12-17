@@ -43,7 +43,7 @@ The SQLite GitHub Actions workflow runs:
 - GovernanceDecision command lifecycle probes, including GD-05 round history/deadline logic;
 - ACL manifest/role-matrix static validation and ACL design unit tests.
 
-Latest SQLite code-stage evidence: GitHub Actions run **#198**, run ID **49920812565**, commit **2a14d053** — **SUCCESS**. This is evidence for the SQLite code at that commit; subsequent MySQL-only and documentation commits do not change the SQLite test implementation. The workflow's current expected table count is 55 and the current parity script expects 454 source columns.
+Latest SQLite code-stage evidence: GitHub Actions run **#198**, run ID **49920812565**, commit **2a14d053** — **SUCCESS**. After reconciling the GD-05 catalogue/count documentation and adding audit-document changes to the workflow path filter, a fresh complete run **#200**, run ID **50003370711**, commit **dfa8f91b8463e45062df305252aa4917d9bd3992** — **SUCCESS**. All workflow steps passed: DDL (55 tables), physical parity (454 columns), UUID vectors, semantic smoke, GovernancePolicy, GovernanceDecision/GD-05, ACL static validator and ACL design unit tests. The workflow's current expected table count is 55 and the current parity script expects 454 source columns.
 
 ## 3. Covered semantic areas
 
