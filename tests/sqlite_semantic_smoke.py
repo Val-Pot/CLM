@@ -1218,6 +1218,19 @@ def supersession_cycle_sql(table,id_col,parent_col):
     SELECT start_id FROM walk WHERE cycle=1
     """
 
+# These probes deliberately construct an invalid historical cycle by mutating
+# a predecessor pointer. Temporarily remove the four payload immutability triggers
+# from this isolated fk_db connection so the recursive cycle predicate itself can
+# be tested independently. The guards are tested against the live schema in the
+# relational smoke suite.
+for trigger_name in (
+    "trg_verification_records_status_only",
+    "trg_acceptances_status_only",
+    "trg_contributions_status_only",
+    "trg_contribution_valuations_status_only",
+):
+    fk_db.execute(f"DROP TRIGGER IF EXISTS {trigger_name}")
+
 def probe_supersession_cycle(label,table,id_col,parent_col,root_id,tail_id):
     sql=supersession_cycle_sql(table,id_col,parent_col)
     if fk_db.execute(sql).fetchall():
