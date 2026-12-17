@@ -77,7 +77,7 @@ These are SQLite derivative and command-predicate tests. They are not production
 5. **Decimal domain:** retain exact-text storage and Python Decimal command arithmetic; finalize symbolic precision/scale and sign/entry-type rules only after the corresponding physical decisions are approved.
 6. **ACL boundary:** static manifest/role matrix checks pass, but runtime allow/deny, delegation invalidation, Reviewer authority, Evidence binary access and protected Ledger operations are not implemented by this SQLite schema audit. Candidate grants must remain candidate; do not enable seed generation.
 7. **Index workload review:** 41 secondary candidates are structurally present; query-plan and workload validation is not complete. SQLite EXPLAIN QUERY PLAN is optional for derivative checks; MySQL EXPLAIN remains separate.
-8. **Final source reconciliation:** verify the catalogue, five table specifications, Domain/ER model, integrity matrix and decision register after GD-05; unresolved catalogues and conditional rules remain OPEN.
+8. **Final source reconciliation:** verify the catalogue, five table specifications, Domain/ER model, integrity matrix and decision register after GD-05; the index matrix now reconciles 41 secondary candidates + 6 conditional/generated unique indexes = 47. Remaining source ambiguities and conditional rules remain OPEN.
 
 ## 5. Explicit non-goals / separate engine stage
 
