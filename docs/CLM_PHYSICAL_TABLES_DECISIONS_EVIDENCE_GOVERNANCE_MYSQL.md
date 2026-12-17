@@ -418,3 +418,6 @@ The patch assumes the canonical `governance_decisions` table already exists. The
 ### GD-05 MySQL 8.4.13 probe evidence
 
 The patch candidate passed GitHub Actions workflow #2 (run ID 50000806075) on MySQL Server 8.4.13, code commit b70ca97b64fd537fa99da9b30cf83247ad392e20. InnoDB concurrency probes passed for duplicate round advancement, same-participant vote versioning, and close-vs-post-deadline vote. The generated unique OPEN-round key and immutable round history guards also passed. This validates the isolated patch contract only; integration with the canonical full GovernanceDecision base DDL remains pending.
+
+
+Final trigger guard: every new GovernanceDecisionRound row must be inserted in OPEN state with NULL closed_at. GitHub Actions MySQL 8.4.13 run #6 (50001368697), commit c04f1818111e5588ffab96c2bee446258b2fa8da, passed the updated DDL and InnoDB concurrency probes, including rejection of direct CLOSED insertion, second OPEN round, historical date mutation and deletion. The candidate still awaits reconciliation with the canonical full MySQL base schema.
