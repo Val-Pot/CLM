@@ -284,3 +284,14 @@ Implemented in db/sqlite/schema.sql and tests/governance_decision_command_smoke.
 GitHub Actions #198, run ID 49920812565, commit 2a14d053881a3e337f2e485e5fe72dc6925120c5: SUCCESS. DDL execution, physical specification parity, UUID vectors, semantic smoke, GovernancePolicy command probes, GovernanceDecision command probes and ACL checks all passed.
 
 This is SQLite validation only. MySQL 8.4 DDL compatibility, InnoDB locking, transactional races, concurrent advancement, deadlock recovery and production service implementation remain open.
+
+
+### GD-05 — MySQL 8.4 candidate stage
+
+A MySQL 8.4 patch candidate and dedicated integration workflow have been added:
+- `db/mysql84/patches/0005_governance_decision_gd05.sql`;
+- test-only predecessor fixture under `tests/mysql84/fixtures/`;
+- separate-connection InnoDB probes for concurrent round advancement, concurrent vote versioning and close-vs-post-deadline vote;
+- workflow `.github/workflows/mysql84-governance-gd05.yml`.
+
+Important limitation: current numbered migrations 0001–0004 are SQLite; no canonical MySQL GovernanceDecision base DDL/dependency graph exists yet. The MySQL workflow therefore tests the GD-05 patch against an explicitly minimal predecessor fixture. It can establish MySQL 8.4 syntax and InnoDB locking behavior for the tested contract, but cannot yet certify the future full production schema. See COR-CMD-033.
