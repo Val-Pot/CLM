@@ -460,3 +460,16 @@ The relational review fixture now also verifies:
 - a WorkLog without ContributionInput has `NOT_APPLICABLE` review status and creates neither downstream ReviewItems nor downstream resource locks.
 
 The test uses the actual SQLite derivative schema and representative fixture rows. It validates stage coverage and classification semantics only. It does not test SQL transaction rollback, atomicity, lock contention, concurrent execution, load behavior or MySQL/InnoDB-specific behavior. Those belong to a separate production-engine test phase and are not acceptance criteria for the SQLite business-logic suite.
+
+
+## 7.9. SQLite review completion predicate
+
+The actual-schema SQLite review fixture now checks the business completion gate for a linked WorkLogCorrection:
+
+- all six required stages must be represented;
+- every ReviewItem must have a recorded decision;
+- a linked ContributionInput with no existing downstream results can complete after six explicit `NO_EXISTING_RESULT` decisions;
+- removing any required stage blocks completion;
+- leaving even one ReviewItem undecided blocks completion.
+
+This is a command-predicate/business-logic test over SQLite fixture rows. It does not implement a production command handler, prove atomic close-and-release behavior, or test concurrency/locking. Those remain outside the SQLite acceptance boundary.
