@@ -656,7 +656,7 @@ if not revised_valuation_lineage_is_valid(uid(217)) or revised_valuation_lineage
 # Ledger ReviewItem references a correction. Its source leg must equal the
 # declared source entry; its replacement leg must exist in the same Project.
 # Fresh LedgerEntry sources avoid entries already used by closure corrections.
-for entry_id in (226,227):
+for entry_id in (226,227,228):
     db.execute("""INSERT INTO contribution_ledger_entries
       (ledger_entry_id,project_id,project_participant_id,contribution_id,entry_type,balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,reason,created_by_user_id)
       VALUES (?,?,?,NULL,'ADJUSTMENT',?,NULL,NULL,'100.00','USD',?,?,?,NULL,?)""",
@@ -666,7 +666,7 @@ for entry_id in (205,206,207,208):
       (ledger_entry_id,project_id,project_participant_id,contribution_id,entry_type,balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,reason,created_by_user_id)
       VALUES (?,?,?,NULL,'ADJUSTMENT',?,NULL,NULL,'100.00','USD',?,?,?,NULL,?)""",
       (uid(entry_id),uid(3),uid(4),uid(8),TS,TS,f"review-lineage-{entry_id}",uid(1)))
-for correction_id, source_id, reversal_id, replacement_id in ((209,226,205,206),(210,227,207,208)):
+for correction_id, source_id, reversal_id, replacement_id in ((209,226,205,206),(210,228,207,208)):
     db.execute("""INSERT INTO contribution_ledger_corrections
       (ledger_correction_id,project_id,source_entry_id,reversal_entry_id,replacement_entry_id,reason,created_by_user_id,created_at)
       VALUES (?,?,?,?,?,'review lineage fixture',?,?)""",
