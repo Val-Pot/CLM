@@ -446,17 +446,3 @@ The fixture contains 26 persistent typed resources across three ContributionInpu
 GitHub Actions SQLite run **#206**, run ID **50005532426**, commit `34f13ef4b5e765d18f28fed06eb9dfadce333382` — **SUCCESS**. The preceding relational test without the explicit ContributionInputValue anchor assertion passed in run #205 (run ID `50005466401`).
 
 **Boundary:** this is a SQLite derivative test. It validates the edge extraction query over actual table names/relationships and the typed lock registry constraints. It does not prove the Project serialization anchor, InnoDB locking/current-read behavior, deadlock retry, race freedom, or atomic production command service. The command algorithm in §7.2 still requires MySQL 8.4 integration tests before DDL/production approval.
-
-
-## 7.8 MySQL 8.4 recursive closure query — test-only probe
-
-A separate MySQL 8.4 probe was added under `tests/mysql84/`:
-- `fixtures/review_closure_test_only.sql` is an intentionally reduced dependency fixture. It is **not** canonical production DDL and must not be used as a migration/base schema.
-- `test_review_closure_mysql84.py` executes a MySQL 8.4 `WITH RECURSIVE` fixed-point query over typed `(resource_type, resource_id)` pairs.
-- The query mirrors the edges verified against the actual SQLite derivative schema in §7.7: Input→WorkLog/Measurement/Verification/Acceptance, ContributionSource in both directions, Contribution→Valuation/Ledger, WorkLogMeasurement in both directions, and all LedgerCorrection legs.
-- The fixture contains the same three-input/six-ledger-leg case; expected persistent closure is 26 resources. ContributionInputValue rows are separately queried as transient PT-03 anchors, not persistent lock resources.
-- GitHub Actions workflow: `.github/workflows/mysql84-review-closure.yml`; the probe was also added as a step to the established `.github/workflows/mysql84-governance-gd05.yml` MySQL 8.4 workflow so it can run on this working branch.
-
-**Evidence status:** workflow has been added; execution result is pending confirmation. No MySQL pass is claimed in this document yet.
-
-**Limit:** this probe tests MySQL 8.4 recursive CTE semantics against a reduced test-only fixture. It does not test canonical MySQL DDL, FK completeness, Project serialization anchor, current/locking reads, phantom prevention, concurrent review-open races, lock registry uniqueness, production command atomicity, rollback, or bounded deadlock retry. Those remain open.
