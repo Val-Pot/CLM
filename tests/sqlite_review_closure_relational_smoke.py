@@ -43,6 +43,14 @@ for i in (10, 11, 12):
       VALUES (?,?,?,NULL,?,'WORK','fixture',NULL,?,?, 'SUBMITTED','{}')""",
       (uid(i), uid(3), uid(4), uid(5), TS, uid(1)))
 
+# ContributionInputValue rows are not persistent lock-registry resources, but
+# PT-03 requires them in the ordered transient anchor-lock set.
+for n, inp in ((13,10),(14,11)):
+    db.execute("""INSERT INTO contribution_input_values
+      (contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code)
+      VALUES (?,?, '1.0000','HOUR','QUANTITY',NULL)""",
+      (uid(n),uid(inp)))
+
 # Four work logs: source/replacement for the root correction and a pair for I1.
 for wl, inp in ((20,10),(21,10),(22,11),(23,11)):
     db.execute("""INSERT INTO work_logs
@@ -205,6 +213,17 @@ expected = {
 if actual != expected:
     raise AssertionError(f"actual schema closure mismatch: missing={expected-actual}, extra={actual-expected}")
 
+# The PT-03 anchor set also includes ContributionInputValue rows for every
+# reached input. These are transient row locks, not persistent typed lock rows.
+reached_inputs=[ident for kind,ident in actual if kind=="CONTRIBUTION_INPUT"]
+input_value_anchors=set(db.execute(
+    "SELECT contribution_input_value_id FROM contribution_input_values "
+    "WHERE contribution_input_id IN ("+
+    ",".join("?" for _ in reached_inputs)+")",
+    reached_inputs).fetchall())
+if input_value_anchors != {(uid(13),),(uid(14),)}:
+    raise AssertionError("ContributionInputValue anchor set is incomplete")
+
 # Persist exactly this closure in the real lock registry using its typed FK columns.
 typed_column = {
     "CONTRIBUTION_INPUT":"contribution_input_id",
@@ -250,6 +269,7 @@ else:
 print("REVIEW_CLOSURE_REAL_SCHEMA=PASS")
 print(f"REAL_SCHEMA_RESOURCES={len(expected)}")
 print("CONTRIBUTION_SOURCE_SIBLINGS=PASS")
+print("INPUT_VALUE_ANCHORS=PASS")
 print("WORK_LOG_MEASUREMENT_LINKS=PASS")
 print("LEDGER_CORRECTION_LEGS=PASS")
 print("TYPED_LOCK_REGISTRY=PASS")
