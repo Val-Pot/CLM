@@ -325,6 +325,36 @@ def concurrent_advance_test(conn_factory):
         {"round_no": 1, "round_status": "CLOSED"},
         {"round_no": 2, "round_status": "OPEN"},
     ], rounds
+    # MySQL generated unique key permits at most one OPEN round per decision.
+    with check.cursor() as cur:
+        try:
+            cur.execute(
+                """INSERT INTO governance_decision_rounds
+                   (governance_decision_id,round_no,opened_at,voting_deadline,round_status)
+                   VALUES (%s,3,%s,%s,'OPEN')""",
+                (decision_id, D1 + timedelta(minutes=1), D1 + timedelta(minutes=2)),
+            )
+            raise AssertionError("second OPEN round was accepted")
+        except pymysql.err.IntegrityError:
+            check.rollback()
+        try:
+            cur.execute(
+                """UPDATE governance_decision_rounds SET voting_deadline=%s
+                   WHERE governance_decision_id=%s AND round_no=1""",
+                (D1 + timedelta(seconds=1), decision_id),
+            )
+            raise AssertionError("historical round deadline mutation was accepted")
+        except pymysql.err.OperationalError:
+            check.rollback()
+        try:
+            cur.execute(
+                """DELETE FROM governance_decision_rounds
+                   WHERE governance_decision_id=%s AND round_no=1""",
+                (decision_id,),
+            )
+            raise AssertionError("historical round deletion was accepted")
+        except pymysql.err.OperationalError:
+            check.rollback()
     check.close()
     return decision_id
 
