@@ -482,3 +482,18 @@ The SQLite business-logic fixture now checks one cross-table rule for a `REVISED
 A positive direct-successor fixture passes. A replacement row that exists and satisfies its own FKs but does not supersede the declared source is rejected by the command predicate. This demonstrates why the ReviewItem FKs and CHECKs alone are insufficient.
 
 Scope is deliberately limited to MeasurementRecord lineage. Equivalent command predicates for VerificationRecord, Acceptance, Contribution, ContributionValuation and LedgerCorrection remain to be covered. No SQLite trigger or MySQL behavior is inferred from this probe.
+
+
+## 7.11. SQLite REVISED lineage predicates for the remaining five stages
+
+The actual-schema SQLite review fixture now covers the other five REVISED stages:
+
+- VerificationRecord: replacement directly supersedes the declared source and belongs to the same ContributionInput.
+- Acceptance: replacement directly supersedes the declared source and belongs to the same ContributionInput.
+- Contribution: replacement directly supersedes the declared source and preserves Project, ProjectParticipant and ContributionType.
+- ContributionValuation: replacement directly supersedes the declared source and belongs to the same Contribution.
+- Ledger: the referenced LedgerCorrection must name the ReviewItem's source entry as source_entry_id and provide a replacement entry in the same Project. The ReviewItem references the correction, not the replacement entry directly.
+
+For every stage, a valid direct successor is accepted by the predicate and an existing but unrelated replacement is rejected. The fixtures satisfy the individual foreign keys; the additional command predicates establish cross-table identity/lineage not proven by those FKs alone.
+
+These are SQLite business-predicate checks against representative rows in the derivative schema. They do not implement the production command or prove atomicity, lock behavior, or MySQL/InnoDB concurrency. Ledger dimension compatibility and reversal arithmetic remain separate command rules and are not claimed as covered by this lineage test.
