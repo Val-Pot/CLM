@@ -1,0 +1,97 @@
+# CLM SQLite audit — current status
+
+**Date:** 2026-12-17  
+**Repository:** `Val-Pot/CLM`  
+**Branch:** `physical/mysql-design`  
+**Status:** broad structural and semantic suite passing; final audit is **not complete**.
+
+This document is the current status authority. Earlier per-pass notes below retain historical run counts and should not be read as current inventory after GD-05.
+
+## 1. Current SQLite derivative inventory
+
+Verified against `db/sqlite/schema.sql` at the current branch state:
+
+| Metric | Current count |
+|---|---:|
+| SQLite tables | 55 |
+| Physical specification tables | 54 |
+| Subject tables in catalogue | 53 |
+| Supporting reference tables | 1 (`balance_types`) |
+| Additional SQLite technical table | 1 (`review_lock_registry`) |
+| Foreign-key declarations | 153 |
+| CHECK expressions / column checks | 552 |
+| Explicit indexes | 47 |
+| Triggers | 19 |
+| Source physical columns checked by parity script | 454 |
+| NULL / NOT NULL declarations checked | 454 |
+| BINARY(16) UUID columns | 212 |
+| DECIMAL source columns mapped to TEXT | 13 |
+
+The 54 physical specification tables comprise 53 subject tables plus `balance_types`. The 55th SQLite table is the technical `review_lock_registry`. `balances` remains a derived VIEW / optional cache, not a base table.
+
+GD-05 adds `governance_decision_rounds`; the physical ER catalogue and coverage checkpoint have been reconciled to include it.
+
+## 2. Existing executable checks
+
+The SQLite GitHub Actions workflow runs:
+- in-memory execution of `db/sqlite/schema.sql`;
+- expected table-count assertion, `PRAGMA integrity_check`, and `PRAGMA foreign_key_check`;
+- `tests/sqlite_physical_spec_parity.py` (454 source columns and nullability/domain mappings);
+- UUIDv7 binary codec reference vectors;
+- `tests/sqlite_semantic_smoke.py` (row-local checks, FK metadata, indexes, append-only guards and command-predicate probes);
+- GovernancePolicy command lifecycle probes;
+- GovernanceDecision command lifecycle probes, including GD-05 round history/deadline logic;
+- ACL manifest/role-matrix static validation and ACL design unit tests.
+
+Latest SQLite code-stage evidence: GitHub Actions run **#198**, run ID **49920812565**, commit **2a14d053** — **SUCCESS**. This is evidence for the SQLite code at that commit; subsequent MySQL-only and documentation commits do not change the SQLite test implementation. The workflow's current expected table count is 55 and the current parity script expects 454 source columns.
+
+## 3. Covered semantic areas
+
+The current semantic smoke case inventory includes:
+- UUID/BLOB lengths, JSON root validity, temporal formats, unsigned ranges and binary/ASCII code domains;
+- PK/candidate-key/FK target-key and referential-action metadata;
+- WorkLogCorrection row shape, ReviewItem stage/source/replacement mapping, rationale and ReviewerAssignment lifecycle;
+- role interval, delegation scope/time and audit-project linkage shape;
+- active lock uniqueness and typed lock-resource matching;
+- Agreement/MethodVersion intervals, MeasurementRecord lineage and supersession-cycle predicates;
+- ContributionSource identity/unit/allocation ceiling and recognition/Acceptance gates;
+- WorkLogMeasurement identity, full-vs-partial inclusion and exact Decimal aggregation;
+- ContributionValuation FULL-profile/rule agreement/Project scope;
+- MeasurementRecord profile/rule/MethodVersion eligibility;
+- Verification/Acceptance actor identity and self-acceptance exclusion;
+- LedgerCorrection project/participant/balance/unit/currency compatibility, current-source eligibility and full-reversal magnitude;
+- GovernanceVote snapshot/weight/option predicates;
+- five strict append-only record classes (10 UPDATE/DELETE triggers);
+- GovernancePolicy and GovernanceDecision lifecycle/command probes, including GD-05.
+
+These are SQLite derivative and command-predicate tests. They are not production command services and do not prove MySQL locking/concurrency.
+
+## 4. Remaining SQLite-audit work
+
+1. **Review dependency closure:** add/complete a reproducible fixture for transitive closure across ContributionInput, WorkLog, downstream records, ContributionSource siblings, Valuation and Ledger links; prove the computed lock set matches the expected closure and that active lock overlap is rejected. The SQLite probe can validate set construction and uniqueness, not InnoDB serialization.
+2. **Review lock lifecycle:** test complete lock acquisition/release behavior, no partial lock set on failed review creation, and preservation of locks while review is pending. Production atomicity and concurrency remain MySQL/application gates.
+3. **Conditional immutability:** explicitly test the allowed status-only transitions and immutable payload columns for MeasurementRecord, VerificationRecord, Acceptance, Contribution and ContributionValuation; keep legitimate supersession transitions distinct from blanket append-only rules.
+4. **JSON contracts:** resolve and document the remaining source ambiguity for GovernanceDecision.options root shape and MethodVersion.definition JSON-vs-DSL discrimination. Do not broaden or narrow DDL until the source contract is decided.
+5. **Decimal domain:** retain exact-text storage and Python Decimal command arithmetic; finalize symbolic precision/scale and sign/entry-type rules only after the corresponding physical decisions are approved.
+6. **ACL boundary:** static manifest/role matrix checks pass, but runtime allow/deny, delegation invalidation, Reviewer authority, Evidence binary access and protected Ledger operations are not implemented by this SQLite schema audit. Candidate grants must remain candidate; do not enable seed generation.
+7. **Index workload review:** 41 secondary candidates are structurally present; query-plan and workload validation is not complete. SQLite EXPLAIN QUERY PLAN is optional for derivative checks; MySQL EXPLAIN remains separate.
+8. **Final source reconciliation:** verify the catalogue, five table specifications, Domain/ER model, integrity matrix and decision register after GD-05; unresolved catalogues and conditional rules remain OPEN.
+
+## 5. Explicit non-goals / separate engine stage
+
+- No external/live MySQL database is in scope.
+- SQLite does not prove MySQL 8.4 generated-column behavior, DECIMAL semantics, InnoDB locks, transaction isolation, deadlock recovery, or concurrency.
+- The isolated MySQL 8.4 GD-05 patch probe is separate evidence and does not close this SQLite audit.
+- No full production MySQL DDL exists yet.
+
+## 6. Exit criteria for declaring SQLite audit complete
+
+The SQLite audit may be called complete only after:
+- the dependency-closure and lock lifecycle probes above pass or are explicitly classified as non-SQLite/application-only;
+- conditional immutability cases are tested or explicitly excluded with source rationale;
+- all current source ambiguities and unresolved numeric/catalogue decisions are listed without invented values;
+- current counts and all historical audit documents are reconciled;
+- the complete SQLite workflow passes on the final SQLite audit commit;
+- a final report separates PASS, OPEN, NOT TESTABLE IN SQLITE, and DEFERRED TO MYSQL 8.4.
+
+Until then the status remains **IN PROGRESS**.
