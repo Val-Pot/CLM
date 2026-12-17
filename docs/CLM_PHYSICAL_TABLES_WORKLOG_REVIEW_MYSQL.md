@@ -446,3 +446,17 @@ The fixture contains 26 persistent typed resources across three ContributionInpu
 GitHub Actions SQLite run **#206**, run ID **50005532426**, commit `34f13ef4b5e765d18f28fed06eb9dfadce333382` — **SUCCESS**. The preceding relational test without the explicit ContributionInputValue anchor assertion passed in run #205 (run ID `50005466401`).
 
 **Boundary:** this is a SQLite derivative test. It validates the edge extraction query over actual table names/relationships and the typed lock registry constraints. It does not prove the Project serialization anchor, InnoDB locking/current-read behavior, deadlock retry, race freedom, or atomic production command service. The command algorithm in §7.2 still requires MySQL 8.4 integration tests before DDL/production approval.
+
+
+## 7.8. SQLite business-process coverage for WorkLogCorrection review
+
+SQLite is used here to exercise the business meaning of the review process, not to emulate the production command transaction.
+
+The relational review fixture now also verifies:
+- a linked WorkLog correction covers all six downstream stages: MEASUREMENT, VERIFICATION, ACCEPTANCE, CONTRIBUTION, VALUATION and LEDGER;
+- each existing current/effective downstream result is represented by its record-level ReviewItem;
+- when a linked ContributionInput has no downstream result, the process uses six stage-level `NO_EXISTING_RESULT` items;
+- `NO_EXISTING_RESULT` is distinct from `NOT_APPLICABLE`;
+- a WorkLog without ContributionInput has `NOT_APPLICABLE` review status and creates neither downstream ReviewItems nor downstream resource locks.
+
+The test uses the actual SQLite derivative schema and representative fixture rows. It validates stage coverage and classification semantics only. It does not test SQL transaction rollback, atomicity, lock contention, concurrent execution, load behavior or MySQL/InnoDB-specific behavior. Those belong to a separate production-engine test phase and are not acceptance criteria for the SQLite business-logic suite.
