@@ -1,0 +1,257 @@
+"""Review dependency closure probe against the actual SQLite derivative tables.
+
+The fixture is deliberately small, but all dependency edges are queried from the
+real schema tables. It tests fixed-point closure, ContributionSource sibling
+expansion, WorkLogMeasurement links, and LedgerCorrection leg expansion.
+It does not prove MySQL/InnoDB serialization or production command atomicity.
+"""
+from pathlib import Path
+import sqlite3
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = ROOT / "db" / "sqlite" / "schema.sql"
+db = sqlite3.connect(":memory:")
+db.execute("PRAGMA foreign_keys=ON")
+db.execute("PRAGMA recursive_triggers=ON")
+db.executescript(SCHEMA.read_text(encoding="utf-8"))
+
+def uid(n):
+    return bytes([n]) * 16
+
+TS = "2026-01-01T00:00:00.000000Z"
+db.execute("INSERT INTO users VALUES (?,?,?)", (uid(1), "ACTIVE", TS))
+db.execute("INSERT INTO workspaces VALUES (?,?,?,?)", (uid(2), "W", "ACTIVE", TS))
+db.execute("INSERT INTO projects VALUES (?,?,?,?,?,?)", (uid(3), uid(2), "P", None, "ACTIVE", TS))
+db.execute("INSERT INTO project_participants VALUES (?,?,?,?,?,?)",
+           (uid(4), uid(3), uid(1), "ACTIVE", TS, None))
+db.execute("INSERT INTO contribution_types VALUES (?,?,?,?,?)",
+           (uid(5), "LABOUR", "Labour", None, "ACTIVE"))
+db.execute("INSERT INTO measurement_methods VALUES (?,?,?,?,?)",
+           (uid(6), "MANUAL", "Manual", None, "ACTIVE"))
+db.execute("INSERT INTO method_versions VALUES (?,?,?,?,?,?,?,?,?)",
+           (uid(7), uid(6), 1, "ACTIVE", "{}", "2026-01-01", None, TS, uid(1)))
+db.execute("INSERT INTO balance_types VALUES (?,?,?,?,?)",
+           (uid(8), "CONTRIBUTION", "Contribution", None, "ACTIVE"))
+
+# Three inputs: I0 is the correction root; I1 and I2 are pulled into closure
+# through shared Contributions and ContributionSource sibling relationships.
+for i in (10, 11, 12):
+    db.execute("""INSERT INTO contribution_inputs
+      (contribution_input_id,project_id,project_participant_id,
+       agreement_contribution_rule_id,contribution_type_id,input_kind,description,
+       occurred_at,submitted_at,submitted_by_user_id,status,parameters_json)
+      VALUES (?,?,?,NULL,?,'WORK','fixture',NULL,?,?, 'SUBMITTED','{}')""",
+      (uid(i), uid(3), uid(4), uid(5), TS, uid(1)))
+
+# Four work logs: source/replacement for the root correction and a pair for I1.
+for wl, inp in ((20,10),(21,10),(22,11),(23,11)):
+    db.execute("""INSERT INTO work_logs
+      (work_log_id,project_id,work_item_id,project_participant_id,contribution_input_id,
+       created_by_user_id,started_at,ended_at,quantity,unit,description,created_at,status)
+      VALUES (?,?,NULL,?,?,?, ?,NULL,'1.0000','HOUR','fixture',?,'ACTIVE')""",
+      (uid(wl),uid(3),uid(4),uid(inp),uid(1),TS,TS))
+
+# One measurement per input, with WorkLogMeasurement links for I0 and I1.
+for mr, inp in ((30,10),(31,11),(32,12)):
+    db.execute("""INSERT INTO measurement_records
+      (measurement_record_id,project_id,contribution_input_id,method_version_id,
+       measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+       supersedes_measurement_record_id)
+      VALUES (?,?,?,?,?,'HOUR',?,?, 'CURRENT',?,NULL)""",
+      (uid(mr),uid(3),uid(inp),uid(7),"1.0000",TS,TS,uid(1)))
+for w, m in ((20,30),(22,31)):
+    db.execute("""INSERT INTO work_log_measurements
+      (work_log_measurement_id,work_log_id,measurement_record_id,included_quantity)
+      VALUES (?,?,?,'1.0000')""", (uid(100+w),uid(w),uid(m)))
+
+for vr, inp in ((40,10),(41,11),(42,12)):
+    db.execute("""INSERT INTO verification_records
+      (verification_record_id,contribution_input_id,result,record_status,
+       verified_by_participant_id,verified_by_user_id,verified_at,comment,
+       supersedes_verification_id)
+      VALUES (?,?,'VERIFIED','CURRENT',?,?,?,NULL,NULL)""",
+      (uid(vr),uid(inp),uid(4),uid(1),TS))
+for ac, inp in ((50,10),(51,11),(52,12)):
+    db.execute("""INSERT INTO acceptances
+      (acceptance_id,contribution_input_id,decision,record_status,
+       decided_by_participant_id,decided_by_user_id,decided_at,comment,
+       supersedes_acceptance_id,parameters_json)
+      VALUES (?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",
+      (uid(ac),uid(inp),uid(4),uid(1),TS))
+
+# C0 sources I0 + I1; C1 sources I1 + I2. This forces recursive sibling expansion.
+for c in (60,61):
+    db.execute("""INSERT INTO contributions
+      (contribution_id,project_id,project_participant_id,contribution_type_id,
+       recognized_at,status,created_at,supersedes_contribution_id)
+      VALUES (?,?,?,?,?,'ACTIVE',?,NULL)""",
+      (uid(c),uid(3),uid(4),uid(5),TS,TS))
+for n,c,inp in ((70,60,10),(71,60,11),(72,61,11),(73,61,12)):
+    db.execute("""INSERT INTO contribution_sources
+      (contribution_source_id,contribution_id,contribution_input_id,
+       contribution_input_value_id,allocated_value,unit,source_role)
+      VALUES (?,?,?,NULL,NULL,NULL,'PRIMARY')""",
+      (uid(n),uid(c),uid(inp)))
+
+for v,c in ((80,60),(81,61)):
+    db.execute("""INSERT INTO contribution_valuations
+      (contribution_valuation_id,contribution_id,amount,currency_or_unit,
+       valuation_basis,valued_at,agreement_version_id,created_by_user_id,
+       status,supersedes_valuation_id)
+      VALUES (?,?, '100.00','USD','FIXTURE',?,NULL,?,'ACTIVE',NULL)""",
+      (uid(v),uid(c),TS,uid(1)))
+
+# Two ledger entries point to C0/C1; each has reversal and replacement legs
+# in a LedgerCorrection, all of which must be included once any leg is reached.
+ledger_ids = [(90,60),(91,61),(92,None),(93,None),(94,None),(95,None)]
+for led, contrib in ledger_ids:
+    db.execute("""INSERT INTO contribution_ledger_entries
+      (ledger_entry_id,project_id,project_participant_id,contribution_id,entry_type,
+       balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,
+       source_reference,reason,created_by_user_id)
+      VALUES (?,?,?,?,'ADJUSTMENT',?,NULL,NULL,'100.00','USD',?,?,?,NULL,?)""",
+      (uid(led),uid(3),uid(4),uid(contrib) if contrib is not None else None,
+       uid(8),TS,TS,f"fixture-{led}",uid(1)))
+for lc,src,rev,repl in ((110,90,92,93),(111,91,94,95)):
+    db.execute("""INSERT INTO contribution_ledger_corrections
+      (ledger_correction_id,project_id,source_entry_id,reversal_entry_id,
+       replacement_entry_id,reason,created_by_user_id,created_at)
+      VALUES (?,?,?,?,?,'fixture',?,?)""",
+      (uid(lc),uid(3),uid(src),uid(rev),uid(repl),uid(1),TS))
+
+# A correction record provides the parent FK required by persistent lock rows.
+db.execute("""INSERT INTO work_log_corrections
+  (work_log_correction_id,project_id,source_work_log_id,replacement_work_log_id,
+   correction_type,reason,corrected_by_user_id,corrected_at,downstream_review_status,
+   reviewed_by_user_id,reviewed_at)
+  VALUES (?,?,?,?, 'REPLACE','fixture',?,?, 'PENDING',NULL,NULL)""",
+  (uid(120),uid(3),uid(20),uid(21),uid(1),TS))
+
+# Edges are derived from actual domain tables, not a hand-authored edge table.
+# ContributionSource is traversed in both directions so a reached Contribution
+# includes all its sibling input sources. LedgerCorrection expands all legs.
+CLOSURE_SQL = """
+WITH RECURSIVE
+edges(parent_type,parent_id,child_type,child_id) AS (
+  SELECT 'CONTRIBUTION_INPUT', contribution_input_id, 'WORK_LOG', work_log_id
+    FROM work_logs WHERE contribution_input_id IS NOT NULL
+  UNION
+  SELECT 'CONTRIBUTION_INPUT', contribution_input_id, 'MEASUREMENT_RECORD', measurement_record_id
+    FROM measurement_records
+  UNION
+  SELECT 'CONTRIBUTION_INPUT', contribution_input_id, 'VERIFICATION_RECORD', verification_record_id
+    FROM verification_records
+  UNION
+  SELECT 'CONTRIBUTION_INPUT', contribution_input_id, 'ACCEPTANCE', acceptance_id
+    FROM acceptances
+  UNION
+  SELECT 'CONTRIBUTION_INPUT', contribution_input_id, 'CONTRIBUTION', contribution_id
+    FROM contribution_sources
+  UNION
+  SELECT 'CONTRIBUTION', contribution_id, 'CONTRIBUTION_INPUT', contribution_input_id
+    FROM contribution_sources
+  UNION
+  SELECT 'CONTRIBUTION', contribution_id, 'CONTRIBUTION_VALUATION', contribution_valuation_id
+    FROM contribution_valuations
+  UNION
+  SELECT 'CONTRIBUTION', contribution_id, 'LEDGER_ENTRY', ledger_entry_id
+    FROM contribution_ledger_entries WHERE contribution_id IS NOT NULL
+  UNION
+  SELECT 'WORK_LOG', work_log_id, 'MEASUREMENT_RECORD', measurement_record_id
+    FROM work_log_measurements
+  UNION
+  SELECT 'MEASUREMENT_RECORD', measurement_record_id, 'WORK_LOG', work_log_id
+    FROM work_log_measurements
+  UNION
+  SELECT 'LEDGER_ENTRY', source_entry_id, 'LEDGER_ENTRY', reversal_entry_id
+    FROM contribution_ledger_corrections
+  UNION
+  SELECT 'LEDGER_ENTRY', source_entry_id, 'LEDGER_ENTRY', replacement_entry_id
+    FROM contribution_ledger_corrections WHERE replacement_entry_id IS NOT NULL
+  UNION
+  SELECT 'LEDGER_ENTRY', reversal_entry_id, 'LEDGER_ENTRY', source_entry_id
+    FROM contribution_ledger_corrections
+  UNION
+  SELECT 'LEDGER_ENTRY', reversal_entry_id, 'LEDGER_ENTRY', replacement_entry_id
+    FROM contribution_ledger_corrections WHERE replacement_entry_id IS NOT NULL
+  UNION
+  SELECT 'LEDGER_ENTRY', replacement_entry_id, 'LEDGER_ENTRY', source_entry_id
+    FROM contribution_ledger_corrections WHERE replacement_entry_id IS NOT NULL
+  UNION
+  SELECT 'LEDGER_ENTRY', replacement_entry_id, 'LEDGER_ENTRY', reversal_entry_id
+    FROM contribution_ledger_corrections WHERE replacement_entry_id IS NOT NULL
+),
+closure(resource_type,resource_id) AS (
+  VALUES ('CONTRIBUTION_INPUT', ?)
+  UNION
+  SELECT e.child_type,e.child_id
+  FROM closure c JOIN edges e
+    ON e.parent_type=c.resource_type AND e.parent_id=c.resource_id
+)
+SELECT resource_type,resource_id FROM closure
+"""
+actual = set(db.execute(CLOSURE_SQL, (uid(10),)).fetchall())
+expected = {
+    ("CONTRIBUTION_INPUT",uid(10)),("CONTRIBUTION_INPUT",uid(11)),("CONTRIBUTION_INPUT",uid(12)),
+    ("WORK_LOG",uid(20)),("WORK_LOG",uid(21)),("WORK_LOG",uid(22)),("WORK_LOG",uid(23)),
+    ("MEASUREMENT_RECORD",uid(30)),("MEASUREMENT_RECORD",uid(31)),("MEASUREMENT_RECORD",uid(32)),
+    ("VERIFICATION_RECORD",uid(40)),("VERIFICATION_RECORD",uid(41)),("VERIFICATION_RECORD",uid(42)),
+    ("ACCEPTANCE",uid(50)),("ACCEPTANCE",uid(51)),("ACCEPTANCE",uid(52)),
+    ("CONTRIBUTION",uid(60)),("CONTRIBUTION",uid(61)),
+    ("CONTRIBUTION_VALUATION",uid(80)),("CONTRIBUTION_VALUATION",uid(81)),
+    ("LEDGER_ENTRY",uid(90)),("LEDGER_ENTRY",uid(91)),("LEDGER_ENTRY",uid(92)),
+    ("LEDGER_ENTRY",uid(93)),("LEDGER_ENTRY",uid(94)),("LEDGER_ENTRY",uid(95)),
+}
+if actual != expected:
+    raise AssertionError(f"actual schema closure mismatch: missing={expected-actual}, extra={actual-expected}")
+
+# Persist exactly this closure in the real lock registry using its typed FK columns.
+typed_column = {
+    "CONTRIBUTION_INPUT":"contribution_input_id",
+    "WORK_LOG":"work_log_id",
+    "MEASUREMENT_RECORD":"measurement_record_id",
+    "VERIFICATION_RECORD":"verification_record_id",
+    "ACCEPTANCE":"acceptance_id",
+    "CONTRIBUTION":"contribution_id",
+    "CONTRIBUTION_VALUATION":"contribution_valuation_id",
+    "LEDGER_ENTRY":"ledger_entry_id",
+}
+for n,(kind,ident) in enumerate(sorted(actual,key=lambda x:(x[0],x[1]))):
+    col=typed_column[kind]
+    db.execute(f"""INSERT INTO review_lock_registry
+      (review_lock_id,work_log_correction_id,resource_type,resource_id,{col},acquired_at)
+      VALUES (?,?,?,?,?,?)""",
+      (uid(130+n),uid(120),kind,ident,ident,TS))
+stored=set()
+for kind,col in typed_column.items():
+    stored.update((kind,row[0]) for row in db.execute(
+        f"SELECT {col} FROM review_lock_registry WHERE work_log_correction_id=? AND released_at IS NULL",
+        (uid(120),)).fetchall() if row[0] is not None)
+if stored != expected:
+    raise AssertionError("persisted typed lock set differs from actual-table closure")
+
+# An overlapping active lock for another correction must fail at the real unique index.
+db.execute("""INSERT INTO work_log_corrections
+  (work_log_correction_id,project_id,source_work_log_id,replacement_work_log_id,
+   correction_type,reason,corrected_by_user_id,corrected_at,downstream_review_status,
+   reviewed_by_user_id,reviewed_at)
+  VALUES (?,?,?,?, 'REPLACE','fixture',?,?, 'PENDING',NULL,NULL)""",
+  (uid(121),uid(3),uid(22),uid(23),uid(1),TS))
+try:
+    db.execute("""INSERT INTO review_lock_registry
+      (review_lock_id,work_log_correction_id,resource_type,resource_id,work_log_id,acquired_at)
+      VALUES (?,?, 'WORK_LOG',?,?,?)""",
+      (uid(250),uid(121),uid(20),uid(20),TS))
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise AssertionError("overlapping lock was accepted by actual review_lock_registry")
+
+print("REVIEW_CLOSURE_REAL_SCHEMA=PASS")
+print(f"REAL_SCHEMA_RESOURCES={len(expected)}")
+print("CONTRIBUTION_SOURCE_SIBLINGS=PASS")
+print("WORK_LOG_MEASUREMENT_LINKS=PASS")
+print("LEDGER_CORRECTION_LEGS=PASS")
+print("TYPED_LOCK_REGISTRY=PASS")
+print("OVERLAP_REJECTION=PASS")
+print("LIMIT=SQLite derivative only; InnoDB serialization and production command transaction remain open")
