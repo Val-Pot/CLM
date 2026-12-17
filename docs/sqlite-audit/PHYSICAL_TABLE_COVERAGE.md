@@ -23,10 +23,10 @@ A table is counted as covered when a dedicated table section exists. This check 
 | Identity, Workspace, Project and ACL | 14 | IDENTITY_ACL | 14/14 sections |
 | Agreements, inputs and measurement | 11 | AGREEMENT_INPUT_MEASUREMENT | 11/11 sections |
 | WorkLog and review | 7 | WORKLOG_REVIEW | 7/7 sections |
-| Decisions, profiles, Evidence and Governance | 13 | DECISIONS_EVIDENCE_GOVERNANCE | 13/13 sections |
+| Decisions, profiles, Evidence and Governance | 14 | DECISIONS_EVIDENCE_GOVERNANCE | 13/13 sections |
 | Verification, recognition and Ledger | 7 | RECOGNITION_LEDGER | 7/7 sections |
 | Supporting reference | 1 | RECOGNITION_LEDGER, section 7 | 1/1 sections |
-| **Total** | **53** | **5 specifications** | **53/53 sections** |
+| **Total** | **54** | **5 specifications** | **54/54 sections** |
 
 ### 2.1 Identity, Workspace, Project and ACL — 14
 
@@ -44,7 +44,7 @@ The technical Review Lock Registry is documented in the WorkLog/review specifica
 
 ### 2.4 Decisions, profiles, Evidence and Governance — 13
 
-`project_decisions`, `project_decision_participants`, `project_process_profile_versions`, `contribution_input_profile_assignments`, `evidence`, `contribution_input_evidence`, `measurement_evidence`, `governance_policies`, `voting_weight_assignments`, `governance_decisions`, `governance_electorate_entries`, `governance_votes`, `governance_random_draws`.
+`project_decisions`, `project_decision_participants`, `project_process_profile_versions`, `contribution_input_profile_assignments`, `evidence`, `contribution_input_evidence`, `measurement_evidence`, `governance_policies`, `voting_weight_assignments`, `governance_decisions`, `governance_decision_rounds`, `governance_electorate_entries`, `governance_votes`, `governance_random_draws`.
 
 ### 2.5 Verification, recognition and Ledger — 7
 
@@ -56,11 +56,11 @@ The technical Review Lock Registry is documented in the WorkLog/review specifica
 
 ## 3. Confirmed classification
 
-- Subject tables: 52.
+- Subject tables: 53, including `governance_decision_rounds` introduced by GD-05.
 - Supporting reference tables: 1 (`balance_types`).
-- Technical Review Lock Registry: described separately; not included in subject-table count.
+- Technical `review_lock_registry`: implemented in SQLite as an additional technical table; it is not a subject table in the catalogue.
 - `balances`: derived VIEW / optional cache; not a base table in the subject-table count.
-- Total catalogue table rows: 53.
+- Total catalogue table rows: 54; SQLite DDL contains 55 tables including the technical lock registry.
 
 The catalogue and the specifications therefore agree at the level of table names and section coverage.
 
@@ -78,4 +78,4 @@ The following work remains open:
 9. Lock closure coverage against every downstream write command.
 10. MySQL 8.4 feasibility and DDL validation.
 
-**Status:** table-section coverage PASS; full Physical ER audit NOT COMPLETE; DDL NOT AUTHORIZED; SQLite checkpoint A NOT PRESENTED.
+**Status:** table-section coverage PASS after GD-05 reconciliation; full Physical ER audit NOT COMPLETE; DDL NOT AUTHORIZED. This count reconciles the 54 catalogue/specification tables plus the SQLite-only technical lock registry.
