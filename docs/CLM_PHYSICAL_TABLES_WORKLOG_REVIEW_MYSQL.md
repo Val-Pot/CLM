@@ -455,7 +455,7 @@ A separate MySQL 8.4 probe was added under `tests/mysql84/`:
 - `test_review_closure_mysql84.py` executes a MySQL 8.4 `WITH RECURSIVE` fixed-point query over typed `(resource_type, resource_id)` pairs.
 - The query mirrors the edges verified against the actual SQLite derivative schema in §7.7: Input→WorkLog/Measurement/Verification/Acceptance, ContributionSource in both directions, Contribution→Valuation/Ledger, WorkLogMeasurement in both directions, and all LedgerCorrection legs.
 - The fixture contains the same three-input/six-ledger-leg case; expected persistent closure is 26 resources. ContributionInputValue rows are separately queried as transient PT-03 anchors, not persistent lock resources.
-- GitHub Actions workflow: `.github/workflows/mysql84-review-closure.yml`.
+- GitHub Actions workflow: `.github/workflows/mysql84-review-closure.yml`; the probe was also added as a step to the established `.github/workflows/mysql84-governance-gd05.yml` MySQL 8.4 workflow so it can run on this working branch.
 
 **Evidence status:** workflow has been added; execution result is pending confirmation. No MySQL pass is claimed in this document yet.
 
