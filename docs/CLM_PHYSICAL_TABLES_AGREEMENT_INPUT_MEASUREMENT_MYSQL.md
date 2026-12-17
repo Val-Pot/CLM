@@ -249,3 +249,8 @@ PD-04 USER APPROVED: для MVP используются два term_type: `HOUR
 - MeasurementRecord хранит точную MethodVersion и историю пересмотра.
 - Исходные величины, измеренные значения и оценки остаются разными сущностями.
 - Ни один исторический текст, параметр или результат не переписывается при выпуске новой версии.
+
+
+## 17. MeasurementRecord immutability — audit disposition
+
+The logical/physical rule that a committed measurement result and its basis are not overwritten remains accepted. The exact database-level protected field set and transition mechanism are still OPEN (see §15 item 9). The SQLite derivative currently does not apply the new status-only immutability trigger to `measurement_records`; it remains possible to update measurement payload columns in that derivative. Do not treat this as an approved exception or as proof that such updates are valid in production. Before closing the audit, decide whether the full row is immutable except `ACTIVE → SUPERSEDED`, and whether any additional status transitions are legitimate. A successor MeasurementRecord must retain the same ContributionInput and pass the existing lineage/profile/rule guards.
