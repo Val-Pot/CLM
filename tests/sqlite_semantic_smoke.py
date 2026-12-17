@@ -3,6 +3,19 @@ from decimal import Decimal
 from pathlib import Path
 
 DDL = Path("db/sqlite/schema.sql").read_text(encoding="utf-8")
+
+def drop_result_immutability_guards(conn):
+    # Isolated command-predicate fixtures deliberately mutate historical rows
+    # to test predicates independently. The dedicated relational smoke test
+    # exercises the actual immutable-payload triggers.
+    for trigger_name in (
+        "trg_verification_records_status_only","trg_verification_records_no_delete",
+        "trg_acceptances_status_only","trg_acceptances_no_delete",
+        "trg_contributions_status_only","trg_contributions_no_delete",
+        "trg_contribution_valuations_status_only","trg_contribution_valuations_no_delete",
+    ):
+        conn.execute(f"DROP TRIGGER IF EXISTS {trigger_name}")
+
 db = sqlite3.connect(":memory:")
 db.execute("PRAGMA foreign_keys=ON")
 db.executescript(DDL)
@@ -834,6 +847,7 @@ must_accept("ReviewerAssignment new active row after revocation", assignment_sql
 fk_db = sqlite3.connect(":memory:")
 fk_db.execute("PRAGMA foreign_keys=ON")
 fk_db.executescript(DDL)
+drop_result_immutability_guards(fk_db)
 
 def fk_must_reject(label, sql, params=()):
     try:
@@ -1981,6 +1995,7 @@ wm_db.close()
 val_db = sqlite3.connect(":memory:")
 val_db.execute("PRAGMA foreign_keys=ON")
 val_db.executescript(DDL)
+drop_result_immutability_guards(val_db)
 
 def val_exec(label, sql, params=()):
     try:
@@ -2239,6 +2254,7 @@ val_db.close()
 actor_db = sqlite3.connect(":memory:")
 actor_db.execute("PRAGMA foreign_keys=ON")
 actor_db.executescript(DDL)
+drop_result_immutability_guards(actor_db)
 
 def actor_exec(label,sql,params=()):
     try:
