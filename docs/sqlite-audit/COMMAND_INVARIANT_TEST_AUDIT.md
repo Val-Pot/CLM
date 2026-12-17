@@ -182,3 +182,10 @@ CI run **#142**, run ID **49888864152**, commit `9715fcdf68551f4de575236fae556e2
 Added a command-level half-open interval predicate for GovernancePolicy. Tests cover: (1) an overlapping candidate interval in the same Project is detected; (2) the same dates in another Project do not conflict; (3) adjacent intervals `[start, end)` and `[end, next_end)` are accepted. The fixture's `valid_to` is restored after the adjacency probe. This is a predicate test only; it does not provide transactional serialization against concurrent publishers or prove approval/result semantics.
 
 CI run **#143**, run ID **49891661351**, commit `f310a7e6e6ea5a81619516a6d59b3be14d27d5f0`: **SUCCESS**. DDL, 447-column physical parity, UUID vectors, semantic smoke, ACL validator and 21 ACL design tests passed.
+
+
+## 12. WorkLogCorrection review completion gate
+
+The relational SQLite fixture now tests the completion predicate for a linked WorkLogCorrection. Positive case: all six stages are present and decided, including the valid case where all six decisions are `NO_EXISTING_RESULT`. Negative cases: one required stage is absent, or one item remains undecided. Both block completion.
+
+This is a business-rule predicate test against the SQLite derivative schema. It is not evidence of production command atomicity, lock release, concurrent review closure or MySQL/InnoDB behavior.
