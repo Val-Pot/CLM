@@ -266,6 +266,47 @@ except sqlite3.IntegrityError:
 else:
     raise AssertionError("overlapping lock was accepted by actual review_lock_registry")
 
+# Conditional immutability: historical result payloads cannot be rewritten.
+# Only lifecycle status transitions explicitly described by the physical specs pass.
+def must_reject(label, sql, params):
+    try:
+        db.execute(sql, params)
+    except sqlite3.IntegrityError:
+        return
+    raise AssertionError(f"{label}: mutation unexpectedly succeeded")
+
+db.execute("UPDATE verification_records SET record_status='SUPERSEDED' WHERE verification_record_id=?",
+           (uid(40),))
+must_reject("Verification result payload update",
+            "UPDATE verification_records SET result='NOT_VERIFIED' WHERE verification_record_id=?",
+            (uid(41),))
+must_reject("Verification delete",
+            "DELETE FROM verification_records WHERE verification_record_id=?", (uid(42),))
+
+db.execute("UPDATE acceptances SET record_status='SUPERSEDED' WHERE acceptance_id=?", (uid(50),))
+must_reject("Acceptance decision payload update",
+            "UPDATE acceptances SET decision='REJECTED' WHERE acceptance_id=?", (uid(51),))
+must_reject("Acceptance delete",
+            "DELETE FROM acceptances WHERE acceptance_id=?", (uid(52),))
+
+db.execute("UPDATE contributions SET status='SUPERSEDED' WHERE contribution_id=?", (uid(60),))
+db.execute("UPDATE contributions SET status='WITHDRAWN' WHERE contribution_id=?", (uid(61),))
+must_reject("Contribution recognition payload update",
+            "UPDATE contributions SET recognized_at='2026-02-01T00:00:00.000000Z' WHERE contribution_id=?",
+            (uid(60),))
+must_reject("Contribution delete",
+            "DELETE FROM contributions WHERE contribution_id=?", (uid(61),))
+
+db.execute("UPDATE contribution_valuations SET status='SUPERSEDED' WHERE contribution_valuation_id=?",
+           (uid(80),))
+db.execute("UPDATE contribution_valuations SET status='WITHDRAWN' WHERE contribution_valuation_id=?",
+           (uid(81),))
+must_reject("Valuation amount payload update",
+            "UPDATE contribution_valuations SET amount='999.00' WHERE contribution_valuation_id=?",
+            (uid(80),))
+must_reject("Valuation delete",
+            "DELETE FROM contribution_valuations WHERE contribution_valuation_id=?", (uid(81),))
+
 print("REVIEW_CLOSURE_REAL_SCHEMA=PASS")
 print(f"REAL_SCHEMA_RESOURCES={len(expected)}")
 print("CONTRIBUTION_SOURCE_SIBLINGS=PASS")
@@ -274,4 +315,5 @@ print("WORK_LOG_MEASUREMENT_LINKS=PASS")
 print("LEDGER_CORRECTION_LEGS=PASS")
 print("TYPED_LOCK_REGISTRY=PASS")
 print("OVERLAP_REJECTION=PASS")
-print("LIMIT=SQLite derivative only; InnoDB serialization and production command transaction remain open")
+print("CONDITIONAL_IMMUTABILITY=PASS")
+print("LIMIT=MeasurementRecord field-level immutability remains open; SQLite does not prove InnoDB serialization or production command atomicity")
