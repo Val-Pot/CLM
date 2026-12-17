@@ -113,3 +113,18 @@ Required probes:
 5. Round dates cannot be updated, history cannot be deleted, and a second OPEN round is rejected.
 
 This remains a GD-05 patch candidate until reconciled with the canonical MySQL GovernanceDecision base DDL and its real parent keys. It is not yet a numbered production migration.
+
+
+### GD-05 first MySQL 8.4 execution result
+
+GitHub Actions workflow `MySQL 8.4 GovernanceDecision GD-05`, run **#2** (ID `50000806075`), code commit `b70ca97b64fd537fa99da9b30cf83247ad392e20`: **SUCCESS** on MySQL Server **8.4.13**.
+
+Observed probes:
+- `MYSQL84_GD05_DDL=PASS`
+- `MYSQL84_GD05_CONCURRENT_ADVANCE=PASS`
+- `MYSQL84_GD05_CONCURRENT_VOTE_VERSIONING=PASS`
+- `MYSQL84_GD05_CLOSE_VS_POST_DEADLINE_VOTE=PASS`
+
+The expanded run also checked that a second OPEN round is rejected and that closed round dates cannot be changed or deleted. A separate Reviewer MySQL smoke workflow triggered by the same push also passed (run #10, ID `50000806375`).
+
+Scope remains limited to the GD-05 patch against the minimal test predecessor table. It does not certify integration with the full canonical GovernanceDecision base schema, which is not yet present in the numbered MySQL migration set.
