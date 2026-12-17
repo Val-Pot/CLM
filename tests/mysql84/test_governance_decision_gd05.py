@@ -325,6 +325,19 @@ def concurrent_advance_test(conn_factory):
         {"round_no": 1, "round_status": "CLOSED"},
         {"round_no": 2, "round_status": "OPEN"},
     ], rounds
+    # Round history must be born OPEN; callers cannot forge a closed history row.
+    with check.cursor() as cur:
+        try:
+            cur.execute(
+                """INSERT INTO governance_decision_rounds
+                   (governance_decision_id,round_no,opened_at,voting_deadline,closed_at,round_status)
+                   VALUES (%s,3,%s,%s,%s,'CLOSED')""",
+                (decision_id, D1 + timedelta(minutes=1), D1 + timedelta(minutes=2),
+                 D1 + timedelta(minutes=2)),
+            )
+            raise AssertionError("a CLOSED round was inserted directly")
+        except pymysql.err.OperationalError:
+            check.rollback()
     # MySQL generated unique key permits at most one OPEN round per decision.
     with check.cursor() as cur:
         try:
