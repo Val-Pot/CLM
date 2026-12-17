@@ -406,3 +406,10 @@ PK(governance_decision_id, round_no); FK → governance_decisions. Даты не
 **JSON (PT-04):** каждый JSON root — object с обязательным `schema_version`; схемы определяют required keys, types, enums и backward compatibility. Читатели поддерживают предыдущие версии; новые записи используют текущую. Исторические JSON автоматически не переписываются.
 
 **Random draw (PT-08):** сохраняются algorithm_id/version, canonical candidate order, seed commitment и результат. Commitment — SHA-256 с domain separation и контекстом Project/Decision/round. Seed раскрывается после завершения, если это безопасно; после раскрытия результат независимо воспроизводится. Seed не хранится открытым до завершения.
+
+
+## 18. GD-05 MySQL 8.4 DDL candidate status
+
+The GD-05 patch candidate is located at `db/mysql84/patches/0005_governance_decision_gd05.sql`. It adds `overall_voting_deadline`, constrains `current_round_no` to 1–10, creates `governance_decision_rounds`, uses a generated nullable `open_decision_id` plus UNIQUE index to enforce at most one OPEN round, and adds triggers preventing round date mutation/deletion and allowing only OPEN → CLOSED.
+
+The patch assumes the canonical `governance_decisions` table already exists. The repository's current numbered migrations 0001–0004 are SQLite and do not yet provide the canonical MySQL GovernanceDecision table or its full parent dependency graph. Consequently this file is a MySQL 8.4 patch candidate, not an executable production migration sequence. The isolated MySQL fixture and CI test validate the patch mechanics; final integration must reconcile exact parent table names, keys, constraints and current GovernanceDecision DDL.
