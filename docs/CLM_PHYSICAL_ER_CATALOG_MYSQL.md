@@ -91,7 +91,7 @@
 
 | Таблица | Логическая сущность | Основные ссылки / назначение |
 |---|---|---|
-| balance_types | BalanceType | Нормализованный справочник типов остатка; supporting reference table, не предметная таблица из набора 51 |
+| balance_types | BalanceType | Нормализованный справочник типов остатка; supporting reference table, не предметная таблица из набора 53 |
 | contribution_ledger_entries | ContributionLedgerEntry | project_id, project_participant_id, nullable contribution_id, balance_type_id |
 | contribution_ledger_corrections | ContributionLedgerCorrection | source_entry_id, reversal_entry_id, nullable replacement_entry_id |
 | balances (VIEW or optional cache) | Balance | Derived from Ledger; not a primary business table or independent source of truth |
@@ -102,7 +102,8 @@
 |---|---|---|
 | governance_policies | GovernancePolicy | project_id, version_no |
 | voting_weight_assignments | VotingWeightAssignment | project_participant_id; временное назначение веса |
-| governance_decisions | GovernanceDecision | project_id, policy_id; один снимок электората и общий deadline для раундов |
+| governance_decisions | GovernanceDecision | project_id, policy_id; один снимок электората, deadline активного раунда и общий hard deadline |
+| governance_decision_rounds | GovernanceDecisionRound | governance_decision_id, round_no; отдельные opened_at/deadline/status для каждого раунда |
 | governance_electorate_entries | GovernanceElectorateEntry | governance_decision_id, project_participant_id; неизменяемый снимок допуска/веса |
 | governance_votes | GovernanceVote | decision_id, round_no, participant_id, version_no; интервальная история версий голоса |
 | governance_random_draws | GovernanceRandomDraw | decision_id, round_no; воспроизводимый протокол жеребьёвки |
