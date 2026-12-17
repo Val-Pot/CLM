@@ -35,6 +35,7 @@ GD-05 adds `governance_decision_rounds`; the physical ER catalogue and coverage 
 
 The SQLite GitHub Actions workflow runs:
 - in-memory execution of `db/sqlite/schema.sql`;
+- `tests/sqlite_review_closure_smoke.py`: typed graph fixed-point closure, exact lock-set completeness, overlapping active lock rejection, release/reacquire and partial-lock detection;
 - expected table-count assertion, `PRAGMA integrity_check`, and `PRAGMA foreign_key_check`;
 - `tests/sqlite_physical_spec_parity.py` (454 source columns and nullability/domain mappings);
 - UUIDv7 binary codec reference vectors;
@@ -43,7 +44,7 @@ The SQLite GitHub Actions workflow runs:
 - GovernanceDecision command lifecycle probes, including GD-05 round history/deadline logic;
 - ACL manifest/role-matrix static validation and ACL design unit tests.
 
-Latest SQLite code-stage evidence: GitHub Actions run **#198**, run ID **49920812565**, commit **2a14d053** — **SUCCESS**. After reconciling the GD-05 catalogue/count documentation and adding audit-document changes to the workflow path filter, a fresh complete run **#200**, run ID **50003370711**, commit **dfa8f91b8463e45062df305252aa4917d9bd3992** — **SUCCESS**. All workflow steps passed: DDL (55 tables), physical parity (454 columns), UUID vectors, semantic smoke, GovernancePolicy, GovernanceDecision/GD-05, ACL static validator and ACL design unit tests. The workflow's current expected table count is 55 and the current parity script expects 454 source columns.
+Latest SQLite code-stage evidence: GitHub Actions run **#198**, run ID **49920812565**, commit **2a14d053** — **SUCCESS**. After reconciling the GD-05 catalogue/count documentation and adding audit-document changes to the workflow path filter, a fresh complete run **#200**, run ID **50003370711**, commit **dfa8f91b8463e45062df305252aa4917d9bd3992** — **SUCCESS**. The new review-closure graph probe was then added; run **#203**, run ID **50003608864**, commit **4ee817098f85a84e4dc130bd4c718ca71c507758** — **SUCCESS**, including the new closure/lock-set step. All workflow steps passed: DDL (55 tables), physical parity (454 columns), UUID vectors, semantic smoke, GovernancePolicy, GovernanceDecision/GD-05, ACL static validator and ACL design unit tests. The workflow's current expected table count is 55 and the current parity script expects 454 source columns.
 
 ## 3. Covered semantic areas
 
@@ -68,7 +69,7 @@ These are SQLite derivative and command-predicate tests. They are not production
 
 ## 4. Remaining SQLite-audit work
 
-1. **Review dependency closure:** add/complete a reproducible fixture for transitive closure across ContributionInput, WorkLog, downstream records, ContributionSource siblings, Valuation and Ledger links; prove the computed lock set matches the expected closure and that active lock overlap is rejected. The SQLite probe can validate set construction and uniqueness, not InnoDB serialization.
+1. **Review dependency closure:** a typed graph contract probe now passes for transitive fixed-point traversal, expected lock-set equality, active overlap rejection, release/reacquire and partial-set detection (run #203). Still open: map every edge from the actual domain tables/specification into a production-shaped extraction query and test that query against relational fixtures. This SQLite probe does not prove InnoDB serialization.
 2. **Review lock lifecycle:** test complete lock acquisition/release behavior, no partial lock set on failed review creation, and preservation of locks while review is pending. Production atomicity and concurrency remain MySQL/application gates.
 3. **Conditional immutability:** explicitly test the allowed status-only transitions and immutable payload columns for MeasurementRecord, VerificationRecord, Acceptance, Contribution and ContributionValuation; keep legitimate supersession transitions distinct from blanket append-only rules.
 4. **JSON contracts:** resolve and document the remaining source ambiguity for GovernanceDecision.options root shape and MethodVersion.definition JSON-vs-DSL discrimination. Do not broaden or narrow DDL until the source contract is decided.
