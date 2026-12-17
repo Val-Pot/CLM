@@ -88,7 +88,8 @@ The SQLite derivative also uses five explicit UNIQUE indexes for conditional or 
 | ux_review_lock_active_resource | (resource_type, resource_id) WHERE released_at IS NULL | At most one active lock per typed resource |
 | ux_governance_vote_current | (governance_decision_id, round_no, project_participant_id) WHERE valid_to IS NULL | At most one current vote version per participant/round |
 | ux_contribution_input_profile_assignment_current | contribution_input_id WHERE valid_to IS NULL | At most one current ProfileAssignment per ContributionInput |
+| ux_governance_decision_round_open | open_decision_id (generated nullable key) | At most one OPEN round per GovernanceDecision |
 
-These are integrity indexes, not additional secondary query-path candidates in the 41-row matrix. The MySQL 8.4 equivalents must be designed and tested separately; SQLite partial/expression UNIQUE syntax is not mechanically portable.
+These are integrity indexes, not additional secondary query-path candidates in the 41-row matrix. GD-05 adds `ux_governance_decision_round_open`, a generated nullable unique key enforcing one OPEN round per GovernanceDecision. The MySQL 8.4 equivalents must be designed and tested separately; SQLite partial/expression UNIQUE syntax is not mechanically portable.
 
-**Current explicit index count:** 41 secondary access-path indexes + 5 conditional/expression UNIQUE indexes = 46.
+**Current explicit index count:** 41 secondary access-path indexes + 6 conditional/expression/generated-key UNIQUE indexes = 47.
