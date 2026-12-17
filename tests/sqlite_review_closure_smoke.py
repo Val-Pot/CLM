@@ -140,9 +140,10 @@ db.execute(
     "WHERE correction_id=?",
     (correction_id,),
 )
-db.execute(
-    "INSERT INTO review_locks VALUES (?,?,?,NULL)",
-    ("CORR-2", "WORK_LOG", "W0",),
+db.executemany(
+    "INSERT INTO review_locks(correction_id,resource_type,resource_id,released_at) "
+    "VALUES (?,?,?,NULL)",
+    [("CORR-2", kind, ident) for kind, ident in sorted(actual)],
 )
 if db.execute("SELECT COUNT(*) FROM review_locks WHERE resource_type='WORK_LOG' "
               "AND resource_id='W0'").fetchone()[0] != 2:
