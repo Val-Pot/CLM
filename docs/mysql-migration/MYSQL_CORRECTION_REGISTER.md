@@ -205,3 +205,6 @@
 
 
 | 2026-12-16 | 2a14d053881a3e337f2e485e5fe72dc6925120c5 | GD-05 implementation: GovernanceDecisionRound, current-round deadline mirror, overall hard deadline, ten-round cap, final-round TIE_WINNER; round history guards; updated SQLite semantic and command fixtures. GitHub Actions #198 (49920812565) SUCCESS across all workflow steps. MySQL 8.4 remains pending. |
+
+
+| COR-CMD-033 | GD-05 MySQL 8.4 DDL candidate and InnoDB command probes | GD-05 requires round-specific immutable deadlines, one active round, a ten-round cap and atomic advance/close. | Added db/mysql84/patches/0005_governance_decision_gd05.sql, test-only minimal predecessor fixture, PyMySQL concurrency harness and dedicated MySQL 8.4 GitHub Actions workflow. The fixture is explicitly not the canonical production schema. | Require MySQL 8.4 workflow PASS; then reconcile patch against canonical GovernanceDecision / GovernancePolicy / Project / User DDL when that base exists. Extend real command service and test InnoDB lock order, duplicate advance, concurrent vote versioning, vote-vs-close, audit rollback and deadlock retry. | MYSQL84_PATCH_PROBE_PENDING / CANONICAL_BASE_DDL_PENDING |
