@@ -309,3 +309,8 @@ Verified:
 - A second OPEN round is rejected; round date updates and deletes are rejected.
 
 This is genuine MySQL/InnoDB runtime evidence, but it is still isolated to the GD-05 patch contract and minimal predecessor fixture. It is not full-schema integration evidence and does not close the canonical MySQL base DDL gate.
+
+
+### GD-05 — final MySQL 8.4.13 run
+
+After adding a BEFORE INSERT trigger requiring every round to be created OPEN and correcting its SQL delimiter, GitHub Actions workflow run #6 / ID 50001368697, commit c04f1818111e5588ffab96c2bee446258b2fa8da, passed on MySQL 8.4.13. The run confirms DDL, concurrent advance, concurrent vote versioning and close-vs-post-deadline vote. It also exercises second-open-round rejection, direct CLOSED insertion rejection, immutable dates and no-delete history. Earlier runs #4/#5 failed on the delimiter defect; #6 is the corrected pass.
