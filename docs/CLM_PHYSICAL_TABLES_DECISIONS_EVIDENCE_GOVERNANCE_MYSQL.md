@@ -413,3 +413,8 @@ PK(governance_decision_id, round_no); FK → governance_decisions. Даты не
 The GD-05 patch candidate is located at `db/mysql84/patches/0005_governance_decision_gd05.sql`. It adds `overall_voting_deadline`, constrains `current_round_no` to 1–10, creates `governance_decision_rounds`, uses a generated nullable `open_decision_id` plus UNIQUE index to enforce at most one OPEN round, and adds triggers preventing round date mutation/deletion and allowing only OPEN → CLOSED.
 
 The patch assumes the canonical `governance_decisions` table already exists. The repository's current numbered migrations 0001–0004 are SQLite and do not yet provide the canonical MySQL GovernanceDecision table or its full parent dependency graph. Consequently this file is a MySQL 8.4 patch candidate, not an executable production migration sequence. The isolated MySQL fixture and CI test validate the patch mechanics; final integration must reconcile exact parent table names, keys, constraints and current GovernanceDecision DDL.
+
+
+### GD-05 MySQL 8.4.13 probe evidence
+
+The patch candidate passed GitHub Actions workflow #2 (run ID 50000806075) on MySQL Server 8.4.13, code commit b70ca97b64fd537fa99da9b30cf83247ad392e20. InnoDB concurrency probes passed for duplicate round advancement, same-participant vote versioning, and close-vs-post-deadline vote. The generated unique OPEN-round key and immutable round history guards also passed. This validates the isolated patch contract only; integration with the canonical full GovernanceDecision base DDL remains pending.
