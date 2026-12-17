@@ -420,6 +420,91 @@ must_reject("Valuation delete",
             "DELETE FROM contribution_valuations WHERE contribution_valuation_id=?", (uid(81),))
 
 
+
+# Review completion is a business predicate: all six stages must exist and
+# every item must have a recorded decision. A linked Input with no prior
+# downstream results is still reviewable and can complete with six
+# NO_EXISTING_RESULT decisions.
+REQUIRED_REVIEW_STAGES = {
+    "MEASUREMENT", "VERIFICATION", "ACCEPTANCE",
+    "CONTRIBUTION", "VALUATION", "LEDGER",
+}
+
+def review_completion_violations(correction_id):
+    rows = db.execute(
+        """SELECT stage_code, decision
+           FROM work_log_correction_review_items
+           WHERE work_log_correction_id=?""",
+        (correction_id,),
+    ).fetchall()
+    present = {stage for stage, _ in rows}
+    missing = REQUIRED_REVIEW_STAGES - present
+    pending = [(stage, decision) for stage, decision in rows if decision is None]
+    unknown = present - REQUIRED_REVIEW_STAGES
+    return missing, pending, unknown
+
+# Positive: all six stage-level NO_EXISTING_RESULT decisions satisfy the
+# completion gate for the linked WorkLog correction uid(122).
+missing, pending, unknown = review_completion_violations(uid(122))
+if missing or pending or unknown:
+    raise AssertionError(
+        f"complete review unexpectedly rejected: missing={missing}, pending={pending}, unknown={unknown}"
+    )
+db.execute(
+    """UPDATE work_log_corrections
+       SET downstream_review_status='COMPLETED', reviewed_by_user_id=?, reviewed_at=?
+       WHERE work_log_correction_id=?""",
+    (uid(1), TS, uid(122)),
+)
+if db.execute(
+    "SELECT downstream_review_status FROM work_log_corrections WHERE work_log_correction_id=?",
+    (uid(122),),
+).fetchone() != ("COMPLETED",):
+    raise AssertionError("fully decided six-stage review did not close")
+
+# Negative: a missing stage blocks completion even if all remaining items
+# are decided. Restore the row after the predicate probe.
+removed = db.execute(
+    """DELETE FROM work_log_correction_review_items
+       WHERE work_log_correction_id=? AND stage_code='LEDGER'""",
+    (uid(122),),
+).rowcount
+if removed != 1:
+    raise AssertionError("expected one LEDGER stage item to remove for negative probe")
+missing, pending, unknown = review_completion_violations(uid(122))
+if missing != {"LEDGER"} or pending or unknown:
+    raise AssertionError("missing downstream stage was not detected by completion predicate")
+db.execute(
+    """INSERT INTO work_log_correction_review_items
+      (work_log_correction_review_item_id,work_log_correction_id,stage_code,
+       decision,reviewed_by_user_id,reviewed_at)
+      VALUES (?,?,?,'NO_EXISTING_RESULT',?,?)""",
+    (uid(190), uid(122), "LEDGER", uid(1), TS),
+)
+
+# Negative: an item without a decision blocks completion even when all six
+# stages are present. The row is restored to its reviewed state afterwards.
+ledger_item_id = uid(190)
+db.execute(
+    """UPDATE work_log_correction_review_items
+       SET decision=NULL, reviewed_by_user_id=NULL, reviewed_at=NULL
+       WHERE work_log_correction_review_item_id=?""",
+    (ledger_item_id,),
+)
+missing, pending, unknown = review_completion_violations(uid(122))
+if missing or len(pending) != 1 or pending[0][0] != "LEDGER" or unknown:
+    raise AssertionError("undecided ReviewItem was not detected by completion predicate")
+db.execute(
+    """UPDATE work_log_correction_review_items
+       SET decision='NO_EXISTING_RESULT', reviewed_by_user_id=?, reviewed_at=?
+       WHERE work_log_correction_review_item_id=?""",
+    (uid(1), TS, ledger_item_id),
+)
+
+print("WORKLOG_REVIEW_COMPLETION_GATE=PASS")
+print("WORKLOG_REVIEW_MISSING_STAGE_BLOCK=PASS")
+print("WORKLOG_REVIEW_PENDING_ITEM_BLOCK=PASS")
+
 print("REVIEW_CLOSURE_REAL_SCHEMA=PASS")
 print(f"REAL_SCHEMA_RESOURCES={len(expected)}")
 print("CONTRIBUTION_SOURCE_SIBLINGS=PASS")
