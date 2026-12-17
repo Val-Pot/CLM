@@ -214,3 +214,6 @@
 
 
 | 2026-12-17 | c04f1818111e5588ffab96c2bee446258b2fa8da | MySQL 8.4.13 GD-05 workflow #6 (50001368697) SUCCESS after fixing the SQL client delimiter handling for the additional BEFORE INSERT trigger. Added rule that every round row must be inserted OPEN with NULL closed_at. DDL, concurrent advance, concurrent vote versioning, close-vs-deadline vote, second OPEN rejection, immutable dates and no-delete history checks pass. Runs #4 and #5 exposed the delimiter defect and are retained as failed intermediate evidence; #6 is the corrected pass. Canonical production GovernanceDecision base DDL integration remains pending. |
+
+
+| 2026-12-17 | b70ca97b64fd537fa99da9b30cf83247ad392e20 | MySQL 8.4 GD-05 patch candidate CI #2 (run 50000806075) SUCCESS: DDL applied to MySQL 8.4, InnoDB concurrent advancement (one success/one rejection), concurrent vote versioning (versions 1 and 2), close-vs-deadline-vote serialization, one-open-round uniqueness and immutable round history probes pass. Reviewer MySQL smoke #10 (50000806375) also SUCCESS. These are isolated fixture tests; canonical full GovernanceDecision base DDL, production command service and deadlock retry remain open. |
