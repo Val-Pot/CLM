@@ -1,4 +1,5 @@
 name: MySQL 8.4 WorkLog Review Closure Probe
+# Executes the TEST-ONLY recursive dependency closure fixture; not production DDL.
 
 on:
   push:
