@@ -331,7 +331,7 @@ for n, (stage, source_col, source_id, table, pk, status_col, current_status) in 
           (work_log_correction_review_item_id,work_log_correction_id,stage_code,
            {source_col},decision,rationale,reviewed_by_user_id,reviewed_at)
           VALUES (?,?,?,?, 'NO_CHANGE_REQUIRED','Reviewed; no downstream change required',?,?)""",
-        (uid(260+n), uid(120), stage, source_id, uid(1), TS),
+        (uid(160+n), uid(120), stage, source_id, uid(1), TS),
     )
 
 record_level = db.execute(
@@ -377,7 +377,7 @@ for n, (stage, *_rest) in enumerate(review_stages):
       (work_log_correction_review_item_id,work_log_correction_id,stage_code,
        decision,reviewed_by_user_id,reviewed_at)
       VALUES (?,?,?,'NO_EXISTING_RESULT',?,?)""",
-      (uid(270+n),uid(122),stage,uid(1),TS))
+      (uid(170+n),uid(122),stage,uid(1),TS))
 no_result = db.execute(
     """SELECT stage_code, decision,
               source_measurement_record_id,source_verification_record_id,
