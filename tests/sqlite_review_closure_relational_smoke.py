@@ -566,7 +566,7 @@ print("WORKLOG_REVIEW_REVISED_WRONG_SUCCESSOR_REJECTED=PASS")
 
 db.execute("""INSERT INTO verification_records
   (verification_record_id,contribution_input_id,result,record_status,verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id)
-  VALUES (?,?,'VERIFIED','CURRENT',?,?,?,NULL,?)""",(uid(197),uid(10),uid(4),uid(1),TS,uid(40)))
+  VALUES (?,?,'VERIFIED','CURRENT',?,?,?,NULL,?)""",(uid(197),uid(10),uid(4),uid(1),TS,uid(41)))
 db.execute("""INSERT INTO verification_records
   (verification_record_id,contribution_input_id,result,record_status,verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id)
   VALUES (?,?,'VERIFIED','CURRENT',?,?,?,NULL,NULL)""",(uid(198),uid(10),uid(4),uid(1),TS))
@@ -585,7 +585,7 @@ if not revised_verification_lineage_is_valid(uid(211)) or revised_verification_l
 
 db.execute("""INSERT INTO acceptances
   (acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
-  VALUES (?,?,'ACCEPTED','CURRENT',?,?,?,NULL,?,'{}')""",(uid(199),uid(10),uid(4),uid(1),TS,uid(50)))
+  VALUES (?,?,'ACCEPTED','CURRENT',?,?,?,NULL,?,'{}')""",(uid(199),uid(10),uid(4),uid(1),TS,uid(51)))
 db.execute("""INSERT INTO acceptances
   (acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
   VALUES (?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",(uid(200),uid(10),uid(4),uid(1),TS))
