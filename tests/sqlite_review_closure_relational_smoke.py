@@ -307,6 +307,118 @@ must_reject("Valuation amount payload update",
 must_reject("Valuation delete",
             "DELETE FROM contribution_valuations WHERE contribution_valuation_id=?", (uid(81),))
 
+
+# Business-process coverage: a linked WorkLog correction must review all six
+# downstream stages. Existing current records become record-level ReviewItems;
+# an absent result is represented by a stage-level NO_EXISTING_RESULT item.
+review_stages = [
+    ("MEASUREMENT", "source_measurement_record_id", uid(30), "measurement_records", "measurement_record_id", "status", "CURRENT"),
+    ("VERIFICATION", "source_verification_record_id", uid(40), "verification_records", "verification_record_id", "record_status", "CURRENT"),
+    ("ACCEPTANCE", "source_acceptance_id", uid(50), "acceptances", "acceptance_id", "record_status", "CURRENT"),
+    ("CONTRIBUTION", "source_contribution_id", uid(60), "contributions", "contribution_id", "status", "ACTIVE"),
+    ("VALUATION", "source_contribution_valuation_id", uid(80), "contribution_valuations", "contribution_valuation_id", "status", "ACTIVE"),
+    ("LEDGER", "source_ledger_entry_id", uid(90), "contribution_ledger_entries", "ledger_entry_id", None, None),
+]
+for n, (stage, source_col, source_id, table, pk, status_col, current_status) in enumerate(review_stages):
+    if status_col:
+        row = db.execute(
+            f"SELECT {status_col} FROM {table} WHERE {pk}=?", (source_id,)
+        ).fetchone()
+        if row != (current_status,):
+            raise AssertionError(f"{stage}: fixture source is not current/effective")
+    db.execute(
+        f"""INSERT INTO work_log_correction_review_items
+          (work_log_correction_review_item_id,work_log_correction_id,stage_code,
+           {source_col},decision,rationale,reviewed_by_user_id,reviewed_at)
+          VALUES (?,?,?,?, 'NO_CHANGE_REQUIRED','Reviewed; no downstream change required',?,?)""",
+        (uid(260+n), uid(120), stage, source_id, uid(1), TS),
+    )
+
+record_level = db.execute(
+    """SELECT stage_code, COUNT(*)
+       FROM work_log_correction_review_items
+       WHERE work_log_correction_id=?
+       GROUP BY stage_code ORDER BY stage_code""",
+    (uid(120),),
+).fetchall()
+if record_level != [(stage, 1) for stage in sorted(x[0] for x in review_stages)]:
+    raise AssertionError(f"linked correction does not cover exactly six downstream stages: {record_level}")
+
+for stage, source_col, source_id, *_ in review_stages:
+    item = db.execute(
+        f"SELECT {source_col},decision,rationale FROM work_log_correction_review_items "
+        "WHERE work_log_correction_id=? AND stage_code=?",
+        (uid(120), stage),
+    ).fetchone()
+    if item != (source_id, "NO_CHANGE_REQUIRED", "Reviewed; no downstream change required"):
+        raise AssertionError(f"{stage}: current downstream result was not represented correctly")
+
+# A linked input with no downstream results still receives six stage-level
+# items, each explicitly classified NO_EXISTING_RESULT (not NOT_APPLICABLE).
+db.execute("""INSERT INTO contribution_inputs
+  (contribution_input_id,project_id,project_participant_id,
+   agreement_contribution_rule_id,contribution_type_id,input_kind,description,
+   occurred_at,submitted_at,submitted_by_user_id,status,parameters_json)
+  VALUES (?,?,?,NULL,?,'WORK','no downstream fixture',NULL,?,?, 'SUBMITTED','{}')""",
+  (uid(15),uid(3),uid(4),uid(5),TS,uid(1)))
+db.execute("""INSERT INTO work_logs
+  (work_log_id,project_id,work_item_id,project_participant_id,contribution_input_id,
+   created_by_user_id,started_at,ended_at,quantity,unit,description,created_at,status)
+  VALUES (?,?,NULL,?,?,?, ?,NULL,'1.0000','HOUR','no downstream fixture',?,'ACTIVE')""",
+  (uid(25),uid(3),uid(4),uid(15),uid(1),TS,TS))
+db.execute("""INSERT INTO work_log_corrections
+  (work_log_correction_id,project_id,source_work_log_id,replacement_work_log_id,
+   correction_type,reason,corrected_by_user_id,corrected_at,downstream_review_status,
+   reviewed_by_user_id,reviewed_at)
+  VALUES (?,?,?,NULL,'CANCEL','no downstream fixture',?,?, 'PENDING',NULL,NULL)""",
+  (uid(122),uid(3),uid(25),uid(1),TS))
+for n, (stage, *_rest) in enumerate(review_stages):
+    db.execute("""INSERT INTO work_log_correction_review_items
+      (work_log_correction_review_item_id,work_log_correction_id,stage_code,
+       decision,reviewed_by_user_id,reviewed_at)
+      VALUES (?,?,?,'NO_EXISTING_RESULT',?,?)""",
+      (uid(270+n),uid(122),stage,uid(1),TS))
+no_result = db.execute(
+    """SELECT stage_code, decision,
+              source_measurement_record_id,source_verification_record_id,
+              source_acceptance_id,source_contribution_id,
+              source_contribution_valuation_id,source_ledger_entry_id
+       FROM work_log_correction_review_items
+       WHERE work_log_correction_id=? ORDER BY stage_code""",
+    (uid(122),),
+).fetchall()
+if len(no_result) != 6 or any(row[1] != "NO_EXISTING_RESULT" or any(v is not None for v in row[2:]) for row in no_result):
+    raise AssertionError("missing downstream results must be six stage-level NO_EXISTING_RESULT items")
+
+# An unlinked WorkLog has no downstream review at all: NOT_APPLICABLE is
+# distinct from a linked input whose six stages have no existing result.
+db.execute("""INSERT INTO work_logs
+  (work_log_id,project_id,work_item_id,project_participant_id,contribution_input_id,
+   created_by_user_id,started_at,ended_at,quantity,unit,description,created_at,status)
+  VALUES (?,?,NULL,?,NULL,?, ?,NULL,'1.0000','HOUR','unlinked fixture',?,'ACTIVE')""",
+  (uid(26),uid(3),uid(4),uid(1),TS,TS))
+db.execute("""INSERT INTO work_log_corrections
+  (work_log_correction_id,project_id,source_work_log_id,replacement_work_log_id,
+   correction_type,reason,corrected_by_user_id,corrected_at,downstream_review_status,
+   reviewed_by_user_id,reviewed_at)
+  VALUES (?,?,?,NULL,'CANCEL','unlinked WorkLog',?,?, 'NOT_APPLICABLE',NULL,NULL)""",
+  (uid(123),uid(3),uid(26),uid(1),TS))
+if db.execute(
+    "SELECT COUNT(*) FROM work_log_correction_review_items WHERE work_log_correction_id=?",
+    (uid(123),),
+).fetchone()[0] != 0:
+    raise AssertionError("WorkLog without ContributionInput must not create downstream ReviewItems")
+if db.execute(
+    "SELECT COUNT(*) FROM review_lock_registry WHERE work_log_correction_id=?",
+    (uid(123),),
+).fetchone()[0] != 0:
+    raise AssertionError("WorkLog without ContributionInput must not create downstream resource locks")
+
+print("WORKLOG_REVIEW_SIX_STAGE_COVERAGE=PASS")
+print("WORKLOG_REVIEW_RECORD_LEVEL_ITEMS=PASS")
+print("WORKLOG_REVIEW_NO_EXISTING_RESULT=PASS")
+print("WORKLOG_REVIEW_NOT_APPLICABLE=PASS")
+
 print("REVIEW_CLOSURE_REAL_SCHEMA=PASS")
 print(f"REAL_SCHEMA_RESOURCES={len(expected)}")
 print("CONTRIBUTION_SOURCE_SIBLINGS=PASS")
