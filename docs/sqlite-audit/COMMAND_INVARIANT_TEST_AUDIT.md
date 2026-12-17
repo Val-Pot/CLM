@@ -189,3 +189,10 @@ CI run **#143**, run ID **49891661351**, commit `f310a7e6e6ea5a81619516a6d59b3be
 The relational SQLite fixture now tests the completion predicate for a linked WorkLogCorrection. Positive case: all six stages are present and decided, including the valid case where all six decisions are `NO_EXISTING_RESULT`. Negative cases: one required stage is absent, or one item remains undecided. Both block completion.
 
 This is a business-rule predicate test against the SQLite derivative schema. It is not evidence of production command atomicity, lock release, concurrent review closure or MySQL/InnoDB behavior.
+
+
+## 13. WorkLogCorrection REVISED MeasurementRecord lineage
+
+Added a cross-table predicate over actual SQLite tables. A valid `REVISED` Measurement item requires the replacement MeasurementRecord to directly supersede the declared source and to share its Project and ContributionInput. The positive direct-successor fixture passes; an existing replacement row with no matching supersedes link is rejected even though both ReviewItem FKs are valid.
+
+This first probe is limited to MeasurementRecord. Other five review stages need their own lineage predicates. It is SQLite business-logic evidence only, not production command or MySQL engine evidence.
