@@ -292,3 +292,19 @@
 Пользователь утвердил **полное сторно**, не partial reversal. Reversal полностью компенсирует source в той же измерительной форме: quantity+unit либо amount+currency. Project, Participant, balance_type и unit/currency должны совпадать. Replacement leg необязательна и создаётся отдельной новой LedgerEntry; source не изменяется. Повторное исправление разрешено только для текущей replacement leg.
 
 Нельзя получать reversal простым отрицанием числа без учёта семантики `entry_type`. До DDL требуется явная матрица допустимых source/reversal/replacement entry_type и знаков; dedicated REVERSAL code не считается автоматически утверждённым.
+
+
+## 10. Historical result payload immutability — SQLite audit implementation
+
+The following records are immutable by content after insertion. A new result/valuation/contribution is represented by a successor row; the predecessor may receive only its lifecycle status change:
+
+- `verification_records`: `CURRENT → SUPERSEDED` only;
+- `acceptances`: `CURRENT → SUPERSEDED` only;
+- `contributions`: `ACTIVE → SUPERSEDED` or `ACTIVE → WITHDRAWN` only;
+- `contribution_valuations`: `ACTIVE → SUPERSEDED` or `ACTIVE → WITHDRAWN` only.
+
+The SQLite derivative now has BEFORE UPDATE guards that permit only those status-only transitions, plus BEFORE DELETE guards. All payload, identity, actor, timestamp, lineage and measurement/valuation amount fields remain immutable. The command that performs WITHDRAWN must still write the reason and AuditEvent atomically; the row trigger alone cannot prove that cross-table command invariant.
+
+Executable evidence: `tests/sqlite_review_closure_relational_smoke.py`, complete SQLite Actions run **#211**, run ID **50006018998**, commit `0cede04aacb2aed9d59cc77b603e2c414a879269` — **SUCCESS**.
+
+This is SQLite derivative enforcement only. Equivalent MySQL 8.4 triggers/privileges or command-service guards must be designed and tested separately before canonical DDL approval.
