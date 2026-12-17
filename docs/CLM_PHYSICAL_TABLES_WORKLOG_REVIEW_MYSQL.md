@@ -473,3 +473,12 @@ The actual-schema SQLite review fixture now checks the business completion gate 
 - leaving even one ReviewItem undecided blocks completion.
 
 This is a command-predicate/business-logic test over SQLite fixture rows. It does not implement a production command handler, prove atomic close-and-release behavior, or test concurrency/locking. Those remain outside the SQLite acceptance boundary.
+
+
+## 7.10. SQLite REVISED MeasurementRecord lineage predicate
+
+The SQLite business-logic fixture now checks one cross-table rule for a `REVISED` Measurement stage item: the replacement must be the direct successor of the declared source (`replacement.supersedes_measurement_record_id = source.measurement_record_id`) and both records must belong to the same Project and ContributionInput.
+
+A positive direct-successor fixture passes. A replacement row that exists and satisfies its own FKs but does not supersede the declared source is rejected by the command predicate. This demonstrates why the ReviewItem FKs and CHECKs alone are insufficient.
+
+Scope is deliberately limited to MeasurementRecord lineage. Equivalent command predicates for VerificationRecord, Acceptance, Contribution, ContributionValuation and LedgerCorrection remain to be covered. No SQLite trigger or MySQL behavior is inferred from this probe.
