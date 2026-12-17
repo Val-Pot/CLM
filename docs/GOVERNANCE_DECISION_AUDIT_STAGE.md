@@ -272,7 +272,7 @@ Boundaries adopted for the MVP:
 The 10-round cap and derived hard deadline are MVP safeguards, not a claim that the platform's future policy engine has configurable values. SQLite command probes validate the model; MySQL 8.4 transaction/concurrency gates remain open.
 
 
-### GD-05 — SQLite implementation evidence
+### WorkLog correction review — relational closure probe\n\nA new test, `tests/sqlite_review_closure_relational_smoke.py`, derives the fixed-point dependency closure from actual SQLite derivative tables instead of a synthetic edge list. It exercises ContributionSource sibling expansion, WorkLogMeasurement, LedgerCorrection source/reversal/replacement legs, ContributionInputValue transient anchors, typed persistent lock insertion and overlap rejection. The fixture expects 26 persistent typed resources.\n\nGitHub Actions SQLite schema validation #206, run ID 50005532426, commit 34f13ef4b5e765d18f28fed06eb9dfadce333382: SUCCESS. This is SQLite relational evidence only; it does not establish InnoDB phantom protection, Project-anchor protocol, deadlock retry, or production command atomicity. See COR-CMD-034.\n\n\n### GD-05 — SQLite implementation evidence
 
 Implemented in db/sqlite/schema.sql and tests/governance_decision_command_smoke.py:
 - Added governance_decision_rounds with composite PK, immutable round dates, one-open-round partial UNIQUE index and one-way OPEN → CLOSED guard.
