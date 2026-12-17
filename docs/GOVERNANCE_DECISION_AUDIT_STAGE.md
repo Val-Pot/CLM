@@ -295,3 +295,17 @@ A MySQL 8.4 patch candidate and dedicated integration workflow have been added:
 - workflow `.github/workflows/mysql84-governance-gd05.yml`.
 
 Important limitation: current numbered migrations 0001–0004 are SQLite; no canonical MySQL GovernanceDecision base DDL/dependency graph exists yet. The MySQL workflow therefore tests the GD-05 patch against an explicitly minimal predecessor fixture. It can establish MySQL 8.4 syntax and InnoDB locking behavior for the tested contract, but cannot yet certify the future full production schema. See COR-CMD-033.
+
+
+### GD-05 — MySQL 8.4.13 InnoDB probe result
+
+Dedicated GitHub Actions workflow `MySQL 8.4 GovernanceDecision GD-05`, run #2 / ID `50000806075`, code commit `b70ca97b64fd537fa99da9b30cf83247ad392e20`: SUCCESS on MySQL Server 8.4.13.
+
+Verified:
+- MySQL 8.4 executes the GD-05 patch DDL and enforces generated unique OPEN-round key.
+- Two concurrent advancement transactions produce exactly one round transition.
+- Two concurrent votes by the same participant serialize and produce versions 1 and 2 with one active version.
+- Close-vs-vote at the exact round deadline leaves the Decision and round closed, with no post-deadline vote.
+- A second OPEN round is rejected; round date updates and deletes are rejected.
+
+This is genuine MySQL/InnoDB runtime evidence, but it is still isolated to the GD-05 patch contract and minimal predecessor fixture. It is not full-schema integration evidence and does not close the canonical MySQL base DDL gate.
