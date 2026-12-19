@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import wraps
+from types import MappingProxyType
 from typing import Iterable, Mapping
 
 from .persistence import UnitOfWork, UnitOfWorkAccess, UnitOfWorkFactory
@@ -90,7 +91,7 @@ class LockPlan:
         for resource_type in LOCK_ORDER:
             ids = supplied.get(resource_type, ())
             ordered[resource_type] = tuple(sorted({canonical_uuid_bytes(v) for v in ids}))
-        return cls(project_ids=projects, resources=ordered)
+        return cls(project_ids=projects, resources=MappingProxyType(ordered))
 
     def acquisition_sequence(self) -> tuple[tuple[str, bytes], ...]:
         """Project anchors first, then typed resources in canonical order."""
@@ -159,7 +160,7 @@ class ActorContext:
     actor_user_id: bytes
 
     def __post_init__(self):
-        canonical_uuid_bytes(self.actor_user_id)
+        object.__setattr__(self, "actor_user_id", canonical_uuid_bytes(self.actor_user_id))
 
 
 @dataclass(frozen=True)
@@ -415,9 +416,10 @@ class CommandRequest:
     def __post_init__(self):
         if not isinstance(self.command_name, str) or not self.command_name.strip():
             raise CommandError("INVALID_REQUEST", "command name is required")
-        canonical_uuid_bytes(self.project_id)
+        object.__setattr__(self, "project_id", canonical_uuid_bytes(self.project_id))
         if not isinstance(self.payload, Mapping):
             raise CommandError("INVALID_REQUEST", "command payload must be a mapping")
+        object.__setattr__(self, "payload", MappingProxyType(dict(self.payload)))
 
 
 @dataclass(frozen=True)
