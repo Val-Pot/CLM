@@ -201,3 +201,16 @@ null
 ## 6. PD-12 — storage of allocation rule
 
 Пользователь выбрал расширение существующего `AGREEMENT_CONTRIBUTION_RULE`; отдельная AllocationRule сущность для MVP не вводится. Кандидатные нормализованные поля: `shared_result_allocation_required`, `allocation_unit_or_currency`, `full_allocation_required`. Правило привязано к AgreementVersion + ContributionType и неизменяемо после публикации/использования; изменение оформляется новой AgreementVersion. Открыты каталог кодов unit/currency, semantic family и DECIMAL p/s, остаток/carry-forward, команды/подтверждения и физические/транзакционные проверки.
+
+
+## 7. PD-12 — scalar value semantic review
+
+The existing domain documents distinguish four concepts that must not be collapsed:
+- ContributionInputValue: source fact value, interpreted by unit, value_role and optional currency;
+- ContributionSource.allocated_value: recognized portion of a selected source value, capped against that source;
+- ContributionValuation.amount: separate valuation of a recognized Contribution;
+- ContributionLedgerEntry.amount/quantity: accounting legs subject to balance_type and unit/currency rules.
+
+Therefore SHARED_RESULT_ALLOCATION.total_value is not automatically a valuation or a Ledger amount. It is a manually agreed scalar basis for distributing one shared result. The existing unit_or_currency alone does not identify whether the basis is a quantity, contractual value or monetary amount. Existing PT-02 DECIMAL grouping also does not approve p/s for Allocation.
+
+Recommended next design step (proposal only): add one explicit semantic discriminator to the AgreementContributionRule/Allocation contract, or reuse a canonical ContributionInputValue.value_role code if its existing catalogue can express the required distinctions without ambiguity. Do not add both. Then decide whether each AllocationLine must reference a concrete ContributionInputValue or may carry an independent allocation basis. Until this is resolved, no numeric precision or MySQL DDL should be selected for PD-12.
