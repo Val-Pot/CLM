@@ -84,8 +84,9 @@ CREATE TABLE IF NOT EXISTS project_status_transitions (
  PRIMARY KEY(project_status_transition_id),
  FOREIGN KEY(project_id) REFERENCES projects(project_id),
  FOREIGN KEY(changed_by_user_id) REFERENCES users(user_id),
- FOREIGN KEY(project_decision_id) REFERENCES project_decisions(project_decision_id),
- FOREIGN KEY(governance_decision_id) REFERENCES governance_decisions(governance_decision_id),
+ UNIQUE(project_id,project_status_transition_id),
+ FOREIGN KEY(project_id,project_decision_id) REFERENCES project_decisions(project_id,project_decision_id),
+ FOREIGN KEY(project_id,governance_decision_id) REFERENCES governance_decisions(project_id,governance_decision_id),
  CHECK(from_status IS NULL OR from_status<>to_status),
  CHECK(NOT(project_decision_id IS NOT NULL AND governance_decision_id IS NOT NULL))
 );
