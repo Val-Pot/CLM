@@ -78,3 +78,15 @@ The apparent difference between the number of FK-marked column rows and actual F
 2. Identify required-but-absent FK constraints, including those intentionally deferred with candidate entities.
 3. Separately review non-FK invariants: UNIQUE, CHECK, conditional uniqueness, append-only triggers and command-level transactional invariants.
 4. Keep candidate entities and supporting/technical tables separate from the 53 subject-table scope.
+
+
+## 7. Subsequent family-level reconciliation passes
+
+The detailed follow-up passes are recorded in `PHYSICAL_ER_FK_RELATION_RECONCILIATION_2026-12-19.md`:
+- §14–16: Identity / Agreement / Measurement / Recognition / Ledger / WorkLog structures and Identity/ACL;
+- §17: ProjectDecision, ProfileAssignment, Evidence and Governance;
+- §18: WorkLog / Review, Recognition and Ledger row-level review.
+
+The §18 pass explicitly retains the WorkLogMeasurement full-inclusion uniqueness gap, WorkLog/Correction/ReviewItem/ReviewerAssignment/LedgerCorrection lifecycle protection gaps, BalanceType status-domain question, PT-02 numeric domains, and the deferred AllocationLine field in ContributionSource. It also distinguishes command-level predicates from row-local schema enforcement and MySQL-only concurrency requirements.
+
+These passes do not close B-02: a consolidated 53-row disposition and all unresolved decisions are still required. The baseline counts (460 spec rows, 454 parity inventory, 471 SQLite columns) remain historical inventory facts and are not changed by the later family-level analysis.
