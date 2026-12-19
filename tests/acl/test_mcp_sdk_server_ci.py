@@ -978,3 +978,24 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
         assert_mcp_tool_error(self, command, "INVALID_REQUEST")
         assert_mcp_tool_error(self, query, "INVALID_REQUEST")
+
+    async def test_command_error_details_are_not_exposed_by_mcp_tools(self):
+        secret_detail = "private-storage-path=/srv/clm/private"
+        self.command_endpoint.handle = lambda request, actor: (_ for _ in ()).throw(
+            CommandError("INTERNAL_ERROR", secret_detail)
+        )
+        async with await self._with_client("alice-token") as client:
+            result = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.record",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": "error-boundary"},
+                },
+            )
+        assert_mcp_tool_error(self, result, "INTERNAL_ERROR")
+        visible_text = "\n".join(
+            block.text for block in result.content if hasattr(block, "text")
+        )
+        self.assertNotIn(secret_detail, visible_text)
+        self.assertIn("Application operation failed", visible_text)
