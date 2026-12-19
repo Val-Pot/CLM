@@ -94,8 +94,8 @@ class ProjectDecisionReference:
             audit_writer=self._write_audit,
         )
 
-    def _resolve_subject_participant(self, payload, actor, project_id):
-        row = self.db.execute(
+    def _resolve_subject_participant(self, uow, payload, actor, project_id):
+        row = uow.execute(
             """SELECT project_participant_id FROM project_decision_participants
                WHERE project_decision_participant_id=? AND project_id=?""",
             (payload["participant_row_id"], project_id),
