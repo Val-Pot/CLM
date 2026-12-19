@@ -221,3 +221,16 @@ Before schema inclusion, confirm or change these proposals:
 3. Derive remainder; do not store or carry it forward.
 4. Exact unit/currency code equality; no conversions in MVP.
 5. Confirm the allowed value_role codes and unit catalogue before numeric bounds are fixed.
+
+
+## 15. User confirmation — SQLite-stage structural rules
+
+**USER CONFIRMED:** the five structural proposals in §14 are accepted for PD-12 MVP:
+
+1. Allocation series identity is `(project_id, work_item_id)`; no parallel allocation series for one WorkItem.
+2. Stored `allocation_ratio` is removed. Display ratio is derived exactly from `allocated_value / total_value`; it is not authoritative data.
+3. Remainder is derived as `total_value - SUM(allocated_value)`; it is not stored and is not carried forward. If `full_allocation_required=TRUE`, the derived remainder must be zero at confirmation.
+4. No unit/currency conversion or aliases are performed in MVP. The Allocation rule, pool, line and exact source InputValue must identify the same dimension by exact code.
+5. SQLite stores decimal values as canonical TEXT; calculations use Python `Decimal`, never SQLite REAL. Numeric magnitude/scale limits remain open until value_role and unit/currency code domains are inventoried.
+
+These decisions close the corresponding structural choices. They do not approve Allocation DDL or resolve the allowed value_role catalogue, unit catalogue, numeric bounds, or final audit code inventory.
