@@ -138,5 +138,103 @@ class CommandLayerCoreTests(unittest.TestCase):
             CommandError("SOME_NEW_ERROR", "not allowed")
 
 
+    def test_authorization_guard_accepts_exact_direct_project_grant(self):
+        actor = ActorContext(self.project_a)
+        participant = self.project_b
+        facts = AuthorizationFacts(
+            user_active=True, participant_active=True,
+            participant_id=participant, participant_user_id=self.project_a,
+            participant_project_id=self.project_a, direct_grant_valid=True,
+            grant_project_id=self.project_a,
+            grant_permission_code="contribution_input.create_own",
+        )
+        self.assertIsNone(AuthorizationGuard().require(
+            actor, self.project_a, "contribution_input.create_own", facts,
+            subject_participant_id=participant, own_subject_only=True,
+        ))
+
+    def test_authorization_guard_denies_inactive_and_wrong_permission(self):
+        actor = ActorContext(self.project_a)
+        facts = AuthorizationFacts(
+            user_active=True, participant_active=False,
+            participant_id=self.project_b, participant_user_id=self.project_a,
+            participant_project_id=self.project_a, direct_grant_valid=True,
+            grant_project_id=self.project_a,
+            grant_permission_code="contribution_input.create_own",
+        )
+        with self.assertRaises(CommandError):
+            AuthorizationGuard().require(actor, self.project_a, "contribution_input.create_own", facts)
+
+        active = AuthorizationFacts(
+            user_active=True, participant_active=True,
+            participant_id=self.project_b, participant_user_id=self.project_a,
+            participant_project_id=self.project_a, direct_grant_valid=True,
+            grant_project_id=self.project_a,
+            grant_permission_code="unlisted.permission",
+        )
+        with self.assertRaises(CommandError):
+            AuthorizationGuard().require(actor, self.project_a, "contribution_input.create_own", active)
+
+    def test_authorization_guard_rejects_other_subject_for_own_permission(self):
+        actor = ActorContext(self.project_a)
+        facts = AuthorizationFacts(
+            user_active=True, participant_active=True,
+            participant_id=self.project_b, participant_user_id=self.project_a,
+            participant_project_id=self.project_a, direct_grant_valid=True,
+            grant_project_id=self.project_a,
+            grant_permission_code="contribution_input.create_own",
+        )
+        with self.assertRaises(CommandError):
+            AuthorizationGuard().require(
+                actor, self.project_a, "contribution_input.create_own", facts,
+                subject_participant_id=self.input_a, own_subject_only=True,
+            )
+
+    def test_authorization_guard_accepts_exact_delegation(self):
+        actor = ActorContext(self.project_a)
+        delegation = DelegationFacts(
+            delegation_id=self.input_b, delegator_user_id=self.project_b,
+            delegate_user_id=self.project_a, project_id=self.project_a,
+            permission_code="contribution_input.create_for_other",
+            object_id=None, active=True, source_grant_valid=True,
+        )
+        facts = AuthorizationFacts(
+            user_active=True, participant_active=True,
+            participant_id=self.input_a, participant_user_id=self.project_a,
+            participant_project_id=self.project_a, direct_grant_valid=False,
+            grant_project_id=self.project_a,
+            grant_permission_code="contribution_input.create_for_other",
+            delegation=delegation,
+        )
+        result = AuthorizationGuard().require(
+            actor, self.project_a, "contribution_input.create_for_other", facts,
+            delegation_allowed=True,
+        )
+        self.assertEqual(result, self.input_b)
+
+    def test_authorization_guard_denies_inactive_or_mismatched_delegation(self):
+        actor = ActorContext(self.project_a)
+        delegation = DelegationFacts(
+            delegation_id=self.input_b, delegator_user_id=self.project_b,
+            delegate_user_id=self.project_a, project_id=self.project_a,
+            permission_code="contribution_input.create_own",
+            object_id=None, active=False, source_grant_valid=True,
+        )
+        facts = AuthorizationFacts(
+            user_active=True, participant_active=True,
+            participant_id=self.input_a, participant_user_id=self.project_a,
+            participant_project_id=self.project_a, direct_grant_valid=False,
+            grant_project_id=self.project_a,
+            grant_permission_code="contribution_input.create_for_other",
+            delegation=delegation,
+        )
+        with self.assertRaises(CommandError):
+            AuthorizationGuard().require(
+                actor, self.project_a, "contribution_input.create_for_other", facts,
+                delegation_allowed=True,
+            )
+
+
+
 if __name__ == "__main__":
     unittest.main()
