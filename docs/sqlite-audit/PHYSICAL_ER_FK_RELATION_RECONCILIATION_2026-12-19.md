@@ -594,3 +594,155 @@ These are centralized ACL-command requirements already described in the spec; th
 ### 16.3. Disposition
 
 This pass confirms the base structural mapping for all 14 Identity/ACL subject tables and identifies the outstanding declarative and command-level boundaries. It does not close the active membership gap, temporal overlap enforcement, runtime ACL, or polymorphic AuditEvent checks. Full field-by-field parity and MySQL 8.4 validation remain outstanding. B-02 remains OPEN. No SQLite schema changes were made.
+
+
+## 17. Project decisions, profiles, Evidence and Governance — row-level family pass
+
+This pass compares the current SQLite table definitions, indexes and trigger inventory with the corresponding sections of `CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md` and the Logical ER / Integrity Matrix. It covers the remaining subject tables in this family. “MATCH” below means the inspected declarative structure matches the stated shape; it does not imply MySQL 8.4 validation.
+
+### 17.1. ProjectDecisionParticipant
+
+**MATCH — declarative structure.**
+- All eight specified columns are present with expected nullability and SQLite UUID/timestamp/text representations.
+- Both scoped composite FKs are present: (project_id, project_decision_id) and (project_id, project_participant_id).
+- Candidate key UNIQUE(project_id, project_decision_participant_id) and pair uniqueness UNIQUE(project_decision_id, project_participant_id) are present.
+- acknowledgement_status is closed to NOT_REQUIRED/PENDING/ACKNOWLEDGED/DISAGREED; CHECK ties acknowledged_at presence to ACKNOWLEDGED/DISAGREED.
+
+**COMMAND-LEVEL.**
+- Status transition legality, actor authority and any immutability after acknowledgement are not proved by the row CHECKs. The specification assigns exact transitions to the command. No dedicated trigger was found for this table.
+
+### 17.2. ContributionInputProfileAssignment
+
+**MATCH — declarative structure.**
+- All eight columns, candidate key, two same-Project composite FKs, assigned_by_user FK and positive interval CHECK are present.
+- Partial UNIQUE index `ux_contribution_input_profile_assignment_current` on contribution_input_id WHERE valid_to IS NULL enforces at most one current assignment per Input.
+
+**COMMAND-LEVEL.**
+- Non-overlap and continuity of historical intervals are not proven by the partial UNIQUE index. The required ContributionInput anchor serialization and atomic close/open command remain necessary.
+- Assignment creation must be atomic with initial ContributionInput creation; this is not a table constraint.
+
+### 17.3. Evidence and Evidence links
+
+**MATCH — base structure.**
+- Evidence has all 12 specified columns; project and owner FKs; UNIQUE(project_id, evidence_id); checksum is a 32-byte BLOB when present.
+- size_bytes is represented as canonical unsigned decimal TEXT with a uint64 upper bound, matching the SQLite precision-preserving convention for BIGINT UNSIGNED.
+- The three specified Evidence access indexes are present: (project_id, created_at), (owner_user_id, created_at), (evidence_type, created_at).
+- ContributionInputEvidence and MeasurementEvidence each contain the supporting project_id, both scoped composite FKs, candidate key (project_id, association_id) and pair uniqueness required by their specs. The FKs prove both ends share a Project.
+
+**GAP / NEEDS DECISION — immutable Evidence metadata and deletion.**
+- The specification says Evidence must not be deleted while referenced and describes audited content-access revocation. The SQLite table has no UPDATE/DELETE trigger and no FK delete restriction is explicitly declared beyond default NO ACTION on referencing rows.
+- Referencing rows block deletion while present, but that alone does not define post-upload metadata immutability, deletion after link removal, storage-object revocation, or audit behavior. Define protected metadata fields, permitted administrative transitions, and the mandatory service/DB boundary. Do not assume the URI/key grants access.
+
+**COMMAND-LEVEL.**
+- Actual upload MIME/size validation, binary object access authorization, checksum verification, same-Project authorization and audit of revocation remain service/ACL commands, not row-local CHECKs.
+
+### 17.4. GovernancePolicy
+
+**MATCH — base keys and row shape.**
+- All 11 specified columns and candidate keys are present, including UNIQUE(project_id, version_no), UNIQUE(project_id, governance_policy_id), and UNIQUE(project_id, approved_by_decision_id).
+- The composite approval FK (project_id, approved_by_decision_id) targets GovernanceDecision in the same Project.
+- Status is constrained to DRAFT/APPROVED/PUBLISHED/REJECTED/WITHDRAWN. valid_from is required outside DRAFT; valid_to must be later than valid_from.
+- Policy lifecycle/content trigger guards exist. The approved-content guard permits the documented status-only APPROVED → PUBLISHED transition and the controlled PUBLISHED valid_to closure; terminal lifecycle deletion is guarded.
+
+**GAP / NEEDS DECISION — JSON schema_version is not enforced by SQLite.**
+- The physical specification requires decision_rules to be a JSON object with mandatory schema/version. Current SQLite CHECK validates only json_valid(...) and root type object. It does not require schema_version or validate its value/type.
+- PT-04 must define the exact decision_rules schema and version contract; then align CHECK/command validation and positive/negative tests. Do not invent required keys before the schema decision.
+
+**COMMAND-LEVEL.**
+- Policy interval non-overlap, valid approval decision state/result, approval under a previously effective Policy, and atomic closure of the previous Policy are cross-row command invariants. The same-Project FK alone does not prove these predicates.
+
+### 17.5. VotingWeightAssignment
+
+**MATCH — base columns and interval shape.**
+- All eight specified columns and both user/participant FKs are present.
+- valid_to > valid_from is checked.
+
+**GAP / NEEDS DECISION — positive weight and numeric domain.**
+- The specification requires a positive DECIMAL weight. SQLite stores weight as TEXT, but the current table has no canonical-decimal, positivity, precision, scale or magnitude CHECK. PT-02 already owns the numeric domain decision; until settled, this is an explicit gap rather than a claimed match.
+- There is no candidate key or FK carrying project_id, which is consistent with the specification's participant-derived Project scope.
+
+**COMMAND-LEVEL.**
+- Non-overlapping assignments for one ProjectParticipant require serialization under the ProjectParticipant anchor. The row CHECK does not prevent overlapping intervals.
+
+### 17.6. GovernanceDecision and GovernanceDecisionRound
+
+**MATCH — core GovernanceDecision shape.**
+- All 16 specified GovernanceDecision columns are present, including overall_voting_deadline.
+- Same-Project Policy composite FK and UNIQUE(project_id, governance_decision_id) are present.
+- Status/timestamp/result shape CHECK covers DRAFT, OPEN and CLOSED combinations; deadline ordering checks are present.
+- GovernanceDecisionRound has the specified composite PK, 1–10 round range, OPEN/CLOSED row shape, immutable opened_at/deadline trigger, OPEN → CLOSED lifecycle trigger and no-DELETE trigger.
+- Round history therefore has declarative row constraints plus explicit transition guards. The one-open-round partial unique index is not a SQLite table index in the inspected schema; verify whether the current SQLite round trigger/command provides the equivalent. The isolated MySQL GD-05 patch's generated key is separate evidence and is not proof of the SQLite implementation.
+
+**GAP / NEEDS DECISION — options JSON contract is only partially checked.**
+- Current CHECK requires root object, schema_version=1, a non-empty options array. It does not verify that every array item is an object with non-empty key and label, that keys are unique/stable, or that labels are non-empty as required by the specification.
+- The options insert/update triggers protect options from later mutation, but do not replace complete structural validation. PT-04 needs a precise JSON schema and negative tests.
+
+**GAP / NEEDS DECISION — result JSON contract is partial.**
+- Current CHECK validates root object, schema_version=1, WINNER/NO_WINNER and presence/absence of option_key. It does not prove that WINNER.option_key belongs to the original options after draw exclusions, nor does it reject all unrecognized/contradictory payload fields. The former is necessarily a command invariant; exact JSON shape/unknown-key policy needs PT-04 definition.
+
+**GAP / NEEDS DECISION — GovernanceDecision context immutability.**
+- The lifecycle trigger protects status/deadline/close fields, and dedicated triggers protect options. The trigger inventory does not show a guard freezing project_id, governance_policy_id, decision_type, subject, description or created_by_user_id after creation/opening. This is consistent with the previously recorded context-payload gap; define the freeze boundary and exact allowed changes.
+
+**COMMAND-LEVEL.**
+- Opening a Decision must atomically create the full electorate snapshot and round 1. Decision/round consistency, current_round_no progression, electorate completeness, vote deadline and result computation remain transaction command invariants.
+
+### 17.7. GovernanceElectorateEntry
+
+**MATCH — declarative structure.**
+- All eight specified columns are present.
+- Both same-Project composite FKs, candidate key UNIQUE(project_id, governance_electorate_entry_id), and UNIQUE(governance_decision_id, project_participant_id) are present.
+- eligibility_status is constrained to ELIGIBLE/NOT_ELIGIBLE.
+- UPDATE/DELETE triggers make the snapshot immutable.
+
+**GAP / NEEDS DECISION — applied_weight numeric domain.**
+- applied_weight is stored as TEXT but has no canonical-decimal, non-negative, precision/scale or magnitude CHECK. The spec requires zero for NOT_ELIGIBLE without a current assignment and a snapshot of the effective weight otherwise. PT-02 must define the domain and the command must enforce status-to-weight semantics.
+
+**COMMAND-LEVEL.**
+- Snapshot completeness, eligibility calculation, applied weight capture and denominator/numerator semantics are not proven by the FKs or immutable trigger.
+
+### 17.8. GovernanceVote
+
+**MATCH — keys and active-version uniqueness.**
+- All 14 specified columns are present.
+- Version identity UNIQUE(decision, round, participant, version_no) is present.
+- Composite FK (governance_decision_id, project_participant_id) to ElectorateEntry ensures the participant belongs to the decision snapshot.
+- Partial UNIQUE index `ux_governance_vote_current` on (decision, round, participant) WHERE valid_to IS NULL enforces one current version per logical vote.
+- valid_to > valid_from and ACTIVE/WITHDRAWN ↔ vote_value presence are checked.
+
+**GAP / NEEDS DECISION — vote history payload protection.**
+- No UPDATE/DELETE trigger exists for GovernanceVote. The partial unique index prevents duplicate current rows but does not prevent rewriting or deleting historical vote versions. The specification allows controlled closure of valid_to on a prior version, while protecting identity, vote value, actor, applied weight and creation data. Define and implement this exact field-level transition guard (or a mandatory DB/command boundary with negative tests).
+
+**GAP / NEEDS DECISION — eligibility and snapshot weight are not declaratively enforced.**
+- The composite FK proves snapshot membership but not eligibility_status=ELIGIBLE and not equality of vote.applied_weight to electorate.applied_weight. These remain command-level predicates; specify mandatory write path and negative tests.
+
+**COMMAND-LEVEL.**
+- vote_value membership in immutable options minus eliminated options, deadline checks, interval continuity/non-overlap and same-Decision anchor serialization remain command invariants. Numeric applied_weight remains PT-02.
+
+### 17.9. GovernanceRandomDraw
+
+**MATCH — base shape and history protection.**
+- All 11 specified columns are present; UNIQUE(governance_decision_id, round_no) and Decision FK are present.
+- candidates is constrained to a JSON array; draw_purpose is constrained to TIE_WINNER/ELIMINATE_OPTION.
+- UPDATE/DELETE triggers make draw records immutable.
+
+**GAP / NEEDS DECISION — candidate/result consistency is not checked.**
+- The schema does not prove selected_candidate is a member of candidates, nor that candidates are canonical/unique, nor that the draw_purpose is consistent with candidate count and round outcome. These require the PT-08 algorithm/canonicalization contract plus command validation and reproducibility tests.
+
+### 17.10. Family disposition
+
+| Table | Disposition |
+|---|---|
+| project_decision_participants | MATCH + COMMAND-LEVEL acknowledgement transitions |
+| contribution_input_profile_assignments | MATCH + COMMAND-LEVEL interval continuity/non-overlap |
+| evidence | MATCH base shape; GAP metadata immutability/deletion contract |
+| contribution_input_evidence | MATCH |
+| measurement_evidence | MATCH |
+| governance_policies | MATCH base/lifecycle; GAP JSON schema_version; COMMAND-LEVEL interval/approval predicates |
+| voting_weight_assignments | GAP numeric positivity/domain; COMMAND-LEVEL interval overlap |
+| governance_decisions | MATCH base lifecycle shape; GAP options/result JSON completeness and context immutability |
+| governance_decision_rounds | MATCH row shape/history guards; verify one-open-round SQLite enforcement |
+| governance_electorate_entries | MATCH base/snapshot immutability; GAP numeric domain; COMMAND-LEVEL eligibility/snapshot semantics |
+| governance_votes | MATCH keys/current uniqueness; GAP payload history protection; COMMAND-LEVEL eligibility/value/deadline/interval predicates |
+| governance_random_draws | MATCH base/immutability; GAP candidate/selection/algorithm contract |
+
+This pass is limited to this table family and does not complete the 53-table row-level reconciliation. It does not change SQLite schema, close B-02, or establish MySQL 8.4 compatibility/concurrency. All candidate and command-level dispositions remain visible for subsequent closure.
