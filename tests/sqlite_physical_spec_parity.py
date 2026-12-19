@@ -193,6 +193,47 @@ if not re.search(
 ):
     errors.append("ReviewerAssignment active-correction uniqueness equivalent missing")
 
+
+# Expanded admitted-scope checks (the 454 legacy source-spec rows above remain
+# a historical baseline; these fields are checked explicitly until the
+# lifecycle candidate spec is normalized into the primary five-spec inventory).
+required_columns = {
+    "agreement_contribution_rules": {
+        "shared_result_allocation_required",
+        "allocation_unit_or_currency",
+        "allocation_value_role",
+        "full_allocation_required",
+    },
+    "contribution_sources": {"shared_result_allocation_line_id"},
+    "shared_result_allocations": {
+        "shared_result_allocation_id", "project_id", "work_item_id",
+        "agreement_version_id", "agreement_contribution_rule_id",
+        "allocation_version_no", "total_value", "unit_or_currency",
+        "status", "created_by_user_id", "created_at", "confirmed_at",
+        "reason", "supersedes_allocation_id",
+    },
+    "shared_result_allocation_lines": {
+        "shared_result_allocation_line_id", "project_id",
+        "shared_result_allocation_id", "project_participant_id",
+        "contribution_input_id", "contribution_input_value_id",
+        "allocated_value", "unit_or_currency", "rationale",
+    },
+}
+for table, columns in required_columns.items():
+    missing = columns - set(tables.get(table, {}))
+    if missing:
+        errors.append(f"{table}: missing admitted-scope columns {sorted(missing)}")
+
+if "project_status_transitions" not in tables:
+    errors.append("admitted ProjectStatusTransition table missing")
+
+if not re.search(
+    r"CREATE UNIQUE INDEX IF NOT EXISTS uq_shared_result_allocation_one_confirmed\\s+"
+    r"ON shared_result_allocations\\(project_id,work_item_id\\) WHERE status='CONFIRMED'",
+    DDL,
+):
+    errors.append("Allocation one-confirmed-per-WorkItem uniqueness missing")
+
 if errors:
     raise SystemExit("\n".join(errors))
 
