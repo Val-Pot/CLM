@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
 NOW = "2026-12-19T12:00:00.000000Z"
 
+sys.path.insert(0, str(ROOT / "tools/command_layer"))
+
 from tools.command_layer.core import (
     ActorContext, CommandError, CommandExecutionPipeline, LockBackend,
 )
