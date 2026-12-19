@@ -823,6 +823,50 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
         assert_mcp_tool_error(self, result, "INTERNAL_ERROR")
 
+    async def test_mcp_command_rejects_oversized_or_deep_payload_before_dispatch(self):
+        oversized = {"value": "x" * 4097}
+        deeply_nested = {"value": "nested"}
+        for _ in range(10):
+            deeply_nested = {"nested": deeply_nested}
+        async with await self._with_client("alice-token") as client:
+            oversized_result = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.record",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": oversized,
+                },
+            )
+            deep_result = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.record",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": deeply_nested,
+                },
+            )
+        assert_mcp_tool_error(self, oversized_result, "INVALID_REQUEST")
+        assert_mcp_tool_error(self, deep_result, "INVALID_REQUEST")
+        self.assertEqual(
+            self.command_db.execute("SELECT COUNT(*) FROM command_rows").fetchone()[0], 0
+        )
+        self.assertEqual(
+            self.command_db.execute("SELECT COUNT(*) FROM command_audit").fetchone()[0], 0
+        )
+
+    async def test_mcp_query_rejects_excessive_filter_nodes_before_dispatch(self):
+        filters = {f"field_{index}": index for index in range(520)}
+        async with await self._with_client("alice-token") as client:
+            result = await client.call_tool(
+                "ci_test.query",
+                {
+                    "query_name": "ci_test.whoami",
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
+                    "filters": filters,
+                },
+            )
+        assert_mcp_tool_error(self, result, "INVALID_REQUEST")
+
     async def test_payload_cannot_smuggle_actor_or_permission(self):
         reserved_payloads = [
             {"actor_user_id": self.bob_id.hex()},
