@@ -142,3 +142,33 @@ def run_in_unit_of_work(connection: sqlite3.Connection, operation):
         result = operation(uow)
         uow.commit()
         return result
+
+
+
+class LockBackend:
+    """Minimal adapter contract consumed by LockCoordinator.
+
+    Production adapters must issue SELECT ... FOR UPDATE for Project anchors
+    and the appropriate typed rows. CI fakes may record calls only.
+    """
+
+    def lock_project_anchor(self, project_id: bytes) -> None:
+        raise NotImplementedError
+
+    def lock_resource(self, resource_type: str, resource_id: bytes) -> None:
+        raise NotImplementedError
+
+
+class LockCoordinator:
+    """Acquire a precomputed complete lock plan in the mandatory global order."""
+
+    def acquire(self, plan: LockPlan, backend: LockBackend) -> None:
+        if not isinstance(plan, LockPlan):
+            raise CommandError("INVALID_REQUEST", "a validated LockPlan is required")
+        # All Project anchors are acquired first, in canonical byte order.
+        for project_id in plan.project_ids:
+            backend.lock_project_anchor(project_id)
+        # Then each typed resource class, with IDs already deduplicated and sorted.
+        for resource_type in LOCK_ORDER:
+            for resource_id in plan.resources[resource_type]:
+                backend.lock_resource(resource_type, resource_id)
