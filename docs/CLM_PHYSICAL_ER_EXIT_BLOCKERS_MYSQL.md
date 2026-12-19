@@ -168,3 +168,9 @@ It does not prove ACL runtime integration (authority remains boolean inputs), My
 8. Only after that approval create MySQL 8.4 DDL and forward-only migrations; then run MySQL schema, transaction and concurrency tests.
 
 **Hard boundary:** this register does not authorize production MySQL DDL, migrations or MySQL test implementation before explicit Physical ER approval.
+
+Дополнительная проверка trigger bodies выявила неполную защиту payload:
+- GovernanceDecision lifecycle trigger не фиксирует project_id, governance_policy_id, decision_type, subject, description, created_by_user_id; options защищён отдельным trigger. Требуется определить freeze boundary и защитить полный immutable context.
+- ContributionInputValue INSERT/UPDATE triggers проверяют только role/unit/currency domain. Условная неизменяемость после ссылки из CONFIRMED AllocationLine и запрет DELETE не обеспечены trigger-ами.
+- GovernanceVote имеет version/current uniqueness и local CHECK, но не имеет UPDATE/DELETE guard; текущие ограничения не запрещают переписывать payload/identity.
+Эти пункты добавлены в §12 relation reconciliation report. Все три остаются GAP / NEEDS DECISION до определения exact permitted transitions и обязательной command/DB enforcement с negative tests.
