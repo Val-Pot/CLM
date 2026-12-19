@@ -208,3 +208,10 @@ Add mandatory contribution_input_value_id to SHARED_RESULT_ALLOCATION_LINES. It 
 Reuse existing ContributionInputValue.value_role; add normalized allocation_value_role to AgreementContributionRule. Do not create a parallel semantic enum. Qualitative-only inputs and independent contractual allocation bases without a matching numeric InputValue are outside PD-12 MVP.
 
 This makes exact source provenance available for both active recognition caps: against AllocationLine.allocated_value and against the referenced InputValue.value. PT-03 lock closure, decimal precision/scale and DDL remain open.
+
+
+## PD-12 source FK and PT-03 — candidate physical mapping revised
+
+SHARED_RESULT_ALLOCATION_LINES gains mandatory contribution_input_value_id BINARY(16). Add/use UNIQUE(contribution_input_id, contribution_input_value_id) on contribution_input_values and composite FK (contribution_input_id, contribution_input_value_id) from AllocationLine. This proves exact InputValue ownership without duplicating a polymorphic reference. Add allocation_value_role VARCHAR(64) ASCII to agreement_contribution_rules; reuse the existing InputValue.value_role code domain. Enabled allocation rules require one role and one unit/currency; each referenced InputValue must match both. Role/unit semantic matching is a command check.
+
+No PT-03 whitelist extension: Allocation/AllocationLine are not persistent lock resources. Every mutation and recognition command starts with Project anchor; then locks the relevant InputValue using the existing typed lock class and order. Confirmed Allocation/AllocationLine are immutable. Aggregate checks run as current/locking reads under the Project anchor. This candidate mapping still requires MySQL 8.4 DDL validation.
