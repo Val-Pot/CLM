@@ -488,3 +488,10 @@ The MVP scope is one scalar allocation pool per WorkItem. The following requirem
 | Recognition caps | Active recognized amount sourced from a line <= that line's `allocated_value`; active recognition sourced from a ContributionInputValue <= that InputValue's value. Both are independent transactional aggregate checks. |
 
 Distinct independently allocated components must be separate WorkItems; no component table or parent grouping is introduced by this MVP decision. Exact numeric semantic family/p/s, rule storage, partial allocation/carry-forward and PT-03 lock order remain open. Do not create DDL or claim runtime enforcement until those gates are closed.
+
+
+## PD-12 transactional integrity and PT-03 mapping
+
+For every PD-12 command, lock the Project serialization anchor first. Do not add SHARED_RESULT_ALLOCATION or SHARED_RESULT_ALLOCATION_LINE to the persistent PT-03 typed lock whitelist. Allocation rows are project-scoped and protected by the mandatory Project anchor; confirmed Allocation/AllocationLine are immutable. For AllocationLine creation/confirmation and Contribution recognition, lock the referenced CONTRIBUTION_INPUT_VALUE after the Project anchor in the existing PT-03 order. Read the relevant Allocation/AllocationLine and aggregate totals using current/locking reads after acquiring the required locks.
+
+The transaction must enforce three separate caps: (1) sum of AllocationLine.allocated_value ≤ Allocation.total_value (equality only when full_allocation_required); (2) active ContributionSource recognition linked to one AllocationLine ≤ that line's allocated_value; (3) active ContributionSource recognition for one ContributionInputValue ≤ that InputValue.value. Caps (2) and (3) are independent and checked in the same recognition command. Confirmed Allocation/lines cannot be edited; revision creates a new Allocation version. The WorkLogCorrection impact on an AllocationLine's source basis remains a separate dependency-closure question.
