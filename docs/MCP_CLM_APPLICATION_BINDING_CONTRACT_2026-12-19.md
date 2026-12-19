@@ -409,3 +409,21 @@ Evidence:
 Run #452 failed because the test's expected tool-name set had not yet been updated for the
 two newly registered CI fixtures. The assertion was corrected in the following commit;
 Run #453 validates the corrected test and implementation together.
+
+
+## 15. CI validation — reject client-supplied authorization context
+
+The CI MCP adapter's recursive reserved-field guard now rejects caller-supplied actor,
+submitter, role, permission, grant, and delegation context keys, including nested fields.
+Negative tests cover actor/submitter IDs, role and role-assignment IDs, permission IDs,
+grant IDs/scopes, delegation IDs/scopes, and nested trusted-identity data. Rejected calls
+must produce `INVALID_REQUEST` MCP tool errors and must not create business or audit rows.
+
+Evidence:
+- GitHub Actions Run #454: https://github.com/Val-Pot/CLM/actions/runs/50541497291 — SUCCESS.
+- MCP SDK/HTTP suite: 25 tests passed.
+- Full ACL test discovery: 131 tests passed.
+
+This guard is defense-in-depth at the CI transport adapter. The application layer remains
+responsible for resolving and validating every business selector and authorization fact
+from current server-side records.
