@@ -1294,3 +1294,15 @@ One append-only AuditEvent decision per Correction/AllocationLine pair is requir
 The exact affected-line set is snapshotted at review-open through one system-authored append-only AuditEvent per discovered effective CONFIRMED AllocationLine, action_code `work_log_correction.allocation_source.discovered`. Reviewer decisions are separate events. The close command validates decision coverage against this immutable snapshot, not a recomputed current effective-allocation set.
 
 Normal allocation create/edit/confirm/revise commands against a ContributionInput in an active correction closure are blocked. A narrowly scoped correction-remediation command is allowed only with the same correction_id and a prior `impact_detected` Reviewer decision for a discovered line. It may supersede/withdraw the affected effective Allocation and create a replacement version using valid InputValues. It acquires Project anchor and relevant PT-03 InputValue locks, verifies the correction and decision, and emits a separate allocation audit event. Replacement lines are not added to the original snapshot. Close requires every discovered line to have exactly one Reviewer decision and every impact-detected source Allocation to be no longer effective CONFIRMED.
+
+
+## 18. PD-12 MVP — confirmed structural refinements
+
+The following structural refinements are USER CONFIRMED for the MVP:
+- Allocation series is identified by `(project_id, work_item_id)`; at most one effective CONFIRMED Allocation per WorkItem.
+- `allocation_ratio` is not stored; a display ratio is derived from `allocated_value / total_value`.
+- Remainder is not stored or carried forward; it is derived as `total_value - SUM(allocated_value)`. If full allocation is required, the remainder must be zero at confirmation.
+- No unit/currency conversion or aliases are performed; rule, pool, line and exact source InputValue must match by exact code.
+- SQLite stores exact decimal values as canonical TEXT and arithmetic is performed with Python Decimal, never SQLite REAL.
+
+The permitted `value_role` codes, unit/currency catalogue and numeric magnitude/scale boundaries remain open. These decisions do not imply that the Allocation tables have been admitted to the current SQLite schema.
