@@ -690,19 +690,28 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(query.structured_content["data"]["label"], "read-only-fixture")
 
     async def test_payload_cannot_smuggle_actor_or_permission(self):
+        reserved_payloads = [
+            {"actor_user_id": self.bob_id.hex()},
+            {"submitter_user_id": self.bob_id.hex()},
+            {"role_id": "forged-role"},
+            {"permission_code": "admin"},
+            {"grant_id": "forged-grant"},
+            {"grant_scope": "PROJECT"},
+            {"delegation_id": "forged-delegation"},
+            {"delegation_scope": "OBJECT"},
+            {"metadata": {"trusted_identity": "forged"}},
+        ]
         async with await self._with_client("alice-token") as client:
-            result = await client.call_tool(
-                "ci_test.command",
-                {
-                    "command_name": "ci_test.record",
-                    "project_id": str(uuid.UUID(bytes=self.project_id)),
-                    "payload": {
-                        "value": "forged",
-                        "actor_user_id": self.bob_id.hex(),
+            for reserved_fields in reserved_payloads:
+                result = await client.call_tool(
+                    "ci_test.command",
+                    {
+                        "command_name": "ci_test.record",
+                        "project_id": str(uuid.UUID(bytes=self.project_id)),
+                        "payload": {"value": "forged", **reserved_fields},
                     },
-                },
-            )
-        self.assertTrue(result.is_error)
+                )
+                assert_mcp_tool_error(self, result, "INVALID_REQUEST")
         self.assertEqual(
             self.command_db.execute("SELECT COUNT(*) FROM command_rows").fetchone()[0], 0
         )
