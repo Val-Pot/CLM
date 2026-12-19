@@ -500,8 +500,13 @@ class CommandDispatcher:
             raise CommandError("INVALID_REQUEST", "a CommandRequest is required")
         if not isinstance(actor, ActorContext):
             raise CommandError("FORBIDDEN", "trusted ActorContext is required")
-        definition = self.registry.get(request.command_name)
-        plan = definition.lock_plan_resolver(request.payload, actor, request.project_id)
+        try:
+            definition = self.registry.get(request.command_name)
+            plan = definition.lock_plan_resolver(request.payload, actor, request.project_id)
+        except CommandError:
+            raise
+        except Exception as exc:
+            raise CommandError("INTERNAL_ERROR", "command preparation failed") from exc
         if not isinstance(plan, LockPlan):
             raise CommandError("INVALID_REQUEST", "command lock resolver must return a LockPlan")
 
