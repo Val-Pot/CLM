@@ -599,3 +599,10 @@ Allocation create/edit/confirm/revise commands must reject any affected Contribu
 For each affected line, one append-only AuditEvent is permitted per Correction/line pair. Same-decision retry is idempotent; an opposite second decision is rejected. Project anchor serializes decision writes. Review close recomputes the set under current reads, requires one decision per line, and blocks on every `impact_detected` line whose Allocation remains effective CONFIRMED. Review close and review-lock release are atomic.
 
 Required MySQL 8.4 concurrency cases: allocation committed before review-open is discovered; allocation attempted after review-open is blocked; concurrent same/opposite decisions; allocation supersession racing close; missing decision and unresolved impact; rollback during close; empty affected set.
+
+
+## 20. Discovery snapshot and correction-only allocation remediation
+
+Review-open writes one system-authored append-only AuditEvent per discovered effective CONFIRMED AllocationLine using action_code `work_log_correction.allocation_source.discovered` and the same object/context tuple as the Reviewer decision events. This is the durable snapshot of the affected-line set. Reviewer decision events are separate and must match each discovered event exactly once.
+
+Normal Allocation mutations against an input held by an active WorkLogCorrection review are rejected. A single narrow remediation path is allowed only with the same correction_id and a prior `impact_detected` decision for a discovered line. It may supersede or withdraw the affected effective Allocation and create a replacement version using valid InputValues. It must use the Project anchor, existing PT-03 InputValue locks and separate audit. Replacement lines are not added to the original discovery snapshot. Close checks the discovery snapshot, decision coverage and that every impact-detected source Allocation is no longer effective CONFIRMED.
