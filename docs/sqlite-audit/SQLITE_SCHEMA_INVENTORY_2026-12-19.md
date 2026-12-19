@@ -131,3 +131,12 @@ Reproducible parse of current db/sqlite/schema.sql at commit c4881819d805b9aa7eb
 Classification: 56 admitted subject entities (53 baseline + ProjectStatusTransition + SharedResultAllocation + SharedResultAllocationLine), 3 supporting reference tables and 1 technical table. SelfAttestation is deferred. The prior 58/471/344/49/31 figures in §§1–7 are historical pre-Allocation inventory and must not be used as current counts.
 
 CI evidence: workflow run #298, ID 50501231286, completed SUCCESS on the schema/parity/test branch head. It executed DDL, checked 60 tables and FK integrity, ran physical parity and the Allocation schema probe, and completed the remaining configured SQLite/ACL tests. This is SQLite evidence only; it is not MySQL 8.4 or InnoDB concurrency evidence.
+
+
+## 13. Allocation lifecycle guard and latest CI — 2026-12-19
+
+The Allocation derivative gained an explicit status-transition guard: DRAFT may remain DRAFT or move to CONFIRMED/WITHDRAWN; CONFIRMED may move to SUPERSEDED/WITHDRAWN; SUPERSEDED and WITHDRAWN are terminal. Payload immutability remains enforced separately.
+
+Current syntactic counts remain 60 tables, 499 columns, 367 table-level constraints, 50 explicit indexes and 169 FK constraints. Trigger count is now **40** (previous §12 snapshot of 39 predates the lifecycle status guard).
+
+Latest validation: GitHub Actions run #301, ID 50501368175, commit 6b2ef7e4337f20d3e7cd4ce20e4c8b1b7b243c6f — SUCCESS. All configured workflow steps passed, including expanded parity and scoped Allocation / ProjectStatusTransition FK probes.
