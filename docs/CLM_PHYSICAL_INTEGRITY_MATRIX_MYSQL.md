@@ -435,3 +435,19 @@ No runtime concurrency test has been executed. These are acceptance scenarios fo
 - PT-11 remains a candidate physical design: generated active key + UNIQUE, nullable composite FK/CHECK feasibility, cross-Project negative tests and reviewer lifecycle race tests are still pending.
 - No MySQL production DDL or runtime tests have been created/executed.
 
+
+
+## 11. Новые логические сущности, ожидающие физического отображения
+
+Текущая логическая ER содержит четыре сущности, которые ещё не представлены в этой матрице и каталоге физических таблиц:
+
+| Logical Entity | Physical candidate | Required integrity analysis | Status |
+|---|---|---|---|
+| PROJECT_STATUS_TRANSITION | project_status_transitions | Same-Project FK; from_status/to_status domain; actor identity and authorization; atomic compare-and-set against Project.status; append-only transition history | OPEN |
+| SELF_ATTESTATION | self_attestations | Same-Project/participant ownership; actor and target identity; allowed lifecycle; no Contribution/VerificationRecord/Acceptance/LedgerEntry side effects | OPEN |
+| SHARED_RESULT_ALLOCATION | shared_result_allocations | Project and agreement/rule context; allocation lifecycle; parent result identity; aggregate allocation invariants | OPEN |
+| SHARED_RESULT_ALLOCATION_LINE | shared_result_allocation_lines | Same-Project FK to allocation and ContributionInput/Value or agreed target; unit/currency compatibility; sum/partial/remaining allocation rules; duplicate line prevention | OPEN |
+
+Эти записи не считаются физически спроектированными. До DDL необходимо получить актуальные полные атрибуты из ER, уточнить MVP inclusion и определить declarative constraints versus transactional command checks. Для PD-12 не предполагать равное распределение, автоматическое распределение или полное исчерпание исходной величины без отдельного подтверждённого правила.
+
+Дополнительно `governance_decision_rounds` присутствует в каталоге, но должна получить отдельную проверку поколоночной спецификации и покрытия в предыдущем аудите; не засчитывать её в подтверждённое покрытие до выполнения этой работы.
