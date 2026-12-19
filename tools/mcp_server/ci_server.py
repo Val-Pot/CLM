@@ -241,6 +241,9 @@ class CIBearerAuthMiddleware:
         except CommandError:
             await self._reject(send, 403, "insufficient_scope", "Identity is not mapped")
             return
+        except Exception:
+            await self._reject(send, 503, "server_error", "Authentication service temporarily unavailable")
+            return
 
         # ASGI scope is per request. Copy state before adding trusted identity data.
         request_scope = dict(scope)
