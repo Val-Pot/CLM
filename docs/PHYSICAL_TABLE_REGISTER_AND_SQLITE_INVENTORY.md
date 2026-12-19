@@ -78,3 +78,12 @@ Required reconciliation:
 4. keep SelfAttestation deferred and absent from MVP schema.
 
 No MySQL DDL/migration authorization is implied.
+
+
+## 7. SQLite schema after Allocation admission — 2026-12-19
+
+The current derivative schema now has **60 CREATE TABLE definitions**: the previous 58 plus shared_result_allocations and shared_result_allocation_lines. The admitted Physical ER subject scope is 56 entities: the baseline 53 plus project_status_transitions, shared_result_allocations, and shared_result_allocation_lines. self_attestations is deferred and absent.
+
+The two counts differ because the SQLite schema also contains three supporting reference tables and one technical lock table. The current arithmetic is 60 = 56 + 3 + 1.
+
+This is an executable SQLite structural implementation, not final Physical ER approval or MySQL compatibility evidence. Decimal aggregates, cross-row recognition caps, ACL/write-path control, PT-03 locking and MySQL InnoDB concurrency remain open.
