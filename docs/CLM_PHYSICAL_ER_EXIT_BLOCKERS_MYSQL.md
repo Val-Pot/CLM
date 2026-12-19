@@ -251,3 +251,12 @@ Owner-confirmed admitted MVP subject scope is 56 entities: the original 53 plus 
 CI workflow run #298 / ID 50501231286: SUCCESS. DDL execution, table count, integrity check, FK check, expanded parity, Allocation schema probe, UUID, semantic, Project lifecycle, review-closure, governance and ACL checks all passed.
 
 B-01 remains PARTIALLY CLOSED pending complete cross-document inventory reconciliation and index/trigger inventory alignment. B-02 remains OPEN pending full 56-entity field/key/FK/UNIQUE/CHECK/index/trigger and command/write-path reconciliation. PD-12 aggregate predicates, numeric p/s/ranges, recognition caps, ACL boundary, PT-03 locking and MySQL 8.4 concurrency are not proven by SQLite CI. No production MySQL DDL/migration is authorized.
+
+
+## 8. Latest Allocation lifecycle and scoped-FK validation — 2026-12-19
+
+A dedicated SQLite trigger now rejects invalid Allocation status transitions. Allowed transitions are DRAFT → CONFIRMED/WITHDRAWN, CONFIRMED → SUPERSEDED/WITHDRAWN, with terminal SUPERSEDED/WITHDRAWN states. Payload immutability is independently enforced.
+
+The Allocation schema probe now asserts exact composite FK tuples for Allocation→WorkItem, Allocation→AgreementContributionRule, AllocationLine→Allocation, AllocationLine→ContributionInput/Participant, AllocationLine→ContributionInputValue, ContributionSource→AllocationLine, and ProjectStatusTransition→ProjectDecision/GovernanceDecision.
+
+GitHub Actions run #301 (ID 50501368175) completed SUCCESS; all workflow steps passed. Current SQLite inventory: 60 tables, 499 columns, 367 table-level constraints, 50 indexes, 40 triggers, 169 FKs. B-01 remains PARTIALLY CLOSED and B-02 remains OPEN. This CI is SQLite evidence only, not MySQL/InnoDB concurrency proof.
