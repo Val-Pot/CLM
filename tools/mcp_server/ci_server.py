@@ -10,6 +10,7 @@ import json
 from typing import Mapping, Protocol
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
 
 from tools.command_layer.core import ActorContext, CommandError, canonical_uuid_bytes
 
@@ -213,8 +214,6 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
     The registered ci_test.* tools are test fixtures, not production allow-list
     entries. The default server factory above continues to expose zero tools.
     """
-    from mcp.server.mcpserver import Context
-
     from tools.command_layer.core import CommandEndpoint, CommandRequest
     from tools.command_layer.query import QueryEndpoint, QueryRequest, ReadModel
 
