@@ -282,13 +282,20 @@ CREATE TABLE IF NOT EXISTS agreement_contribution_rules (
   measurement_required INTEGER NOT NULL CHECK (measurement_required IN (0,1)),
   acceptance_required INTEGER NOT NULL CHECK (acceptance_required IN (0,1)),
   valuation_required INTEGER NOT NULL CHECK (valuation_required IN (0,1)),
+  shared_result_allocation_required INTEGER NOT NULL DEFAULT 0 CHECK (shared_result_allocation_required IN (0,1)),
+  allocation_unit_or_currency TEXT COLLATE BINARY CHECK (allocation_unit_or_currency IS NULL OR (length(allocation_unit_or_currency)<=64 AND allocation_unit_or_currency NOT GLOB '*[^ -~]*')),
+  allocation_value_role TEXT COLLATE BINARY CHECK (allocation_value_role IS NULL OR (length(allocation_value_role)<=64 AND allocation_value_role NOT GLOB '*[^ -~]*')),
+  full_allocation_required INTEGER NOT NULL DEFAULT 0 CHECK (full_allocation_required IN (0,1)),
   rule_parameters TEXT CHECK (rule_parameters IS NULL OR (json_valid(rule_parameters) AND json_type(rule_parameters)='object')),
   PRIMARY KEY (agreement_contribution_rule_id),
   FOREIGN KEY (agreement_version_id) REFERENCES agreement_versions (agreement_version_id),
   FOREIGN KEY (contribution_type_id) REFERENCES contribution_types (contribution_type_id),
   FOREIGN KEY (method_version_id) REFERENCES method_versions (method_version_id),
   UNIQUE (agreement_version_id, contribution_type_id),
-  CHECK (measurement_required=0 OR method_version_id IS NOT NULL)
+  UNIQUE (agreement_version_id, agreement_contribution_rule_id),
+  CHECK (measurement_required=0 OR method_version_id IS NOT NULL),
+  CHECK ((shared_result_allocation_required=0 AND allocation_unit_or_currency IS NULL AND allocation_value_role IS NULL AND full_allocation_required=0)
+      OR (shared_result_allocation_required=1 AND allocation_unit_or_currency IS NOT NULL AND allocation_value_role IS NOT NULL))
 );
 
 CREATE TABLE IF NOT EXISTS contribution_inputs (
@@ -307,6 +314,7 @@ CREATE TABLE IF NOT EXISTS contribution_inputs (
   PRIMARY KEY (contribution_input_id),
   UNIQUE (project_id, contribution_input_id),
   UNIQUE (project_participant_id, contribution_input_id),
+  UNIQUE (project_id, contribution_input_id, project_participant_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
   FOREIGN KEY (agreement_contribution_rule_id) REFERENCES agreement_contribution_rules (agreement_contribution_rule_id),
@@ -457,6 +465,152 @@ CREATE TABLE IF NOT EXISTS work_items (
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
 );
+
+CREATE TABLE IF NOT EXISTS shared_result_allocations (
+  shared_result_allocation_id BLOB NOT NULL CHECK (typeof(shared_result_allocation_id)='blob' AND length(shared_result_allocation_id)=16),
+  project_id BLOB NOT NULL CHECK (typeof(project_id)='blob' AND length(project_id)=16),
+  work_item_id BLOB NOT NULL CHECK (typeof(work_item_id)='blob' AND length(work_item_id)=16),
+  agreement_version_id BLOB NOT NULL CHECK (typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  agreement_contribution_rule_id BLOB NOT NULL CHECK (typeof(agreement_contribution_rule_id)='blob' AND length(agreement_contribution_rule_id)=16),
+  allocation_version_no INTEGER NOT NULL CHECK (allocation_version_no>0 AND allocation_version_no<=4294967295),
+  total_value TEXT NOT NULL CHECK (length(total_value)>0),
+  unit_or_currency TEXT COLLATE BINARY NOT NULL CHECK (length(unit_or_currency)>0 AND length(unit_or_currency)<=64 AND unit_or_currency NOT GLOB '*[^ -~]*'),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IN ('DRAFT','CONFIRMED','SUPERSEDED','WITHDRAWN')),
+  created_by_user_id BLOB NOT NULL CHECK (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  confirmed_at TEXT CHECK (confirmed_at IS NULL OR (length(confirmed_at)=27 AND confirmed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z')),
+  reason TEXT NOT NULL CHECK (length(trim(reason))>0),
+  supersedes_allocation_id BLOB CHECK (supersedes_allocation_id IS NULL OR (typeof(supersedes_allocation_id)='blob' AND length(supersedes_allocation_id)=16)),
+  PRIMARY KEY (shared_result_allocation_id),
+  UNIQUE (project_id, shared_result_allocation_id),
+  UNIQUE (project_id, work_item_id, allocation_version_no),
+  UNIQUE (supersedes_allocation_id),
+  FOREIGN KEY (project_id, work_item_id) REFERENCES work_items (project_id, work_item_id),
+  FOREIGN KEY (agreement_version_id, agreement_contribution_rule_id) REFERENCES agreement_contribution_rules (agreement_version_id, agreement_contribution_rule_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  FOREIGN KEY (project_id, supersedes_allocation_id) REFERENCES shared_result_allocations (project_id, shared_result_allocation_id),
+  CHECK (supersedes_allocation_id IS NULL OR supersedes_allocation_id<>shared_result_allocation_id),
+  CHECK ((status='CONFIRMED' AND confirmed_at IS NOT NULL) OR (status<>'CONFIRMED' AND confirmed_at IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_shared_result_allocation_one_confirmed
+  ON shared_result_allocations(project_id,work_item_id) WHERE status='CONFIRMED';
+
+CREATE TABLE IF NOT EXISTS shared_result_allocation_lines (
+  shared_result_allocation_line_id BLOB NOT NULL CHECK (typeof(shared_result_allocation_line_id)='blob' AND length(shared_result_allocation_line_id)=16),
+  project_id BLOB NOT NULL CHECK (typeof(project_id)='blob' AND length(project_id)=16),
+  shared_result_allocation_id BLOB NOT NULL CHECK (typeof(shared_result_allocation_id)='blob' AND length(shared_result_allocation_id)=16),
+  project_participant_id BLOB NOT NULL CHECK (typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  contribution_input_id BLOB NOT NULL CHECK (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16),
+  contribution_input_value_id BLOB NOT NULL CHECK (typeof(contribution_input_value_id)='blob' AND length(contribution_input_value_id)=16),
+  allocated_value TEXT NOT NULL CHECK (length(allocated_value)>0),
+  unit_or_currency TEXT COLLATE BINARY NOT NULL CHECK (length(unit_or_currency)>0 AND length(unit_or_currency)<=64 AND unit_or_currency NOT GLOB '*[^ -~]*'),
+  rationale TEXT NOT NULL CHECK (length(trim(rationale))>0),
+  PRIMARY KEY (shared_result_allocation_line_id),
+  UNIQUE (shared_result_allocation_id,contribution_input_id),
+  UNIQUE (contribution_input_id,shared_result_allocation_line_id),
+  FOREIGN KEY (project_id,shared_result_allocation_id) REFERENCES shared_result_allocations(project_id,shared_result_allocation_id),
+  FOREIGN KEY (project_id,project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
+  FOREIGN KEY (project_id,contribution_input_id,project_participant_id) REFERENCES contribution_inputs(project_id,contribution_input_id,project_participant_id),
+  FOREIGN KEY (contribution_input_id,contribution_input_value_id) REFERENCES contribution_input_values(contribution_input_id,contribution_input_value_id)
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_rule_insert
+BEFORE INSERT ON shared_result_allocations
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1 FROM agreement_contribution_rules r
+  WHERE r.agreement_version_id=NEW.agreement_version_id
+    AND r.agreement_contribution_rule_id=NEW.agreement_contribution_rule_id
+    AND r.shared_result_allocation_required=1
+    AND r.allocation_unit_or_currency=NEW.unit_or_currency
+)
+BEGIN SELECT RAISE(ABORT,'allocation must use an enabled matching agreement rule and dimension'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_rule_update
+BEFORE UPDATE OF agreement_version_id,agreement_contribution_rule_id,unit_or_currency,project_id,work_item_id ON shared_result_allocations
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1 FROM agreement_contribution_rules r
+  WHERE r.agreement_version_id=NEW.agreement_version_id
+    AND r.agreement_contribution_rule_id=NEW.agreement_contribution_rule_id
+    AND r.shared_result_allocation_required=1
+    AND r.allocation_unit_or_currency=NEW.unit_or_currency
+)
+BEGIN SELECT RAISE(ABORT,'allocation must use an enabled matching agreement rule and dimension'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_line_domain_insert
+BEFORE INSERT ON shared_result_allocation_lines
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM shared_result_allocations a
+  JOIN agreement_contribution_rules r ON r.agreement_version_id=a.agreement_version_id
+    AND r.agreement_contribution_rule_id=a.agreement_contribution_rule_id
+  JOIN contribution_inputs ci ON ci.contribution_input_id=NEW.contribution_input_id
+  JOIN contribution_input_values iv ON iv.contribution_input_id=ci.contribution_input_id
+    AND iv.contribution_input_value_id=NEW.contribution_input_value_id
+  WHERE a.shared_result_allocation_id=NEW.shared_result_allocation_id
+    AND a.project_id=NEW.project_id
+    AND a.status='DRAFT'
+    AND ci.project_id=NEW.project_id
+    AND ci.project_participant_id=NEW.project_participant_id
+    AND ci.agreement_contribution_rule_id=a.agreement_contribution_rule_id
+    AND iv.value_role=r.allocation_value_role
+    AND COALESCE(iv.unit,iv.currency_code)=NEW.unit_or_currency
+    AND a.unit_or_currency=NEW.unit_or_currency
+)
+BEGIN SELECT RAISE(ABORT,'allocation line source, participant, rule or dimension mismatch'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_line_domain_update
+BEFORE UPDATE ON shared_result_allocation_lines
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM shared_result_allocations a
+  JOIN agreement_contribution_rules r ON r.agreement_version_id=a.agreement_version_id
+    AND r.agreement_contribution_rule_id=a.agreement_contribution_rule_id
+  JOIN contribution_inputs ci ON ci.contribution_input_id=NEW.contribution_input_id
+  JOIN contribution_input_values iv ON iv.contribution_input_id=ci.contribution_input_id
+    AND iv.contribution_input_value_id=NEW.contribution_input_value_id
+  WHERE a.shared_result_allocation_id=NEW.shared_result_allocation_id
+    AND a.project_id=NEW.project_id
+    AND a.status='DRAFT'
+    AND ci.project_id=NEW.project_id
+    AND ci.project_participant_id=NEW.project_participant_id
+    AND ci.agreement_contribution_rule_id=a.agreement_contribution_rule_id
+    AND iv.value_role=r.allocation_value_role
+    AND COALESCE(iv.unit,iv.currency_code)=NEW.unit_or_currency
+    AND a.unit_or_currency=NEW.unit_or_currency
+)
+BEGIN SELECT RAISE(ABORT,'allocation line source, participant, rule or dimension mismatch'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_confirmed_immutable
+BEFORE UPDATE ON shared_result_allocations
+FOR EACH ROW
+WHEN OLD.status IN ('CONFIRMED','SUPERSEDED','WITHDRAWN')
+ AND NOT (OLD.status='CONFIRMED' AND NEW.status IN ('SUPERSEDED','WITHDRAWN')
+   AND NEW.shared_result_allocation_id=OLD.shared_result_allocation_id
+   AND NEW.project_id=OLD.project_id AND NEW.work_item_id=OLD.work_item_id
+   AND NEW.agreement_version_id=OLD.agreement_version_id
+   AND NEW.agreement_contribution_rule_id=OLD.agreement_contribution_rule_id
+   AND NEW.allocation_version_no=OLD.allocation_version_no
+   AND NEW.total_value=OLD.total_value AND NEW.unit_or_currency=OLD.unit_or_currency
+   AND NEW.created_by_user_id=OLD.created_by_user_id AND NEW.created_at=OLD.created_at
+   AND NEW.reason=OLD.reason AND NEW.supersedes_allocation_id IS OLD.supersedes_allocation_id
+   AND NEW.confirmed_at=OLD.confirmed_at)
+BEGIN SELECT RAISE(ABORT,'confirmed allocation history is immutable except lifecycle status'); END;
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_no_delete
+BEFORE DELETE ON shared_result_allocations
+FOR EACH ROW WHEN OLD.status<>'DRAFT'
+BEGIN SELECT RAISE(ABORT,'effective allocation history cannot be deleted'); END;
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_line_confirmed_immutable
+BEFORE UPDATE ON shared_result_allocation_lines
+FOR EACH ROW WHEN EXISTS (SELECT 1 FROM shared_result_allocations a WHERE a.shared_result_allocation_id=OLD.shared_result_allocation_id AND a.status<>'DRAFT')
+BEGIN SELECT RAISE(ABORT,'confirmed allocation lines are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_line_no_delete
+BEFORE DELETE ON shared_result_allocation_lines
+FOR EACH ROW WHEN EXISTS (SELECT 1 FROM shared_result_allocations a WHERE a.shared_result_allocation_id=OLD.shared_result_allocation_id AND a.status<>'DRAFT')
+BEGIN SELECT RAISE(ABORT,'confirmed allocation lines cannot be deleted'); END;
 
 CREATE TABLE IF NOT EXISTS work_logs (
   work_log_id BLOB NOT NULL CHECK (work_log_id IS NULL OR (typeof(work_log_id)='blob' AND length(work_log_id)=16)),
@@ -1006,11 +1160,14 @@ CREATE TABLE IF NOT EXISTS contribution_sources (
   allocated_value TEXT,
   unit TEXT COLLATE BINARY CHECK (unit IS NULL OR length(unit)<=64) CHECK (unit IS NULL OR unit NOT GLOB '*[^ -~]*'),
   source_role TEXT COLLATE BINARY NOT NULL CHECK (source_role IS NULL OR length(source_role)<=64) CHECK (source_role IS NULL OR source_role NOT GLOB '*[^ -~]*'),
+  shared_result_allocation_line_id BLOB CHECK (shared_result_allocation_line_id IS NULL OR (typeof(shared_result_allocation_line_id)='blob' AND length(shared_result_allocation_line_id)=16)),
   PRIMARY KEY (contribution_source_id),
   FOREIGN KEY (contribution_id) REFERENCES contributions (contribution_id),
   FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
   FOREIGN KEY (contribution_input_id, contribution_input_value_id) REFERENCES contribution_input_values (contribution_input_id, contribution_input_value_id),
-  CHECK ((contribution_input_value_id IS NULL AND allocated_value IS NULL AND unit IS NULL) OR (contribution_input_value_id IS NOT NULL AND allocated_value IS NOT NULL AND unit IS NOT NULL))
+  FOREIGN KEY (contribution_input_id, shared_result_allocation_line_id) REFERENCES shared_result_allocation_lines (contribution_input_id, shared_result_allocation_line_id),
+  CHECK ((contribution_input_value_id IS NULL AND allocated_value IS NULL AND unit IS NULL) OR (contribution_input_value_id IS NOT NULL AND allocated_value IS NOT NULL AND unit IS NOT NULL)),
+  CHECK (shared_result_allocation_line_id IS NULL OR contribution_input_value_id IS NOT NULL)
 );
 
 CREATE TABLE IF NOT EXISTS contribution_valuations (
