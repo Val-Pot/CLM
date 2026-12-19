@@ -410,34 +410,34 @@ class CommandExecutionPipeline:
             raise CommandError("INVALID_REQUEST", "object resolver must be callable")
 
         with SQLiteUnitOfWork(connection) as uow:
-            backend = lock_backend_factory(uow)
-            self.lock_coordinator.acquire_project_anchors(plan, backend)
-            resolved_subject_id = (
-                subject_participant_id_resolver(uow, actor, project_id)
-                if subject_participant_id_resolver is not None else subject_participant_id
-            )
-            resolved_object_id = (
-                object_id_resolver(uow, actor, project_id)
-                if object_id_resolver is not None else object_id
-            )
-            facts = authorization_resolver(uow, actor, project_id, permission_code)
-            delegation_id = self.authorization_guard.require(
-                actor, project_id, permission_code, facts,
-                subject_participant_id=resolved_subject_id,
-                object_id=resolved_object_id,
-                own_subject_only=own_subject_only,
-                delegation_allowed=delegation_allowed,
-            )
-            self.lock_coordinator.acquire_resources(plan, backend)
-            context = CommandExecutionContext(
-                actor=actor,
-                project_id=project_id,
-                permission_code=permission_code,
-                delegation_id=delegation_id,
-                unit_of_work=uow,
-                _pipeline_capability=_PIPELINE_CONTEXT_CAPABILITY,
-            )
             try:
+                backend = lock_backend_factory(uow)
+                self.lock_coordinator.acquire_project_anchors(plan, backend)
+                resolved_subject_id = (
+                    subject_participant_id_resolver(uow, actor, project_id)
+                    if subject_participant_id_resolver is not None else subject_participant_id
+                )
+                resolved_object_id = (
+                    object_id_resolver(uow, actor, project_id)
+                    if object_id_resolver is not None else object_id
+                )
+                facts = authorization_resolver(uow, actor, project_id, permission_code)
+                delegation_id = self.authorization_guard.require(
+                    actor, project_id, permission_code, facts,
+                    subject_participant_id=resolved_subject_id,
+                    object_id=resolved_object_id,
+                    own_subject_only=own_subject_only,
+                    delegation_allowed=delegation_allowed,
+                )
+                self.lock_coordinator.acquire_resources(plan, backend)
+                context = CommandExecutionContext(
+                    actor=actor,
+                    project_id=project_id,
+                    permission_code=permission_code,
+                    delegation_id=delegation_id,
+                    unit_of_work=uow,
+                    _pipeline_capability=_PIPELINE_CONTEXT_CAPABILITY,
+                )
                 result = handler(context)
                 audit_writer(context, result)
                 uow._commit()
@@ -446,7 +446,6 @@ class CommandExecutionPipeline:
                 raise
             except Exception as exc:
                 raise CommandError("INTERNAL_ERROR", "command execution failed") from exc
-
 
 @dataclass(frozen=True)
 class CommandRequest:
