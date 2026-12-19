@@ -1238,3 +1238,14 @@ For the MVP, one WorkItem represents at most one scalar shared-result allocation
 If a deliverable contains distinct components that require independent allocation (including components with different units/currencies or different value semantics), each component is represented by a separate WorkItem and receives its own Allocation/version series. A parent/grouping relation between such WorkItems is not introduced by this PD-12 decision and remains outside this MVP scope.
 
 Allocation versioning remains allowed: the scalar-pool restriction is not a one-row-ever restriction. A revised allocation for the same WorkItem is a new version in the same series; only one effective CONFIRMED allocation set may cover that WorkItem/result at a time. Historical versions remain immutable. This rule does not decide the still-open handling of partial recognition/carry-forward or the exact storage of the Agreement allocation rule.
+
+
+## PD-12 MVP decision — scalar value source binding
+
+**USER DECISION:** every SHARED_RESULT_ALLOCATION_LINE must reference one exact CONTRIBUTION_INPUT_VALUE belonging to its CONTRIBUTION_INPUT. Add mandatory contribution_input_value_id to AllocationLine and enforce ownership with a scoped composite FK/candidate key.
+
+Reuse the existing CONTRIBUTION_INPUT_VALUE.value_role as the semantic discriminator. Add normalized allocation_value_role to AGREEMENT_CONTRIBUTION_RULE; when shared_result_allocation_required=TRUE it is mandatory. Each rule fixes exactly one allocation_value_role and one allocation_unit_or_currency. Every AllocationLine's referenced InputValue must match both. Do not introduce a parallel allocation-value-kind enum.
+
+Qualitative-only ContributionInputs, and independent contractual allocation bases without a matching numeric ContributionInputValue, are outside PD-12 MVP. They may be supported only through a separately designed extension.
+
+This binding allows recognition to retain the exact source and enforce both independent caps: active ContributionSource recognition cannot exceed AllocationLine.allocated_value or the referenced ContributionInputValue.value. It does not make Allocation a ContributionValuation or Ledger posting. DECIMAL precision/scale and DDL remain unapproved.
