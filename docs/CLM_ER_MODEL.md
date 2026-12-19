@@ -513,11 +513,19 @@ JSON не заменяет PK/FK, проектные связи, статус, �
 - contribution_input_value_id — PK;
 - contribution_input_id — FK → CONTRIBUTION_INPUT;
 - value;
-- unit;
-- value_role;
+- unit — nullable for currency-denominated roles;
+- value_role — FK/domain code from the closed ValueRole catalogue;
 - currency_code — nullable.
 
-Один факт может иметь несколько величин. Значения с разными unit или value_role не агрегируются.
+The approved MVP ValueRole catalogue and canonical shape are specified in `docs/sqlite-audit/PD12_VALUE_ROLE_UNIT_CATALOG_SPEC.md`:
+- EFFORT → TIME: unit MIN/HOUR required; currency_code NULL.
+- QUANTITY → QUANTITY: unit UNIT required; currency_code NULL.
+- CONTRACTUAL_VALUE → CURRENCY: unit NULL; currency_code MAD/EUR/USD/RUB required.
+- MONETARY_AMOUNT → CURRENCY: unit NULL; currency_code MAD/EUR/USD/RUB required.
+
+The initial UnitCode catalogue is MIN, HOUR, UNIT, MAD, EUR, USD and RUB. Unit and currency_code are mutually exclusive. The canonical dimension is unit for TIME/QUANTITY and currency_code for CURRENCY. Exact code matching only; no conversion or aliases. ValueRole and UnitCode reference tables plus compatibility enforcement are part of the SQLite admission design.
+
+One ContributionInput may have several values with different roles/dimensions. Unlike values are never aggregated. Decimal values remain canonical decimal text in SQLite; arithmetic uses Python Decimal. Numeric precision, scale, magnitude and rounding remain PT-02 decisions.
 
 ### 6.5. MEASUREMENT_RECORD
 
