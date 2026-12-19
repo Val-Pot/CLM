@@ -221,3 +221,6 @@ B-02 remains OPEN. No SQLite schema changes were made. This pass does not certif
 Command-level requirements retained: same-Project/Participant/ContributionType lineage; WorkLog lock detection and creator identity; WorkLogMeasurement sum/full-vs-partial and post-fixation; six-stage review completeness and typed supersedes lineage; Reviewer ACL/CO-02; PT-03 dependency closure and InnoDB locking; ContributionSource allocation caps; ContributionValuation FULL/profile and Agreement scope; Ledger sign/entry_type compatibility and full reversal leg equality.
 
 No SQLite schema changes were made. B-02 remains OPEN; no MySQL DDL or migration authorization is implied.
+
+
+Consolidated 53-table disposition register created: `docs/sqlite-audit/PHYSICAL_ER_CONSOLIDATED_TABLE_DISPOSITION_2026-12-19.md`. It maps each canonical subject table to current review evidence and records MATCH base / COMMAND / GAP / PARTIAL / DEFERRED findings. This improves traceability but does not close B-02: exact full-column parity, six baseline field dispositions, per-table constraints/trigger parity, command ownership/negative tests and candidate entity decisions remain required. No SQLite schema change or MySQL DDL/migration authorization.
