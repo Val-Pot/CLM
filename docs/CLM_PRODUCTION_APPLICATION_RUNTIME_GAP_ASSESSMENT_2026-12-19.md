@@ -210,7 +210,8 @@ CI evidence:
 - Run #535: transaction boundary hardening — successful.
 - Run #537: acquisition/cleanup failure tests — successful.
 - Run #538: audit-failure rollback test — successful.
-- Runs #539–#542 cover UUID normalization and immutable request/lock-plan mappings; their final status is recorded separately after completion.
+- Runs #539–#542 exposed an integration incompatibility: the CI-only ContributionInput handler required a concrete `dict` payload. The handler was corrected to accept the `Mapping` contract. Those earlier runs remain failed evidence and are not treated as passing.
+- Run #543 passed after the compatibility correction. It includes the UUID normalization, immutable request/lock-plan mapping tests and the complete workflow, including ACL and official MCP SDK protocol boundary tests: https://github.com/Val-Pot/CLM/actions/runs/50553646648.
 
 These are SQLite CI reference-contract checks only. They do not establish production database locking or concurrency behavior.
 
