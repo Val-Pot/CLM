@@ -172,3 +172,123 @@ class LockCoordinator:
         for resource_type in LOCK_ORDER:
             for resource_id in plan.resources[resource_type]:
                 backend.lock_resource(resource_type, resource_id)
+
+
+@dataclass(frozen=True)
+class ActorContext:
+    """Identity established by a trusted authentication adapter, never request JSON."""
+
+    actor_user_id: bytes
+
+    def __post_init__(self):
+        canonical_uuid_bytes(self.actor_user_id)
+
+
+@dataclass(frozen=True)
+class DelegationFacts:
+    """Server-resolved delegation state; callers must not populate this from transport."""
+
+    delegation_id: bytes
+    delegator_user_id: bytes
+    delegate_user_id: bytes
+    project_id: bytes
+    permission_code: str
+    object_id: bytes | None
+    active: bool
+    source_grant_valid: bool
+
+
+@dataclass(frozen=True)
+class AuthorizationFacts:
+    """Authorization facts resolved from current server-side records after Project lock."""
+
+    user_active: bool
+    participant_active: bool
+    participant_user_id: bytes
+    participant_project_id: bytes
+    direct_grant_valid: bool
+    grant_project_id: bytes
+    grant_permission_code: str
+    grant_scope: str = "PROJECT"
+    grant_object_id: bytes | None = None
+    delegation: DelegationFacts | None = None
+
+
+class AuthorizationGuard:
+    """Deny-by-default evaluator over facts loaded by the trusted authorization adapter.
+
+    The caller must acquire the Project anchor before resolving AuthorizationFacts.
+    This class deliberately performs no database reads and trusts no role supplied
+    by the command request.
+    """
+
+    def require(
+        self,
+        actor: ActorContext,
+        project_id: bytes,
+        permission_code: str,
+        facts: AuthorizationFacts,
+        *,
+        subject_participant_id: bytes | None = None,
+        object_id: bytes | None = None,
+        own_subject_only: bool = False,
+        delegation_allowed: bool = False,
+    ) -> bytes | None:
+        if not isinstance(actor, ActorContext) or not isinstance(facts, AuthorizationFacts):
+            raise CommandError("FORBIDDEN", "trusted actor and resolved authorization facts are required")
+        canonical_uuid_bytes(project_id)
+        if not permission_code or not isinstance(permission_code, str):
+            raise CommandError("INVALID_REQUEST", "exact permission code is required")
+        canonical_uuid_bytes(facts.participant_user_id)
+        canonical_uuid_bytes(facts.participant_project_id)
+        canonical_uuid_bytes(facts.grant_project_id)
+
+        if not facts.user_active or not facts.participant_active:
+            raise CommandError("FORBIDDEN", "active User and ProjectParticipant are required")
+        if facts.participant_user_id != actor.actor_user_id:
+            raise CommandError("FORBIDDEN", "actor identity does not match active ProjectParticipant")
+        if facts.participant_project_id != project_id:
+            raise CommandError("FORBIDDEN", "ProjectParticipant belongs to another Project")
+
+        if own_subject_only:
+            if subject_participant_id is None:
+                raise CommandError("INVALID_REQUEST", "subject participant is required")
+            canonical_uuid_bytes(subject_participant_id)
+            if subject_participant_id != facts.participant_user_id and subject_participant_id != getattr(facts, "participant_id", None):
+                # The trusted facts adapter should supply the participant identity separately
+                # when own-subject checks are needed; see subject_user_id below.
+                if getattr(facts, "subject_user_id", None) != actor.actor_user_id:
+                    raise CommandError("FORBIDDEN", "own-subject permission cannot target another participant")
+
+        if facts.direct_grant_valid:
+            if (facts.grant_project_id != project_id
+                    or facts.grant_permission_code != permission_code
+                    or facts.grant_scope not in ("PROJECT", "OBJECT")):
+                raise CommandError("FORBIDDEN", "exact permission and Project scope are required")
+            if facts.grant_scope == "OBJECT":
+                if object_id is None or facts.grant_object_id != object_id:
+                    raise CommandError("FORBIDDEN", "object scope mismatch")
+            elif facts.grant_object_id is not None:
+                raise CommandError("FORBIDDEN", "Project grant must not carry object scope")
+            return None
+
+        delegation = facts.delegation
+        if not delegation_allowed or delegation is None:
+            raise CommandError("FORBIDDEN", "no direct grant or permitted delegation")
+        canonical_uuid_bytes(delegation.delegation_id)
+        canonical_uuid_bytes(delegation.delegator_user_id)
+        canonical_uuid_bytes(delegation.delegate_user_id)
+        canonical_uuid_bytes(delegation.project_id)
+        if object_id is not None and delegation.object_id is not None:
+            canonical_uuid_bytes(delegation.object_id)
+        if (not delegation.active or not delegation.source_grant_valid
+                or delegation.delegate_user_id != actor.actor_user_id
+                or delegation.project_id != project_id
+                or delegation.permission_code != permission_code
+                or delegation.delegator_user_id == delegation.delegate_user_id):
+            raise CommandError("FORBIDDEN", "delegation is inactive, mismatched or invalid")
+        if delegation.object_id is not None and delegation.object_id != object_id:
+            raise CommandError("FORBIDDEN", "delegation object scope mismatch")
+        if object_id is not None and delegation.object_id is None:
+            raise CommandError("FORBIDDEN", "object-scoped command requires object-scoped delegation")
+        return delegation.delegation_id
