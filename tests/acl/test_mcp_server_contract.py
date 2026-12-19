@@ -18,14 +18,14 @@ class MCPServerContractTests(unittest.TestCase):
         self.assertIn("legacy HTTP+SSE", self.contract)
 
     def test_transport_identity_is_not_clm_authorization(self):
-        self.assertIn("Token's OAuth scopes authorize access to the MCP resource/protocol surface only", self.contract)
+        self.assertIn("The token's OAuth scopes authorize access to the MCP resource/protocol surface only", self.contract)
         self.assertIn("They do not replace CLM's command/query ACL", self.contract)
         self.assertIn("per-request", self.contract)
 
     def test_tools_are_fixed_named_operations_not_generic_dispatch(self):
         self.assertIn("one named MCP tool per registered application operation", self.contract)
         self.assertIn("Do not expose generic tools", self.contract)
-        self.assertIn("The production MCP allow-list is **empty**", self.contract)
+        self.assertIn("production MCP allow-list is **empty**", self.contract)
 
     def test_commands_and_queries_keep_separate_application_boundaries(self):
         self.assertIn("CommandEndpoint", self.contract)
@@ -36,7 +36,7 @@ class MCPServerContractTests(unittest.TestCase):
     def test_ci_adapter_fixture_is_not_claimed_as_production_mcp(self):
         self.assertIn("not an MCP protocol implementation", self.contract)
         self.assertIn("MCPAdapterFixture", self.adapters)
-        self.assertIn("not an MCP protocol", self.adapters)
+        self.assertIn("not HTTP/MCP servers", self.adapters)
 
     def test_sensitive_grants_are_not_implicitly_approved(self):
         self.assertIn("delegation.manage", self.contract)
@@ -45,7 +45,7 @@ class MCPServerContractTests(unittest.TestCase):
 
     def test_security_and_production_gates_are_explicit(self):
         for required in (
-            "401", "403", "issuer", "audience", "rate-limit",
+            "401", "403", "issuer", "audience", "Rate-limit",
             "MySQL 8.4", "AuditEvent", "No tool invocation may receive a database connection",
         ):
             self.assertIn(required, self.contract)
