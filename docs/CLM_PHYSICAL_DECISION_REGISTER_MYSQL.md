@@ -188,3 +188,14 @@
 - Четыре новые логические сущности имеют candidate mapping, но их MVP inclusion и полное физическое утверждение не зафиксированы.
 
 Никакого DDL или тестов это дополнение не создаёт и не подтверждает.
+
+
+## 5. Дополнение 19.12.2026 — SQLite / Physical ER reconciliation
+
+Подробный аудит: `docs/CLM_SQLITE_PHYSICAL_ER_RECONCILIATION_AUDIT.md`.
+
+- Текущая SQLite-схема содержит 55 таблиц: 53 предметные таблицы каталога, supporting `balance_types` и technical `review_lock_registry`.
+- CI run `50486068943` подтвердил SQLite DDL, integrity/FK checks, parity 454 полей, semantic/review/governance checks и 26 ACL unit tests. Это не MySQL DDL/concurrency evidence.
+- Четыре новые логические сущности отсутствуют в SQLite и остаются candidate/open; не добавлять их до закрытия соответствующих решений.
+- Обнаружено и исправлено расхождение счётчика в Integrity Matrix: 52 → 53, GovernanceDecisionRound добавлен в Governance inventory.
+- Остаётся несогласованность описания Balance: Integrity Matrix говорит о SQL VIEW, физическая спецификация не требует отдельной таблицы/cache, текущая SQLite schema не содержит view. Решение отложено, view не создавался.
