@@ -139,3 +139,17 @@ This matrix contains **53 canonical subject-table rows**. It is not the total co
 Use 53 for subject-catalogue coverage and 58 for the complete current SQLite physical-table inventory. All 58 definitions remain in scope for executable schema audits. Do not force the counts to match by silently promoting supporting/technical structures or the candidate entity into the subject catalogue. The candidate `project_status_transitions` requires explicit Physical ER/MVP disposition.
 
 See the normative [Physical Table Register and SQLite Inventory](PHYSICAL_TABLE_REGISTER_AND_SQLITE_INVENTORY.md) and the detailed [SQLite Schema Inventory](sqlite-audit/SQLITE_SCHEMA_INVENTORY_2026-12-19.md).
+
+
+## 9. Row-level reconciliation progress — 2026-12-19
+
+Further row-level family passes are recorded in `docs/sqlite-audit/PHYSICAL_ER_FK_RELATION_RECONCILIATION_2026-12-19.md`:
+- §14 — Identity / Agreement / Evidence / Measurement follow-up;
+- §15 — Agreement terms, Input values, Recognition, Ledger and WorkLog structures;
+- §16 — Identity / membership / role assignment / ACL;
+- §17 — ProjectDecision, ProfileAssignment, Evidence and Governance;
+- §18 — WorkLog / Review, Recognition and Ledger.
+
+These sections record per-table MATCH, COMMAND-LEVEL, GAP / NEEDS DECISION and DEFERRED CANDIDATE dispositions. They are family-level passes, not a declaration that all 53 catalogue rows are fully reconciled. The six field dispositions from the baseline remain tracked, and unresolved gaps must be resolved or explicitly accepted before B-02 can close.
+
+**Current disposition:** B-02 remains OPEN. No SQLite schema change and no production MySQL DDL/migration authorization.
