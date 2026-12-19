@@ -30,7 +30,12 @@ class PrincipalResolver:
         self.__resolve = resolve
 
     def resolve(self, credential: object) -> ResolvedPrincipal:
-        principal = self.__resolve(credential)
+        try:
+            principal = self.__resolve(credential)
+        except CommandError:
+            raise
+        except Exception as exc:
+            raise CommandError("FORBIDDEN", "trusted principal resolution failed") from exc
         if not isinstance(principal, ResolvedPrincipal):
             raise CommandError("FORBIDDEN", "trusted principal resolution failed")
         if not isinstance(principal.actor, ActorContext):
@@ -105,6 +110,8 @@ class _AdapterBase:
             return {"ok": True, "data": result}
         except CommandError as exc:
             return _application_error(exc)
+        except Exception:
+            return _application_error(CommandError("INTERNAL_ERROR", "adapter command handling failed"))
 
     def _query(self, envelope: object, credential: object) -> dict[str, object]:
         try:
@@ -124,6 +131,8 @@ class _AdapterBase:
             return {"ok": True, "data": dict(result.data)}
         except CommandError as exc:
             return _application_error(exc)
+        except Exception:
+            return _application_error(CommandError("INTERNAL_ERROR", "adapter query handling failed"))
 
 
 class WebAdapterFixture(_AdapterBase):
