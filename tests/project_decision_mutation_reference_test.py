@@ -338,7 +338,7 @@ class ProjectDecisionReference:
     def _dispatch(self, command, actor_id, project_id, payload):
         actor = ActorContext(actor_id)
         result = self.dispatcher.dispatch(
-            self.db, CommandRequest(command, project_id, payload), actor
+            CommandRequest(command, project_id, payload), actor
         )
         return {key: value for key, value in result.items() if key != "_audit"}
 
