@@ -11,8 +11,9 @@ import unittest
 from pathlib import Path
 
 from tools.command_layer.core import (
-    ActorContext, AuthorizationFacts, CommandDefinition, CommandDispatcher,
-    CommandError, CommandRegistry, LockBackend, LockPlan,
+    ActorContext, AuthorizationFacts, AuthorizationGuard, CommandDefinition,
+    CommandDispatcher, CommandError, CommandRegistry, CommandRequest, LockBackend,
+    LockPlan,
 )
 from tools.command_layer.query import (
     QueryAccessFacts, QueryDefinition, QueryDispatcher, QueryRegistry,
@@ -247,9 +248,7 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
         decision_id = uid(51)
         self.command_dispatcher.dispatch(
             self.db,
-            __import__("tools.command_layer.core", fromlist=["CommandRequest"]).CommandRequest(
-                "project.decision.create", self.project, self.request(decision_id)
-            ),
+            CommandRequest("project.decision.create", self.project, self.request(decision_id)),
             self.actor,
         )
         decision = self.db.execute(
@@ -270,7 +269,6 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
     def test_create_rejects_participant_from_another_project_and_rolls_back(self):
         decision_id = uid(52)
         request = self.request(decision_id, [self.actor_participant, self.outsider_participant])
-        from tools.command_layer.core import CommandRequest
         with self.assertRaises(CommandError) as failure:
             self.command_dispatcher.dispatch(
                 self.db, CommandRequest("project.decision.create", self.project, request), self.actor
@@ -310,6 +308,30 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
         )
         self.assertEqual(len(result.data["items"]), 1)
         self.assertEqual(result.data["items"][0]["id"], decision_id)
+
+
+    def test_acknowledgement_authorization_is_limited_to_own_snapshot_row(self):
+        facts = AuthorizationFacts(
+            user_active=True,
+            participant_active=True,
+            participant_id=self.actor_participant,
+            participant_user_id=self.actor_id,
+            participant_project_id=self.project,
+            direct_grant_valid=True,
+            grant_project_id=self.project,
+            grant_permission_code="project.decision.acknowledge",
+        )
+        guard = AuthorizationGuard()
+        self.assertIsNone(guard.require(
+            self.actor, self.project, "project.decision.acknowledge", facts,
+            subject_participant_id=self.actor_participant, own_subject_only=True,
+        ))
+        with self.assertRaises(CommandError) as failure:
+            guard.require(
+                self.actor, self.project, "project.decision.acknowledge", facts,
+                subject_participant_id=self.other_participant, own_subject_only=True,
+            )
+        self.assertEqual(failure.exception.code, "FORBIDDEN")
 
     def test_query_denies_project_scope_mismatch(self):
         with self.assertRaises(CommandError) as failure:
