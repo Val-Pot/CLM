@@ -100,47 +100,77 @@ class LockPlan:
 
 
 class SQLiteUnitOfWork(AbstractContextManager["SQLiteUnitOfWork"]):
-    """SQLite CI adapter with one transaction per command.
+    """SQLite CI transaction owner; repositories receive only statement methods.
 
     BEGIN IMMEDIATE serializes SQLite writers; it does not emulate SELECT FOR UPDATE
-    or establish InnoDB concurrency correctness.
+    or establish InnoDB concurrency correctness. Transaction completion is private
+    to the command runner; application handlers and repositories cannot commit.
     """
 
     def __init__(self, connection: sqlite3.Connection):
-        self.connection = connection
-        self._active = False
-        self._committed = False
+        self.__connection = connection
+        self.__active = False
+        self.__committed = False
+
+    @property
+    def active(self) -> bool:
+        return self.__active
 
     def __enter__(self) -> "SQLiteUnitOfWork":
-        if self.connection.in_transaction:
+        if self.__connection.in_transaction:
             raise CommandError("STATE_CONFLICT", "connection already has an active transaction")
-        self.connection.execute("BEGIN IMMEDIATE")
-        self._active = True
+        self.__connection.execute("BEGIN IMMEDIATE")
+        self.__active = True
         return self
 
-    def commit(self) -> None:
-        if not self._active or self._committed:
-            raise CommandError("STATE_CONFLICT", "unit of work is not active")
-        self.connection.commit()
-        self._committed = True
-        self._active = False
+    def execute(self, sql: str, parameters=()):
+        if not self.__active:
+            raise CommandError("STATE_CONFLICT", "repository access requires an active Unit of Work")
+        return self.__connection.execute(sql, parameters)
 
-    def rollback(self) -> None:
-        if self._active:
-            self.connection.rollback()
-            self._active = False
+    def executemany(self, sql: str, parameters):
+        if not self.__active:
+            raise CommandError("STATE_CONFLICT", "repository access requires an active Unit of Work")
+        return self.__connection.executemany(sql, parameters)
+
+    def _commit(self) -> None:
+        if not self.__active or self.__committed:
+            raise CommandError("STATE_CONFLICT", "unit of work is not active")
+        self.__connection.commit()
+        self.__committed = True
+        self.__active = False
+
+    def _rollback(self) -> None:
+        if self.__active:
+            self.__connection.rollback()
+            self.__active = False
 
     def __exit__(self, exc_type, exc, traceback) -> bool:
-        if exc_type is not None or not self._committed:
-            self.rollback()
+        if exc_type is not None or not self.__committed:
+            self._rollback()
         return False
 
 
+class UnitOfWorkRepository:
+    """Base for CI repositories; uses the active UoW and never owns its lifecycle."""
+
+    def __init__(self, unit_of_work: SQLiteUnitOfWork):
+        if not isinstance(unit_of_work, SQLiteUnitOfWork) or not unit_of_work.active:
+            raise CommandError("STATE_CONFLICT", "repository requires an active Unit of Work")
+        self._uow = unit_of_work
+
+    def execute(self, sql: str, parameters=()):
+        return self._uow.execute(sql, parameters)
+
+    def executemany(self, sql: str, parameters):
+        return self._uow.executemany(sql, parameters)
+
+
 def run_in_unit_of_work(connection: sqlite3.Connection, operation):
-    """Execute one command callback atomically; callback receives the active UoW."""
+    """Execute one command callback atomically; only this runner commits."""
     with SQLiteUnitOfWork(connection) as uow:
         result = operation(uow)
-        uow.commit()
+        uow._commit()
         return result
 
 
@@ -384,7 +414,7 @@ class CommandExecutionPipeline:
             try:
                 result = handler(context)
                 audit_writer(context, result)
-                uow.commit()
+                uow._commit()
                 return result
             except CommandError:
                 raise
