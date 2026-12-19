@@ -106,3 +106,10 @@ PD-12 is being advanced in the current SQLite audit stage, but the current 55-ta
 The SQLite-only validation scope and admission gates are recorded in `docs/sqlite-audit/PD12_SQLITE_VALIDATION_PLAN.md`. Do not add substitute temporary Allocation tables or report end-to-end PD-12 tests as passed while the subject tables are absent. Do not begin MySQL DDL or MySQL tests as part of this workstream. The separately documented MySQL 8.4 transaction plan is deferred until the user explicitly moves the project to that stage.
 
 PD-12 schema inclusion remains gated by reconciliation of the scalar semantic domain, unit/currency representation, numeric precision/scale and sign/range rules, remainder representation, effective Allocation version identity, lifecycle/lineage and the final AuditEvent action/actor contract. Once these are resolved, add the Allocation entities to the SQLite derivative schema and implement §3 tests in the PD-12 SQLite validation plan.
+
+
+## 8. PD-12 domain inventory finding
+
+The current SQLite schema has no authoritative finite catalogue for `ContributionInputValue.value_role` or `unit` codes. Both are currently free-form TEXT; `currency_code` has only a three-character uppercase shape check. `ContributionInputValue.unit` is NOT NULL even when currency_code is populated, so the canonical dimension for monetary roles remains ambiguous. The detailed repository audit is `docs/sqlite-audit/PD12_VALUE_ROLE_UNIT_CATALOG_AUDIT.md`.
+
+The PD-12 structural decisions (WorkItem series identity, derived ratio, derived remainder, exact code matching/no conversion, Decimal TEXT + Python Decimal) are USER CONFIRMED. The next blocker is the allowed value_role list, role-to-dimension mapping, unit-code inventory and monetary InputValue representation. Allocation tables remain excluded from db/sqlite/schema.sql until those domains are decided.
