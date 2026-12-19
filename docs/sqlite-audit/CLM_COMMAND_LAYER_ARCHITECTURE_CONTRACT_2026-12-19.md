@@ -178,4 +178,18 @@ No partial Source-set writes are exposed as independent commands.
 9. Only after explicit authorization, run MySQL 8.4 installation and two-session concurrency tests.
 10. Reconcile implementation against Physical ER; no DDL/migration work before explicit Physical ER approval.
 
+
+## 11. Registered command boundary (CI reference)
+
+The Python CI reference core now includes:
+- `CommandRequest`: transport-independent command name, Project ID and payload. Trusted `ActorContext` is supplied separately by the adapter boundary.
+- `CommandDefinition`: server-owned command name, fixed permission code, complete lock-plan resolver and handler. The caller cannot select the permission code.
+- `CommandRegistry`: explicit allow-list; duplicate names are rejected and registration is frozen before dispatch.
+- `CommandDispatcher`: resolves only registered definitions and sends execution through the shared `CommandExecutionPipeline`, supplying the registry-owned permission, lock plan and handler together with shared authorization, lock-backend and audit adapters.
+
+The request payload is untrusted input. Fields that resemble authorization metadata do not change the registered permission or trusted actor. The dispatcher does not expose repositories or a second transaction path.
+
+This reference implementation does not itself enforce production adapter routing or database privileges. Production Web/MCP adapters must be wired exclusively to the dispatcher, and direct-write denial remains a separate deployment/database control. No business command catalogue is registered as production functionality by these tests; test definitions are ephemeral fixtures.
+
+
 **Current implementation status (2026-12-19):** a CI-only Python reference core exists under `tools/command_layer/` with UUIDv7 validation, stable error taxonomy, Unit of Work boundary, ordered lock-plan/coordinator contract, deny-by-default authorization evaluator and shared command execution pipeline. The pipeline orders Project anchors → server-resolved authorization → typed locks → handler → audit → commit; authorization denial and audit failure roll back and prevent later stages. Contract tests run through the repository CI workflow. This is not the production Command Layer and does not prove MySQL/InnoDB concurrency behavior. No MySQL DDL or migrations are created or approved by this work.
