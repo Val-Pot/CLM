@@ -254,7 +254,7 @@ The earlier Section 14 evidence boundary is superseded only for the CI test fixt
 - After verification, issuer/subject is mapped to `ActorContext` and placed in the individual ASGI request scope. No shared mutable current-user field is used.
 - A test-only custom route verifies that alternating Alice/Bob/Alice requests resolve to the corresponding distinct internal actors. This route is a test probe, not a production MCP tool or endpoint.
 - The official SDK `Client` connects to the Streamable HTTP ASGI app through `httpx2.ASGITransport`; it completes protocol initialization and `tools/list` over HTTP. The server still advertises zero business tools.
-- Test file: `tests/acl/test_mcp_sdk_server_ci.py`. MCP HTTP/auth suite: 11 cases; SDK discovery/protocol suite: 4 cases; identity mapper unit suite: 3 cases; total 18 cases.
+- Test file: `tests/acl/test_mcp_sdk_server_ci.py`. MCP HTTP/auth suite: 7 cases; SDK discovery/protocol suite: 4 cases; identity mapper unit suite: 3 cases; total 14 cases.
 
 CI evidence:
 
