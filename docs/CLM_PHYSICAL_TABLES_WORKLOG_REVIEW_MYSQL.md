@@ -497,3 +497,12 @@ The actual-schema SQLite review fixture now covers the other five REVISED stages
 For every stage, a valid direct successor is accepted by the predicate and an existing but unrelated replacement is rejected. The fixtures satisfy the individual foreign keys; the additional command predicates establish cross-table identity/lineage not proven by those FKs alone.
 
 These are SQLite business-predicate checks against representative rows in the derivative schema. They do not implement the production command or prove atomicity, lock behavior, or MySQL/InnoDB concurrency. Ledger dimension compatibility and reversal arithmetic remain separate command rules and are not claimed as covered by this lineage test.
+
+
+## 11. PD-12 lock integration — no whitelist expansion
+
+The PD-12 source-binding decision does not add SHARED_RESULT_ALLOCATION or SHARED_RESULT_ALLOCATION_LINE to the persistent PT-03 typed lock whitelist. These are not persistent review-lock resource types. All PD-12 mutations and Contribution recognition commands must acquire the Project serialization anchor first. They then acquire the exact CONTRIBUTION_INPUT_VALUE lock (and any other existing typed resources) in the approved order: Project → ContributionInput → ContributionInputValue → WorkLog → MeasurementRecord → VerificationRecord → Acceptance → Contribution → ContributionValuation → LedgerEntry; within each type, BINARY(16) ascending.
+
+Allocation/AllocationLine are protected by the mandatory Project anchor and command boundary. CONFIRMED Allocation and its lines are immutable; changes create a new Allocation version. DRAFT changes, confirmation, and recognition all serialize through the same Project anchor. After locking the exact InputValue, commands perform current/locking reads for AllocationLine and aggregate totals. The three caps remain independent: Allocation line sum ≤ total_value; active recognition per AllocationLine ≤ allocated_value; active recognition per ContributionInputValue ≤ source value. The latter two are checked together in the same recognition transaction.
+
+This protocol avoids acquiring a new lock class outside PT-03. It does not settle WorkLogCorrection dependency semantics where a correction changes or supersedes the source basis referenced by an AllocationLine; that remains an explicit open closure question. No direct writes may bypass the command service.
