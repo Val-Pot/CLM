@@ -231,3 +231,14 @@ Consolidated 53-table disposition register created: `docs/sqlite-audit/PHYSICAL_
 Created `docs/sqlite-audit/PHYSICAL_ER_USER_DECISIONS_VS_TECHNICAL_ACTIONS_2026-12-19.md`. It separates already-confirmed decisions (not to be reopened), unresolved product/owner decisions and engineering follow-ups. The principal owner decisions are: active membership predicate; admission/defer/exclusion of candidate entities; remaining partial-allocation/changed-result semantics; per-family immutable-history boundaries; numeric business bounds/rounding; retention and recovery ownership. Implementation choices such as partial/generated unique keys, command mapping, lock protocol, JSON schema mechanics and index review are classified as technical actions once their semantic inputs are settled.
 
 This classification does not close any blocker. B-02 remains OPEN; no SQLite schema change or MySQL DDL/migration authorization.
+
+
+## 6. Owner decisions confirmed — 2026-12-19
+
+The owner confirmed all proposed choices in one response. The seven decision groups are now resolved at the product-rule level and recorded in `docs/CLM_PHYSICAL_DECISION_REGISTER_MYSQL.md` §5. The prior decision agenda in `docs/sqlite-audit/PHYSICAL_ER_USER_DECISIONS_VS_TECHNICAL_ACTIONS_2026-12-19.md` §3 is historical, not a list of still-pending owner decisions.
+
+Resolved: ACTIVE membership predicate; candidate entity dispositions; partial allocation and superseding-version policy; per-family immutable-history boundaries; semantic numeric domains and rounding; category-specific retention; backup + PITR + restore verification.
+
+Still open: engineering actions T-01–T-15, exact numeric p/s and ranges, legal retention durations/bases, operational owner and RPO/RTO, full reconciliation and tests. B-01/B-02 and other technical blockers are not closed by this confirmation.
+
+**No Physical ER approval is implied. No MySQL DDL or forward-only migrations are authorized.**
