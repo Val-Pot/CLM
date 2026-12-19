@@ -279,3 +279,30 @@ These decisions are approved for the SQLite stage. They do not authorize MySQL D
 ## 9. PD-12 domain catalogue gap — SQLite audit finding
 
 Repository audit confirms no authoritative finite `ContributionInputValue.value_role` or unit-code catalogue exists in the current SQLite schema/seed. Both are free-form TEXT; currency_code is only shape-checked as uppercase three-character text. InputValue.unit is currently NOT NULL even when currency_code is populated, so the canonical monetary dimension is ambiguous. See `docs/sqlite-audit/PD12_VALUE_ROLE_UNIT_CATALOG_AUDIT.md`. This is a SQLite model admission blocker; no MySQL action is implied.
+
+
+## 10. PD-12 — ValueRole and UnitCode catalogue — USER CONFIRMED
+
+The user approved the closed semantic role set and canonical unit/currency representation for the SQLite stage. Full specification and executable test matrix: `docs/sqlite-audit/PD12_VALUE_ROLE_UNIT_CATALOG_SPEC.md`.
+
+Approved ValueRole codes:
+- `EFFORT` — TIME;
+- `QUANTITY` — QUANTITY;
+- `CONTRACTUAL_VALUE` — CURRENCY;
+- `MONETARY_AMOUNT` — CURRENCY.
+
+Approved initial UnitCode set:
+- TIME: `MIN`, `HOUR`;
+- QUANTITY: `UNIT`;
+- CURRENCY: `MAD`, `EUR`, `USD`, `RUB`.
+
+Canonical InputValue shape:
+- EFFORT/QUANTITY: `unit` required; `currency_code` NULL.
+- CONTRACTUAL_VALUE/MONETARY_AMOUNT: `unit` NULL; `currency_code` required.
+- `unit` and `currency_code` are mutually exclusive.
+- Canonical dimension is `unit` for TIME/QUANTITY and `currency_code` for CURRENCY.
+- Exact code equality only; no conversion or aliases.
+
+SQLite catalogue design uses two reference tables, `value_roles` and `unit_codes`, with FKs for code existence and triggers/validated predicates for cross-table dimension compatibility. Existing-data inventory is mandatory before schema admission; unknown legacy codes must not be guessed or silently rewritten.
+
+Numeric precision/scale, magnitude, sign/range and rounding remain PT-02 open decisions. This approval is for SQLite model specification and does not authorize MySQL DDL or tests.
