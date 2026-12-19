@@ -11,6 +11,7 @@ from typing import Mapping, Protocol
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ToolError
 
 from tools.command_layer.core import ActorContext, CommandError, canonical_uuid_bytes
 
@@ -231,18 +232,20 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
         payload: dict[str, object],
         ctx: Context,
     ) -> dict[str, object]:
-        actor = _actor_from_mcp_context(ctx)
-        _reject_transport_identity_fields(payload)
-        request = CommandRequest(
-            command_name=command_name,
-            project_id=canonical_uuid_bytes(project_id),
-            payload=payload,
-        )
         try:
+            actor = _actor_from_mcp_context(ctx)
+            _reject_transport_identity_fields(payload)
+            request = CommandRequest(
+                command_name=command_name,
+                project_id=canonical_uuid_bytes(project_id),
+                payload=payload,
+            )
             result = command_endpoint.handle(request, actor)
             return {"ok": True, "data": result}
         except CommandError as error:
-            return {"ok": False, "error": {"code": error.code, "message": error.message}}
+            # A failed application operation must be a real MCP tool error.
+            # Returning {"ok": false} would incorrectly look like successful execution.
+            raise ToolError(f"{error.code}: {error.message}") from error
 
     @server.tool(name="ci_test.query", description="CI-only named query endpoint integration probe")
     def query_tool(
@@ -251,19 +254,19 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
         filters: dict[str, object],
         ctx: Context,
     ) -> dict[str, object]:
-        actor = _actor_from_mcp_context(ctx)
-        _reject_transport_identity_fields(filters, "filters")
-        request = QueryRequest(
-            query_name=query_name,
-            project_id=canonical_uuid_bytes(project_id),
-            filters=filters,
-        )
         try:
+            actor = _actor_from_mcp_context(ctx)
+            _reject_transport_identity_fields(filters, "filters")
+            request = QueryRequest(
+                query_name=query_name,
+                project_id=canonical_uuid_bytes(project_id),
+                filters=filters,
+            )
             result = query_endpoint.handle(request, actor)
             if not isinstance(result, ReadModel):
                 raise CommandError("INTERNAL_ERROR", "query endpoint returned an invalid read model")
             return {"ok": True, "data": dict(result.data)}
         except CommandError as error:
-            return {"ok": False, "error": {"code": error.code, "message": error.message}}
+            raise ToolError(f"{error.code}: {error.message}") from error
 
     return server
