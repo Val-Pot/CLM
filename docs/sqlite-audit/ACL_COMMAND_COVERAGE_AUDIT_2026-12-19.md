@@ -306,3 +306,23 @@ CI evidence:
 - ACL discovery suite: 75 tests, all passed.
 
 No ACL grant approval, manifest/seed promotion, production Delegation lifecycle, DDL, or migration was performed. SQLite/no-op lock tests do not establish MySQL/InnoDB concurrency safety.
+
+
+## 15. Delegation use authorization reference
+
+Extended the CI reference from eligibility checks to one-use authorization against a persisted Delegation row:
+
+- `SQLiteDelegationUseReader` in `tools/command_layer/delegation_policy.py` loads the Delegation, its delegator ProjectParticipant and delegate User inside an active Unit of Work.
+- `authorize_delegated_use` verifies the trusted actor is the designated delegate; the command permission matches; Project and target participant match; object scope matches exactly when constrained; the Delegation is ACTIVE and not revoked; the delegator participant and delegate User remain active; the delegator still holds the underlying permission directly; and the validity interval includes the current use time.
+- The current delegator permission check is injected as a resolver callback and is invoked inside the active Unit of Work. A cached boolean or client-provided claim is not a valid production source.
+
+Tests in `tests/acl/test_delegation_use_authorization.py` and `tests/acl/test_sqlite_delegation_use_reader.py` cover the policy boundary and persisted-row path, including wrong actor, permission, Project, subject participant, object, revocation, expiry, inactive parties, loss of the delegator's direct permission, and the active-UoW requirement.
+
+**Scope of evidence:** this is a CI-only reference. The SQLite reader's direct-permission resolver is a test seam; it does not activate candidate role mappings. No successful production Delegation can currently be issued through the approved role resolver because `delegation.manage` and `contribution_input.create_for_other` remain unapproved. The tests do not implement ContributionInput creation or write business rows/AuditEvent. A production adapter must resolve the delegator's direct grant from trusted current authorization state and record the actual delegate as actor plus the Delegation ID in the same transaction.
+
+CI evidence:
+- Reader commit: `2b38113167caae4a5ac2b374962ec8efedd09b8c`.
+- Run #410: [SQLite schema validation](https://github.com/Val-Pot/CLM/actions/runs/50527547764) — SUCCESS.
+- ACL discovery suite: 94 tests, all passed.
+
+No role grant approval, ACL manifest promotion, production adapter, DDL, or migration was performed. SQLite/no-op lock fixtures do not establish InnoDB concurrency safety.
