@@ -158,3 +158,16 @@ These sections record per-table MATCH, COMMAND-LEVEL, GAP / NEEDS DECISION and D
 ## 10. Consolidated per-table disposition
 
 The current consolidated 53-row register is `docs/sqlite-audit/PHYSICAL_ER_CONSOLIDATED_TABLE_DISPOSITION_2026-12-19.md`. It summarizes the table-family evidence in the FK relation reconciliation report §§11–18 and distinguishes MATCH base structure, command-level ownership, concrete GAPs and deferred candidate scope. The register is an audit index, not closure evidence: B-02 remains OPEN until all column/key/constraint/trigger parity and command/write-path tests are reconciled.
+
+
+## 11. Candidate admission decisions — owner confirmation 2026-12-19
+
+The owner confirmed the proposed MVP dispositions:
+- INCLUDE `project_status_transitions` (ProjectStatusTransition);
+- DEFER `self_attestations` (SelfAttestation);
+- INCLUDE `shared_result_allocations` (SharedResultAllocation);
+- INCLUDE `shared_result_allocation_lines` (SharedResultAllocationLine).
+
+The catalogue count in §§1–2 above is the historical 53-subject baseline and must not be presented as the current post-decision admitted scope. The admitted subject scope is now **56 entities** (53 baseline + ProjectStatusTransition + SharedResultAllocation + SharedResultAllocationLine). `self_attestations` remains outside MVP.
+
+This is a scope admission, not a declaration of physical parity. ProjectStatusTransition and Allocation tables still require exact column/key/FK/CHECK/index/trigger/command reconciliation. The two Allocation tables are not yet present in SQLite. Do not authorize MySQL DDL or migrations from this admission.
