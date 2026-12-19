@@ -49,6 +49,8 @@ Coverage matrix сейчас подтверждает mapping catalogue row → 
 
 Подробный отчёт: `docs/sqlite-audit/PHYSICAL_ER_FK_RELATION_RECONCILIATION_2026-12-19.md`.
 
+Начат targeted UNIQUE/CHECK spot review: GovernanceDecisionRound composite PK + one-open-round partial UNIQUE, ReviewerAssignment active uniqueness/revocation checks, GovernanceVote version/current uniqueness and Ledger dimension/correction checks обнаружены в SQLite. Выявлен конкретный разрыв: WorkLogMeasurement не имеет partial/generated UNIQUE, ограничивающего число NULL/full-inclusion rows на один WorkLog, хотя Integrity Matrix §4 указывает такой механизм. Требуется решение: добавить derivative equivalent + определить MySQL generated-key design либо явно закрепить этот предел за обязательной measurement-link command. См. отчёт §8.
+
 Следующий B-02 этап: сверить UNIQUE/candidate keys, CHECK, partial/generated uniqueness и trigger semantics с Logical ER и Integrity Matrix; отдельно проверить `governance_decision_rounds`. Явно решить включение в MVP или исключение четырёх candidate entities: `project_status_transitions`, `self_attestations`, `shared_result_allocations`, `shared_result_allocation_lines`.
 
 **Закрытие:** у каждой catalogue row есть точные section anchors и disposition; все candidate entities имеют явное решение.
