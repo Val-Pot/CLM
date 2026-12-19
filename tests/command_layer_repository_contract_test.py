@@ -27,13 +27,9 @@ class RepositoryAccessContractTests(unittest.TestCase):
         )
 
     def run_authorized(self, handler):
-        class NoopLocks(LockBackend):
-            def lock_project_anchor(self, project_id):
-                pass
-            def lock_resource(self, resource_type, resource_id):
-                pass
 
-        return CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: self.db)).execute( actor=self.actor, project_id=self.project,
+        return CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: self.db)).execute(
+            actor=self.actor, project_id=self.project,
             permission_code="sample.write", project_ids=[self.project],
             resources={}, authorization_resolver=lambda *args: self.facts,
             lock_backend_factory=lambda uow: self._assert_restricted_uow(uow),
@@ -50,6 +46,7 @@ class RepositoryAccessContractTests(unittest.TestCase):
             pass
         def lock_resource(self, resource_type, resource_id):
             pass
+
     def forged_context(self, uow):
         return CommandExecutionContext(
             actor=self.actor, project_id=self.project,
