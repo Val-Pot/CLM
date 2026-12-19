@@ -178,14 +178,19 @@ Before implementing concrete MySQL adapters, refactor the application boundary a
 
 ### Stage A — Persistence-neutral application contracts
 
-1. Extract transaction lifecycle behind UnitOfWorkFactory / UnitOfWork contracts.
-2. Refactor CommandExecutionPipeline and CommandDispatcher to consume the contract rather than `sqlite3.Connection`.
-3. Extract QuerySessionFactory / QuerySession contracts and remove the database path from QueryDispatcher.
-4. Keep SQLite implementations as CI adapters.
-5. Preserve current behavior and test coverage with the SQLite fixtures.
-6. Add tests for rollback, commit ownership, connection cleanup, failure paths and registry freeze.
+<badge color="success">Implemented and CI verified</badge>
 
-**Gate A:** all existing CI tests pass; new tests prove the application pipeline no longer depends on SQLite concrete types.
+1. Added `tools/command_layer/persistence.py` with runtime-checkable `UnitOfWork`, `UnitOfWorkFactory`, `ReadOnlySession` and `ReadOnlySessionFactory` protocols, plus `CallableUnitOfWorkFactory`.
+2. Refactored `CommandExecutionPipeline` and `CommandDispatcher`: command execution no longer accepts or imports `sqlite3.Connection`; the pipeline obtains its Unit of Work from the injected factory.
+3. Refactored `QueryDispatcher`: it accepts a read-only session factory, opens a session per query and no longer accepts a database path.
+4. Moved concrete SQLite transaction and read-only session implementations to `tools/command_layer/sqlite_adapters.py`.
+5. Updated domain repositories to depend on the neutral Unit of Work contract.
+6. Migrated existing command/query, ProjectDecision, ACL, Delegation and MCP CI fixtures to explicit SQLite factories/adapters.
+7. Added persistence contract tests asserting neutral protocol conformance, absence of SQLite imports/concrete types in application modules, and removal of connection/path parameters from dispatcher/endpoint signatures.
+
+**Gate A:** passed. Full workflow run #518 succeeded, including all 27 validation steps and official MCP SDK protocol boundary tests: https://github.com/Val-Pot/CLM/actions/runs/50545116294.
+
+**Scope note:** the SQLite command fixture deliberately uses caller-owned connections, while the SQLite read-only factory owns and closes its per-query connection. Production connection-pool ownership and cleanup semantics remain part of the MySQL adapter contract in Stage B; this CI run does not establish MySQL transaction or concurrency behavior.
 
 ### Stage B — MySQL 8.4 persistence adapters
 
@@ -246,14 +251,15 @@ This stage does not:
 - modify DDL, migrations, seeds or the physical ER model;
 - select an identity provider or deployment platform.
 
-## 9. Immediate next implementation task
+## 9. Next implementation task
 
-Start Stage A with a narrow refactor. First introduce persistence-neutral transaction and query-session contracts without changing domain semantics. Keep current SQLite classes behind those contracts and preserve the CI test suite. Do not create a speculative MySQL driver implementation until its dependency is explicitly selected.
+Stage A is complete and CI-verified. Proceed to Stage B: MySQL 8.4 persistence adapters, but first record an explicit driver/runtime choice. Do not implement against an assumed driver.
 
-The first PR should be limited to:
-- new persistence-neutral contracts;
-- SQLite adapters implementing those contracts;
-- refactoring CommandDispatcher / CommandExecutionPipeline / QueryDispatcher to consume the contracts;
-- focused tests proving no SQLite concrete type is required at the application boundary.
+Stage B begins with a bounded decision record covering:
+- Python MySQL driver and supported version;
+- connection pool library and ownership/cleanup semantics;
+- transaction isolation and session initialization;
+- mapping of MySQL errors to the existing stable application error taxonomy;
+- test environment for real MySQL 8.4, including two-session concurrency tests.
 
-No MCP server, authentication, DDL or business command exposure changes belong in that PR.
+After the driver choice is approved, implement the MySQL Unit of Work factory, lock backend and read-only session factory, then domain repositories for the first approved workflow. Do not change DDL, migrations, seeds, MCP transport or production allow-list in this step.
