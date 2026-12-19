@@ -390,3 +390,127 @@ class CommandExecutionPipeline:
                 raise
             except Exception as exc:
                 raise CommandError("INTERNAL_ERROR", "command execution failed") from exc
+
+
+@dataclass(frozen=True)
+class CommandRequest:
+    """Transport-independent request; trusted actor identity is passed separately."""
+
+    command_name: str
+    project_id: bytes
+    payload: Mapping[str, object]
+
+    def __post_init__(self):
+        if not isinstance(self.command_name, str) or not self.command_name.strip():
+            raise CommandError("INVALID_REQUEST", "command name is required")
+        canonical_uuid_bytes(self.project_id)
+        if not isinstance(self.payload, Mapping):
+            raise CommandError("INVALID_REQUEST", "command payload must be a mapping")
+
+
+@dataclass(frozen=True)
+class CommandDefinition:
+    """Server-owned command metadata; permission is never selected by the caller."""
+
+    name: str
+    permission_code: str
+    lock_plan_resolver: object
+    handler: object
+    own_subject_only: bool = False
+    delegation_allowed: bool = False
+
+    def __post_init__(self):
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("command name is required")
+        if not isinstance(self.permission_code, str) or not self.permission_code.strip():
+            raise ValueError("fixed permission code is required")
+        if not callable(self.lock_plan_resolver) or not callable(self.handler):
+            raise ValueError("lock plan resolver and handler must be callable")
+
+
+class CommandRegistry:
+    """Explicit allow-list of commands, frozen before dispatch begins."""
+
+    def __init__(self):
+        self._definitions: dict[str, CommandDefinition] = {}
+        self._frozen = False
+
+    def register(self, definition: CommandDefinition) -> None:
+        if self._frozen:
+            raise CommandError("STATE_CONFLICT", "command registry is frozen")
+        if not isinstance(definition, CommandDefinition):
+            raise CommandError("INVALID_REQUEST", "a CommandDefinition is required")
+        if definition.name in self._definitions:
+            raise CommandError("STATE_CONFLICT", "command is already registered")
+        self._definitions[definition.name] = definition
+
+    def freeze(self) -> None:
+        self._frozen = True
+
+    def get(self, name: str) -> CommandDefinition:
+        definition = self._definitions.get(name)
+        if definition is None:
+            raise CommandError("INVALID_REQUEST", "command is not registered")
+        return definition
+
+    @property
+    def frozen(self) -> bool:
+        return self._frozen
+
+
+class CommandDispatcher:
+    """Routes registered commands through the shared execution pipeline only.
+
+    The registry owns the permission and handler. The request contains neither
+    trusted actor identity nor an authorization selector. Adapters receive no
+    repository or transaction bypass through this dispatcher.
+    """
+
+    def __init__(
+        self,
+        registry: CommandRegistry,
+        *,
+        authorization_resolver,
+        lock_backend_factory,
+        audit_writer,
+        pipeline: CommandExecutionPipeline | None = None,
+    ):
+        if not isinstance(registry, CommandRegistry) or not registry.frozen:
+            raise ValueError("a frozen CommandRegistry is required")
+        if not all(callable(item) for item in (
+            authorization_resolver, lock_backend_factory, audit_writer
+        )):
+            raise ValueError("shared authorization, lock and audit adapters are required")
+        self.registry = registry
+        self.authorization_resolver = authorization_resolver
+        self.lock_backend_factory = lock_backend_factory
+        self.audit_writer = audit_writer
+        self.pipeline = pipeline or CommandExecutionPipeline()
+
+    def dispatch(self, connection: sqlite3.Connection, request: CommandRequest, actor: ActorContext):
+        if not isinstance(request, CommandRequest):
+            raise CommandError("INVALID_REQUEST", "a CommandRequest is required")
+        if not isinstance(actor, ActorContext):
+            raise CommandError("FORBIDDEN", "trusted ActorContext is required")
+        definition = self.registry.get(request.command_name)
+        plan = definition.lock_plan_resolver(request.payload, actor, request.project_id)
+        if not isinstance(plan, LockPlan):
+            raise CommandError("INVALID_REQUEST", "command lock resolver must return a LockPlan")
+
+        def invoke(context):
+            return definition.handler(context, request.payload)
+
+        return self.pipeline.execute(
+            connection,
+            actor=actor,
+            project_id=request.project_id,
+            permission_code=definition.permission_code,
+            project_ids=plan.project_ids,
+            resources=plan.resources,
+            authorization_resolver=self.authorization_resolver,
+            lock_backend_factory=self.lock_backend_factory,
+            handler=invoke,
+            audit_writer=self.audit_writer,
+            own_subject_only=definition.own_subject_only,
+            delegation_allowed=definition.delegation_allowed,
+        )
