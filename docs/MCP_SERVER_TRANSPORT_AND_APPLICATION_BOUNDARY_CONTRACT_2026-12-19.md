@@ -210,3 +210,26 @@ External protocol references:
 - Latest test commit: `2a41d90cfcde99f55d70999b5839af5271feaf8b`.
 
 This CI validates the presence of the documented boundary constraints only. It does not run an MCP SDK server, protocol conformance suite, OAuth verifier, production tool, or production database adapter.
+
+
+## 14. CI-only SDK server scaffold (2026-12-19)
+
+Implemented under the existing CI-first constraint:
+
+- `tools/mcp_server/ci_server.py` creates an official-SDK `MCPServer` and a Streamable HTTP ASGI app using `streamable_http_app(stateless_http=True)`.
+- The SDK server intentionally registers **zero tools**. The production MCP allow-list remains empty; no CLM command/query endpoint is connected or advertised.
+- `CIIdentityMapper` maps a test verifier's already-verified `(issuer, subject)` assertion to an internal `ActorContext`. It is not a token verifier, OAuth implementation, production identity mapper, or authentication middleware.
+- CI installs the exact official Python SDK version `mcp==2.4.0` on Python 3.12. The 2.4.0 line requires Python 3.11 or newer; this does not change the project's production Python/runtime decision.
+- `tests/acl/test_mcp_sdk_server_ci.py` uses the SDK's in-memory `Client(server)` to exercise discovery, confirms that a non-allowlisted business tool cannot be called, constructs the Streamable HTTP ASGI app, and tests fail-closed issuer/subject mapping.
+
+Evidence boundary:
+
+- This is an executable CI protocol scaffold, not a deployed server.
+- The in-memory Client tests exercise SDK protocol dispatch, but do not send HTTP requests through Streamable HTTP; ASGI app construction alone is not HTTP transport conformance.
+- No bearer-token verification, OAuth metadata/discovery, HTTP 401/403 behavior, production identity mapping, command/query routing, real MCP business tool, MySQL adapter, or production runtime has been implemented.
+- No business tool was exposed and no ACL grant was approved.
+
+SDK references:
+- Official SDK v2 changes and in-memory `Client(server)` testing: https://py.sdk.modelcontextprotocol.io/whats-new/
+- Official SDK Streamable HTTP ASGI app: https://py.sdk.modelcontextprotocol.io/run/asgi/
+- Official SDK transport runner and `stateless_http`: https://py.sdk.modelcontextprotocol.io/run/
