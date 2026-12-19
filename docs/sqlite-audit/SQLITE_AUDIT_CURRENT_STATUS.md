@@ -1,5 +1,9 @@
 # CLM SQLite audit — current status
 
+> **Superseding status note — 2026-12-19:** The historical body below has not yet been reconciled with the latest branch state. In particular, its inventory counts (55 tables / 454 columns), workflow evidence (#211), and residual list predate later ValueRole/UnitCode and Project lifecycle work. Do not use those figures as current. The current schema at this branch contains **58 CREATE TABLE statements** (verified directly from `db/sqlite/schema.sql`). The latest recorded Project lifecycle CI run #264 (run ID `50493134546`, commit `6574c60e04d0bc4b9b29bd502ed5c55b5a96d285`) passed its `validate` job, including eight Project lifecycle tests. This does not by itself establish full SQLite audit completion.
+
+> The authoritative prioritized residual work and evidence classification are now tracked in [`docs/CLM_PHYSICAL_ER_EXIT_BLOCKERS_MYSQL.md`](../CLM_PHYSICAL_ER_EXIT_BLOCKERS_MYSQL.md). Reconcile this historical report against that register before using any older count or PASS claim.
+
 **Date:** 2026-12-17  
 **Repository:** `Val-Pot/CLM`  
 **Branch:** `physical/mysql-design`  
