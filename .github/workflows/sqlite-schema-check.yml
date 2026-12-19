@@ -16,6 +16,7 @@ on:
       - 'tests/governance_policy_command_smoke.py'
       - 'tests/governance_decision_command_smoke.py'
       - 'tests/sqlite_physical_spec_parity.py'
+      - 'tests/sqlite_allocation_schema_smoke.py'
       - 'tests/uuid_binary_codec_vectors.py'
       - '.github/workflows/sqlite-schema-check.yml'
       - 'config/acl/**'
