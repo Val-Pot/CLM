@@ -8,11 +8,10 @@ from tools.command_layer.core import ActorContext, CommandError
 from tools.command_layer.query import (
     QueryAccessFacts, QueryDefinition, QueryDispatcher, QueryEndpoint,
     QueryRegistry, QueryRequest, ReadModel, ReadOnlyQueryRepository,
-    SQLiteReadOnlySession,
 )
 
 
-from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory
+from tools.command_layer.sqlite_adapters import SQLiteReadOnlySession, SQLiteReadOnlySessionFactory
 
 
 class QueryLayerContractTests(unittest.TestCase):
