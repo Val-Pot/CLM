@@ -211,6 +211,47 @@ class ACLObjectAndWorkspaceReaderTests(unittest.TestCase):
         self.assertFalse(args["workspace_member_active"])
         self.assertEqual([a for a in args["assignments"] if a.scope_type == "WORKSPACE"], [])
 
+
+    def _resolve_real(self, permission):
+        from core import SQLiteUnitOfWork
+        with SQLiteUnitOfWork(self.db) as uow:
+            result = self.reader.resolve(
+                uow, self.actor, self.project, permission, now=NOW
+            )
+            uow._rollback()
+        return result
+
+    def _assign_project_role(self, code, role_id, assignment_id):
+        self.db.execute(
+            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",
+            (role_id, code, code.replace("_", " ").title()),
+        )
+        self.db.execute("""INSERT INTO project_role_assignments
+            (role_assignment_id,project_participant_id,project_role_id,valid_from,assigned_by_user_id)
+            VALUES(?,?,?,?,?)""",
+            (assignment_id, self.participant, role_id,
+             "2026-12-01T00:00:00.000000Z", self.user))
+        self.db.commit()
+
+    def test_workspace_membership_alone_does_not_grant_project_view(self):
+        self._insert_workspace_role_assignment(self.member)
+        self.assertIsNone(self._resolve_real("project.view"))
+
+    def test_contributor_project_role_does_not_grant_project_view(self):
+        self.assertIsNone(self._resolve_real("project.view"))
+
+    def test_candidate_project_roles_do_not_grant_project_operations(self):
+        self._assign_project_role("FOUNDER", uid(40), uid(41))
+        for permission in ("project.create", "project.metadata.manage", "project.view"):
+            with self.subTest(permission=permission):
+                self.assertIsNone(self._resolve_real(permission))
+
+    def test_workspace_administrator_candidate_does_not_grant_workspace_operations(self):
+        self._insert_workspace_role_assignment(self.member)
+        for permission in ("workspace.view", "workspace.manage", "project.create"):
+            with self.subTest(permission=permission):
+                self.assertIsNone(self._resolve_real(permission))
+
     def test_duplicate_workspace_membership_fails_closed(self):
         self._insert_workspace_role_assignment(self.member)
         self.db.execute("""INSERT INTO workspace_members
