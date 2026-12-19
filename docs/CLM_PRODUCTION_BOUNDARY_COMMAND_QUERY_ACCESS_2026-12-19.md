@@ -174,10 +174,10 @@ No production packaging option is selected. This is intentionally deferred until
 
 ## 10. Decisions still requiring owner approval
 
-1. Confirm or reject modular monolith as the initial deployment topology.
-2. Confirm whether Web and MCP adapters are part of the same PHP backend deployment or separate adapter processes.
+1. Production language and deployment topology remain deferred until CI reference contracts and tests provide sufficient evidence.
+2. When transport integration is authorized, decide whether Web and MCP adapters run in the same or separate process; CI currently uses in-process adapter fixtures only.
 3. Define MCP identity binding: which authenticated MCP principal may act for which CLM User, and under what consent/session model.
-4. Decide whether Command and Query use separate MySQL accounts/connections from the first runtime release. Recommendation: yes.
+4. When a production runtime is later selected, decide and verify separate Command and Query database principals/connections; no production account decision is made in the CI phase.
 5. Define the public HTTP and MCP request/result envelopes after command catalogue and query catalogue are approved.
 6. Define the initial Query catalogue and per-query disclosure rules.
 7. Decide whether post-commit notifications require an outbox in MVP.
