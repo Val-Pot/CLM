@@ -1,0 +1,110 @@
+# CLM — Review of physical mapping gaps and PT-03 dependency closure
+
+**Date:** 19.12.2026  
+**Branch:** physical/mysql-design  
+**Status:** analysis recorded; unresolved business choices remain open; no DDL created.
+
+## 1. Scope reviewed
+
+The review compared:
+- `CLM_ER_MODEL.md`;
+- `CLM_PD12_MANUAL_ALLOCATION_SPEC.md`;
+- `CLM_PHYSICAL_DECISION_REGISTER_MYSQL.md`;
+- `CLM_PHYSICAL_TABLES_WORKLOG_REVIEW_MYSQL.md` §7.6 and §7.2–7.3;
+- `CLM_PHYSICAL_TABLES_LIFECYCLE_SELFATTEST_ALLOCATION_MYSQL.md`;
+- `CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md`.
+
+The four logical entities have candidate column mappings, but are not yet fully physically approved.
+
+## 2. PT-03 dependency-closure impact
+
+The approved PT-03 typed whitelist is:
+CONTRIBUTION_INPUT, CONTRIBUTION_INPUT_VALUE, WORK_LOG, MEASUREMENT_RECORD, VERIFICATION_RECORD, ACCEPTANCE, CONTRIBUTION, CONTRIBUTION_VALUATION, LEDGER_ENTRY.
+
+The global lock order additionally includes WorkLogCorrection, ReviewerAssignment, ReviewItem, ReviewLockRegistry, ProjectParticipant and ProjectRoleAssignment after the PT-03 typed resources. Do not silently change this approved order.
+
+| New entity | Potential relationship to WorkLogCorrection closure | Assessment |
+|---|---|---|
+| PROJECT_STATUS_TRANSITION | No direct dependency on WorkLog or ContributionInput is specified | No PT-03 closure expansion indicated by current ER |
+| SELF_ATTESTATION | References ContributionInput; audit status may become stale after a correction affecting that input | Potential closure dependency; must define correction semantics and whether attestation is superseded/invalidated/re-audited |
+| SHARED_RESULT_ALLOCATION | References WorkItem and AgreementVersion, not ContributionInput directly | No direct closure membership established |
+| SHARED_RESULT_ALLOCATION_LINE | References ContributionInput and ProjectParticipant; ContributionSource may reference the line | Potential closure dependency; a WorkLogCorrection can affect source facts used by an allocation line and downstream ContributionSource |
+
+### Required decision before implementation
+
+Do not add SelfAttestation or AllocationLine to the PT-03 whitelist by inference. First decide whether WorkLogCorrection:
+1. invalidates/blocks an existing SelfAttestation;
+2. requires an allocation line to be revised or re-confirmed;
+3. requires downstream ContributionSource re-review when the input is corrected.
+
+If any such effect is required, update the logical correction semantics, add typed lock resources and/or dependency edges, and revise the global lock order in one coordinated change. If not, document why these records remain immutable and independent after correction.
+
+Until then PT-03 dependency closure remains OPEN for the new entities. This is a real gate for implementation and concurrency testing.
+
+## 3. PD-12 physical design decisions still open
+
+The manual allocation specification confirms the business rule: parties agree the distribution manually; no algorithm derives shares from WorkLog, AI use or indirect signals. It explicitly leaves the following open:
+
+- allocation rule storage: AgreementTerm, AgreementContributionRule extension, or separate linked structure;
+- multiple allocatable components within one WorkItem/result;
+- changed or partially rejected result;
+- partial allocation and carry-forward of remaining value;
+- distinction between quantity, contractual value and monetary accrual;
+- commands, permissions and party confirmations;
+- physical keys, constraints, indexes and transaction serialization.
+
+The current candidate schema has one `total_value` and one `unit_or_currency` per Allocation, with one line per ContributionInput. It therefore models one scalar allocation pool per WorkItem/allocation version. It does **not** yet model multiple components, component-specific units, or an independent Agreement allocation-rule structure. This limitation must be explicit in any MVP scope.
+
+### ContributionSource reconciliation
+
+The ER model requires ContributionSource to reference AllocationLine for distributed results. It also permits multiple ContributionSources from the same ContributionInput in partial recognition. Therefore:
+- same-Project and same-Participant consistency must be enforceable across AllocationLine, ContributionInput and ContributionSource;
+- cumulative recognized value sourced from one AllocationLine must not exceed that line's allocated_value;
+- cumulative source allocation against a ContributionInputValue must not exceed that input value;
+- both aggregate invariants require transactional serialization, not row-level CHECK alone;
+- the exact lock set and order must be reconciled with PT-03 before implementation.
+
+## 4. SelfAttestation unresolved lifecycle
+
+Current ER has one SelfAttestation row with status PENDING_AUDIT/AUDIT_CONFIRMED/AUDIT_REJECTED and states that audit history is immutable, while a changed audit result is recorded as a new record/event. It does not define the new record's identity or supersession relation.
+
+The physical candidate intentionally does not invent a supersedes column. Before DDL, select one explicit representation:
+- append-only SelfAttestationAuditEvent child table;
+- new SelfAttestation row with a defined supersedes chain;
+- AuditEvent as the only history mechanism, with a precise event payload and uniqueness rules.
+
+Also define whether the audit outcome can be changed, by whom, and whether the initial attestation content is immutable. CO-01/CO-02 remain mandatory in all variants.
+
+## 5. GovernanceDecisionRound reconciliation
+
+GovernanceDecisionRound has a candidate column specification in governance physical spec §11.1. It is not part of the previous 52-table audit coverage. The integrity matrix now records its checks, but the MySQL-specific active-round uniqueness mechanism is not yet implemented or tested.
+
+The documented partial-unique-index syntax must be replaced before DDL by a MySQL 8.4-supported mechanism, such as a nullable STORED generated active key plus UNIQUE, subject to smoke test. The cross-row invariant between GovernanceDecision.status/current_round_no and round rows remains a transaction-command responsibility.
+
+## 6. Numeric precision and unit semantics
+
+PT-02 already requires separate DECIMAL precision/scale by semantic group and prohibits intermediate rounding. The new Allocation candidate must not invent p/s values. Before DDL, decide whether total_value/allocated_value use the existing quantity, measured_value, included_quantity or valuation precision family, or a distinct contractual allocation-value family. Also define whether unit_or_currency is a stable catalog code, an existing unit/currency field, or a normalized pair; the current ER only states a unit or currency and does not define a code registry.
+
+## 7. ProjectStatusTransition / PD-13
+
+Candidate table mapping is possible, but lifecycle guards and authorization are not closed. Existing status semantics do not provide the full transition/permission matrix for DRAFT, FORMING, ACTIVE, PAUSED, COMPLETED, CANCELLED and ARCHIVED. The table must not be treated as authorization enforcement. Before DDL, define:
+- exact transition graph including restore semantics;
+- permission/authority per transition;
+- PAUSED operation allowlist;
+- completion/cancellation guards and treatment of pending ContributionInput/Agreement/Allocation;
+- whether ProjectDecision and GovernanceDecision references are mutually exclusive or may coexist.
+
+## 8. Readiness decision
+
+| Area | Current state | Gate |
+|---|---|---|
+| 53 subject rows in catalog | Counted; not all fully verified by DDL | Complete entity-to-column-spec matrix |
+| GovernanceDecisionRound | Candidate column spec exists; matrix reconciliation recorded | MySQL 8.4 DDL smoke |
+| Four newer logical entities | Candidate mapping exists | Resolve semantics and MVP inclusion |
+| PT-03 closure for new dependencies | Potential SelfAttestation/AllocationLine edges identified | Explicit correction semantics + revised closure |
+| PD-12 scalar allocation | Candidate model only | Confirm one scalar pool limitation or extend to components |
+| PD-13 lifecycle | Logical mapping only | Transition/ACL/guard matrix |
+| DECIMAL | Semantic groups approved; numeric boundaries open | p/s/ranges/rounding and unit semantics |
+| SQLite fixture | Not created | Physical design gates above |
+
+**No MySQL DDL, SQLite fixture, migration or test was created or executed in this review.**
