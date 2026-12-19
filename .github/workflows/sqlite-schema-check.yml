@@ -18,6 +18,7 @@ on:
       - 'tests/command_layer_query_contract_test.py'
       - 'tests/command_query_boundary_contract_test.py'
       - 'tests/command_layer_adapter_boundary_test.py'
+      - 'tests/project_decision_command_query_contract_test.py'
       - 'tests/sqlite_review_closure_smoke.py'
       - 'tests/sqlite_review_closure_relational_smoke.py'
       - 'tests/governance_policy_command_smoke.py'
@@ -117,6 +118,8 @@ jobs:
         run: PYTHONPATH=. python3 tests/command_query_boundary_contract_test.py -v
       - name: Run Web and MCP adapter boundary fixtures
         run: PYTHONPATH=. python3 tests/command_layer_adapter_boundary_test.py -v
+      - name: Run ProjectDecision Command and Query reference contracts
+        run: PYTHONPATH=. python3 tests/project_decision_command_query_contract_test.py -v
       - name: Run Project lifecycle command tests
         run: python3 tests/project_lifecycle_smoke.py
       - name: Run Contribution verification and acceptance command probes
