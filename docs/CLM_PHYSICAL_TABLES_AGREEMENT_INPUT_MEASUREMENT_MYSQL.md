@@ -113,6 +113,10 @@ PD-04 USER APPROVED: для MVP используются два term_type: `HOUR
 | measurement_required | BOOLEAN | NO | |
 | acceptance_required | BOOLEAN | NO | |
 | valuation_required | BOOLEAN | NO | |
+| shared_result_allocation_required | BOOLEAN | NO | |
+| allocation_unit_or_currency | VARCHAR(64) ASCII | YES | Required when allocation enabled |
+| allocation_value_role | VARCHAR(64) ASCII | YES | Reuses contribution_input_values.value_role; required when allocation enabled |
+| full_allocation_required | BOOLEAN | NO | |
 | rule_parameters | JSON | YES | Дополнительные параметры правила |
 
 Ограничения:
