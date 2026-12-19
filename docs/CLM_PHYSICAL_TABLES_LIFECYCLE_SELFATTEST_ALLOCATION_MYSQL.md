@@ -270,3 +270,12 @@ Cross-row decimal aggregates (Allocation line sum, full-allocation equality and 
 5. No MySQL DDL, migration or InnoDB concurrency test was created.
 
 The 56-entity admitted subject scope is not yet fully reconciled; B-02 remains OPEN.
+
+
+## 16. Latest Allocation enforcement — 2026-12-19
+
+The SQLite candidate now has a lifecycle transition guard in addition to confirmed-payload immutability. The permitted status graph is DRAFT → CONFIRMED or WITHDRAWN; CONFIRMED → SUPERSEDED or WITHDRAWN; SUPERSEDED/WITHDRAWN are terminal. AllocationLine writes are accepted only while the parent Allocation is DRAFT; confirmed history cannot be edited or deleted.
+
+The schema probe asserts the exact scoped composite FK tuples, not merely FK presence. CI run #301 / ID 50501368175 passed all configured workflow steps. This does not close aggregate command invariants or PT-03 lock closure.
+
+Remaining explicit candidate mapping issue: ProjectStatusTransition.transition_request_id is currently SQLite TEXT while the candidate physical spec declares BINARY(16). Existing Project lifecycle test/command token shape must be reconciled before changing the field; do not silently claim exact type parity. Also unresolved: Allocation total/line Decimal canonical grammar and numeric bounds, same-Project AgreementVersion binding, aggregate sums, active recognition caps, ACL bypass protection and PT-03 lock mapping.
