@@ -581,3 +581,10 @@ Seed semantics:
 ## 17.8. Статический validator artifact
 
 Статический валидатор документационной матрицы: `tools/acl/validate_seed_matrix.py`; unit tests: `tests/acl/test_seed_matrix.py`. Они проверяют полноту каталога/матрицы, scope compatibility, ограничения PM/Founder/Consultant/Platform Operator, elevated permissions и нумерацию 40 тестовых сценариев. Это не runtime authorization и не MySQL seed validation.
+
+
+## 18. WorkLogCorrection / PD-12 allocation impact audit events
+
+The allocation-impact decision is recorded using the existing append-only `audit_events`; no new audit table and no seventh `WORK_LOG_CORRECTION_REVIEW_ITEM.stage_code` are introduced. Emit exactly one event for each affected AllocationLine discovered by following the corrected WorkLog's ContributionInput to its ContributionInputValues and AllocationLines. `object_type='SHARED_RESULT_ALLOCATION_LINE'`, `object_id=<allocation_line_id>`, `project_id=<project_id>`, `actor_user_id=<reviewer_user_id>`, `context_reference='WLC:<work_log_correction_id>'`. Use stable action codes `work_log_correction.allocation_source.no_impact` or `work_log_correction.allocation_source.impact_detected`; `result='SUCCESS'`. The event is append-only and is the authoritative record of the Reviewer's allocation-impact decision. The event's object identifies the exact line and the context_reference correlates it to the correction. No rationale is required for this binary dependency decision; the WorkLogCorrection.reason and existing downstream ReviewItem rationales continue to serve their original purposes.
+
+If impact_detected is recorded, the correction close command must verify that every affected effective CONFIRMED Allocation has subsequently been superseded or withdrawn. A replacement action is separately audited by the existing allocation command. Missing impact decisions or unresolved affected allocations block correction close. `context_reference` is used only as a correlation key, not as a payload. These events do not replace WorkLogCorrectionReviewItems or business-version lineage.
