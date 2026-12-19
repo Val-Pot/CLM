@@ -63,12 +63,20 @@ The lock tests cover Project-first order, cross-Project sorting, the complete PT
 - The current Command Handler harness is Project-scoped. Workspace command execution is not implemented by this slice.
 - Allocation permissions remain unresolved and are not introduced by this adapter.
 
+### Transactional command and audit atomicity
+
+- Added a transactional in-memory test double with isolated per-transaction state.
+- A successful command commits its business write and success AuditEvent together.
+- A domain exception after a business write discards the write and leaves no AuditEvent.
+- An AuditEvent writer exception after appending to the transaction-local audit collection discards both the audit row and the earlier business write.
+- ACL denial leaves both collections unchanged.
+- These tests validate the handler/UoW contract using a test double; they do not prove database transaction behavior, durability, isolation, or InnoDB correctness.
+
 ## Next test slices
 
-1. Add rollback and atomic audit tests with a transactional test repository.
-2. Add domain command models for Project lifecycle, Allocation and Contribution recognition, keeping unresolved Allocation ACL decisions explicit.
-3. Add MySQL 8.4 integration tests only when a canonical approved schema and safe test fixture are available.
-4. Add two-session InnoDB concurrency tests before making any race-safety claim.
+1. Add domain command models for Project lifecycle, Allocation and Contribution recognition, keeping unresolved Allocation ACL decisions explicit.
+2. Add MySQL 8.4 integration tests only when a canonical approved schema and safe test fixture are available.
+3. Add two-session InnoDB concurrency tests before making any race-safety claim.
 
 ## Interpretation of CI results
 
