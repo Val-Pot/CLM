@@ -5,18 +5,16 @@ No production adapter, grant approval, DDL or InnoDB concurrency claim is implie
 """
 import json
 import sqlite3
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/command_layer"))
 DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
 NOW = "2026-12-19T12:00:00.000000Z"
 
-from core import ActorContext, CommandError, CommandExecutionPipeline, LockBackend
-from role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
+from tools.command_layer.core import ActorContext, CommandError, CommandExecutionPipeline, LockBackend
+from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
 
 
 def uid(n):
@@ -143,7 +141,7 @@ class ACLObjectAndWorkspaceReaderTests(unittest.TestCase):
     def _workspace_reader(self):
         capture = CaptureResolver()
         reader = SQLiteRoleAssignmentReader(capture)
-        from core import SQLiteUnitOfWork
+        from tools.command_layer.core import SQLiteUnitOfWork
         with SQLiteUnitOfWork(self.db) as uow:
             result = reader.resolve(uow, self.actor, self.project, "workspace.view", now=NOW)
             uow._rollback()
