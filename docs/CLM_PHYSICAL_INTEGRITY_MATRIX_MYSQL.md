@@ -60,11 +60,13 @@ WorkspaceMember и ProjectParticipant — независимые сущност�
 | agreement_versions | agreement_id → agreements; created_by_user_id → users | UNIQUE(agreement_id, version_no); тексты и согласованные параметры неизменяемы |
 | agreement_terms | agreement_version_id → agreement_versions | расчётно значимые term_type/value хранятся типизированно; физическое отображение определяется после каталога term_type; нельзя скрывать ключевые FK в JSON |
 | contribution_types | справочник | UNIQUE(code) |
-| agreement_contribution_rules | agreement_version_id → agreement_versions; contribution_type_id → contribution_types; method_version_id → method_versions nullable | UNIQUE(agreement_version_id, contribution_type_id); совместимость с ProfileVersion, назначенной конкретному ContributionInput, и с MethodVersion |
+| agreement_contribution_rules | agreement_version_id → agreement_versions; contribution_type_id → contribution_types; method_version_id → method_versions nullable | UNIQUE(agreement_version_id, contribution_type_id); PD-12 controls: shared_result_allocation_required, allocation_unit_or_currency, full_allocation_required; совместимость с ProfileVersion и MethodVersion |
 | contribution_inputs | project_id → projects; project_participant_id → project_participants; rule_id → agreement_contribution_rules nullable; contribution_type_id → contribution_types; submitted_by_user_id → users | Participant, AgreementVersion/Rule и Input одного Project; тип совпадает с Rule; NULL rule разрешён для сырого факта; профиль назначается атомарно |
 | contribution_input_values | contribution_input_id → contribution_inputs | DECIMAL; unit/value_role обязательны; не агрегировать разные unit/value_role |
 
 Если rule_id у ContributionInput NULL, Measurement, Verification, Acceptance и Contribution на основании этого факта запрещены. Нельзя автоматически ретроактивно признать сырой факт при появлении правила.
+
+PD-12 candidate rule binding: `shared_result_allocations` carries both `agreement_version_id` and `agreement_contribution_rule_id`; a composite FK must prove that the rule belongs to that exact AgreementVersion. All AllocationLines in one allocation must refer to ContributionInputs whose `agreement_contribution_rule_id` is that same rule (and therefore whose ContributionType matches). A candidate composite FK or command validation must enforce this; do not rely only on matching a free-text type code. The rule must have `shared_result_allocation_required=TRUE`, and Allocation/Line unit must equal its `allocation_unit_or_currency`.
 
 ### 3.3. WorkLog / review / measurement / evidence
 
