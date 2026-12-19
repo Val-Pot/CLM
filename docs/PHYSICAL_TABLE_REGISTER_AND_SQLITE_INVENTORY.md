@@ -63,3 +63,18 @@ Absence from SQLite is not an implicit business exclusion or approval decision. 
 - [Physical ER Exit Blockers](CLM_PHYSICAL_ER_EXIT_BLOCKERS_MYSQL.md) — current blockers and admission gates.
 
 **Status:** counting convention clarified. This document does not close B-01/B-02, approve candidate entities, or authorize MySQL DDL.
+
+
+## 7. Owner-confirmed candidate dispositions — 2026-12-19
+
+The owner has approved inclusion of `project_status_transitions`, `shared_result_allocations` and `shared_result_allocation_lines` in the MVP Physical ER subject scope, and deferred `self_attestations`.
+
+Therefore the prior 53-subject / 58-SQLite-table counts remain historical baseline counts only. The post-decision admitted subject scope is **56 entities**. The SQLite executable inventory remains unchanged until the two Allocation tables and their required field additions are implemented and tested; it must not be described as already containing 60 tables.
+
+Required reconciliation:
+1. promote the ProjectStatusTransition candidate into the subject coverage matrix and verify PD-11 same-Project decision reference;
+2. add and validate both Allocation tables and the five PD-12 fields in the SQLite derivative;
+3. update all subject-table, FK, key, index, trigger, parity and CI inventories;
+4. keep SelfAttestation deferred and absent from MVP schema.
+
+No MySQL DDL/migration authorization is implied.
