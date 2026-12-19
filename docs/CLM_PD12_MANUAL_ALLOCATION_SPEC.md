@@ -160,3 +160,8 @@ WorkLogCorrection does not update or recalculate ContributionInputValue, Allocat
 During correction review, the command discovers AllocationLines referencing InputValues of the affected ContributionInputs under the Project serialization anchor. The Reviewer records an explicit allocation-impact decision in correction audit context. If the exact InputValue remains valid, the Allocation is unchanged. If the correction invalidates the InputValue basis, correction review cannot close until every affected effective CONFIRMED Allocation is superseded or withdrawn. A replacement allocation uses valid InputValues and passes the three independent PD-12 caps. No automatic recalculation or carry-forward of line values is permitted.
 
 This is not a seventh PT-03 stage and does not add Allocation/AllocationLine to the persistent typed whitelist. The Project anchor serializes discovery, impact decision, supersession/withdrawal and correction completion.
+
+
+## PD-12 allocation-impact audit record
+
+For each affected AllocationLine, the assigned Reviewer records one binary decision in the existing append-only AuditEvent: `object_type='SHARED_RESULT_ALLOCATION_LINE'`, `object_id=<line_id>`, `project_id`, `actor_user_id=<reviewer>`, `context_reference='WLC:<work_log_correction_id>'`, `result='SUCCESS'`, and action_code `work_log_correction.allocation_source.no_impact` or `work_log_correction.allocation_source.impact_detected`. This is not a seventh ReviewItem stage. Correction close requires a decision for every discovered line; impact_detected requires the affected effective CONFIRMED Allocation to be superseded or withdrawn first. No new audit table or rationale field is added.
