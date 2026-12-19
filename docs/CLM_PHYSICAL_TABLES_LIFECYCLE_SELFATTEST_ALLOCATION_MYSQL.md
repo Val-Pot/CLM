@@ -232,3 +232,15 @@ The impact decision is correction-level audit data, not a seventh PT-03 resource
 The allocation-impact decision is stored in the existing append-only AUDIT_EVENT. It is not a seventh WorkLogCorrectionReviewItem stage and does not introduce a new table. One event is written per affected AllocationLine: object_type `SHARED_RESULT_ALLOCATION_LINE`, object_id the exact line ID, project_id, actor_user_id the assigned Reviewer, context_reference `WLC:<work_log_correction_id>`, result `SUCCESS`, and action_code either `work_log_correction.allocation_source.no_impact` or `work_log_correction.allocation_source.impact_detected`.
 
 The event is authoritative and immutable. Correction close requires one decision for every discovered affected line. Any impact_detected decision requires the affected effective CONFIRMED Allocation to be superseded or withdrawn before close. No new rationale field is added; existing correction reason and ReviewItem rationale remain unchanged. The correlation reference is not a payload.
+
+
+## 14. PD-12 confirmed structural refinements for SQLite model
+
+The user confirmed:
+- Allocation series identity: `(project_id, work_item_id)`; at most one effective CONFIRMED Allocation for each WorkItem.
+- Remove `allocation_ratio` from AllocationLine; derive display ratio as exact `allocated_value / total_value`.
+- Do not store or carry forward remainder; derive `total_value - SUM(allocated_value)`; require zero remainder where full allocation is required.
+- No unit/currency conversion or aliases in MVP; exact dimension code must match between rule, pool, line and source InputValue.
+- SQLite decimal values use canonical TEXT with Python Decimal arithmetic; never REAL.
+
+These are approved structural decisions for the SQLite model. They do not set numeric bounds and do not yet approve schema inclusion.
