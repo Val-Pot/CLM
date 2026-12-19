@@ -241,3 +241,5 @@ SDK references:
 - SDK suite: 6 tests passed; ACL suite: 112 tests passed.
 - The first run before the pinned SDK installation (Run #419) failed at import with `ModuleNotFoundError: No module named 'mcp'`; the workflow was corrected to install the pinned SDK before test discovery. No test was weakened or skipped to obtain the passing run.
 - A subsequent workflow-only commit adds `tools/mcp_server/**` to the workflow path filters so future changes to this scaffold trigger CI. Its run is being evaluated separately.
+- Workflow path-filter commit: `6bb05c7c9443322c816c4d5bee907669ad3bc48b`.
+- GitHub Actions Run #421: https://github.com/Val-Pot/CLM/actions/runs/50528893654 — SUCCESS; ACL suite: 112 tests, MCP SDK suite: 6 tests.
