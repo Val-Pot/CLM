@@ -366,3 +366,6 @@ The provider-neutral production identity requirements are specified in:
 The new contract defines token verification, exact issuer/subject-to-CLM-User mapping, request-scoped actor isolation, OAuth client/consent requirements, separation of transport scopes from CLM ACL, failure behavior, operational controls, and production release gates.
 
 No IdP, issuer, token profile, OAuth client policy, scope set, mapping schema, deployment topology, secrets manager, production runtime, ACL grant, or MCP tool has been selected or approved. The existing CI static verifier and SQLite fixtures remain test evidence only; they do not establish production authentication or identity assurance.
+
+
+The dated identity-provider candidate comparison is maintained in `docs/IDENTITY_PROVIDER_OPTIONS_COMPARISON_2026-12-19.md` (research only; no provider selected).
