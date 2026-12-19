@@ -640,7 +640,7 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("value", fixed_command_schema["$defs"]["FixedRecordInput"]["properties"])
             self.assertEqual(
                 fixed_command_schema["$defs"]["FixedRecordInput"]["additionalProperties"],
-                false,
+                False,
             )
             self.assertIn("pattern", fixed_command_schema["properties"]["project_id"])
             self.assertEqual(
@@ -695,13 +695,13 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 },
             )
         self.assertFalse(command.is_error)
-        self.assertEqual(command.structured_content["data"]["value"], "fixed-operation")
+        self.assertEqual(command.structured_content["value"], "fixed-operation")
         self.assertEqual(
             self.command_db.execute("SELECT value FROM command_rows").fetchall(),
             [("fixed-operation",)],
         )
         self.assertFalse(query.is_error)
-        self.assertEqual(query.structured_content["data"]["label"], "read-only-fixture")
+        self.assertEqual(query.structured_content["label"], "read-only-fixture")
 
 
     async def test_fixed_tool_schemas_reject_unknown_fields_and_invalid_values(self):
