@@ -1,0 +1,201 @@
+# CLM MCP Server — Transport and Application Boundary Contract
+
+**Date:** 2026-12-19  
+**Branch:** `physical/mysql-design`  
+**Status:** CI / design contract — not production authorization to expose tools  
+**Supersedes:** none
+
+## 1. Purpose
+
+Define the boundary between an MCP protocol server and the existing CLM application layer. MCP is a delivery adapter only. It MUST NOT become a second application layer, implement business rules, access repositories directly, or decide CLM permissions from tool metadata.
+
+The existing `MCPAdapterFixture` in `tools/command_layer/adapters.py` is an in-process CI fixture. It is not an MCP protocol implementation and MUST NOT be presented as a working MCP server.
+
+## 2. Protocol baseline and transport
+
+1. Implement the MCP protocol using the official Python MCP SDK, pinned to a tested exact version in the eventual dependency lockfile. Do not implement JSON-RPC, framing, negotiation, or transport by hand.
+2. Initial remote/server deployment transport: **Streamable HTTP over HTTPS**.
+3. Do not start a new deployment on the legacy HTTP+SSE transport.
+4. Treat each HTTP request as independently authenticated. Do not use an MCP session ID as a user identity or authorization credential.
+5. The first production deployment may use one MCP server process and a stateless request/response application boundary. Any SDK session state required by protocol compatibility remains transport state only; it cannot hold authoritative user, Project, role, permission, or Delegation state.
+6. STDIO may be added later for local developer tooling. It is not the initial remote deployment transport and must use environment/OS-provided credentials, not the HTTP OAuth discovery flow.
+
+Protocol baseline for implementation is MCP specification `2026-07-28`. The server MUST negotiate and implement the SDK-supported protocol version and MUST NOT hardcode JSON-RPC message handling.
+
+## 3. Authentication and trusted actor context
+
+### 3.1 HTTP authentication
+
+- The MCP HTTP endpoint is a protected resource and accepts bearer tokens only in the HTTP `Authorization` header.
+- Tokens MUST NOT be accepted in query strings, tool arguments, MCP metadata, resource URIs, or persisted session state.
+- Verify token signature or introspection, issuer, audience/resource, expiry, not-before, and required transport scopes on every HTTP request.
+- Return HTTP 401 for absent/invalid/expired tokens and HTTP 403 for authenticated tokens lacking required transport scope.
+- Follow MCP OAuth authorization/discovery requirements for Streamable HTTP (Protected Resource Metadata, Authorization Server Metadata discovery, PKCE for authorization-code clients, HTTPS).
+- MCP server is a resource server. It does not issue tokens or perform user sign-in.
+
+### 3.2 Identity mapping
+
+A trusted authentication adapter maps a verified token subject to one internal CLM `user_id`. This mapping must be deterministic and server-controlled (issuer + subject, or an explicitly provisioned identity mapping); never accept a raw CLM user ID from tool input as the authenticated actor.
+
+The result is a per-request `ActorContext`. The adapter MUST NOT derive Project role, ACL grants, active ProjectParticipant, or Delegation from token claims unless those claims are a formally trusted, versioned authorization source. For the first implementation, CLM authorization is resolved from current server-side CLM records by the application authorization resolver.
+
+The token's OAuth scopes authorize access to the MCP resource/protocol surface only. They do not replace CLM's command/query ACL. Both layers must allow the operation.
+
+### 3.3 No implicit tenant or Project trust
+
+- `project_id` supplied to a tool is an untrusted selector, not proof of access.
+- Every command/query must resolve the current actor's membership and operation-specific permission within that Project.
+- Project and object ownership/scope are rechecked inside the application layer.
+- Never trust actor, submitter, role, permission, grant, delegation ID, or scope fields supplied by the model/client.
+- Never reuse an actor resolved for a prior request or MCP session.
+
+## 4. MCP tools and application mapping
+
+### 4.1 Exposure rule
+
+Expose **one named MCP tool per registered application operation**. Each tool maps to one fixed `CommandDefinition` or `QueryDefinition` selected by server code. Tool arguments cannot select a handler, permission code, SQL, repository, or arbitrary query.
+
+Do not expose generic tools such as `clm.execute_command`, `clm.run_query`, `sql`, or `admin`.
+
+Tool names use stable dotted operation names, e.g. `clm.project.summary` and `clm.contribution_input.create_for_other`. Tool names are a transport namespace; they do not confer permission.
+
+### 4.2 Query tools
+
+- Query tools call only `QueryEndpoint` / `QueryDispatcher`.
+- Query access is checked independently of command access.
+- Query handlers use read-only repositories and return minimized DTOs, never ORM objects, DB rows, arbitrary file paths, or internal secrets.
+- Each query defines an explicit input schema, output schema, Project/Workspace scope, field visibility, and stable error behavior.
+- Unknown query names are not exposed and are rejected if called.
+
+### 4.3 Command tools
+
+- Command tools call only `CommandEndpoint` / `CommandDispatcher`.
+- One tool call is one application command and one transaction.
+- The server constructs `CommandRequest`; trusted `ActorContext` is passed out-of-band.
+- The command registry fixes permission, handler, lock plan, own-subject/object resolvers and delegation policy.
+- The application pipeline owns transaction, lock coordination, authorization, domain handler and same-transaction AuditEvent.
+- Tool handlers do not write SQL or call repositories directly.
+- Side-effecting tools must be clearly marked as destructive/side-effecting in tool annotations and descriptions. The host/client should provide human confirmation; server-side authorization remains mandatory even if a host skips confirmation.
+- No automatic retry of non-idempotent command calls at the MCP transport layer. Retry/idempotency policy belongs to the application command contract.
+
+### 4.4 Initial exposure allow-list
+
+At contract approval, the production MCP allow-list is **empty**. The following are CI references only and MUST NOT be advertised as production tools:
+
+- `project.summary` from generic query contract fixtures;
+- `project.read` from adapter boundary fixtures;
+- `contribution_input.create_for_other` from the new delegated CI command reference;
+- ProjectDecision and Delegation test helpers.
+
+The first production tools are selected only after each concrete application operation has:
+1. a catalogue entry with READY_FOR_PRODUCTION (or an explicitly accepted conditional prerequisite);
+2. approved ACL grant or approved read policy;
+3. production repository/transaction implementation;
+4. command/query integration tests;
+5. MCP input/output schema and error mapping;
+6. an owner-approved exposure decision.
+
+Current `delegation.manage` and `contribution_input.create_for_other` grants remain unapproved. Therefore `clm.contribution_input.create_for_other` is not currently eligible for production exposure.
+
+## 5. Request processing
+
+For each authenticated tool invocation:
+
+1. Validate MCP protocol message and tool argument JSON Schema.
+2. Validate bearer token at HTTP boundary and map verified issuer/subject to internal User.
+3. Construct a fresh trusted `ActorContext`.
+4. Resolve the exact server-registered tool name; reject unknown names.
+5. Parse only the tool's declared input fields. Reject unknown fields where the application contract requires a strict envelope.
+6. Build `CommandRequest` or `QueryRequest`; Project/object IDs remain untrusted selectors.
+7. Call the corresponding application endpoint.
+8. Serialize only the approved DTO/result shape.
+9. Emit operational telemetry without tokens, credentials, sensitive payloads, or full personal data.
+
+No tool invocation may receive a database connection, repository, Unit of Work, authorization resolver, lock backend, or audit writer from the MCP client.
+
+## 6. Error mapping
+
+| Application result | MCP / HTTP behavior |
+|---|---|
+| Missing/invalid/expired bearer token | HTTP 401; MCP request not dispatched |
+| Valid token but missing MCP transport scope | HTTP 403 |
+| `INVALID_REQUEST` | Tool result marked error; stable code exposed |
+| `NOT_FOUND` | Tool result marked error; do not reveal cross-Project object existence |
+| `FORBIDDEN` | Tool result marked error; no internal authorization facts |
+| `STATE_CONFLICT`, `REVIEW_LOCKED` | Tool result marked error |
+| `DOMAIN_INVARIANT` | Tool result marked error with safe domain message |
+| `CONCURRENCY_RETRY_EXHAUSTED` | Tool result marked error; client may retry only if application idempotency policy permits |
+| `INTERNAL_ERROR` | Generic safe message; detailed exception only in protected server logs |
+
+Do not return stack traces, SQL errors, table/column names, tokens, ACL fact records, or hidden object identifiers in tool error content.
+
+## 7. Tool result shape
+
+- Successful reads return a structured, schema-defined read model.
+- Successful commands return a structured result containing only stable identifiers and fields approved for that command.
+- Errors return a stable application error code and safe message, with MCP's tool error indicator set.
+- Avoid serializing arbitrary Python objects or using `repr()` as an API format.
+- Preserve JSON scalar types and UTC timestamp format; binary UUIDs are encoded as canonical UUIDv7 strings at the MCP boundary and decoded/validated before constructing application requests.
+
+## 8. Security and operational requirements
+
+- HTTPS mandatory outside local development.
+- Secrets and signing keys live in a secret manager/environment, never source control or tool metadata.
+- Rate-limit by authenticated principal and client; cap request body, argument size, pagination and execution time.
+- Apply per-tool input validation and output minimization.
+- Protect against prompt injection in returned user content: treat domain text as untrusted data, not server instructions.
+- Do not expose filesystem, shell, arbitrary URL fetch, SQL, generic export, or arbitrary MCP resource access in the first release.
+- Audit business effects in the application transaction. Separately log authentication failures, protocol failures and operational events without logging bearer tokens.
+- Add request correlation ID; do not use it as authorization.
+- Graceful shutdown and bounded concurrency; no hidden background mutation.
+- Pin SDK and transitive dependencies; run dependency and MCP protocol conformance tests in CI.
+
+## 9. Test gates before production exposure
+
+1. Protocol conformance: initialize/version negotiation, tools/list, tools/call, invalid params, unknown tool, structured results, cancellation/timeout behavior supported by pinned SDK.
+2. Transport: HTTPS, per-request bearer validation, 401/403, token audience/issuer/expiry, no query-string token acceptance.
+3. Identity: issuer/subject mapping, unknown identity, disabled User, no actor spoofing, no cross-request identity leakage.
+4. Application boundary: each tool reaches only its fixed endpoint; no direct DB/repository access; query tools cannot write.
+5. ACL: positive and negative tests from current approved manifest/seed, including Project and object scopes.
+6. Domain: immutable ContributionInput, Delegation, ProjectDecision and other relevant command contracts.
+7. Audit: same-transaction event for writes; rollback on audit failure; actor/delegation attribution.
+8. Operational: rate limit, payload limits, redaction, timeout and safe errors.
+9. Production DB: MySQL 8.4 integration tests for actual transaction and locking behavior before claiming concurrency safety.
+
+SQLite CI remains a fast contract fixture; it does not replace MySQL 8.4 integration tests.
+
+## 10. Explicitly unresolved decisions
+
+These must be decided before deployment, not guessed by the implementation:
+
+- Identity provider / Authorization Server and authoritative issuer.
+- Mapping from external issuer + subject to CLM User.
+- OAuth client registration policy and allowed MCP clients.
+- Required OAuth scopes and consent policy.
+- Public endpoint, hostname, TLS termination, deployment topology and secrets manager.
+- First concrete production query/command allow-list and its owner approval.
+- Production database adapter and MySQL 8.4 integration environment.
+- Data retention and operational log policy.
+
+## 11. Non-authorization
+
+This contract does not:
+- approve any ACL grants or role mappings;
+- authorize production implementation of blocked/conditional domain operations;
+- approve MySQL DDL or migrations;
+- select a production database driver or runtime topology;
+- claim the CI adapter fixtures are a production MCP server;
+- prove concurrency correctness through SQLite.
+
+## 12. References
+
+- MCP specification baseline: `2026-07-28`, Base Protocol and Server Tools.
+- MCP HTTP authorization: OAuth-based protected resource model and per-request bearer validation.
+- CLM application contracts: `docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md`.
+- CI adapter fixture: `tools/command_layer/adapters.py`.
+- Command/Query contracts: `tools/command_layer/core.py`, `tools/command_layer/query.py`.
+
+External protocol references:
+- https://modelcontextprotocol.io/specification/2026-07-28/basic
+- https://modelcontextprotocol.io/specification/2026-07-28/server/tools
+- https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization
