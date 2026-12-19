@@ -44,7 +44,7 @@ class LifecycleTests(unittest.TestCase):
   with self.assertRaises(LifecycleError): self.cmd(None,"DRAFT",transition_request_id="r1",reason="other")
  def test_archive_restore_preserves_history(self):
   self.cmd(None,"DRAFT"); self.cmd("DRAFT","ACTIVE"); self.cmd("ACTIVE","COMPLETED",authorized=True,project_decision_id=self.basis(9))
-  self.cmd("COMPLETED","ARCHIVED",archive_authorized=True); self.cmd("ARCHIVED","COMPLETED",restore_authorized=True)
+  self.cmd("COMPLETED","ARCHIVED",archive_authorized=True); self.cmd("ARCHIVED","COMPLETED",restore_authorized=True,authorized=True,project_decision_id=self.basis(10))
   rows=self.db.execute("SELECT from_status,to_status FROM project_status_transitions ORDER BY rowid").fetchall()
   self.assertEqual(rows[-2:],[("COMPLETED","ARCHIVED"),("ARCHIVED","COMPLETED")]); self.assertEqual(len(rows),5)
  def test_history_is_immutable(self):
