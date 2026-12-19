@@ -289,3 +289,51 @@ The table has version identity uniqueness, current-version partial uniqueness, a
 Required disposition: allow only the explicitly required version-closing operation (if that remains the approved lifecycle), freeze vote identity/value/weight/actor/round/version fields, and prohibit DELETE. Validate interval continuity and competing version creation under the GovernanceDecision serialization anchor. This remains **GAP / NEEDS DECISION**.
 
 These findings extend §11's protection map. They are static schema observations only; no fixture or MySQL 8.4 behavior is claimed.
+
+
+## 13. Follow-up: temporal intervals, current-row uniqueness and lifecycle CHECKs
+
+This pass compared the temporal-assignment and governance interval rules in the physical specifications and Integrity Matrix with the actual SQLite indexes and table CHECKs.
+
+### 13.1. Confirmed structural coverage
+
+- `contribution_input_profile_assignments` has a partial UNIQUE index on `contribution_input_id WHERE valid_to IS NULL`. This enforces at most one open/current profile assignment per ContributionInput in SQLite. It does **not** prevent overlap between two closed/future intervals; the specification correctly assigns general overlap prevention and atomic profile transfer to the ContributionInput anchor command.
+- `governance_votes` has a partial UNIQUE index on `(governance_decision_id, round_no, project_participant_id) WHERE valid_to IS NULL`. This enforces one current version per decision/round/participant. It does not establish continuity or non-overlap of historical intervals; those remain GovernanceDecision-anchor command invariants.
+- `work_log_correction_reviewer_assignments` has a partial UNIQUE index on `work_log_correction_id WHERE revoked_at IS NULL`, enforcing at most one active Reviewer assignment per Correction.
+- WorkspaceRoleAssignment, ProjectRoleAssignment and VotingWeightAssignment have `valid_to IS NULL OR valid_to > valid_from` CHECKs. Their specifications explicitly require overlap detection under the relevant member/participant anchor in a transaction; a plain UNIQUE constraint would not be sufficient.
+- AgreementVersion has the calendar-date interval check `valid_to IS NULL OR valid_to >= valid_from`. This matches its specification's inclusive lower/end-date rule; it must not be changed to the strict timestamp rule used by other interval families.
+- ContributionInputProfileAssignment, GovernanceVote and ReviewerAssignment therefore do not share one generic interval implementation. Their distinct predicates and command anchors must be retained.
+
+### 13.2. Active membership identity remains structurally unprotected
+
+The earlier gaps are reconfirmed:
+- `workspace_members`: no partial UNIQUE/generated active key on `(workspace_id, user_id)`.
+- `project_participants`: no partial UNIQUE/generated active key on `(project_id, user_id)`.
+
+The non-unique lookup indexes do not enforce the Integrity Matrix §4 active-pair uniqueness requirements. The identity specification requires a generated active key + UNIQUE or a separate current-membership table, and explicitly leaves the definition of ACTIVE/status/left_at consistency to be agreed. This remains **GAP / NEEDS DECISION**; do not invent an ACTIVE predicate before that semantic decision.
+
+### 13.3. Role/weight interval overlap is a command contract, not a missing UNIQUE
+
+The physical specifications explicitly require transactional interval overlap checks under:
+- WorkspaceMember anchor for WorkspaceRoleAssignment;
+- ProjectParticipant anchor for ProjectRoleAssignment and VotingWeightAssignment;
+- ContributionInput anchor for ContributionInputProfileAssignment.
+
+No exclusion constraint or trigger exists in SQLite for these arbitrary intervals. That absence is not a schema mismatch by itself because the specs explicitly assign this invariant to the serialized command. The remaining B-02 evidence requirement is to map each command and its negative/competing-write tests; MySQL 8.4 race tests remain later work.
+
+### 13.4. GovernancePolicy and GovernanceDecision CHECK/lifecycle observations
+
+- GovernancePolicy table CHECKs require `valid_from` for every non-DRAFT row and require `valid_to > valid_from` when closed. Trigger bodies implement DRAFT → APPROVED → PUBLISHED and DRAFT → REJECTED/WITHDRAWN, permit APPROVED → PUBLISHED with no payload change, and permit a PUBLISHED row's `valid_to` to be set once. These predicates align with the specification's listed lifecycle, subject to the already-recorded GovernanceDecision payload-context gap in §12.1.
+- GovernanceDecision table CHECKs align status with required timestamp/result presence: DRAFT has no opened/deadline/closed/result values; OPEN requires opened_at, voting_deadline and overall_voting_deadline but no close result; CLOSED requires all close fields/result. Deadline ordering is checked. Its trigger permits only DRAFT → OPEN → CLOSED and constrained round advancement. The unguarded identity/context fields remain the separate §12.1 gap.
+- GovernanceVote CHECKs require a positive round/version, a valid positive interval when closed, ACTIVE with a non-NULL vote_value and WITHDRAWN with NULL vote_value. The schema does not validate that an ACTIVE vote_value is an allowed saved option key or ABSTAIN; the specification assigns that check to the transactional vote command against the immutable options and draw history. It also does not enforce interval continuity; see §12.3 and §12.1/§12.3 above.
+- WorkLogCorrection CHECKs enforce REPLACE/CANCEL replacement shape, review status domain, reviewer/time all-or-none, and terminal review status requiring reviewer/time. ReviewItem CHECKs enforce stage-specific source/replacement columns and decision/rationale shape. These are row-local guards only: they do not establish that all six stages exist, that a decision is immutable after acceptance, or that downstream typed references are in the same Project. Those remain command/lineage/history requirements already recorded in §§7, 11 and 12.
+
+### 13.5. Disposition
+
+No SQLite schema change is made. The current evidence supports:
+- profile current-row uniqueness, GovernanceVote current-row uniqueness and active ReviewerAssignment uniqueness are present;
+- arbitrary interval overlap/continuity is deliberately command-level;
+- active WorkspaceMember and ProjectParticipant pair uniqueness is still missing pending an agreed ACTIVE predicate;
+- vote option membership and cross-row WorkLogCorrection completion/lineage are command-level checks, not expressible by the inspected row-local CHECKs.
+
+B-02 remains OPEN because full 53-table row-level reconciliation and explicit command/negative-test mapping are not yet complete. This pass does not claim MySQL 8.4 compatibility or concurrency correctness.
