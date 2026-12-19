@@ -108,3 +108,36 @@ Candidate table mapping is possible, but lifecycle guards and authorization are 
 | SQLite fixture | Not created | Physical design gates above |
 
 **No MySQL DDL, SQLite fixture, migration or test was created or executed in this review.**
+
+
+## 9. PD-12 reconciliation — implementable invariants vs unresolved product choice
+
+The source review separates constraints that follow from the current logical model from choices that cannot be settled by physical mapping alone.
+
+### 9.1 Constraints that can be carried forward as candidate physical requirements
+
+1. Allocation, WorkItem and AgreementVersion belong to one Project.
+2. AllocationLine, its Allocation, ContributionInput and ProjectParticipant belong to one Project.
+3. AllocationLine.project_participant_id equals ContributionInput.project_participant_id.
+4. A ContributionSource referencing an AllocationLine must preserve the same ContributionInput and Participant identity; its Contribution must be in the same Project and belong to that Participant. Existing ContributionSource consistency with ContributionType also remains.
+5. AllocationLine unit/currency matches its parent Allocation; recognition must not aggregate unlike units, currencies or value roles.
+6. AllocationLine sum does not exceed Allocation.total_value; equality is conditional on the applicable Agreement rule.
+7. Active recognized amounts sourced from one AllocationLine do not exceed that line's allocated_value.
+8. Active recognized amounts sourced from one ContributionInputValue do not exceed that input value. This is a separate existing ContributionSource invariant, not replaced by the AllocationLine cap.
+9. Aggregate checks are transactional and serialized; row-level CHECK is insufficient. Confirm/revise/recognize commands must share a compatible lock protocol, with PT-03 order explicitly reconciled before implementation.
+
+These are candidate requirements, not a claim that the current schema or runtime enforces them. Scoped composite FK/candidate keys should be preferred for same-Project and same-owner relationships; aggregate limits require commands.
+
+### 9.2 One blocking product-shape question
+
+The present candidate schema represents one scalar pool per Allocation: one `total_value`, one `unit_or_currency`, and lines with values in that same unit. The manual allocation specification explicitly leaves multiple components open. The physical model cannot safely infer whether a result such as a deliverable may contain separately distributed components (for example, quantity plus contractual value, or components with different units/currencies).
+
+**Decision required:** for the MVP, should one WorkItem/result be limited to exactly one scalar allocation pool per Allocation, with each distinct component represented by a separate WorkItem/result; or must one WorkItem support multiple independently allocated components (each with its own value/unit and participant lines)?
+
+Until this is answered, do not widen the candidate schema, invent component semantics, or mark PD-12 physically closed. The existing scalar candidate remains provisional.
+
+### 9.3 Consequence for current design
+
+If the MVP deliberately chooses one scalar pool, the candidate can be kept narrow, but the logical/physical documentation must state that distinct components require distinct WorkItems/results and define how they relate to the parent deliverable. If multiple components are required, the current Allocation/AllocationLine shape is insufficient: a component identity/value/unit layer and its versioning, agreement-rule binding, line uniqueness and aggregate constraints must be designed before DDL.
+
+No DDL, SQLite schema change or tests were created by this reconciliation.
