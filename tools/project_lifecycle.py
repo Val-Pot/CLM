@@ -39,9 +39,10 @@ def transition_project_status(conn: sqlite3.Connection, *, project_id: bytes,
     conn.commit(); return prior[0]
   current=conn.execute("SELECT status FROM projects WHERE project_id=?",(project_id,)).fetchone()
   if current is None: raise LifecycleError("project not found")
-  if current[0]!=expected_from_status: raise LifecycleError("stale expected_from_status")
+  initial_creation = expected_from_status is None and to_status=="DRAFT" and current[0]=="DRAFT"
+  if not initial_creation and current[0]!=expected_from_status: raise LifecycleError("stale expected_from_status")
   row_id=uuid.uuid4().bytes
-  if expected_from_status is not None:
+  if not initial_creation:
    cur=conn.execute("UPDATE projects SET status=? WHERE project_id=? AND status=?",(to_status,project_id,expected_from_status))
    if cur.rowcount!=1: raise LifecycleError("stale expected_from_status")
   conn.execute("""INSERT INTO project_status_transitions(project_status_transition_id,project_id,from_status,to_status,changed_by_user_id,changed_at,reason,project_decision_id,governance_decision_id,transition_request_id) VALUES(?,?,?,?,?,?,?,?,?,?)""",
