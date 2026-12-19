@@ -12,6 +12,7 @@ from tools.command_layer.query import (
     QueryAccessFacts, QueryDefinition, QueryDispatcher, QueryRegistry,
     QueryRequest, ReadModel,
 )
+from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.command_layer.repositories import WriteRepository
 
 
@@ -70,7 +71,7 @@ class CommandQueryBoundaryTests(unittest.TestCase):
             }),
         ))
         self.query_registry.freeze()
-        self.query = QueryDispatcher(self.query_registry, self.path)
+        self.query = QueryDispatcher(self.query_registry, SQLiteReadOnlySessionFactory(self.path))
 
     def tearDown(self):
         self.db.close()
@@ -82,8 +83,7 @@ class CommandQueryBoundaryTests(unittest.TestCase):
         ).data
 
     def execute_command(self, handler):
-        return CommandExecutionPipeline().execute(
-            self.db, actor=self.actor, project_id=self.project,
+        return CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: self.db)).execute( actor=self.actor, project_id=self.project,
             permission_code="sample.update", project_ids=[self.project],
             resources={},
             authorization_resolver=lambda *args: self.command_facts,
@@ -137,7 +137,7 @@ class CommandQueryBoundaryTests(unittest.TestCase):
             True, True, a.actor_user_id, p, True
         ), handler))
         registry.freeze()
-        result = QueryDispatcher(registry, self.path).dispatch(
+        result = QueryDispatcher(registry, SQLiteReadOnlySessionFactory(self.path)).dispatch(
             QueryRequest("read.only", self.project, {}), self.actor
         )
         self.assertEqual(result.data["value"], "initial")
