@@ -274,3 +274,18 @@ The contract specifies Project-anchor-first serialization, existing PT-03 typed 
 A deterministic Python Decimal reference probe is added at `tests/pd12_allocation_decimal_invariant_smoke.py`. It rejects float inputs and checks exact 0.1 + 0.2 arithmetic, partial/full pool behavior and independent P2/P3 failures. It is a reference predicate test, not production command code and not evidence of concurrent correctness.
 
 **B-03 remains OPEN. PT-03 remains OPEN.** Production write-path integration, ACL/bypass enforcement and MySQL 8.4 two-session tests are not implemented. Do not claim that SQLite tests close these blockers.
+
+
+## 9. PD-12 / PT-03 production write-path inventory — 2026-12-19
+
+A repository-level write-path inventory is recorded in `docs/sqlite-audit/PD12_PRODUCTION_WRITE_PATH_INVENTORY_2026-12-19.md`.
+
+Finding: the inspected branch contains no production Allocation command service and no production ContributionSource/Contribution recognition command service. `tools/project_lifecycle.py` is a SQLite lifecycle helper used by tests, not a general production command layer. Allocation Decimal tests and ContributionSource SQL predicate probes are test oracles only.
+
+Consequences:
+- P1 has a pure Decimal reference probe but no command integration.
+- P2 and P3 have documented predicates / test evidence but no production recognition command that checks both atomically.
+- Project-anchor acquisition, canonical PT-03 lock ordering, ACL enforcement and direct-write bypass protection cannot currently be verified for these paths.
+- WorkLogCorrection allocation impact/remediation is specified and has deferred MySQL scenarios, but no production command implementation.
+
+**B-03 remains OPEN. PT-03 remains OPEN.** The next implementation work is command-boundary design and write-path implementation, not additional schema objects. No MySQL DDL or migrations were created or authorized.
