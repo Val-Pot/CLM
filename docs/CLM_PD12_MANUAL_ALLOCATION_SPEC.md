@@ -69,7 +69,7 @@ CLM регистрирует персональные факты A и B отде
 **Решение пользователя для MVP:** один scalar allocation pool на WorkItem. Один WorkItem имеет одну общую распределяемую величину и одну единицу измерения/валюту в каждой версии Allocation. Разные независимо распределяемые компоненты одного deliverable оформляются отдельными WorkItem; родительская группировка WorkItem в рамках PD-12 не вводится.
 
 Остаются открытыми для отдельного предметного и технического проектирования:
-1. Точная структура хранения договорного allocation rule и его связь с AgreementVersion/AgreementContributionRule.
+1. Физическое отображение уже выбранных полей AgreementContributionRule и точный каталог кодов единиц/валют; отдельная сущность allocation rule не вводится.
 2. Случаи, когда общая величина меняется после принятия или часть результата отклонена.
 3. Частичное распределение и перенос остатка между версиями/периодами.
 4. Различие между распределением количества, договорной стоимости и денежным начислением — для выбора конкретной семантической группы величины, даже при одном scalar pool.
@@ -94,3 +94,22 @@ CLM регистрирует персональные факты A и B отде
 - Different components that need independent values, units/currencies or allocation decisions must be modelled as separate WorkItems. No parent WorkItem/group entity or component table is introduced by PD-12 MVP.
 - A scalar pool may be allocated among multiple ContributionInputs/Participants. This does not merge their personal Contribution records.
 - Partial allocation/carry-forward, changes or partial rejection of the result, rule storage and recognition timing remain open and are not inferred by this scope decision.
+
+
+## 10. AgreementContributionRule binding
+
+**Решение пользователя для MVP:** правило распределения хранится в существующей `AGREEMENT_CONTRIBUTION_RULE`, связанной с конкретной `AGREEMENT_VERSION` и `CONTRIBUTION_TYPE`. Отдельная сущность AllocationRule не вводится.
+
+Нормализованные атрибуты правила:
+- `shared_result_allocation_required` — требуется ли PD-12 allocation для результата этого типа;
+- `allocation_unit_or_currency` — единственный допустимый код единицы/валюты scalar pool, обязателен при включённом allocation;
+- `full_allocation_required` — обязана ли сумма AllocationLine равняться total_value; если FALSE, остаток допустим только как явно отражённый остаток.
+
+Инварианты:
+- при `shared_result_allocation_required=FALSE` Allocation по этому правилу не создаётся;
+- при TRUE `allocation_unit_or_currency` обязателен и совпадает с Allocation.unit_or_currency и всеми AllocationLine.unit_or_currency;
+- правило применяется только к ContributionInput/WorkItem соответствующего ContributionType и AgreementVersion;
+- изменение правила оформляется новой AgreementVersion и новым AgreementContributionRule, использованные правила не переписываются;
+- `rule_parameters` не используется как единственное хранилище этих трёх ключевых условий.
+
+Пока не выбраны каталог/формат кодов единиц и валют, семантическая категория scalar value и DECIMAL precision/scale. Эти вопросы не решаются добавлением полей к AgreementContributionRule.
