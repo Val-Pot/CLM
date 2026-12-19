@@ -319,3 +319,38 @@ Test fixture limitations are explicit:
 - MCP SDK/HTTP suite: 21 tests passed.
 
 This section supersedes the earlier Section 14 statement that no CI command/query routing had yet been implemented. It does not supersede the production non-authorization in Sections 10–11 or the empty production tool allow-list.
+
+## 18. MCP Command Layer integration with trusted role assignments (2026-12-19)
+
+This CI increment extends the Section 17 command bridge. It connects an authenticated MCP actor to the existing SQLite role-assignment reader and approved ACL resolver. It remains a CI reference only.
+
+### Implemented path
+
+- `tests/acl/test_mcp_sdk_server_ci.py` builds the command fixture using the canonical `db/sqlite/schema.sql` schema and inserts an active User, Project, ProjectParticipant, ProjectRole, and ProjectRoleAssignment.
+- The test server's server-owned `ci_test.role_checked` CommandDefinition fixes its permission to `evidence.view` and enables the own-subject guard with a server-owned participant resolver.
+- For that command, the shared CommandDispatcher authorization callback calls `SQLiteRoleAssignmentReader.resolve()` inside the active Command Layer Unit of Work.
+- `SQLiteRoleAssignmentReader` loads the trusted role-assignment rows. `ApprovedRolePermissionResolver` applies the unchanged ACL manifest and its explicit approved-grant list.
+- Alice's verified external test identity maps to the internal CLM User that owns the active CONTRIBUTOR ProjectRoleAssignment. The resolver returns the only approved mapping, `evidence.view / CONTRIBUTOR / OWN`; the shared CommandExecutionPipeline then applies the own-subject guard and invokes the handler.
+- Bob's verified external identity maps to a different CLM User with no active ProjectParticipant in the fixture Project. The reader returns no approved grant and the command is denied before the handler.
+- The role resolver import path was aligned with the package's Command Layer classes. Standalone CI tests retain their matching top-level module import where that legacy test fixture requires it; this avoids treating duplicate Python module class objects as interchangeable.
+
+### Evidence and limits
+
+- MCP integration tests: `test_mcp_command_uses_database_role_assignment_and_approved_acl_resolver` and `test_mcp_command_role_assignment_reader_denies_actor_without_project_membership`.
+- The test uses the existing approved grant only. It does not promote any candidate role mapping, alter ACL manifest approvals, or generate seed data.
+- The role-backed command path is now proven from Bearer verification through internal ActorContext, database-backed role-assignment fixture, approved permission resolver, CommandEndpoint, CommandDispatcher, and shared CommandExecutionPipeline.
+- The MCP Query bridge still uses a deterministic CI QueryAccessFacts fixture. It has not yet been connected to the role-assignment reader; Query Layer currently has a separate read-only access-resolver contract and needs its own deliberate integration design.
+- The fixture uses SQLite and a no-op lock backend. It does not prove production database adapter behavior, MySQL 8.4 locking/concurrency, or deployment safety.
+- The token verifier remains a static test double. The identity provider, issuer/audience validation, token cryptography, OAuth client registration, and subject-to-CLM-User production mapping remain unresolved.
+- Production MCP allow-list remains empty. No production tools, ACL grants, DDL/migrations, OAuth provider, or runtime topology are approved.
+
+### CI evidence
+
+- Role resolver import compatibility: `2158e8f8712503e18b1d31a04c9cf1afd7f55e28`.
+- Test module import alignment: `0bb25fb577952a549e3ae9b61a930b229050aae8`, `7d56a74bdca2b6851d5608d5ed78b8998f9f8da3`, `80164d56f1aefad4f0f4a3e53c13bdb5b2157b12`.
+- Standalone role-reader test compatibility: `491fc66f85e2e1312474b1596aee01e9c447818f`.
+- GitHub Actions Run #438: https://github.com/Val-Pot/CLM/actions/runs/50531333959 — SUCCESS.
+- ACL discovery suite: 129 tests passed.
+- MCP SDK/HTTP suite: 23 tests passed.
+
+This section establishes a CI integration proof for one explicitly approved role grant on the Command path only. It is not a production ACL-readiness or production authentication claim.
