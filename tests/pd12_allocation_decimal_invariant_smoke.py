@@ -65,7 +65,7 @@ def must_fail(fn, message: str) -> None:
 assert validate_allocation_pool("0.3", ["0.1", "0.2"], False) == "0.0"
 assert validate_allocation_pool("1.00", ["0.25", "0.25"], False) == "0.50"
 assert validate_allocation_pool("1.00", ["0.25", "0.75"], True) == "0.00"
-must_fail(lambda: validate_allocation_pool("1.00", ["0.40", "0.60"], True) if False else validate_allocation_pool("1.00", ["0.40"], True), "full allocation equality")
+must_fail(lambda: validate_allocation_pool("1.00", ["0.40"], True), "full allocation equality")
 must_fail(lambda: validate_allocation_pool("1.00", ["0.70", "0.31"], False), "P1")
 must_fail(lambda: validate_allocation_pool("1.00", ["0"], False), "positive")
 
