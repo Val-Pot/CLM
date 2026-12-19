@@ -36,9 +36,10 @@ class QueryRequest:
     def __post_init__(self):
         if not isinstance(self.query_name, str) or not self.query_name.strip():
             raise CommandError("INVALID_REQUEST", "query name is required")
-        canonical_uuid_bytes(self.project_id)
+        object.__setattr__(self, "project_id", canonical_uuid_bytes(self.project_id))
         if not isinstance(self.filters, Mapping):
             raise CommandError("INVALID_REQUEST", "query filters must be a mapping")
+        object.__setattr__(self, "filters", MappingProxyType(dict(self.filters)))
 
 
 @dataclass(frozen=True)
