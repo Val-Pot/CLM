@@ -98,7 +98,8 @@ class PT03LockPlanTests(unittest.TestCase):
                 "PROJECT_ROLE_ASSIGNMENT",
             ],
         )
-\n    def test_coordinator_executes_project_then_typed_locks(self):
+
+    def test_coordinator_executes_project_then_typed_locks(self):
         backend = RecordingBackend()
         coordinator = PT03LockCoordinator(backend)
         coordinator.acquire(
