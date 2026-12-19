@@ -249,3 +249,16 @@ The affected AllocationLine set is snapshotted at WorkLogCorrection review-open 
 Normal Allocation create/edit/confirm/revise operations against ContributionInputs in an active correction review are blocked by the existing ContributionInput review lock. A narrowly scoped remediation exception is permitted only through a command carrying the same correction_id and a prior impact_detected decision for a discovered line. It may supersede/withdraw the affected effective Allocation and create a replacement version, using Project anchor and existing PT-03 InputValue locks; replacement lines do not enter the original discovery snapshot. Close requires all impact-detected source Allocations to be no longer effective CONFIRMED. No Allocation/AllocationLine persistent typed lock is added.
 
 AuditEvent remains append-only. Same-decision retries are idempotent; an opposite decision is rejected under Project-anchor serialization. Close status, close AuditEvent and review-lock release are atomic. MySQL 8.4 two-session tests are required for allocation-before-review, review-before-allocation, same/opposite decision races, remediation/close race, missing decision and rollback.
+
+
+## 8. PD-12 SQLite-stage structural proposals — awaiting user confirmation
+
+The following are proposals only and do not change the USER APPROVED status of prior decisions:
+
+1. Allocation series identity: `(project_id, work_item_id)`; at most one CONFIRMED Allocation per WorkItem.
+2. Stored `allocation_ratio` is unnecessary and should be removed from MVP; derive a display ratio from exact `allocated_value / total_value`.
+3. Remainder should be derived exactly as `total_value - SUM(allocated_value)`, visible but not persisted or carried forward.
+4. Require exact unit/currency code equality between rule, Allocation, AllocationLine and source InputValue; no unit conversion in MVP.
+5. Keep decimal values as canonical TEXT in SQLite and use Python Decimal for all calculations. Do not assign numeric bounds until value_role and unit catalogues are enumerated.
+
+These proposals are detailed in `CLM_PD12_MANUAL_ALLOCATION_SPEC.md` §14 and `docs/sqlite-audit/PD12_SQLITE_VALIDATION_PLAN.md` §7. User confirmation is required before schema inclusion.
