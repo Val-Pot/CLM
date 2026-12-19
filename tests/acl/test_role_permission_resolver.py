@@ -11,10 +11,10 @@ from role_permissions import ApprovedRolePermissionResolver, RoleAssignment
 
 
 NOW = "2026-12-19T12:00:00.000000Z"
-USER = b"u" * 16
-PARTICIPANT = b"p" * 16
-PROJECT = b"j" * 16
-WORKSPACE = b"w" * 16
+USER = bytes.fromhex("01890f3e7c047cc398c4dc0c0c07398f")
+PARTICIPANT = bytes.fromhex("01890f3e7c057cc398c4dc0c0c07398f")
+PROJECT = bytes.fromhex("01890f3e7c067cc398c4dc0c0c07398f")
+WORKSPACE = bytes.fromhex("01890f3e7c077cc398c4dc0c0c07398f")
 
 
 class ApprovedRolePermissionResolverTests(unittest.TestCase):
