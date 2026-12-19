@@ -270,8 +270,6 @@ class AuthorizationGuard:
         *,
         subject_participant_id: bytes | None = None,
         object_id: bytes | None = None,
-        subject_participant_id_resolver=None,
-        object_id_resolver=None,
         own_subject_only: bool = False,
         delegation_allowed: bool = False,
     ) -> bytes | None:
@@ -391,6 +389,8 @@ class CommandExecutionPipeline:
         audit_writer,
         subject_participant_id: bytes | None = None,
         object_id: bytes | None = None,
+        subject_participant_id_resolver=None,
+        object_id_resolver=None,
         own_subject_only: bool = False,
         delegation_allowed: bool = False,
     ):
