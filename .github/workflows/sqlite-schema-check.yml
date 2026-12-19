@@ -13,6 +13,7 @@ on:
       - 'tests/contribution_review_commands_smoke.py'
       - 'tools/project_lifecycle.py'
       - 'tools/command_layer/**'
+      - 'tools/mcp_server/**'
       - 'tests/command_layer_core_test.py'
       - 'tests/command_layer_repository_contract_test.py'
       - 'tests/command_layer_query_contract_test.py'
