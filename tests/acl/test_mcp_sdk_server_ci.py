@@ -296,7 +296,7 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 participant_id=self.participant_id,
                 participant_user_id=actor.actor_user_id,
                 participant_project_id=project_id,
-                direct_grant_valid=True,
+                direct_grant_valid=actor.actor_user_id == self.alice_id,
                 grant_project_id=project_id,
                 grant_permission_code=permission_code,
             )
@@ -505,6 +505,27 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.structured_content["ok"], False)
         self.assertEqual(
             result.structured_content["error"]["code"], "FORBIDDEN"
+        )
+
+
+    async def test_command_acl_denies_authenticated_bob_before_write_and_audit(self):
+        async with await self._with_client("bob-token") as client:
+            result = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.record",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": "must-not-be-written"},
+                },
+            )
+        self.assertFalse(result.is_error)
+        self.assertEqual(result.structured_content["ok"], False)
+        self.assertEqual(result.structured_content["error"]["code"], "FORBIDDEN")
+        self.assertEqual(
+            self.command_db.execute("SELECT COUNT(*) FROM command_rows").fetchone()[0], 0
+        )
+        self.assertEqual(
+            self.command_db.execute("SELECT COUNT(*) FROM command_audit").fetchone()[0], 0
         )
 
     async def test_unknown_command_and_query_are_not_dispatched(self):
