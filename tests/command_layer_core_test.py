@@ -41,6 +41,26 @@ class CommandLayerCoreTests(unittest.TestCase):
             ("ContributionInput", self.input_b),
         ))
 
+    def test_lock_plan_resources_are_immutable(self):
+        plan = LockPlan.build([self.project_a], {"ContributionInput": [self.input_a]})
+        with self.assertRaises(TypeError):
+            plan.resources["ContributionInput"] = ()
+
+    def test_actor_context_normalizes_uuid_string_to_canonical_bytes(self):
+        actor = ActorContext(str(__import__("uuid").UUID(bytes=self.project_a)))
+        self.assertEqual(actor.actor_user_id, self.project_a)
+        self.assertIsInstance(actor.actor_user_id, bytes)
+
+    def test_command_request_normalizes_project_and_detaches_payload(self):
+        from tools.command_layer.core import CommandRequest
+        source = {"value": "before"}
+        request = CommandRequest("sample.write", str(__import__("uuid").UUID(bytes=self.project_a)), source)
+        source["value"] = "after"
+        self.assertEqual(request.project_id, self.project_a)
+        self.assertEqual(request.payload["value"], "before")
+        with self.assertRaises(TypeError):
+            request.payload["value"] = "mutated"
+
     def test_lock_plan_uses_global_resource_order(self):
         plan = LockPlan.build(
             [self.project_a],
