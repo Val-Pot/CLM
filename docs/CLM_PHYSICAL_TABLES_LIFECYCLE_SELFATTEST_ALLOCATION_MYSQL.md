@@ -1,0 +1,117 @@
+# CLM — Поколоночная физическая спецификация: Project Lifecycle, Self-attestation и Shared Result Allocation
+
+**Статус:** кандидат физического отображения; НЕ утверждено  
+**Целевая СУБД:** MySQL 8.4 LTS / InnoDB  
+**Основание:** актуальная `CLM_ER_MODEL.md`, Domain Model, PD-12 и PD-13.  
+**Назначение:** закрыть первоначальный mapping gap логических сущностей. Это не DDL и не решение об автоматическом включении всех сущностей в MVP.
+
+## 1. Общие соглашения
+
+- PK/FK UUID: BINARY(16), UUIDv7, canonical RFC byte order, без time-part swapping.
+- Моменты времени: DATETIME(6), UTC.
+- Закрытые коды: VARCHAR с ASCII/binary collation и CHECK после подтверждения полного inventory.
+- Числовые значения: DECIMAL(p,s); precision/scale/range/rounding остаются открытыми до отдельного решения по семантическим группам.
+- Для project-scoped ссылок применять supporting project_id и составные candidate keys/FK, когда это действительно усиливает декларативную целостность.
+
+## 2. PROJECT_STATUS_TRANSITIONS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| project_status_transition_id | BINARY(16) | NO | PK |
+| project_id | BINARY(16) | NO | FK → projects |
+| from_status | VARCHAR(32) ASCII | YES | NULL только для начальной инициализации |
+| to_status | VARCHAR(32) ASCII | NO | DRAFT, FORMING, ACTIVE, PAUSED, COMPLETED, CANCELLED, ARCHIVED |
+| changed_by_user_id | BINARY(16) | NO | FK → users |
+| changed_at | DATETIME(6) | NO | UTC |
+| reason | TEXT | NO | Обязательное основание |
+| project_decision_id | BINARY(16) | YES | Scoped FK → project_decisions |
+| governance_decision_id | BINARY(16) | YES | Scoped FK → governance_decisions |
+| transition_request_id | BINARY(16) | YES | Idempotency token, если используется |
+
+Candidate key: UNIQUE(project_id, project_status_transition_id). Decision references, если заданы, должны принадлежать тому же Project. История append-only. Project.status и новая transition row изменяются атомарно под Project anchor с expected from_status; устаревший переход отклоняется. Допустимые переходы определяются Domain Model, не произвольными парами статусов. COMPLETED/CANCELLED требуют Founder authority или применимого GovernanceDecision; ARCHIVED/restore используют project.archive/project.restore. ACL остальных переходов остаётся открытым по PD-13.
+
+**Открыто:** обязательность и область уникальности transition_request_id; необходимость initial transition row; полная матрица переходов/permissions; допустимость одновременных project_decision_id и governance_decision_id; точные индексы/retention.
+
+## 3. SELF_ATTESTATIONS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| self_attestation_id | BINARY(16) | NO | PK |
+| project_id | BINARY(16) | NO | Supporting scope column; FK → projects |
+| contribution_input_id | BINARY(16) | NO | Composite FK (project_id, contribution_input_id) → contribution_inputs |
+| project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants |
+| attested_by_user_id | BINARY(16) | NO | FK → users; must equal participant.user_id |
+| status | VARCHAR(24) ASCII | NO | PENDING_AUDIT, AUDIT_CONFIRMED, AUDIT_REJECTED |
+| statement | TEXT | NO | Заявление участника |
+| created_at | DATETIME(6) | NO | UTC |
+| audited_by_user_id | BINARY(16) | YES | FK → users; independent Reviewer |
+| audited_at | DATETIME(6) | YES | UTC |
+| audit_reason | TEXT | YES | Обязателен для AUDIT_CONFIRMED/AUDIT_REJECTED |
+
+Candidate key: UNIQUE(project_id, self_attestation_id). ContributionInput и ProjectParticipant должны относиться к одному Project; ContributionInput должен принадлежать указанному ProjectParticipant. attested_by_user_id должен совпадать с users.user_id участника. PENDING_AUDIT требует NULL audit fields; AUDIT_CONFIRMED/AUDIT_REJECTED требуют заполнения всех audit fields и независимого Reviewer того же Project. Self-attestation не является VerificationRecord/Acceptance и не создаёт Contribution/LedgerEntry. CO-01/CO-02 сохраняются. Evidence связывается обычной ContributionInputEvidence.
+
+**Открытая неоднозначность ER:** аудитная история названа неизменяемой, но изменение результата допускается новой записью/событием. Не выбрано, будет ли это новая SelfAttestation с supersedes, отдельная SelfAttestationAuditEvent или AuditEvent. Поэтому lineage/UNIQUE design не утверждается. Включение режима и ACL команды также открыты.
+
+## 4. SHARED_RESULT_ALLOCATIONS
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| shared_result_allocation_id | BINARY(16) | NO | PK |
+| project_id | BINARY(16) | NO | Supporting scope column; FK → projects |
+| work_item_id | BINARY(16) | NO | Composite FK (project_id, work_item_id) → work_items |
+| agreement_version_id | BINARY(16) | NO | Scoped FK to agreement_versions in same Project |
+| allocation_version_no | INT UNSIGNED | NO | > 0; version within WorkItem/result series |
+| total_value | DECIMAL(p,s) | NO | Positive agreed total |
+| unit_or_currency | VARCHAR(64) ASCII | NO | Explicit unit/currency code |
+| status | VARCHAR(24) ASCII | NO | DRAFT, CONFIRMED, SUPERSEDED, WITHDRAWN |
+| created_by_user_id | BINARY(16) | NO | FK → users |
+| created_at | DATETIME(6) | NO | UTC |
+| confirmed_at | DATETIME(6) | YES | UTC |
+| reason | TEXT | NO | Required basis |
+| supersedes_allocation_id | BINARY(16) | YES | Same-Project self-FK |
+
+Candidate keys: UNIQUE(project_id, shared_result_allocation_id), UNIQUE(project_id, work_item_id, allocation_version_no). WorkItem and AgreementVersion must belong to the same Project. supersedes predecessor must refer to the same Project and WorkItem; no self-reference; linearity requires a unique predecessor successor if confirmed. CONFIRMED allocation is immutable; correction creates a new version. Only one effective CONFIRMED set may cover the same result series. total_value > 0; precision/scale/range/rounding remain open. Aggregate line sum <= total_value; equality only where Agreement explicitly requires full allocation. Aggregate enforcement is transactional under Allocation anchor, not CHECK. Allocation does not mean payment or create Contribution automatically.
+
+**Открыто:** definition of result series; active confirmed uniqueness; status timestamp rules; exact Agreement rule storage; numeric precision; partial/remaining allocation rules.
+
+## 5. SHARED_RESULT_ALLOCATION_LINES
+
+| Колонка | Тип-кандидат | NULL | Ключ / правило |
+|---|---|---:|---|
+| shared_result_allocation_line_id | BINARY(16) | NO | PK |
+| project_id | BINARY(16) | NO | Supporting scope column |
+| shared_result_allocation_id | BINARY(16) | NO | Composite FK (project_id, allocation_id) → shared_result_allocations |
+| project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants |
+| contribution_input_id | BINARY(16) | NO | Composite FK (project_id, contribution_input_id) → contribution_inputs |
+| allocated_value | DECIMAL(p,s) | NO | Positive absolute allocation |
+| unit_or_currency | VARCHAR(64) ASCII | NO | Must match parent Allocation |
+| allocation_ratio | DECIMAL(p,s) | YES | Optional share; scale convention must be fixed |
+| rationale | TEXT | NO | Individual allocation basis |
+
+UNIQUE(shared_result_allocation_id, contribution_input_id): one line per ContributionInput within an Allocation. ContributionInput.project_participant_id must equal line.project_participant_id; this requires a composite candidate key/FK or command check. Allocation, WorkItem, ContributionInput and ProjectParticipant must belong to the same Project. allocated_value > 0; sum of lines <= total_value. Full allocation is required only if Agreement says so. Ratios must use one fixed convention (0..1 or 0..100), never mixed; their sum <= 1 or <=100, and absolute values must reconcile with parent total. Confirmed lines are immutable. AllocationLine does not create Contribution. ContributionSource may reference a line and must reference the same ContributionInput and participant. Cumulative recognized amount against a source line must not exceed its allocated_value; enforce transactionally.
+
+## 6. Transaction and lock implications
+
+- ProjectStatusTransition: lock Project anchor; compare expected from_status; update Project and insert transition atomically.
+- SelfAttestation audit: lock Project anchor and SelfAttestation; re-check independent Reviewer, active participation/role, CO-01/CO-02 before audit decision.
+- SharedResultAllocation create/confirm/revise: lock Project anchor, WorkItem, Allocation series anchor and Allocation row in the established PT-03-compatible order.
+- AllocationLine insert/revise: lock Project anchor, Allocation anchor, then referenced ContributionInputValue if any; check aggregate total and unit/currency before commit.
+- ContributionSource from AllocationLine: additionally lock source line and enforce cumulative recognized amount; coordinate with ContributionInputValue locking order.
+- Exact typed lock resource whitelist/dependency closure must be checked against PT-03 before implementation. Do not silently add new resource types or change the global lock order.
+
+## 7. Status and gates
+
+| Item | Status |
+|---|---|
+| Logical fields mapped | MAPPED |
+| Candidate physical columns/types | PROPOSED |
+| Candidate scoped keys/FK | PROPOSED |
+| Numeric precision/scale and rounding | OPEN |
+| ACL commands/permissions | OPEN |
+| SelfAttestation audit history lineage | OPEN |
+| Allocation series and partial recognition semantics | OPEN |
+| PT-03 lock dependency closure | OPEN |
+| MySQL DDL / tests | NOT CREATED / NOT RUN |
+| SQLite fixture | NOT CREATED |
+
+This is a candidate specification only. It does not assert that these entities are approved for the MVP physical schema.
