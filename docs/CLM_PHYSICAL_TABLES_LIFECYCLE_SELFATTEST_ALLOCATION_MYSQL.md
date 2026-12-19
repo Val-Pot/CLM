@@ -115,3 +115,16 @@ UNIQUE(shared_result_allocation_id, contribution_input_id): one line per Contrib
 | SQLite fixture | NOT CREATED |
 
 This is a candidate specification only. It does not assert that these entities are approved for the MVP physical schema.
+
+
+## 8. Cross-document dependency review
+
+The PT-03 whitelist and global order are defined in `CLM_PHYSICAL_TABLES_WORKLOG_REVIEW_MYSQL.md` §7.6. The new candidate entities are not silently added to that approved whitelist.
+
+- SELF_ATTESTATION and SHARED_RESULT_ALLOCATION_LINE reference ContributionInput, so WorkLogCorrection may affect their validity or downstream recognition. Correction behavior is not yet defined.
+- PROJECT_STATUS_TRANSITION has no direct dependency on the WorkLogCorrection closure in the current ER.
+- SHARED_RESULT_ALLOCATION references WorkItem and AgreementVersion; no direct ContributionInput dependency is established for the parent row.
+
+Before implementation, define whether correction invalidates/requires re-audit of SelfAttestation and whether AllocationLine/ContributionSource must be revised or re-confirmed. If yes, revise the typed whitelist/dependency closure and global lock order as one coordinated change. If no, document the immutability/independence rule. Until then PT-03 closure validation for these dependencies remains OPEN.
+
+See `CLM_PHYSICAL_MAPPING_GAP_REVIEW_MYSQL.md` for the complete review.
