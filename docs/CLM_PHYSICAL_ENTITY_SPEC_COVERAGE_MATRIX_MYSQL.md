@@ -113,3 +113,25 @@ The schema header labels it `DRAFT / MODEL_DERIVED`. It is a candidate SQLite sc
 An existing parity script is present at `tests/sqlite_physical_spec_parity.py`. Its declared expected inventory is 454 field declarations across the five source specification documents. The script has not been executed as part of this documentation review; its expected PASS must not be reported as a test result.
 
 **Disposition:** preserve the existing SQLite schema as a model-derived audit artifact. Do not overwrite it or add the four new entities until the unresolved semantics and PT-03 closure decisions are resolved. First run and inspect the existing parity/static tests, then record the exact gaps between this schema and the current logical/physical model.
+
+
+## 7. CI execution evidence — 2026-12-19
+
+The repository's `.github/workflows/sqlite-schema-check.yml` ran on push commit `39288643650d210dfa43a16f585e1f74c7876694`.
+
+- GitHub Actions run: `50486068943`
+- Job `validate`: **success**
+- SQLite DDL execution: PASS; 55 tables
+- SQLite `integrity_check`: `ok`
+- SQLite `foreign_key_check`: PASS
+- Physical specification parity: PASS; 454 fields checked
+- UUIDv7 binary codec vectors: PASS
+- Semantic constraint smoke: PASS
+- Review dependency closure contract probe: PASS
+- Review dependency closure against actual schema: PASS
+- GovernancePolicy command lifecycle: PASS
+- GovernanceDecision command lifecycle: PASS
+- ACL role matrix/permission catalog/versioned manifest: PASS
+- ACL seed design unit tests: **26 tests, OK**
+
+This is verified evidence for the current SQLite model-derived schema and the checks in this workflow. It does **not** validate MySQL DDL, MySQL transaction isolation/locking, or the four newer candidate entities absent from the SQLite schema. The MySQL 8.4 Reviewer and GovernanceDecision workflows are separate and were not part of this run.
