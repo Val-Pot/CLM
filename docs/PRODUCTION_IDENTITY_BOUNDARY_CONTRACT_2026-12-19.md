@@ -177,3 +177,13 @@ This contract does not:
 - `tools/mcp_server/ci_server.py`
 - `tests/acl/test_mcp_sdk_server_ci.py`
 - MCP authorization specification baseline referenced by the MCP transport contract: https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization
+
+
+## 11. Provider comparison reference
+
+A dated, provider-neutral comparison of Clerk, Auth0, Keycloak and ZITADEL is maintained in:
+
+- `docs/IDENTITY_PROVIDER_OPTIONS_COMPARISON_2026-12-19.md`
+- Commit: `df64fb6b1f13873cc0cd0d03e597a0c60ea47ec3`
+
+The comparison is decision support only. It does not select a provider. In particular, provider compatibility with MCP resource indicators (RFC 8707) must be tested against actual MCP clients and the intended CLM runtime before selection.
