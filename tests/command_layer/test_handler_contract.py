@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 from dataclasses import dataclass
 
 from tools.command_layer import ActorContext, CommandError, CommandHandler
@@ -128,7 +129,7 @@ class ManifestPermissionCatalogTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.catalog = ManifestPermissionCatalog.from_path(
-            __import__("pathlib").Path(__file__).resolve().parents[2]
+            Path(__file__).resolve().parents[2]
             / "config/acl/acl-manifest.v1.json"
         )
 
@@ -151,10 +152,6 @@ class ManifestPermissionCatalogTests(unittest.TestCase):
         # The catalog exposes code/scope registration only. It never answers
         # whether a role has an effective grant; AuthorizationGuard remains separate.
         self.catalog.require("evidence.view", "PROJECT")
-
-
-if __await__ if False else False:
-    pass
 
 
 if __name__ == "__main__":
