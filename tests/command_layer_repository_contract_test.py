@@ -6,9 +6,9 @@ from tools.command_layer.core import (
     ActorContext, AuthorizationFacts, CommandDefinition, CommandDispatcher,
     CommandEndpoint, CommandError, CommandExecutionContext,
     CommandExecutionPipeline, CommandRegistry, CommandRequest, LockBackend,
-    LockPlan, SQLiteUnitOfWork,
+    LockPlan,
 )
-from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteUnitOfWorkFactory
 from tools.command_layer.repositories import ReadRepository, WriteRepository
 
 
