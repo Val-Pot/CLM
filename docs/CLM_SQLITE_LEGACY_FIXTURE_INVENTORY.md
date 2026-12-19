@@ -67,7 +67,7 @@ The legacy schema also uses TEXT identifiers and timestamps, SQLite partial uniq
 
 Do not retrofit the old migration sequence into a purported current schema by a sequence of ad hoc ALTER statements. Keep it as a historical prototype. Prepare a separate SQLite audit fixture only after:
 1. the current physical catalog and column specs are reconciled;
-2. the 53 current catalog subject rows have complete column/key/constraint coverage, including GovernanceDecisionRound;
+2. the 53 current catalog subject rows have complete column/key/constraint coverage; GovernanceDecisionRound already has a candidate column specification (§11.1 of the governance physical spec) but still needs matrix reconciliation and DDL-level verification;
 3. the four new logical ER entities have explicit MVP inclusion/exclusion and physical mapping decisions;
 4. the nullable AgreementContributionRule rule and other known semantic differences are represented correctly.
 
