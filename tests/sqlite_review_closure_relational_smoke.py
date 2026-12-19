@@ -48,7 +48,7 @@ for i in (10, 11, 12):
 for n, inp in ((13,10),(14,11)):
     db.execute("""INSERT INTO contribution_input_values
       (contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code)
-      VALUES (?,?, '1.0000','HOUR','QUANTITY',NULL)""",
+      VALUES (?,?, '1.0000','UNIT','QUANTITY',NULL)""",
       (uid(n),uid(inp)))
 
 # Four work logs: source/replacement for the root correction and a pair for I1.
