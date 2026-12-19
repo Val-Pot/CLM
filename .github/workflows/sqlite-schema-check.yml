@@ -16,6 +16,7 @@ on:
       - 'tools/mcp_server/**'
       - 'docs/MCP_SERVER_TRANSPORT_AND_APPLICATION_BOUNDARY_CONTRACT_2026-12-19.md'
       - 'tests/command_layer_core_test.py'
+      - 'tests/command_layer_persistence_contract_test.py'
       - 'tests/command_layer_repository_contract_test.py'
       - 'tests/command_layer_query_contract_test.py'
       - 'tests/command_query_boundary_contract_test.py'
@@ -117,6 +118,8 @@ jobs:
         run: python3 tests/uuid_binary_codec_vectors.py
       - name: Run semantic constraint smoke tests
         run: python3 tests/sqlite_semantic_smoke.py
+      - name: Run persistence-neutral contract tests
+        run: PYTHONPATH=. python3 tests/command_layer_persistence_contract_test.py -v
       - name: Run Command Layer core contract tests
         run: PYTHONPATH=. python3 tests/command_layer_core_test.py -v
       - name: Run Command Layer repository contract tests
