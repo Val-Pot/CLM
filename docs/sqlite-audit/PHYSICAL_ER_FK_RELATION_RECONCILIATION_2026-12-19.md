@@ -429,3 +429,125 @@ No SQLite schema change is made. The pass confirms several structural matches an
 - status catalogues explicitly marked open are not treated as finalized parity failures.
 
 B-02 remains OPEN. This is a static specification/schema reconciliation only; no MySQL 8.4 acceptance or concurrency result is claimed.
+
+
+## 15. Follow-up: Agreement terms, Input values, recognition, Ledger and WorkLog structures
+
+This pass inspected the remaining core table families in the current SQLite schema. It focuses on declarative coverage and does not infer command correctness from the existence of an FK or CHECK.
+
+### 15.1. AgreementTerm and AgreementContributionRule
+
+Confirmed:
+- AgreementTerm has a row-local discriminator CHECK: HOURLY_RATE requires rate_amount and currency_code and excludes risk_coefficient; RISK_COEFFICIENT requires risk_coefficient and excludes rate_amount/currency_code.
+- AgreementTerm.parameters is valid JSON object when present.
+- AgreementContributionRule has required Boolean-domain checks for measurement/acceptance/valuation flags, unique (agreement_version_id, contribution_type_id), and requires method_version_id when measurement_required=1.
+- Rule parameters are valid JSON objects when present.
+
+Open:
+- AgreementTerm's two supported term_type branches must be compared with the current agreed term catalogue; unsupported terms are rejected by the CHECK. This is correct only while the catalogue remains exactly those two types.
+- Numeric shape/range/scale for rate_amount and risk_coefficient remains PT-02; TEXT storage alone does not validate canonical decimal format or numeric domain.
+- Rule-level method/profile/AgreementVersion applicability and cross-row consistency remain transactional command checks.
+- No immutable payload trigger was found for AgreementTerm or AgreementContributionRule. The exact freeze boundary (draft vs effective AgreementVersion) and permitted lifecycle changes need explicit enforcement. Do not add blanket immutability without resolving pre-effective editing.
+
+### 15.2. ContributionInput and ContributionInputValue
+
+Confirmed:
+- ContributionInput has same-Project participant composite FK, candidate keys for project and participant scope, typed creator FK, and parameters_json root-object JSON check.
+- ContributionInputValue has scoped candidate key (contribution_input_id, contribution_input_value_id), FK to ContributionInput and catalogue FKs for ValueRole and unit/currency code.
+- INSERT and domain-changing UPDATE triggers verify ValueRole dimension against selected unit/currency dimension and currency flag. The row CHECK enforces exactly one of unit/currency_code.
+- Unit/currency code shape is bounded and uppercase three-letter currency form is checked.
+
+Gaps / boundaries:
+- The table CHECK alone only enforces unit XOR currency; role-to-dimension semantics depend on triggers. Both INSERT and UPDATE trigger bodies must remain in the parity test and be tested with positive and negative cases.
+- Conditional immutability after a CONFIRMED AllocationLine reference and DELETE protection are still missing, as documented in §12.2.
+- PT-02 canonical decimal text, precision, scale, magnitude and sign rules for value remain unresolved.
+- ContributionInput status catalogue, input_kind domain and whether occurred_at is required for each input kind remain open in the spec.
+- Agreement rule applicability, Participant/User actor identity and submission authorization are command-level checks.
+
+### 15.3. MeasurementMethod and MethodVersion
+
+Confirmed:
+- MeasurementMethod has unique code and required status/name fields with basic ASCII/length checks.
+- MethodVersion has positive bounded version_no, UNIQUE(method_id, version_no), parent/creator FKs, canonical DATE valid_from/valid_to checks and strict valid_to > valid_from.
+- No UPDATE/DELETE trigger was found for MethodVersion.
+
+Open:
+- The spec requires a used MethodVersion to be immutable. The exact meaning of "used" and the command/DB enforcement boundary are not represented by a trigger or FK. This is **GAP / NEEDS DECISION** for conditional immutability.
+- Definition is stored as required TEXT, but the spec has not resolved whether it is JSON or DSL nor supplied a versioned schema contract (PT-04).
+- Status catalogue and overlap/selection semantics remain open; applicability to the active Input profile and Agreement rule is command-level.
+
+### 15.4. VerificationRecord and Acceptance
+
+Confirmed:
+- Both tables have same-Input self-lineage composite FKs, unique predecessor keys, self-reference guards and typed result/status checks.
+- Their triggers permit only CURRENT → SUPERSEDED while keeping payload and identity unchanged, and prohibit DELETE.
+- This is a good example of the required conditional status-only lifecycle rather than blanket UPDATE denial.
+
+Remaining command-level invariants:
+- reviewer/acceptor Participant and User identity, same-Project membership, no self-acceptance and authorization;
+- applicability of Verification/Acceptance to the AgreementContributionRule and Input lifecycle;
+- linear history/cycle prevention beyond direct predecessor uniqueness where required.
+These must be tied to explicit commands and tested; FKs on Participant/User independently do not prove the User is the same person as the Participant.
+
+### 15.5. Contribution and ContributionSource
+
+Confirmed:
+- Contribution has closed status domain ACTIVE/SUPERSEDED/WITHDRAWN, Project/Participant/type references, scoped supersedes composite FK and unique predecessor key.
+- Trigger allows only ACTIVE → SUPERSEDED/WITHDRAWN with all payload fields unchanged; DELETE is prohibited.
+- ContributionSource enforces qualitative vs quantitative shape: a quantitative source has exact InputValue FK plus allocated_value and unit; a qualitative source has all three NULL.
+- InputValue composite FK ensures a selected value belongs to the referenced Input.
+
+Open:
+- ContributionSource does not itself enforce that its Contribution and Input share Project/Participant/ContributionType; that complex chain is assigned to recognition command.
+- Quantitative source amount/unit matching, sum cap against the exact source value, active-contribution aggregation and source-role compatibility remain command-level.
+- No immutable-history trigger was found for ContributionSource. Its insert/freeze/delete lifecycle needs explicit enforcement as part of Contribution recognition/supersession; otherwise source lineage can be rewritten independently of the protected parent Contribution.
+- Canonical numeric representation and bounds remain PT-02.
+
+### 15.6. ContributionValuation
+
+Confirmed:
+- Valuation rows have supersedes lineage and the current schema's status-only trigger protects valuation payload on ACTIVE → SUPERSEDED/WITHDRAWN; DELETE is prohibited.
+
+Command-level / open:
+- FULL measurement coverage, valuation_required consistency, same-Project AgreementVersion, currency/unit compatibility and supersedes-series basis consistency remain command invariants.
+- Numeric amount precision/scale/sign remains PT-02.
+- Verify the exact candidate key and trigger field list against the complete table spec during the remaining row-by-row pass; this section does not certify full parity.
+
+### 15.7. LedgerEntry and LedgerCorrection
+
+Confirmed:
+- ContributionLedgerEntry is append-only under UPDATE/DELETE triggers.
+- Current schema requires exactly one measurement dimension (quantity+unit XOR amount+currency) and includes mandatory BalanceType reference.
+- Ledger correction structure uses distinct source/reversal/replacement legs and same-Project scoped FK families as previously inventoried.
+
+Open:
+- PT-02 must still define numeric domains/sign compatibility and validate entry_type ↔ BalanceType/dimension semantics.
+- LedgerCorrection has no inspected status-only/append-only trigger in this pass. Its lifecycle, immutability and permitted metadata updates need explicit disposition; source legs must not be rewritten.
+- Same Project/Participant/BalanceType/unit-or-currency consistency and reversal/replacement accounting semantics remain command-level.
+- No claim is made here that the full LedgerCorrection payload protection or transaction protocol has been proven.
+
+### 15.8. WorkLog, WorkLogCorrection and Review
+
+Confirmed:
+- ReviewLockRegistry has a closed resource_type domain, row-shape CHECK ensuring exactly the matching typed resource column is populated, and a partial UNIQUE active-resource key on (resource_type, resource_id) where released_at IS NULL.
+- ReviewItem has stage-specific source/replacement shape CHECKs and a stage-level unique index; existing report §§7, 11–13 document the deeper lineage/closure command invariants and PD-12 impact protocol.
+- WorkLogCorrection/ReviewItem CHECKs validate row-local decision and stage payload shape.
+
+Open:
+- ReviewLockRegistry's FK family verifies individual typed resources exist, but does not by itself prove every lock resource is in the Correction's Project or that the complete dependency closure was acquired. This is the PT-03 command/lock-closure contract.
+- WorkLogMeasurement's single-full-inclusion uniqueness gap remains open as previously documented.
+- WorkLogCorrection, ReviewItem and LedgerCorrection need field-by-field permitted-update/delete contracts; mutable in-progress workflow columns must be distinguished from immutable source and accepted decision payload.
+- WorkLog author/participant/input identity, reviewer active role, correction stage completeness, downstream same-Project lineage and PD-12 allocation impact remain command-level checks with concurrency tests pending.
+
+### 15.9. Scope and disposition
+
+This pass adds structural observations but does not close the row-level reconciliation. The following concrete follow-ups remain:
+1. AgreementTerm/Rule immutable boundary and PT-02 numeric domains.
+2. MethodVersion conditional immutability and PT-04 definition format.
+3. ContributionSource immutable source lineage.
+4. LedgerCorrection lifecycle/payload protection and PT-02 semantic compatibility.
+5. WorkLogCorrection/ReviewItem mutable-vs-immutable field contracts.
+6. Command/write-path and negative-test mapping for all cross-row invariants.
+7. Complete per-column parity for all 53 catalogue tables, including exact FK tuples, candidate keys, CHECK predicates and trigger field lists.
+
+No SQLite schema changes were made. B-02 remains OPEN. No MySQL 8.4 compatibility or concurrency result is claimed by this static review.
