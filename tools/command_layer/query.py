@@ -1,6 +1,6 @@
-"""CI reference Query Layer: named queries over a read-only SQLite session.
+"""Persistence-neutral CI reference Query Layer over a read-only session contract.
 
-This is a test contract, not a production database adapter or security boundary.
+This is not a production database adapter or security boundary.
 """
 from __future__ import annotations
 
