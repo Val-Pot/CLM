@@ -187,3 +187,20 @@ Identity/ACL family (14 subject tables) received a further structural pass; find
 ### Table-count convention clarification
 
 The two current counts are intentionally different: **53 canonical subject tables** in the coverage matrix versus **58 executable SQLite CREATE TABLE definitions**. The five-table delta is classified as three supporting reference tables (`balance_types`, `value_roles`, `unit_codes`), one technical table (`review_lock_registry`) and one candidate logical entity (`project_status_transitions`). This is not an arithmetic discrepancy. All 58 remain in scope for SQLite physical schema audits; 53 is only the subject-catalogue coverage count. The normative explanation is `docs/PHYSICAL_TABLE_REGISTER_AND_SQLITE_INVENTORY.md`. This clarification does not close B-01 or B-02 and does not approve ProjectStatusTransition for the canonical catalogue.
+
+
+Дополнительный row-level проход по оставшимся таблицам Decisions / Profiles / Evidence / Governance зафиксирован в `docs/sqlite-audit/PHYSICAL_ER_FK_RELATION_RECONCILIATION_2026-12-19.md` §17. Сверены 12 таблиц: ProjectDecisionParticipant, ContributionInputProfileAssignment, Evidence, обе Evidence-связи, GovernancePolicy, VotingWeightAssignment, GovernanceDecision, GovernanceDecisionRound, GovernanceElectorateEntry, GovernanceVote и GovernanceRandomDraw.
+
+Подтверждены scoped composite FK и candidate keys для association tables; current assignment uniqueness для ContributionInputProfileAssignment; Evidence checksum/uint64 shape and access indexes; GovernanceElectorate snapshot immutability; GovernanceVote current-version partial UNIQUE; GovernanceRandomDraw append-only guards; GovernanceDecisionRound lifecycle guards.
+
+Новые явно зарегистрированные GAP / NEEDS DECISION:
+- Evidence metadata immutability and deletion/revocation boundary;
+- GovernancePolicy.decision_rules JSON schema_version is not checked in SQLite (only JSON object root);
+- GovernanceDecision.options validates root/version/non-empty array but not per-option object/key/label/uniqueness; result contract is only partially checked;
+- GovernanceDecision context payload (project/policy/type/subject/description/creator) is not frozen by inspected triggers;
+- VotingWeightAssignment.weight and GovernanceElectorateEntry.applied_weight lack canonical decimal / positivity-or-zero / PT-02 domain checks;
+- GovernanceVote has no field-level UPDATE/DELETE protection; current-version partial UNIQUE does not protect historical payload;
+- GovernanceRandomDraw does not validate selected_candidate membership, canonical/unique candidates or algorithm/purpose consistency.
+Command-level items include profile/policy/weight temporal non-overlap, approval/eligibility/snapshot predicates, vote value/deadline/continuity and draw reproducibility. ProjectDecisionParticipant acknowledgement transitions remain command-level.
+
+B-02 remains OPEN. No SQLite schema changes were made. This pass does not certify MySQL 8.4 compatibility or concurrency.
