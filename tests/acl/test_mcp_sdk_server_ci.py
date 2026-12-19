@@ -376,20 +376,16 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             token_verifier=self.verifier,
             identity_mapper=self.mapper,
         )
-        self._httpx = httpx2
-        self._client_context = None
         self._server_context = self.server.session_manager.run()
         await self._server_context.__aenter__()
         self.http_client = httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=self.app),
             base_url="http://127.0.0.1:8000",
         )
-        self.transport_context = streamable_http_client(
+        self.mcp_client = Client(streamable_http_client(
             "http://127.0.0.1:8000/mcp",
             http_client=self.http_client,
-        )
-        self.transport = await self.transport_context.__aenter__()
-        self.mcp_client = Client(self.transport)
+        ))
         await self.mcp_client.__aenter__()
 
     async def asyncTearDown(self):
@@ -397,8 +393,6 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         if getattr(self, "mcp_client", None):
             await self.mcp_client.__aexit__(None, None, None)
-        if getattr(self, "transport_context", None):
-            await self.transport_context.__aexit__(None, None, None)
         if getattr(self, "http_client", None):
             await self.http_client.aclose()
         if getattr(self, "_server_context", None):
@@ -467,29 +461,28 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.structured_content["data"]["marker"], "from-alice")
 
     async def test_query_acl_denies_authenticated_bob(self):
-        await self.http_client.aclose()
-        self.http_client = httpx2.AsyncClient(
+        bob_http = httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=self.app),
             base_url="http://127.0.0.1:8000",
             headers={"Authorization": "Bearer bob-token"},
         )
-        self.transport_context = streamable_http_client(
-            "http://127.0.0.1:8000/mcp", http_client=self.http_client
-        )
-        self.transport = await self.transport_context.__aenter__()
-        self.mcp_client = Client(self.transport)
-        await self.mcp_client.__aenter__()
-        result = await self.mcp_client.call_tool(
-            "ci_test.query",
-            {
-                "query_name": "ci_test.whoami",
-                "project_id": str(uuid.UUID(bytes=self.project_id)),
-                "filters": {},
-            },
-        )
-        self.assertFalse(result.is_error)
-        self.assertEqual(result.structured_content["ok"], False)
-        self.assertEqual(result.structured_content["error"]["code"], "FORBIDDEN")
+        try:
+            async with Client(streamable_http_client(
+                "http://127.0.0.1:8000/mcp", http_client=bob_http
+            )) as bob_client:
+                result = await bob_client.call_tool(
+                    "ci_test.query",
+                    {
+                        "query_name": "ci_test.whoami",
+                        "project_id": str(uuid.UUID(bytes=self.project_id)),
+                        "filters": {},
+                    },
+                )
+            self.assertFalse(result.is_error)
+            self.assertEqual(result.structured_content["ok"], False)
+            self.assertEqual(result.structured_content["error"]["code"], "FORBIDDEN")
+        finally:
+            await bob_http.aclose()
 
     async def test_unknown_command_and_query_are_not_dispatched(self):
         command = await self.mcp_client.call_tool(
