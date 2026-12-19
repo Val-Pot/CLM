@@ -435,22 +435,39 @@ class ProjectDecisionMutationReferenceTests(unittest.TestCase):
                                "D", "T", "R", "sup-cross")
         self.assertEqual(error.exception.code, "NOT_FOUND")
 
-    def test_failed_supersession_rolls_back_successor_and_audit(self):
-        # Trigger a failure after successor insertion: participant FK/snapshot
-        # insertion failure must roll back both the successor and audit.
-        self.db.execute("UPDATE project_participants SET status='INACTIVE' WHERE project_participant_id=?",
-                        (self.actor_pp,))
-        self.db.execute("UPDATE project_participants SET status='INACTIVE' WHERE project_participant_id=?",
-                        (self.other_pp,))
-        self.db.commit()
+    def test_supersession_cycle_is_rejected(self):
+        successor = uid(410)
+        self.ref.supersede(self.actor, self.project, self.decision, successor,
+                           "D2", "T2", "R2", "sup-cycle-1")
+        with self.assertRaises(DomainError) as error:
+            self.ref.supersede(self.actor, self.project, successor, self.decision,
+                               "D3", "T3", "R3", "sup-cycle-2")
+        self.assertEqual(error.exception.code, "DOMAIN_INVARIANT")
+
+    def test_failed_supersession_rolls_back_successor_snapshot_and_audit(self):
         before_audit = self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
+        original_audit = self.ref.audit
+
+        def fail_after_snapshot(*args, **kwargs):
+            raise DomainError("INTERNAL_ERROR")
+
+        self.ref.audit = fail_after_snapshot
         with self.assertRaises(DomainError):
             self.ref.supersede(self.actor, self.project, self.decision, uid(402),
                                "D2", "T2", "R2", "sup-rollback")
+        self.ref.audit = original_audit
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM project_decisions WHERE project_decision_id=?", (uid(402),)
         ).fetchone()[0], 0)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM project_decision_participants WHERE project_decision_id=?",
+            (uid(402),)
+        ).fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], before_audit)
+        status = self.db.execute(
+            "SELECT status FROM project_decisions WHERE project_decision_id=?", (self.decision,)
+        ).fetchone()[0]
+        self.assertEqual(status, "RECORDED")
 
 
 if __name__ == "__main__":
