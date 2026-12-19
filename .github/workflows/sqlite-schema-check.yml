@@ -65,6 +65,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned official MCP Python SDK for CI protocol tests
+        run: python -m pip install 'mcp==2.4.0'
       - name: Validate SQLite DDL
         run: |
           python3 - <<'PY'
@@ -139,3 +144,5 @@ jobs:
         run: python3 tools/acl/validate_seed_matrix.py --json
       - name: Run ACL seed design unit tests
         run: python3 -m unittest discover -s tests/acl -p 'test_*.py' -v
+      - name: Run official MCP SDK protocol boundary tests
+        run: PYTHONPATH=. python3 -m unittest tests.acl.test_mcp_sdk_server_ci -v
