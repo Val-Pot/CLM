@@ -6,6 +6,7 @@ SQLite CI behavior is not presented as a MySQL/InnoDB lock proof.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import wraps
 from typing import Iterable, Mapping
 
 from .persistence import UnitOfWork, UnitOfWorkAccess, UnitOfWorkFactory
@@ -296,6 +297,19 @@ def _is_pipeline_authorized_context(context: CommandExecutionContext) -> bool:
             and context.unit_of_work.active)
 
 
+def _sanitize_unexpected_command_errors(method):
+    """Sanitize adapter/context-manager failures across the complete pipeline boundary."""
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        try:
+            return method(self, *args, **kwargs)
+        except CommandError:
+            raise
+        except Exception as exc:
+            raise CommandError("INTERNAL_ERROR", "command execution failed") from exc
+    return wrapped
+
+
 class CommandExecutionPipeline:
     """Shared CI reference orchestration for one atomic application command.
 
@@ -316,6 +330,7 @@ class CommandExecutionPipeline:
         self.authorization_guard = authorization_guard or AuthorizationGuard()
         self.lock_coordinator = LockCoordinator()
 
+    @_sanitize_unexpected_command_errors
     def execute(
         self,
         *,
