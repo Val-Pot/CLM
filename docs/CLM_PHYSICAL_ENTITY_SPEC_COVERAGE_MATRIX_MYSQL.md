@@ -5,7 +5,7 @@
 
 ## 1. Subject tables
 
-The catalog contains **53 subject tables**. The matrix lists exactly those 53 subject tables; supporting `balance_types` is excluded from this table. The `balance_types` row is a supporting reference table and is listed separately below. `balances` is a VIEW/optional cache, not a subject table.
+The admitted MVP subject scope contains **56 subject tables** (53 baseline plus ProjectStatusTransition and both Allocation entities). The matrix lists exactly those 53 subject tables; supporting `balance_types` is excluded from this table. The `balance_types` row is a supporting reference table and is listed separately below. `balances` is a VIEW/optional cache, not a subject table.
 
 | Physical table | Logical entity | Specification group | Column specification | Coverage status |
 |---|---|---|---|---|
@@ -62,6 +62,10 @@ The catalog contains **53 subject tables**. The matrix lists exactly those 53 su
 | `governance_electorate_entries` | `GovernanceElectorateEntry` | DECISIONS/PROFILES/EVIDENCE/GOVERNANCE | docs/CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md §12 | COLUMN SPEC DOCUMENT MAPPED — ROW-LEVEL RECONCILIATION PENDING |
 | `governance_votes` | `GovernanceVote` | DECISIONS/PROFILES/EVIDENCE/GOVERNANCE | docs/CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md §13 | COLUMN SPEC DOCUMENT MAPPED — ROW-LEVEL RECONCILIATION PENDING |
 | `governance_random_draws` | `GovernanceRandomDraw` | DECISIONS/PROFILES/EVIDENCE/GOVERNANCE | docs/CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md §14 | COLUMN SPEC DOCUMENT MAPPED — ROW-LEVEL RECONCILIATION PENDING |
+
+| `project_status_transitions` | `ProjectStatusTransition` | LIFECYCLE / ALLOCATION | docs/CLM_PHYSICAL_TABLES_LIFECYCLE_SELFATTEST_ALLOCATION_MYSQL.md §2 | SQLITE IMPLEMENTED — ROW-LEVEL / ACL / COMMAND RECONCILIATION PENDING |
+| `shared_result_allocations` | `SharedResultAllocation` | LIFECYCLE / ALLOCATION | docs/CLM_PHYSICAL_TABLES_LIFECYCLE_SELFATTEST_ALLOCATION_MYSQL.md §4 | SQLITE IMPLEMENTED — ROW-LEVEL / AGGREGATE / PT-03 RECONCILIATION PENDING |
+| `shared_result_allocation_lines` | `SharedResultAllocationLine` | LIFECYCLE / ALLOCATION | docs/CLM_PHYSICAL_TABLES_LIFECYCLE_SELFATTEST_ALLOCATION_MYSQL.md §5 | SQLITE IMPLEMENTED — ROW-LEVEL / AGGREGATE / PT-03 RECONCILIATION PENDING |
 
 ## 2. Supporting and technical structures
 
@@ -178,3 +182,8 @@ This is a scope admission, not a declaration of physical parity. ProjectStatusTr
 The owner-confirmed MVP subject scope is 56 entities: the 53 baseline rows plus ProjectStatusTransition, SharedResultAllocation and SharedResultAllocationLine. SelfAttestation is deferred.
 
 The current SQLite derivative contains 60 tables (56 admitted subject tables + three supporting reference tables + one technical lock table). ProjectStatusTransition was already present; the two Allocation tables have now been added. The candidate Allocation physical mappings are still subject to row-level, key/FK/constraint, command and concurrency reconciliation; this does not constitute Physical ER approval.
+
+
+## 13. Expanded 56-entity subject scope and CI evidence — 2026-12-19
+
+The 56-row subject scope comprises the original 53 rows plus ProjectStatusTransition, SharedResultAllocation and SharedResultAllocationLine. SelfAttestation is deferred. SQLite now implements all 56 subject tables (60 total including 3 supporting reference tables and 1 technical table). CI run #298 / ID 50501231286 passed the configured SQLite and ACL validation suite. B-02 remains OPEN until full row-level and command/lock reconciliation is complete.
