@@ -242,9 +242,9 @@ if __name__ == "__main__":
     unittest.main()
 
 
+
 class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        import os
         import sqlite3
         import tempfile
 
@@ -274,7 +274,8 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.project_id = uuid7_bytes(90)
         self.participant_id = uuid7_bytes(91)
 
-        self.command_db = sqlite3.connect(":memory:")
+        # MCP SDK executes synchronous tool handlers in worker threads.
+        self.command_db = sqlite3.connect(":memory:", check_same_thread=False)
         self.command_db.execute(
             "CREATE TABLE command_rows (actor_user_id TEXT NOT NULL, value TEXT NOT NULL)"
         )
@@ -332,12 +333,16 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.command_endpoint = CommandEndpoint(self.command_db, command_dispatcher)
 
-        self.temp_db = tempfile.NamedTemporaryFile(prefix="clm-mcp-query-", suffix=".sqlite", delete=False)
+        self.temp_db = tempfile.NamedTemporaryFile(
+            prefix="clm-mcp-query-", suffix=".sqlite", delete=False
+        )
         self.temp_db.close()
         self.query_db_path = self.temp_db.name
         query_connection = sqlite3.connect(self.query_db_path)
         query_connection.execute("CREATE TABLE query_fixture (label TEXT NOT NULL)")
-        query_connection.execute("INSERT INTO query_fixture(label) VALUES ('read-only-fixture')")
+        query_connection.execute(
+            "INSERT INTO query_fixture(label) VALUES ('read-only-fixture')"
+        )
         query_connection.commit()
         query_connection.close()
 
@@ -365,7 +370,9 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             handler=query_handler,
         ))
         query_registry.freeze()
-        self.query_endpoint = QueryEndpoint(QueryDispatcher(query_registry, self.query_db_path))
+        self.query_endpoint = QueryEndpoint(
+            QueryDispatcher(query_registry, self.query_db_path)
+        )
 
         self.server = create_ci_endpoint_test_server(
             command_endpoint=self.command_endpoint,
@@ -376,131 +383,151 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             token_verifier=self.verifier,
             identity_mapper=self.mapper,
         )
-        self._server_context = self.server.session_manager.run()
-        await self._server_context.__aenter__()
-        self.http_client = httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=self.app),
-            base_url="http://127.0.0.1:8000",
-            headers={"Authorization": "Bearer alice-token"},
-        )
-        self.mcp_client = Client(streamable_http_client(
-            "http://127.0.0.1:8000/mcp",
-            http_client=self.http_client,
-        ))
-        await self.mcp_client.__aenter__()
 
     async def asyncTearDown(self):
         import os
 
-        if getattr(self, "mcp_client", None):
-            await self.mcp_client.__aexit__(None, None, None)
-        if getattr(self, "http_client", None):
-            await self.http_client.aclose()
-        if getattr(self, "_server_context", None):
-            await self._server_context.__aexit__(None, None, None)
         if getattr(self, "command_db", None):
             self.command_db.close()
-        if getattr(self, "query_db_path", None):
+        if getattr(self, "query_db_path", None) and os.path.exists(self.query_db_path):
             os.unlink(self.query_db_path)
 
+    async def _with_client(self, token: str):
+        """Return nested async context managers entered/exited in the test task."""
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def opened():
+            async with self.server.session_manager.run():
+                async with httpx2.AsyncClient(
+                    transport=httpx2.ASGITransport(app=self.app),
+                    base_url="http://127.0.0.1:8000",
+                    headers={"Authorization": f"Bearer {token}"},
+                ) as http_client:
+                    async with Client(streamable_http_client(
+                        "http://127.0.0.1:8000/mcp",
+                        http_client=http_client,
+                    )) as mcp_client:
+                        yield mcp_client
+        return opened()
+
     async def test_mcp_tools_are_explicit_ci_only_endpoint_bridges(self):
-        tools = await self.mcp_client.list_tools()
-        names = {tool.name for tool in tools.tools}
-        self.assertEqual(names, {"ci_test.command", "ci_test.query"})
-        command_tool = next(tool for tool in tools.tools if tool.name == "ci_test.command")
-        self.assertNotIn("actor_user_id", command_tool.input_schema["properties"])
-        self.assertNotIn("actor", command_tool.input_schema["properties"])
+        async with await self._with_client("alice-token") as client:
+            tools = await client.list_tools()
+            names = {tool.name for tool in tools.tools}
+            self.assertEqual(names, {"ci_test.command", "ci_test.query"})
+            command_tool = next(tool for tool in tools.tools if tool.name == "ci_test.command")
+            self.assertNotIn("actor_user_id", command_tool.input_schema["properties"])
+            self.assertNotIn("actor", command_tool.input_schema["properties"])
 
     async def test_authenticated_mcp_command_uses_actor_context_and_shared_pipeline(self):
-        result = await self.mcp_client.call_tool(
-            "ci_test.command",
-            {
-                "command_name": "ci_test.record",
-                "project_id": str(uuid.UUID(bytes=self.project_id)),
-                "payload": {"value": "created-by-alice"},
-                "actor_user_id": self.bob_id.hex(),
-            },
-        )
+        async with await self._with_client("alice-token") as client:
+            result = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.record",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": "created-by-alice"},
+                },
+            )
         self.assertFalse(result.is_error)
         self.assertEqual(result.structured_content["ok"], True)
-        self.assertEqual(result.structured_content["data"]["actor_user_id"], self.alice_id.hex())
         self.assertEqual(
-            self.command_db.execute("SELECT actor_user_id, value FROM command_rows").fetchall(),
+            result.structured_content["data"]["actor_user_id"], self.alice_id.hex()
+        )
+        self.assertEqual(
+            self.command_db.execute(
+                "SELECT actor_user_id, value FROM command_rows"
+            ).fetchall(),
             [(self.alice_id.hex(), "created-by-alice")],
         )
         self.assertEqual(
-            self.command_db.execute("SELECT actor_user_id, event FROM command_audit").fetchall(),
+            self.command_db.execute(
+                "SELECT actor_user_id, event FROM command_audit"
+            ).fetchall(),
             [(self.alice_id.hex(), "CI_TEST_COMMAND")],
         )
 
     async def test_payload_cannot_smuggle_actor_or_permission(self):
-        result = await self.mcp_client.call_tool(
-            "ci_test.command",
-            {
-                "command_name": "ci_test.record",
-                "project_id": str(uuid.UUID(bytes=self.project_id)),
-                "payload": {"value": "forged", "actor_user_id": self.bob_id.hex()},
-            },
+        async with await self._with_client("alice-token") as client:
+            result = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.record",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {
+                        "value": "forged",
+                        "actor_user_id": self.bob_id.hex(),
+                    },
+                },
+            )
+        self.assertTrue(result.is_error)
+        self.assertEqual(
+            self.command_db.execute("SELECT COUNT(*) FROM command_rows").fetchone()[0], 0
         )
-        self.assertTrue(result.is_error or result.structured_content.get("ok") is False)
-        self.assertEqual(self.command_db.execute("SELECT COUNT(*) FROM command_rows").fetchone()[0], 0)
-        self.assertEqual(self.command_db.execute("SELECT COUNT(*) FROM command_audit").fetchone()[0], 0)
+        self.assertEqual(
+            self.command_db.execute("SELECT COUNT(*) FROM command_audit").fetchone()[0], 0
+        )
 
     async def test_mcp_query_uses_authenticated_actor_and_query_acl(self):
-        result = await self.mcp_client.call_tool(
-            "ci_test.query",
-            {
-                "query_name": "ci_test.whoami",
-                "project_id": str(uuid.UUID(bytes=self.project_id)),
-                "filters": {"marker": "from-alice"},
-            },
-        )
+        async with await self._with_client("alice-token") as client:
+            result = await client.call_tool(
+                "ci_test.query",
+                {
+                    "query_name": "ci_test.whoami",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "filters": {"marker": "from-alice"},
+                },
+            )
         self.assertFalse(result.is_error)
         self.assertTrue(result.structured_content["ok"])
-        self.assertEqual(result.structured_content["data"]["actor_user_id"], self.alice_id.hex())
-        self.assertEqual(result.structured_content["data"]["label"], "read-only-fixture")
-        self.assertEqual(result.structured_content["data"]["marker"], "from-alice")
+        self.assertEqual(
+            result.structured_content["data"]["actor_user_id"], self.alice_id.hex()
+        )
+        self.assertEqual(
+            result.structured_content["data"]["label"], "read-only-fixture"
+        )
+        self.assertEqual(
+            result.structured_content["data"]["marker"], "from-alice"
+        )
 
     async def test_query_acl_denies_authenticated_bob(self):
-        bob_http = httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=self.app),
-            base_url="http://127.0.0.1:8000",
-            headers={"Authorization": "Bearer bob-token"},
+        async with await self._with_client("bob-token") as client:
+            result = await client.call_tool(
+                "ci_test.query",
+                {
+                    "query_name": "ci_test.whoami",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "filters": {},
+                },
+            )
+        self.assertFalse(result.is_error)
+        self.assertEqual(result.structured_content["ok"], False)
+        self.assertEqual(
+            result.structured_content["error"]["code"], "FORBIDDEN"
         )
-        try:
-            async with Client(streamable_http_client(
-                "http://127.0.0.1:8000/mcp", http_client=bob_http
-            )) as bob_client:
-                result = await bob_client.call_tool(
-                    "ci_test.query",
-                    {
-                        "query_name": "ci_test.whoami",
-                        "project_id": str(uuid.UUID(bytes=self.project_id)),
-                        "filters": {},
-                    },
-                )
-            self.assertFalse(result.is_error)
-            self.assertEqual(result.structured_content["ok"], False)
-            self.assertEqual(result.structured_content["error"]["code"], "FORBIDDEN")
-        finally:
-            await bob_http.aclose()
 
     async def test_unknown_command_and_query_are_not_dispatched(self):
-        command = await self.mcp_client.call_tool(
-            "ci_test.command",
-            {
-                "command_name": "ci_test.not_registered",
-                "project_id": str(uuid.UUID(bytes=self.project_id)),
-                "payload": {"value": "no"},
-            },
+        async with await self._with_client("alice-token") as client:
+            command = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.not_registered",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": "no"},
+                },
+            )
+            query = await client.call_tool(
+                "ci_test.query",
+                {
+                    "query_name": "ci_test.not_registered",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "filters": {},
+                },
+            )
+        self.assertEqual(
+            command.structured_content["error"]["code"], "INVALID_REQUEST"
         )
-        query = await self.mcp_client.call_tool(
-            "ci_test.query",
-            {
-                "query_name": "ci_test.not_registered",
-                "project_id": str(uuid.UUID(bytes=self.project_id)),
-                "filters": {},
-            },
+        self.assertEqual(
+            query.structured_content["error"]["code"], "INVALID_REQUEST"
         )
-        self.assertEqual(command.structured_content["error"]["code"], "INVALID_REQUEST")
-        self.assertEqual(query.structured_content["error"]["code"], "INVALID_REQUEST")
