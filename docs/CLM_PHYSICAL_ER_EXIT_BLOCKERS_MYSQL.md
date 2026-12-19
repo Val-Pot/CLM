@@ -43,9 +43,13 @@ Remaining B-01 work: reconcile every inventory category and object against the f
 
 Coverage matrix сейчас подтверждает mapping catalogue row → spec document, но прямо не утверждает column-level reconciliation: записи имеют статус `COLUMN SPEC DOCUMENT MAPPED — ROW-LEVEL RECONCILIATION PENDING`.
 
-Первичный column inventory baseline зафиксирован в `docs/sqlite-audit/PHYSICAL_ER_ROW_LEVEL_RECONCILIATION_BASELINE_2026-12-19.md`: 460 specification column rows; 454 в parity-test inventory; шесть требуют явного disposition (пять отсутствующих PD-12 полей и один MySQL generated-column / SQLite partial-index equivalent). Поэтому B-02 остаётся OPEN; 454-field parity pass не является полной сверкой. Дополнительный статический FK inventory обнаружил 160 FK constraints и ноль ссылок на отсутствующие/неуникальные parent tuples; это structural sanity check, не подтверждение полноты или семантической корректности FK. Подробности и границы проверки добавлены в baseline §6.
+Первичный column inventory baseline зафиксирован в `docs/sqlite-audit/PHYSICAL_ER_ROW_LEVEL_RECONCILIATION_BASELINE_2026-12-19.md`: 460 specification column rows; 454 в parity-test inventory; шесть требуют явного disposition (пять отсутствующих PD-12 полей и один MySQL generated-column / SQLite partial-index equivalent). Поэтому B-02 остаётся OPEN; 454-field parity pass не является полной сверкой.
 
-Сверить каждую таблицу, колонку, PK, candidate key, FK, CHECK, UNIQUE и index с Logical ER и Integrity Matrix. Отдельно проверить `governance_decision_rounds`. Явно решить включение в MVP или исключение четырёх candidate entities: `project_status_transitions`, `self_attestations`, `shared_result_allocations`, `shared_result_allocation_lines`.
+Структурный FK inventory: 160 FK constraints, ноль отсутствующих parent tables и ноль ссылок на parent tuples без PK/UNIQUE. Отдельная relation reconciliation классифицировала семейства связей как MATCH, INTENTIONAL SUPPORTING FK, COMMAND-LEVEL INVARIANT, DEFERRED CANDIDATE и GAP / NEEDS DECISION. Composite same-Project FK покрывают основные association families; сложные цепочки (ContributionSource, Valuation, WorkLogMeasurement, Verification/Acceptance actor identity, ReviewItem lineage, GovernanceVote semantics, LedgerCorrection dimensions и review-lock closure) требуют обязательных транзакционных команд. Выявленные command-boundary проверки перечислены в отчёте; FK existence не подтверждает их выполнение. Allocation entities/fields — явный DEFERRED CANDIDATE, а не отсутствующая сломанная FK.
+
+Подробный отчёт: `docs/sqlite-audit/PHYSICAL_ER_FK_RELATION_RECONCILIATION_2026-12-19.md`.
+
+Следующий B-02 этап: сверить UNIQUE/candidate keys, CHECK, partial/generated uniqueness и trigger semantics с Logical ER и Integrity Matrix; отдельно проверить `governance_decision_rounds`. Явно решить включение в MVP или исключение четырёх candidate entities: `project_status_transitions`, `self_attestations`, `shared_result_allocations`, `shared_result_allocation_lines`.
 
 **Закрытие:** у каждой catalogue row есть точные section anchors и disposition; все candidate entities имеют явное решение.
 
