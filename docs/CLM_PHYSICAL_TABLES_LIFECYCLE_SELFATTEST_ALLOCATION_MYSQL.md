@@ -85,12 +85,12 @@ Candidate keys: UNIQUE(project_id, shared_result_allocation_id), UNIQUE(project_
 | shared_result_allocation_id | BINARY(16) | NO | Composite FK (project_id, allocation_id) → shared_result_allocations |
 | project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants |
 | contribution_input_id | BINARY(16) | NO | Composite FK (project_id, contribution_input_id) → contribution_inputs |
-| allocated_value | DECIMAL(p,s) | NO | Positive absolute allocation |
-| unit_or_currency | VARCHAR(64) ASCII | NO | Must match parent Allocation |
-| allocation_ratio | DECIMAL(p,s) | YES | Optional share; scale convention must be fixed |
+| contribution_input_value_id | BINARY(16) | NO | Mandatory scoped FK (contribution_input_id, contribution_input_value_id) → contribution_input_values |
+| allocated_value | DECIMAL(p,s) | NO | Positive absolute allocation; exact source semantic/unit |
+| unit_or_currency | VARCHAR(64) ASCII | NO | Exact same dimension code as parent Allocation and source InputValue |
 | rationale | TEXT | NO | Individual allocation basis |
 
-UNIQUE(shared_result_allocation_id, contribution_input_id): one line per ContributionInput within an Allocation. ContributionInput.project_participant_id must equal line.project_participant_id; this requires a composite candidate key/FK or command check. Allocation, WorkItem, ContributionInput and ProjectParticipant must belong to the same Project. allocated_value > 0; sum of lines <= total_value. Full allocation is required only if Agreement says so. Ratios must use one fixed convention (0..1 or 0..100), never mixed; their sum <= 1 or <=100, and absolute values must reconcile with parent total. Confirmed lines are immutable. AllocationLine does not create Contribution. ContributionSource may reference a line and must reference the same ContributionInput and participant. Cumulative recognized amount against a source line must not exceed its allocated_value; enforce transactionally.
+UNIQUE(shared_result_allocation_id, contribution_input_id): one line per ContributionInput within an Allocation. ContributionInput.project_participant_id must equal line.project_participant_id; this requires a composite candidate key/FK or command check. Allocation, WorkItem, ContributionInput and ProjectParticipant must belong to the same Project. allocated_value > 0; sum of lines <= total_value. Full allocation is required only if Agreement says so. No allocation_ratio column is stored; display ratio is derived exactly as allocated_value / total_value. When full allocation is not required, remainder is derived as total_value minus the exact sum of lines; it is not stored or carried forward. Confirmed lines are immutable. AllocationLine does not create Contribution. ContributionSource may reference a line and must reference the same ContributionInput and participant. Cumulative recognized amount against a source line must not exceed its allocated_value; enforce transactionally.
 
 ## 6. Transaction and lock implications
 
