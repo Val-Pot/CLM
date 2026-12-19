@@ -5,12 +5,7 @@ import json
 try:
     from .core import CommandError, UnitOfWorkRepository, _is_pipeline_authorized_context
 except ImportError:
-    try:
-    from .core import CommandError
-except ImportError:
     from core import CommandError, UnitOfWorkRepository, _is_pipeline_authorized_context
-
-
 @dataclass(frozen=True)
 class ContributionInputCreated:
     contribution_input_id: bytes
