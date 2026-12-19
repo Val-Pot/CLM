@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-19  
 **Branch:** `physical/mysql-design`  
-**Status:** Engineering assessment / implementation plan; no production runtime authorization  
+**Status:** Stage A completed and verified; later production-runtime stages are deferred and are not part of the current work scope  
 **Basis:** Current repository tree and CI reference implementations
 
 ## 1. Purpose
@@ -186,11 +186,18 @@ Before implementing concrete MySQL adapters, refactor the application boundary a
 4. Moved concrete SQLite transaction and read-only session implementations to `tools/command_layer/sqlite_adapters.py`.
 5. Updated domain repositories to depend on the neutral Unit of Work contract.
 6. Migrated existing command/query, ProjectDecision, ACL, Delegation and MCP CI fixtures to explicit SQLite factories/adapters.
-7. Added persistence contract tests asserting neutral protocol conformance, absence of SQLite imports/concrete types in application modules, and removal of connection/path parameters from dispatcher/endpoint signatures.
+7. Added executable `unittest` persistence contract tests asserting protocol conformance, absence of SQLite imports/concrete types in application modules, neutral dispatcher/endpoint signatures, SQLite Unit of Work commit/rollback behavior, inactive Unit of Work rejection, and read-only session behavior.
+8. Corrected the CI test entry point: the contract test file is executed as a normal Python script, so tests are not silently skipped as they were when written only as pytest-style functions.
 
-**Gate A:** passed. Full workflow run #518 succeeded, including all 27 validation steps and official MCP SDK protocol boundary tests: https://github.com/Val-Pot/CLM/actions/runs/50545116294.
+**Gate A:** passed and re-verified. Workflow run #522 succeeded after the persistence contract tests were converted to executable `unittest` tests: all 27 workflow steps passed, including the persistence-neutral contract tests and application/adapter boundary checks. https://github.com/Val-Pot/CLM/actions/runs/50545482555
+
+Run #518 is not used as evidence for the persistence contract tests because their test functions were not actually executed by that earlier script invocation. Run #521 exposed this test-runner mismatch; the fix is included in commit `cdcb4f8a50c8a4299361dc20389a2a3266783232`, and #522 verifies the corrected test execution.
 
 **Scope note:** the SQLite command fixture deliberately uses caller-owned connections, while the SQLite read-only factory owns and closes its per-query connection. Production connection-pool ownership and cleanup semantics remain part of the MySQL adapter contract in Stage B; this CI run does not establish MySQL transaction or concurrency behavior.
+
+### Stage B — Deferred (not in current work scope)
+
+No MySQL adapter work is authorized or being started as part of the current SQLite/CI task. The following items remain a future, separately agreed stage.
 
 ### Stage B — MySQL 8.4 persistence adapters
 
