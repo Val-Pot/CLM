@@ -179,3 +179,22 @@ Physical consequences for this candidate mapping:
 - No component table, component identifier, component-specific unit or multi-pool-per-WorkItem extension is required for this MVP decision.
 
 This closes only the multiple-components scope question. It does not close allocation-rule storage, partial allocation/carry-forward, changed/partially rejected result handling, numeric precision/scale, commands/permissions, ContributionSource recognition limits or PT-03 lock closure. Candidate keys and aggregate rules in §§4–6 remain subject to reconciliation and MySQL 8.4 validation; no DDL is authorized by this note.
+
+
+## 11. PD-12 AgreementContributionRule mapping — candidate
+
+The user selected the existing `agreement_contribution_rules` as the home of the PD-12 allocation rule. No separate AllocationRule table is introduced for MVP.
+
+Add the following candidate columns to the existing AgreementContributionRule physical specification (the base AgreementContributionRule table remains part of the existing catalog):
+
+| Column | Candidate type | NULL | Candidate rule |
+|---|---|---:|---|
+| shared_result_allocation_required | BOOLEAN / TINYINT(1) | NO | Whether PD-12 scalar allocation is required for this AgreementVersion + ContributionType rule |
+| allocation_unit_or_currency | VARCHAR(64) ASCII | YES | Required when allocation is required; the one permitted unit/currency code for the scalar pool |
+| full_allocation_required | BOOLEAN / TINYINT(1) | NO | TRUE requires line sum = total_value; FALSE permits a separately recorded unallocated remainder |
+
+Candidate row checks: if shared_result_allocation_required=FALSE then allocation_unit_or_currency IS NULL and full_allocation_required=FALSE; if TRUE then allocation_unit_or_currency IS NOT NULL. Allocation.unit_or_currency and every AllocationLine.unit_or_currency must equal the rule code. A rule with allocation_required=FALSE cannot be used to create a SharedResultAllocation. The applicable AgreementContributionRule must match the Allocation AgreementVersion and the ContributionType of each linked ContributionInput.
+
+The fields are immutable as part of the published AgreementVersion rule. Changing them requires a new AgreementVersion/rule; no in-place mutation of a rule already used by an Allocation. `rule_parameters` remains for supplementary non-key parameters and must not duplicate these normalized controls.
+
+This is candidate physical mapping only. The unit/currency code registry, scalar value semantic family, DECIMAL precision/scale, and exact AgreementVersion binding keys remain open. Cross-row line-sum equality/upper-bound checks remain transactional. No DDL is created by this mapping note.
