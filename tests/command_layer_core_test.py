@@ -274,8 +274,8 @@ class CommandLayerCoreTests(unittest.TestCase):
                 "INSERT INTO audit_rows(value) VALUES (?)", (result,)
             )
 
-        result = CommandExecutionPipeline().execute(
-            db, actor=actor, project_id=self.project_a,
+        result = CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: db)).execute(
+            actor=actor, project_id=self.project_a,
             permission_code="contribution_input.create_own",
             project_ids=[self.project_a],
             resources={"ContributionInput": [self.input_a]},
@@ -322,8 +322,8 @@ class CommandLayerCoreTests(unittest.TestCase):
             events.append("audit")
 
         with self.assertRaises(CommandError):
-            CommandExecutionPipeline().execute(
-                db, actor=actor, project_id=self.project_a,
+            CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: db)).execute(
+            actor=actor, project_id=self.project_a,
                 permission_code="contribution_input.create_own",
                 project_ids=[self.project_a],
                 resources={"ContributionInput": [self.input_a]},
@@ -362,8 +362,8 @@ class CommandLayerCoreTests(unittest.TestCase):
             raise RuntimeError("audit unavailable")
 
         with self.assertRaises(CommandError) as failure:
-            CommandExecutionPipeline().execute(
-                db, actor=actor, project_id=self.project_a,
+            CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: db)).execute(
+            actor=actor, project_id=self.project_a,
                 permission_code="contribution_input.create_own",
                 project_ids=[self.project_a],
                 resources={},
@@ -387,8 +387,8 @@ class CommandLayerCoreTests(unittest.TestCase):
             raise RuntimeError("database adapter detail")
 
         with self.assertRaises(CommandError) as failure:
-            CommandExecutionPipeline().execute(
-                db, actor=actor, project_id=self.project_a,
+            CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: db)).execute(
+            actor=actor, project_id=self.project_a,
                 permission_code="sample.write", project_ids=[self.project_a],
                 resources={}, authorization_resolver=broken_resolver,
                 lock_backend_factory=lambda uow: Recorder(),
@@ -403,8 +403,8 @@ class CommandLayerCoreTests(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         actor = ActorContext(self.project_a)
         with self.assertRaises(CommandError):
-            CommandExecutionPipeline().execute(
-                db, actor=actor, project_id=self.project_a,
+            CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: db)).execute(
+            actor=actor, project_id=self.project_a,
                 permission_code="contribution_input.create_own",
                 project_ids=[self.project_b], resources={},
                 authorization_resolver=lambda *args: None,
@@ -466,6 +466,7 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
         registry.freeze()
         dispatcher = CommandDispatcher(
             registry,
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: db),
             authorization_resolver=lambda *args: events.append("authorization") or facts,
             lock_backend_factory=lambda uow: Recorder(),
             audit_writer=lambda context, result: events.append(("audit", result)),
@@ -475,7 +476,7 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
             project_id=self.project,
             payload={"value": "sample", "permission_code": "forged.permission"},
         )
-        result = dispatcher.dispatch(db, request, actor)
+        result = dispatcher.dispatch(request, actor)
         self.assertEqual(result, "created")
         self.assertEqual(events, [
             "project", "authorization", ("handler", "sample"), ("audit", "created")
@@ -488,13 +489,14 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
         registry.freeze()
         dispatcher = CommandDispatcher(
             registry,
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: db),
             authorization_resolver=lambda *args: None,
             lock_backend_factory=lambda uow: None,
             audit_writer=lambda context, result: None,
         )
         request = CommandRequest("unknown.command", self.project, {})
         with self.assertRaises(CommandError) as failure:
-            dispatcher.dispatch(db, request, ActorContext(self.actor_id))
+            dispatcher.dispatch(request, ActorContext(self.actor_id))
         self.assertEqual(failure.exception.code, "INVALID_REQUEST")
         self.assertFalse(db.in_transaction)
 
@@ -532,6 +534,7 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
         registry.freeze()
         dispatcher = CommandDispatcher(
             registry,
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: db),
             authorization_resolver=lambda *args: facts,
             lock_backend_factory=lambda uow: type("Noop", (LockBackend,), {
                 "lock_project_anchor": lambda self, project_id: events.append("project_lock"),
@@ -540,9 +543,7 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
             audit_writer=lambda context, result: events.append("audit"),
         )
 
-        accepted = dispatcher.dispatch(
-            db,
-            CommandRequest("project.decision.acknowledge", self.project,
+        accepted = dispatcher.dispatch(CommandRequest("project.decision.acknowledge", self.project,
                            {"subject_participant_id": own_participant}),
             actor,
         )
@@ -552,9 +553,7 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
         ])
 
         with self.assertRaises(CommandError) as denied:
-            dispatcher.dispatch(
-                db,
-                CommandRequest("project.decision.acknowledge", self.project,
+            dispatcher.dispatch(CommandRequest("project.decision.acknowledge", self.project,
                                {"subject_participant_id": other_participant}),
                 actor,
             )
