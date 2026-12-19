@@ -867,6 +867,68 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
         assert_mcp_tool_error(self, result, "INVALID_REQUEST")
 
+    async def test_unexpected_endpoint_exceptions_are_sanitized_for_command_and_query(self):
+        secret_detail = "database-password=must-not-leak"
+        self.command_endpoint.handle = lambda request, actor: (_ for _ in ()).throw(
+            RuntimeError(secret_detail)
+        )
+        self.query_endpoint.handle = lambda request, actor: (_ for _ in ()).throw(
+            RuntimeError(secret_detail)
+        )
+        async with await self._with_client("alice-token") as client:
+            command = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.record",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": "runtime-error"},
+                },
+            )
+            query = await client.call_tool(
+                "ci_test.query",
+                {
+                    "query_name": "ci_test.whoami",
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
+                    "filters": {},
+                },
+            )
+        for result in (command, query):
+            assert_mcp_tool_error(self, result, "INTERNAL_ERROR")
+            visible_text = "\\n".join(
+                block.text for block in result.content if hasattr(block, "text")
+            )
+            self.assertNotIn(secret_detail, visible_text)
+
+    async def test_generic_endpoint_results_reject_unsupported_values(self):
+        from decimal import Decimal
+        from tools.command_layer.query import ReadModel
+
+        self.command_endpoint.handle = lambda request, actor: {
+            "value": Decimal("9.99")
+        }
+        self.query_endpoint.handle = lambda request, actor: ReadModel({
+            "value": Decimal("9.99")
+        })
+        async with await self._with_client("alice-token") as client:
+            command = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.record",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": "unsupported"},
+                },
+            )
+            query = await client.call_tool(
+                "ci_test.query",
+                {
+                    "query_name": "ci_test.whoami",
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
+                    "filters": {},
+                },
+            )
+        assert_mcp_tool_error(self, command, "INTERNAL_ERROR")
+        assert_mcp_tool_error(self, query, "INTERNAL_ERROR")
+
     async def test_payload_cannot_smuggle_actor_or_permission(self):
         reserved_payloads = [
             {"actor_user_id": self.bob_id.hex()},
