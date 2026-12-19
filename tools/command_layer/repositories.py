@@ -7,14 +7,15 @@ from __future__ import annotations
 
 from typing import Iterable
 
-from .core import (CommandError, CommandExecutionContext, SQLiteUnitOfWork, _is_pipeline_authorized_context)
+from .core import (CommandError, CommandExecutionContext, _is_pipeline_authorized_context)
+from .persistence import UnitOfWork
 
 
 class _RepositoryBase:
     """Shared statement access; never owns transaction lifecycle."""
 
-    def __init__(self, unit_of_work: SQLiteUnitOfWork):
-        if not isinstance(unit_of_work, SQLiteUnitOfWork) or not unit_of_work.active:
+    def __init__(self, unit_of_work: UnitOfWork):
+        if not isinstance(unit_of_work, UnitOfWork) or not unit_of_work.active:
             raise CommandError("STATE_CONFLICT", "repository requires an active Unit of Work")
         self._uow = unit_of_work
 
