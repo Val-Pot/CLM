@@ -111,14 +111,14 @@ class CommandLayerCoreTests(unittest.TestCase):
     def test_unit_of_work_commits_and_rolls_back(self):
         db = sqlite3.connect(":memory:")
         db.execute("CREATE TABLE sample (value INTEGER NOT NULL)")
-        run_in_unit_of_work(db, lambda uow: uow.connection.execute(
+        run_in_unit_of_work(db, lambda uow: uow.execute(
             "INSERT INTO sample(value) VALUES (1)"
         ))
         self.assertEqual(db.execute("SELECT value FROM sample").fetchall(), [(1,)])
 
         with self.assertRaises(RuntimeError):
             with SQLiteUnitOfWork(db) as uow:
-                uow.connection.execute("INSERT INTO sample(value) VALUES (2)")
+                uow.execute("INSERT INTO sample(value) VALUES (2)")
                 raise RuntimeError("abort")
         self.assertEqual(db.execute("SELECT value FROM sample").fetchall(), [(1,)])
 
@@ -126,7 +126,7 @@ class CommandLayerCoreTests(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         db.execute("CREATE TABLE sample (value INTEGER NOT NULL)")
         with SQLiteUnitOfWork(db) as uow:
-            uow.connection.execute("INSERT INTO sample(value) VALUES (1)")
+            uow.execute("INSERT INTO sample(value) VALUES (1)")
         self.assertEqual(db.execute("SELECT COUNT(*) FROM sample").fetchone()[0], 0)
 
     def test_stable_error_taxonomy_is_closed(self):
@@ -263,14 +263,14 @@ class CommandLayerCoreTests(unittest.TestCase):
 
         def handler(context):
             events.append(("handler", context.delegation_id))
-            context.unit_of_work.connection.execute(
+            context.unit_of_work.execute(
                 "INSERT INTO business_rows(value) VALUES ('created')"
             )
             return "ok"
 
         def audit(context, result):
             events.append(("audit", result))
-            context.unit_of_work.connection.execute(
+            context.unit_of_work.execute(
                 "INSERT INTO audit_rows(value) VALUES (?)", (result,)
             )
 
@@ -314,7 +314,7 @@ class CommandLayerCoreTests(unittest.TestCase):
 
         def handler(context):
             events.append("handler")
-            context.unit_of_work.connection.execute(
+            context.unit_of_work.execute(
                 "INSERT INTO business_rows(value) VALUES ('should rollback')"
             )
 
@@ -353,7 +353,7 @@ class CommandLayerCoreTests(unittest.TestCase):
                 pass
 
         def handler(context):
-            context.unit_of_work.connection.execute(
+            context.unit_of_work.execute(
                 "INSERT INTO business_rows(value) VALUES ('must rollback')"
             )
             return "result"
@@ -478,6 +478,52 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
         request = CommandRequest("x.y", self.project, {"actor_user_id": self.actor_id})
         self.assertEqual(request.payload["actor_user_id"], self.actor_id)
         self.assertFalse(hasattr(request, "actor_user_id"))
+
+
+class RepositoryUnitOfWorkContractTests(unittest.TestCase):
+    def test_repository_uses_active_uow_without_transaction_controls(self):
+        from tools.command_layer.core import UnitOfWorkRepository
+        db = sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE records (value TEXT NOT NULL)")
+
+        class SampleRepository(UnitOfWorkRepository):
+            def add(self, value):
+                self.execute("INSERT INTO records(value) VALUES (?)", (value,))
+
+        with SQLiteUnitOfWork(db) as uow:
+            repository = SampleRepository(uow)
+            repository.add("inside")
+            self.assertTrue(uow.active)
+            self.assertFalse(hasattr(uow, "connection"))
+            self.assertFalse(hasattr(uow, "commit"))
+            self.assertFalse(hasattr(uow, "rollback"))
+            with self.assertRaises(CommandError):
+                SampleRepository(SQLiteUnitOfWork(db))
+        self.assertEqual(db.execute("SELECT value FROM records").fetchall(), [])
+
+    def test_repository_rejects_inactive_uow(self):
+        from tools.command_layer.core import UnitOfWorkRepository
+        db = sqlite3.connect(":memory:")
+        uow = SQLiteUnitOfWork(db)
+        with self.assertRaises(CommandError) as failure:
+            UnitOfWorkRepository(uow)
+        self.assertEqual(failure.exception.code, "STATE_CONFLICT")
+
+    def test_repository_failure_rolls_back_all_writes(self):
+        from tools.command_layer.core import UnitOfWorkRepository
+        db = sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE records (value TEXT NOT NULL)")
+
+        class SampleRepository(UnitOfWorkRepository):
+            def add(self, value):
+                self.execute("INSERT INTO records(value) VALUES (?)", (value,))
+
+        with self.assertRaises(RuntimeError):
+            with SQLiteUnitOfWork(db) as uow:
+                SampleRepository(uow).add("must rollback")
+                raise RuntimeError("abort command")
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM records").fetchone()[0], 0)
+
 
 
 if __name__ == "__main__":
