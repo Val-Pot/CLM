@@ -1,7 +1,6 @@
 """Contract tests for the CI Command Layer core primitives."""
 import sqlite3
 import unittest
-import uuid
 
 from tools.command_layer.core import (
     CommandError,
@@ -12,11 +11,6 @@ from tools.command_layer.core import (
     canonical_uuid_bytes,
     run_in_unit_of_work,
 )
-
-
-def uid(n: int) -> str:
-    # Stable UUIDv7-shaped test value with RFC variant.
-    return str(uuid.UUID(int=(0x01890F3E7C007000 | (n & 0xFFF)) << 64 | (0x80000000000000000000000000000000 >> 64)))
 
 
 class CommandLayerCoreTests(unittest.TestCase):
