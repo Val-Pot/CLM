@@ -5,101 +5,11 @@ This is a test contract, not a production database adapter or security boundary.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
-import sqlite3
 from types import MappingProxyType
 from typing import Callable, Mapping
-from urllib.parse import quote
 
 from .core import ActorContext, CommandError, canonical_uuid_bytes
 from .persistence import ReadOnlySession, ReadOnlySessionFactory
-
-
-_READ_ONLY_DENIED_ACTIONS = {
-    sqlite3.SQLITE_INSERT,
-    sqlite3.SQLITE_UPDATE,
-    sqlite3.SQLITE_DELETE,
-    sqlite3.SQLITE_CREATE_INDEX,
-    sqlite3.SQLITE_CREATE_TABLE,
-    sqlite3.SQLITE_CREATE_TEMP_INDEX,
-    sqlite3.SQLITE_CREATE_TEMP_TABLE,
-    sqlite3.SQLITE_CREATE_TEMP_TRIGGER,
-    sqlite3.SQLITE_CREATE_TEMP_VIEW,
-    sqlite3.SQLITE_CREATE_TRIGGER,
-    sqlite3.SQLITE_CREATE_VIEW,
-    sqlite3.SQLITE_DROP_INDEX,
-    sqlite3.SQLITE_DROP_TABLE,
-    sqlite3.SQLITE_DROP_TEMP_INDEX,
-    sqlite3.SQLITE_DROP_TEMP_TABLE,
-    sqlite3.SQLITE_DROP_TEMP_TRIGGER,
-    sqlite3.SQLITE_DROP_TEMP_VIEW,
-    sqlite3.SQLITE_DROP_TRIGGER,
-    sqlite3.SQLITE_DROP_VIEW,
-    sqlite3.SQLITE_ALTER_TABLE,
-    sqlite3.SQLITE_ATTACH,
-    sqlite3.SQLITE_DETACH,
-    sqlite3.SQLITE_TRANSACTION,
-    sqlite3.SQLITE_SAVEPOINT,
-    sqlite3.SQLITE_PRAGMA,
-}
-
-
-def _read_only_authorizer(action, arg1, arg2, database_name, trigger_name):
-    if action in _READ_ONLY_DENIED_ACTIONS:
-        return sqlite3.SQLITE_DENY
-    return sqlite3.SQLITE_OK
-
-
-class SQLiteReadOnlySession:
-    """Owns a file-backed SQLite connection opened with URI mode=ro."""
-
-    def __init__(self, connection: sqlite3.Connection):
-        if not isinstance(connection, sqlite3.Connection):
-            raise CommandError("INVALID_REQUEST", "SQLite connection is required")
-        self.__connection = connection
-        self.__connection.set_authorizer(_read_only_authorizer)
-        self.__closed = False
-
-    @classmethod
-    def open(cls, database_path: str | Path) -> "SQLiteReadOnlySession":
-        path = Path(database_path).resolve()
-        if not path.is_file():
-            raise CommandError("NOT_FOUND", "read database does not exist")
-        uri = f"file:{quote(str(path))}?mode=ro"
-        connection = sqlite3.connect(uri, uri=True)
-        return cls(connection)
-
-    @property
-    def active(self) -> bool:
-        return not self.__closed
-
-    def _execute(self, sql: str, parameters=()):
-        if self.__closed:
-            raise CommandError("STATE_CONFLICT", "read-only session is closed")
-        try:
-            return self.__connection.execute(sql, parameters)
-        except sqlite3.DatabaseError as exc:
-            raise CommandError("FORBIDDEN", "query attempted an operation outside read-only access") from exc
-
-    def fetch_one(self, sql: str, parameters=()):
-        return self._execute(sql, parameters).fetchone()
-
-    def fetch_all(self, sql: str, parameters=()):
-        return self._execute(sql, parameters).fetchall()
-
-    def close(self) -> None:
-        if not self.__closed:
-            self.__connection.close()
-            self.__closed = True
-
-    def __enter__(self):
-        if self.__closed:
-            raise CommandError("STATE_CONFLICT", "read-only session is closed")
-        return self
-
-    def __exit__(self, exc_type, exc, traceback):
-        self.close()
-        return False
 
 
 class ReadOnlyQueryRepository:
