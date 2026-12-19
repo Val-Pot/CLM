@@ -367,3 +367,20 @@ CI evidence for the error-signaling correction:
 - Run #450 MCP SDK/HTTP suite: 24 tests passed; full ACL test discovery: 130 tests passed.
 - Run #450 includes the Query write-attempt-through-MCP integration test; the attempted
   INSERT is rejected and the stored fixture row remains unchanged.
+
+
+## 13. CI validation — concurrent request identity isolation
+
+The request-local ActorContext test now also sends 20 simultaneous HTTP requests through
+the same ASGI application, alternating two verified test principals. Every response must
+contain the actor mapped from that request's own bearer token; the expected sequence is
+compared against all 20 responses.
+
+Evidence:
+- GitHub Actions Run #451: https://github.com/Val-Pot/CLM/actions/runs/50541288444 — SUCCESS.
+- MCP SDK/HTTP suite: 24 tests passed.
+- Full ACL test discovery: 130 tests passed.
+
+This proves request-scope isolation in the CI ASGI fixture under concurrent requests. It
+does not prove production JWT verification, production IdP behavior, distributed deployment
+isolation, or MySQL concurrency safety.
