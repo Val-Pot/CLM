@@ -235,3 +235,15 @@ Tests now reject forged command contexts, demonstrate write access from an autho
 
 
 **Current implementation status (2026-12-19):** a CI-only Python reference core exists under `tools/command_layer/` with UUIDv7 validation, stable error taxonomy, Unit of Work boundary, explicit read/write repository contracts, ordered lock-plan/coordinator contract, deny-by-default authorization evaluator and shared command execution pipeline. The pipeline orders Project anchors → server-resolved authorization → typed locks → handler → audit → commit; authorization denial and audit failure roll back and prevent later stages. Contract tests run through the repository CI workflow. This is not the production Command Layer and does not prove MySQL/InnoDB concurrency behavior. No MySQL DDL or migrations are created or approved by this work.
+
+## 15. In-transaction target resolution and pipeline error boundary (CI reference)
+
+A review of the ProjectDecision mutation fixture found that the own-subject resolver had been called by the dispatcher before the Unit of Work began. This could make a target identity decision from a read outside the command transaction and before the Project serialization anchor.
+
+The CI reference now routes server-owned subject/object resolvers into the shared CommandExecutionPipeline. Their callbacks receive the active Unit of Work, trusted ActorContext and Project ID. They execute after Project anchor acquisition and before authorization evaluation. The own-subject target is therefore resolved from the same transaction context used by the command, and the guard compares it with the actor's current active ProjectParticipant identity.
+
+Unexpected failures from lock-backend creation/acquisition, subject/object resolution, authorization resolution, handler or audit writer are normalized to INTERNAL_ERROR; an intentional CommandError retains its stable code. The Unit of Work rolls back on either failure path. Tests verify resolver ordering and transaction activity, and that internal adapter exception text is not exposed in the stable error message.
+
+The ProjectDecision CI fixture no longer creates permission grants while invoking a command. Its grant map is populated explicitly by test setup; denial tests remove the relevant grant and verify that the mutation path does not recreate it. This is a fixture-level exact-grant check, not the production role/permission seed validator.
+
+The two temporary tables ci_response_history and ci_request_idempotency remain connection-local CI fixtures. They are not canonical SQLite schema additions, MySQL tables, migration proposals, or decisions about production retention/indexing. They exist to test the approved behavior that requires response history and request-level idempotency. Physical persistence remains a separate design task.
