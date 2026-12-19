@@ -355,3 +355,14 @@ This CI increment extends the Section 17 command bridge. It connects an authenti
 - MCP SDK/HTTP suite: 23 tests passed.
 
 This section establishes a CI integration proof for one explicitly approved role grant on the Command path only. It is not a production ACL-readiness or production authentication claim.
+
+## 19. Production Identity Boundary contract (2026-12-19)
+
+The provider-neutral production identity requirements are specified in:
+
+- `docs/PRODUCTION_IDENTITY_BOUNDARY_CONTRACT_2026-12-19.md`
+- Commit: `9b4ed7432f8dedcc429a595899a15fa6d8710560`
+
+The new contract defines token verification, exact issuer/subject-to-CLM-User mapping, request-scoped actor isolation, OAuth client/consent requirements, separation of transport scopes from CLM ACL, failure behavior, operational controls, and production release gates.
+
+No IdP, issuer, token profile, OAuth client policy, scope set, mapping schema, deployment topology, secrets manager, production runtime, ACL grant, or MCP tool has been selected or approved. The existing CI static verifier and SQLite fixtures remain test evidence only; they do not establish production authentication or identity assurance.
