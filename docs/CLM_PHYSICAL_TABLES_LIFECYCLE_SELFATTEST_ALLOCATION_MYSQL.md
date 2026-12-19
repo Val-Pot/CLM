@@ -179,7 +179,7 @@ Physical consequences for this candidate mapping:
 - Multiple independently allocatable components are not represented inside one WorkItem. Each such component must be a separate WorkItem with its own scalar allocation series. Parent grouping is outside this PD-12 MVP mapping.
 - No component table, component identifier, component-specific unit or multi-pool-per-WorkItem extension is required for this MVP decision.
 
-This closes only the multiple-components scope question. It does not close allocation-rule storage, partial allocation/carry-forward, changed/partially rejected result handling, numeric precision/scale, commands/permissions, ContributionSource recognition limits or PT-03 lock closure. Candidate keys and aggregate rules in §§4–6 remain subject to reconciliation and MySQL 8.4 validation; no DDL is authorized by this note.
+The scalar-pool decision closes the multiple-components scope question. The AgreementContributionRule decision closes the rule-location question; its candidate fields are documented in §11. Still open: partial allocation/carry-forward, changed/partially rejected result handling, numeric precision/scale, commands/permissions, ContributionSource recognition limits and PT-03 lock closure. Candidate keys and aggregate rules in §§4–6 remain subject to reconciliation and MySQL 8.4 validation; no DDL is authorized by this note.
 
 
 ## 11. PD-12 AgreementContributionRule mapping — candidate
@@ -194,7 +194,7 @@ Add the following candidate columns to the existing AgreementContributionRule ph
 | allocation_unit_or_currency | VARCHAR(64) ASCII | YES | Required when allocation is required; the one permitted unit/currency code for the scalar pool |
 | full_allocation_required | BOOLEAN / TINYINT(1) | NO | TRUE requires line sum = total_value; FALSE permits a separately recorded unallocated remainder |
 
-Candidate row checks: if shared_result_allocation_required=FALSE then allocation_unit_or_currency IS NULL and full_allocation_required=FALSE; if TRUE then allocation_unit_or_currency IS NOT NULL. Allocation.unit_or_currency and every AllocationLine.unit_or_currency must equal the rule code. A rule with allocation_required=FALSE cannot be used to create a SharedResultAllocation. The applicable AgreementContributionRule must match the Allocation AgreementVersion and the ContributionType of each linked ContributionInput.
+Candidate row checks: if shared_result_allocation_required=FALSE then allocation_unit_or_currency IS NULL and full_allocation_required=FALSE; if TRUE then allocation_unit_or_currency IS NOT NULL. Allocation.unit_or_currency and every AllocationLine.unit_or_currency must equal the rule code. A rule with shared_result_allocation_required=FALSE cannot be used to create a SharedResultAllocation. The applicable AgreementContributionRule must match the Allocation AgreementVersion and the ContributionType of each linked ContributionInput.
 
 The fields are immutable as part of the published AgreementVersion rule. Changing them requires a new AgreementVersion/rule; no in-place mutation of a rule already used by an Allocation. `rule_parameters` remains for supplementary non-key parameters and must not duplicate these normalized controls.
 
