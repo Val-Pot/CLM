@@ -128,3 +128,39 @@ The PT-03 whitelist and global order are defined in `CLM_PHYSICAL_TABLES_WORKLOG
 Before implementation, define whether correction invalidates/requires re-audit of SelfAttestation and whether AllocationLine/ContributionSource must be revised or re-confirmed. If yes, revise the typed whitelist/dependency closure and global lock order as one coordinated change. If no, document the immutability/independence rule. Until then PT-03 closure validation for these dependencies remains OPEN.
 
 See `CLM_PHYSICAL_MAPPING_GAP_REVIEW_MYSQL.md` for the complete review.
+
+
+## 9. PD-12 invariant refinement — candidate, not approval
+
+The following constraints are derivable from the current logical model and manual allocation rule. They clarify enforcement without selecting the unresolved business model for multiple components or partial recognition.
+
+### 9.1 Declarative scope and identity candidates
+
+- Allocation, its WorkItem and its AgreementVersion must resolve to the same Project. Use supporting `project_id` plus scoped candidate keys/composite FKs; do not rely only on application-side checks where a composite FK is possible.
+- Each AllocationLine must resolve to its parent Allocation, ContributionInput and ProjectParticipant in the same Project.
+- The line's `project_participant_id` must equal the owner of its ContributionInput. A candidate composite key on ContributionInput, such as UNIQUE(project_id, contribution_input_id, project_participant_id), can make this equality declarative; confirm exact key shape against the existing ContributionInput spec before DDL.
+- ContributionSource linked to an AllocationLine must refer to the same ContributionInput and ProjectParticipant as that line, and its Contribution must belong to that same Project and Participant. The current ContributionSource spec already requires Contribution/ContributionInput Project, Participant and ContributionType consistency; add the allocation-line consistency to that same recognition-command contract.
+- A line's unit/currency must equal its parent Allocation's unit/currency. A ContributionSource amount sourced from the line must use the same semantic unit/currency; do not aggregate unlike units, currencies or value roles.
+
+### 9.2 Aggregate invariants — transactional commands
+
+- For a confirmed Allocation, the sum of its AllocationLine absolute values must not exceed `total_value`. Equality is required only where the applicable Agreement rule explicitly requires full allocation.
+- For each AllocationLine, the cumulative amount recognized by active ContributionSources linked to that line must not exceed `allocated_value`. Superseded/withdrawn Contribution histories remain stored but are excluded from the active recognized total, consistently with the ContributionSource rule for ContributionInputValue.
+- For each ContributionInputValue, cumulative active ContributionSource allocation must not exceed the source value. This existing invariant remains independently necessary even when an AllocationLine is also referenced.
+- The Allocation total, line sum, line recognition sum and ContributionInputValue recognition sum are separate aggregates. Each must be checked under a shared transaction/serialization protocol; CHECK constraints cannot enforce cross-row sums.
+- Allocation confirmation and Contribution recognition must not be allowed to bypass the command that checks the corresponding aggregate. Direct writes require DB privilege/command-boundary protection consistent with the existing architecture.
+
+### 9.3 Lock-order gate
+
+The candidate lock notes in §6 are not yet an approved extension of PT-03. In particular, the Allocation anchor, AllocationLine and ContributionInputValue lock order must be mapped onto the approved global order before implementation. Do not add new typed resources or insert them into the order by inference. The same serialized command must protect competing line confirmation and recognition operations so two transactions cannot each pass a stale aggregate check.
+
+### 9.4 Explicit non-decisions
+
+This refinement does not decide:
+- whether one WorkItem may have multiple separately allocatable components, each with its own unit/currency/value role;
+- whether one Allocation is exactly one scalar pool or whether multiple scalar pools may coexist for one result;
+- where the Agreement allocation rule is stored;
+- partial allocation/carry-forward, changed-result and partial-rejection semantics;
+- numeric precision/scale, code registry for unit/currency, or exact command/permission names.
+
+These remain business/physical design gates. No DDL or test is implied by this candidate refinement.
