@@ -339,7 +339,7 @@ This CI increment extends the Section 17 command bridge. It connects an authenti
 - MCP integration tests: `test_mcp_command_uses_database_role_assignment_and_approved_acl_resolver` and `test_mcp_command_role_assignment_reader_denies_actor_without_project_membership`.
 - The test uses the existing approved grant only. It does not promote any candidate role mapping, alter ACL manifest approvals, or generate seed data.
 - The role-backed command path is now proven from Bearer verification through internal ActorContext, database-backed role-assignment fixture, approved permission resolver, CommandEndpoint, CommandDispatcher, and shared CommandExecutionPipeline.
-- The MCP Query bridge still uses a deterministic CI QueryAccessFacts fixture. It has not yet been connected to the role-assignment reader; Query Layer currently has a separate read-only access-resolver contract and needs its own deliberate integration design.
+- The MCP Query bridge now resolves `QueryAccessFacts` from the canonical SQLite schema through a separate file-backed `SQLiteReadOnlySession` and `ReadOnlyQueryRepository`. Its CI access resolver reads the active User/ProjectParticipant and ProjectRoleAssignment rows, projects them to trusted `RoleAssignment` values, and calls the same `ApprovedRolePermissionResolver` with the fixed `evidence.view` permission. The Query handler then reads through the same read-only session boundary. This is a CI-only query resolver fixture; it is not a production query authorization adapter and does not change the Query Layer's existing access-resolver API.
 - The fixture uses SQLite and a no-op lock backend. It does not prove production database adapter behavior, MySQL 8.4 locking/concurrency, or deployment safety.
 - The token verifier remains a static test double. The identity provider, issuer/audience validation, token cryptography, OAuth client registration, and subject-to-CLM-User production mapping remain unresolved.
 - Production MCP allow-list remains empty. No production tools, ACL grants, DDL/migrations, OAuth provider, or runtime topology are approved.
@@ -349,7 +349,8 @@ This CI increment extends the Section 17 command bridge. It connects an authenti
 - Role resolver import compatibility: `2158e8f8712503e18b1d31a04c9cf1afd7f55e28`.
 - Test module import alignment: `0bb25fb577952a549e3ae9b61a930b229050aae8`, `7d56a74bdca2b6851d5608d5ed78b8998f9f8da3`, `80164d56f1aefad4f0f4a3e53c13bdb5b2157b12`.
 - Standalone role-reader test compatibility: `491fc66f85e2e1312474b1596aee01e9c447818f`.
-- GitHub Actions Run #438: https://github.com/Val-Pot/CLM/actions/runs/50531333959 — SUCCESS.
+- GitHub Actions Run #438: https://github.com/Val-Pot/CLM/actions/runs/50531333959 — SUCCESS (Command-side role assignment integration).
+- GitHub Actions Run #440: https://github.com/Val-Pot/CLM/actions/runs/50531492403 — SUCCESS (Command and Query role-resolver integration).
 - ACL discovery suite: 129 tests passed.
 - MCP SDK/HTTP suite: 23 tests passed.
 
