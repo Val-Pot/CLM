@@ -40,7 +40,7 @@ class StaticCITokenVerifier:
 def assert_mcp_tool_error(testcase, result, code):
     testcase.assertTrue(result.is_error)
     testcase.assertIsNone(result.structured_content)
-    visible_text = "\\n".join(
+    visible_text = "\n".join(
         block.text for block in result.content if hasattr(block, "text")
     )
     testcase.assertIn(code, visible_text)
