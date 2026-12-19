@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 from typing import Annotated, Mapping, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -59,6 +60,59 @@ class FixedWhoamiResult(BaseModel):
     marker: str | None = Field(max_length=80)
 
 
+
+
+
+def _bounded_json_value(
+    value,
+    *,
+    max_depth: int = 8,
+    max_nodes: int = 512,
+    max_string_chars: int = 4096,
+    max_serialized_bytes: int = 16384,
+):
+    """Return a bounded JSON-safe copy; reject arbitrary Python objects and cycles."""
+    nodes = 0
+
+    def visit(item, depth: int):
+        nonlocal nodes
+        nodes += 1
+        if nodes > max_nodes:
+            raise ValueError("result exceeds the JSON node limit")
+        if depth > max_depth:
+            raise ValueError("result exceeds the JSON nesting limit")
+        if item is None or isinstance(item, bool):
+            return item
+        if isinstance(item, int) and not isinstance(item, bool):
+            return item
+        if isinstance(item, float):
+            if not math.isfinite(item):
+                raise ValueError("non-finite numbers are not valid JSON results")
+            return item
+        if isinstance(item, str):
+            if len(item) > max_string_chars:
+                raise ValueError("result string exceeds the length limit")
+            return item
+        if isinstance(item, list):
+            return [visit(child, depth + 1) for child in item]
+        if isinstance(item, dict):
+            normalized = {}
+            for key, child in item.items():
+                if not isinstance(key, str):
+                    raise ValueError("JSON object keys must be strings")
+                if len(key) > max_string_chars:
+                    raise ValueError("result key exceeds the length limit")
+                normalized[key] = visit(child, depth + 1)
+            return normalized
+        raise ValueError(f"unsupported JSON result type: {type(item).__name__}")
+
+    normalized = visit(value, 0)
+    encoded = json.dumps(
+        normalized, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    ).encode("utf-8")
+    if len(encoded) > max_serialized_bytes:
+        raise ValueError("serialized result exceeds the byte limit")
+    return normalized
 
 
 @dataclass(frozen=True)
@@ -336,9 +390,11 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
             ctx,
         )
         try:
-            return FixedRecordResult.model_validate(result["data"])
+            dto = FixedRecordResult.model_validate(result["data"])
+            _bounded_json_value(dto.model_dump(mode="json"))
+            return dto
         except Exception as error:
-            raise ToolError("INTERNAL_ERROR: command result does not match its approved DTO") from error
+            raise ToolError("INTERNAL_ERROR: command result does not match its bounded approved DTO") from error
 
     @server.tool(name="ci_test.whoami_fixed", description="CI-only fixed mapping to the ci_test.whoami query")
     def whoami_fixed_tool(
@@ -353,8 +409,10 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
             ctx,
         )
         try:
-            return FixedWhoamiResult.model_validate(result["data"])
+            dto = FixedWhoamiResult.model_validate(result["data"])
+            _bounded_json_value(dto.model_dump(mode="json"))
+            return dto
         except Exception as error:
-            raise ToolError("INTERNAL_ERROR: query result does not match its approved ReadModel DTO") from error
+            raise ToolError("INTERNAL_ERROR: query result does not match its bounded approved ReadModel DTO") from error
 
     return server
