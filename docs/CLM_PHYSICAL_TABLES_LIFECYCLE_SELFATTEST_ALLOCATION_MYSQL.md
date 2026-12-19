@@ -1,6 +1,6 @@
 # CLM — Поколоночная физическая спецификация: Project Lifecycle, Self-attestation и Shared Result Allocation
 
-**Статус:** кандидат физического отображения; НЕ утверждено  
+**Статус:** ProjectStatusTransition и SharedResultAllocation / SharedResultAllocationLine включены владельцем в MVP scope 2026-12-19; SelfAttestation DEFERRED. Физическая сверка и MySQL DDL approval не завершены  
 **Целевая СУБД:** MySQL 8.4 LTS / InnoDB  
 **Основание:** актуальная `CLM_ER_MODEL.md`, Domain Model, PD-12 и PD-13.  
 **Назначение:** закрыть первоначальный mapping gap логических сущностей. Это не DDL и не решение об автоматическом включении всех сущностей в MVP.
@@ -244,3 +244,29 @@ The user confirmed:
 - SQLite decimal values use canonical TEXT with Python Decimal arithmetic; never REAL.
 
 These are approved structural decisions for the SQLite model. They do not set numeric bounds and do not yet approve schema inclusion.
+
+
+## 15. MVP scope admission and SQLite implementation — 2026-12-19
+
+**Owner-confirmed disposition:** ProjectStatusTransition, SharedResultAllocation and SharedResultAllocationLine are INCLUDED in MVP Physical ER scope. SelfAttestation is DEFERRED and is not implemented.
+
+The SQLite derivative now contains the two Allocation tables and the four normalized AgreementContributionRule controls plus nullable ContributionSource AllocationLine lineage. ProjectStatusTransition was already present and remains part of the admitted subject scope.
+
+SQLite enforcement currently includes:
+- scoped WorkItem / Project allocation identity and scoped AllocationLine / ProjectParticipant / ContributionInput / InputValue references;
+- exact AgreementVersion + AgreementContributionRule pair reference;
+- one CONFIRMED Allocation per (Project, WorkItem) via partial UNIQUE index;
+- rule-enabled and unit/value-role matching triggers for Allocation and AllocationLine;
+- confirmed Allocation/AllocationLine payload immutability and no deletion of non-DRAFT history;
+- same-Project composite decision references for ProjectStatusTransition.
+
+Cross-row decimal aggregates (Allocation line sum, full-allocation equality and active recognition caps) remain transaction-command invariants. SQLite TEXT decimal values must be processed with exact Decimal arithmetic; SQLite REAL arithmetic is prohibited. The current schema does not attempt to validate decimal magnitude/scale in SQL because the approved semantic domains do not yet define exact numeric bounds.
+
+**Important implementation boundaries / unresolved checks:**
+1. Allocation ↔ AgreementVersion ↔ WorkItem same-Project consistency still requires command validation where no direct composite FK exists.
+2. ContributionSource.shared_result_allocation_line_id has a composite FK with ContributionInput; same Project/Participant and active recognition cap remain recognition-command checks.
+3. Allocation version supersession must be serialized by Project anchor; the partial UNIQUE index prevents two simultaneously CONFIRMED versions but does not replace command protocol or race tests.
+4. PT-03 typed-resource and lock-order closure for WorkItem / Allocation / AllocationLine remains OPEN. No new lock type has been silently added.
+5. No MySQL DDL, migration or InnoDB concurrency test was created.
+
+The 56-entity admitted subject scope is not yet fully reconciled; B-02 remains OPEN.
