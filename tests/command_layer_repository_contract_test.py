@@ -8,6 +8,7 @@ from tools.command_layer.core import (
     CommandExecutionPipeline, CommandRegistry, CommandRequest, LockBackend,
     LockPlan, SQLiteUnitOfWork,
 )
+from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
 from tools.command_layer.repositories import ReadRepository, WriteRepository
 
 
@@ -32,8 +33,7 @@ class RepositoryAccessContractTests(unittest.TestCase):
             def lock_resource(self, resource_type, resource_id):
                 pass
 
-        return CommandExecutionPipeline().execute(
-            self.db, actor=self.actor, project_id=self.project,
+        return CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: self.db)).execute( actor=self.actor, project_id=self.project,
             permission_code="sample.write", project_ids=[self.project],
             resources={}, authorization_resolver=lambda *args: self.facts,
             lock_backend_factory=lambda uow: NoopLocks(),
@@ -122,11 +122,12 @@ class RepositoryAccessContractTests(unittest.TestCase):
 
         dispatcher = CommandDispatcher(
             registry,
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
             authorization_resolver=lambda *args: self.facts,
             lock_backend_factory=lambda uow: NoopLocks(),
             audit_writer=lambda context, result: None,
         )
-        endpoint = CommandEndpoint(self.db, dispatcher)
+        endpoint = CommandEndpoint(dispatcher)
         request = CommandRequest("sample.write", self.project, {"value": "endpoint"})
         self.assertEqual(endpoint.handle(request, self.actor), "stored")
         self.assertEqual(
