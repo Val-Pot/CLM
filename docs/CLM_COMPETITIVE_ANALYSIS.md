@@ -203,3 +203,121 @@ The initial chat research also referenced product feature and pricing pages for 
 - [ ] Final competitive positioning.
 
 **Current decision:** preserve the preliminary scan; do not start detailed competitor teardowns yet.
+
+
+## 13. Slicing Pie / Pie Slicer — focused comparison
+
+**Research status:** Official public materials reviewed on 2026-12-19. This is a focused desk review, not hands-on testing of a paid account or legal validation.
+
+### 13.1. What the method is
+
+Slicing Pie is primarily a dynamic equity-allocation and recovery methodology for early-stage companies. It converts qualifying, at-risk contributions into normalized units called **Slices**. A participant's provisional share is:
+
+`Participant's Slices / Total Slices`
+
+The calculation continues while participants contribute resources at risk and the company is not yet able to compensate them fully. The Pie is then “baked” (the allocation freezes) when the company reaches the defined funding / break-even condition. The methodology also includes a recovery framework for a participant leaving the company; the treatment depends on the circumstances of departure.
+
+This is materially narrower than CLM's intended domain: Slicing Pie is designed to derive an equity split and related exit/buyout treatment, while CLM is intended to manage the contribution lifecycle without prescribing one economic model.
+
+### 13.2. Contribution valuation
+
+The official methodology distinguishes cash and non-cash contributions. Its commonly recommended default multipliers are:
+
+- Non-cash contributions: 2x.
+- Cash contributions: 4x.
+
+Examples from the official Pie Slicer guide:
+
+| Contribution | General calculation described by the guide |
+|---|---|
+| Unpaid time | Unpaid fair-market hourly rate × hours × non-cash multiplier. The guide derives the hourly rate from fair-market salary / 2,000. |
+| Unreimbursed expenses | Unreimbursed amount × cash multiplier. |
+| Ideas / intellectual property | Revenue entered × royalty rate, less payments, then non-cash multiplier. |
+| Sales commissions | Revenue entered × commission rate, less payments, then non-cash multiplier. |
+| Supplies and equipment | Treatment depends on whether the item is new, less than a year old, or older; purchase price or current fair-market value is used as applicable. |
+| Facilities / other resources | Valuation and multiplier depend on the configured category and policy. |
+
+Important nuance: the 4x rule is not simply “all money invested”. The official explanation says cash creates Slices when it is actually put at risk / consumed; money merely held in the company's account is not automatically treated as at-risk contribution. The Pie Slicer guide describes a “Well” mechanism for cash placed into a pool and allocated when spent.
+
+The multipliers are parameters of this particular methodology. They are not universal CLM valuation rules and should not be copied into CLM's core.
+
+### 13.3. Pie Slicer product
+
+The official Pie Slicer guide documents:
+- entry of time, ideas, commissions, expenses, supplies, equipment, sales, finder’s fees, personal-car use, facilities and other contributions;
+- configurable Pie settings, including multipliers and rates;
+- project categorization for viewing how time and resources are spent;
+- calculations of Slices from unpaid compensation / unreimbursed amounts;
+- buyout calculations and settings relevant to participant departure;
+- multiple Pies and team-member management.
+
+The guide states that changes to calculation settings affect future contributions, not past contributions. This is an important design choice: historical entries are not silently recalculated when policy parameters change.
+
+The public pricing page reviewed lists a Kick-Start offer at $7.77/month (limited to two team members and 100 contributions), Monthly at $19.95/month, Annual at $199.95/year, and Three Years at $299.95/3 years. Prices and offers are time-sensitive and should be rechecked before commercial use.
+
+### 13.4. Comparison with CLM
+
+| Dimension | Slicing Pie / Pie Slicer | CLM concept |
+|---|---|---|
+| Primary purpose | Dynamic startup equity split and recovery / buyout | General contribution lifecycle and Contribution Ledger |
+| Contribution registration | Yes | Yes |
+| Contribution categories | Broad set of predefined categories | Extensible project-defined contribution types |
+| Evidence as a distinct domain object | Not established by reviewed guide | Explicit Evidence object |
+| Verification | Product guide describes data entry and administrative controls; a separate evidence-verification lifecycle is not established | Separate verification stage |
+| Acceptance decision | Not established as a distinct lifecycle state in reviewed material | Explicit accept / reject / return decision |
+| Valuation | Slicing Pie formulas, rates and multipliers | Rules selected by the project agreement |
+| Ledger | Accumulated Slices and transactions supporting the Pie | General Contribution Ledger with provenance and lifecycle history |
+| Economic outcome | Equity allocation and departure recovery | Defined by participants' agreement; no mandatory universal outcome |
+| Historical policy changes | Guide says setting changes apply to future contributions, not past ones | Versioned agreements and traceable rule changes are a CLM design requirement to specify |
+| Scope | Primarily early-stage companies / startup teams | Collaborative projects across different organizational and economic arrangements |
+
+“Not established” means the reviewed public material did not demonstrate the capability as a separate feature; it is not proof that the product cannot support it.
+
+### 13.5. What CLM can learn from Slicing Pie
+
+1. **A concrete valuation method can be a separate layer.** Slicing Pie demonstrates one complete model that consumes contribution records and produces a specific economic result.
+2. **Keep valuation parameters explicit.** Rates, multipliers and categories should be visible and governed by rules rather than hidden in application code.
+3. **Preserve historical calculation context.** A rule change should not silently rewrite past contribution values. CLM should retain the agreement / rule version used for each evaluation.
+4. **Model partial compensation.** The amount already paid or reimbursed matters; the at-risk remainder is what the Slicing Pie method uses in its calculations.
+5. **Handle departure and settlement explicitly.** A contribution ledger may need to support exit scenarios, buyout or other settlement rules, while keeping those rules optional and agreement-specific.
+6. **Support multiple valuation models.** Slicing Pie could be one optional evaluation / economic model implemented above the CLM contribution lifecycle, not the CLM domain model itself.
+
+### 13.6. What should not be imported into CLM core
+
+- The mandatory conversion of every contribution into Slices.
+- The 2x / 4x multipliers as universal constants.
+- The assumption that every contribution ultimately determines company equity.
+- Slicing Pie's specific “Pie baking” and recovery rules as mandatory CLM workflow.
+- The assumption that a valuation entry is equivalent to verified and accepted contribution.
+
+### 13.7. Updated competitive assessment
+
+Slicing Pie should be recorded as a **close methodological and functional analogue in the startup-contribution / equity-allocation segment**, and Pie Slicer as a directly relevant software comparator. It is not evidence that CLM's broader contribution-lifecycle concept is already fully commoditized, nor evidence that CLM has an uncontested market position.
+
+The most useful architectural distinction is:
+
+**CLM core:** contribution claim → Evidence → verification → acceptance → evaluation under project rules → Contribution Ledger.
+
+**Optional Slicing Pie-like model:** consume eligible, accepted contribution records → apply the project's selected valuation rules → calculate provisional allocation / settlement outputs.
+
+This preserves the CLM principle that participants choose their economic agreement and prevents one equity methodology from becoming mandatory platform behavior.
+
+### 13.8. Official sources reviewed
+
+- Slicing Pie — Learn the Model: https://slicingpie.com/learn-slicing-pie-model/
+- Slicing Pie — How Do I Divide Equity in My Startup?: https://slicingpie.com/how-do-i-divide-equity-in-my-startup/
+- Pie Slicer User Guide: https://slicingpie.com/pie-slicer-user-guide/
+- Pie Slicer Pricing: https://slicingpie.com/equity-calculator-pricing/
+- Slicing Pie — Pie Policies: https://slicingpie.com/pie-policies/
+
+### 13.9. Status
+
+- [x] Slicing Pie added as a named competitor / methodological analogue.
+- [x] Core method and common valuation categories reviewed against official materials.
+- [x] Pie Slicer product capabilities and public pricing page reviewed.
+- [x] Implications for CLM architecture recorded.
+- [ ] Hands-on product test and validation of current feature availability.
+- [ ] Legal / jurisdictional review of using a Slicing Pie-like equity arrangement.
+- [ ] Detailed comparison with CLM domain model and process specification.
+
+**Decision:** record Slicing Pie as a relevant comparator and possible optional valuation model. Do not change CLM's core concept or adopt Slicing Pie rules as platform defaults.
