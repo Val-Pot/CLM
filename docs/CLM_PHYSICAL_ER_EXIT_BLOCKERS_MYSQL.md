@@ -1,0 +1,149 @@
+# CLM — Physical ER exit blockers (MySQL 8.4)
+
+**Дата:** 2026-12-19  
+**Ветка:** `physical/mysql-design`  
+**Назначение:** приоритизированный список препятствий перед утверждением Physical ER. Не является утверждением модели и не разрешает создавать production MySQL DDL.
+
+## 1. Контрольная точка
+
+Последний подтверждённый Project lifecycle commit: `6574c60e04d0bc4b9b29bd502ed5c55b5a96d285`. GitHub Actions run #264, ID `50493134546`: job `validate` — SUCCESS. Прошли восемь Project lifecycle tests, а также включённые в этот run structural/parity/UUID/semantic checks.
+
+Это подтверждает только выполненные SQLite derivative tests. Это не подтверждает MySQL 8.4, InnoDB concurrency, runtime ACL и полную сверку Physical ER.
+
+При проверке актуальных файлов обнаружено:
+- `db/sqlite/schema.sql` содержит **58 CREATE TABLE**;
+- `SQLITE_AUDIT_CURRENT_STATUS.md` сообщает 55 таблиц / 454 колонок и описывает старый CI #211;
+- PD-12 plan уже описывает последующее добавление `value_roles` и `unit_codes`;
+- следовательно, старые counts и PASS claims нельзя считать актуальным inventory. В status-файл добавлена предупреждающая заметка и ссылка на этот реестр.
+
+58 — число CREATE TABLE в SQLite-файле, не итоговое число предметных таблиц. Сначала нужна классификация.
+
+## 2. Блокеры по приоритету
+
+### B-01 — актуальный inventory и reconciliation (P0)
+
+Снять текущие списки tables/views/indexes/triggers/columns/FK/CHECK из SQLite schema; разделить subject/supporting/technical structures; сверить с пятью physical table specs, catalogue, coverage matrix, integrity matrix и Decision Register. Обновить все старые counts и parity expectations. Отдельно классифицировать поздние ValueRole/UnitCode и Project lifecycle изменения.
+
+**Закрытие:** воспроизводимый inventory; все расхождения имеют источник и статус RESOLVED / OPEN / DEFERRED.
+
+Источники: `db/sqlite/schema.sql`; `docs/sqlite-audit/SQLITE_AUDIT_CURRENT_STATUS.md`; `docs/CLM_PHYSICAL_ENTITY_SPEC_COVERAGE_MATRIX_MYSQL.md`; `docs/CLM_PHYSICAL_ER_CATALOG_MYSQL.md`.
+
+### B-02 — row-level Physical ER coverage (P0)
+
+Coverage matrix сейчас подтверждает mapping catalogue row → spec document, но прямо не утверждает column-level reconciliation: записи имеют статус `COLUMN SPEC DOCUMENT MAPPED — ROW-LEVEL RECONCILIATION PENDING`.
+
+Сверить каждую таблицу, колонку, PK, candidate key, FK, CHECK, UNIQUE и index с Logical ER и Integrity Matrix. Отдельно проверить `governance_decision_rounds`. Явно решить включение в MVP или исключение четырёх candidate entities: `project_status_transitions`, `self_attestations`, `shared_result_allocations`, `shared_result_allocation_lines`.
+
+**Закрытие:** у каждой catalogue row есть точные section anchors и disposition; все candidate entities имеют явное решение.
+
+Источники: `docs/CLM_PHYSICAL_ENTITY_SPEC_COVERAGE_MATRIX_MYSQL.md`; `docs/CLM_PHYSICAL_ER_CATALOG_MYSQL.md`; `docs/CLM_PHYSICAL_TABLES_LIFECYCLE_SELFATTEST_ALLOCATION_MYSQL.md`; `docs/CLM_PHYSICAL_INTEGRITY_MATRIX_MYSQL.md`.
+
+### B-03 — PD-12 Allocation (P0, если включается в MVP)
+
+Уже подтверждены: series identity `(project_id, work_item_id)`; ratio/remainder derived, not stored; exact unit/currency match, no conversion; SQLite decimal TEXT + Python Decimal; ValueRole EFFORT/TIME, QUANTITY/QUANTITY, CONTRACTUAL_VALUE/CURRENCY, MONETARY_AMOUNT/CURRENCY; codes MIN, HOUR, UNIT, MAD, EUR, USD, RUB. Monetary InputValue: unit=NULL and currency_code required.
+
+Открыты: PT-02 precision/scale/range/sign/rounding; Allocation lifecycle/version lineage/effective uniqueness; AuditEvent action/actor and discovery/decision/remediation lifecycle; full reconciliation of normalized rule fields and exact InputValue binding; correction impact vs PT-03 closure; inventory of all seed/fixture values before schema admission. Unknown codes must not be silently mapped.
+
+**Закрытие:** ER, candidate spec, integrity matrix and PD-12 SQLite plan agree; actual-schema tests pass, or Allocation is explicitly excluded from MVP.
+
+Источники: `docs/sqlite-audit/PD12_SQLITE_VALIDATION_PLAN.md`; `docs/sqlite-audit/PD12_VALUE_ROLE_UNIT_CATALOG_SPEC.md`; `docs/CLM_PHYSICAL_TABLES_LIFECYCLE_SELFATTEST_ALLOCATION_MYSQL.md`; `docs/CLM_PHYSICAL_INTEGRITY_MATRIX_MYSQL.md`.
+
+### B-04 — PT-02 numeric domains and Ledger signs (P0)
+
+For each semantic group define precision, scale, magnitude, sign, rounding and boundary rules: money, quantity, measured_value, included_quantity/allocated_value, valuation, voting weight, risk_coefficient and AgreementTerm typed values. Complete `entry_type` ↔ sign / amount-or-quantity / balance-dimension compatibility. Do not infer scale solely from currency minor units.
+
+**Закрытие:** approved numeric-domain table and complete Ledger compatibility matrix.
+
+Источник: `docs/CLM_PHYSICAL_DECISION_REGISTER_MYSQL.md` (PD-02, PD-04, PT-02); Recognition/Ledger spec; integrity matrix.
+
+### B-05 — PT-04 JSON contracts (P0)
+
+Resolve explicit ambiguities: `GovernanceDecision.options` root shape and `MethodVersion.definition` JSON-vs-DSL. Inventory every JSON field with root type, required keys, value types, enums, schema_version, compatibility/read policy and immutability rules. “JSON object + schema_version” alone is not a field contract.
+
+**Закрытие:** complete JSON schema register with positive/negative tests.
+
+Источник: Decision Register PT-04; SQLite current status; relevant table specs.
+
+### B-06 — MeasurementRecord immutability (P1)
+
+Earlier SQLite status records PASS for VerificationRecord, Acceptance, Contribution and ContributionValuation status-only transitions/payload immutability. MeasurementRecord remains OPEN because source spec §15 item 9 leaves the DB-protected field set unresolved.
+
+Define immutable payload fields, permitted status/lineage transitions, supersession rules and post-use immutability. Then sync spec and add guards/tests or document a justified command-only exclusion.
+
+**Закрытие:** source decision and matching spec/tests.
+
+Источник: `docs/CLM_PHYSICAL_TABLES_AGREEMENT_INPUT_MEASUREMENT_MYSQL.md` §15; SQLite current status.
+
+### B-07 — PT-03 dependency closure and lock lifecycle (P1)
+
+Abstract graph and relational extraction probes previously passed (#203/#206), but full closure against every canonical write command is still open. Check typed resource whitelist, no partial lock set on failed review creation, lock retention while review is pending, atomic release on close/rollback, current reads and deterministic lock order. Reconcile PD-12 correction/allocation impact without expanding whitelist unless required.
+
+SQLite cannot prove Project-anchor serialization, InnoDB locking, races, deadlocks or retry. Keep these as MySQL/application gates.
+
+**Закрытие:** all SQLite-testable invariants pass or are explicitly classified; command/lock contract matches every write command.
+
+Источник: PT-03 in Decision Register; Integrity Matrix; PD-12 plan and candidate spec.
+
+### B-08 — ACL boundary and lifecycle authority (P1)
+
+Static ACL manifest/role matrix validation is not runtime authorization. Remaining gates: exact role→permission→command mapping, project/workspace scope, delegation invalidation, Reviewer authority and CO-01/CO-02, Evidence metadata vs binary access, protected Ledger operations, Project transition/archive/restore authority and no unauthorized side effects.
+
+Project lifecycle currently represents authority through boolean command parameters, not integrated ACL/Policy runtime. Do not treat this as production authorization or convert candidate grants into seed data.
+
+**Закрытие Physical ER:** ACL entities/FKs/scopes reconciled; candidate grants classified. Runtime enforcement remains an application gate.
+
+Источники: `docs/CLM_ACL_OPEN_DECISIONS.md`; `docs/CLM_ACL_PERMISSION_COMMAND_AUDIT.md`; `docs/CLM_ACL_SEED_VALIDATION_AND_TESTS.md`; lifecycle implementation/tests.
+
+### B-09 — PT-05 code inventory (P1)
+
+Inventory all status/action/result/role/permission/BalanceType/entry_type/review-stage/ValueRole/unit/currency codes. Classify closed technical codes vs extensible business catalogues, reconcile with ACL seed matrix and fixtures, assign ownership/deprecation rules. Use VARCHAR+CHECK for closed technical codes and lookup tables for extensible business catalogues as decided.
+
+**Закрытие:** one canonical code register; no unexplained legacy/unknown values.
+
+Источник: Decision Register PT-05; ACL catalogue/matrix; PD-12 ValueRole/UnitCode specs.
+
+### B-10 — PD-11 cross-Project integrity (P1)
+
+ReviewerAssignment composite-key/FK chain is documented as candidate, not DDL-proven. Review every cross-Project edge. In particular, ProjectStatusTransition decision reference must be same-Project: a simple independent FK to decision ID is insufficient. Use project-scoped composite key/FK where appropriate, otherwise explicitly define the transactional invariant and its lock/read/test contract. ReviewItem downstream typed FK chains also need command-level same-Project/supersedes validation where FKs cannot express it.
+
+**Закрытие:** each edge is enforced by composite FK or explicitly classified as command invariant with tests.
+
+Источник: Decision Register PD-11; Integrity Matrix; lifecycle and Reviewer specs.
+
+### B-11 — index workload review (P2)
+
+Previous matrix count (41 secondary + 6 conditional/generated unique = 47) is not re-certified against the current schema. Refresh index inventory and justify each index by integrity or named query/command; identify redundant indexes and hot Project/lock paths. SQLite EXPLAIN is derivative evidence; MySQL EXPLAIN is post-DDL.
+
+**Закрытие:** refreshed index matrix and disposition for each candidate.
+
+Источник: `docs/sqlite-audit/INDEX_ACCESS_PATH_MATRIX.md`; table specs; Integrity Matrix.
+
+### B-12 — PT-09/PT-10 operational decisions (P2, production gate)
+
+Set retention period and basis, archive policy, backup/PITR, migration runner/history and deployment settings. These do not replace or block decisions about business meaning of fields. MySQL 8.4 LTS/InnoDB and forward-only migrations are the target direction.
+
+**Закрытие:** approved operational record before production rollout.
+
+Источник: Decision Register PT-09/PT-10.
+
+## 3. Narrow interpretation of CI #264
+
+Run #264 is a valid PASS for the tests it executed:
+- eight Project lifecycle tests passed;
+- status update + transition history and stale expected-from guard are covered;
+- authority/decision-basis scenarios are exercised.
+
+It does not prove ACL runtime integration (authority remains boolean inputs), MySQL concurrency, or same-Project integrity of decision references. Review the latter against PD-11. Do not reopen passing lifecycle tests without a new failing signal.
+
+## 4. Exit sequence
+
+1. B-01 current inventory.
+2. B-02 row-level Physical ER reconciliation and candidate-entity decisions.
+3. Close applicable domain gates B-03–B-06.
+4. Close B-07–B-10.
+5. Refresh B-11; record B-12 separately.
+6. Produce final report with PASS / OPEN / DEFERRED / NOT TESTABLE IN SQLITE.
+7. Present Physical ER for explicit user approval.
+8. Only after that approval create MySQL 8.4 DDL and forward-only migrations; then run MySQL schema, transaction and concurrency tests.
+
+**Hard boundary:** this register does not authorize production MySQL DDL, migrations or MySQL test implementation before explicit Physical ER approval.
