@@ -16,6 +16,7 @@ DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
 NOW = "2026-12-19T12:00:00.000000Z"
 
 from tools.command_layer.core import ActorContext, CommandError, CommandExecutionPipeline, LockBackend
+from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteUnitOfWorkFactory
 from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
 
 
