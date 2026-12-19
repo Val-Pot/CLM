@@ -1,0 +1,259 @@
+# CLM Production Application Runtime — Gap Assessment and Implementation Boundary
+
+**Date:** 2026-12-19  
+**Branch:** `physical/mysql-design`  
+**Status:** Engineering assessment / implementation plan; no production runtime authorization  
+**Basis:** Current repository tree and CI reference implementations
+
+## 1. Purpose
+
+This document records the concrete gap between the existing CI/reference Command Layer, Query Layer and MCP adapter tests, and a production application runtime backed by MySQL 8.4.
+
+It is not a claim that the current Python code is production-ready. It does not select an HTTP framework, MySQL driver, dependency-injection container, OAuth provider, deployment topology or production MCP tool catalogue. It authorizes no schema or migration changes.
+
+## 2. Verified repository baseline
+
+The current branch contains:
+
+- `tools/command_layer/core.py`: CI reference command pipeline, SQLiteUnitOfWork, ActorContext, authorization guard, lock plan/coordinator, command registry/dispatcher/endpoint.
+- `tools/command_layer/query.py`: CI reference query registry/dispatcher/endpoint, SQLite read-only session and read repository.
+- `tools/command_layer/repositories.py`: CI reference repository wrappers over SQLiteUnitOfWork.
+- `tools/command_layer/adapters.py`: in-process Web/MCP adapter fixtures.
+- `tools/mcp_server/ci_server.py`: CI-only official-SDK MCP and ASGI authentication fixtures.
+- MySQL 8.4 SQL migrations/patches and service-backed test fixtures.
+- Contract documents for MCP/application binding, transport boundary, identity boundary, and the CI command/query catalogue.
+
+The existing CI workflow has passing protocol and application contract tests. Those tests establish reference behavior only; they do not prove MySQL runtime behavior.
+
+## 3. Concrete blockers in current interfaces
+
+### 3.1 Command path is coupled to SQLite
+
+The current `CommandExecutionPipeline.execute(...)` accepts a `sqlite3.Connection` and creates `SQLiteUnitOfWork` itself. `CommandDispatcher.dispatch(...)` also accepts that connection. The endpoint retains the connection.
+
+Consequences:
+
+- A MySQL implementation cannot be injected by supplying a different Unit of Work.
+- Transaction creation and completion are coupled to the SQLite implementation.
+- Production lock operations cannot be substituted cleanly at the application boundary.
+- The current design's use of SQLite `BEGIN IMMEDIATE` is not a valid implementation of the required InnoDB locking contract.
+
+Required direction: introduce a persistence-neutral Unit of Work / transaction-runner contract and make the command pipeline depend on that contract. The SQLite implementation remains a CI adapter. A MySQL implementation must own begin/commit/rollback and connection cleanup, and must be the only component able to complete the transaction.
+
+### 3.2 Query path is coupled to a SQLite file path
+
+The current `QueryDispatcher` accepts a filesystem database path and opens `SQLiteReadOnlySession` for each dispatch.
+
+Consequences:
+
+- There is no injectable production read-session factory.
+- Read-only enforcement is implemented using SQLite URI mode and SQLite authorizer actions.
+- This does not prove or enforce MySQL read-only privileges.
+
+Required direction: inject a query-session/repository factory. Production query execution must use a dedicated MySQL read-only principal and a restricted repository capability. The database account's grants, not Python naming conventions, must enforce the read-only boundary.
+
+### 3.3 Existing repository wrappers are not a production persistence abstraction
+
+`ReadRepository` and `WriteRepository` currently expose SQL statement execution against SQLiteUnitOfWork. They are useful CI fixtures but do not define domain-level repository operations or MySQL mapping behavior.
+
+Required direction: do not port these wrappers mechanically and call them production repositories. Define repository interfaces around the operations required by each approved command/query, then implement MySQL adapters with parameter binding, row mapping, explicit locking and error translation.
+
+### 3.4 Command definitions and business operation catalogue are not production-ready
+
+The current registries provide useful fixed-name dispatch and deny-by-default behavior. The CI catalogue explicitly distinguishes READY_FOR_CI_CONTRACT from production readiness and contains conditional, blocked and read-policy-gap operations.
+
+Required direction: production composition must register only explicitly approved operations whose domain semantics, ACL, input/output DTOs, persistence behavior, audit event and MySQL concurrency tests are complete. Default production registries remain empty.
+
+### 3.5 Authentication remains a separate prerequisite
+
+The current middleware and identity mapper are CI fixtures. Production token verification, issuer policy, identity mapping store, client registration and operational security remain unresolved.
+
+Required direction: composition root accepts a production identity adapter through a narrow interface. It must not silently substitute the CI verifier or create users on first login. No provider-specific code is authorized by this assessment.
+
+## 4. Target runtime composition
+
+The production runtime should be composed from explicit dependencies, with no implicit global state:
+
+```text
+HTTP / MCP delivery adapter
+        |
+        v
+Verified request identity adapter
+        |
+        v
+per-request ActorContext
+        |
+        +------------------------------+
+        |                              |
+        v                              v
+CommandEndpoint                  QueryEndpoint
+        |                              |
+CommandDispatcher                QueryDispatcher
+        |                              |
+Command execution pipeline       Query access pipeline
+        |                              |
+MySQL Unit of Work               MySQL read-only session factory
+        |                              |
+Command repositories             Query repositories
+        |                              |
+        +---------- MySQL 8.4 --------+
+```
+
+The diagram expresses dependency boundaries, not a decision to deploy a particular number of processes.
+
+### 4.1 Composition root responsibilities
+
+The composition root is responsible for:
+
+1. Load and validate typed configuration.
+2. Construct MySQL write and read-only connection factories.
+3. Construct persistence-neutral transaction/session adapters.
+4. Construct server-side authorization, lock, audit and repository adapters.
+5. Construct command/query registries from an explicit production allow-list.
+6. Freeze registries before accepting traffic.
+7. Construct CommandEndpoint and QueryEndpoint.
+8. Construct the selected identity adapter and MCP/HTTP delivery adapter.
+9. Run startup checks and fail closed if any required dependency is missing or invalid.
+10. Own lifecycle shutdown and resource cleanup.
+
+The composition root must not contain business rules, SQL command handlers, token cryptography, or tool-specific authorization shortcuts.
+
+### 4.2 Startup fail-closed requirements
+
+Startup must fail if:
+
+- required configuration is missing or malformed;
+- write/read database roles cannot be distinguished;
+- the configured read-only identity is not the designated read-only principal;
+- required schema/migration compatibility checks fail;
+- the production identity adapter is absent;
+- a CI/test adapter is selected in production mode;
+- any production command/query registry is unexpectedly populated from an unapproved source;
+- any operation lacks its approved contract metadata.
+
+An empty operation allow-list is a valid safe startup state. It is not a usable business service, but it prevents accidental exposure.
+
+## 5. Persistence-neutral contracts to implement
+
+Before implementing concrete MySQL adapters, refactor the application boundary around contracts equivalent to the following. Names are descriptive and are not yet approved public API names.
+
+### 5.1 Command transaction boundary
+
+- `UnitOfWorkFactory.begin()` creates one transaction-scoped Unit of Work.
+- Unit of Work exposes only controlled statement/repository capabilities.
+- Pipeline owns commit and rollback.
+- Repositories and handlers cannot commit, rollback, or open an independent transaction.
+- Exceptions before commit cause rollback.
+- Connection is returned to the pool only after transaction completion and cleanup.
+- A failed rollback/cleanup marks the connection unusable and it must not return to the pool.
+
+### 5.2 Lock boundary
+
+- The lock plan is fully resolved and canonicalized before acquiring typed resource locks.
+- Project anchor rows are locked first, in sorted UUID order.
+- Typed resources are locked in the documented global resource order and sorted identifier order.
+- MySQL implementation uses explicit InnoDB row locks (normally `SELECT ... FOR UPDATE`) inside the command transaction.
+- Missing-row and absent-object race protection must be defined per command; locking a row that does not exist is not assumed to protect its future insertion.
+- Deadlock and lock-timeout errors are translated to stable application errors under an explicit retry policy.
+- No transport-level retry of a command is allowed.
+
+### 5.3 Query boundary
+
+- Query access is resolved independently from command access.
+- Query session factory opens a connection under a dedicated read-only database principal.
+- Query repositories expose only approved reads and bounded result mapping.
+- The production database account has no DML/DDL/transaction-administration privileges.
+- Query handlers cannot obtain the command Unit of Work or write repository.
+- Field-level disclosure is enforced by the named query and its DTO mapping.
+
+### 5.4 Repository boundary
+
+- Repository interfaces are domain-operation-specific, not arbitrary SQL passthrough APIs.
+- SQL is parameterized.
+- Row mapping validates expected types/nullability and does not leak driver objects.
+- Database exceptions are translated at the adapter boundary; raw SQL, schema names and driver diagnostics do not reach clients.
+- Audit writes occur in the same transaction as the command's business effect.
+
+## 6. Implementation sequence and acceptance gates
+
+### Stage A — Persistence-neutral application contracts
+
+1. Extract transaction lifecycle behind UnitOfWorkFactory / UnitOfWork contracts.
+2. Refactor CommandExecutionPipeline and CommandDispatcher to consume the contract rather than `sqlite3.Connection`.
+3. Extract QuerySessionFactory / QuerySession contracts and remove the database path from QueryDispatcher.
+4. Keep SQLite implementations as CI adapters.
+5. Preserve current behavior and test coverage with the SQLite fixtures.
+6. Add tests for rollback, commit ownership, connection cleanup, failure paths and registry freeze.
+
+**Gate A:** all existing CI tests pass; new tests prove the application pipeline no longer depends on SQLite concrete types.
+
+### Stage B — MySQL 8.4 persistence adapters
+
+1. Select and record the Python MySQL driver/runtime dependency through an explicit project decision.
+2. Implement connection pool lifecycle and typed configuration.
+3. Implement MySQL Unit of Work and lock backend.
+4. Implement read-only query session factory using a separate DB principal.
+5. Implement domain repositories only for operations approved for the first production slice.
+6. Translate MySQL errors to stable application errors.
+7. Add service-backed MySQL 8.4 tests, including two-session concurrency tests.
+
+**Gate B:** transaction, lock, read-only grants, rollback, deadlock/timeout and concurrency tests pass against MySQL 8.4. SQLite success is not a substitute.
+
+### Stage C — Application composition
+
+1. Construct real CommandEndpoint and QueryEndpoint from production adapters.
+2. Load a reviewed, explicit operation allow-list.
+3. Validate all registered operation metadata and schemas at startup.
+4. Prove no CI operation is exposed.
+5. Test per-request ActorContext isolation and application error mapping.
+
+**Gate C:** composition integration tests pass with real MySQL adapters and the production registry remains empty until operations are approved.
+
+### Stage D — Identity and delivery
+
+1. Select the identity provider/token profile separately.
+2. Implement and test production token verification and external identity mapping.
+3. Add Streamable HTTP transport using the official MCP SDK.
+4. Add HTTPS/proxy, request-size, rate-limit, timeout, logging and monitoring controls.
+5. Add only owner-approved MCP tools mapped one-to-one to application operations.
+
+**Gate D:** security review and end-to-end production-like tests pass. No production exposure before this gate.
+
+## 7. Decisions still required
+
+This assessment intentionally does not decide:
+
+- MySQL Python driver and pool library;
+- HTTP framework / process server;
+- production deployment host and topology;
+- OAuth Authorization Server / IdP and token profile;
+- external identity mapping storage and lifecycle;
+- first production command/query allow-list;
+- first production business workflow and its exact schemas.
+
+These are decision points, not reasons to block the persistence-neutral refactor in Stage A.
+
+## 8. Explicit non-goals
+
+This stage does not:
+
+- replace MySQL 8.4 with SQLite;
+- treat SQLite CI tests as concurrency proof;
+- introduce a second business-logic layer in MCP;
+- implement generic SQL or generic command/query MCP tools;
+- infer permissions from OAuth scopes;
+- populate the production MCP allow-list;
+- modify DDL, migrations, seeds or the physical ER model;
+- select an identity provider or deployment platform.
+
+## 9. Immediate next implementation task
+
+Start Stage A with a narrow refactor. First introduce persistence-neutral transaction and query-session contracts without changing domain semantics. Keep current SQLite classes behind those contracts and preserve the CI test suite. Do not create a speculative MySQL driver implementation until its dependency is explicitly selected.
+
+The first PR should be limited to:
+- new persistence-neutral contracts;
+- SQLite adapters implementing those contracts;
+- refactoring CommandDispatcher / CommandExecutionPipeline / QueryDispatcher to consume the contracts;
+- focused tests proving no SQLite concrete type is required at the application boundary.
+
+No MCP server, authentication, DDL or business command exposure changes belong in that PR.
