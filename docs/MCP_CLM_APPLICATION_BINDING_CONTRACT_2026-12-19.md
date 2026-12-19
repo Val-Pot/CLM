@@ -1,0 +1,335 @@
+# CLM MCP ↔ Command/Query Application Binding Contract
+
+**Date:** 2026-12-19  
+**Branch:** `physical/mysql-design`  
+**Status:** Integration contract / CI design baseline  
+**Related contract:** `docs/MCP_SERVER_TRANSPORT_AND_APPLICATION_BOUNDARY_CONTRACT_2026-12-19.md`
+
+## 1. Purpose and scope
+
+This document makes the MCP-to-CLM application call boundary explicit against the current
+CI reference interfaces. It is a companion to the transport/application boundary contract,
+not a replacement for it.
+
+The key rule is:
+
+> MCP translates a protocol tool invocation into one fixed application operation. It does
+> not implement CLM business logic, authorization, transactions, persistence, or audit.
+
+This contract describes the adapter boundary and the work still required to move from CI
+fixtures to a production-capable application runtime. It does not authorize production tool
+exposure, database changes, or a production runtime choice.
+
+## 2. Current repository baseline
+
+The following interfaces exist in the current branch:
+
+| Component | Current location | Responsibility |
+|---|---|---|
+| `ActorContext` | `tools/command_layer/core.py` | Trusted internal actor; currently wraps canonical UUIDv7 bytes |
+| `CommandRequest` | `tools/command_layer/core.py` | Transport-independent command name, Project ID and payload |
+| `CommandDefinition` / `CommandRegistry` | `tools/command_layer/core.py` | Server-owned permission, lock resolver, handler and delegation policy |
+| `CommandDispatcher` | `tools/command_layer/core.py` | Resolves registered command and runs the shared command pipeline |
+| `CommandEndpoint` | `tools/command_layer/core.py` | Delivery-facing command façade |
+| `QueryRequest` | `tools/command_layer/query.py` | Transport-independent query name, Project ID and filters |
+| `QueryDefinition` / `QueryRegistry` | `tools/command_layer/query.py` | Server-owned query access resolver and read handler |
+| `QueryDispatcher` | `tools/command_layer/query.py` | Independently authorizes and executes a named read query |
+| `QueryEndpoint` | `tools/command_layer/query.py` | Delivery-facing query façade |
+| CI MCP adapter | `tools/mcp_server/ci_server.py` | Official SDK server and CI-only endpoint bridge |
+
+These are current CI/reference implementations. They are not evidence that production MySQL
+persistence, production authorization adapters, or production MCP business tools exist.
+
+## 3. Canonical call signatures
+
+### 3.1 Commands
+
+The application-facing call is:
+
+```python
+CommandEndpoint.handle(
+    request: CommandRequest,
+    actor: ActorContext,
+) -> result
+```
+
+The MCP adapter constructs the request from validated tool arguments:
+
+```python
+CommandRequest(
+    command_name=<fixed-by-server-tool-registration>,
+    project_id=<validated UUIDv7>,
+    payload=<validated operation-specific payload>,
+)
+```
+
+The `ActorContext` is obtained only from the trusted per-request authentication context.
+It is passed separately from `CommandRequest`; it is never populated from tool arguments.
+
+The application layer, not MCP, resolves the command definition. The registered definition
+owns the permission code, lock-plan resolver, handler, own-subject/object resolvers and
+delegation policy. The client cannot select a permission or handler.
+
+### 3.2 Queries
+
+The application-facing call is:
+
+```python
+QueryEndpoint.handle(
+    request: QueryRequest,
+    actor: ActorContext,
+) -> ReadModel
+```
+
+The MCP adapter constructs:
+
+```python
+QueryRequest(
+    query_name=<fixed-by-server-tool-registration>,
+    project_id=<validated UUIDv7>,
+    filters=<validated operation-specific filters>,
+)
+```
+
+Query authorization is independent of command authorization. The query definition owns its
+access resolver and read handler. The handler receives a read-only repository capability and
+returns a `ReadModel`; it must not return raw database rows, ORM entities, arbitrary file
+paths, or unrestricted persistence objects.
+
+## 4. Required MCP adapter design
+
+### 4.1 One MCP tool per application operation
+
+Production registration must be explicit and static. Each tool binds to exactly one known
+command or query name.
+
+Example shape (illustrative, not a new public tool approval):
+
+```python
+@server.tool(name="clm.project.decision.create")
+def create_project_decision(project_id: str, ... , ctx: Context):
+    actor = actor_from_verified_request(ctx)
+    request = CommandRequest(
+        command_name="project.decision.create",
+        project_id=parse_uuid7(project_id),
+        payload=validated_payload(...),
+    )
+    return serialize_command_result(command_endpoint.handle(request, actor))
+```
+
+The operation name is fixed in server code. A caller must not submit a generic
+`command_name` or `query_name` to choose an application handler.
+
+The current `ci_test.command` and `ci_test.query` tools intentionally accept operation names
+as test probes. They are CI-only integration fixtures and MUST NOT be copied into the
+production tool registry.
+
+### 4.2 Input contract
+
+For each exposed tool, define an operation-specific JSON Schema with:
+
+- required fields and exact types;
+- UUIDv7 validation for identifiers represented as strings at the MCP boundary;
+- explicit length, range, enum and collection limits;
+- rejection of unknown fields where the operation contract is strict;
+- rejection of reserved trusted-context fields, including actor/user/role/permission/
+  delegation identity fields;
+- no SQL, repository, handler, permission, or arbitrary query selectors.
+
+The adapter must validate the tool input before constructing the application request.
+The application layer must still validate domain invariants and authorization; adapter
+validation is not a substitute for those checks.
+
+### 4.3 Trusted actor context
+
+The actor flow is:
+
+1. HTTP authentication middleware verifies the bearer credential.
+2. A trusted identity mapper resolves verified issuer + subject to an internal CLM User.
+3. The request receives a fresh `ActorContext` in request-local state.
+4. The MCP tool handler obtains that actor from the SDK request context.
+5. The handler passes the actor out-of-band to `CommandEndpoint` or `QueryEndpoint`.
+
+Never accept an actor from a tool argument, MCP session, request body, custom user header,
+model-generated content, or a previous request. Never keep a mutable global current-user
+variable in the MCP server.
+
+OAuth transport scopes protect access to the MCP resource. They do not grant Project roles,
+CLM permissions, membership, object access, or Delegation.
+
+### 4.4 Application-owned authorization and execution
+
+For commands, the existing application pipeline remains authoritative:
+
+1. Resolve the fixed `CommandDefinition`.
+2. Resolve the lock plan from server-side definition logic.
+3. Begin the application transaction.
+4. Acquire Project anchor locks before authorization reads.
+5. Resolve current User, ProjectParticipant, grant and eligible Delegation facts.
+6. Apply deny-by-default authorization using the fixed permission code.
+7. Acquire remaining typed resource locks in the canonical order.
+8. Execute the command handler.
+9. Write AuditEvent in the same transaction.
+10. Commit once; rollback on failure.
+
+The MCP adapter must not reproduce any of these steps.
+
+For queries:
+
+1. Resolve the fixed `QueryDefinition`.
+2. Resolve current query access facts independently.
+3. Apply the query access guard.
+4. Execute using a read-only repository/session.
+5. Return only the declared minimized `ReadModel`.
+
+A query tool must never call a command endpoint, write repository, or mutation-capable
+Unit of Work.
+
+## 5. Result and error mapping
+
+The MCP adapter serializes only stable application result DTOs.
+
+For command and query application errors, preserve the stable error code and safe message
+inside the MCP tool result with the tool error indicator set. Do not expose stack traces,
+SQL/database errors, table or column names, authorization fact records, secrets, or hidden
+cross-Project object identifiers.
+
+Minimum mapping:
+
+| Application condition | MCP behavior |
+|---|---|
+| Invalid tool input / invalid UUID | Tool error: `INVALID_REQUEST` |
+| Unknown fixed application operation | Tool error; operation is not registered |
+| Missing Project/object or hidden cross-Project object | Safe `NOT_FOUND` or `FORBIDDEN` per application contract |
+| Application ACL denial | Tool error: `FORBIDDEN` |
+| State/domain conflict | Preserve stable `STATE_CONFLICT`, `DOMAIN_INVARIANT`, `REVIEW_LOCKED` or other declared code |
+| Exhausted concurrency retry | Preserve `CONCURRENCY_RETRY_EXHAUSTED`; do not retry automatically at MCP layer |
+| Unexpected internal failure | Safe `INTERNAL_ERROR`; details only in protected server logs |
+
+Authentication failures occur before MCP tool dispatch and remain HTTP 401/403 at the
+transport boundary. They must not be converted into an application command result.
+
+## 6. Transaction, retry and idempotency boundary
+
+- One MCP command invocation maps to one application command invocation.
+- The application command owns one transaction and its AuditEvent.
+- MCP must not open a second transaction or commit/rollback application work.
+- MCP must not automatically retry a command after timeout, connection reset or ambiguous
+  response. The command may have committed even if the client did not receive the response.
+- Retry is allowed only where the application command contract defines an idempotency key
+  and repeat semantics.
+- Query retries may be considered separately, subject to bounded execution and safe read
+  semantics.
+- MCP session lifecycle is not a transaction boundary and cannot retain authorization facts.
+
+## 7. Persistence and runtime boundary
+
+The current reference code is SQLite-specific:
+
+- `CommandEndpoint` is currently constructed around a `sqlite3.Connection`.
+- `CommandExecutionPipeline` uses `SQLiteUnitOfWork`.
+- `QueryDispatcher` opens `SQLiteReadOnlySession` from a database path.
+
+These implementations are CI/reference fixtures. They must not be presented as the production
+persistence adapter or used to claim MySQL 8.4 transaction/locking correctness.
+
+Before production binding, a separate application composition root must provide production
+CommandEndpoint and QueryEndpoint instances backed by the approved persistence adapters.
+The MCP adapter should depend on the endpoint interfaces, not on SQLite connections, database
+paths, repositories, or schema details.
+
+No production DB adapter, MySQL DDL/migration, runtime topology or ORM choice is selected by
+this contract.
+
+## 8. CI integration test requirements
+
+The following tests are required before any MCP business tool can be considered for exposure.
+
+### 8.1 Command bridge
+
+- A fixed MCP tool reaches only its fixed CommandEndpoint operation.
+- A caller cannot select another command by adding/changing a payload field.
+- The authenticated ActorContext reaches the endpoint unchanged.
+- Client-supplied actor/user/role/permission/delegation fields are rejected.
+- Project ID and all object IDs are validated before request construction.
+- Application ACL denial is preserved as a safe tool error.
+- Successful command result contains only the approved result DTO.
+- AuditEvent and business write are atomic; failure of audit rolls back the command.
+- An MCP timeout or transport retry does not cause a hidden duplicate command.
+
+### 8.2 Query bridge
+
+- A fixed MCP query tool reaches only its fixed QueryEndpoint operation.
+- Query authorization is checked independently of command permissions.
+- A query handler cannot write through its repository capability.
+- Cross-Project and object-level visibility rules are enforced by the application query.
+- ReadModel output is schema-validated/minimized before serialization.
+- No raw row, SQL detail, secret or protected storage URL leaks.
+
+### 8.3 Isolation and concurrency
+
+- Alternating and concurrent requests from different users never share ActorContext.
+- A request cannot inherit identity or ACL facts from a previous MCP request/session.
+- Authorization is re-evaluated by the application for every operation.
+- A permission revoked between requests is not retained in an MCP session cache.
+- Command execution preserves application lock order and transaction ownership.
+- MySQL 8.4 multi-session tests are required before any InnoDB concurrency claim.
+
+### 8.4 Tool registry
+
+- Default/production MCP server starts with an empty allow-list until owner-approved tools
+  are explicitly registered.
+- Every registered production tool has a catalogue entry, approved ACL/read policy,
+  production persistence implementation, input/output schemas, tests and owner approval.
+- CI-only `ci_test.*` probes are absent from the production registry.
+
+## 9. Current implementation status and gaps
+
+### Proven in CI reference fixtures
+
+- Official Python MCP SDK server and Streamable HTTP ASGI app can be constructed.
+- CI bearer middleware calls an injected test verifier on each HTTP request.
+- Missing/invalid bearer credentials are rejected before protocol dispatch.
+- Required transport scope is checked.
+- Verified issuer/subject test assertions map to an internal `ActorContext`.
+- Actor context is stored per ASGI request and alternating-user isolation is tested.
+- CI-only MCP probes can call the current CommandEndpoint and QueryEndpoint.
+- The default MCP server advertises zero business tools.
+
+### Not yet proven / not implemented as production behavior
+
+- Cryptographic JWT validation, real issuer/audience/resource checks, JWKS rotation,
+  revocation/introspection and OAuth metadata/discovery.
+- Production identity mapping and lifecycle.
+- Production MySQL-backed command/query endpoints and transaction/lock adapters.
+- Production tool-specific schemas and approved business tool registry.
+- Production operational deployment, TLS/proxy trust, secret management and monitoring.
+- Full production MCP protocol/security conformance.
+
+The CI token verifier is a static test double. It must never be described as OAuth
+implementation or production authentication.
+
+## 10. Delivery sequence
+
+1. Keep current CI endpoint contracts stable; do not rewrite Command/Query core in the MCP
+   transport work.
+2. Define typed endpoint protocols only if needed to decouple the MCP adapter from concrete
+   SQLite classes; avoid speculative abstractions without a production adapter.
+3. Add a production composition root only after the production persistence adapter and runtime
+   have been selected.
+4. Implement fixed operation-specific MCP tool registrations over endpoint interfaces.
+5. Add command/query bridge tests, negative tests and actor-isolation tests.
+6. Keep the production allow-list empty until each operation passes all release gates.
+7. Integrate the OAuth provider verifier as a transport identity adapter; it must not own
+   application ACL decisions.
+
+## 11. Explicit non-goals
+
+This contract does not:
+- implement OAuth or select Clerk/Auth0;
+- approve any CLM command/query for production MCP exposure;
+- grant or change ACL permissions;
+- make the CI SQLite reference code production-ready;
+- define MySQL DDL, migrations, stored procedures or ORM models;
+- select a production host, deployment topology or secrets manager;
+- change domain semantics, command permissions, query visibility or idempotency policy.
