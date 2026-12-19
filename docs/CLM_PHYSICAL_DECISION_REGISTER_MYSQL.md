@@ -274,3 +274,8 @@ The user confirmed all five structural proposals:
 5. SQLite decimal values are canonical TEXT and all calculations use Python Decimal; no SQLite REAL. Numeric bounds await value_role and unit/currency domain inventory.
 
 These decisions are approved for the SQLite stage. They do not authorize MySQL DDL or tests and do not yet authorize Allocation table inclusion in SQLite.
+
+
+## 9. PD-12 domain catalogue gap — SQLite audit finding
+
+Repository audit confirms no authoritative finite `ContributionInputValue.value_role` or unit-code catalogue exists in the current SQLite schema/seed. Both are free-form TEXT; currency_code is only shape-checked as uppercase three-character text. InputValue.unit is currently NOT NULL even when currency_code is populated, so the canonical monetary dimension is ambiguous. See `docs/sqlite-audit/PD12_VALUE_ROLE_UNIT_CATALOG_AUDIT.md`. This is a SQLite model admission blocker; no MySQL action is implied.
