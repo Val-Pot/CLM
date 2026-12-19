@@ -97,3 +97,12 @@ The SQLite audit may be called complete only after:
 - a final report separates PASS, OPEN, NOT TESTABLE IN SQLITE, and DEFERRED TO MYSQL 8.4.
 
 Until then the status remains **IN PROGRESS**.
+
+
+## 7. PD-12 SQLite workstream status
+
+PD-12 is being advanced in the current SQLite audit stage, but the current 55-table SQLite schema does not yet contain `shared_result_allocations` or `shared_result_allocation_lines`, and `agreement_contribution_rules` does not yet contain the normalized PD-12 rule fields. The existing schema does contain the exact scoped ContributionInputValue key/FK used by ContributionSource and the existing append-only AuditEvent structure; these are relevant foundations, not proof that Allocation is implemented.
+
+The SQLite-only validation scope and admission gates are recorded in `docs/sqlite-audit/PD12_SQLITE_VALIDATION_PLAN.md`. Do not add substitute temporary Allocation tables or report end-to-end PD-12 tests as passed while the subject tables are absent. Do not begin MySQL DDL or MySQL tests as part of this workstream. The separately documented MySQL 8.4 transaction plan is deferred until the user explicitly moves the project to that stage.
+
+PD-12 schema inclusion remains gated by reconciliation of the scalar semantic domain, unit/currency representation, numeric precision/scale and sign/range rules, remainder representation, effective Allocation version identity, lifecycle/lineage and the final AuditEvent action/actor contract. Once these are resolved, add the Allocation entities to the SQLite derivative schema and implement §3 tests in the PD-12 SQLite validation plan.
