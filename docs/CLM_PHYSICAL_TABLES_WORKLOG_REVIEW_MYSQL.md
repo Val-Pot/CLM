@@ -570,3 +570,10 @@ If no AllocationLine is in scope, no allocation-impact decisions are required. A
 - No affected AllocationLine: existing six-stage close works without synthetic allocation events.
 
 SQLite may test set derivation and close predicates, but cannot establish Project-anchor serialization, InnoDB current-read behavior, rollback atomicity or race freedom. Those require two-session MySQL 8.4 tests.
+
+
+### 13.6 Clarification: durable discovery set and remediation exception
+
+The affected-line set is durably snapshotted at review-open by one system-authored append-only AuditEvent per discovered effective CONFIRMED AllocationLine, using `action_code='work_log_correction.allocation_source.discovered'`, `object_type='SHARED_RESULT_ALLOCATION_LINE'`, exact line `object_id`, Project and `context_reference='WLC:<correction_id>'`. These discovery events are not Reviewer decisions. The two Reviewer decision action codes remain separate. The discovered events are the authoritative immutable snapshot, so review-close validates decisions against this set and does not re-derive membership from whichever Allocation version happens to be effective later.
+
+Normal allocation create/edit/confirm/revise operations against a ContributionInput in an active correction closure are rejected. The only exception is an explicit PD-12 remediation command carrying the same correction_id, after an `impact_detected` decision exists for an affected discovered line. This command may supersede or withdraw the affected effective Allocation and, if required, create a replacement version using valid InputValues; it must acquire Project anchor and the relevant PT-03 InputValue locks, verify active correction ownership and impact event, and audit the allocation revision. No other allocation mutation is permitted during the review. Replacement lines are remediation output and are not added to the original discovery snapshot. Correction close checks each discovered line's decision and verifies that every impact-detected source Allocation is no longer effective CONFIRMED.
