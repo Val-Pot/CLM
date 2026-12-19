@@ -171,3 +171,10 @@ The owner confirmed the proposed MVP dispositions:
 The catalogue count in §§1–2 above is the historical 53-subject baseline and must not be presented as the current post-decision admitted scope. The admitted subject scope is now **56 entities** (53 baseline + ProjectStatusTransition + SharedResultAllocation + SharedResultAllocationLine). `self_attestations` remains outside MVP.
 
 This is a scope admission, not a declaration of physical parity. ProjectStatusTransition and Allocation tables still require exact column/key/FK/CHECK/index/trigger/command reconciliation. The two Allocation tables are not yet present in SQLite. Do not authorize MySQL DDL or migrations from this admission.
+
+
+## 12. Admitted MVP subject scope — 2026-12-19
+
+The owner-confirmed MVP subject scope is 56 entities: the 53 baseline rows plus ProjectStatusTransition, SharedResultAllocation and SharedResultAllocationLine. SelfAttestation is deferred.
+
+The current SQLite derivative contains 60 tables (56 admitted subject tables + three supporting reference tables + one technical lock table). ProjectStatusTransition was already present; the two Allocation tables have now been added. The candidate Allocation physical mappings are still subject to row-level, key/FK/constraint, command and concurrency reconciliation; this does not constitute Physical ER approval.
