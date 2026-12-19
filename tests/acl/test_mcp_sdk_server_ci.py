@@ -248,6 +248,9 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         import sqlite3
         import tempfile
 
+        import json
+        from pathlib import Path
+
         from tools.command_layer.core import (
             AuthorizationFacts,
             CommandDefinition,
@@ -256,6 +259,10 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             CommandRegistry,
             LockBackend,
             LockPlan,
+        )
+        from tools.command_layer.role_permissions import (
+            ApprovedRolePermissionResolver,
+            SQLiteRoleAssignmentReader,
         )
         from tools.command_layer.query import (
             QueryAccessFacts,
@@ -276,11 +283,59 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         # MCP SDK executes synchronous tool handlers in worker threads.
         self.command_db = sqlite3.connect(":memory:", check_same_thread=False)
+        root = Path(__file__).resolve().parents[2]
+        self.command_db.executescript(
+            (root / "db/sqlite/schema.sql").read_text(encoding="utf-8")
+        )
         self.command_db.execute(
             "CREATE TABLE command_rows (actor_user_id TEXT NOT NULL, value TEXT NOT NULL)"
         )
         self.command_db.execute(
             "CREATE TABLE command_audit (actor_user_id TEXT NOT NULL, event TEXT NOT NULL)"
+        )
+        self.role_project_id = uuid7_bytes(92)
+        self.role_workspace_id = uuid7_bytes(93)
+        self.role_participant_id = uuid7_bytes(94)
+        role_id = uuid7_bytes(95)
+        assignment_id = uuid7_bytes(96)
+        now = "2026-12-19T12:00:00.000000Z"
+        self.command_db.execute(
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+            (self.alice_id, "ACTIVE", now),
+        )
+        self.command_db.execute(
+            "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+            (self.role_workspace_id, "MCP CI workspace", "ACTIVE", now),
+        )
+        self.command_db.execute(
+            """INSERT INTO projects(project_id,workspace_id,name,status,created_at)
+               VALUES(?,?,?,?,?)""",
+            (self.role_project_id, self.role_workspace_id, "MCP CI project", "ACTIVE", now),
+        )
+        self.command_db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,?,?)""",
+            (self.role_participant_id, self.role_project_id, self.alice_id, "ACTIVE", now),
+        )
+        self.command_db.execute(
+            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",
+            (role_id, "CONTRIBUTOR", "Contributor"),
+        )
+        self.command_db.execute(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,
+                valid_from,assigned_by_user_id)
+               VALUES(?,?,?,?,?)""",
+            (assignment_id, self.role_participant_id, role_id,
+             "2026-12-01T00:00:00.000000Z", self.alice_id),
+        )
+        self.command_db.commit()
+        manifest = json.loads(
+            (root / "config/acl/acl-manifest.v1.json").read_text(encoding="utf-8")
+        )
+        self.role_reader = SQLiteRoleAssignmentReader(
+            ApprovedRolePermissionResolver(manifest)
         )
 
         class NoopLockBackend(LockBackend):
@@ -290,6 +345,13 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 return None
 
         def authorization_resolver(uow, actor, project_id, permission_code):
+            if permission_code == "evidence.view":
+                resolution = self.role_reader.resolve(
+                    uow, actor, project_id, permission_code, now=now
+                )
+                if resolution is None:
+                    raise CommandError("FORBIDDEN", "no approved role assignment grant")
+                return resolution.facts
             return AuthorizationFacts(
                 user_active=True,
                 participant_active=True,
@@ -323,6 +385,24 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             permission_code="ci.test.write",
             lock_plan_resolver=lambda payload, actor, project_id: LockPlan.build([project_id]),
             handler=command_handler,
+        ))
+        command_registry.register(CommandDefinition(
+            name="ci_test.role_checked",
+            permission_code="evidence.view",
+            lock_plan_resolver=lambda payload, actor, project_id: LockPlan.build([project_id]),
+            handler=lambda context, payload: {
+                "actor_user_id": context.actor.actor_user_id.hex(),
+                "role_permission": context.permission_code,
+            },
+            own_subject_only=True,
+            subject_participant_id_resolver=lambda uow, payload, actor, project_id: (
+                uow.execute(
+                    """SELECT project_participant_id FROM project_participants
+                       WHERE project_id=? AND user_id=? AND status='ACTIVE'
+                         AND left_at IS NULL""",
+                    (project_id, actor.actor_user_id),
+                ).fetchone() or (None,)
+            )[0],
         ))
         command_registry.freeze()
         command_dispatcher = CommandDispatcher(
@@ -526,6 +606,42 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             self.command_db.execute("SELECT COUNT(*) FROM command_audit").fetchone()[0], 0
+        )
+
+
+    async def test_mcp_command_uses_database_role_assignment_and_approved_acl_resolver(self):
+        async with await self._with_client("alice-token") as client:
+            result = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.role_checked",
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
+                    "payload": {},
+                },
+            )
+        self.assertFalse(result.is_error)
+        self.assertTrue(result.structured_content["ok"])
+        self.assertEqual(
+            result.structured_content["data"]["actor_user_id"], self.alice_id.hex()
+        )
+        self.assertEqual(
+            result.structured_content["data"]["role_permission"], "evidence.view"
+        )
+
+    async def test_mcp_command_role_assignment_reader_denies_actor_without_project_membership(self):
+        async with await self._with_client("bob-token") as client:
+            result = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.role_checked",
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
+                    "payload": {},
+                },
+            )
+        self.assertFalse(result.is_error)
+        self.assertFalse(result.structured_content["ok"])
+        self.assertEqual(
+            result.structured_content["error"]["code"], "FORBIDDEN"
         )
 
     async def test_unknown_command_and_query_are_not_dispatched(self):
