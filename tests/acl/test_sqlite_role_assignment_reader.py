@@ -17,9 +17,9 @@ import sys
 sys.path.insert(0, str(ROOT / "tools/command_layer"))
 
 from tools.command_layer.core import (
-from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteUnitOfWorkFactory
     ActorContext, CommandError, CommandExecutionPipeline, LockBackend,
 )
+from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteUnitOfWorkFactory
 from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
 
 
