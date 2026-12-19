@@ -175,3 +175,96 @@ def create_ci_authenticated_streamable_http_app(
         token_verifier=token_verifier,
         identity_mapper=identity_mapper,
     )
+
+def _actor_from_mcp_context(ctx) -> ActorContext:
+    """Read only the authenticated actor attached to this HTTP request scope."""
+    request_context = getattr(ctx, "request_context", None)
+    request = getattr(request_context, "request", None)
+    scope = getattr(request, "scope", None)
+    state = scope.get("state") if isinstance(scope, dict) else None
+    actor = state.get("clm_actor") if isinstance(state, dict) else None
+    if not isinstance(actor, ActorContext):
+        raise CommandError("FORBIDDEN", "authenticated request actor is unavailable")
+    return actor
+
+
+def _reject_transport_identity_fields(value, path: str = "payload") -> None:
+    """Reject client attempts to smuggle trusted identity/ACL selectors in payloads."""
+    reserved = {
+        "actor", "actor_id", "actor_user_id", "user_id", "role",
+        "permission_code", "service_identity", "trusted_identity",
+    }
+    if isinstance(value, Mapping):
+        for key, nested in value.items():
+            if isinstance(key, str) and key.lower() in reserved:
+                raise CommandError(
+                    "INVALID_REQUEST",
+                    f"{path} contains a reserved trusted-context field",
+                )
+            _reject_transport_identity_fields(nested, f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, nested in enumerate(value):
+            _reject_transport_identity_fields(nested, f"{path}[{index}]")
+
+
+def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPServer:
+    """Create an explicit CI-only MCP server wired to real CI Command/Query endpoints.
+
+    The registered ci_test.* tools are test fixtures, not production allow-list
+    entries. The default server factory above continues to expose zero tools.
+    """
+    from mcp.server.mcpserver import Context
+
+    from tools.command_layer.core import CommandEndpoint, CommandRequest
+    from tools.command_layer.query import QueryEndpoint, QueryRequest, ReadModel
+
+    if not isinstance(command_endpoint, CommandEndpoint):
+        raise CommandError("INVALID_REQUEST", "CI CommandEndpoint is required")
+    if not isinstance(query_endpoint, QueryEndpoint):
+        raise CommandError("INVALID_REQUEST", "CI QueryEndpoint is required")
+
+    server = MCPServer("CLM CI Application Boundary")
+
+    @server.tool(name="ci_test.command", description="CI-only command endpoint integration probe")
+    def command_tool(
+        command_name: str,
+        project_id: str,
+        payload: dict[str, object],
+        ctx: Context,
+    ) -> dict[str, object]:
+        actor = _actor_from_mcp_context(ctx)
+        _reject_transport_identity_fields(payload)
+        request = CommandRequest(
+            command_name=command_name,
+            project_id=canonical_uuid_bytes(project_id),
+            payload=payload,
+        )
+        try:
+            result = command_endpoint.handle(request, actor)
+            return {"ok": True, "data": result}
+        except CommandError as error:
+            return {"ok": False, "error": {"code": error.code, "message": error.message}}
+
+    @server.tool(name="ci_test.query", description="CI-only named query endpoint integration probe")
+    def query_tool(
+        query_name: str,
+        project_id: str,
+        filters: dict[str, object],
+        ctx: Context,
+    ) -> dict[str, object]:
+        actor = _actor_from_mcp_context(ctx)
+        _reject_transport_identity_fields(filters, "filters")
+        request = QueryRequest(
+            query_name=query_name,
+            project_id=canonical_uuid_bytes(project_id),
+            filters=filters,
+        )
+        try:
+            result = query_endpoint.handle(request, actor)
+            if not isinstance(result, ReadModel):
+                raise CommandError("INTERNAL_ERROR", "query endpoint returned an invalid read model")
+            return {"ok": True, "data": dict(result.data)}
+        except CommandError as error:
+            return {"ok": False, "error": {"code": error.code, "message": error.message}}
+
+    return server
