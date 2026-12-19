@@ -108,3 +108,20 @@ Following the owner's explicit admission of Allocation into MVP and confirmation
 The first five are no longer pending product-scope decisions. They are engineering implementation/reconciliation gaps. The final row is not a missing SQLite field and must not be added as a generated column merely to mirror MySQL syntax.
 
 The baseline 454-field parity count is superseded once the five required fields are added to the executable derivative and validator. B-02 remains OPEN until the expanded parity and all table/constraint/command reconciliation passes.
+
+
+## 8. Updated admitted-scope reconciliation — 2026-12-19
+
+After owner confirmation and SQLite implementation:
+- 60 SQLite CREATE TABLE definitions and 499 declared columns;
+- 460 rows remain in the five primary physical-spec documents;
+- 459 of those fields now match ordinary SQLite declarations and are checked by the expanded parity script;
+- the one remaining non-ordinary field is work_log_correction_reviewer_assignments.active_correction_id, represented by the SQLite partial UNIQUE index rather than a generated column;
+- 40 SQLite columns are outside the five primary spec field inventory: 10 ProjectStatusTransition, 3 ValueRole, 4 UnitCode, 14 SharedResultAllocation and 9 SharedResultAllocationLine columns;
+- four PD-12 rule/source fields are no longer absent: they are included in the 459 parity fields.
+
+The two Allocation tables and the four AgreementContributionRule fields plus nullable ContributionSource AllocationLine lineage are implemented in SQLite. The Allocation tables have scoped FKs, an exact AgreementVersion/rule pair FK, one-confirmed-per-WorkItem partial UNIQUE index, role/unit validation triggers and confirmed-history guards. ProjectStatusTransition now uses same-Project composite FKs for ProjectDecision and GovernanceDecision.
+
+The schema contains 169 declared FK constraints. CI workflow run #298 (ID 50501231286) passed DDL execution, 60-table count, integrity/FK checks, expanded parity, Allocation schema probes and all other configured workflow checks.
+
+B-02 remains OPEN: this is not full 56-entity row-level reconciliation. Cross-row Decimal aggregates, active ContributionSource caps, WorkItem/Allocation same-Project command validation, ACL/write-path bypass protection, PT-03 lock closure, numeric bounds and MySQL 8.4 concurrency remain unresolved. No MySQL DDL or migrations were created.
