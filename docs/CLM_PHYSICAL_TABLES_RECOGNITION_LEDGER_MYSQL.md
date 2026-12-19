@@ -103,6 +103,7 @@
 | allocated_value | DECIMAL(p,s) | YES | NULL для неколичественных фактов; иначе доля выбранной исходной величины |
 | unit | VARCHAR(64) ASCII | YES | Совпадает с исходной величиной |
 | source_role | VARCHAR(64) ASCII | NO | Каталог роли основания уточнить |
+| shared_result_allocation_line_id | BINARY(16) | YES | Nullable FK → shared_result_allocation_lines; обязательна для источника, основанного на распределённом общем результате |
 
 Ограничения:
 - Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. По PD-11 это сложная цепочка без дополнительных supporting columns: согласованность обязательно проверяется recognition command под Project serialization anchor; прямые записи в обход команды запрещены. См. матрицу §3.6.1.
@@ -112,6 +113,10 @@
 - Сумма allocated_value по ContributionSource, чьи родительские Contribution имеют status=ACTIVE, для одного ContributionInputValue не превышает исходный value. Исторические источники SUPERSEDED/WITHDRAWN Contribution сохраняются, но не входят в текущую сумму. Проверка выполняется транзакционной командой: сначала блокируется Project serialization anchor, затем InputValue; сумма читается locking/current read. Создание/замена Contribution, изменение allocations и смена статуса Contribution используют тот же anchor. Обычный CHECK не может проверить межстрочную сумму.
 - Один ContributionInput может быть основанием нескольких Contribution при частичном признании.
 - Один Contribution может иметь несколько ContributionInput как основания.
+- Для источника, возникшего из PD-12 allocation, `shared_result_allocation_line_id` обязателен; для обычного самостоятельного источника он NULL. AllocationLine и ContributionSource должны относиться к одному ProjectParticipant и одному ContributionInput. Contribution, ContributionInput и AllocationLine должны быть согласованы по Project; эти межсущностные условия проверяются recognition command под Project serialization anchor, если candidate composite FK не покрывает их без дублирования supporting columns.
+- Единица/валюта и семантическая value role ContributionSource должны совпадать с выбранной AllocationLine и её ContributionInputValue. Нельзя складывать разные units, currencies или value roles.
+- Сумма allocated_value активных ContributionSource, ссылающихся на одну AllocationLine, не превышает AllocationLine.allocated_value. Источники SUPERSEDED/WITHDRAWN не входят в текущую сумму. Это отдельный cap от ограничения по ContributionInputValue; оба проверяются в одной сериализованной recognition command.
+- Ссылка на AllocationLine не отменяет существующую проверку: сумма активного признания из ContributionInputValue не превышает исходное value. Если source связан с AllocationLine, обе проверки обязательны.
 - allocated_value отражает признанную долю, не повторяет исходное значение.
 - Запрещать агрегирование разных unit, currency_code или value_role; value_role определяется выбранной строкой ContributionInputValue, а не копируется в ContributionSource.
 
