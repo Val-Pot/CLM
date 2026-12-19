@@ -948,6 +948,37 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         assert_mcp_tool_error(self, command, "INTERNAL_ERROR")
         assert_mcp_tool_error(self, query, "INTERNAL_ERROR")
 
+    async def test_generic_endpoint_results_enforce_json_depth_and_size_limits(self):
+        from tools.command_layer.query import ReadModel
+
+        oversized = {"value": "x" * 4097}
+        deeply_nested = {"value": "nested"}
+        for _ in range(10):
+            deeply_nested = {"nested": deeply_nested}
+
+        self.command_endpoint.handle = lambda request, actor: oversized
+        self.query_endpoint.handle = lambda request, actor: ReadModel(deeply_nested)
+        async with await self._with_client("alice-token") as client:
+            command_oversized = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.record",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": "input"},
+                },
+            )
+            query_deep = await client.call_tool(
+                "ci_test.query",
+                {
+                    "query_name": "ci_test.whoami",
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
+                    "filters": {},
+                },
+            )
+
+        assert_mcp_tool_error(self, command_oversized, "INTERNAL_ERROR")
+        assert_mcp_tool_error(self, query_deep, "INTERNAL_ERROR")
+
     async def test_payload_cannot_smuggle_actor_or_permission(self):
         reserved_payloads = [
             {"actor_user_id": self.bob_id.hex()},
