@@ -460,6 +460,8 @@ class CommandDefinition:
     handler: object
     own_subject_only: bool = False
     delegation_allowed: bool = False
+    subject_participant_id_resolver: object | None = None
+    object_id_resolver: object | None = None
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip():
@@ -468,6 +470,12 @@ class CommandDefinition:
             raise ValueError("fixed permission code is required")
         if not callable(self.lock_plan_resolver) or not callable(self.handler):
             raise ValueError("lock plan resolver and handler must be callable")
+        if self.own_subject_only and not callable(self.subject_participant_id_resolver):
+            raise ValueError("own-subject commands require a server-owned subject resolver")
+        if self.subject_participant_id_resolver is not None and not callable(self.subject_participant_id_resolver):
+            raise ValueError("subject participant resolver must be callable")
+        if self.object_id_resolver is not None and not callable(self.object_id_resolver):
+            raise ValueError("object resolver must be callable")
 
 
 class CommandRegistry:
@@ -542,6 +550,15 @@ class CommandDispatcher:
         def invoke(context):
             return definition.handler(context, request.payload)
 
+        subject_participant_id = (
+            definition.subject_participant_id_resolver(request.payload, actor, request.project_id)
+            if definition.subject_participant_id_resolver is not None else None
+        )
+        object_id = (
+            definition.object_id_resolver(request.payload, actor, request.project_id)
+            if definition.object_id_resolver is not None else None
+        )
+
         return self.pipeline.execute(
             connection,
             actor=actor,
@@ -553,6 +570,8 @@ class CommandDispatcher:
             lock_backend_factory=self.lock_backend_factory,
             handler=invoke,
             audit_writer=self.audit_writer,
+            subject_participant_id=subject_participant_id,
+            object_id=object_id,
             own_subject_only=definition.own_subject_only,
             delegation_allowed=definition.delegation_allowed,
         )
