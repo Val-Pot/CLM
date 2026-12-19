@@ -64,6 +64,24 @@ class QueryLayerContractTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             result.data["title"] = "changed"
 
+    def test_unexpected_access_resolver_error_is_sanitized(self):
+        def broken_resolver(*args):
+            raise RuntimeError("sensitive resolver internals")
+        dispatcher = self.make_dispatcher(access_resolver=broken_resolver)
+        with self.assertRaises(CommandError) as failure:
+            dispatcher.dispatch(QueryRequest("project.summary", self.project, {}), self.actor)
+        self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
+        self.assertNotIn("sensitive resolver internals", str(failure.exception))
+
+    def test_unexpected_query_handler_error_is_sanitized(self):
+        def broken_handler(*args):
+            raise RuntimeError("sensitive query internals")
+        dispatcher = self.make_dispatcher(handler=broken_handler)
+        with self.assertRaises(CommandError) as failure:
+            dispatcher.dispatch(QueryRequest("project.summary", self.project, {}), self.actor)
+        self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
+        self.assertNotIn("sensitive query internals", str(failure.exception))
+
     def test_unknown_query_is_rejected(self):
         with self.assertRaises(CommandError) as failure:
             self.make_dispatcher().dispatch(
