@@ -94,7 +94,7 @@ These are outside the current 53-row catalog count. Candidate column mappings ex
 
 ## 5. Next audit step
 
-Perform row-by-row column reconciliation against the corresponding logical ER section, recording exact column-spec section anchors and discrepancies. Then reconcile each table against the integrity matrix. Only after these checks and explicit closure of blocking decisions should a SQLite audit fixture be generated.
+Continue row-by-row column reconciliation against the corresponding logical ER section, recording exact column-spec section anchors and discrepancies. Then reconcile each table against the integrity matrix. Update the existing SQLite schema only after the relevant blocking decisions are closed.
 
 
 ## 6. Existing SQLite schema snapshot
@@ -110,9 +110,9 @@ Current snapshot:
 
 The schema header labels it `DRAFT / MODEL_DERIVED`. It is a candidate SQLite schema derived from the existing five physical column-spec documents, not a MySQL DDL translation and not evidence that all open logical/physical decisions are resolved.
 
-An existing parity script is present at `tests/sqlite_physical_spec_parity.py`. Its declared expected inventory is 454 field declarations across the five source specification documents. The script has not been executed as part of this documentation review; its expected PASS must not be reported as a test result.
+An existing parity script is present at `tests/sqlite_physical_spec_parity.py`. Its declared expected inventory is 454 field declarations across the five source specification documents. The script was executed successfully in GitHub Actions run `50486068943`; see §7 for the verified result and its scope.
 
-**Disposition:** preserve the existing SQLite schema as a model-derived audit artifact. Do not overwrite it or add the four new entities until the unresolved semantics and PT-03 closure decisions are resolved. First run and inspect the existing parity/static tests, then record the exact gaps between this schema and the current logical/physical model.
+**Disposition:** preserve the existing SQLite schema as a model-derived audit artifact. Do not overwrite it or add the four new entities until the unresolved semantics and PT-03 closure decisions are resolved. Run and inspect the existing parity/static tests, then record the exact gaps between this schema and the current logical/physical model. The reconciliation findings are recorded in `docs/CLM_SQLITE_PHYSICAL_ER_RECONCILIATION_AUDIT.md`.
 
 
 ## 7. CI execution evidence — 2026-12-19
