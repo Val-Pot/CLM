@@ -67,6 +67,30 @@
 
 Каждый Project относится ровно к одному Workspace.
 
+
+#### 3.1.1. PROJECT_STATUS_TRANSITION
+
+- project_status_transition_id — PK;
+- project_id — FK → PROJECT;
+- from_status — nullable только для начального перехода/инициализации;
+- to_status — DRAFT, FORMING, ACTIVE, PAUSED, COMPLETED, CANCELLED или ARCHIVED;
+- changed_by_user_id — FK → USER;
+- changed_at;
+- reason — обязательное основание перехода;
+- project_decision_id — nullable FK → PROJECT_DECISION;
+- governance_decision_id — nullable FK → GOVERNANCE_DECISION;
+- transition_request_id — идентификатор идемпотентности команды, если используется.
+
+Ограничения и правила:
+- Запись неизменяема; Project.status отражает текущее состояние, а PROJECT_STATUS_TRANSITION — историю переходов.
+- Допустимы только переходы, перечисленные в Domain Model; переходы из COMPLETED, CANCELLED и ARCHIVED обратно в ACTIVE запрещены.
+- Для перехода в ARCHIVED применяется существующая команда/permission `project.archive`; restore — отдельная команда `project.restore` с проверкой целостности. Restore не переписывает исторические переходы.
+- Для переходов в COMPLETED/CANCELLED требуется Founder authority либо предусмотренная GovernancePolicy процедура и ссылка на основание. Точная авторизация переходов ACTIVE/PAUSED/FORMING и соответствие остальных переходов permission codes требуют отдельного ACL решения.
+- ProjectDecision/GovernanceDecision, если применимы, должны относиться к тому же Project. Причина обязательна и при наличии ссылки на решение.
+- Смена Project.status и вставка PROJECT_STATUS_TRANSITION выполняются атомарно с проверкой ожидаемого from_status; конкурентный устаревший переход отклоняется.
+- Отдельный business status CLOSED и команда project.close не вводятся. COMPLETED и CANCELLED — предметные состояния, ARCHIVED — состояние архивирования.
+
+
 ### 3.1.1. PROJECT_DECISION
 
 - project_decision_id — PK;
@@ -518,6 +542,30 @@ MeasurementRecord — необязательный результат приме
 VerificationRecord фиксирует результат проверки исходного факта и представленных Evidence. Он не является решением о принятии, не создаёт Contribution и не заменяет Acceptance. История проверок неизменяема; повторная проверка или пересмотр после WorkLogCorrection оформляется новой записью с supersedes_verification_id. Обе записи относятся к одному ContributionInput; предыдущая получает статус SUPERSEDED. UNIQUE(supersedes_verification_id) исключает разветвление последовательной истории. verified_by_participant_id должен относиться к тому же Project, что и ContributionInput. Самопроверка запрещена: verified_by_participant_id не может совпадать с project_participant_id исходного ContributionInput. Проверка выполняется сервером по ProjectParticipant identity независимо от совмещения ролей.
 
 ### 7.2. ACCEPTANCE
+
+### 7.3. SELF_ATTESTATION (предварительное самоудостоверение самопилота)
+
+- self_attestation_id — PK;
+- project_id — FK → PROJECT;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- attested_by_user_id — FK → USER;
+- status — PENDING_AUDIT, AUDIT_CONFIRMED или AUDIT_REJECTED;
+- statement — обязательное заявление участника;
+- created_at;
+- audited_by_user_id — nullable FK → USER;
+- audited_at — nullable;
+- audit_reason — nullable, обязателен при AUDIT_CONFIRMED/AUDIT_REJECTED.
+
+Ограничения:
+- ContributionInput и ProjectParticipant должны относиться к одному Project; attested_by_user_id должен соответствовать участнику, чьё участие удостоверяется.
+- SELF_ATTESTATION — отдельная предварительная запись, не VerificationRecord и не Acceptance. Она не создаёт Contribution или LedgerEntry.
+- Evidence прикрепляется к ContributionInput обычными связями ContributionInputEvidence; самоудостоверение не вводит отдельного обходного доступа к Evidence.
+- AUDIT_CONFIRMED/AUDIT_REJECTED устанавливает только независимый Reviewer, не являющийся тем же ProjectParticipant; CO-01 и CO-02 продолжают действовать.
+- Включение режима самопилота и точные команды/permissions должны быть определены отдельной ACL-командной спецификацией. До её реализации запись является проектным требованием, не действующей функцией приложения.
+- История аудита неизменяема; изменение результата аудита оформляется новой записью/событием, а не перезаписью исходного самоудостоверения.
+
+
 
 - acceptance_id — PK;
 - contribution_input_id — FK → CONTRIBUTION_INPUT;
