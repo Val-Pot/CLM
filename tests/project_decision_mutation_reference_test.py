@@ -347,7 +347,6 @@ class ProjectDecisionReference:
         ).fetchone()
         if row is None:
             raise CommandError("NOT_FOUND", "ProjectDecisionParticipant not found")
-        self.grants.setdefault(actor_id, set()).add("project.decision.acknowledge")
         return self._dispatch("project.decision.acknowledge", actor_id, row[0], {
             "participant_row_id": participant_row_id, "outcome": outcome,
             "comment": comment, "request_key": request_key,
@@ -355,7 +354,6 @@ class ProjectDecisionReference:
 
     def supersede(self, actor_id, project_id, predecessor_id, successor_id,
                   title, decision_text, rationale, request_key):
-        self.grants.setdefault(actor_id, set()).add("project.decision.create")
         return self._dispatch("project.decision.supersede", actor_id, project_id, {
             "predecessor_id": predecessor_id, "successor_id": successor_id,
             "title": title, "decision_text": decision_text, "rationale": rationale,
@@ -452,6 +450,34 @@ class ProjectDecisionMutationReferenceTests(unittest.TestCase):
         with self.assertRaises(DomainError) as error:
             self.ref.acknowledge(self.actor, self.own_row, "ACKNOWLEDGED", None, "nr-1")
         self.assertEqual(error.exception.code, "STATE_CONFLICT")
+
+    def test_acknowledgement_does_not_create_or_bypass_permission_grant(self):
+        self.ref.grants[self.actor].discard("project.decision.acknowledge")
+        before = self.db.execute(
+            "SELECT acknowledgement_status FROM project_decision_participants WHERE project_decision_participant_id=?",
+            (self.own_row,),
+        ).fetchone()[0]
+        with self.assertRaises(DomainError) as error:
+            self.ref.acknowledge(self.actor, self.own_row, "ACKNOWLEDGED", None, "no-grant-ack")
+        self.assertEqual(error.exception.code, "FORBIDDEN")
+        self.assertEqual(self.ref.grants[self.actor], {"project.decision.create"})
+        self.assertEqual(self.db.execute(
+            "SELECT acknowledgement_status FROM project_decision_participants WHERE project_decision_participant_id=?",
+            (self.own_row,),
+        ).fetchone()[0], before)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 0)
+
+    def test_supersession_does_not_create_or_bypass_permission_grant(self):
+        self.ref.grants[self.actor].discard("project.decision.create")
+        with self.assertRaises(DomainError) as error:
+            self.ref.supersede(self.actor, self.project, self.decision, uid(399),
+                               "D2", "T2", "R2", "no-grant-sup")
+        self.assertEqual(error.exception.code, "FORBIDDEN")
+        self.assertEqual(self.ref.grants[self.actor], {"project.decision.acknowledge"})
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM project_decisions WHERE project_decision_id=?", (uid(399),)
+        ).fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 0)
 
     def test_own_row_only(self):
         with self.assertRaises(DomainError) as error:
