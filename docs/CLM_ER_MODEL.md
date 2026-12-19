@@ -255,7 +255,7 @@ AGREEMENT_TERM хранит структурированные условия р
 
 Это не универсальная формула расчёта. Сущность фиксирует, какие правила применяются к конкретной договорённости.
 
-**PD-12 MVP:** правило распределения не выносится в отдельную сущность. Для соответствующей пары AgreementVersion + ContributionType оно задаёт, требуется ли scalar allocation, единственный допустимый код единицы/валюты и требуется ли распределить всю общую величину. Если shared_result_allocation_required=FALSE, Allocation для данного правила создавать нельзя. Если TRUE, allocation_unit_or_currency обязателен и должен совпадать с Allocation.unit_or_currency; full_allocation_required определяет, должна ли сумма AllocationLine равняться total_value или допускается явно отражённый остаток. Эти поля являются частью неизменяемой версии правила; изменение оформляется новой AgreementVersion/AgreementContributionRule, а не UPDATE действующего правила. Точная семантическая категория величины (quantity, contractual value или monetary accrual), каталог кодов и числовая точность остаются отдельными решениями PT-02.
+**PD-12 MVP:** правило распределения не выносится в отдельную сущность. Для соответствующей пары AgreementVersion + ContributionType оно задаёт, требуется ли scalar allocation, единственный допустимый код единицы/валюты и требуется ли распределить всю общую величину. Если shared_result_allocation_required=FALSE, Allocation для данного правила создавать нельзя. Если TRUE, allocation_unit_or_currency обязателен и должен совпадать с Allocation.unit_or_currency; full_allocation_required определяет, должна ли сумма AllocationLine равняться total_value; при FALSE остаток вычисляется как total_value минус сумма AllocationLine, не хранится и не переносится. Эти поля являются частью неизменяемой версии правила; изменение оформляется новой AgreementVersion/AgreementContributionRule, а не UPDATE действующего правила. Точная семантическая категория величины (quantity, contractual value или monetary accrual), каталог кодов и числовая точность остаются отдельными решениями PT-02.
 
 ## 5. Типы и методики
 
@@ -341,14 +341,13 @@ AGREEMENT_TERM хранит структурированные условия р
 - contribution_input_value_id — обязательный FK → CONTRIBUTION_INPUT_VALUE того же ContributionInput; точное числовое основание распределения;
 - allocated_value — согласованная абсолютная величина;
 - unit_or_currency — единица/валюта, совпадающая с общей величиной;
-- allocation_ratio — nullable доля, если договорённость использует процентное представление;
 - rationale — основание индивидуального распределения.
 
 Ограничения:
 - ContributionInput и ProjectParticipant относятся к тому же Project, что и Allocation/WorkItem; ContributionInput принадлежит указанному ProjectParticipant.
 - Для одной Allocation одна строка соответствует одному ContributionInput; уникальность пары Allocation + ContributionInput обязательна.
 - Сумма allocated_value по строкам не превышает total_value. Если правило требует полного распределения, сумма должна быть равна total_value; иначе остаток явно допустим по Agreement.
-- Если хранится allocation_ratio, сумма долей не превышает 1 (или 100% при выбранном формате), а абсолютная величина должна быть согласована с общей величиной в той же единице.
+- Доля для отображения вычисляется из allocated_value / total_value точной Decimal-арифметикой; отдельное значение allocation_ratio не хранится.
 - Смешение единиц и валют в одном Allocation запрещено.
 - Строки подтверждённого Allocation неизменяемы; исправление — новая версия Allocation.
 - Персональные ContributionInput остаются отдельными. Allocation не объединяет авторство и не создаёт Contribution автоматически.
