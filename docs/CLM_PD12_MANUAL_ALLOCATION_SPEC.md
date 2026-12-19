@@ -113,3 +113,28 @@ CLM регистрирует персональные факты A и B отде
 - `rule_parameters` не используется как единственное хранилище этих трёх ключевых условий.
 
 Пока не выбраны каталог/формат кодов единиц и валют, семантическая категория scalar value и DECIMAL precision/scale. Эти вопросы не решаются добавлением полей к AgreementContributionRule.
+
+
+## 11. Семантика scalar value — анализ для MVP
+
+Нельзя отождествлять четыре разных понятия:
+
+1. ContributionInputValue — исходная величина факта, смысл которой задают unit, value_role и необязательная currency_code.
+2. ContributionSource.allocated_value — признанная часть конкретной исходной величины; она ограничена значением ContributionInputValue.
+3. ContributionValuation.amount — отдельная оценка уже признанного Contribution.
+4. ContributionLedgerEntry.amount/quantity — учётные денежная и количественная составляющие, ограниченные balance_type и единицей/валютой.
+
+Поэтому SHARED_RESULT_ALLOCATION.total_value не следует автоматически трактовать как ContributionValuation или Ledger amount. Это согласованная сторонами scalar basis распределения общего результата. Она может быть количественной, договорной стоимостной или денежной, но каждый конкретный Allocation должен иметь ровно одну семантику и одну совместимую единицу/валюту. Сам Allocation не создаёт ContributionValuation или LedgerEntry.
+
+Текущего allocation_unit_or_currency недостаточно: поле не различает единицу количества и валюту, а также договорную стоимость и денежную сумму. Перед DDL нужен один явный семантический discriminator — отдельный закрытый код allocation value kind либо строгое повторное использование существующего каталога ContributionInputValue.value_role. Одновременно вводить оба механизма не следует.
+
+Предварительная рекомендация: переиспользовать value_role, если его каталог уже покрывает нужные различия и допускает стабильную привязку к AgreementContributionRule. Иначе ввести отдельный закрытый код. AllocationLine должна либо ссылаться на конкретный ContributionInputValue, либо явно фиксировать независимую договорную основу; текущая ссылка только на ContributionInput не позволяет доказать совместимость роли/единицы и source cap на уровне FK.
+
+Открытые вопросы для физической модели:
+- обязательна ли ссылка AllocationLine на конкретный ContributionInputValue;
+- может ли общая величина быть самостоятельной договорной базой, не совпадающей с одним из ContributionInputValue;
+- как allocation_ratio согласуется с allocated_value без промежуточного округления;
+- как хранить допустимый остаток и возможен ли его перенос;
+- какая DECIMAL precision/scale family подходит каждому выбранному semantic kind.
+
+Ни DECIMAL(p,s), ни новый enum/каталог, ни DDL этим анализом не утверждаются.
