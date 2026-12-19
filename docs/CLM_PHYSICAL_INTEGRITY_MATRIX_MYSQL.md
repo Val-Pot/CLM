@@ -450,4 +450,22 @@ No runtime concurrency test has been executed. These are acceptance scenarios fo
 
 Эти записи не считаются физически спроектированными. До DDL необходимо получить актуальные полные атрибуты из ER, уточнить MVP inclusion и определить declarative constraints versus transactional command checks. Для PD-12 не предполагать равное распределение, автоматическое распределение или полное исчерпание исходной величины без отдельного подтверждённого правила.
 
-Дополнительно `governance_decision_rounds` присутствует в каталоге, но должна получить отдельную проверку поколоночной спецификации и покрытия в предыдущем аудите; не засчитывать её в подтверждённое покрытие до выполнения этой работы.
+`governance_decision_rounds` уже имеет поколоночную кандидатную спецификацию в `CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md` §11.1. Следующий шаг — сверить её с логической ER и дополнить этой таблицей конкретные строки матрицы FK/UNIQUE/CHECK/transaction enforcement; наличие column spec не означает, что MySQL DDL или тесты выполнены.
+
+
+## 12. GOVERNANCE_DECISION_ROUNDS — integrity review
+
+Кандидатная спецификация находится в governance physical spec §11.1. Матрица должна проверять:
+
+| Инвариант | Кандидат enforcement | Статус |
+|---|---|---|
+| Раунд принадлежит одному GovernanceDecision | PK(decision_id, round_no) + FK decision_id | SPECIFIED |
+| round_no в диапазоне 1–10 | CHECK | DDL TEST PENDING |
+| voting_deadline > opened_at | CHECK | DDL TEST PENDING |
+| closed_at NULL для OPEN; обязателен для CLOSED и >= opened_at | CHECK + controlled command | DDL/COMMAND TEST PENDING |
+| Не более одного OPEN раунда на Decision | STORED generated active key + UNIQUE либо проверенный эквивалент | DDL TEST PENDING |
+| OPEN Decision имеет ровно один OPEN round с round_no=current_round_no | Transactional command under Decision anchor | RUNTIME TEST PENDING |
+| CLOSED Decision не имеет OPEN rounds | Transactional close command under Decision anchor | RUNTIME TEST PENDING |
+| Переход OPEN→CLOSED однократный; даты неизменяемы | Command/trigger/privileges | DDL/COMMAND TEST PENDING |
+
+Важно: MySQL не поддерживает partial UNIQUE в форме `UNIQUE ... WHERE round_status='OPEN'`. До DDL заменить её на проверенную MySQL 8.4 конструкцию — например, nullable STORED generated key с UNIQUE — и подтвердить исполняемым smoke test. Не переносить SQLite partial-index syntax.
