@@ -135,16 +135,21 @@ class QueryDispatcher:
             raise CommandError("INVALID_REQUEST", "a QueryRequest is required")
         if not isinstance(actor, ActorContext):
             raise CommandError("FORBIDDEN", "trusted ActorContext is required")
-        definition = self.__registry.get(request.query_name)
-        facts = definition.access_resolver(actor, request.project_id, request.filters)
-        QueryAccessGuard().require(actor, request.project_id, facts)
-        with self.__session_factory.open() as session:
-            result = definition.handler(
-                ReadOnlyQueryRepository(session), actor, request.project_id, request.filters
-            )
-        if not isinstance(result, ReadModel):
-            raise CommandError("INTERNAL_ERROR", "query handler returned an invalid read model")
-        return result
+        try:
+            definition = self.__registry.get(request.query_name)
+            facts = definition.access_resolver(actor, request.project_id, request.filters)
+            QueryAccessGuard().require(actor, request.project_id, facts)
+            with self.__session_factory.open() as session:
+                result = definition.handler(
+                    ReadOnlyQueryRepository(session), actor, request.project_id, request.filters
+                )
+            if not isinstance(result, ReadModel):
+                raise CommandError("INTERNAL_ERROR", "query handler returned an invalid read model")
+            return result
+        except CommandError:
+            raise
+        except Exception as exc:
+            raise CommandError("INTERNAL_ERROR", "query execution failed") from exc
 
 
 class QueryEndpoint:
