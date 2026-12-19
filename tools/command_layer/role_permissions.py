@@ -101,7 +101,7 @@ class ApprovedRolePermissionResolver:
     ) -> RolePermissionResolution | None:
         if not isinstance(actor, ActorContext):
             raise CommandError("FORBIDDEN", "trusted ActorContext is required")
-        if not all((user_active, participant_active, workspace_member_active)):
+        if not user_active or not participant_active:
             return None
         if participant_user_id != actor.actor_user_id or participant_project_id != project_id:
             return None
@@ -113,7 +113,8 @@ class ApprovedRolePermissionResolver:
             if assignment.scope_type == "PROJECT":
                 scope_matches = assignment.scope_id == project_id
             elif assignment.scope_type == "WORKSPACE":
-                scope_matches = assignment.scope_id == workspace_id
+                # Workspace role assignments require active Workspace membership.
+                scope_matches = workspace_member_active and assignment.scope_id == workspace_id
             else:
                 scope_matches = False
             if not scope_matches:
