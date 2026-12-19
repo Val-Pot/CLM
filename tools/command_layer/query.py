@@ -12,6 +12,7 @@ from typing import Callable, Mapping
 from urllib.parse import quote
 
 from .core import ActorContext, CommandError, canonical_uuid_bytes
+from .persistence import ReadOnlySession, ReadOnlySessionFactory
 
 
 _READ_ONLY_DENIED_ACTIONS = {
@@ -98,8 +99,8 @@ class SQLiteReadOnlySession:
 class ReadOnlyQueryRepository:
     """Read-only persistence capability bound to a dedicated read-only session."""
 
-    def __init__(self, session: SQLiteReadOnlySession):
-        if not isinstance(session, SQLiteReadOnlySession) or not session.active:
+    def __init__(self, session: ReadOnlySession):
+        if not isinstance(session, ReadOnlySession) or not session.active:
             raise CommandError("STATE_CONFLICT", "active read-only session is required")
         self.__session = session
 
@@ -205,11 +206,13 @@ class QueryRegistry:
 class QueryDispatcher:
     """Executes named queries only, with trusted actor and read-only repository."""
 
-    def __init__(self, registry: QueryRegistry, database_path: str | Path):
+    def __init__(self, registry: QueryRegistry, session_factory: ReadOnlySessionFactory):
         if not isinstance(registry, QueryRegistry):
             raise CommandError("INVALID_REQUEST", "QueryRegistry is required")
+        if not isinstance(session_factory, ReadOnlySessionFactory):
+            raise CommandError("INVALID_REQUEST", "ReadOnlySessionFactory is required")
         self.__registry = registry
-        self.__database_path = Path(database_path)
+        self.__session_factory = session_factory
 
     def dispatch(self, request: QueryRequest, actor: ActorContext) -> ReadModel:
         if not isinstance(request, QueryRequest):
@@ -219,7 +222,7 @@ class QueryDispatcher:
         definition = self.__registry.get(request.query_name)
         facts = definition.access_resolver(actor, request.project_id, request.filters)
         QueryAccessGuard().require(actor, request.project_id, facts)
-        with SQLiteReadOnlySession.open(self.__database_path) as session:
+        with self.__session_factory.open() as session:
             result = definition.handler(
                 ReadOnlyQueryRepository(session), actor, request.project_id, request.filters
             )
