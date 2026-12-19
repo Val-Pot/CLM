@@ -1,0 +1,122 @@
+# B-02 — SQLite FK relation reconciliation (2026-12-19)
+
+**Branch:** `physical/mysql-design`  
+**Baseline HEAD reviewed:** `73ba476d39835ae84e1ce6b88e304b2cbe6f65db`  
+**Scope:** compare the current SQLite FK tuples with the Logical ER, Physical Integrity Matrix and the five table-specification documents. This is a static relation review, not MySQL DDL or concurrency evidence.
+
+## 1. Result
+
+The current SQLite schema contains 160 declared FK constraints across 58 tables. The prior structural probe established that all referenced parent tables exist and every referenced parent tuple is backed by a declared PRIMARY KEY or UNIQUE key.
+
+That result establishes referential target validity only. The present review classifies relation families by their intended enforcement boundary:
+
+- **MATCH** — the physical FK tuple directly implements the documented relation or same-Project scope.
+- **INTENTIONAL SUPPORTING FK** — reference/catalogue or technical FK; not a separate logical business relation.
+- **COMMAND-LEVEL INVARIANT** — deliberately not expressible by the selected FK shape; the named transaction command must validate it.
+- **DEFERRED CANDIDATE** — relation belongs to a candidate entity/field set outside the admitted 53-table schema.
+- **GAP / NEEDS DECISION** — the documented invariant is not yet tied to a sufficiently explicit enforcement owner or verified command.
+
+No missing parent tuple was found. This does not mean that every required logical relation is present.
+
+## 2. MATCH — direct relation and same-Project FK coverage
+
+The following relation families have physical FK tuples matching the current integrity design:
+
+| Relation family | Current physical FK pattern | Disposition |
+|---|---|---|
+| ProjectDecision supersedes | `(project_id, supersedes_decision_id) → project_decisions(project_id, project_decision_id)` | MATCH — same-Project lineage |
+| ProjectDecisionParticipant | Two scoped FKs from `(project_id, project_decision_id)` and `(project_id, project_participant_id)` | MATCH — both parents constrained to one Project |
+| ContributionInputProfileAssignment | Scoped FKs to ContributionInput and ProfileVersion | MATCH — common Project |
+| AgreementParty | Scoped FKs to Agreement and ProjectParticipant | MATCH — common Project |
+| WorkLog | Scoped FK to ProjectParticipant; optional WorkItem FK scoped by Project; Input link scoped by Participant | MATCH — documented physical scope |
+| WorkLogCorrection | Scoped source and replacement WorkLog FKs | MATCH — source/replacement same Project |
+| WorkLogCorrectionReviewerAssignment | Scoped FKs to Correction and reviewer/assigner/revoker ProjectParticipants | MATCH — common Project |
+| ContributionInputEvidence / MeasurementEvidence | Two scoped FKs to subject and Evidence | MATCH — common Project |
+| GovernancePolicy / GovernanceDecision | Scoped Policy ↔ Decision approval and Decision ↔ Policy FKs | MATCH — common Project |
+| GovernanceElectorateEntry | Scoped FKs to Decision and ProjectParticipant | MATCH — common Project |
+| GovernanceVote | FK to the Decision/Participant pair in the electorate snapshot | MATCH — snapshot membership; eligibility and weight remain command checks |
+| MeasurementRecord supersedes | Composite Input/predecessor FK | MATCH — predecessor is for the same Input |
+| VerificationRecord / Acceptance supersedes | Composite Input/predecessor FK | MATCH — predecessor is for the same Input |
+| Contribution supersedes | Composite Project/Participant/Type/predecessor FK | MATCH — same recognition series |
+| ContributionSource exact InputValue | Composite `(contribution_input_id, contribution_input_value_id)` FK | MATCH — selected value belongs to selected Input |
+| LedgerEntry | Scoped ProjectParticipant and optional Contribution FKs | MATCH — participant/contribution Project scope |
+| LedgerCorrection | Scoped source/reversal/replacement LedgerEntry FKs | MATCH — all legs in the correction's Project |
+
+These matches do not validate business conditions beyond the declared FK tuple. For example, a same-Project FK does not prove an actor has the required role.
+
+## 3. INTENTIONAL SUPPORTING FK
+
+The following direct references are expected and do not require an additional Project scope column in the child:
+
+- User, Permission, role, method, contribution type, BalanceType and unit/value-role catalogue references.
+- AgreementVersion → Agreement and AgreementContributionRule → AgreementVersion / ContributionType / MethodVersion.
+- GovernanceDecisionRound → GovernanceDecision.
+- WorkLogRevision → WorkLog and its author User.
+- ReviewItem typed source/replacement references to the relevant downstream record classes.
+- AuditEvent references to actor, delegation and Workspace/Project scope.
+- ReviewLockRegistry typed resource references.
+
+These are valid parent references, but their presence alone does not prove actor identity, lifecycle, stage compatibility, or full review dependency closure.
+
+## 4. COMMAND-LEVEL INVARIANT — required explicit command ownership
+
+The following relation semantics are intentionally broader than their current FK tuples. The Physical Integrity Matrix and specification documents assign them to transaction commands; they must not be misreported as FK-enforced.
+
+| Relation / tables | What current FKs establish | Required command-level validation |
+|---|---|---|
+| ContributionInput → Rule / AgreementVersion / Project / ContributionType | Input has Project, Participant, Rule and Type references; Participant is Project-scoped | Input creation must prove Rule's AgreementVersion belongs to the Input Project and Rule ContributionType equals Input ContributionType; profile compatibility and submitter authorization also required |
+| VerificationRecord / Acceptance → Input and acting Participant/User | Parent references exist; supersedes predecessor is same Input | Verify/accept command must prove actor Participant belongs to Input Project, Participant.user_id equals actor User, authority is valid, and acceptance conflict/self-acceptance rules hold |
+| ContributionSource → Contribution and ContributionInput | Each parent reference exists; exact InputValue FK is scoped to its Input | Recognition command must prove Contribution/Input share Project, Participant and ContributionType; quantitative fields match the exact InputValue; active allocations remain within source caps |
+| ContributionValuation → Contribution and AgreementVersion | Both parent references exist | Valuation command must prove AgreementVersion and Contribution share Project, all sources have FULL profile assignment, valuation_required is consistent, and supersedes lineage is valid |
+| WorkLogMeasurement → WorkLog and MeasurementRecord | Both parent references exist | Measurement-link command must prove same Input/Project/Participant, allowed profile/rule, unit compatibility, and full-vs-partial exclusivity and sum cap |
+| WorkLogCorrectionReviewItem → Correction and typed stage records | Typed records exist | Review command must validate stage ↔ typed FK mapping, source/replacement direct-successor lineage, same Project/Input/Participant, and stage decision semantics |
+| GovernanceVote → electorate snapshot | Vote participant is present in the Decision snapshot | Vote command must validate ELIGIBLE status, applied_weight equality, option membership, round/deadline, version continuity and current-vote uniqueness |
+| GovernanceRandomDraw → GovernanceDecision | Decision exists | Governance close/draw command must validate candidates, algorithm/version/seed and selected-candidate membership |
+| LedgerCorrection → LedgerEntry legs | All legs belong to the same Project | Correction command must validate same Participant, BalanceType, measurement dimension and unit/currency; current source and allowed entry_type/sign rules |
+| ReviewLockRegistry → typed resources | Referenced typed resource exists | Review-open/close commands must construct and recheck complete dependency closure under Project anchor and enforce deterministic lock order |
+| AuditEvent → polymorphic object reference | Typed FK fields are constrained where populated | Command must validate object_type/object_id pairing, actor authority and event correlation/idempotency; polymorphic identity itself is not a normal FK |
+
+The authoritative command boundaries are documented in:
+- Integrity Matrix §§3.6.1 and 5;
+- Recognition/Ledger spec §§11 and 13;
+- Agreement/Input/Measurement spec §§8, 14 and 16;
+- WorkLog/Review spec §§3.1, 5–7 and its command/closure sections;
+- Decisions/Evidence/Governance spec §§15 and 17.
+
+## 5. DEFERRED CANDIDATE — explicit scope omission
+
+The following Allocation relations are not present in the current admitted SQLite schema because the candidate tables/fields remain outside the 53-table catalogue:
+
+- `shared_result_allocations`;
+- `shared_result_allocation_lines`;
+- `contribution_sources.shared_result_allocation_line_id`;
+- five PD-12 rule fields on `agreement_contribution_rules`.
+
+This is a documented candidate-scope omission, not a broken FK. It remains a B-03 / PD-12 decision and must not be silently treated as implemented by the current schema.
+
+## 6. GAP / NEEDS DECISION
+
+1. **Command inventory must be made executable and traceable.** The matrix describes required semantics, but the current SQLite FK probe does not prove that every command listed above exists or enforces them. Recognition, valuation, measurement-link, vote, correction-review and ledger-correction command predicates need an explicit test inventory and evidence references.
+2. **Verification / Acceptance same-Project actor checks.** Scalar participant and User FKs cannot prove that the actor Participant belongs to the Input's Project or that the two actor identifiers identify the same person. The spec assigns this to the command; this is acceptable only if that command boundary is explicit and mandatory for all writes.
+3. **ReviewItem stage lineage.** The typed FKs guarantee existence, not that the replacement is the direct successor of the declared source. The current evidence covers command predicates for some stages, but equivalent coverage and production command behavior must be checked for all stages.
+4. **ProjectStatusTransition** is a candidate table outside the 53-table subject catalogue. Its lifecycle/decision same-Project integrity must be reconciled separately against the candidate lifecycle spec; do not fold it into the 53-table FK match count.
+5. **GovernanceDecisionRound** is in the 53-table catalogue and has a candidate column spec. Its decision FK exists, but its round-number, lifecycle and uniqueness semantics remain a row-level/constraint reconciliation item, not proven by the FK inventory.
+
+No additional supporting `project_id` columns are recommended merely to duplicate scope in complex chains already assigned to PD-11 command enforcement. Any change to that boundary requires a separate explicit decision.
+
+## 7. Limits and next work
+
+This review does not establish:
+- completeness of every required FK against every logical ER relation;
+- full column/NULLability/PK/candidate-key/UNIQUE/CHECK/trigger parity;
+- MySQL 8.4 DDL acceptance;
+- transaction atomicity, InnoDB locking, isolation or concurrency correctness;
+- runtime ACL or command-service enforcement.
+
+Next B-02 work:
+1. Reconcile UNIQUE and candidate keys against the Logical ER and the Integrity Matrix.
+2. Review CHECKs, partial/generated uniqueness and trigger semantics against the specs.
+3. Create a command-invariant test coverage matrix for the command-level rows above.
+4. Record any genuine missing relation or unresolved enforcement owner as a blocker rather than silently changing SQLite.
+
+**Disposition:** FK structural inventory complete; relation-family reconciliation partially complete. B-02 remains OPEN. No production MySQL DDL or migrations are authorized by this report.
