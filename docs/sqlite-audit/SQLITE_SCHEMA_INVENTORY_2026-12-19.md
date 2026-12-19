@@ -92,3 +92,16 @@ The current schema has 31 explicit triggers. This count includes ProjectStatusTr
 The **53** count refers only to the canonical subject-table rows in the Physical ER coverage matrix. The **58** count refers to all executable `CREATE TABLE` definitions in this SQLite file. The five-table difference is fully classified in §2: three supporting reference tables, one technical lock registry and one candidate logical entity (`project_status_transitions`).
 
 Use the [Physical Table Register and SQLite Inventory](../PHYSICAL_TABLE_REGISTER_AND_SQLITE_INVENTORY.md) as the normative explanation of the two counts. This inventory remains the authority for the actual SQLite table count; the 53-row coverage matrix remains the authority for the current subject catalogue. All 58 tables remain in scope for physical SQLite audits.
+
+
+## 10. Candidate scope decision — owner-confirmed 2026-12-19
+
+The owner confirmed: INCLUDE `project_status_transitions`, `shared_result_allocations`, `shared_result_allocation_lines`; DEFER `self_attestations`.
+
+Consequences:
+- admitted Physical ER subject scope: 56 entities (53 baseline + three admitted candidates);
+- current SQLite schema count remains 58 until the two Allocation tables are added;
+- target SQLite inventory after successful implementation of the two Allocation tables and five PD-12 column additions will be recalculated from the actual schema, not assumed;
+- `self_attestations` remains deferred and is not to be implemented for MVP.
+
+The current counts and candidate statuses in §§2–7 above are historical pre-decision snapshots. This decision changes catalogue scope only; it does not close row-level reconciliation, PD-11, command invariants, or MySQL compatibility.
