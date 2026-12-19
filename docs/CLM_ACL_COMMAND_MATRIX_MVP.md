@@ -523,7 +523,7 @@
 
 | Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
 |---|---|---|---|---|---|
-| Создание VerificationRecord | contribution_input.verify | Назначенный Reviewer/уполномоченный Project actor → ContributionInput | Project | Проверка факта и Evidence не равна Acceptance; проверить parent visibility, Evidence metadata/content отдельно; self-verification определяется Agreement/Project policy, универсального запрета в ER нет | Обязательный AuditEvent |
+| Создание VerificationRecord | contribution_input.verify | Назначенный Reviewer/уполномоченный Project actor → ContributionInput | Project | Проверка факта и Evidence не равна Acceptance; проверить parent visibility, Evidence metadata/content отдельно; самопроверка безусловно запрещена: verified_by_participant_id != participant исходного Input; Agreement/Project policy не может отменить запрет | Обязательный AuditEvent |
 | Просмотр VerificationRecord | Наследуется от contribution_input.view_own / contribution_input.view_project или contribution.review.view внутри correction closure | Actor → VerificationRecord | Project | Только связанный Input; бинарное Evidence требует evidence.view | По политике чтения |
 | Повторная проверка/пересмотр | contribution_input.verify | Уполномоченный Reviewer → новая VerificationRecord | Project | Предыдущая запись SUPERSEDED; новая с supersedes_verification_id; один непосредственный successor; Input тот же | Обязательный AuditEvent |
 | Изменение/удаление существующей записи | Запрещено | — | — | Только новая superseding запись | — |
