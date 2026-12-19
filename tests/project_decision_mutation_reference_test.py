@@ -469,7 +469,7 @@ class ProjectDecisionMutationReferenceTests(unittest.TestCase):
         self.ref.acknowledge(self.actor, self.own_row, "ACKNOWLEDGED", None, "key-1")
         with self.assertRaises(DomainError) as error:
             self.ref.acknowledge(self.actor, self.own_row, "DISAGREED", "Changed mind", "key-1")
-        self.assertEqual(error.exception.code, "IDEMPOTENCY_CONFLICT")
+        self.assertEqual(error.exception.code, "STATE_CONFLICT")
 
     def test_opposite_outcome_change_preserves_history_and_first_timestamp(self):
         self.ref.acknowledge(self.actor, self.own_row, "ACKNOWLEDGED", None, "change-1")
@@ -553,16 +553,16 @@ class ProjectDecisionMutationReferenceTests(unittest.TestCase):
 
     def test_failed_supersession_rolls_back_successor_snapshot_and_audit(self):
         before_audit = self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
-        original_audit = self.ref.audit
+        original_audit = self.ref.dispatcher.audit_writer
 
         def fail_after_snapshot(*args, **kwargs):
-            raise DomainError("INTERNAL_ERROR")
+            raise DomainError("INTERNAL_ERROR", "forced audit failure")
 
-        self.ref.audit = fail_after_snapshot
+        self.ref.dispatcher.audit_writer = fail_after_snapshot
         with self.assertRaises(DomainError):
             self.ref.supersede(self.actor, self.project, self.decision, uid(402),
                                "D2", "T2", "R2", "sup-rollback")
-        self.ref.audit = original_audit
+        self.ref.dispatcher.audit_writer = original_audit
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM project_decisions WHERE project_decision_id=?", (uid(402),)
         ).fetchone()[0], 0)
