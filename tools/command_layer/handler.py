@@ -29,7 +29,7 @@ class CommandResult:
 
 class UnitOfWork(Protocol):
     def __enter__(self) -> Any: ...
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool | None: ...
+    def __exit__(self, exc_type: Any, exc, tb) -> bool | None: ...
 
 
 class UnitOfWorkFactory(Protocol):
@@ -38,6 +38,10 @@ class UnitOfWorkFactory(Protocol):
 
 class ProjectLockCoordinator(Protocol):
     def acquire_project_anchor(self, tx: Any, project_id: bytes) -> None: ...
+
+
+class PermissionCatalog(Protocol):
+    def require(self, permission: str, scope: str) -> None: ...
 
 
 class AuthorizationGuard(Protocol):
@@ -52,23 +56,26 @@ class AuditWriter(Protocol):
 class Command(Protocol):
     name: str
     permission: str
+    permission_scope: str
     project_id: bytes
 
     def execute(self, tx: Any, actor: ActorContext) -> Any: ...
 
 
 class CommandHandler:
-    """Runs one command in one UoW; dependencies are supplied by the test harness."""
+    """CI contract model; dependencies are supplied by the test harness."""
 
     def __init__(
         self,
         uow_factory: UnitOfWorkFactory,
         lock_coordinator: ProjectLockCoordinator,
+        permission_catalog: PermissionCatalog,
         authorization: AuthorizationGuard,
         audit: AuditWriter,
     ) -> None:
         self._uow_factory = uow_factory
         self._locks = lock_coordinator
+        self._permission_catalog = permission_catalog
         self._authorization = authorization
         self._audit = audit
 
@@ -79,6 +86,7 @@ class CommandHandler:
             raise CommandError("INVALID_REQUEST", "project_id is required")
         if not command.permission:
             raise CommandError("FORBIDDEN", "an explicit permission is required")
+        self._permission_catalog.require(command.permission, command.permission_scope)
 
         with self._uow_factory() as tx:
             # Project anchor is the first business lock. Authorization reads that
