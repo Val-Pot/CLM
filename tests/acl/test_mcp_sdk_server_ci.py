@@ -381,6 +381,7 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.http_client = httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=self.app),
             base_url="http://127.0.0.1:8000",
+            headers={"Authorization": "Bearer alice-token"},
         )
         self.mcp_client = Client(streamable_http_client(
             "http://127.0.0.1:8000/mcp",
