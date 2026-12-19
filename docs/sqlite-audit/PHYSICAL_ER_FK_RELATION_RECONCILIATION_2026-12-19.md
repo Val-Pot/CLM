@@ -148,3 +148,36 @@ The schema has six source-specific UNIQUE constraints plus `ux_review_item_stage
 ### Boundary
 
 The targeted structures above do not complete the all-table PK/candidate-key/UNIQUE/CHECK/trigger reconciliation. B-02 remains OPEN. No DDL authorization is implied.
+
+
+## 9. Broader UNIQUE / CHECK inventory — active membership and participation
+
+A further targeted scan compared the active-identity requirements in Integrity Matrix §3 with the actual SQLite table declarations, explicit indexes and trigger names.
+
+### Confirmed missing declarative active-pair uniqueness
+
+| Table | Integrity Matrix requirement | Current SQLite schema | Disposition |
+|---|---|---|---|
+| `workspace_members` | At most one active row per `(workspace_id, user_id)` | No UNIQUE pair, no partial UNIQUE index on active rows, no generated active key, and no trigger enforcing the pair | GAP / NEEDS DECISION |
+| `project_participants` | At most one active row per `(project_id, user_id)` | Has UNIQUE `(project_id, project_participant_id)` for scoped references, but no active-pair uniqueness on `(project_id, user_id)`, no partial UNIQUE index/generated active key, and no trigger enforcing the pair | GAP / NEEDS DECISION |
+
+The current schema has ordinary lookup indexes on `(user_id, workspace_id)` and `(user_id, project_id)`; these are non-unique access paths and do not prevent duplicate active memberships/participations.
+
+This is distinct from temporal role assignments. The latter intentionally allow historical intervals and require an anchor + interval-overlap transaction check; simple pair uniqueness would be incorrect. The two gaps above concern the current active membership/participation identity specifically.
+
+### Required disposition
+
+For each table, choose and document one enforceable design:
+1. SQLite partial UNIQUE index with the active-status predicate, plus a MySQL 8.4 nullable generated active key + UNIQUE (or another engine-tested equivalent); or
+2. explicit command-only uniqueness, with mandatory serialization anchor, all write paths forced through the command boundary, and positive/negative concurrency tests on MySQL 8.4.
+
+Because these are identity invariants already stated in the Integrity Matrix, leaving them as ordinary non-unique indexes is not sufficient. Do not change the SQLite schema until the selected enforcement strategy is reconciled with the logical membership lifecycle and historical-row policy.
+
+### Updated B-02 disposition
+
+The targeted scan now identifies at least three concrete UNIQUE enforcement gaps:
+- WorkLogMeasurement: at most one full-inclusion (NULL quantity) row per WorkLog.
+- WorkspaceMember: at most one active row per Workspace/User.
+- ProjectParticipant: at most one active row per Project/User.
+
+B-02 remains OPEN. The full all-table UNIQUE/CHECK/trigger inventory and command-level test coverage are still incomplete.
