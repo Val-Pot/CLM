@@ -36,10 +36,20 @@ class RepositoryAccessContractTests(unittest.TestCase):
         return CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: self.db)).execute( actor=self.actor, project_id=self.project,
             permission_code="sample.write", project_ids=[self.project],
             resources={}, authorization_resolver=lambda *args: self.facts,
-            lock_backend_factory=lambda uow: NoopLocks(),
+            lock_backend_factory=lambda uow: self._assert_restricted_uow(uow),
             handler=handler, audit_writer=lambda context, result: None,
         )
 
+    def _assert_restricted_uow(self, uow):
+        self.assertFalse(hasattr(uow, "_commit"))
+        self.assertFalse(hasattr(uow, "_rollback"))
+        return self._NoopLocks()
+
+    class _NoopLocks(LockBackend):
+        def lock_project_anchor(self, project_id):
+            pass
+        def lock_resource(self, resource_type, resource_id):
+            pass
     def forged_context(self, uow):
         return CommandExecutionContext(
             actor=self.actor, project_id=self.project,
