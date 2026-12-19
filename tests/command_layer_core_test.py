@@ -480,6 +480,69 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
         self.assertFalse(hasattr(request, "actor_user_id"))
 
 
+    def test_dispatcher_enforces_own_subject_resolver_for_registered_command(self):
+        from tools.command_layer.core import CommandDefinition, CommandRegistry, CommandDispatcher, CommandRequest
+        db = sqlite3.connect(":memory:")
+        actor = ActorContext(self.actor_id)
+        own_participant = self.project
+        other_participant = bytes.fromhex("01890f3e7c027cc398c4dc0c0c07398f")
+        facts = AuthorizationFacts(
+            user_active=True, participant_active=True,
+            participant_id=own_participant, participant_user_id=self.actor_id,
+            participant_project_id=self.project, direct_grant_valid=True,
+            grant_project_id=self.project,
+            grant_permission_code="project.decision.acknowledge",
+        )
+        registry = CommandRegistry()
+        registry.register(CommandDefinition(
+            name="project.decision.acknowledge",
+            permission_code="project.decision.acknowledge",
+            lock_plan_resolver=lambda payload, actor, project: LockPlan.build([project]),
+            handler=lambda context, payload: "acknowledged",
+            own_subject_only=True,
+            subject_participant_id_resolver=lambda payload, actor, project: payload["subject_participant_id"],
+        ))
+        registry.freeze()
+        dispatcher = CommandDispatcher(
+            registry,
+            authorization_resolver=lambda *args: facts,
+            lock_backend_factory=lambda uow: type("Noop", (LockBackend,), {
+                "lock_project_anchor": lambda self, project_id: None,
+                "lock_resource": lambda self, resource_type, resource_id: None,
+            })(),
+            audit_writer=lambda context, result: None,
+        )
+
+        accepted = dispatcher.dispatch(
+            db,
+            CommandRequest("project.decision.acknowledge", self.project,
+                           {"subject_participant_id": own_participant}),
+            actor,
+        )
+        self.assertEqual(accepted, "acknowledged")
+
+        with self.assertRaises(CommandError) as denied:
+            dispatcher.dispatch(
+                db,
+                CommandRequest("project.decision.acknowledge", self.project,
+                               {"subject_participant_id": other_participant}),
+                actor,
+            )
+        self.assertEqual(denied.exception.code, "FORBIDDEN")
+        self.assertFalse(db.in_transaction)
+
+    def test_own_subject_command_requires_server_owned_subject_resolver(self):
+        from tools.command_layer.core import CommandDefinition
+        with self.assertRaises(ValueError):
+            CommandDefinition(
+                name="project.decision.acknowledge",
+                permission_code="project.decision.acknowledge",
+                lock_plan_resolver=lambda payload, actor, project: LockPlan.build([project]),
+                handler=lambda context, payload: None,
+                own_subject_only=True,
+            )
+
+
 class RepositoryUnitOfWorkContractTests(unittest.TestCase):
     def test_repository_uses_active_uow_without_transaction_controls(self):
         from tools.command_layer.core import UnitOfWorkRepository
