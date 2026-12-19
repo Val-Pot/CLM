@@ -1,0 +1,144 @@
+# CLM ACL Command Coverage Audit — 2026-12-19
+
+**Branch:** `physical/mysql-design`  
+**Status:** CI evidence register; not an ACL approval, seed approval, production-readiness claim, or authorization to add commands.
+
+## 1. Executive result
+
+The repository has a structurally validated permission catalogue and candidate role matrix, plus executable command-level authorization tests for the ordinary ProjectDecision slice. It does **not** yet have executable role-to-permission authorization coverage across the approved MVP command catalogue.
+
+The distinction matters:
+
+- Permission catalogue validation proves that 57 permission codes and their candidate role mappings are internally consistent.
+- The manifest remains `candidate`; effective seed generation is disabled.
+- Only one role grant is explicitly approved: `evidence.view` for `CONTRIBUTOR` with `OWN` scope.
+- ProjectDecision command fixtures use explicit in-memory direct grants. They do not prove role assignment → permission resolution.
+- A design matrix listing 93 authorization cases is not the same as 93 executable CI tests.
+
+Therefore ACL runtime readiness is **not established**.
+
+## 2. Evidence inspected
+
+- `docs/CLM_ACL_COMMAND_MATRIX_MVP.md`, especially §4.1–§4.6 and §2.53.
+- `docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md`, §§4–5.
+- `config/acl/acl-manifest.v1.json`.
+- `tools/acl/validate_seed_matrix.py`.
+- `tests/acl/test_seed_matrix.py`.
+- `tests/project_decision_command_query_contract_test.py`.
+- `tests/project_decision_mutation_reference_test.py`.
+- `tools/command_layer/core.py`.
+
+## 3. Measured coverage
+
+| Area | Evidence in CI | Result |
+|---|---|---|
+| Permission catalogue | Exact set equality between role matrix and manifest; 57 unique codes | Covered structurally |
+| Candidate role mapping | Scope, role set, grant type and policy constraints validated | Covered structurally, not approved/runtime |
+| Approved role grants | Manifest approval list contains one grant: `evidence.view / CONTRIBUTOR / OWN` | 1 approved grant only |
+| Seed activation | Manifest status is `candidate`; `effective_seed_generation=false` | Correctly disabled |
+| Role mapping authorization | No demonstrated runtime resolver deriving grants from active role assignments | Not covered |
+| Command registry fixed permission | ProjectDecision definitions bind permission server-side | Covered for the ProjectDecision slice |
+| Positive command authorization | ProjectDecision create, acknowledgement and supersession success paths use explicit fixture grants | Covered for this slice |
+| Missing exact grant | Create, acknowledgement and supersession denied without exact fixture grant | Covered for this slice |
+| Own-subject restriction | Acknowledgement resolves the participant row inside the transaction and denies another participant's row | Covered for this slice |
+| Project/query scope isolation | ProjectDecision Query rejects Project mismatch; cross-Project participants are rejected on create | Partially covered; command actor-scope matrix remains incomplete |
+| Delegation resolution | Core guard has delegation checks; no catalogue-wide command matrix coverage established | Partial / not established per command |
+| Role-assignment escalation and allowlists | Static manifest validator checks allowlists; command execution coverage across all role changes not established | Structural only |
+| Conflict-of-interest rules | Some domain smoke tests cover selected review/self-verification constraints | Not a complete ACL coverage substitute |
+| Audit authorization/read scope | Audit writer is exercised in command fixtures; full `audit.view` query authorization is not demonstrated by the ProjectDecision tests | Open |
+
+The permission catalogue's 57-code count is **not** a denominator for command coverage: several commands share one permission, some catalogue permissions are query-only, some operations are system-only, and some candidate operations are conditional or blocked. A valid command-coverage denominator must be generated from the approved command catalogue with each operation classified individually.
+
+## 4. Executable ProjectDecision authorization slice
+
+| Command / Query | Permission basis | Positive path | Negative path | Scope / subject checks |
+|---|---|---|---|---|
+| `project.decision.create` | `project.decision.create` | Successful atomic create with explicit grant | Missing exact grant → `FORBIDDEN` | Cross-Project participant rejected; ProjectDecision + snapshot + audit rollback |
+| `project.decision.supersede` | `project.decision.create` | Successful successor creation with explicit grant | Missing exact grant → `FORBIDDEN` | Same-Project/current predecessor, self/cycle/multiple successor constraints; multi-session MySQL proof remains outstanding |
+| `project.decision.acknowledge` | `project.decision.acknowledge` | Successful own-row acknowledgement with explicit grant | Missing exact grant → `FORBIDDEN` | Own participant row only; NOT_REQUIRED and invalid state rejected; idempotency and response history tested in CI reference |
+| `project.decision.list` | `project.decision.view` | Query succeeds with explicit read grant | Create grant alone does not authorize Query | Project mismatch denied |
+
+Relevant executable test locations:
+- `tests/project_decision_command_query_contract_test.py`: create denial, independent Query permission, own-row guard and Project mismatch.
+- `tests/project_decision_mutation_reference_test.py`: missing-grant denial for acknowledgement and supersession, own-row denial, idempotency and lifecycle cases.
+- `tools/command_layer/core.py`: server-owned `CommandDefinition.permission_code`, dispatcher and in-transaction own-subject resolver.
+
+These fixtures use explicit test grants. They do not seed or resolve real ProjectRoleAssignment / WorkspaceRoleAssignment records.
+
+## 5. Catalogue-wide gaps
+
+### 5.1 Ready-for-CI operations without demonstrated command-specific ACL tests
+
+The catalogue marks the following operations READY_FOR_CI_CONTRACT, but the inspected test suite does not establish a complete executable positive/negative authorization pair for each operation:
+
+- Workspace: `workspace.view`, `workspace.manage`.
+- Project: `project.create`, `project.view`, `project.metadata.manage`.
+- Delegation: `delegation.manage` create and revoke; delegated use must additionally prove original-grant and exact-scope checks.
+- Audit: `audit.view`.
+- Process profile: `project.process_profile.view`, `project.process_profile.manage`.
+- Agreement: `agreement.create`.
+- ContributionInput: `contribution_input.create_own`, `contribution_input.view_own`, `contribution_input.view_project`.
+
+This is a gap in the inspected command-specific evidence, not a claim that no related domain or schema tests exist.
+
+### 5.2 Conditional operations
+
+Conditional catalogue entries must not be counted as covered merely because their permission code exists in the manifest. They need explicit prerequisites and ACL tests before being promoted:
+- Workspace/Project membership transitions and role assignment.
+- Project archive.
+- Project participant listing.
+- Profile reassignment.
+- Agreement draft editing, party management, version publication and confirmation.
+- Evidence upload/attach.
+- WorkItem / WorkLog lifecycle and correction.
+- Measurement, verification, acceptance, recognition, valuation and Ledger posting/correction.
+
+### 5.3 Explicitly blocked, deferred or system-only
+
+These are not missing positive tests; they must remain non-executable or trusted-system-only:
+- Project arbitrary close/status transitions: `BLOCKED_DOMAIN`.
+- Agreement archive/close: `BLOCKED_ACL`.
+- ContributionInput edit/withdraw and Evidence detach/edit: `DEFERRED` / prohibited.
+- Governance voting workflows: deferred from first MVP slice.
+- Provisioning, catalog/seed mutation and AuditEvent append: trusted system/deployment/internal paths, not ordinary user commands.
+
+### 5.4 Allocation
+
+Allocation ACL is explicitly OPEN in the source decisions. Do not invent a permission or count Allocation as authorized by a nearby contribution permission. Its command coverage denominator stays excluded until the exact ACL decision is approved.
+
+## 6. Role-to-permission mapping is a separate blocker
+
+The current validator checks design consistency, including:
+- exact 57-code catalogue parity;
+- exact role-code set and scope compatibility;
+- no business grants for Platform Operator;
+- no base grants for Consultant;
+- Project Manager's restricted base grants;
+- elevated permissions being explicit;
+- delegation allowlist and role-assignment allowlists.
+
+It also deliberately rejects promotion while role grants remain unapproved and seed generation is disabled. The test suite confirms the manifest contains 157 pending mapping cells (41 candidate base mappings and 116 candidate explicit mappings) and exactly one approved grant.
+
+Consequences:
+1. A successful direct-grant command fixture proves only the command's guard behavior under supplied `AuthorizationFacts`.
+2. It does not prove that a user's current role assignments produce those facts correctly.
+3. It does not prove expiry, revocation, overlapping assignments, delegation source-grant validation or role-loss effects across all commands.
+4. The candidate role matrix must not be silently treated as the production seed.
+
+## 7. Required next CI increments
+
+Recommended order:
+
+1. **Build an operation-level catalogue register.** One row per operation, not one row per permission. Include status, exact permission/system basis, scope, own/object/delegation guards, and test references.
+2. **Add executable role resolver tests.** Resolve active role assignments and permission mappings using fixture data; test grant, no grant, inactive/expired assignment, wrong scope, revoked assignment and unknown permission. Keep candidate grants disabled unless separately approved.
+3. **Add command-specific allow/deny tests.** For each executable operation: authorized actor succeeds; missing permission is denied; wrong Project/Workspace is denied; own/object restrictions and conflict rules are checked where applicable.
+4. **Test Delegation separately.** Direct grant required for delegator, one transferable permission only, exact Project/object scope, active expiry, no self-delegation, no escalation.
+5. **Test role assignment separately.** Founder/PM allowlists, self-escalation denial, collective Founder changes and atomic audit.
+6. **Keep system-only and blocked operations in negative registry tests.** Verify ordinary user dispatch cannot invoke them.
+7. **Only after role mapping approval** enable the corresponding runtime/seed path. Do not infer approval from green structural CI.
+
+## 8. Current conclusion
+
+The CI has a useful, real authorization slice for ProjectDecision and a strong static ACL design validator. It does not yet provide catalog-wide command ACL coverage or runtime role-to-permission proof.
+
+The next useful implementation unit is not a blanket grant matrix. It is a small role-assignment-to-AuthorizationFacts resolver contract with tests against the currently approved grant set only, while preserving the candidate/disabled status of all unapproved mappings.
