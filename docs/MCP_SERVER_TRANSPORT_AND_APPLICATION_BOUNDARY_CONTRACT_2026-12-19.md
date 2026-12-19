@@ -233,3 +233,11 @@ SDK references:
 - Official SDK v2 changes and in-memory `Client(server)` testing: https://py.sdk.modelcontextprotocol.io/whats-new/
 - Official SDK Streamable HTTP ASGI app: https://py.sdk.modelcontextprotocol.io/run/asgi/
 - Official SDK transport runner and `stateless_http`: https://py.sdk.modelcontextprotocol.io/run/
+
+## 15. CI execution evidence
+
+- MCP SDK test commit: `adbcea4583d03a524bfcbe889e615dc001ba3737`.
+- GitHub Actions Run #420: https://github.com/Val-Pot/CLM/actions/runs/50528855770 — SUCCESS.
+- SDK suite: 6 tests passed; ACL suite: 112 tests passed.
+- The first run before the pinned SDK installation (Run #419) failed at import with `ModuleNotFoundError: No module named 'mcp'`; the workflow was corrected to install the pinned SDK before test discovery. No test was weakened or skipped to obtain the passing run.
+- A subsequent workflow-only commit adds `tools/mcp_server/**` to the workflow path filters so future changes to this scaffold trigger CI. Its run is being evaluated separately.
