@@ -326,3 +326,29 @@ CI evidence:
 - ACL discovery suite: 94 tests, all passed.
 
 No role grant approval, ACL manifest promotion, production adapter, DDL, or migration was performed. SQLite/no-op lock fixtures do not establish InnoDB concurrency safety.
+
+
+## 16. Delegated ContributionInput command CI reference
+
+Added a CI-only command handler and end-to-end dispatcher test:
+
+- `tools/command_layer/contribution_input.py`
+- `tests/acl/test_delegated_contribution_input_command.py`
+
+The reference command `contribution_input.create_for_other` runs through the shared CommandDispatcher and CommandExecutionPipeline. It:
+- accepts a target ProjectParticipant and ContributionType, but does not accept actor, submitter, Project, permission or Delegation identity from payload;
+- checks the target participant is active in the requested Project and the ContributionType is active;
+- records `project_participant_id` as the contribution owner and the authenticated actor as `submitted_by_user_id`;
+- appends `CONTRIBUTION_INPUT_CREATED_FOR_OTHER` AuditEvent with the actual actor and the Delegation ID;
+- keeps the business insert and AuditEvent in the same Unit of Work, with a forced audit failure proving rollback.
+
+The test exercises the real SQLite `delegations`, `contribution_inputs` and `audit_events` tables, the persisted Delegation reader, the shared authorization guard and dispatcher. Negative tests cover a wrong target, revoked Delegation and attempts to smuggle actor/Delegation fields in the payload.
+
+**Important limitation:** the fixture supplies the delegator's direct permission as a test resolver result and constructs the delegate's active authorization facts from controlled test records. It does not prove that the current role-assignment-to-permission resolver can issue either `delegation.manage` or `contribution_input.create_for_other`; both grants remain candidate/unapproved. It is not a production command, not a real MCP tool and not evidence of InnoDB concurrency safety. The handler is a CI reference and deliberately does not implement ContributionInputValue creation.
+
+CI evidence:
+- Command and test commit: `4e38617106b117881aece0f7f373f34bad89a572`.
+- Run #415: [SQLite schema validation](https://github.com/Val-Pot/CLM/actions/runs/50528082869) — SUCCESS.
+- ACL discovery suite: 99 tests, all passed.
+
+No ACL grant was approved, no production adapter or MCP server was created, and no DDL or migration was added.
