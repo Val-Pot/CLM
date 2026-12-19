@@ -637,18 +637,16 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 set(fixed_command_schema["properties"]),
                 {"project_id", "payload"},
             )
-            self.assertIn("value", fixed_command_schema["$defs"]["FixedRecordInput"]["properties"])
-            self.assertEqual(
-                fixed_command_schema["$defs"]["FixedRecordInput"]["additionalProperties"],
-                False,
-            )
+            payload_ref = fixed_command_schema["properties"]["payload"]["$ref"].split("/")[-1]
+            payload_schema = fixed_command_schema["$defs"][payload_ref]
+            self.assertIn("value", payload_schema["properties"])
+            self.assertEqual(payload_schema["additionalProperties"], False)
             self.assertIn("pattern", fixed_command_schema["properties"]["project_id"])
-            self.assertEqual(
-                fixed_query.input_schema["$defs"]["FixedWhoamiFilters"]["additionalProperties"],
-                false,
-            )
-            self.assertIn("output_schema", fixed_command.model_dump())
-            self.assertIn("output_schema", fixed_query.model_dump())
+            filters_ref = fixed_query.input_schema["properties"]["filters"]["$ref"].split("/")[-1]
+            filters_schema = fixed_query.input_schema["$defs"][filters_ref]
+            self.assertEqual(filters_schema["additionalProperties"], False)
+            self.assertIsNotNone(fixed_command.output_schema)
+            self.assertIsNotNone(fixed_query.output_schema)
 
     async def test_authenticated_mcp_command_uses_actor_context_and_shared_pipeline(self):
         async with await self._with_client("alice-token") as client:
