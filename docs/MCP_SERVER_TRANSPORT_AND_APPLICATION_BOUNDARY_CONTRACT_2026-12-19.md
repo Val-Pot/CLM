@@ -273,3 +273,49 @@ SDK implementation references:
 - ASGI application and lifecycle: https://py.sdk.modelcontextprotocol.io/run/asgi/
 - Official SDK Streamable HTTP Client transport: https://py.sdk.modelcontextprotocol.io/client/transports/
 - Official SDK HTTP/ASGI integration test pattern: https://github.com/modelcontextprotocol/python-sdk/blob/main/tests/docs_src/test_asgi.py
+
+## 17. CI-only MCP-to-application endpoint integration (2026-12-19)
+
+This section records the next CI-only integration step. It does not amend the production tool allow-list.
+
+### Implemented test bridge
+
+- `tools/mcp_server/ci_server.py` adds `create_ci_endpoint_test_server(command_endpoint, query_endpoint)`.
+- It registers exactly two deliberately test-named tools: `ci_test.command` and `ci_test.query`. They are not production MCP tools and are not registered by `create_ci_mcp_server()`, which still has an empty tool registry.
+- The official SDK injects its per-request `Context`. The bridge reads the authenticated `ActorContext` only from `ctx.request_context.request.scope["state"]["clm_actor"]`, which the bearer middleware placed in that individual HTTP request scope. It does not read actor identity from MCP arguments, payload, headers supplied by the client, or shared server state.
+- The command bridge constructs `CommandRequest` and calls the supplied `CommandEndpoint`; the endpoint uses the existing frozen `CommandRegistry`, `CommandDispatcher`, shared `CommandExecutionPipeline`, authorization resolver, lock backend, handler, and audit writer.
+- The query bridge constructs `QueryRequest` and calls the supplied `QueryEndpoint`; the endpoint uses the existing frozen `QueryRegistry`, `QueryDispatcher`, `QueryAccessGuard`, read-only SQLite session/repository, and `ReadModel`.
+- Both tools reject reserved identity/authorization fields recursively in payloads/filters: `actor`, `actor_id`, `actor_user_id`, `user_id`, `role`, `permission_code`, `service_identity`, and `trusted_identity`.
+- The MCP tool schemas do not include `actor` or `actor_user_id` parameters. Tool names are fixed by the CI fixture and actual command/query names are still resolved only through the server-owned frozen registries.
+
+### Executable integration evidence
+
+`tests/acl/test_mcp_sdk_server_ci.py` now exercises the entire path over the official SDK's Streamable HTTP client and the ASGI bearer middleware:
+
+1. Alice's verified bearer token becomes Alice's `ActorContext`; a named test command reaches the real CI `CommandEndpoint`, writes the command row and Audit row, and both rows contain Alice's authenticated internal User ID.
+2. Bob's authenticated request reaches the same command endpoint but fails the command ACL; neither business row nor Audit row is written.
+3. Alice's named query reaches the real CI `QueryEndpoint`, passes `QueryAccessGuard`, and returns a read model containing Alice's actor ID and a value read through the read-only repository.
+4. Bob's query is denied by the Query Layer access guard.
+5. An attempted nested `actor_user_id` payload override is rejected before command dispatch, with no business or audit write.
+6. Unregistered command/query names are rejected by the frozen application registries.
+7. `tools/list` exposes only the two `ci_test.*` fixture tools in this dedicated test server; the default server remains empty.
+
+Test fixture limitations are explicit:
+
+- The command-side authorization resolver and lock backend in this test use deterministic in-memory facts and a no-op lock recorder. This proves routing through the shared pipeline and its authorization guard, not production role-assignment resolution, DB-backed lock behavior, or InnoDB concurrency.
+- The command fixture uses a SQLite connection configured for SDK worker-thread execution. This is a CI test accommodation, not a production database connection policy.
+- Query integration uses a file-backed read-only SQLite database, not a production read-only MySQL principal.
+- The verifier remains a static test double; JWT/OAuth cryptographic verification and identity-provider integration are not implemented.
+- No production command/query tools are exposed; no ACL grant, MySQL DDL/migration, production runtime, or deployment decision is approved.
+
+### CI evidence
+
+- Endpoint bridge implementation: `650e9285c24b7ac68421006b49dae0174e4cd79d`.
+- SDK Context annotation correction: `c05ccf023e157eb373b4305e3f8ef1d4f938f5cf`.
+- Endpoint integration test implementation: `7a4dbd1b9b371de4dbf99dcced94366a5e187ff7`.
+- Explicit command ACL denial test: `ffe3f71efe961001bc9aebf50da46d95a42cee2a`.
+- GitHub Actions Run #427: https://github.com/Val-Pot/CLM/actions/runs/50530237604 — SUCCESS.
+- ACL discovery suite: 127 tests passed.
+- MCP SDK/HTTP suite: 21 tests passed.
+
+This section supersedes the earlier Section 14 statement that no CI command/query routing had yet been implemented. It does not supersede the production non-authorization in Sections 10–11 or the empty production tool allow-list.
