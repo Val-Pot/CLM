@@ -92,12 +92,17 @@ class ApprovedRolePermissionResolverTests(unittest.TestCase):
                                     "2026-12-19T12:00:00.000000Z")
         self.assertIsNone(self.resolve([assignment]))
 
-    def test_inactive_user_or_participant_or_workspace_membership_denies(self):
+    def test_inactive_user_or_project_participant_denies(self):
         assignment = RoleAssignment("CONTRIBUTOR", "PROJECT", PROJECT,
                                     "2026-12-01T00:00:00.000000Z")
-        for field in ("user_active", "participant_active", "workspace_member_active"):
+        for field in ("user_active", "participant_active"):
             with self.subTest(field=field):
                 self.assertIsNone(self.resolve([assignment], **{field: False}))
+
+    def test_project_role_does_not_require_workspace_membership(self):
+        assignment = RoleAssignment("CONTRIBUTOR", "PROJECT", PROJECT,
+                                    "2026-12-01T00:00:00.000000Z")
+        self.assertIsNotNone(self.resolve([assignment], workspace_member_active=False))
 
     def test_actor_or_participant_project_mismatch_denies(self):
         assignment = RoleAssignment("CONTRIBUTOR", "PROJECT", PROJECT,
