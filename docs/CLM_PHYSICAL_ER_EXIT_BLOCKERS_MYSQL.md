@@ -289,3 +289,14 @@ Consequences:
 - WorkLogCorrection allocation impact/remediation is specified and has deferred MySQL scenarios, but no production command implementation.
 
 **B-03 remains OPEN. PT-03 remains OPEN.** The next implementation work is command-boundary design and write-path implementation, not additional schema objects. No MySQL DDL or migrations were created or authorized.
+
+
+## 10. Command Layer architecture baseline — 2026-12-19
+
+The deployment-neutral Command Layer contract is recorded in `docs/sqlite-audit/CLM_COMMAND_LAYER_ARCHITECTURE_CONTRACT_2026-12-19.md`.
+
+It defines the only permitted business write path as delivery adapter → command handler → server-side authorization → Unit of Work → Project serialization/PT-03 lock coordinator → domain invariants → repositories → AuditEvent → commit. It explicitly prohibits adapter-owned business logic and direct business-table writes by application principals. It preserves the existing global lock order and does not add Allocation/AllocationLine to the persistent review-lock whitelist.
+
+The architecture separates existing `contribution.recognize` permission from Allocation operations. **Allocation ACL remains unresolved**; this document does not invent a permission or assume that contribution.recognize grants allocation authority. Runtime packaging/language, database grants, idempotency contracts and adapter error formats also remain open.
+
+**Status:** architecture baseline only. No runtime Command Layer code, MySQL DDL or migrations were created. B-03 and PT-03 remain OPEN until command implementations, ACL/bypass tests and MySQL 8.4 concurrency evidence exist.
