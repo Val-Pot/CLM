@@ -149,6 +149,24 @@ class MCPHTTPBearerBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json()["error"], "insufficient_scope")
 
+    async def test_identity_mapper_internal_failure_returns_safe_503(self):
+        mapper, verifier, _, _ = auth_fixture()
+        mapper.resolve = lambda identity: (_ for _ in ()).throw(
+            RuntimeError("private identity database connection detail")
+        )
+        app = create_ci_authenticated_streamable_http_app(
+            create_ci_mcp_server(), token_verifier=verifier, identity_mapper=mapper
+        )
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
+            base_url="http://127.0.0.1",
+            headers={"Authorization": "Bearer alice-token"},
+        ) as client:
+            response = await client.post("/mcp", json={})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["error"], "server_error")
+        self.assertNotIn("private identity database", response.text)
+
     async def test_bearer_token_in_query_string_is_not_accepted(self):
         mapper, verifier, _, _ = auth_fixture()
         app = create_ci_authenticated_streamable_http_app(
