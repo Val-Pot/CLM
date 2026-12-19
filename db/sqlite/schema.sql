@@ -290,17 +290,86 @@ CREATE TABLE IF NOT EXISTS contribution_inputs (
   FOREIGN KEY (submitted_by_user_id) REFERENCES users (user_id)
 );
 
+CREATE TABLE IF NOT EXISTS value_roles (
+  value_role TEXT COLLATE BINARY NOT NULL,
+  dimension_kind TEXT COLLATE BINARY NOT NULL CHECK (dimension_kind IN ('TIME','QUANTITY','CURRENCY')),
+  description TEXT NOT NULL,
+  PRIMARY KEY (value_role)
+);
+
+INSERT OR IGNORE INTO value_roles(value_role,dimension_kind,description) VALUES
+  ('EFFORT','TIME','Elapsed working time'),
+  ('QUANTITY','QUANTITY','Count of output objects or units'),
+  ('CONTRACTUAL_VALUE','CURRENCY','Agreed contractual value of a result'),
+  ('MONETARY_AMOUNT','CURRENCY','Actual monetary amount, expense or charge');
+
+CREATE TABLE IF NOT EXISTS unit_codes (
+  unit_code TEXT COLLATE BINARY NOT NULL,
+  dimension_kind TEXT COLLATE BINARY NOT NULL CHECK (dimension_kind IN ('TIME','QUANTITY','CURRENCY')),
+  is_currency INTEGER NOT NULL CHECK (is_currency IN (0,1)),
+  description TEXT NOT NULL,
+  PRIMARY KEY (unit_code),
+  CHECK ((dimension_kind='CURRENCY' AND is_currency=1) OR
+         (dimension_kind<>'CURRENCY' AND is_currency=0))
+);
+
+INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES
+  ('MIN','TIME',0,'Minute'),
+  ('HOUR','TIME',0,'Hour'),
+  ('UNIT','QUANTITY',0,'Counted unit'),
+  ('MAD','CURRENCY',1,'Moroccan dirham'),
+  ('EUR','CURRENCY',1,'Euro'),
+  ('USD','CURRENCY',1,'US dollar'),
+  ('RUB','CURRENCY',1,'Russian ruble');
+
 CREATE TABLE IF NOT EXISTS contribution_input_values (
   contribution_input_value_id BLOB NOT NULL CHECK (contribution_input_value_id IS NULL OR (typeof(contribution_input_value_id)='blob' AND length(contribution_input_value_id)=16)),
   contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16)),
   value TEXT NOT NULL,
-  unit TEXT COLLATE BINARY NOT NULL CHECK (unit IS NULL OR length(unit)<=64) CHECK (unit IS NULL OR unit NOT GLOB '*[^ -~]*'),
+  unit TEXT COLLATE BINARY CHECK (unit IS NULL OR (length(unit)<=64 AND unit NOT GLOB '*[^ -~]*')),
   value_role TEXT COLLATE BINARY NOT NULL CHECK (value_role IS NULL OR length(value_role)<=64) CHECK (value_role IS NULL OR value_role NOT GLOB '*[^ -~]*'),
   currency_code TEXT COLLATE BINARY CHECK (currency_code IS NULL OR (length(currency_code)=3 AND currency_code GLOB '[A-Z][A-Z][A-Z]')) CHECK (currency_code IS NULL OR currency_code NOT GLOB '*[^ -~]*') CHECK (currency_code IS NULL OR length(currency_code)<=3),
   PRIMARY KEY (contribution_input_value_id),
   UNIQUE (contribution_input_id, contribution_input_value_id),
-  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id)
+  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
+  FOREIGN KEY (value_role) REFERENCES value_roles (value_role),
+  FOREIGN KEY (unit) REFERENCES unit_codes (unit_code),
+  FOREIGN KEY (currency_code) REFERENCES unit_codes (unit_code),
+  CHECK ((unit IS NULL AND currency_code IS NOT NULL) OR
+         (unit IS NOT NULL AND currency_code IS NULL))
 );
+
+CREATE TRIGGER IF NOT EXISTS trg_contribution_input_values_domain_insert
+BEFORE INSERT ON contribution_input_values
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM value_roles vr
+  JOIN unit_codes uc ON uc.unit_code=COALESCE(NEW.unit,NEW.currency_code)
+  WHERE vr.value_role=NEW.value_role
+    AND vr.dimension_kind=uc.dimension_kind
+    AND ((vr.dimension_kind='CURRENCY' AND NEW.unit IS NULL AND NEW.currency_code IS NOT NULL AND uc.is_currency=1)
+      OR (vr.dimension_kind<>'CURRENCY' AND NEW.unit IS NOT NULL AND NEW.currency_code IS NULL AND uc.is_currency=0))
+)
+BEGIN
+  SELECT RAISE(ABORT,'invalid ContributionInputValue role/unit/currency domain');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_contribution_input_values_domain_update
+BEFORE UPDATE OF value_role,unit,currency_code ON contribution_input_values
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM value_roles vr
+  JOIN unit_codes uc ON uc.unit_code=COALESCE(NEW.unit,NEW.currency_code)
+  WHERE vr.value_role=NEW.value_role
+    AND vr.dimension_kind=uc.dimension_kind
+    AND ((vr.dimension_kind='CURRENCY' AND NEW.unit IS NULL AND NEW.currency_code IS NOT NULL AND uc.is_currency=1)
+      OR (vr.dimension_kind<>'CURRENCY' AND NEW.unit IS NOT NULL AND NEW.currency_code IS NULL AND uc.is_currency=0))
+)
+BEGIN
+  SELECT RAISE(ABORT,'invalid ContributionInputValue role/unit/currency domain');
+END;
 
 CREATE TABLE IF NOT EXISTS measurement_methods (
   measurement_method_id BLOB NOT NULL CHECK (measurement_method_id IS NULL OR (typeof(measurement_method_id)='blob' AND length(measurement_method_id)=16)),
