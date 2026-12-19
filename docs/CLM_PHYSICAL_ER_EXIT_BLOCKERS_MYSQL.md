@@ -22,9 +22,20 @@
 
 ### B-01 — актуальный inventory и reconciliation (P0)
 
-Снять текущие списки tables/views/indexes/triggers/columns/FK/CHECK из SQLite schema; разделить subject/supporting/technical structures; сверить с пятью physical table specs, catalogue, coverage matrix, integrity matrix и Decision Register. Обновить все старые counts и parity expectations. Отдельно классифицировать поздние ValueRole/UnitCode и Project lifecycle изменения.
+<badge>PARTIALLY CLOSED</badge>
 
-**Закрытие:** воспроизводимый inventory; все расхождения имеют источник и статус RESOLVED / OPEN / DEFERRED.
+Прямой inventory `db/sqlite/schema.sql` завершён и зафиксирован в `docs/sqlite-audit/SQLITE_SCHEMA_INVENTORY_2026-12-19.md`:
+- 58 CREATE TABLE; 471 column declarations; 344 table-level constraints;
+- 49 explicit CREATE INDEX; 31 CREATE TRIGGER; 0 CREATE VIEW;
+- classification: 53 catalogue subject tables + supporting `balance_types`, `value_roles`, `unit_codes` + technical `review_lock_registry` + candidate `project_status_transitions`;
+- of four newer candidate entities, only `project_status_transitions` is present; SelfAttestation and both Allocation tables are absent;
+- parity script's 454 fields remain the scope of five primary specs; 17 additional SQLite columns are 10 ProjectStatusTransition + 3 ValueRole + 4 UnitCode columns.
+
+Coverage matrix §6 has been updated to the current snapshot. The old 55-table / 454-total-column wording is superseded. The previous index matrix count (41 secondary + 6 conditional/generated unique = 47) differs from 49 explicit current SQLite indexes by two; the two ProjectStatusTransition indexes plausibly account for the difference, but B-11 still requires row-level index reconciliation.
+
+Remaining B-01 work: reconcile every inventory category and object against the five specs, catalogue, integrity matrix and Decision Register; refresh dependent inventory documents/scripts where their scope is stale; validate FK/CHECK/index/trigger semantics rather than relying on syntactic counts.
+
+**Закрытие:** reproducible inventory plus cross-document reconciliation; all discrepancies have source and RESOLVED / OPEN / DEFERRED status.
 
 Источники: `db/sqlite/schema.sql`; `docs/sqlite-audit/SQLITE_AUDIT_CURRENT_STATUS.md`; `docs/CLM_PHYSICAL_ENTITY_SPEC_COVERAGE_MATRIX_MYSQL.md`; `docs/CLM_PHYSICAL_ER_CATALOG_MYSQL.md`.
 
