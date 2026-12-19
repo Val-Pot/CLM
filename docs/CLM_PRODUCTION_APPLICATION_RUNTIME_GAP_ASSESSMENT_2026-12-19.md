@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-19  
 **Branch:** `physical/mysql-design`  
-**Status:** Stage A completed and verified; later production-runtime stages are deferred and are not part of the current work scope  
+**Status:** Stage A completed; SQLite CI contract hardening continues. Production-runtime stages are deferred and outside the current work scope.  
 **Basis:** Current repository tree and CI reference implementations
 
 ## 1. Purpose
@@ -195,11 +195,11 @@ Run #518 is not used as evidence for the persistence contract tests because thei
 
 **Scope note:** the SQLite command fixture deliberately uses caller-owned connections, while the SQLite read-only factory owns and closes its per-query connection. Production connection-pool ownership and cleanup semantics remain part of the MySQL adapter contract in Stage B; this CI run does not establish MySQL transaction or concurrency behavior.
 
-### Stage B — Deferred (not in current work scope)
+### Deferred production-runtime work (not in current work scope)
 
-No MySQL adapter work is authorized or being started as part of the current SQLite/CI task. The following items remain a future, separately agreed stage.
+No production database adapter work is authorized or being started as part of the current SQLite/CI task. The following items describe a separate future stage and are not the next implementation step.
 
-### Stage B — MySQL 8.4 persistence adapters
+#### Potential production persistence adapters
 
 1. Select and record the Python MySQL driver/runtime dependency through an explicit project decision.
 2. Implement connection pool lifecycle and typed configuration.
@@ -258,15 +258,14 @@ This stage does not:
 - modify DDL, migrations, seeds or the physical ER model;
 - select an identity provider or deployment platform.
 
-## 9. Next implementation task
+## 9. Next implementation task — SQLite CI contract hardening
 
-Stage A is complete and CI-verified. Proceed to Stage B: MySQL 8.4 persistence adapters, but first record an explicit driver/runtime choice. Do not implement against an assumed driver.
+Continue only with the existing SQLite CI reference implementation and its automated contract tests. Do not start production database adapters or change the database runtime as part of this work.
 
-Stage B begins with a bounded decision record covering:
-- Python MySQL driver and supported version;
-- connection pool library and ownership/cleanup semantics;
-- transaction isolation and session initialization;
-- mapping of MySQL errors to the existing stable application error taxonomy;
-- test environment for real MySQL 8.4, including two-session concurrency tests.
+The next bounded checks are:
+1. Verify transaction lifecycle failures at the application boundary, including failures while opening a Unit of Work and failures during context-manager cleanup.
+2. Verify that handler, audit and adapter failures cannot leak driver or infrastructure diagnostics through command/query delivery boundaries.
+3. Verify that every persistence contract test is collected and executed by the CI workflow.
+4. Keep SQLite-specific behavior explicitly labelled as CI/reference behavior; do not treat it as proof of production locking or concurrency semantics.
 
-After the driver choice is approved, implement the MySQL Unit of Work factory, lock backend and read-only session factory, then domain repositories for the first approved workflow. Do not change DDL, migrations, seeds, MCP transport or production allow-list in this step.
+No DDL, migrations, seeds, physical ER, production MCP allow-list or production runtime changes are included. Any separate production-runtime work requires a new explicit decision and is not implied by this assessment.
