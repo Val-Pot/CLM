@@ -6,7 +6,7 @@ SQLite BEGIN IMMEDIATE is deliberately not presented as a MySQL/InnoDB lock proo
 from __future__ import annotations
 
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import sqlite3
 from typing import Iterable, Mapping
 import uuid
@@ -335,6 +335,9 @@ class AuthorizationGuard:
         return delegation.delegation_id
 
 
+_PIPELINE_CONTEXT_CAPABILITY = object()
+
+
 @dataclass(frozen=True)
 class CommandExecutionContext:
     """Trusted execution context supplied to one named domain command."""
@@ -344,6 +347,14 @@ class CommandExecutionContext:
     permission_code: str
     delegation_id: bytes | None
     unit_of_work: SQLiteUnitOfWork
+    _pipeline_capability: object | None = field(default=None, repr=False, compare=False)
+
+
+def _is_pipeline_authorized_context(context: CommandExecutionContext) -> bool:
+    """Internal CI contract marker; Python privacy is not a security boundary."""
+    return (isinstance(context, CommandExecutionContext)
+            and context._pipeline_capability is _PIPELINE_CONTEXT_CAPABILITY
+            and context.unit_of_work.active)
 
 
 class CommandExecutionPipeline:
@@ -410,6 +421,7 @@ class CommandExecutionPipeline:
                 permission_code=permission_code,
                 delegation_id=delegation_id,
                 unit_of_work=uow,
+                _pipeline_capability=_PIPELINE_CONTEXT_CAPABILITY,
             )
             try:
                 result = handler(context)
@@ -544,3 +556,20 @@ class CommandDispatcher:
             own_subject_only=definition.own_subject_only,
             delegation_allowed=definition.delegation_allowed,
         )
+
+
+class CommandEndpoint:
+    """Delivery-facing façade exposing registered command dispatch only.
+
+    The connection and dispatcher remain implementation details. This is an
+    application-boundary convention, not hostile-code isolation in Python.
+    """
+
+    def __init__(self, connection: sqlite3.Connection, dispatcher: CommandDispatcher):
+        if not isinstance(dispatcher, CommandDispatcher):
+            raise CommandError("INVALID_REQUEST", "a CommandDispatcher is required")
+        self.__connection = connection
+        self.__dispatcher = dispatcher
+
+    def handle(self, request: CommandRequest, actor: ActorContext):
+        return self.__dispatcher.dispatch(self.__connection, request, actor)
