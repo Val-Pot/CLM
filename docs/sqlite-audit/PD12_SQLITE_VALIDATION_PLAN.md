@@ -96,3 +96,16 @@ The scalar pool, AgreementContributionRule storage, exact InputValue binding and
 - Tests listed in §3 are implemented against actual schema tables, not substitute temporary tables.
 - The full SQLite workflow passes on the commit containing the schema and test changes.
 - The report separates PASS, OPEN, and NOT TESTABLE IN SQLITE.
+
+
+## 7. Structural proposals pending user confirmation
+
+The following candidate rules are recommended for SQLite implementation but are not yet user-approved:
+- Allocation series identity is `(project_id, work_item_id)`; one effective CONFIRMED Allocation maximum per WorkItem.
+- Remove stored `allocation_ratio`; derive it for display from `allocated_value / total_value`.
+- Do not persist remainder or carry it forward; derive `total_value - SUM(allocated_value)` exactly for the current Allocation version.
+- Require exact unit/currency code equality; no conversion inside MVP.
+- Use canonical decimal TEXT in SQLite and Python `Decimal` for all arithmetic; never use SQLite REAL.
+- Do not choose numeric magnitude/scale limits until the permitted value_role and unit/currency domains are enumerated.
+
+These proposals must not be translated into DDL until the user confirms them and the missing code-domain inventory is reconciled.
