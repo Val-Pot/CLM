@@ -181,3 +181,43 @@ For each affected line, exactly one append-only AuditEvent decision is required.
 Review-open persists one system-authored `work_log_correction.allocation_source.discovered` AuditEvent per effective CONFIRMED AllocationLine in the affected closure. These events form the immutable discovery snapshot; Reviewer decision events are separate. Close checks decisions against the snapshot.
 
 Normal allocation writes against a ContributionInput in active correction review are blocked. The only exception is an explicit remediation command linked to the same correction and an existing `impact_detected` decision. It may supersede/withdraw the affected effective Allocation and create a replacement version, using Project anchor and existing PT-03 InputValue locks and producing its own audit event. Replacement lines do not enter the original snapshot. Close requires every snapshot line to have one decision and every impact-detected source Allocation to be superseded or withdrawn.
+
+
+## 14. SQLite-stage closure proposals for remaining structural semantics
+
+The following are design proposals for the SQLite stage, not user-approved business decisions. They are intended to remove avoidable ambiguity before adding the candidate tables.
+
+### 14.1 Allocation series identity
+
+**Proposal:** one Allocation series is identified by `(project_id, work_item_id)`. The WorkItem is the result-series anchor because MVP explicitly permits only one scalar pool per WorkItem and does not introduce a parent/component grouping. `allocation_version_no` is monotonically increasing within that pair; `supersedes_allocation_id` must point to the immediately preceding effective version in the same pair. At most one Allocation may have status CONFIRMED for a pair. A revision creates a new DRAFT version, then confirmation atomically changes the predecessor to SUPERSEDED and the new version to CONFIRMED. Withdrawal leaves no effective CONFIRMED version. No parallel allocation series for the same WorkItem.
+
+This proposal makes the existing WorkItem key the series identity and avoids an extra series entity/table.
+
+### 14.2 Allocation ratio
+
+**Proposal:** remove `allocation_ratio` from the MVP physical model. `allocated_value` is the only canonical allocation magnitude. A percentage/ratio can be calculated for display as `allocated_value / total_value` using exact Decimal arithmetic; it is not separately stored and cannot diverge through rounding. If a contractual percentage is later needed independently of the absolute allocated value, it is a separate product extension with explicit rounding semantics.
+
+### 14.3 Remainder
+
+**Proposal:** do not persist a remainder column or create a carry-forward object in MVP. When `full_allocation_required=FALSE`, the remainder is the derived exact value `total_value - SUM(allocated_value)` for the confirmed Allocation version. It must be non-negative and may be displayed/reported, but it is not automatically transferred to another WorkItem or Allocation version. When `full_allocation_required=TRUE`, the derived remainder must equal zero at confirmation. A revision recomputes the remainder from its own total and lines; no carry-forward.
+
+This satisfies explicit visibility without storing a second mutable amount that can disagree with the aggregate.
+
+### 14.4 Unit/currency equality
+
+**Proposal:** no conversion is performed inside PD-12 MVP. Every AllocationLine's exact source InputValue must match the AgreementContributionRule's selected `allocation_value_role` and `allocation_unit_or_currency` byte-for-byte. Currency values use the existing ISO 4217 three-letter `currency_code`; quantity/other units use the existing `unit` code. The rule's one scalar code must be interpreted according to its selected value_role. No implicit conversion, normalization alias or mixed unit/currency pool is allowed.
+
+This proposal still depends on confirming the allowed `value_role` code domain and the unit-code inventory. The current source says the value_role catalogue needs clarification; no list of permitted codes is inferred here.
+
+### 14.5 Numeric representation
+
+SQLite stores `total_value`, `allocated_value`, and source `ContributionInputValue.value` as canonical decimal TEXT. Every comparison, sum, ratio display and remainder calculation in tests/commands uses Python `Decimal`; SQLite `REAL` is forbidden. Reject non-canonical strings, exponent notation, NaN/Infinity, excess fractional digits and unsupported magnitude in the application command predicate. Exact maximum magnitude/scale remain dependent on the approved semantic/unit domain; no p/s is invented.
+
+### 14.6 Required user checkpoint
+
+Before schema inclusion, confirm or change these proposals:
+1. WorkItem is the sole Allocation series identity; no parallel series for the same WorkItem.
+2. Remove stored allocation_ratio; derive display ratio from allocated_value/total_value.
+3. Derive remainder; do not store or carry it forward.
+4. Exact unit/currency code equality; no conversions in MVP.
+5. Confirm the allowed value_role codes and unit catalogue before numeric bounds are fixed.
