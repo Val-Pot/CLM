@@ -5,9 +5,7 @@ SQLite BEGIN IMMEDIATE is deliberately not presented as a MySQL/InnoDB lock proo
 """
 from __future__ import annotations
 
-from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-import sqlite3
 from typing import Iterable, Mapping
 
 from .persistence import UnitOfWork, UnitOfWorkFactory
@@ -99,82 +97,6 @@ class LockPlan:
         for resource_type in LOCK_ORDER:
             sequence.extend((resource_type, resource_id) for resource_id in self.resources[resource_type])
         return tuple(sequence)
-
-
-class SQLiteUnitOfWork(AbstractContextManager["SQLiteUnitOfWork"]):
-    """SQLite CI transaction owner; repositories receive only statement methods.
-
-    BEGIN IMMEDIATE serializes SQLite writers; it does not emulate SELECT FOR UPDATE
-    or establish InnoDB concurrency correctness. Transaction completion is private
-    to the command runner; application handlers and repositories cannot commit.
-    """
-
-    def __init__(self, connection: sqlite3.Connection):
-        self.__connection = connection
-        self.__active = False
-        self.__committed = False
-
-    @property
-    def active(self) -> bool:
-        return self.__active
-
-    def __enter__(self) -> "SQLiteUnitOfWork":
-        if self.__connection.in_transaction:
-            raise CommandError("STATE_CONFLICT", "connection already has an active transaction")
-        self.__connection.execute("BEGIN IMMEDIATE")
-        self.__active = True
-        return self
-
-    def execute(self, sql: str, parameters=()):
-        if not self.__active:
-            raise CommandError("STATE_CONFLICT", "repository access requires an active Unit of Work")
-        return self.__connection.execute(sql, parameters)
-
-    def executemany(self, sql: str, parameters):
-        if not self.__active:
-            raise CommandError("STATE_CONFLICT", "repository access requires an active Unit of Work")
-        return self.__connection.executemany(sql, parameters)
-
-    def _commit(self) -> None:
-        if not self.__active or self.__committed:
-            raise CommandError("STATE_CONFLICT", "unit of work is not active")
-        self.__connection.commit()
-        self.__committed = True
-        self.__active = False
-
-    def _rollback(self) -> None:
-        if self.__active:
-            self.__connection.rollback()
-            self.__active = False
-
-    def __exit__(self, exc_type, exc, traceback) -> bool:
-        if exc_type is not None or not self.__committed:
-            self._rollback()
-        return False
-
-
-class UnitOfWorkRepository:
-    """Base for CI repositories; uses the active UoW and never owns its lifecycle."""
-
-    def __init__(self, unit_of_work: UnitOfWork):
-        if not isinstance(unit_of_work, UnitOfWork) or not unit_of_work.active:
-            raise CommandError("STATE_CONFLICT", "repository requires an active Unit of Work")
-        self._uow = unit_of_work
-
-    def execute(self, sql: str, parameters=()):
-        return self._uow.execute(sql, parameters)
-
-    def executemany(self, sql: str, parameters):
-        return self._uow.executemany(sql, parameters)
-
-
-def run_in_unit_of_work(connection: sqlite3.Connection, operation):
-    """Execute one command callback atomically; only this runner commits."""
-    with SQLiteUnitOfWork(connection) as uow:
-        result = operation(uow)
-        uow._commit()
-        return result
-
 
 
 class LockBackend:
