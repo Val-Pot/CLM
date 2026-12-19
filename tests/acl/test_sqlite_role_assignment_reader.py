@@ -114,7 +114,6 @@ class SQLiteRoleAssignmentReaderIntegrationTests(unittest.TestCase):
             return row[0]
 
         result = pipeline.execute(
-            self.db,
             actor=self.actor,
             project_id=self.project,
             permission_code=permission,
