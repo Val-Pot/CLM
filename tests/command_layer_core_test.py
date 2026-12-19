@@ -389,5 +389,96 @@ class CommandLayerCoreTests(unittest.TestCase):
 
 
 
+class CommandRegistryDispatcherTests(unittest.TestCase):
+    def setUp(self):
+        self.project = bytes.fromhex("01890f3e7c007cc398c4dc0c0c07398f")
+        self.actor_id = bytes.fromhex("01890f3e7c017cc398c4dc0c0c07398f")
+
+    def _definition(self, handler=None):
+        from tools.command_layer.core import CommandDefinition
+        return CommandDefinition(
+            name="contribution_input.create",
+            permission_code="contribution_input.create_own",
+            lock_plan_resolver=lambda payload, actor, project: LockPlan.build([project]),
+            handler=handler or (lambda context, payload: payload["value"]),
+        )
+
+    def test_registry_rejects_duplicate_and_mutation_after_freeze(self):
+        from tools.command_layer.core import CommandRegistry
+        registry = CommandRegistry()
+        registry.register(self._definition())
+        with self.assertRaises(CommandError) as duplicate:
+            registry.register(self._definition())
+        self.assertEqual(duplicate.exception.code, "STATE_CONFLICT")
+        registry.freeze()
+        with self.assertRaises(CommandError) as frozen:
+            registry.register(self._definition())
+        self.assertEqual(frozen.exception.code, "STATE_CONFLICT")
+
+    def test_dispatcher_uses_registered_permission_and_shared_pipeline(self):
+        from tools.command_layer.core import CommandRegistry, CommandDispatcher, CommandRequest
+        db = sqlite3.connect(":memory:")
+        actor = ActorContext(self.actor_id)
+        facts = AuthorizationFacts(
+            user_active=True, participant_active=True,
+            participant_id=self.project, participant_user_id=self.actor_id,
+            participant_project_id=self.project, direct_grant_valid=True,
+            grant_project_id=self.project,
+            grant_permission_code="contribution_input.create_own",
+        )
+        events = []
+
+        class Recorder(LockBackend):
+            def lock_project_anchor(self, project_id):
+                events.append("project")
+            def lock_resource(self, resource_type, resource_id):
+                events.append("resource")
+
+        registry = CommandRegistry()
+        registry.register(self._definition(
+            lambda context, payload: events.append(("handler", payload["value"])) or "created"
+        ))
+        registry.freeze()
+        dispatcher = CommandDispatcher(
+            registry,
+            authorization_resolver=lambda *args: events.append("authorization") or facts,
+            lock_backend_factory=lambda uow: Recorder(),
+            audit_writer=lambda context, result: events.append(("audit", result)),
+        )
+        request = CommandRequest(
+            command_name="contribution_input.create",
+            project_id=self.project,
+            payload={"value": "sample", "permission_code": "forged.permission"},
+        )
+        result = dispatcher.dispatch(db, request, actor)
+        self.assertEqual(result, "created")
+        self.assertEqual(events, [
+            "project", "authorization", ("handler", "sample"), ("audit", "created")
+        ])
+
+    def test_dispatcher_rejects_unregistered_command_before_transaction(self):
+        from tools.command_layer.core import CommandRegistry, CommandDispatcher, CommandRequest
+        db = sqlite3.connect(":memory:")
+        registry = CommandRegistry()
+        registry.freeze()
+        dispatcher = CommandDispatcher(
+            registry,
+            authorization_resolver=lambda *args: None,
+            lock_backend_factory=lambda uow: None,
+            audit_writer=lambda context, result: None,
+        )
+        request = CommandRequest("unknown.command", self.project, {})
+        with self.assertRaises(CommandError) as failure:
+            dispatcher.dispatch(db, request, ActorContext(self.actor_id))
+        self.assertEqual(failure.exception.code, "INVALID_REQUEST")
+        self.assertFalse(db.in_transaction)
+
+    def test_command_request_does_not_accept_trusted_actor_as_field(self):
+        from tools.command_layer.core import CommandRequest
+        request = CommandRequest("x.y", self.project, {"actor_user_id": self.actor_id})
+        self.assertEqual(request.payload["actor_user_id"], self.actor_id)
+        self.assertFalse(hasattr(request, "actor_user_id"))
+
+
 if __name__ == "__main__":
     unittest.main()
