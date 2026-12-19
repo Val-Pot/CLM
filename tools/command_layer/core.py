@@ -1,7 +1,7 @@
-"""CI reference primitives for the CLM Command Layer.
+"""Persistence-neutral CI reference primitives for the CLM Command Layer.
 
-This module is a test/reference implementation, not a production database adapter.
-SQLite BEGIN IMMEDIATE is deliberately not presented as a MySQL/InnoDB lock proof.
+Concrete transaction and locking semantics are supplied by persistence adapters.
+SQLite CI behavior is not presented as a MySQL/InnoDB lock proof.
 """
 from __future__ import annotations
 
