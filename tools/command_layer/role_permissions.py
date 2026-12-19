@@ -11,7 +11,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Mapping
 
-from core import ActorContext, AuthorizationFacts, CommandError
+try:
+    # Package import keeps the resolver on the same core class identities as
+    # MCP/application code; direct CI scripts retain the legacy top-level import.
+    from .core import ActorContext, AuthorizationFacts, CommandError
+except ImportError:
+    from core import ActorContext, AuthorizationFacts, CommandError
 
 
 @dataclass(frozen=True)
