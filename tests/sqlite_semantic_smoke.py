@@ -1026,7 +1026,7 @@ fk_must_reject("Contribution invalid status",contrib_sql,(bytes([255])*16,fk_pro
 # ContributionSource value identity and all-or-none allocation shape.
 value_a,value_b=bytes([1])*16,bytes([2])*16
 for value_id,input_id,val in ((value_a,fk_input,"10"),(value_b,fk_input_2,"20")):
-    fk_db.execute("INSERT INTO contribution_input_values(contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code) VALUES(?,?,?,?,?,?)",(value_id,input_id,val,"HOUR","WORK","EUR"))
+    fk_db.execute("INSERT INTO contribution_input_values(contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code) VALUES(?,?,?,?,?,?)",(value_id,input_id,val,"HOUR","EFFORT",None))
 source_sql="""INSERT INTO contribution_sources
 (contribution_source_id,contribution_id,contribution_input_id,contribution_input_value_id,allocated_value,unit,source_role)
 VALUES(?,?,?,?,?,?,?)"""
