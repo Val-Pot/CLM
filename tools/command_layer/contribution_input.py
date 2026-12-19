@@ -1,4 +1,5 @@
 """CI-only ContributionInput command reference; not production runtime code."""
+from collections.abc import Mapping
 from dataclasses import dataclass
 import json
 
@@ -48,7 +49,7 @@ class CreateContributionInputForOther:
     def __call__(self, context, payload):
         if not _is_pipeline_authorized_context(context):
             raise CommandError("FORBIDDEN", "pipeline-authorized context is required")
-        if not isinstance(payload, dict):
+        if not isinstance(payload, Mapping):
             raise CommandError("INVALID_REQUEST", "payload must be an object")
         allowed = {
             "project_participant_id", "contribution_type_id", "input_kind",
