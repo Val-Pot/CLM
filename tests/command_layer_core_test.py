@@ -6,6 +6,7 @@ from tools.command_layer.core import (
     ActorContext,
     AuthorizationFacts,
     AuthorizationGuard,
+    CommandExecutionPipeline,
     DelegationFacts,
     CommandError,
     ERROR_CODES,
@@ -232,6 +233,158 @@ class CommandLayerCoreTests(unittest.TestCase):
             AuthorizationGuard().require(
                 actor, self.project_a, "contribution_input.create_for_other", facts,
                 delegation_allowed=True,
+            )
+
+
+
+    def test_execution_pipeline_orders_project_auth_typed_lock_handler_audit_commit(self):
+        db = sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE business_rows (value TEXT NOT NULL)")
+        db.execute("CREATE TABLE audit_rows (value TEXT NOT NULL)")
+        events = []
+        actor = ActorContext(self.project_a)
+        facts = AuthorizationFacts(
+            user_active=True, participant_active=True,
+            participant_id=self.project_b, participant_user_id=self.project_a,
+            participant_project_id=self.project_a, direct_grant_valid=True,
+            grant_project_id=self.project_a,
+            grant_permission_code="contribution_input.create_own",
+        )
+
+        class Recorder(LockBackend):
+            def lock_project_anchor(self, project_id):
+                events.append(("project_lock", project_id))
+            def lock_resource(self, resource_type, resource_id):
+                events.append(("resource_lock", resource_type, resource_id))
+
+        def resolve(uow, resolved_actor, project_id, permission):
+            events.append(("authorization", permission))
+            return facts
+
+        def handler(context):
+            events.append(("handler", context.delegation_id))
+            context.unit_of_work.connection.execute(
+                "INSERT INTO business_rows(value) VALUES ('created')"
+            )
+            return "ok"
+
+        def audit(context, result):
+            events.append(("audit", result))
+            context.unit_of_work.connection.execute(
+                "INSERT INTO audit_rows(value) VALUES (?)", (result,)
+            )
+
+        result = CommandExecutionPipeline().execute(
+            db, actor=actor, project_id=self.project_a,
+            permission_code="contribution_input.create_own",
+            project_ids=[self.project_a],
+            resources={"ContributionInput": [self.input_a]},
+            authorization_resolver=resolve,
+            lock_backend_factory=lambda uow: Recorder(),
+            handler=handler, audit_writer=audit,
+        )
+        self.assertEqual(result, "ok")
+        self.assertEqual([event[0] for event in events],
+                         ["project_lock", "authorization", "resource_lock", "handler", "audit"])
+        self.assertEqual(db.execute("SELECT value FROM business_rows").fetchall(), [("created",)])
+        self.assertEqual(db.execute("SELECT value FROM audit_rows").fetchall(), [("ok",)])
+
+    def test_execution_pipeline_denial_rolls_back_and_skips_typed_lock_and_audit(self):
+        db = sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE business_rows (value TEXT NOT NULL)")
+        events = []
+        actor = ActorContext(self.project_a)
+        denied = AuthorizationFacts(
+            user_active=True, participant_active=False,
+            participant_id=self.project_b, participant_user_id=self.project_a,
+            participant_project_id=self.project_a, direct_grant_valid=True,
+            grant_project_id=self.project_a,
+            grant_permission_code="contribution_input.create_own",
+        )
+
+        class Recorder(LockBackend):
+            def lock_project_anchor(self, project_id):
+                events.append("project_lock")
+            def lock_resource(self, resource_type, resource_id):
+                events.append("resource_lock")
+
+        def resolve(uow, resolved_actor, project_id, permission):
+            events.append("authorization")
+            return denied
+
+        def handler(context):
+            events.append("handler")
+            context.unit_of_work.connection.execute(
+                "INSERT INTO business_rows(value) VALUES ('should rollback')"
+            )
+
+        def audit(context, result):
+            events.append("audit")
+
+        with self.assertRaises(CommandError):
+            CommandExecutionPipeline().execute(
+                db, actor=actor, project_id=self.project_a,
+                permission_code="contribution_input.create_own",
+                project_ids=[self.project_a],
+                resources={"ContributionInput": [self.input_a]},
+                authorization_resolver=resolve,
+                lock_backend_factory=lambda uow: Recorder(),
+                handler=handler, audit_writer=audit,
+            )
+        self.assertEqual(events, ["project_lock", "authorization"])
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM business_rows").fetchone()[0], 0)
+
+    def test_execution_pipeline_rolls_back_business_write_if_audit_fails(self):
+        db = sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE business_rows (value TEXT NOT NULL)")
+        actor = ActorContext(self.project_a)
+        facts = AuthorizationFacts(
+            user_active=True, participant_active=True,
+            participant_id=self.project_b, participant_user_id=self.project_a,
+            participant_project_id=self.project_a, direct_grant_valid=True,
+            grant_project_id=self.project_a,
+            grant_permission_code="contribution_input.create_own",
+        )
+
+        class Recorder(LockBackend):
+            def lock_project_anchor(self, project_id):
+                pass
+            def lock_resource(self, resource_type, resource_id):
+                pass
+
+        def handler(context):
+            context.unit_of_work.connection.execute(
+                "INSERT INTO business_rows(value) VALUES ('must rollback')"
+            )
+            return "result"
+
+        def failing_audit(context, result):
+            raise RuntimeError("audit unavailable")
+
+        with self.assertRaises(CommandError) as failure:
+            CommandExecutionPipeline().execute(
+                db, actor=actor, project_id=self.project_a,
+                permission_code="contribution_input.create_own",
+                project_ids=[self.project_a],
+                resources={},
+                authorization_resolver=lambda *args: facts,
+                lock_backend_factory=lambda uow: Recorder(),
+                handler=handler, audit_writer=failing_audit,
+            )
+        self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM business_rows").fetchone()[0], 0)
+
+    def test_execution_pipeline_requires_authorization_project_anchor(self):
+        db = sqlite3.connect(":memory:")
+        actor = ActorContext(self.project_a)
+        with self.assertRaises(CommandError):
+            CommandExecutionPipeline().execute(
+                db, actor=actor, project_id=self.project_a,
+                permission_code="contribution_input.create_own",
+                project_ids=[self.project_b], resources={},
+                authorization_resolver=lambda *args: None,
+                lock_backend_factory=lambda uow: None,
+                handler=lambda context: None, audit_writer=lambda context, result: None,
             )
 
 
