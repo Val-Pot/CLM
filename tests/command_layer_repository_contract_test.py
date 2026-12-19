@@ -127,6 +127,27 @@ class RepositoryAccessContractTests(unittest.TestCase):
         with self.assertRaises(CommandError):
             WriteRepository(self.forged_context(uow))
 
+    def test_unexpected_lock_plan_resolver_error_is_sanitized(self):
+        registry = CommandRegistry()
+        def broken_resolver(*args):
+            raise RuntimeError("sensitive lock planning details")
+        registry.register(CommandDefinition(
+            name="sample.write", permission_code="sample.write",
+            lock_plan_resolver=broken_resolver, handler=lambda *args: None,
+        ))
+        registry.freeze()
+        dispatcher = CommandDispatcher(
+            registry,
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
+            authorization_resolver=lambda *args: self.facts,
+            lock_backend_factory=lambda uow: self._NoopLocks(),
+            audit_writer=lambda context, result: None,
+        )
+        with self.assertRaises(CommandError) as failure:
+            dispatcher.dispatch(CommandRequest("sample.write", self.project, {}), self.actor)
+        self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
+        self.assertNotIn("sensitive lock planning details", str(failure.exception))
+
     def test_delivery_endpoint_exposes_only_command_handle(self):
         registry = CommandRegistry()
         registry.register(CommandDefinition(
