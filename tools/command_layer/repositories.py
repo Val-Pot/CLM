@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Iterable
 
-from .core import CommandError, CommandExecutionContext, SQLiteUnitOfWork
+from .core import (CommandError, CommandExecutionContext, SQLiteUnitOfWork, _is_pipeline_authorized_context)
 
 
 class _RepositoryBase:
@@ -40,8 +40,8 @@ class WriteRepository(ReadRepository):
     """
 
     def __init__(self, context: CommandExecutionContext):
-        if not isinstance(context, CommandExecutionContext):
-            raise CommandError("FORBIDDEN", "write repository requires command execution context")
+        if not _is_pipeline_authorized_context(context):
+            raise CommandError("FORBIDDEN", "write repository requires an active context issued by CommandExecutionPipeline")
         super().__init__(context.unit_of_work)
         self._context = context
 
