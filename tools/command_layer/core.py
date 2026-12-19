@@ -165,10 +165,18 @@ class LockCoordinator:
     def acquire(self, plan: LockPlan, backend: LockBackend) -> None:
         if not isinstance(plan, LockPlan):
             raise CommandError("INVALID_REQUEST", "a validated LockPlan is required")
-        # All Project anchors are acquired first, in canonical byte order.
+        self.acquire_project_anchors(plan, backend)
+        self.acquire_resources(plan, backend)
+
+    def acquire_project_anchors(self, plan: LockPlan, backend: LockBackend) -> None:
+        if not isinstance(plan, LockPlan):
+            raise CommandError("INVALID_REQUEST", "a validated LockPlan is required")
         for project_id in plan.project_ids:
             backend.lock_project_anchor(project_id)
-        # Then each typed resource class, with IDs already deduplicated and sorted.
+
+    def acquire_resources(self, plan: LockPlan, backend: LockBackend) -> None:
+        if not isinstance(plan, LockPlan):
+            raise CommandError("INVALID_REQUEST", "a validated LockPlan is required")
         for resource_type in LOCK_ORDER:
             for resource_id in plan.resources[resource_type]:
                 backend.lock_resource(resource_type, resource_id)
@@ -295,3 +303,90 @@ class AuthorizationGuard:
         if object_id is not None and delegation.object_id is None:
             raise CommandError("FORBIDDEN", "object-scoped command requires object-scoped delegation")
         return delegation.delegation_id
+
+
+@dataclass(frozen=True)
+class CommandExecutionContext:
+    """Trusted execution context supplied to one named domain command."""
+
+    actor: ActorContext
+    project_id: bytes
+    permission_code: str
+    delegation_id: bytes | None
+    unit_of_work: SQLiteUnitOfWork
+
+
+class CommandExecutionPipeline:
+    """Shared CI reference orchestration for one atomic application command.
+
+    Callback contracts:
+      authorization_resolver(uow, actor, project_id, permission_code) -> AuthorizationFacts
+      lock_backend_factory(uow) -> LockBackend
+      handler(context) -> result
+      audit_writer(context, result) -> None
+
+    Project anchors are locked before authorization reads. Typed locks are acquired
+    only after authorization succeeds. The audit callback runs before commit.
+    """
+
+    def __init__(self, authorization_guard: AuthorizationGuard | None = None):
+        self.authorization_guard = authorization_guard or AuthorizationGuard()
+        self.lock_coordinator = LockCoordinator()
+
+    def execute(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        actor: ActorContext,
+        project_id: bytes,
+        permission_code: str,
+        project_ids: Iterable[bytes | str],
+        resources: Mapping[str, Iterable[bytes | str]] | None,
+        authorization_resolver,
+        lock_backend_factory,
+        handler,
+        audit_writer,
+        subject_participant_id: bytes | None = None,
+        object_id: bytes | None = None,
+        own_subject_only: bool = False,
+        delegation_allowed: bool = False,
+    ):
+        canonical_uuid_bytes(project_id)
+        if not isinstance(actor, ActorContext):
+            raise CommandError("FORBIDDEN", "trusted ActorContext is required")
+        plan = LockPlan.build(project_ids, resources)
+        if project_id not in plan.project_ids:
+            raise CommandError("INVALID_REQUEST", "authorization Project must be included in lock anchors")
+        if not callable(authorization_resolver) or not callable(lock_backend_factory):
+            raise CommandError("INVALID_REQUEST", "authorization and lock backend adapters are required")
+        if not callable(handler) or not callable(audit_writer):
+            raise CommandError("INVALID_REQUEST", "handler and audit writer are required")
+
+        with SQLiteUnitOfWork(connection) as uow:
+            backend = lock_backend_factory(uow)
+            self.lock_coordinator.acquire_project_anchors(plan, backend)
+            facts = authorization_resolver(uow, actor, project_id, permission_code)
+            delegation_id = self.authorization_guard.require(
+                actor, project_id, permission_code, facts,
+                subject_participant_id=subject_participant_id,
+                object_id=object_id,
+                own_subject_only=own_subject_only,
+                delegation_allowed=delegation_allowed,
+            )
+            self.lock_coordinator.acquire_resources(plan, backend)
+            context = CommandExecutionContext(
+                actor=actor,
+                project_id=project_id,
+                permission_code=permission_code,
+                delegation_id=delegation_id,
+                unit_of_work=uow,
+            )
+            try:
+                result = handler(context)
+                audit_writer(context, result)
+                uow.commit()
+                return result
+            except CommandError:
+                raise
+            except Exception as exc:
+                raise CommandError("INTERNAL_ERROR", "command execution failed") from exc
