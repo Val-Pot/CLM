@@ -224,3 +224,10 @@ No SQLite schema changes were made. B-02 remains OPEN; no MySQL DDL or migration
 
 
 Consolidated 53-table disposition register created: `docs/sqlite-audit/PHYSICAL_ER_CONSOLIDATED_TABLE_DISPOSITION_2026-12-19.md`. It maps each canonical subject table to current review evidence and records MATCH base / COMMAND / GAP / PARTIAL / DEFERRED findings. This improves traceability but does not close B-02: exact full-column parity, six baseline field dispositions, per-table constraints/trigger parity, command ownership/negative tests and candidate entity decisions remain required. No SQLite schema change or MySQL DDL/migration authorization.
+
+
+## 5. Decision ownership split — 2026-12-19
+
+Created `docs/sqlite-audit/PHYSICAL_ER_USER_DECISIONS_VS_TECHNICAL_ACTIONS_2026-12-19.md`. It separates already-confirmed decisions (not to be reopened), unresolved product/owner decisions and engineering follow-ups. The principal owner decisions are: active membership predicate; admission/defer/exclusion of candidate entities; remaining partial-allocation/changed-result semantics; per-family immutable-history boundaries; numeric business bounds/rounding; retention and recovery ownership. Implementation choices such as partial/generated unique keys, command mapping, lock protocol, JSON schema mechanics and index review are classified as technical actions once their semantic inputs are settled.
+
+This classification does not close any blocker. B-02 remains OPEN; no SQLite schema change or MySQL DDL/migration authorization.
