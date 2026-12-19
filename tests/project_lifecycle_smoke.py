@@ -11,6 +11,7 @@ class LifecycleTests(unittest.TestCase):
   self.db.execute("INSERT INTO users VALUES(?,?,?)",(self.u,"ACTIVE",TS))
   self.db.execute("INSERT INTO workspaces VALUES(?,?,?,?)",(self.w,"W","ACTIVE",TS))
   self.db.execute("INSERT INTO projects VALUES(?,?,?,?,?,?)",(self.p,self.w,"P",None,"DRAFT",TS))
+  self.db.commit()  # lifecycle command owns the next transaction
  def tearDown(self): self.db.close()
  def basis(self, n=9):
   decision=bytes([n])*16
