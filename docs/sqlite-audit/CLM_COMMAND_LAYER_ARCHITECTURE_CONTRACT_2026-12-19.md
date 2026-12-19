@@ -192,4 +192,17 @@ The request payload is untrusted input. Fields that resemble authorization metad
 This reference implementation does not itself enforce production adapter routing or database privileges. Production Web/MCP adapters must be wired exclusively to the dispatcher, and direct-write denial remains a separate deployment/database control. No business command catalogue is registered as production functionality by these tests; test definitions are ephemeral fixtures.
 
 
+
+## 12. Repository and Unit of Work contract (CI reference)
+
+The Python CI reference core now enforces a narrow persistence boundary:
+- `SQLiteUnitOfWork` owns the single command transaction and exposes only active-transaction statement methods (`execute`, `executemany`) to application code.
+- Transaction completion is performed by the command runner/pipeline. The UoW does not expose public `connection`, `commit` or `rollback` methods to handlers or repositories.
+- `UnitOfWorkRepository` accepts only an active UoW and delegates parameterized statements through it. It does not open, commit, roll back or retry transactions.
+- An inactive UoW is rejected at repository construction and statement execution is rejected after transaction completion.
+- Exceptions before command completion cause the UoW to roll back all writes made through repositories, including audit writes performed in the same transaction.
+
+The private Python implementation members are test-reference encapsulation, not a security boundary against hostile in-process code. Production enforcement still depends on module/API boundaries, controlled database connection ownership, and database privileges. The production adapter must not expose the raw connection to handlers or repositories. SQLite tests establish only this application contract, not MySQL/InnoDB lock or transaction behavior.
+
+
 **Current implementation status (2026-12-19):** a CI-only Python reference core exists under `tools/command_layer/` with UUIDv7 validation, stable error taxonomy, Unit of Work boundary, ordered lock-plan/coordinator contract, deny-by-default authorization evaluator and shared command execution pipeline. The pipeline orders Project anchors → server-resolved authorization → typed locks → handler → audit → commit; authorization denial and audit failure roll back and prevent later stages. Contract tests run through the repository CI workflow. This is not the production Command Layer and does not prove MySQL/InnoDB concurrency behavior. No MySQL DDL or migrations are created or approved by this work.
