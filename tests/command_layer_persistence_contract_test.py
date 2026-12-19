@@ -10,6 +10,8 @@ from tools.command_layer.persistence import (
     ReadOnlySessionFactory,
     UnitOfWork,
     UnitOfWorkFactory,
+    TransactionalUnitOfWork,
+    UnitOfWorkAccess,
 )
 from tools.command_layer import core, query, repositories
 from tools.command_layer.core import CommandError
@@ -45,6 +47,10 @@ class _FakeUnitOfWork:
         return False
 
 
+class _FakeTransactionalUnitOfWork(_FakeUnitOfWork):
+    pass
+
+
 class _FakeReadOnlySession:
     def __init__(self):
         self.active = True
@@ -72,6 +78,9 @@ class PersistenceContractTests(unittest.TestCase):
         self.assertIsInstance(factory, UnitOfWorkFactory)
         with factory.begin() as opened:
             self.assertTrue(opened.active)
+            access = UnitOfWorkAccess(_FakeTransactionalUnitOfWork())
+            self.assertFalse(hasattr(access, "_commit"))
+            self.assertFalse(hasattr(access, "_rollback"))
 
     def test_read_only_session_contract_has_only_read_capabilities(self):
         session = _FakeReadOnlySession()
