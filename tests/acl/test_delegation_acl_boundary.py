@@ -15,8 +15,8 @@ sys.path.insert(0, str(ROOT / "tools/command_layer"))
 DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
 NOW = "2026-12-19T12:00:00.000000Z"
 
-from core import ActorContext, CommandError, CommandExecutionPipeline, LockBackend
-from role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
+from tools.command_layer.core import ActorContext, CommandError, CommandExecutionPipeline, LockBackend
+from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
 
 
 def uid(n):
@@ -86,7 +86,7 @@ class DelegationACLBoundaryTests(unittest.TestCase):
         self.db.commit()
 
     def _resolve(self):
-        from core import SQLiteUnitOfWork
+        from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork
         with SQLiteUnitOfWork(self.db) as uow:
             result = self.reader.resolve(
                 uow, self.actor, self.project, "delegation.manage", now=NOW
@@ -111,7 +111,7 @@ class DelegationACLBoundaryTests(unittest.TestCase):
 
     def test_create_delegation_denied_before_handler_or_audit(self):
         reached = []
-        pipeline = CommandExecutionPipeline()
+        pipeline = CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: self.db))
 
         def authorize(uow, actor, project_id, permission_code):
             result = self.reader.resolve(
@@ -123,7 +123,7 @@ class DelegationACLBoundaryTests(unittest.TestCase):
 
         with self.assertRaises(CommandError) as denied:
             pipeline.execute(
-                self.db, actor=self.actor, project_id=self.project,
+                actor=self.actor, project_id=self.project,
                 permission_code="delegation.manage", project_ids=[self.project],
                 resources=None, authorization_resolver=authorize,
                 lock_backend_factory=lambda uow: NoopLocks(),
@@ -170,7 +170,7 @@ class DelegationACLBoundaryTests(unittest.TestCase):
         self.assertEqual(after, before)
 
     def _dispatch_denied(self):
-        from core import SQLiteUnitOfWork
+        from tools.command_layer.core import SQLiteUnitOfWork
         with SQLiteUnitOfWork(self.db) as uow:
             result = self.reader.resolve(
                 uow, self.actor, self.project, "delegation.manage", now=NOW
