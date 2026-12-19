@@ -250,3 +250,42 @@ This pass compared the Integrity Matrix §6 candidate list with the actual 31 SQ
 - `work_log_corrections` and `work_log_correction_review_items` similarly need an explicit distinction between mutable in-progress workflow fields and immutable source/decision history. A blanket trigger must not block legitimate lifecycle progression.
 
 **Disposition:** immutable-history ownership is not fully reconciled. Several required protections are present, but multiple table families still lack a demonstrated DB/command enforcement contract. B-02 remains OPEN; no SQLite schema change is made in this pass.
+
+
+## 12. Follow-up: payload fields not covered by existing lifecycle triggers
+
+A second body-level inspection identified two additional concrete protection gaps and one partial-coverage issue.
+
+### 12.1 GovernanceDecision payload is only partially guarded
+
+The current `trg_governance_decision_lifecycle_guard` protects:
+- status transitions DRAFT → OPEN → CLOSED;
+- opened_at and overall_voting_deadline after first assignment;
+- voting_deadline/current_round_no changes under the stated next-round conditions;
+- closed_at, result, close_reason and closed_by_user_id after CLOSED.
+
+A separate trigger protects `options` from UPDATE.
+
+However, the lifecycle trigger does not compare or freeze these other GovernanceDecision columns:
+- `project_id`;
+- `governance_policy_id`;
+- `decision_type`;
+- `subject`;
+- `description`;
+- `created_by_user_id`.
+
+The current trigger therefore does not, by itself, enforce the complete immutable decision identity/context described by the physical specification. This is **GAP / NEEDS DECISION**: establish which fields are mutable while DRAFT and which become immutable at OPEN (or earlier), then extend the SQLite guard or document and test a mandatory command/DB privilege boundary. The same-Project FK protects referential validity, but it does not protect against changing a valid reference to another valid row.
+
+### 12.2 ContributionInputValue conditional immutability is not enforced by its triggers
+
+The two current ContributionInputValue triggers validate role/unit/currency domain on INSERT and relevant UPDATE. They do not prevent changing `value`, `unit`, `currency_code`, `value_role` or parent identity after the value has been referenced by a CONFIRMED AllocationLine.
+
+The WorkLog/Allocation specification states that a ContributionInputValue referenced by a CONFIRMED AllocationLine is immutable and direct UPDATE/DELETE is prohibited. No trigger enforcing this conditional rule was found. This is **GAP / NEEDS DECISION**. Candidate enforcement must be defined for both UPDATE and DELETE, and the command path must serialize against Allocation confirmation/line creation under the approved Project anchor and InputValue lock protocol. Do not add a blanket immutable trigger unless pre-confirmation editing semantics are also explicitly decided.
+
+### 12.3 GovernanceVote remains unguarded as historical version data
+
+The table has version identity uniqueness, current-version partial uniqueness, and local status/value/time CHECKs. No UPDATE/DELETE trigger was found. Those constraints do not protect vote payload or identity from in-place rewriting and do not guarantee that closing a prior interval is the only permitted UPDATE.
+
+Required disposition: allow only the explicitly required version-closing operation (if that remains the approved lifecycle), freeze vote identity/value/weight/actor/round/version fields, and prohibit DELETE. Validate interval continuity and competing version creation under the GovernanceDecision serialization anchor. This remains **GAP / NEEDS DECISION**.
+
+These findings extend §11's protection map. They are static schema observations only; no fixture or MySQL 8.4 behavior is claimed.
