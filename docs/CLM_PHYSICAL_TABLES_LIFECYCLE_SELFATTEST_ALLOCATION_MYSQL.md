@@ -39,6 +39,7 @@ Candidate key: UNIQUE(project_id, project_status_transition_id). Decision refere
 | self_attestation_id | BINARY(16) | NO | PK |
 | project_id | BINARY(16) | NO | Supporting scope column; FK → projects |
 | contribution_input_id | BINARY(16) | NO | Composite FK (project_id, contribution_input_id) → contribution_inputs |
+| contribution_input_value_id | BINARY(16) | NO | Composite FK (contribution_input_id, contribution_input_value_id) → contribution_input_values; exact numeric source |
 | project_participant_id | BINARY(16) | NO | Composite FK (project_id, project_participant_id) → project_participants |
 | attested_by_user_id | BINARY(16) | NO | FK → users; must equal participant.user_id |
 | status | VARCHAR(24) ASCII | NO | PENDING_AUDIT, AUDIT_CONFIRMED, AUDIT_REJECTED |
