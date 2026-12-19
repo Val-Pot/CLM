@@ -427,3 +427,46 @@ Evidence:
 This guard is defense-in-depth at the CI transport adapter. The application layer remains
 responsible for resolving and validating every business selector and authorization fact
 from current server-side records.
+
+
+## 16. MCP schema and result-contract audit — 2026-12-19
+
+A source-level audit of the current CI adapter and its SDK-discovery tests identified a
+remaining gap between fixed operation binding and strict operation-specific input schemas.
+
+The two fixed-operation fixtures are statically bound to their application operations, and
+their top-level schemas do not expose `command_name` or `query_name`. However, their
+`payload` and `filters` arguments are annotated as `dict[str, object]`. The Python SDK
+therefore receives a generic object/dictionary shape rather than a closed, operation-specific
+contract. The current tests prove the absence of operation selectors but do not prove
+required nested fields, rejection of unknown nested fields, value bounds, or UUID format
+constraints at the MCP schema boundary.
+
+The generic `ci_test.command` and `ci_test.query` probes intentionally remain flexible
+CI-only dispatch probes. They must not be used as the schema model for production tools.
+
+The result path also has a distinction that must remain explicit:
+- Query results are required at runtime to be `ReadModel` instances and are unwrapped to
+  `ReadModel.data` before returning.
+- Command results are currently returned directly inside the success envelope. The adapter
+  does not yet enforce a declared command-result DTO/schema.
+- The MCP tool return annotations currently use `dict[str, object]`; they do not by
+  themselves establish a closed output schema or prove that arbitrary nested values are
+  JSON-safe, bounded, or free of internal fields.
+
+This audit is a finding, not a claim that the gap has been fixed. No production schema,
+result DTO, tool allow-list entry, or production behavior is approved by this section.
+
+### Next implementation gate
+
+Before treating fixed-operation fixtures as representative production patterns:
+1. Define explicit typed input models for each fixed operation, with required fields,
+   UUIDv7 and value constraints, and strict unknown-field behavior.
+2. Define operation-specific command result DTOs and declared query ReadModel schemas.
+3. Validate and serialize results through a single bounded JSON-safe boundary; reject
+   unsupported values and unexpected internal fields without exposing implementation details.
+4. Add SDK-discovery tests for required properties, types, additional-properties behavior,
+   and result serialization, plus negative invocation tests proving invalid input never
+   reaches the endpoint.
+5. Keep generic probes CI-only and keep the production allow-list empty.
+
