@@ -181,3 +181,39 @@ The targeted scan now identifies at least three concrete UNIQUE enforcement gaps
 - ProjectParticipant: at most one active row per Project/User.
 
 B-02 remains OPEN. The full all-table UNIQUE/CHECK/trigger inventory and command-level test coverage are still incomplete.
+
+
+## 10. CHECK / trigger semantics — first systematic pass
+
+**Schema blob reviewed:** `7688cd6fe82d98324a71fbb3df95ad7da072f956`. The SQLite file declares 31 triggers. This pass inspected trigger bodies and grouped their actual enforcement effects; it is not yet a complete row-by-row trigger-to-spec reconciliation for all 53 subject tables.
+
+### Trigger families and observed effects
+
+| Table / family | Trigger protection observed | Disposition |
+|---|---|---|
+| `project_status_transitions` | UPDATE and DELETE rejected | Append-only history guard present; candidate table remains outside the 53-table catalogue and PD-11 same-Project decision reference remains open |
+| `contribution_input_values` | INSERT and relevant UPDATE validate ValueRole ↔ unit/currency dimension and currency-vs-unit shape | Domain guard present; numeric range/scale and complete PD-12 semantics remain separate |
+| `governance_decision_rounds` | opened_at/deadline immutable; only OPEN → CLOSED once; DELETE rejected | Lifecycle/history guards present; full command/concurrency contract remains outside this SQLite trigger review |
+| `verification_records` | only CURRENT → SUPERSEDED; payload and identity columns must remain unchanged; DELETE rejected | Status-only and no-delete guards present |
+| `acceptances` | only CURRENT → SUPERSEDED; payload and identity columns must remain unchanged; DELETE rejected | Status-only and no-delete guards present |
+| `contributions` | only ACTIVE → SUPERSEDED/WITHDRAWN; payload and identity columns unchanged; DELETE rejected | Status-only and no-delete guards present |
+| `contribution_valuations` | only ACTIVE → SUPERSEDED/WITHDRAWN; payload and identity columns unchanged; DELETE rejected | Status-only and no-delete guards present |
+| `governance_policies` | transition guard; approved/published content guard with narrowly permitted publication/valid_to changes; non-DRAFT DELETE rejected | Lifecycle and terminal-history guards present; inspect all transition predicates against policy lifecycle spec in remaining row-level pass |
+| `governance_decisions` | DRAFT → OPEN → CLOSED lifecycle; opened/deadline/round fields guarded; closed result fields immutable; options validated on INSERT and immutable on UPDATE | Lifecycle and original-options guards present; options root JSON contract remains PT-04 |
+| `audit_events` | UPDATE and DELETE rejected | Append-only guard present |
+| `contribution_ledger_entries` | UPDATE and DELETE rejected | Append-only guard present |
+| `work_log_revisions` | UPDATE and DELETE rejected | Append-only guard present |
+| `governance_random_draws` | UPDATE and DELETE rejected | Immutable history guard present |
+| `governance_electorate_entries` | UPDATE and DELETE rejected | Immutable snapshot guard present |
+
+### Confirmed open gaps / decisions
+
+1. **MeasurementRecord immutability — GAP / NEEDS DECISION.** The source spec §15 item 9 leaves the exact database-protected field set open. §17 explicitly says the SQLite derivative has no status-only immutability trigger and currently permits payload updates. The accepted principle is that a committed measurement result and its basis are not overwritten, but the exact transition mechanism is not approved. Decide whether the entire row is immutable except a one-way ACTIVE → SUPERSEDED transition, and whether any other transitions are legitimate. Then align spec, SQLite derivative and tests. Do not silently add a trigger before that decision.
+2. **WorkspaceMember / ProjectParticipant active identity.** The prior UNIQUE review found no active-pair UNIQUE guard or enforcing trigger for either table. Trigger inventory does not close those gaps.
+3. **Other immutable / lifecycle tables.** A trigger being present on selected tables does not establish that every table whose specification describes immutability, append-only history or status-only updates is protected. The remaining pass must map every one of the 53 subject-table rows to: exact trigger(s), declarative constraints, mandatory command invariant, or explicit GAP / DEFERRED disposition. Trigger names alone are not evidence of equivalent semantics.
+
+### Scope limits
+
+The observed guards are SQLite derivative behavior only. They do not establish MySQL 8.4 trigger syntax/acceptance, InnoDB concurrency behavior, ACL enforcement, or completeness of all command paths. CHECK constraints and triggers cannot replace the command-level same-Project, actor-identity, profile/rule, temporal-overlap, aggregate-cap and review-closure validations listed in §4.
+
+**Disposition:** first trigger-body pass complete; full 53-table CHECK/trigger reconciliation remains OPEN. B-02 remains OPEN. No production MySQL DDL or migrations are authorized.
