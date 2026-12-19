@@ -112,3 +112,22 @@ The current counts and candidate statuses in §§2–7 above are historical pre-
 The current schema has **60 CREATE TABLE definitions** after adding shared_result_allocations and shared_result_allocation_lines to the existing 58-table derivative. The admitted subject scope is **56 entities** (53 baseline + ProjectStatusTransition + both Allocation entities). Three supporting reference tables and one technical table remain outside subject count; SelfAttestation is deferred.
 
 The inventory was refreshed by schema execution in CI workflow after the latest schema changes. Do not use the historical 58-table count as the current SQLite count.
+
+
+## 12. Current executable inventory after Allocation implementation — 2026-12-19
+
+Reproducible parse of current db/sqlite/schema.sql at commit c4881819d805b9aa7ebfc5ab9f104d842bb52bf4:
+
+| Object | Current count |
+|---|---:|
+| CREATE TABLE | 60 |
+| Declared columns | 499 |
+| Table-level constraints | 367 |
+| Explicit CREATE INDEX | 50 |
+| CREATE TRIGGER | 39 |
+| CREATE VIEW | 0 |
+| Declared FK constraints | 169 |
+
+Classification: 56 admitted subject entities (53 baseline + ProjectStatusTransition + SharedResultAllocation + SharedResultAllocationLine), 3 supporting reference tables and 1 technical table. SelfAttestation is deferred. The prior 58/471/344/49/31 figures in §§1–7 are historical pre-Allocation inventory and must not be used as current counts.
+
+CI evidence: workflow run #298, ID 50501231286, completed SUCCESS on the schema/parity/test branch head. It executed DDL, checked 60 tables and FK integrity, ran physical parity and the Allocation schema probe, and completed the remaining configured SQLite/ACL tests. This is SQLite evidence only; it is not MySQL 8.4 or InnoDB concurrency evidence.
