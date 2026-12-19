@@ -524,3 +524,49 @@ All discovery, impact decision, supersession/withdrawal and correction completio
 Use the existing append-only `audit_events` to record allocation impact; do not add a new entity and do not add a seventh `WORK_LOG_CORRECTION_REVIEW_ITEM.stage_code`. Write one event per affected AllocationLine with `object_type='SHARED_RESULT_ALLOCATION_LINE'`, `object_id=<line_id>`, `project_id`, `actor_user_id=<reviewer>`, `context_reference='WLC:<work_log_correction_id>'`, `result='SUCCESS'`, and one of two stable action codes: `work_log_correction.allocation_source.no_impact` or `work_log_correction.allocation_source.impact_detected`.
 
 The append-only AuditEvent is authoritative for the reviewer's binary source-validity decision. Correction close must ensure every discovered line has one decision; if impact is detected, the affected effective CONFIRMED Allocation must first be superseded or withdrawn. Allocation revision is separately audited. No rationale column or new table is added; existing WorkLogCorrection.reason and ReviewItem rationale retain their existing semantics.
+
+
+## 13. PD-12 correction impact — transactional command algorithm
+
+### 13.1 Stable affected-line set
+
+The affected set is derived from the correction's immutable source WorkLog and its `contribution_input_id`. If NULL, allocation impact is not applicable. Otherwise, use the affected ContributionInput plus every sibling ContributionInput in the already-computed transitive WorkLogCorrection dependency closure (reached through shared Contribution). Deduplicate ContributionInput IDs and their ContributionInputValue IDs. An AllocationLine is in scope only when its mandatory `(contribution_input_id, contribution_input_value_id)` binding points to one of those exact inputs/values and its parent Allocation is the currently effective CONFIRMED version for that WorkItem/result series. Historical superseded/withdrawn Allocation versions and unconfirmed DRAFT versions are not decision targets.
+
+### 13.2 Review-open
+
+1. Begin transaction; acquire Project serialization anchor first.
+2. Compute and lock the complete existing PT-03 closure in canonical order, including all reached ContributionInput and transient ContributionInputValue anchor IDs. Reject if any resource is already in an incompatible open review.
+3. Resolve affected InputValue IDs from locked ContributionInputs using current reads. Discover effective CONFIRMED AllocationLines by those exact InputValue IDs using a current read. Deduplicate by AllocationLine PK (BINARY(16) ascending).
+4. Open WorkLogCorrection, create its six-stage ReviewItems and persistent review locks atomically, as in the existing command. No Allocation/AllocationLine lock row is created. The Project anchor and existing ContributionInput review lock prevent later allocation commands from mutating/confirming a line against an input in the open closure.
+5. Commit. Any failure rolls back Correction, items and locks together.
+
+All allocation commands that create/edit/confirm/revise an Allocation or AllocationLine must acquire Project anchor, then relevant ContributionInput and ContributionInputValue locks in PT-03 order, and reject if the relevant ContributionInput is in an active WorkLogCorrection review lock closure. This gate applies even to DRAFT operations. Thus the affected-line set cannot change while review is open. A concurrent allocation command is serialized by Project anchor: it either commits before review-open and is included in discovery, or runs after review-open and is rejected by the active review lock.
+
+### 13.3 Reviewer decision
+
+For each discovered effective AllocationLine, the assigned active Reviewer, under `contribution.review.work` and CO-02, emits exactly one append-only AuditEvent using the defined action codes. The decision command acquires Project anchor → PT-03 resources needed for the line source (ContributionInput then InputValue) → Correction → active ReviewerAssignment → relevant ReviewItems if any. It checks that the line belongs to the stable affected set and is still effective CONFIRMED. It then performs a current read for an existing AuditEvent with the same Project, `object_type`, `object_id` and `context_reference`.
+
+If no event exists, append the selected decision. If the same decision already exists, return idempotent success without inserting a duplicate. If the opposite decision exists, reject; decisions are immutable. Project anchor serializes competing decisions because AuditEvent's polymorphic object reference cannot provide a declarative unique key for this correlation tuple. No rationale field is required for this binary source-validity decision; Correction.reason and existing ReviewItem rationale retain their own meanings.
+
+### 13.4 Review close
+
+1. Begin transaction; acquire Project anchor.
+2. Acquire full PT-03 closure locks in canonical order, then Correction, active ReviewerAssignment, ReviewItems in PK order, and existing ReviewLockRegistry rows, following §7.6. Use current/locking reads only after Project anchor.
+3. Recompute affected-line set using locked closure and current effective Allocation version. It must match the stable review closure; mismatch is an integrity error and blocks close.
+4. For every affected line, require exactly one allocation-impact AuditEvent for this Correction/line pair. `no_impact` satisfies the gate. `impact_detected` satisfies it only if its Allocation is no longer effective CONFIRMED (superseded or withdrawn through PD-12 command). Missing or duplicate events, or unresolved impact, block close.
+5. Independently enforce the existing six-stage ReviewItem completion predicate, active Reviewer/CO-02 and all existing close guards.
+6. Set Correction terminal review status and reviewed_by/reviewed_at; release persistent review locks in the same transaction; append close AuditEvent; commit.
+
+If no AllocationLine is in scope, no allocation-impact decisions are required. Affected-set membership and decision completeness are command-level invariants, not CHECK constraints or new typed lock resources.
+
+### 13.5 Required MySQL 8.4 concurrency tests
+
+- Allocation confirmation commits before review-open: new effective lines are included in discovery.
+- Review-open commits first: concurrent allocation create/edit/confirm/revise against any locked ContributionInput is rejected.
+- Two concurrent Reviewer decisions for one Correction/AllocationLine: one event is stored; same-value retry is idempotent; opposite decision is rejected.
+- Allocation supersession races review close: Project anchor serializes them; close either sees supersession and succeeds or sees unresolved impact and fails.
+- Missing decision, duplicate decision, changed affected set, or unresolved impact_detected Allocation: close rolls back and leaves Correction open and locks intact.
+- Failure after terminal status but before lock release/audit append: rollback preserves open Correction and all locks.
+- No affected AllocationLine: existing six-stage close works without synthetic allocation events.
+
+SQLite may test set derivation and close predicates, but cannot establish Project-anchor serialization, InnoDB current-read behavior, rollback atomicity or race freedom. Those require two-session MySQL 8.4 tests.
