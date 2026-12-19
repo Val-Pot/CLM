@@ -1,6 +1,6 @@
 # CLM — MySQL 8.4 PD-12 / WorkLogCorrection Transaction Test Plan
 
-Status: TEST PLAN ONLY — not executed.
+Status: DEFERRED — not part of the current SQLite work stage. This document is retained only as a future-stage reference; do not execute or advance it until the user explicitly authorizes the MySQL 8.4 stage.
 Target branch: physical/mysql-design.
 Canonical engine: MySQL 8.4 LTS / InnoDB.
 Related decisions: PD-12 scalar allocation pool; mandatory AllocationLine → exact ContributionInputValue binding; PT-03 Project serialization anchor and existing typed lock whitelist; WorkLogCorrection allocation-impact AuditEvent snapshot.
