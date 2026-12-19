@@ -125,3 +125,12 @@ The two Allocation tables and the four AgreementContributionRule fields plus nul
 The schema contains 169 declared FK constraints. CI workflow run #298 (ID 50501231286) passed DDL execution, 60-table count, integrity/FK checks, expanded parity, Allocation schema probes and all other configured workflow checks.
 
 B-02 remains OPEN: this is not full 56-entity row-level reconciliation. Cross-row Decimal aggregates, active ContributionSource caps, WorkItem/Allocation same-Project command validation, ACL/write-path bypass protection, PT-03 lock closure, numeric bounds and MySQL 8.4 concurrency remain unresolved. No MySQL DDL or migrations were created.
+
+
+## 9. Latest CI and remaining row-level issues — 2026-12-19
+
+CI run #301 / ID 50501368175 passed all configured workflow steps, including DDL execution, expanded physical parity, Allocation schema probe with exact composite-FK assertions, UUID, semantic, Project lifecycle, review closure, governance and ACL checks.
+
+The schema now contains 60 tables, 499 columns, 367 table-level constraints, 50 explicit indexes, 40 triggers and 169 FK constraints. The 459 fields from the five primary specs are parity-checked; one MySQL generated-column field remains represented by the SQLite partial unique index. Forty SQLite columns are outside those five spec field rows (ProjectStatusTransition 10, ValueRole 3, UnitCode 4, Allocation 14 and AllocationLine 9).
+
+Known unresolved candidate row-level issue: ProjectStatusTransition.transition_request_id is SQLite TEXT but candidate physical type is BINARY(16); its existing command/test token contract must be reconciled before any type change. Allocation exact-decimal lexical/range checks remain command-level and require Decimal-only arithmetic. B-02 remains OPEN.
