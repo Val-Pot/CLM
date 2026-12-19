@@ -530,6 +530,11 @@ ACL-01…ACL-11 закрыты для текущей редакции модел
 - `project.archive` остаётся единственной MVP-командой перевода Project в ARCHIVED. Отдельный CLOSED business status и `project.close` не вводятся.
 - Project restore и export остаются отдельными ранее утверждёнными permissions `project.restore` и `project.export`.
 
+- Статусы DRAFT, FORMING, ACTIVE, PAUSED, COMPLETED и CANCELLED являются предметным lifecycle Project; отдельный статус CLOSED не вводится. Переходы, кроме архивирования/восстановления, не должны подменяться `project.archive`.
+- `project.archive` разрешает только переход в ARCHIVED после обязательных завершающих процедур; `project.restore` — отдельное восстановление после проверки целостности.
+- COMPLETED и CANCELLED требуют полномочия Founder либо предусмотренной GovernancePolicy процедуры. Для ACTIVE ↔ PAUSED и переходов DRAFT/FORMING точные permission mapping, состав согласующих и guard conditions ещё не утверждены. До закрытия gap эти переходы нельзя считать полностью специфицированными в ACL.
+- История переходов должна сохранять актора, время, причину и ссылку на ProjectDecision/GovernanceDecision, если применимо. Сущность PROJECT_STATUS_TRANSITION описана в ER Model.
+
 ### 15.2. Delegation visibility
 
 - Delegator и delegate читают только собственные Delegation.
