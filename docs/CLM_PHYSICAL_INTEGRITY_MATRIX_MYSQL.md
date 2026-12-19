@@ -469,3 +469,20 @@ No runtime concurrency test has been executed. These are acceptance scenarios fo
 | Переход OPEN→CLOSED однократный; даты неизменяемы | Command/trigger/privileges | DDL/COMMAND TEST PENDING |
 
 Важно: MySQL не поддерживает partial UNIQUE в форме `UNIQUE ... WHERE round_status='OPEN'`. До DDL заменить её на проверенную MySQL 8.4 конструкцию — например, nullable STORED generated key с UNIQUE — и подтвердить исполняемым smoke test. Не переносить SQLite partial-index syntax.
+
+
+## 13. PD-12 scalar allocation integrity — candidate requirements
+
+The MVP scope is one scalar allocation pool per WorkItem. The following requirements apply to the candidate Allocation/AllocationLine mapping; these candidate entities are not yet included in the approved 53-table catalog.
+
+| Object / invariant | Candidate enforcement |
+|---|---|
+| Allocation ↔ WorkItem ↔ AgreementVersion | Supporting `project_id` and composite FKs/candidate keys enforce same-Project ownership. |
+| AllocationLine ↔ Allocation / ContributionInput / ProjectParticipant | Supporting `project_id` and composite FKs enforce same-Project ownership; candidate ContributionInput key includes its owner Participant so the line's participant must match the Input owner. |
+| One scalar pool per WorkItem | Allocation version series is scoped by `(project_id, work_item_id)`; multiple historical versions allowed, but at most one effective CONFIRMED allocation set for the WorkItem/result. MySQL active uniqueness mechanism and transactional confirmation remain to be specified/tested. |
+| One unit/currency per pool | Every line's unit/currency equals the parent Allocation's `unit_or_currency`; no mixed units/currencies or value roles in one pool. |
+| Allocation line sum | Sum of line `allocated_value` <= parent `total_value`; equality only where the applicable Agreement rule requires full allocation. Transactional aggregate check, not CHECK. |
+| ContributionSource from AllocationLine | Same AllocationLine, ContributionInput, ProjectParticipant and Contribution Project consistency; source unit/value semantics match the allocation line. |
+| Recognition caps | Active recognized amount sourced from a line <= that line's `allocated_value`; active recognition sourced from a ContributionInputValue <= that InputValue's value. Both are independent transactional aggregate checks. |
+
+Distinct independently allocated components must be separate WorkItems; no component table or parent grouping is introduced by this MVP decision. Exact numeric semantic family/p/s, rule storage, partial allocation/carry-forward and PT-03 lock order remain open. Do not create DDL or claim runtime enforcement until those gates are closed.
