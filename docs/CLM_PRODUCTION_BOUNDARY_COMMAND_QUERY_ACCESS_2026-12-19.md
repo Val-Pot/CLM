@@ -197,4 +197,23 @@ The agreed initial implementation environment is GitHub Actions, not a PHP monol
 
 The immediate next development task is to design and implement the **Query Layer CI contract** alongside the existing Command Layer tests, beginning with a read-only repository boundary and named query registry. It must not introduce production runtime code or choose a deployment topology.
 
+
+
+## 12. Query Layer CI reference implementation
+
+The CI reference now includes `tools/command_layer/query.py` and `tests/command_layer_query_contract_test.py`.
+
+- `QueryRequest` carries a named query, Project ID and filters. Trusted `ActorContext` is supplied separately by the dispatcher call; request filters cannot set actor identity or permission.
+- `QueryRegistry` is an explicit allow-list, rejects duplicate names and is frozen before execution.
+- `QueryDefinition` binds a server-owned access-facts resolver and handler to the registered query name.
+- `QueryAccessGuard` denies by default unless the current User and ProjectParticipant are active, match the trusted actor and requested Project, and the server-resolved query access decision is positive.
+- `SQLiteReadOnlySession` opens a file-backed SQLite database with URI `mode=ro` and installs an authorizer denying DML, DDL, transaction control, attachment and PRAGMA operations.
+- `ReadOnlyQueryRepository` exposes only fetch methods. Query handlers return an immutable `ReadModel` envelope, not a connection or repository.
+- `QueryEndpoint` exposes only named query handling.
+
+Tests cover registry allow-list/freeze, unknown-query rejection, membership and Project-scope denial before handler execution, trusted actor separation, immutable read-model envelope, endpoint surface and attempted DML/DDL/PRAGMA/ATTACH denial.
+
+This is a Python/SQLite CI reference only. The authorizer and private-member conventions are not a production security boundary. Production read-only enforcement still requires a dedicated read-only database principal and a controlled query adapter. SQLite tests do not prove MySQL grants, InnoDB isolation or production disclosure correctness. No business query catalogue, production adapter, PHP runtime, MySQL grant, DDL or migration is introduced by this stage.
+
+
 No PHP implementation, production DB grants, DDL, migrations or deployment resources are authorized by this document.
