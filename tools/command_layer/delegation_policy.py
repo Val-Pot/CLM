@@ -9,7 +9,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Mapping
 
-from core import CommandError
+try:
+    from .core import CommandError
+except ImportError:
+    from core import CommandError
 
 
 def _utc(value: str) -> datetime:
