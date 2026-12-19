@@ -221,3 +221,10 @@ Recommended next design step (proposal only): add one explicit semantic discrimi
 Every AllocationLine must reference one exact ContributionInputValue belonging to its ContributionInput. Reuse existing ContributionInputValue.value_role through normalized AgreementContributionRule.allocation_value_role; no parallel enum. The rule fixes one value_role and one unit/currency. Qualitative-only inputs or independent contractual allocation bases without a matching numeric InputValue are outside MVP.
 
 This decision closes the source-reference choice. DECIMAL precision/scale, remainder representation, PT-03 lock integration and DDL remain open.
+
+
+## PD-12 source and lock design decision
+
+Every AllocationLine is bound to one exact numeric ContributionInputValue. AgreementContributionRule stores allocation_value_role by reusing the existing InputValue.value_role domain. AllocationLine uses a mandatory composite FK over (contribution_input_id, contribution_input_value_id). This prevents a line from pointing to a numeric value belonging to another input.
+
+PT-03 whitelist is unchanged. Project anchor serializes every allocation and recognition command; the existing ContributionInputValue typed lock is acquired next in the approved order. Confirmed Allocation/lines are immutable. Three aggregate caps are checked separately under the same serialization protocol. WorkLogCorrection impact on referenced allocation source values remains open.
