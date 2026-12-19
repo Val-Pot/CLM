@@ -586,3 +586,28 @@ and it does not authorize any production MCP tools.
 
 **Verification status:** implementation and test are committed; the corresponding
 GitHub Actions run must complete successfully before this gate is considered closed.
+
+
+## 22. CI implementation — bounded inbound JSON payloads
+
+The generic CI-only command and query probes now validate and normalize incoming
+`payload` and `filters` before constructing application requests or dispatching
+to the Command/Query endpoints. The existing JSON boundary limits are applied to
+input objects as well as fixed-tool results:
+
+- maximum nesting depth: 8;
+- maximum total JSON nodes: 512;
+- maximum string and object-key length: 4,096 characters;
+- maximum serialized UTF-8 JSON size: 16,384 bytes;
+- only JSON primitives, arrays and string-keyed objects are accepted.
+
+Inputs outside these bounds return a safe `INVALID_REQUEST`; endpoint dispatch is
+not reached. The transport identity/authorization-field guard still runs after
+normalization. This applies to the flexible generic CI probes and does not turn
+them into production tools or establish production request-size policy.
+
+Integration tests cover overlong strings, excessive nesting and excessive filter
+node counts, including the no-write assertion for rejected command payloads.
+
+**Verification status:** implementation and tests are committed; the corresponding
+GitHub Actions run must complete successfully before this gate is considered closed.
