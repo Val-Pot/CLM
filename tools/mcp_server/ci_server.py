@@ -225,13 +225,7 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
 
     server = MCPServer("CLM CI Application Boundary")
 
-    @server.tool(name="ci_test.command", description="CI-only command endpoint integration probe")
-    def command_tool(
-        command_name: str,
-        project_id: str,
-        payload: dict[str, object],
-        ctx: Context,
-    ) -> dict[str, object]:
+    def invoke_command(command_name, project_id, payload, ctx):
         try:
             actor = _actor_from_mcp_context(ctx)
             _reject_transport_identity_fields(payload)
@@ -243,17 +237,9 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
             result = command_endpoint.handle(request, actor)
             return {"ok": True, "data": result}
         except CommandError as error:
-            # A failed application operation must be a real MCP tool error.
-            # Returning {"ok": false} would incorrectly look like successful execution.
             raise ToolError(f"{error.code}: {error.message}") from error
 
-    @server.tool(name="ci_test.query", description="CI-only named query endpoint integration probe")
-    def query_tool(
-        query_name: str,
-        project_id: str,
-        filters: dict[str, object],
-        ctx: Context,
-    ) -> dict[str, object]:
+    def invoke_query(query_name, project_id, filters, ctx):
         try:
             actor = _actor_from_mcp_context(ctx)
             _reject_transport_identity_fields(filters, "filters")
@@ -268,5 +254,39 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
             return {"ok": True, "data": dict(result.data)}
         except CommandError as error:
             raise ToolError(f"{error.code}: {error.message}") from error
+
+    @server.tool(name="ci_test.command", description="CI-only generic command endpoint probe; not a production tool")
+    def command_tool(
+        command_name: str,
+        project_id: str,
+        payload: dict[str, object],
+        ctx: Context,
+    ) -> dict[str, object]:
+        return invoke_command(command_name, project_id, payload, ctx)
+
+    @server.tool(name="ci_test.query", description="CI-only generic query endpoint probe; not a production tool")
+    def query_tool(
+        query_name: str,
+        project_id: str,
+        filters: dict[str, object],
+        ctx: Context,
+    ) -> dict[str, object]:
+        return invoke_query(query_name, project_id, filters, ctx)
+
+    @server.tool(name="ci_test.record_fixed", description="CI-only fixed mapping to the ci_test.record command")
+    def record_fixed_tool(
+        project_id: str,
+        payload: dict[str, object],
+        ctx: Context,
+    ) -> dict[str, object]:
+        return invoke_command("ci_test.record", project_id, payload, ctx)
+
+    @server.tool(name="ci_test.whoami_fixed", description="CI-only fixed mapping to the ci_test.whoami query")
+    def whoami_fixed_tool(
+        project_id: str,
+        filters: dict[str, object],
+        ctx: Context,
+    ) -> dict[str, object]:
+        return invoke_query("ci_test.whoami", project_id, filters, ctx)
 
     return server
