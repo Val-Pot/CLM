@@ -1023,6 +1023,52 @@ fk_must_reject("Contribution cross-Type supersedes",contrib_sql,(bytes([253])*16
 fk_must_reject("Contribution self-link",contrib_sql,(bytes([254])*16,fk_project,fk_participant,fk_type,"2026-01-03T00:00:00.000000Z","ACTIVE","2026-01-03T00:00:00.000000Z",bytes([254])*16))
 fk_must_reject("Contribution invalid status",contrib_sql,(bytes([255])*16,fk_project,fk_participant,fk_type,"2026-01-03T00:00:00.000000Z","INVALID","2026-01-03T00:00:00.000000Z",None))
 
+# ContributionInputValue closed role/unit/currency catalogue and dimensional compatibility.
+domain_input_id = fk_input
+def insert_input_value(label, value_id, value, unit, role, currency):
+    fk_db.execute(
+        "INSERT INTO contribution_input_values(contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code) VALUES(?,?,?,?,?,?)",
+        (value_id, domain_input_id, value, unit, role, currency),
+    )
+def domain_must_reject(label, value_id, value, unit, role, currency):
+    try:
+        insert_input_value(label, value_id, value, unit, role, currency)
+    except sqlite3.IntegrityError:
+        return
+    raise AssertionError(f"{label}: invalid InputValue domain was accepted")
+
+for n, (role, unit, currency) in enumerate((
+    ("EFFORT","MIN",None),("EFFORT","HOUR",None),
+    ("QUANTITY","UNIT",None),
+    ("CONTRACTUAL_VALUE",None,"MAD"),("CONTRACTUAL_VALUE",None,"EUR"),
+    ("CONTRACTUAL_VALUE",None,"USD"),("CONTRACTUAL_VALUE",None,"RUB"),
+    ("MONETARY_AMOUNT",None,"MAD"),("MONETARY_AMOUNT",None,"EUR"),
+    ("MONETARY_AMOUNT",None,"USD"),("MONETARY_AMOUNT",None,"RUB"),
+), start=20):
+    insert_input_value("approved role/unit pair", bytes([n])*16, "1.25", unit, role, currency)
+
+for n, (unit, role, currency) in enumerate((
+    ("HOUR","EFFORT","EUR"), (None,"EFFORT",None),
+    ("HOUR","QUANTITY",None), ("UNIT","EFFORT",None),
+    (None,"CONTRACTUAL_VALUE",None), ("MAD","CONTRACTUAL_VALUE",None),
+    ("HOUR","MONETARY_AMOUNT",None), (None,"MONETARY_AMOUNT","usd"),
+    ("HOUR","UNKNOWN_ROLE",None), ("DAY","EFFORT",None),
+    (None,"QUANTITY","EUR"), ("USD","QUANTITY",None),
+    ("hrs","EFFORT",None), ("HOUR","effort",None),
+), start=40):
+    domain_must_reject("invalid role/unit/currency combination", bytes([n])*16,
+                       "1", unit, role, currency)
+
+# Both insert and update paths enforce the same semantic rule.
+update_probe = bytes([70])*16
+insert_input_value("update trigger probe", update_probe, "2", "HOUR", "EFFORT", None)
+try:
+    fk_db.execute("UPDATE contribution_input_values SET unit='EUR',currency_code=NULL WHERE contribution_input_value_id=?", (update_probe,))
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise AssertionError("InputValue update trigger accepted a currency code as a time unit")
+
 # ContributionSource value identity and all-or-none allocation shape.
 value_a,value_b=bytes([1])*16,bytes([2])*16
 for value_id,input_id,val in ((value_a,fk_input,"10"),(value_b,fk_input_2,"20")):
