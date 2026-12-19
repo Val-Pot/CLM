@@ -1,0 +1,98 @@
+# PD-12 — SQLite validation plan
+
+**Stage:** SQLite model audit only.
+**Status:** BLOCKED ON MODEL INCLUSION / PHYSICAL RECONCILIATION.
+**Canonical working test environment:** SQLite derivative schema at `db/sqlite/schema.sql`.
+**Not in scope:** MySQL DDL, MySQL server tests, InnoDB locking, isolation, concurrency or deployment.
+
+## 1. Current repository facts
+
+The current SQLite schema has 55 tables and already contains:
+- `contribution_inputs`;
+- `contribution_input_values`, including `UNIQUE(contribution_input_id, contribution_input_value_id)`;
+- `agreement_contribution_rules`, without the new PD-12 normalized allocation fields;
+- `contribution_sources`, including the exact scoped FK to `contribution_input_values`;
+- `audit_events`, with append-only behavior covered by the existing semantic smoke audit;
+- `work_log_corrections`, ReviewItems and the existing review-lock registry.
+
+The current SQLite schema does **not** contain:
+- `shared_result_allocations`;
+- `shared_result_allocation_lines`.
+
+Therefore the present schema cannot execute end-to-end PD-12 Allocation/WorkLogCorrection impact tests. Do not simulate these missing subject tables as temporary substitutes and do not report such tests as schema validation.
+
+## 2. PD-12 decisions to carry into SQLite when the model is admitted
+
+- One scalar Allocation pool per WorkItem.
+- One Allocation version has one `total_value` and one `unit_or_currency`; all lines share the same scalar dimension.
+- Multiple independent allocation components require separate WorkItems.
+- Rule belongs to existing `agreement_contribution_rules`, not a new AllocationRule entity.
+- Normalized rule fields include `shared_result_allocation_required`, `allocation_unit_or_currency`, `full_allocation_required`, and `allocation_value_role`.
+- Every AllocationLine has a mandatory exact `contribution_input_value_id` belonging to the same ContributionInput.
+- `value_role` is reused; no parallel semantic enum.
+- Confirmed Allocation and lines are immutable; revisions create new versions.
+- No Allocation/AllocationLine typed resource is added to the existing PT-03 whitelist.
+- Correction-impact discovery is snapshotted through append-only AuditEvent events; Reviewer decisions are separate events.
+- Normal allocation writes against an active correction-locked ContributionInput are blocked. A correction-linked remediation path is allowed only after an `impact_detected` decision.
+- No automatic reallocation.
+
+## 3. SQLite-testable business predicates after model inclusion
+
+Once the candidate Allocation entities and the required rule fields are reconciled and explicitly admitted to the SQLite derivative schema, add tests for:
+
+1. Exact AllocationLine → ContributionInputValue ownership; cross-input source must fail.
+2. AgreementContributionRule scope: same AgreementVersion, ContributionType and Project.
+3. Allocation rule enabled/disabled shape and required role/unit fields.
+4. AllocationLine role/unit compatibility with its exact InputValue and parent rule.
+5. Scalar-pool consistency: all lines use the Allocation's one unit/semantic role.
+6. Allocation line sum does not exceed total_value; equality required only when full_allocation_required is true.
+7. One effective CONFIRMED Allocation version per result series; historical versions retained.
+8. Confirmed Allocation/AllocationLine payload immutability.
+9. Discovery set derived from exact InputValues in the full WorkLogCorrection dependency closure, including sibling ContributionInputs reached through shared Contribution.
+10. Historical superseded/withdrawn and DRAFT Allocation versions excluded from discovery.
+11. One immutable discovery AuditEvent per affected effective CONFIRMED AllocationLine.
+12. One Reviewer decision per discovery event; same-decision retry predicate is idempotent; opposite decision is rejected by the command predicate.
+13. Missing decisions block review close.
+14. impact_detected blocks close until source Allocation is superseded or withdrawn.
+15. Normal allocation writes against a ContributionInput in active correction review are rejected; the explicitly correction-linked remediation predicate is the only exception.
+16. Replacement Allocation lines are not added to the original discovery snapshot.
+17. The three PD-12 aggregate caps are independent:
+    - sum of AllocationLine.allocated_value ≤ Allocation.total_value;
+    - active ContributionSource recognition per AllocationLine ≤ allocated_value;
+    - active ContributionSource recognition per exact ContributionInputValue ≤ InputValue.value.
+18. All numeric predicate calculations use Python `Decimal` and canonical decimal TEXT; never SQLite REAL.
+
+## 4. What SQLite cannot prove
+
+SQLite tests can validate row constraints and deterministic command predicates only. They cannot prove:
+- Project-anchor serialization;
+- concurrent command ordering or race freedom;
+- InnoDB current/locking reads;
+- transaction atomicity under concurrent sessions;
+- deadlock detection/retry;
+- production service enforcement against direct writes.
+
+These remain outside the current SQLite acceptance boundary. Do not turn them into MySQL work before the user explicitly moves the project to that stage.
+
+## 5. Unresolved model decisions that block schema inclusion
+
+Do not add the two Allocation tables to `db/sqlite/schema.sql` until the remaining PD-12 choices are reconciled in the canonical ER and physical model:
+- exact scalar semantic domain and the allowed value_role codes;
+- normalized unit/currency code representation and compatibility rules;
+- DECIMAL precision/scale family (SQLite stores canonical decimal TEXT; precision/sign/range are still command predicates);
+- explicit representation of a permitted unallocated remainder when full_allocation_required is false;
+- exact result-series identity and uniqueness of the effective CONFIRMED Allocation version;
+- final Allocation/AllocationLine version lineage and status rules;
+- exact audit discovery/decision/remediation action-code catalog and event actor semantics;
+- correction-only remediation command contract and its interaction with the existing review-lock closure.
+
+The scalar pool, AgreementContributionRule storage, exact InputValue binding and correction-impact high-level decisions are already recorded. This list is limited to the unresolved details required before schema inclusion.
+
+## 6. Exit criteria for the SQLite PD-12 slice
+
+- Canonical ER and physical candidate specification agree on all columns and keys.
+- The remaining decisions in §5 are resolved or explicitly excluded from MVP.
+- SQLite schema is updated only after that reconciliation.
+- Tests listed in §3 are implemented against actual schema tables, not substitute temporary tables.
+- The full SQLite workflow passes on the commit containing the schema and test changes.
+- The report separates PASS, OPEN, and NOT TESTABLE IN SQLITE.
