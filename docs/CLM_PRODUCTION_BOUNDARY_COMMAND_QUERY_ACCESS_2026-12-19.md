@@ -1,0 +1,185 @@
+# CLM Production Boundary — Command and Query Access Contract
+
+**Date:** 2026-12-19  
+**Status:** PROPOSAL FOR OWNER REVIEW — not an approved deployment decision and not runtime implementation  
+**Branch:** physical/mysql-design
+
+## 1. Purpose
+
+Define how Web, MCP and future delivery adapters access CLM application capabilities without acquiring business persistence privileges or duplicating authorization, transaction, locking or domain rules.
+
+This document complements `CLM_COMMAND_LAYER_ARCHITECTURE_CONTRACT_2026-12-19.md`. It does not approve a PHP framework, deployment topology, MySQL grants, schema changes or public API names.
+
+Repository state at the time of drafting: no PHP runtime/backend files are present. The contracts below are therefore production design requirements, not claims about existing executable code.
+
+## 2. Recommended logical topology
+
+Recommended starting point for owner review: a **modular monolith**. Command and Query are separate application modules/interfaces but may initially run in the same PHP process and deployment unit.
+
+```text
+Web HTTP Adapter ─────┐
+MCP Adapter ──────────┼──> Authentication / Principal Resolver
+Other Adapter ────────┘                 |
+                                        v
+                              Application Boundary
+                              /                 \
+                      Command API             Query API
+                          |                       |
+                  Command Dispatcher        Query Dispatcher
+                          |                       |
+                Authorization Guard        Query Access Guard
+                          |                       |
+                Unit of Work / Locks       Read-only DB session
+                          |
+                   Domain Operations
+                          |
+                      Repositories
+                          |
+                   MySQL 8.4 (canonical)
+```
+
+This is a logical separation. It does not require two independently deployed services. The key rule is that delivery adapters cannot access repositories, Unit of Work instances or database connections directly.
+
+## 3. Application interfaces
+
+### 3.1 Command API
+
+Adapters submit a transport-independent request:
+
+- command name from a server-maintained allow-list;
+- validated payload;
+- trusted actor context created by authentication/principal resolution;
+- correlation metadata;
+- idempotency token only where the specific command contract defines one.
+
+The adapter must not choose or override:
+- permission code;
+- effective role;
+- delegation validity;
+- ProjectParticipant identity;
+- lock set;
+- transaction or retry policy;
+- audit actor.
+
+The Command Dispatcher resolves the registered command definition and executes the shared lifecycle defined in the Command Layer architecture contract.
+
+A command result is a stable application result, not a raw database row or SQL exception. HTTP and MCP adapters map that result to their own transport envelope without changing its meaning.
+
+### 3.2 Query API
+
+Queries are separate named application operations. They:
+- accept validated filters, pagination and a trusted actor context;
+- apply disclosure/access rules for the requested Project and objects;
+- return explicit read models/DTOs, not database connections or repository objects;
+- cannot invoke write repositories or mutate business state;
+- do not reuse command permissions by assumption. Each query must specify its own access rule and disclosure behavior.
+
+Query execution does not acquire Command Layer write locks. If a read must provide a consistent multi-row snapshot, its isolation/consistency requirement is specified by that query contract. Do not claim that an ordinary query result is a transactionally current command precondition.
+
+### 3.3 No generic SQL endpoint
+
+There is no adapter-facing endpoint that accepts arbitrary SQL, table names, repository names, stored procedure names or generic CRUD instructions. All externally reachable operations are named commands or named queries.
+
+## 4. Actor identity and adapter trust
+
+### Web
+- Authenticate the session/token at the Web boundary.
+- Resolve the authenticated subject to a CLM User using server-side identity mapping.
+- Pass the resolved trusted actor context into the application boundary.
+- Never accept `actor_user_id`, role, ProjectParticipant ID or permission from a request body as authoritative.
+
+### MCP
+- Authenticate the MCP client/service identity independently of the end-user identity.
+- Resolve the end-user actor through a trusted, server-controlled binding or an explicitly approved service-actor policy.
+- Preserve both service identity and effective CLM actor in security/audit context where the integration model requires it.
+- Do not let an MCP payload impersonate an arbitrary CLM User.
+- Delegation remains governed by the existing DEL-01 allowlist and server-side current-state checks; MCP is not a delegation bypass.
+
+### Future adapters
+Any new adapter must implement the same trusted-principal contract. A new transport does not create a new authorization model.
+
+## 5. Database connection and principal boundary
+
+Proposed production privilege separation:
+
+| Principal | Intended access | Must not have |
+|---|---|---|
+| Delivery adapter | No direct DB connection | Any business-table DML or general DB credentials |
+| Command runtime | Required SELECT plus controlled business DML for command operations | DDL/admin privileges; unrestricted schema maintenance |
+| Query runtime | SELECT only, limited to required objects | INSERT/UPDATE/DELETE/DDL |
+| Migration/maintenance | Explicitly controlled schema/data maintenance access | Use by ordinary request-serving processes |
+
+If Command and Query run in one PHP process, use distinct connection configurations/pools and credentials for their persistence adapters. A shared process must not silently turn the Query API into a write-capable component.
+
+Command runtime credentials must not be exposed to Web/MCP adapter code. Query credentials must not be exposed to delivery adapters either; the Query API owns its connection.
+
+Exact MySQL grants, views, stored procedures, table-level restrictions and deployment secret handling are deferred to a separately reviewed deployment artifact. No grant SQL is generated by this proposal.
+
+## 6. Transaction and side-effect boundary
+
+- The command application owns one Unit of Work per command attempt.
+- Repositories receive only the active Unit of Work and never own transaction lifecycle.
+- Project anchor and typed lock order remain as defined in the Command Layer architecture contract.
+- Authorization facts that must be current for a Project-scoped mutation are re-read inside the command transaction after Project serialization.
+- A whole-command retry starts a fresh transaction and repeats authorization, lock and invariant checks.
+- Email, messaging, MCP callbacks, file storage and other network I/O are not performed inside a retryable DB transaction.
+- If reliable post-commit delivery is required, design a transactional outbox as a separate decision. Do not assume it exists or introduce it implicitly.
+
+## 7. Error and transport mapping
+
+Application error codes remain transport-independent:
+`INVALID_REQUEST`, `NOT_FOUND`, `FORBIDDEN`, `STATE_CONFLICT`, `DOMAIN_INVARIANT`, `REVIEW_LOCKED`, `CONCURRENCY_RETRY_EXHAUSTED`, `INTERNAL_ERROR`.
+
+Adapters may map these to HTTP status codes or MCP error objects, but:
+- must not expose SQL, table names, stack traces, credentials or internal exception text;
+- must not convert authorization denial into success-shaped empty data;
+- must preserve correlation identifiers for diagnostics;
+- must not retry business conflicts or permission failures automatically.
+
+The exact HTTP status mapping and MCP envelope are not set in this document.
+
+## 8. Packaging options
+
+| Option | Advantages | Costs / risks | Status |
+|---|---|---|---|
+| Modular monolith: Command and Query modules in one PHP backend | Lowest operational overhead; one codebase; clear module boundaries; straightforward initial transaction ownership | Requires strict dependency and DB-credential boundaries inside one deployment | Recommended starting proposal |
+| Separate Command and Query services | Stronger process and credential isolation; independent scaling | More deployment, authentication, tracing and operational complexity; network boundary between modules | Valid future option |
+| Separate service per command/domain | Independent deployment and scaling | Distributed transaction/consistency complexity; more service-to-service authorization; high MVP overhead | Not recommended as initial topology |
+
+A modular monolith does not mean a single unrestricted database connection or a shared generic repository API. The module and principal boundaries remain mandatory.
+
+## 9. Required verification before production readiness
+
+### Application boundary
+- Web/MCP adapters can call only named command/query interfaces.
+- Unknown command/query names are rejected.
+- Payload cannot override trusted actor, permission or scope.
+- Forged actor identity and service identity are rejected.
+- Command handlers cannot be reached through a bypass route.
+- Query operations cannot access write repositories.
+
+### Database boundary
+- Delivery runtime has no database credentials.
+- Query principal cannot perform DML or DDL.
+- Command principal has no schema administration privileges.
+- Migration credentials are isolated from request-serving runtime.
+- Direct business-table DML through any unintended principal is denied.
+
+### Behavior
+- Denied commands leave no business or success-audit side effects.
+- Business and audit writes commit or roll back together.
+- Lock order and whole-command retry rules are tested against MySQL 8.4.
+- Multi-session tests verify actual InnoDB behavior; SQLite results are not substituted.
+- Query disclosure rules are tested for Project membership, own-scope and object visibility as applicable.
+
+## 10. Decisions still requiring owner approval
+
+1. Confirm or reject modular monolith as the initial deployment topology.
+2. Confirm whether Web and MCP adapters are part of the same PHP backend deployment or separate adapter processes.
+3. Define MCP identity binding: which authenticated MCP principal may act for which CLM User, and under what consent/session model.
+4. Decide whether Command and Query use separate MySQL accounts/connections from the first runtime release. Recommendation: yes.
+5. Define the public HTTP and MCP request/result envelopes after command catalogue and query catalogue are approved.
+6. Define the initial Query catalogue and per-query disclosure rules.
+7. Decide whether post-commit notifications require an outbox in MVP.
+
+Until these decisions are approved, this document remains a proposal. No runtime PHP implementation, MySQL grants, DDL, migrations or public endpoint names are authorized by it.
