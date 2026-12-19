@@ -49,7 +49,7 @@ This is a logical responsibility map, not a commitment to a specific framework, 
 ### 2.5 Project serialization and lock coordinator
 - Every Project-scoped write command acquires the Project row using `SELECT ... FOR UPDATE` as its first business lock.
 - Cross-Project commands acquire all Project anchors in ascending canonical BINARY(16) project_id order before child locks.
-- Acquire any additional typed resources in the established global order: ContributionInput → ContributionInputValue → WorkLog → MeasurementRecord → VerificationRecord → Acceptance → Contribution → ContributionValuation → LedgerEntry, sorted by canonical BINARY(16) within each type.
+- Acquire any additional typed resources in the established global order: ContributionInput → ContributionInputValue → WorkLog → MeasurementRecord → VerificationRecord → Acceptance → Contribution → ContributionValuation → LedgerEntry → WorkLogCorrection → WorkLogCorrectionReviewerAssignment → WorkLogCorrectionReviewItem → ReviewLockRegistry → ProjectParticipant → ProjectRoleAssignment, sorted by canonical BINARY(16) within each type.
 - A command may skip unused resource classes but may not later acquire an earlier class after a later class has been acquired.
 - The coordinator gathers/deduplicates the complete lock set before acquiring locks of a given type. Do not interleave same-type locks in a way that violates sorted order.
 - After locks, use current/locking reads for mutable predicates and aggregate totals. Do not base a concurrency-sensitive decision on a stale consistent snapshot opened before the Project anchor.
