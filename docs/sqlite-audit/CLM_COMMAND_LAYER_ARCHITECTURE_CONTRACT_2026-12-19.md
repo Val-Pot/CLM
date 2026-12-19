@@ -218,4 +218,20 @@ The separation is an application contract, not a sandbox against hostile in-proc
 Tests cover active-UoW requirements, command-context requirement for write repositories, read/write capability separation, absence of transaction lifecycle methods, and rollback after repository failure. They do not prove production authorization or MySQL/InnoDB concurrency behavior.
 
 
+## 14. Command access boundary and query separation (CI reference)
+
+The CI reference adds two explicit boundaries:
+- `CommandExecutionContext` carries an internal capability marker issued only by `CommandExecutionPipeline`. `WriteRepository` rejects a context constructed directly by a caller and requires an active pipeline-issued context.
+- `CommandEndpoint` is the delivery-facing façade. Its public operation is `handle(request, actor)`; the database connection and dispatcher are retained as private implementation details. Delivery adapters are not given repositories, a Unit of Work or a raw connection.
+
+This marker and Python private-member convention are not security controls against hostile code executing in the same process. Their purpose is to make the intended application path explicit and testable. Production must enforce the boundary through dependency injection/module visibility, connection ownership, service identity and database grants. A delivery process must not possess credentials that allow direct business-table DML.
+
+Read/query operations remain separate from state-changing commands:
+- Query endpoints must expose named read operations and read-only result contracts; they must not invoke command handlers as a shortcut or receive write repositories.
+- State-changing operations must be registered in the command allow-list and dispatched through the shared pipeline.
+- This CI stage does not introduce a query execution framework or claim SQL-level read-only enforcement. A production query adapter and its database read-only principal require a separate design decision and verification.
+
+Tests now reject forged command contexts, demonstrate write access from an authorized pipeline handler, verify rollback on handler failure, and exercise the delivery-facing endpoint without exposing a public connection/dispatcher/repository/UoW attribute. These tests validate application wiring conventions only; they do not prove isolation from hostile in-process code or MySQL privilege enforcement.
+
+
 **Current implementation status (2026-12-19):** a CI-only Python reference core exists under `tools/command_layer/` with UUIDv7 validation, stable error taxonomy, Unit of Work boundary, explicit read/write repository contracts, ordered lock-plan/coordinator contract, deny-by-default authorization evaluator and shared command execution pipeline. The pipeline orders Project anchors → server-resolved authorization → typed locks → handler → audit → commit; authorization denial and audit failure roll back and prevent later stages. Contract tests run through the repository CI workflow. This is not the production Command Layer and does not prove MySQL/InnoDB concurrency behavior. No MySQL DDL or migrations are created or approved by this work.
