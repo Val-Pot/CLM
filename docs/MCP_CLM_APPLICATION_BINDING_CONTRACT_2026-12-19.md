@@ -362,9 +362,8 @@ https://py.sdk.modelcontextprotocol.io/servers/handling-errors/
 CI evidence for the error-signaling correction:
 - Run #447: https://github.com/Val-Pot/CLM/actions/runs/50541118239 — SUCCESS.
 - Run #448: https://github.com/Val-Pot/CLM/actions/runs/50541133822 — SUCCESS.
-- Run #448 MCP SDK/HTTP suite: 23 tests passed.
-- Run #448 full ACL test discovery: 129 tests passed.
-
-The additional Query write-attempt-through-MCP integration case was added immediately after
-Run #448 and is being validated in the subsequent workflow run. Do not count it as passed
-until that run completes successfully.
+- Run #448 MCP SDK/HTTP suite: 23 tests passed; full ACL test discovery: 129 tests passed.
+- Run #450: https://github.com/Val-Pot/CLM/actions/runs/50541181387 — SUCCESS.
+- Run #450 MCP SDK/HTTP suite: 24 tests passed; full ACL test discovery: 130 tests passed.
+- Run #450 includes the Query write-attempt-through-MCP integration test; the attempted
+  INSERT is rejected and the stored fixture row remains unchanged.
