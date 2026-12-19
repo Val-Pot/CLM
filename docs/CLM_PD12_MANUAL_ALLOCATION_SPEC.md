@@ -151,3 +151,4 @@ CLM регистрирует персональные факты A и B отде
 Причина: точная привязка обеспечивает происхождение величины и совместимость роли/единицы, а также два независимых лимита признания — по AllocationLine.allocated_value и по исходному ContributionInputValue.value. Allocation при этом не становится ContributionValuation или LedgerEntry.
 
 Это решение не утверждает DECIMAL(p,s) и не разрешает DDL.
+undefined
