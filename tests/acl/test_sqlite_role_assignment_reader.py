@@ -16,10 +16,10 @@ NOW = "2026-12-19T12:00:00.000000Z"
 import sys
 sys.path.insert(0, str(ROOT / "tools/command_layer"))
 
-from core import (
+from tools.command_layer.core import (
     ActorContext, CommandError, CommandExecutionPipeline, LockBackend,
 )
-from role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
+from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
 
 
 def uid(n):
@@ -89,7 +89,7 @@ class SQLiteRoleAssignmentReaderIntegrationTests(unittest.TestCase):
         self.temp.cleanup()
 
     def _dispatch(self, permission="evidence.view"):
-        pipeline = CommandExecutionPipeline()
+        pipeline = CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: self.db))
         seen = []
 
         def authorize(uow, actor, project_id, permission_code):
@@ -147,7 +147,7 @@ class SQLiteRoleAssignmentReaderIntegrationTests(unittest.TestCase):
         self.assertEqual(denied.exception.code, "FORBIDDEN")
 
     def test_reader_requires_active_unit_of_work(self):
-        from core import SQLiteUnitOfWork
+        from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork
         uow = SQLiteUnitOfWork(self.db)
         with self.assertRaises(CommandError) as denied:
             self.reader.resolve(uow, self.actor, self.project, "evidence.view", now=NOW)
