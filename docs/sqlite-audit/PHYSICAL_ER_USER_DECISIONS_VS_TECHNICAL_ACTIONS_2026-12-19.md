@@ -130,3 +130,21 @@ Once the above semantic decisions are supplied, the following can be resolved by
 7. Only after that approval create MySQL 8.4 DDL and forward-only migrations.
 
 **Hard boundary:** this register is an agenda and classification aid. It does not approve unresolved decisions, change SQLite schema, close B-02 or authorize MySQL DDL/migrations.
+
+
+## 7. Решения владельца подтверждены — 2026-12-19
+
+Пользователь подтвердил все ранее предложенные варианты («Принял все»). Owner-decision items U-PER-01, U-SCOPE-01, U-PD12-01, U-HIST-01, U-NUM-01, U-OPS-01 и U-OPS-02 считаются решёнными в соответствии с подробной записью в `docs/CLM_PHYSICAL_DECISION_REGISTER_MYSQL.md` §5.
+
+Итоговые dispositions:
+- U-PER-01: ACTIVE iff `status=ACTIVE AND left_at IS NULL`; повторное вступление — новая строка.
+- U-SCOPE-01: INCLUDE `project_status_transitions`, `shared_result_allocations`, `shared_result_allocation_lines`; DEFER `self_attestations`.
+- U-PD12-01: partial allocation разрешена, если не требуется full allocation; изменённый результат оформляется superseding allocation version, без автоматического перераспределения.
+- U-HIST-01: принята per-family lifecycle freeze boundary (вариант B), с перечисленными field/transition contracts.
+- U-NUM-01: отдельные numeric domains; промежуточное округление запрещено, rounding только на явной границе.
+- U-OPS-01: category-specific retention/archive policy; конкретные сроки и правовые основания остаются к определению.
+- U-OPS-02: backup + PITR + restore verification; RPO/RTO и операционный владелец остаются к определению.
+
+Разделы §3 и §6 выше теперь являются исторической записью повестки и рекомендаций, а не перечнем всё ещё ожидаемых owner decisions. Их статусы заменяются настоящим подтверждением.
+
+**Важно:** закрытие owner-decision вопросов не закрывает инженерные T-01–T-15 и blockers B-01/B-02…; не является утверждением Physical ER и не разрешает MySQL DDL/migrations.
