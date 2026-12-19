@@ -611,3 +611,45 @@ node counts, including the no-write assertion for rejected command payloads.
 
 **Verification status:** implementation and tests are committed; the corresponding
 GitHub Actions run must complete successfully before this gate is considered closed.
+
+
+## 23. Consolidated MCP boundary hardening — generic endpoint result and exception paths
+
+The generic CI-only command and query probes now apply the bounded JSON validator to
+endpoint results before constructing MCP responses. Query results must still be
+`ReadModel` instances; their data is copied and bounded before return. This closes
+the previously intentional flexibility gap at the generic fixture's output boundary
+without treating generic probes as production tool patterns.
+
+Both generic endpoint invocation paths also fail closed for unexpected Python
+exceptions. They return a fixed `INTERNAL_ERROR` description and do not forward
+exception messages or representations. Known `CommandError` codes continue to use
+the fixed public error mapping; unknown codes are mapped to `INTERNAL_ERROR`.
+
+The consolidated protocol tests inject:
+- unexpected command and query endpoint exceptions containing deliberately sensitive
+  text, and verify that text is absent from MCP responses;
+- unsupported `Decimal` values in generic command and query endpoint results, and
+  verify safe `INTERNAL_ERROR` responses.
+
+### Consolidated audit status
+
+The current CI boundary suite now has explicit coverage for:
+- empty default production MCP registry;
+- fixed operation-to-command/query mappings and no client-supplied operation selector
+  in fixed tool schemas;
+- trusted ActorContext sourced from request-local authenticated HTTP state;
+- concurrent request identity isolation;
+- independent Command and Query ACL behavior and read-only Query repository;
+- recursive rejection of client-supplied actor/role/permission/grant/delegation selectors;
+- strict fixed-tool input schemas and minimized fixed output DTOs;
+- bounded input payloads and bounded JSON-safe output values;
+- malformed endpoint result rejection and sanitized expected/unexpected exception paths.
+
+These results apply to CI fixtures and reference endpoints only. They do not establish
+production OAuth/JWT verification, production transport deployment, production MySQL
+transaction/concurrency behavior, or a production MCP tool allow-list. The production
+allow-list remains empty.
+
+**Verification status:** consolidated changes are committed; the corresponding
+GitHub Actions run must complete successfully before this section is considered verified.
