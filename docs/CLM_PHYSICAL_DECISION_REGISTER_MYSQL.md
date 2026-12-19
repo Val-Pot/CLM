@@ -262,3 +262,15 @@ The following are proposals only and do not change the USER APPROVED status of p
 5. Keep decimal values as canonical TEXT in SQLite and use Python Decimal for all calculations. Do not assign numeric bounds until value_role and unit catalogues are enumerated.
 
 These proposals are detailed in `CLM_PD12_MANUAL_ALLOCATION_SPEC.md` §14 and `docs/sqlite-audit/PD12_SQLITE_VALIDATION_PLAN.md` §7. User confirmation is required before schema inclusion.
+
+
+## 8. PD-12 SQLite-stage structural decisions — USER CONFIRMED
+
+The user confirmed all five structural proposals:
+1. Allocation series identity is `(project_id, work_item_id)`; at most one effective CONFIRMED Allocation per WorkItem.
+2. Do not persist `allocation_ratio`; derive the display ratio exactly from `allocated_value / total_value`.
+3. Do not persist or carry forward remainder; derive `total_value - SUM(allocated_value)` exactly. If full allocation is required, remainder must be zero at confirmation.
+4. Require exact unit/currency code equality between rule, Allocation, AllocationLine and source InputValue; no conversion or aliases in MVP.
+5. SQLite decimal values are canonical TEXT and all calculations use Python Decimal; no SQLite REAL. Numeric bounds await value_role and unit/currency domain inventory.
+
+These decisions are approved for the SQLite stage. They do not authorize MySQL DDL or tests and do not yet authorize Allocation table inclusion in SQLite.
