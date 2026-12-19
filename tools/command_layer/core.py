@@ -99,6 +99,21 @@ class LockPlan:
         return tuple(sequence)
 
 
+class UnitOfWorkRepository:
+    """Base for repositories; uses an active neutral Unit of Work."""
+
+    def __init__(self, unit_of_work: UnitOfWork):
+        if not isinstance(unit_of_work, UnitOfWork) or not unit_of_work.active:
+            raise CommandError("STATE_CONFLICT", "repository requires an active Unit of Work")
+        self._uow = unit_of_work
+
+    def execute(self, statement: str, parameters=()):
+        return self._uow.execute(statement, parameters)
+
+    def executemany(self, statement: str, parameters):
+        return self._uow.executemany(statement, parameters)
+
+
 class LockBackend:
     """Minimal adapter contract consumed by LockCoordinator.
 
