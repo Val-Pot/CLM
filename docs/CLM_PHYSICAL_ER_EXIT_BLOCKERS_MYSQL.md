@@ -43,7 +43,7 @@ Remaining B-01 work: reconcile every inventory category and object against the f
 
 Coverage matrix сейчас подтверждает mapping catalogue row → spec document, но прямо не утверждает column-level reconciliation: записи имеют статус `COLUMN SPEC DOCUMENT MAPPED — ROW-LEVEL RECONCILIATION PENDING`.
 
-Первичный column inventory baseline зафиксирован в `docs/sqlite-audit/PHYSICAL_ER_ROW_LEVEL_RECONCILIATION_BASELINE_2026-12-19.md`: 460 specification column rows; 454 в parity-test inventory; шесть требуют явного disposition (пять отсутствующих PD-12 полей и один MySQL generated-column / SQLite partial-index equivalent). Поэтому B-02 остаётся OPEN; 454-field parity pass не является полной сверкой.
+Первичный column inventory baseline зафиксирован в `docs/sqlite-audit/PHYSICAL_ER_ROW_LEVEL_RECONCILIATION_BASELINE_2026-12-19.md`: 460 specification column rows; 454 в parity-test inventory; шесть требуют явного disposition (пять отсутствующих PD-12 полей и один MySQL generated-column / SQLite partial-index equivalent). Поэтому B-02 остаётся OPEN; 454-field parity pass не является полной сверкой. Дополнительный статический FK inventory обнаружил 160 FK constraints и ноль ссылок на отсутствующие/неуникальные parent tuples; это structural sanity check, не подтверждение полноты или семантической корректности FK. Подробности и границы проверки добавлены в baseline §6.
 
 Сверить каждую таблицу, колонку, PK, candidate key, FK, CHECK, UNIQUE и index с Logical ER и Integrity Matrix. Отдельно проверить `governance_decision_rounds`. Явно решить включение в MVP или исключение четырёх candidate entities: `project_status_transitions`, `self_attestations`, `shared_result_allocations`, `shared_result_allocation_lines`.
 
