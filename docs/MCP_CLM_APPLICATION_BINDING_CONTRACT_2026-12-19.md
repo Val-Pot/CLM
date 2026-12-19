@@ -520,3 +520,32 @@ Verification:
 
 This closes the CI verification gate for the current fixed-tool schema and result DTO
 fixtures. It does not approve production schemas or populate the production MCP allow-list.
+
+## 19. CI implementation — bounded JSON result boundary
+
+A shared `_bounded_json_value` validator now checks the JSON-safe representation of
+each fixed result DTO immediately before the DTO is returned by its MCP tool handler.
+
+The validator:
+- accepts only JSON primitives, lists and dictionaries with string keys;
+- rejects bytes, Decimal values, arbitrary Python objects and other unsupported types;
+- rejects NaN and positive/negative infinity;
+- enforces maximum nesting depth, total node count, string/key length and serialized
+  UTF-8 byte size;
+- creates a detached normalized container representation for validation.
+
+The fixed command and query paths still validate endpoint data against their exact
+Pydantic result DTOs first (`extra="forbid"`). The bounded JSON check is then applied
+to the DTO's JSON-mode dump. This means undeclared fields are rejected by the DTO,
+rather than relying on an invented universal list of internal CLM field names.
+
+The generic `ci_test.command` and `ci_test.query` probes remain unchanged and CI-only.
+This bounded serializer is not a production tool approval or a production-wide
+serialization policy.
+
+A dedicated unit test module covers accepted JSON structures and negative cases for
+unsupported types, non-finite numbers, non-string keys, excessive nesting/node count,
+oversized strings and serialized payloads.
+
+**Verification status:** implementation and tests have been committed; the corresponding
+GitHub Actions run must complete successfully before this gate is considered closed.
