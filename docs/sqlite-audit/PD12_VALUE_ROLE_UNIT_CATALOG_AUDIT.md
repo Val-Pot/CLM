@@ -1,7 +1,7 @@
 # PD-12 — SQLite audit of value_role and unit/currency domains
 
 **Stage:** SQLite model audit.
-**Status:** INVENTORY GAP CONFIRMED — code domains not yet defined.
+**Status:** SEMANTIC DOMAIN USER CONFIRMED — SQLite schema admission pending existing-data inventory and implementation.
 **Scope:** Repository evidence only. No MySQL work and no SQLite DDL changes.
 
 ## 1. Existing SQLite representation
@@ -94,3 +94,17 @@ SQLite values remain canonical decimal TEXT. Test and command arithmetic uses Py
 5. Choose Option A or B for enforcing the closed code domains.
 
 Until these decisions are made, keep the PD-12 Allocation tables out of `db/sqlite/schema.sql`. Do not create placeholder values or infer codes from column names.
+
+
+## 7. User-confirmed semantic domain
+
+The user approved the semantic roles, initial code inventory and canonical monetary representation. The detailed normative specification is `PD12_VALUE_ROLE_UNIT_CATALOG_SPEC.md`.
+
+- `EFFORT` → TIME; `MIN`, `HOUR`; unit required, currency NULL.
+- `QUANTITY` → QUANTITY; `UNIT`; unit required, currency NULL.
+- `CONTRACTUAL_VALUE` → CURRENCY; `MAD`, `EUR`, `USD`, `RUB`; unit NULL, currency required.
+- `MONETARY_AMOUNT` → CURRENCY; `MAD`, `EUR`, `USD`, `RUB`; unit NULL, currency required.
+
+The catalogue uses two reference tables (`value_roles`, `unit_codes`). FKs enforce code existence; triggers or equivalent executable predicates enforce role/dimension compatibility. Unit and currency are mutually exclusive. Exact code matching only; no conversion or aliases.
+
+This approval closes the semantic-role and canonical-dimension decisions. It does not establish numeric p/s, range or rounding, and does not itself add tables or alter the SQLite schema. The existing-data inventory in §8 of the specification must pass before DDL admission.
