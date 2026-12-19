@@ -194,3 +194,10 @@ No field, enum, DECIMAL precision/scale or DDL is approved by this review. This 
 The user decision closes the source-binding choice: every AllocationLine must reference one exact ContributionInputValue belonging to its ContributionInput. The existing value_role is reused through normalized AgreementContributionRule.allocation_value_role; no second semantic enum is introduced. Qualitative-only inputs and independent contractual bases without a matching numeric InputValue are excluded from MVP.
 
 Physical consequences: mandatory FK plus scoped composite ownership key; role and unit/currency match checks against the exact InputValue and AgreementContributionRule; both AllocationLine and InputValue recognition caps remain independently enforced transactionally. This does not close PT-03 lock integration or approve DECIMAL precision/scale and DDL.
+
+
+## PD-12 decision — exact source and PT-03 implementation boundary
+
+**USER DECISION APPLIED:** AllocationLine references an exact ContributionInputValue by mandatory composite FK. The existing value_role domain is reused through AgreementContributionRule.allocation_value_role. No new persistent typed lock resource is introduced. Project anchor is the first serialization lock; the existing CONTRIBUTION_INPUT_VALUE lock follows in the approved PT-03 order. Confirmed Allocation/AllocationLine are immutable and revision is versioned.
+
+Three aggregate caps remain separate and transactional: Allocation line sum vs total_value; active recognition per AllocationLine; active recognition per ContributionInputValue. WorkLogCorrection dependency semantics for a source InputValue referenced by an AllocationLine remain open and are not silently treated as closed.
