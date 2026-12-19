@@ -43,6 +43,7 @@ on:
       - 'db/sqlite/schema.sql'
       - 'tools/command_layer/**'
       - 'tests/command_layer_core_test.py'
+      - 'tests/command_layer_repository_contract_test.py'
       - '.github/workflows/sqlite-schema-check.yml'
       - 'config/acl/**'
       - 'tools/acl/**'
