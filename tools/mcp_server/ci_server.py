@@ -341,7 +341,15 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
             result = command_endpoint.handle(request, actor)
             return {"ok": True, "data": result}
         except CommandError as error:
-            raise ToolError(f"{error.code}: {error.message}") from error
+            public_codes = {"FORBIDDEN", "INVALID_REQUEST", "STATE_CONFLICT"}
+            code = error.code if error.code in public_codes else "INTERNAL_ERROR"
+            descriptions = {
+                "FORBIDDEN": "Request is not authorized",
+                "INVALID_REQUEST": "Request is invalid",
+                "STATE_CONFLICT": "Request conflicts with the current state",
+                "INTERNAL_ERROR": "Application operation failed",
+            }
+            raise ToolError(f"{code}: {descriptions[code]}") from error
 
     def invoke_query(query_name, project_id, filters, ctx):
         try:
@@ -357,7 +365,15 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
                 raise CommandError("INTERNAL_ERROR", "query endpoint returned an invalid read model")
             return {"ok": True, "data": dict(result.data)}
         except CommandError as error:
-            raise ToolError(f"{error.code}: {error.message}") from error
+            public_codes = {"FORBIDDEN", "INVALID_REQUEST", "STATE_CONFLICT"}
+            code = error.code if error.code in public_codes else "INTERNAL_ERROR"
+            descriptions = {
+                "FORBIDDEN": "Request is not authorized",
+                "INVALID_REQUEST": "Request is invalid",
+                "STATE_CONFLICT": "Request conflicts with the current state",
+                "INTERNAL_ERROR": "Application operation failed",
+            }
+            raise ToolError(f"{code}: {descriptions[code]}") from error
 
     @server.tool(name="ci_test.command", description="CI-only generic command endpoint probe; not a production tool")
     def command_tool(
