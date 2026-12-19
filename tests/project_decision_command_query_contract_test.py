@@ -286,7 +286,7 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
         from tools.command_layer.core import CommandRequest
         with self.assertRaises(CommandError) as failure:
             self.command_dispatcher.dispatch(
-                self.db, CommandRequest("project.decision.create", self.project, self.request()),
+                CommandRequest("project.decision.create", self.project, self.request()),
                 self.other_actor,
             )
         self.assertEqual(failure.exception.code, "FORBIDDEN")
@@ -295,7 +295,7 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
         from tools.command_layer.core import CommandRequest
         decision_id = uid(53)
         self.command_dispatcher.dispatch(
-            self.db, CommandRequest("project.decision.create", self.project, self.request(decision_id)),
+            CommandRequest("project.decision.create", self.project, self.request(decision_id)),
             self.actor,
         )
         with self.assertRaises(CommandError) as failure:
