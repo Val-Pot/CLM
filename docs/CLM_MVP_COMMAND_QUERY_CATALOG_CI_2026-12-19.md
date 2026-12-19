@@ -205,3 +205,13 @@ Added `tests/project_decision_command_query_contract_test.py` for the first slic
 The test deliberately does not implement acknowledgement mutation or supersession. Before those increments, define acknowledgement source/target transitions, whether same-outcome retry is idempotent, audit event semantics, and whether a predecessor may have more than one successor. The MySQL unique-successor note is conditional, not an approved invariant.
 
 Do not add production handlers, DDL, migrations, or role seed assumptions.
+
+
+## MCP delivery boundary
+
+The transport and application boundary is specified in
+`docs/MCP_SERVER_TRANSPORT_AND_APPLICATION_BOUNDARY_CONTRACT_2026-12-19.md`.
+
+The contract selects Streamable HTTP over HTTPS for the initial remote server and keeps MCP as a thin delivery adapter over the fixed CommandEndpoint and QueryEndpoint registries. It does not select an identity provider, approve production tool exposure, or promote CI fixtures to production operations.
+
+The initial production MCP tool allow-list remains empty until concrete operations have approved ACL/read policies, production persistence implementations, integration tests and explicit exposure approval. The in-process `MCPAdapterFixture` and CI ContributionInput command are not production MCP tools.
