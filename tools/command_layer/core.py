@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Iterable, Mapping
 
-from .persistence import UnitOfWork, UnitOfWorkFactory
+from .persistence import UnitOfWork, UnitOfWorkAccess, UnitOfWorkFactory
 import uuid
 
 
@@ -350,7 +350,8 @@ class CommandExecutionPipeline:
         if object_id_resolver is not None and not callable(object_id_resolver):
             raise CommandError("INVALID_REQUEST", "object resolver must be callable")
 
-        with self.unit_of_work_factory.begin() as uow:
+        with self.unit_of_work_factory.begin() as transaction:
+            uow = UnitOfWorkAccess(transaction)
             try:
                 backend = lock_backend_factory(uow)
                 self.lock_coordinator.acquire_project_anchors(plan, backend)
@@ -381,7 +382,7 @@ class CommandExecutionPipeline:
                 )
                 result = handler(context)
                 audit_writer(context, result)
-                uow._commit()
+                transaction._commit()
                 return result
             except CommandError:
                 raise
