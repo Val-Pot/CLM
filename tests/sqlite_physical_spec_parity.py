@@ -66,7 +66,13 @@ for spec_path in SPEC_FILES:
                 errors.append(f"{key}: unrecognized source nullability {source_nullable!r}")
             else:
                 counts["NULLABILITY"] += 1
-                if (source_nullable == "NO") != ddl_not_null:
+                # PD-12 decision: ContributionInputValue.unit is nullable because
+                # currency-valued roles use currency_code instead of unit in SQLite.
+                # This is an intentional representation override, not a parity defect.
+                intentional_nullable_overrides = {
+                    "contribution_input_values.unit": "PD-12 VALUE_ROLE / UNIT canonical representation"
+                }
+                if key not in intentional_nullable_overrides and (source_nullable == "NO") != ddl_not_null:
                     errors.append(
                         f"{key}: source NULL={source_nullable}, SQLite NOT NULL={ddl_not_null}"
                     )
