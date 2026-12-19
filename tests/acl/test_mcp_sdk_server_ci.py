@@ -543,6 +543,19 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             access_resolver=query_access_resolver,
             handler=query_handler,
         ))
+
+        def query_write_attempt_handler(repository, actor, project_id, filters):
+            repository.fetch_one(
+                "INSERT INTO query_fixture(label) VALUES (?)",
+                ("must-not-be-written",),
+            )
+            return ReadModel({"unexpected": "write succeeded"})
+
+        query_registry.register(QueryDefinition(
+            name="ci_test.write_attempt",
+            access_resolver=query_access_resolver,
+            handler=query_write_attempt_handler,
+        ))
         query_registry.freeze()
         self.query_endpoint = QueryEndpoint(
             QueryDispatcher(query_registry, self.query_db_path)
@@ -664,6 +677,26 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             result.structured_content["data"]["marker"], "from-alice"
         )
+
+    async def test_mcp_query_cannot_write_through_read_only_repository(self):
+        async with await self._with_client("alice-token") as client:
+            result = await client.call_tool(
+                "ci_test.query",
+                {
+                    "query_name": "ci_test.write_attempt",
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
+                    "filters": {},
+                },
+            )
+        assert_mcp_tool_error(self, result, "FORBIDDEN")
+        connection = __import__("sqlite3").connect(self.query_db_path)
+        try:
+            self.assertEqual(
+                connection.execute("SELECT label FROM query_fixture").fetchall(),
+                [("read-only-fixture",)],
+            )
+        finally:
+            connection.close()
 
     async def test_query_acl_denies_authenticated_bob(self):
         async with await self._with_client("bob-token") as client:
