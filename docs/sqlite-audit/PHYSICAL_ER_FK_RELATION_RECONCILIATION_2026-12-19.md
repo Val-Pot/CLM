@@ -337,3 +337,95 @@ No SQLite schema change is made. The current evidence supports:
 - vote option membership and cross-row WorkLogCorrection completion/lineage are command-level checks, not expressible by the inspected row-local CHECKs.
 
 B-02 remains OPEN because full 53-table row-level reconciliation and explicit command/negative-test mapping are not yet complete. This pass does not claim MySQL 8.4 compatibility or concurrency correctness.
+
+
+## 14. Follow-up: identity, Agreement, Evidence and Measurement table-level reconciliation
+
+This pass inspected the current SQLite DDL for the named tables and compared it with the relevant physical-spec sections. Findings are separated into confirmed matches, known semantic decisions and protection gaps.
+
+### 14.1. WorkspaceMember and ProjectParticipant
+
+- Both tables have UUID/BLOB length checks, required parent FKs, UTC timestamp shape checks for `joined_at` and nullable `left_at`, and the required ProjectParticipant candidate key `UNIQUE(project_id, project_participant_id)`.
+- Neither table has a row CHECK requiring `left_at > joined_at`. The identity specification describes this as a CHECK **if** business policy requires a strictly positive membership period. This is not classified as a defect until that condition is confirmed.
+- Neither table has active-pair uniqueness. This is the previously recorded **GAP / NEEDS DECISION**: choose and define ACTIVE consistently from status/left_at before adding a partial/generated active key or current-membership table. Historical rows and re-entry must remain separate.
+- Status values are deliberately unresolved in the specification ("catalogue to clarify"). The SQLite ASCII/length checks therefore cannot yet be judged against a final closed status domain.
+
+### 14.2. Delegation
+
+The SQLite table matches the currently specified row-local rules:
+- Project FK and composite same-Project delegator Participant FK;
+- Permission FK;
+- object_type/object_id all-null-or-all-present CHECK;
+- strict valid_to > valid_from CHECK;
+- revoked_at >= created_at CHECK;
+- UUID, ASCII and length checks for typed identifiers/codes.
+
+The following remain command/ACL responsibilities by specification: Permission scope must be PROJECT; delegate must not receive more authority than delegator can pass; no subdelegation; object_type/object_id must resolve to a valid object of the declared type in the same Project; actor, membership and temporal permission must be checked at action time. No table trigger was found. This is not independently labelled a schema defect because the spec assigns these rules to the centralized ACL command. However, the current evidence still needs a concrete write-path/negative-test mapping proving direct writes cannot bypass the command boundary. Delegation status catalogue is explicitly unresolved, so no final enum-domain parity claim is made.
+
+### 14.3. AgreementVersion
+
+Confirmed matches:
+- UNIQUE(agreement_id, version_no) and UNIQUE(agreement_id, agreement_version_id);
+- required agreement/user FKs;
+- positive bounded version_no;
+- canonical DATE shape for valid_from/valid_to;
+- valid_to >= valid_from, correctly preserving the inclusive calendar-date semantics;
+- both agreed text payloads required.
+
+No UPDATE/DELETE trigger exists. The specification says content cannot be rewritten after the version takes effect and changes use a new AgreementVersion. It does not yet fully settle the permitted pre-effective edits, status transitions, overlap policy or exact DB/command enforcement boundary. Therefore this remains **GAP / NEEDS DECISION** for immutable payload enforcement, not a claim that all UPDATE must be prohibited. Hash algorithm/format and status domain are explicitly open.
+
+### 14.4. ProjectDecision
+
+Confirmed matches:
+- status domain is exactly RECORDED/SUPERSEDED;
+- same-Project composite self-FK for supersedes_decision_id;
+- self-reference CHECK;
+- project-scoped candidate key;
+- decision text is required.
+
+No trigger prevents UPDATE/DELETE. The specification requires a change to create a new superseding row and says original decision text is not updated. Current SQLite does not enforce that payload immutability, nor does it constrain status changes to the intended supersession lifecycle. This is a **GAP / NEEDS DECISION**: specify whether only RECORDED → SUPERSEDED is permitted, freeze all decision payload/identity fields, and prohibit DELETE through trigger or mandatory command/DB privilege boundary with negative tests.
+
+### 14.5. ProjectProcessProfileVersion
+
+Confirmed matches:
+- positive bounded version_no;
+- UNIQUE(project_id, version_no);
+- UNIQUE(project_id, project_process_profile_version_id);
+- Project and creator FKs;
+- profile_code closed domain BASIC/EXTENDED/FULL;
+- required revision, valid_from, created_at and reason fields.
+
+No trigger protects the published version from UPDATE/DELETE. The specification says a published version is immutable and changes create a new version. The table does not have an explicit publication status; valid_from is present at creation and is not itself a complete publication marker. The precise publication boundary and immutable-field protection must therefore be stated in the command contract or represented by a derivative guard. This is **GAP / NEEDS DECISION**, not a recommendation to add a guessed status column.
+
+### 14.6. Evidence and Evidence links
+
+Evidence row-level checks match the current spec for UUIDs, ASCII/length metadata, canonical unsigned size_bytes stored as decimal TEXT with uint64 upper bound, and a 32-byte binary checksum. The UNIQUE(project_id, evidence_id) candidate key is present. Upload-service validation of actual MIME and byte size remains outside SQLite CHECK by design.
+
+ContributionInputEvidence and MeasurementEvidence have supporting project_id and composite Project-scoped FKs to both ends, plus pair uniqueness as specified. Their row shape does not itself grant binary-file access; metadata and content authorization remain separate ACL checks. Evidence metadata immutability after upload and the separately audited content-access/revocation behavior still require explicit enforcement/write-path mapping; no Evidence immutability trigger was found in the inspected schema.
+
+### 14.7. MeasurementRecord
+
+Confirmed matches:
+- supporting project_id with composite FK to the exact ContributionInput in that Project;
+- candidate keys for Project-scoped links and same-Input supersession;
+- UNIQUE predecessor prevents two direct successors;
+- self-reference CHECK;
+- method/user FKs and required measured payload/timestamps;
+- successor lineage must retain the same ContributionInput.
+
+Open or incomplete enforcement:
+- no UPDATE/DELETE trigger; the physical spec requires measured result and basis to remain immutable after fixation, while the exact permitted status-only transition remains open in spec §15 item 9;
+- status is only ASCII/length constrained in SQLite; the specification says it includes ACTIVE and SUPERSEDED, but the complete status catalogue/transition contract must be confirmed before treating the two values as exhaustive;
+- cycle prevention and profile/rule applicability are explicitly server command/transaction responsibilities, not proven by the self-FK alone.
+
+The existing MeasurementRecord immutability gap remains open; no trigger was added.
+
+### 14.8. Disposition
+
+No SQLite schema change is made. The pass confirms several structural matches and refines the open items:
+- active membership pair uniqueness and ACTIVE predicate remain unresolved;
+- AgreementVersion, ProjectDecision, ProjectProcessProfileVersion, Evidence and MeasurementRecord require exact immutable-field and permitted-transition enforcement contracts;
+- Delegation's cross-row authority/object checks remain centralized ACL-command responsibilities, with bypass/negative-test evidence still required;
+- status catalogues explicitly marked open are not treated as finalized parity failures.
+
+B-02 remains OPEN. This is a static specification/schema reconciliation only; no MySQL 8.4 acceptance or concurrency result is claimed.
