@@ -155,3 +155,35 @@ The logical rule is scoped to the existing unique pair `(agreement_version_id, c
 The rule is immutable once published/used; changes go through a new AgreementVersion/rule. Allocation and AllocationLine must use the rule's unit/currency, and the linked ContributionInputs must match its AgreementVersion and ContributionType. `rule_parameters` is supplementary and is not the sole storage for these key controls.
 
 Still open: exact code registry/normalization for unit and currency; semantic family of scalar value; DECIMAL precision/scale; how an allowed remainder is represented and whether it can carry forward; command/party confirmation; active Allocation uniqueness and PT-03 lock integration; MySQL DDL and tests. The selected rule location closes only the choice between extending AgreementContributionRule and introducing a separate rule entity.
+
+
+## 12. PD-12 scalar value semantics review
+
+### Findings from the current domain model
+
+1. ContributionInputValue.value is not semantically self-describing: it is interpreted together with unit, value_role and optional currency_code. A single ContributionInput may carry several values with different roles/units; these values must not be aggregated together.
+2. ContributionSource.allocated_value is a recognized portion of one selected ContributionInputValue. Its unit/scale and value role follow that source value, and cumulative active recognition is capped by the source value.
+3. ContributionValuation.amount is a separate valuation of an already recognized Contribution. It is not the original fact, not the AllocationLine amount by definition, and not a payment or Ledger posting.
+4. ContributionLedgerEntry has separate quantity and monetary legs, constrained by balance_type/unit/currency. A Ledger entry is an accounting consequence, not the shared-result allocation itself.
+5. Existing PT-02 grouping keeps unit-based quantities, monetary values, valuation amounts and Ledger amounts in separate DECIMAL semantic families. No p/s is approved by the existing grouping.
+
+### Design conclusion
+
+Do not define SHARED_RESULT_ALLOCATION.total_value as synonymous with ContributionValuation.amount or ContributionLedgerEntry.amount. Allocation is the agreed scalar distribution basis for a shared WorkItem result. It may be quantity-based or money-based only when the applicable AgreementContributionRule explicitly defines the semantic role and unit/currency. The allocation itself does not create a ContributionValuation or LedgerEntry.
+
+The current fields allocation_unit_or_currency and unit_or_currency are insufficient to distinguish a quantity unit from a currency and to distinguish contractual value from a monetary amount. The physical mapping therefore needs one explicit semantic discriminator before DDL, for example a closed allocation_value_kind/value-role code (quantity vs contractual value vs monetary amount) or a strict reuse of an existing ContributionInputValue.value_role catalog. Do not add both mechanisms redundantly.
+
+### Recommended MVP boundary — proposal, not user approval
+
+Keep one scalar pool per WorkItem, and require every pool to declare exactly one semantic value kind and one compatible unit/currency. For MVP, do not treat Allocation as a Ledger posting or auto-create valuation. If the scalar kind is quantity, all line/source values must be compatible quantities; if contractual value, it remains a contractual allocation basis and not a payable balance; if monetary amount, it is a currency-denominated allocation basis but still does not post to Ledger until a separate recognized Contribution and Ledger command applies.
+
+Before choosing numeric precision, resolve the semantic discriminator and the supported unit/currency catalogue. The existing DECIMAL grouping says no universal p/s and no intermediate rounding. Candidate total_value/allocated_value must use a precision family compatible with their chosen semantic kind and exact source values.
+
+### Physical consequences to resolve
+
+- Whether AllocationLine must reference a specific ContributionInputValue (rather than only ContributionInput) to prove value_role/unit/currency compatibility and enforce source cap.
+- Whether a line may represent an allocation basis that is not identical to any one ContributionInputValue (in which case it needs its own explicitly typed semantic basis).
+- How allocation_ratio is reconciled with allocated_value and total_value without implicit rounding.
+- How an allowed unallocated remainder is represented and whether it can carry forward.
+
+No field, enum, DECIMAL precision/scale or DDL is approved by this review. This is a semantic gap analysis, not a product decision.
