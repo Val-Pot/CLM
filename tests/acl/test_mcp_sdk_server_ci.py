@@ -321,8 +321,8 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             QueryRegistry,
             ReadModel,
             ReadOnlyQueryRepository,
-            SQLiteReadOnlySession,
         )
+        from tools.command_layer.sqlite_adapters import SQLiteReadOnlySession, SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
         from tools.command_layer.role_permissions import RoleAssignment
         from tools.mcp_server.ci_server import (
             create_ci_endpoint_test_server,
@@ -458,11 +458,12 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         command_registry.freeze()
         command_dispatcher = CommandDispatcher(
             command_registry,
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.command_db),
             authorization_resolver=authorization_resolver,
             lock_backend_factory=lambda uow: NoopLockBackend(),
             audit_writer=audit_writer,
         )
-        self.command_endpoint = CommandEndpoint(self.command_db, command_dispatcher)
+        self.command_endpoint = CommandEndpoint(command_dispatcher)
 
         self.temp_db = tempfile.NamedTemporaryFile(
             prefix="clm-mcp-query-", suffix=".sqlite", delete=False
