@@ -624,10 +624,14 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         async with await self._with_client("alice-token") as client:
             tools = await client.list_tools()
             names = {tool.name for tool in tools.tools}
-            self.assertEqual(names, {"ci_test.command", "ci_test.query"})
+            self.assertEqual(names, {"ci_test.command", "ci_test.query", "ci_test.record_fixed", "ci_test.whoami_fixed"})
             command_tool = next(tool for tool in tools.tools if tool.name == "ci_test.command")
             self.assertNotIn("actor_user_id", command_tool.input_schema["properties"])
             self.assertNotIn("actor", command_tool.input_schema["properties"])
+            fixed_command = next(tool for tool in tools.tools if tool.name == "ci_test.record_fixed")
+            self.assertNotIn("command_name", fixed_command.input_schema["properties"])
+            fixed_query = next(tool for tool in tools.tools if tool.name == "ci_test.whoami_fixed")
+            self.assertNotIn("query_name", fixed_query.input_schema["properties"])
 
     async def test_authenticated_mcp_command_uses_actor_context_and_shared_pipeline(self):
         async with await self._with_client("alice-token") as client:
@@ -656,6 +660,34 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             ).fetchall(),
             [(self.alice_id.hex(), "CI_TEST_COMMAND")],
         )
+
+    async def test_fixed_mcp_tool_binds_one_command_and_one_query(self):
+        async with await self._with_client("alice-token") as client:
+            command = await client.call_tool(
+                "ci_test.record_fixed",
+                {
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {
+                        "value": "fixed-operation",
+                        "command_name": "ci_test.role_checked",
+                    },
+                },
+            )
+            query = await client.call_tool(
+                "ci_test.whoami_fixed",
+                {
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
+                    "filters": {"query_name": "not-the-registered-query"},
+                },
+            )
+        self.assertFalse(command.is_error)
+        self.assertEqual(command.structured_content["data"]["value"], "fixed-operation")
+        self.assertEqual(
+            self.command_db.execute("SELECT value FROM command_rows").fetchall(),
+            [("fixed-operation",)],
+        )
+        self.assertFalse(query.is_error)
+        self.assertEqual(query.structured_content["data"]["label"], "read-only-fixture")
 
     async def test_payload_cannot_smuggle_actor_or_permission(self):
         async with await self._with_client("alice-token") as client:
