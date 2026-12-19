@@ -168,3 +168,38 @@ The CI now has:
 It still does **not** have catalogue-wide command ACL coverage, a production DB-backed role-assignment reader, or proof of complete runtime role-to-permission behavior. Candidate mappings remain inactive and seed generation remains disabled.
 
 Next implementation should connect the trusted role-assignment reader to the resolver in CI using the existing SQLite schema as a fixture only, then verify the complete path from role assignment through resolved authorization facts and the shared Command Layer. No production DDL or grant approval is implied.
+
+
+## 10. SQLite role-assignment reader integration added
+
+The next CI increment connects the existing schema fixture to the approved resolver:
+
+- `tools/command_layer/role_permissions.py`: `SQLiteRoleAssignmentReader`.
+- `tests/acl/test_sqlite_role_assignment_reader.py`: integration tests against the actual `db/sqlite/schema.sql` fixture.
+
+The reader runs only inside an active Command Layer Unit of Work and loads:
+- the actor's active User and active ProjectParticipant in the requested Project;
+- ProjectRoleAssignment rows and their ProjectRole codes;
+- an active WorkspaceMember and WorkspaceRoleAssignment rows, when such membership exists.
+
+The existing approved resolver then applies the manifest's explicit approval list and validity intervals. The resulting `AuthorizationFacts` are passed to the shared `CommandExecutionPipeline`; the positive integration case reaches the handler only after the Project anchor phase and the `OWN` subject guard.
+
+Executable integration cases now demonstrate:
+- an active database ProjectRoleAssignment for CONTRIBUTOR resolves the only approved `evidence.view / CONTRIBUTOR / OWN` mapping and reaches the shared command pipeline;
+- a FOUNDER assignment does not activate candidate `project.decision.create`;
+- an assignment whose `valid_to` equals the injected current time is expired;
+- the reader rejects calls outside an active Unit of Work.
+
+CI evidence:
+- Commit: `7bb43808a957a2c9bffa19869dd8da4eee165646`.
+- Run #396: [SQLite schema validation](https://github.com/Val-Pot/CLM/actions/runs/50526498775).
+- Result: SUCCESS; ACL unit-test step completed successfully (43 tests in the ACL discovery suite).
+
+Scope limits:
+- This is a CI-only SQLite fixture reader, not a production database adapter or approved production SQL.
+- Status predicates `ACTIVE` and `left_at IS NULL` are fixture-level predicates, not a new production status-policy decision.
+- The pipeline test uses a no-op lock backend; it does not prove InnoDB locking, race safety, or production transaction isolation.
+- `OWN` remains a restriction marker that must be paired with the command's server-owned subject/object resolver. The integration proves the existing own-subject guard path, not Evidence object ownership enforcement.
+- The reader does not enable candidate mappings, generate seed data, or change the manifest's approval state.
+
+The next meaningful ACL increment is to test object-level ownership for `evidence.view` and add focused Workspace-role reader cases (active, inactive, missing and duplicate membership), then connect exact role resolution to additional commands only when their grants and command contracts are approved.
