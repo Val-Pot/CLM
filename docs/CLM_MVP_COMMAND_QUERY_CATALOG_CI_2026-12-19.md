@@ -190,7 +190,7 @@ This recommendation is a sequencing proposal, not a change to MVP scope or ACL. 
 ## 7. Explicit blockers before further executable business fixtures
 
 1. **Physical parity:** admitted subject scope is 56 entities; row-level column/key/FK/CHECK/index/trigger and command/write-path reconciliation is still open. SQLite presence does not establish Physical ER approval.
-2. **ProjectDecision storage contract:** verify exact current SQLite schema and approved physical mapping before writing a concrete handler fixture.
+2. **ProjectDecision storage contract:** the current MySQL column-spec document lists `UNIQUE(supersedes_decision_id)` as a constraint, while the current SQLite `project_decisions` definition does not contain the corresponding UNIQUE constraint. This is a concrete parity item to reconcile; do not silently assume the SQLite schema is authoritative. Also confirm exact acknowledgement transitions and audit/idempotency semantics before writing a concrete handler fixture.
 3. **ACL seed:** role→permission grants are not to be guessed. Use the approved mapping only after verifying its current canonical seed matrix and validator.
 4. **Query visibility:** several stage and Agreement/Evidence/Delegation read policies remain incomplete. Keep these queries deny-by-default until specified.
 5. **Contribution pipeline:** implement only after command-specific permission, stage prerequisites, lock set, conflict checks, audit and idempotency are verified against the command matrix and domain specs.
