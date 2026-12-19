@@ -142,6 +142,7 @@ class SQLiteRoleAssignmentReaderIntegrationTests(unittest.TestCase):
             "UPDATE project_roles SET code='FOUNDER' WHERE project_role_id=?",
             (self.role,),
         )
+        self.db.commit()
         with self.assertRaises(CommandError) as denied:
             self._dispatch("project.decision.create")
         self.assertEqual(denied.exception.code, "FORBIDDEN")
@@ -159,6 +160,7 @@ class SQLiteRoleAssignmentReaderIntegrationTests(unittest.TestCase):
                WHERE role_assignment_id=?""",
             ("2026-12-19T12:00:00.000000Z", self.assignment),
         )
+        self.db.commit()
         with self.assertRaises(CommandError) as denied:
             self._dispatch()
         self.assertEqual(denied.exception.code, "FORBIDDEN")
