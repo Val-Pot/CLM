@@ -169,9 +169,9 @@ for spec_path in SPEC_FILES:
                 if f"length({column})<={varbinary_length}" not in declaration:
                     errors.append(f"{key}: expected VARBINARY maximum length {varbinary_length}")
 
-if counts != {"FIELDS": 454, "NULLABILITY": 454, "VARCHAR_CHAR_LENGTH": 88,
-               "ASCII": 76, "DATETIME": 68, "DATE": 4, "DECIMAL": 13, "VARBINARY": 3,
-               "BINARY16": 212, "BINARY32": 2, "BOOLEAN": 3, "INT_UNSIGNED": 7,
+if counts != {"FIELDS": 459, "NULLABILITY": 459, "VARCHAR_CHAR_LENGTH": 90,
+               "ASCII": 78, "DATETIME": 68, "DATE": 4, "DECIMAL": 13, "VARBINARY": 3,
+               "BINARY16": 213, "BINARY32": 2, "BOOLEAN": 5, "INT_UNSIGNED": 7,
                "JSON": 9, "LONGTEXT": 4, "TEXT": 35, "BIGINT_UNSIGNED": 1}:
     errors.append(f"Unexpected physical-spec inventory: {counts}")
 
@@ -228,8 +228,8 @@ if "project_status_transitions" not in tables:
     errors.append("admitted ProjectStatusTransition table missing")
 
 if not re.search(
-    r"CREATE UNIQUE INDEX IF NOT EXISTS uq_shared_result_allocation_one_confirmed\\s+"
-    r"ON shared_result_allocations\\(project_id,work_item_id\\) WHERE status='CONFIRMED'",
+    r"CREATE UNIQUE INDEX IF NOT EXISTS uq_shared_result_allocation_one_confirmed\s+"
+    r"ON shared_result_allocations\(project_id,work_item_id\) WHERE status='CONFIRMED'",
     DDL,
 ):
     errors.append("Allocation one-confirmed-per-WorkItem uniqueness missing")
