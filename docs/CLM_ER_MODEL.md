@@ -1287,3 +1287,10 @@ The affected AllocationLine set consists of effective CONFIRMED lines whose exac
 The existing persistent review lock on ContributionInput freezes the affected set: allocation create/edit/confirm/revise commands must reject ContributionInputs held by an active WorkLogCorrection review after taking Project anchor and existing PT-03 ContributionInput/InputValue locks. No Allocation/AllocationLine typed lock is added.
 
 One append-only AuditEvent decision per Correction/AllocationLine pair is required. Same-decision retries are idempotent; opposite decisions are rejected. Missing decisions or an impact_detected event whose Allocation remains effective CONFIRMED block close. Close status, close AuditEvent and review-lock release are atomic. MySQL 8.4 two-session tests are required for allocation-before-review, review-before-allocation, decision race, supersession/close race and rollback.
+
+
+## PD-12 correction-impact snapshot and remediation exception
+
+The exact affected-line set is snapshotted at review-open through one system-authored append-only AuditEvent per discovered effective CONFIRMED AllocationLine, action_code `work_log_correction.allocation_source.discovered`. Reviewer decisions are separate events. The close command validates decision coverage against this immutable snapshot, not a recomputed current effective-allocation set.
+
+Normal allocation create/edit/confirm/revise commands against a ContributionInput in an active correction closure are blocked. A narrowly scoped correction-remediation command is allowed only with the same correction_id and a prior `impact_detected` Reviewer decision for a discovered line. It may supersede/withdraw the affected effective Allocation and create a replacement version using valid InputValues. It acquires Project anchor and relevant PT-03 InputValue locks, verifies the correction and decision, and emits a separate allocation audit event. Replacement lines are not added to the original snapshot. Close requires every discovered line to have exactly one Reviewer decision and every impact-detected source Allocation to be no longer effective CONFIRMED.
