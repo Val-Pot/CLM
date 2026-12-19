@@ -1,0 +1,181 @@
+# CLM Command Layer — architecture contract
+
+**Date:** 2026-12-19  
+**Status:** ARCHITECTURE BASELINE / PROPOSAL — not runtime implementation and not Physical ER approval  
+**Scope:** server-side command boundary, transaction ownership, authorization, Project serialization, domain invariants, audit and delivery adapters.
+
+## 1. Purpose and placement
+
+The Command Layer is the only permitted application write boundary for CLM business state. HTTP/Web, MCP, messaging and future clients are delivery adapters; they authenticate/parse requests and call named commands. They do not contain business rules, write SQL directly, or independently implement transaction/locking logic.
+
+Proposed logical path:
+
+`Web / MCP / other adapter → Application Command Handler → Authorization Guard → Unit of Work / Transaction → Project Serialization + PT-03 Lock Coordinator → Domain Command Logic → Repositories → AuditEvent → Commit`
+
+This is a logical responsibility map, not a commitment to a specific framework, language, deployment topology or package layout.
+
+## 2. Responsibilities
+
+### 2.1 Delivery adapters
+- Authenticate the caller or validate a trusted service identity.
+- Parse and validate transport shape and size limits.
+- Pass a typed command request plus authenticated actor context.
+- Return a stable command result/error envelope.
+- Never accept caller-supplied actor identity as authoritative.
+- Never write business tables or call repositories directly.
+
+### 2.2 Command handler
+- One named business operation per handler.
+- Own the orchestration of authorization, transaction, lock acquisition, invariant checks, writes and audit.
+- Be the only entry point exposed to adapters.
+- Call shared services; no handler-specific alternative transaction/lock path.
+- Keep read/query operations separate from write commands.
+
+### 2.3 Authorization guard
+- Resolve actor User, active ProjectParticipant, active membership/role assignments and valid delegation from server-side state.
+- Evaluate the exact permission code and scope from the versioned ACL manifest.
+- Apply conflict/self-action guards at command execution time, not only when assigning work.
+- Deny by default for unknown permissions, missing scope, expired/revoked delegation or inconsistent actor identity.
+- Do not infer permission from UI visibility or a client-provided role.
+- Allocation-specific permissions are not invented here. Until the ACL matrix defines them, Allocation mutation authorization remains an explicit unresolved design item; it must not silently inherit an unrelated permission.
+
+### 2.4 Unit of Work / transaction manager
+- One command owns one database transaction unless a documented multi-Project operation explicitly requires a different protocol.
+- Repositories receive the active transaction/connection; they do not start, commit or independently retry transactions.
+- Any failure before commit rolls back all business rows, audit rows and idempotency result state.
+- Deadlock/lock timeout retry, if enabled, retries the complete command from transaction start with bounded attempts and fresh reads. Never retry an individual statement.
+- External network calls, notifications and file operations do not occur inside a retryable transaction. Use an outbox only after its contract is designed and admitted.
+
+### 2.5 Project serialization and lock coordinator
+- Every Project-scoped write command acquires the Project row using `SELECT ... FOR UPDATE` as its first business lock.
+- Cross-Project commands acquire all Project anchors in ascending canonical BINARY(16) project_id order before child locks.
+- Acquire any additional typed resources in the established global order: ContributionInput → ContributionInputValue → WorkLog → MeasurementRecord → VerificationRecord → Acceptance → Contribution → ContributionValuation → LedgerEntry, sorted by canonical BINARY(16) within each type.
+- A command may skip unused resource classes but may not later acquire an earlier class after a later class has been acquired.
+- The coordinator gathers/deduplicates the complete lock set before acquiring locks of a given type. Do not interleave same-type locks in a way that violates sorted order.
+- After locks, use current/locking reads for mutable predicates and aggregate totals. Do not base a concurrency-sensitive decision on a stale consistent snapshot opened before the Project anchor.
+- Check persistent WorkLogCorrection locks after the Project anchor and relevant typed locks, before mutation.
+- Allocation and AllocationLine are not added to persistent typed lock resources. Their writes and aggregate checks serialize through Project anchor and exact existing Input/InputValue locks.
+
+### 2.6 Domain logic and repositories
+- Domain logic expresses named predicates and state transitions without transport concerns.
+- Repositories perform parameterized persistence through the active Unit of Work.
+- Repositories are not public adapter APIs and must not be called without an authorized command context.
+- Direct SQL writes by application principals are prohibited. Production database grants must restrict business-table DML to the command service principal or a tightly controlled migration/maintenance principal. Exact MySQL grants are a later deployment/DDL artifact and are not asserted here.
+
+### 2.7 Audit
+- Required AuditEvent is appended in the same transaction as the business mutation.
+- Actor comes from authenticated server context, not request body.
+- Audit object, project, action, result and correlation references are generated/validated by command logic.
+- Failed commands do not leave success audit events.
+- Existing append-only AuditEvent semantics are preserved.
+
+## 3. Standard command lifecycle
+
+1. Validate transport-independent request shape, required fields and canonical identifiers.
+2. Establish trusted actor context.
+3. Begin transaction.
+4. Acquire Project anchor(s) first.
+5. Resolve actor membership/role/delegation and evaluate exact permission/scope; re-check conflict guards.
+6. Gather complete typed resource lock set and acquire locks in canonical order.
+7. Check active persistent review locks and command-specific review context.
+8. Read current state and evaluate all local, cross-row, aggregate, lifecycle and provenance invariants.
+9. Apply state changes through repositories.
+10. Append mandatory AuditEvent and persist idempotency outcome if the command contract requires it.
+11. Commit.
+12. Map domain/constraint/conflict failures to stable external error codes without exposing SQL internals.
+
+Authorization reads that require Project-scoped consistency happen after Project anchor. Authentication itself necessarily precedes database transaction; authenticated actor identity is carried into the command and then resolved against current database authorization state.
+
+## 4. Idempotency and retry contract
+
+- Idempotency is command-specific; do not add a universal idempotency table without a product decision.
+- Where an existing request token is defined, its uniqueness scope, retention and payload-equivalence fields must be specified by that command.
+- A repeated identical request returns the prior committed result; the same token with a different semantic payload is a conflict.
+- An uncommitted attempt leaves no durable success marker.
+- Retryable infrastructure failures restart the entire transaction and all authorization/lock/current-read checks.
+- Business conflicts, permission denial, stale expected version and invariant failures are not automatically retried.
+
+## 5. Error taxonomy (stable external contract)
+
+| Code family | Meaning | Retry |
+|---|---|---|
+| INVALID_REQUEST | Malformed/missing/invalid canonical input | No |
+| NOT_FOUND | Object not found or not visible under the applicable disclosure policy | No |
+| FORBIDDEN | Permission, scope, actor or conflict guard denied | No |
+| STATE_CONFLICT | Stale version, illegal lifecycle transition, idempotency payload conflict | No |
+| DOMAIN_INVARIANT | P1/P2/P3, provenance, same-Project, agreement or review predicate failed | No |
+| REVIEW_LOCKED | Active WorkLogCorrection lock prevents ordinary mutation | No, unless user resolves review |
+| CONCURRENCY_RETRY_EXHAUSTED | Bounded whole-command retries exhausted | Caller may retry later |
+| INTERNAL_ERROR | Unexpected failure; internal SQL details stay in server logs | Policy-specific |
+
+Exact response body, HTTP mapping and MCP error representation are adapter contracts and remain to be specified.
+
+## 6. Initial command catalogue and ownership
+
+This table records command responsibilities without inventing permissions or unresolved business rules.
+
+| Command family | Named operation | Permission source | Transaction / invariant ownership |
+|---|---|---|---|
+| Project lifecycle | Existing Project transition operations | Existing Project lifecycle ACL and guards | Project anchor; transition graph; decision basis; append-only transition/audit |
+| Allocation | Create DRAFT, mutate DRAFT lines, confirm, supersede, withdraw | **OPEN** — ACL matrix must define exact permission/actor rules | Project anchor; Input/InputValue locks; P1; correction review exclusion/remediation |
+| Contribution recognition | Recognize new Contribution, replace with successor, withdraw | Existing `contribution.recognize` | Project anchor; Input/InputValue then later typed locks; rule/Acceptance/provenance; P2+P3; audit |
+| Contribution status | Activate/supersede/withdraw as part of recognition lifecycle | Existing `contribution.recognize` where applicable; exact operation semantics to confirm | Recompute active P2/P3 totals atomically |
+| WorkLogCorrection | Open review, assign/reassign Reviewer, record decisions, remediate allocation impact, close | Existing review permissions and CO-02/assignment guards | Project anchor; full PT-03 closure; persistent locks; immutable audit; atomic close |
+| Valuation | Create/revise/withdraw valuation | Existing `valuation.create` | Project anchor; Contribution/Valuation order; FULL profile and rule consistency |
+
+No new permission code is established by this architecture document. Allocation ACL remains an explicit gap.
+
+## 7. PD-12 command decomposition
+
+### Allocation
+- `allocation.create_draft`: validate WorkItem/AgreementVersion/Rule scope, enabled rule, role and unit/currency, positive total and version identity.
+- `allocation.draft_line.add|replace|remove`: only while parent is DRAFT; exact InputValue binding and P1 checked against the proposed complete line set.
+- `allocation.confirm`: repeat every predicate under locks; check P1 and optional equality; ensure no active Correction review locks; confirm atomically.
+- `allocation.supersede` / `allocation.withdraw`: preserve old version; enforce same Project/WorkItem lineage; correction-linked remediation requires the exact prior impact_detected decision.
+
+These are internal operation names for design discussion, not approved public API names or permission codes.
+
+### Contribution recognition
+- `contribution.recognize`: accept one complete immutable Contribution + ContributionSource set as a single command.
+- `contribution.replace`: create successor Contribution and full new Source set, then supersede predecessor atomically.
+- `contribution.withdraw`: withdraw with mandatory reason and audit.
+- The command must validate source Input/Participant/Project/Type, exact InputValue, exact AllocationLine when present, source role/unit/currency and Acceptance/rule gates.
+- P2 and P3 are independent and must be checked together after all relevant locks using active Contribution membership and exact decimal arithmetic.
+
+No partial Source-set writes are exposed as independent commands.
+
+## 8. Atomicity, consistency and concurrency requirements
+
+- Allocation version status transition and successor creation/confirmation are atomic where the operation is a replacement.
+- Contribution successor creation, complete Source set insertion, predecessor status change and AuditEvent are atomic.
+- P2/P3 must be evaluated from the same transaction state under the shared Project anchor.
+- WorkLogCorrection discovery, decision, remediation and close use the same Project serialization anchor as ordinary Allocation/recognition writes.
+- A correction remediation exception is narrow and tied to the same open Correction and discovered line with an impact_detected decision.
+- Direct DML bypass is a production security defect, not a supported alternate write path.
+- MySQL 8.4 two-session tests are required before claiming race safety. SQLite BEGIN IMMEDIATE or predicate tests do not prove InnoDB behavior.
+
+## 9. Explicit unresolved design questions
+
+1. Allocation command ACL: exact permission code(s), allowed roles/actor, approval/party-confirmation semantics, delegation and audit actions. Do not infer from `contribution.recognize`.
+2. Allocation draft ownership/edit rights and whether a draft is visible to all Agreement parties.
+3. Exact Allocation idempotency keys and retry scope.
+4. Whether command service is a module inside the existing PHP monolith, a separate service, or another deployment unit. The architecture contract is deployment-neutral.
+5. Runtime language/driver implementation of BINARY(16) UUID codec and exact decimal type.
+6. Database principals/grants and deployment model needed to enforce no direct writes.
+7. Outbox/notification delivery requirements and whether any command emits external side effects.
+8. Stable public API/MCP command names and error envelope.
+
+## 10. Implementation and verification sequence
+
+1. Owner review of this architecture boundary and unresolved decisions.
+2. Resolve Allocation ACL and command actor/approval semantics using the existing ACL/Decision Register process.
+3. Select runtime packaging and database transaction adapter; reuse the approved UUID codec and exact decimal rules.
+4. Implement transaction/Project-anchor/lock coordinator and unit tests independent of business commands.
+5. Implement Allocation commands and P1 tests.
+6. Implement Contribution recognition commands and combined P2/P3 tests.
+7. Integrate WorkLogCorrection allocation impact and remediation.
+8. Add ACL and direct-write-denial tests.
+9. Only after explicit authorization, run MySQL 8.4 installation and two-session concurrency tests.
+10. Reconcile implementation against Physical ER; no DDL/migration work before explicit Physical ER approval.
+
+**Current implementation status:** architecture only. No Command Layer runtime code, MySQL DDL or migrations are created by this document.
