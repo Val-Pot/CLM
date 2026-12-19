@@ -270,6 +270,8 @@ class AuthorizationGuard:
         *,
         subject_participant_id: bytes | None = None,
         object_id: bytes | None = None,
+        subject_participant_id_resolver=None,
+        object_id_resolver=None,
         own_subject_only: bool = False,
         delegation_allowed: bool = False,
     ) -> bytes | None:
@@ -402,15 +404,27 @@ class CommandExecutionPipeline:
             raise CommandError("INVALID_REQUEST", "authorization and lock backend adapters are required")
         if not callable(handler) or not callable(audit_writer):
             raise CommandError("INVALID_REQUEST", "handler and audit writer are required")
+        if subject_participant_id_resolver is not None and not callable(subject_participant_id_resolver):
+            raise CommandError("INVALID_REQUEST", "subject resolver must be callable")
+        if object_id_resolver is not None and not callable(object_id_resolver):
+            raise CommandError("INVALID_REQUEST", "object resolver must be callable")
 
         with SQLiteUnitOfWork(connection) as uow:
             backend = lock_backend_factory(uow)
             self.lock_coordinator.acquire_project_anchors(plan, backend)
+            resolved_subject_id = (
+                subject_participant_id_resolver(uow, actor, project_id)
+                if subject_participant_id_resolver is not None else subject_participant_id
+            )
+            resolved_object_id = (
+                object_id_resolver(uow, actor, project_id)
+                if object_id_resolver is not None else object_id
+            )
             facts = authorization_resolver(uow, actor, project_id, permission_code)
             delegation_id = self.authorization_guard.require(
                 actor, project_id, permission_code, facts,
-                subject_participant_id=subject_participant_id,
-                object_id=object_id,
+                subject_participant_id=resolved_subject_id,
+                object_id=resolved_object_id,
                 own_subject_only=own_subject_only,
                 delegation_allowed=delegation_allowed,
             )
@@ -550,12 +564,18 @@ class CommandDispatcher:
         def invoke(context):
             return definition.handler(context, request.payload)
 
-        subject_participant_id = (
-            definition.subject_participant_id_resolver(request.payload, actor, request.project_id)
+        subject_resolver = (
+            lambda uow, resolved_actor, project_id:
+                definition.subject_participant_id_resolver(
+                    uow, request.payload, resolved_actor, project_id
+                )
             if definition.subject_participant_id_resolver is not None else None
         )
-        object_id = (
-            definition.object_id_resolver(request.payload, actor, request.project_id)
+        object_resolver = (
+            lambda uow, resolved_actor, project_id:
+                definition.object_id_resolver(
+                    uow, request.payload, resolved_actor, project_id
+                )
             if definition.object_id_resolver is not None else None
         )
 
@@ -570,8 +590,8 @@ class CommandDispatcher:
             lock_backend_factory=self.lock_backend_factory,
             handler=invoke,
             audit_writer=self.audit_writer,
-            subject_participant_id=subject_participant_id,
-            object_id=object_id,
+            subject_participant_id_resolver=subject_resolver,
+            object_id_resolver=object_resolver,
             own_subject_only=definition.own_subject_only,
             delegation_allowed=definition.delegation_allowed,
         )
