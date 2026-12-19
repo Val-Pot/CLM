@@ -127,3 +127,16 @@ These decisions are approved for the SQLite model. They do not by themselves aut
 ## 8. Domain inventory gate — current finding
 
 The repository audit in `docs/sqlite-audit/PD12_VALUE_ROLE_UNIT_CATALOG_AUDIT.md` confirms that `value_role` and unit codes are currently free-form TEXT domains in the SQLite schema; no authoritative finite code inventory is present in the seed. The existing InputValue schema also requires `unit` while allowing nullable `currency_code`, so the canonical dimension rule for monetary values is not yet expressible without further decision. These are real model gaps, not merely missing numeric p/s values. Keep Allocation tables out of the SQLite schema until the role catalogue, dimension mapping and monetary InputValue shape are decided.
+
+
+## 9. User-confirmed ValueRole and UnitCode domain
+
+The semantic role and initial unit/currency inventory blocker is closed by user decision. Apply `docs/sqlite-audit/PD12_VALUE_ROLE_UNIT_CATALOG_SPEC.md` as the normative SQLite-stage specification.
+
+Approved roles: `EFFORT` (TIME), `QUANTITY` (QUANTITY), `CONTRACTUAL_VALUE` (CURRENCY), `MONETARY_AMOUNT` (CURRENCY).
+
+Approved codes: `MIN`, `HOUR`, `UNIT`, `MAD`, `EUR`, `USD`, `RUB`. Monetary InputValues use `unit=NULL` and mandatory `currency_code`; non-monetary InputValues use mandatory `unit` and `currency_code=NULL`. The two fields are mutually exclusive.
+
+Before schema admission, inventory all existing SQLite, seed and fixture values. Unknown codes block admission and require explicit mapping; no inferred or silent migration is allowed. Add `value_roles` and `unit_codes` reference tables, FKs and cross-table compatibility enforcement as specified. Then implement the positive, negative and regression cases in the specification.
+
+The following remain open and continue to block final Allocation admission: PT-02 numeric precision/scale, magnitude and sign/range/rounding rules; any remaining Allocation lifecycle/audit structural decisions; and successful reconciliation of all canonical model documents. No MySQL DDL or MySQL tests are in scope.
