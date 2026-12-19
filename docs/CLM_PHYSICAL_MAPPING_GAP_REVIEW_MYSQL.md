@@ -128,16 +128,16 @@ The source review separates constraints that follow from the current logical mod
 
 These are candidate requirements, not a claim that the current schema or runtime enforces them. Scoped composite FK/candidate keys should be preferred for same-Project and same-owner relationships; aggregate limits require commands.
 
-### 9.2 One blocking product-shape question
+### 9.2 Product-shape question — resolved by user decision in §10
 
 The present candidate schema represents one scalar pool per Allocation: one `total_value`, one `unit_or_currency`, and lines with values in that same unit. The manual allocation specification explicitly leaves multiple components open. The physical model cannot safely infer whether a result such as a deliverable may contain separately distributed components (for example, quantity plus contractual value, or components with different units/currencies).
 
-**Decision required:** for the MVP, should one WorkItem/result be limited to exactly one scalar allocation pool per Allocation, with each distinct component represented by a separate WorkItem/result; or must one WorkItem support multiple independently allocated components (each with its own value/unit and participant lines)?
+**Resolution (user-confirmed):** one scalar allocation pool per WorkItem for MVP; distinct independently allocatable components are separate WorkItems. Multiple historical Allocation versions are permitted, with at most one effective CONFIRMED set for a WorkItem/result. See §10 for the complete decision.
 
-Until this is answered, do not widen the candidate schema, invent component semantics, or mark PD-12 physically closed. The existing scalar candidate remains provisional.
+This decision removes the need for a component identity/value/unit layer inside one WorkItem. It does not mark PD-12 physically closed; the remaining gates are listed in §10.
 
 ### 9.3 Consequence for current design
 
-If the MVP deliberately chooses one scalar pool, the candidate can be kept narrow, but the logical/physical documentation must state that distinct components require distinct WorkItems/results and define how they relate to the parent deliverable. If multiple components are required, the current Allocation/AllocationLine shape is insufficient: a component identity/value/unit layer and its versioning, agreement-rule binding, line uniqueness and aggregate constraints must be designed before DDL.
+The scalar candidate is retained. Distinct components require distinct WorkItems; any parent grouping among those WorkItems is outside this PD-12 decision. The remaining work is to close rule binding, partial recognition/reallocation semantics, numeric semantics, ContributionSource caps and transaction/lock design.
 
 No DDL, SQLite schema change or tests were created by this reconciliation.
