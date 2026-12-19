@@ -9,6 +9,8 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 import sqlite3
 from typing import Iterable, Mapping
+
+from .persistence import UnitOfWork, UnitOfWorkFactory
 import uuid
 
 
@@ -154,8 +156,8 @@ class SQLiteUnitOfWork(AbstractContextManager["SQLiteUnitOfWork"]):
 class UnitOfWorkRepository:
     """Base for CI repositories; uses the active UoW and never owns its lifecycle."""
 
-    def __init__(self, unit_of_work: SQLiteUnitOfWork):
-        if not isinstance(unit_of_work, SQLiteUnitOfWork) or not unit_of_work.active:
+    def __init__(self, unit_of_work: UnitOfWork):
+        if not isinstance(unit_of_work, UnitOfWork) or not unit_of_work.active:
             raise CommandError("STATE_CONFLICT", "repository requires an active Unit of Work")
         self._uow = unit_of_work
 
@@ -346,7 +348,7 @@ class CommandExecutionContext:
     project_id: bytes
     permission_code: str
     delegation_id: bytes | None
-    unit_of_work: SQLiteUnitOfWork
+    unit_of_work: UnitOfWork
     _pipeline_capability: object | None = field(default=None, repr=False, compare=False)
 
 
@@ -370,13 +372,15 @@ class CommandExecutionPipeline:
     only after authorization succeeds. The audit callback runs before commit.
     """
 
-    def __init__(self, authorization_guard: AuthorizationGuard | None = None):
+    def __init__(self, unit_of_work_factory: UnitOfWorkFactory, authorization_guard: AuthorizationGuard | None = None):
+        if not isinstance(unit_of_work_factory, UnitOfWorkFactory):
+            raise CommandError("INVALID_REQUEST", "UnitOfWorkFactory is required")
+        self.unit_of_work_factory = unit_of_work_factory
         self.authorization_guard = authorization_guard or AuthorizationGuard()
         self.lock_coordinator = LockCoordinator()
 
     def execute(
         self,
-        connection: sqlite3.Connection,
         *,
         actor: ActorContext,
         project_id: bytes,
@@ -409,7 +413,7 @@ class CommandExecutionPipeline:
         if object_id_resolver is not None and not callable(object_id_resolver):
             raise CommandError("INVALID_REQUEST", "object resolver must be callable")
 
-        with SQLiteUnitOfWork(connection) as uow:
+        with self.unit_of_work_factory.begin() as uow:
             try:
                 backend = lock_backend_factory(uow)
                 self.lock_coordinator.acquire_project_anchors(plan, backend)
@@ -536,6 +540,7 @@ class CommandDispatcher:
         authorization_resolver,
         lock_backend_factory,
         audit_writer,
+        unit_of_work_factory: UnitOfWorkFactory,
         pipeline: CommandExecutionPipeline | None = None,
     ):
         if not isinstance(registry, CommandRegistry) or not registry.frozen:
@@ -548,9 +553,11 @@ class CommandDispatcher:
         self.authorization_resolver = authorization_resolver
         self.lock_backend_factory = lock_backend_factory
         self.audit_writer = audit_writer
-        self.pipeline = pipeline or CommandExecutionPipeline()
+        if pipeline is not None and pipeline.unit_of_work_factory is not unit_of_work_factory:
+            raise ValueError("dispatcher and pipeline must share the same UnitOfWorkFactory")
+        self.pipeline = pipeline or CommandExecutionPipeline(unit_of_work_factory)
 
-    def dispatch(self, connection: sqlite3.Connection, request: CommandRequest, actor: ActorContext):
+    def dispatch(self, request: CommandRequest, actor: ActorContext):
         if not isinstance(request, CommandRequest):
             raise CommandError("INVALID_REQUEST", "a CommandRequest is required")
         if not isinstance(actor, ActorContext):
@@ -579,7 +586,6 @@ class CommandDispatcher:
         )
 
         return self.pipeline.execute(
-            connection,
             actor=actor,
             project_id=request.project_id,
             permission_code=definition.permission_code,
@@ -603,11 +609,10 @@ class CommandEndpoint:
     application-boundary convention, not hostile-code isolation in Python.
     """
 
-    def __init__(self, connection: sqlite3.Connection, dispatcher: CommandDispatcher):
+    def __init__(self, dispatcher: CommandDispatcher):
         if not isinstance(dispatcher, CommandDispatcher):
             raise CommandError("INVALID_REQUEST", "a CommandDispatcher is required")
-        self.__connection = connection
         self.__dispatcher = dispatcher
 
     def handle(self, request: CommandRequest, actor: ActorContext):
-        return self.__dispatcher.dispatch(self.__connection, request, actor)
+        return self.__dispatcher.dispatch(request, actor)
