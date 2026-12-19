@@ -141,3 +141,17 @@ This decision removes the need for a component identity/value/unit layer inside 
 The scalar candidate is retained. Distinct components require distinct WorkItems; any parent grouping among those WorkItems is outside this PD-12 decision. The remaining work is to close rule binding, partial recognition/reallocation semantics, numeric semantics, ContributionSource caps and transaction/lock design.
 
 No DDL, SQLite schema change or tests were created by this reconciliation.
+
+
+## 11. PD-12 Agreement rule storage decision applied
+
+**USER DECISION:** store the PD-12 allocation rule in the existing `AGREEMENT_CONTRIBUTION_RULE`; do not introduce a separate AllocationRule entity/table for MVP.
+
+The logical rule is scoped to the existing unique pair `(agreement_version_id, contribution_type_id)` and receives three normalized controls:
+- `shared_result_allocation_required`;
+- `allocation_unit_or_currency` — one permitted code for the scalar pool, required when allocation is enabled;
+- `full_allocation_required` — whether line totals must equal the parent total or an explicit remainder is allowed.
+
+The rule is immutable once published/used; changes go through a new AgreementVersion/rule. Allocation and AllocationLine must use the rule's unit/currency, and the linked ContributionInputs must match its AgreementVersion and ContributionType. `rule_parameters` is supplementary and is not the sole storage for these key controls.
+
+Still open: exact code registry/normalization for unit and currency; semantic family of scalar value; DECIMAL precision/scale; how an allowed remainder is represented and whether it can carry forward; command/party confirmation; active Allocation uniqueness and PT-03 lock integration; MySQL DDL and tests. The selected rule location closes only the choice between extending AgreementContributionRule and introducing a separate rule entity.
