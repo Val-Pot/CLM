@@ -6,13 +6,13 @@ from pathlib import Path
 
 from tools.command_layer.core import (
     ActorContext, AuthorizationFacts, CommandError, CommandExecutionPipeline,
-    LockBackend, SQLiteUnitOfWork,
+    LockBackend,
 )
 from tools.command_layer.query import (
     QueryAccessFacts, QueryDefinition, QueryDispatcher, QueryRegistry,
     QueryRequest, ReadModel,
 )
-from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWork, SQLiteUnitOfWorkFactory
 from tools.command_layer.repositories import WriteRepository
 
 
