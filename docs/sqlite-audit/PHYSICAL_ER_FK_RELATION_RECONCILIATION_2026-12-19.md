@@ -120,3 +120,31 @@ Next B-02 work:
 4. Record any genuine missing relation or unresolved enforcement owner as a blocker rather than silently changing SQLite.
 
 **Disposition:** FK structural inventory complete; relation-family reconciliation partially complete. B-02 remains OPEN. No production MySQL DDL or migrations are authorized by this report.
+
+
+## 8. Initial UNIQUE / candidate-key / CHECK spot review
+
+The next B-02 pass has started against the current schema blob SHA `7688cd6fe82d98324a71fbb3df95ad7da072f956`. This is a targeted spot review, not a complete 58-table constraint inventory.
+
+### Confirmed structures
+
+- `governance_decision_rounds`: composite primary key `(governance_decision_id, round_no)`; one-open-round partial UNIQUE index on `governance_decision_id WHERE round_status='OPEN'`; round range and OPEN/CLOSED timestamp consistency CHECKs. The parent FK is to GovernanceDecision. This matches the intended one-open-round-per-Decision structure at the SQLite derivative level.
+- `work_log_correction_reviewer_assignments`: scoped composite FKs to Correction and ProjectParticipants; all-or-none revocation metadata and revocation-after-assignment CHECKs; partial UNIQUE active assignment index on Correction.
+- `governance_votes`: UNIQUE version identity `(governance_decision_id, round_no, project_participant_id, version_no)`; partial UNIQUE current-vote index on `(governance_decision_id, round_no, project_participant_id) WHERE valid_to IS NULL`; electorate-pair FK and local vote-status/value CHECK.
+- `contribution_ledger_entries`: CHECK enforces exactly one complete measurement dimension, quantity+unit XOR amount+currency.
+- `contribution_ledger_corrections`: source/reversal/replacement uniqueness, distinct-leg CHECKs and scoped same-Project FKs.
+- Supersedes tables inspected in the current schema use UNIQUE predecessor keys and self-reference guards; same-Input or same-Project identity is supplied by the composite FKs where documented.
+
+### Concrete discrepancy requiring disposition
+
+**WorkLogMeasurement full-inclusion uniqueness:** the Integrity Matrix §4 requires a generated nullable full-inclusion key + UNIQUE to ensure no more than one `included_quantity IS NULL` row per WorkLog, in addition to command-level prohibition of full/partial mixing and the partial-sum cap. The current SQLite table has only UNIQUE `(work_log_id, measurement_record_id)` and a positive-value CHECK for non-NULL `included_quantity`; no partial/generated unique index for one NULL/full row was found in the schema index inventory.
+
+This is a **GAP / NEEDS DECISION**, not a confirmed implementation. Decide whether the SQLite derivative should add an expression/partial UNIQUE index equivalent and define the corresponding MySQL generated-key design, or whether the integrity matrix should explicitly assign this uniqueness entirely to the mandatory measurement-link command. Do not silently claim the current schema enforces it.
+
+### ReviewItem stage-level uniqueness
+
+The schema has six source-specific UNIQUE constraints plus `ux_review_item_stage_level`, a conditional expression UNIQUE index for the source-less stage case. These cover duplicate source/stage rows at a structural level. They do not prove direct-successor lineage or same Project/Input identity of typed replacement records; those remain command predicates. Current review notes include a positive/negative SQLite predicate probe for MeasurementRecord lineage, but equivalent evidence for all six stages and production command execution is still required.
+
+### Boundary
+
+The targeted structures above do not complete the all-table PK/candidate-key/UNIQUE/CHECK/trigger reconciliation. B-02 remains OPEN. No DDL authorization is implied.
