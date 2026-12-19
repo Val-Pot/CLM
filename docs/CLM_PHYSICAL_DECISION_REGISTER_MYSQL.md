@@ -152,7 +152,7 @@
 5. Автоматическое определение долей по WorkLog, ИИ или косвенным сигналам не выполняется. Сумма AllocationLine не превышает общую величину; полное равенство требуется только если этого требует Agreement.
 
 **Остаётся открытым:**
-- точное хранение и привязка договорного allocation rule;
+- каталог/формат кодов единиц и валют, семантическая категория scalar value и физическая точность чисел (место хранения правила закрыто: AgreementContributionRule);
 - частичное распределение, остаток и carry-forward;
 - изменение/частичное отклонение результата и версия перераспределения;
 - семантика scalar value (quantity, contractual value или monetary accrual), unit/currency registry и DECIMAL precision/scale;
@@ -197,3 +197,7 @@
 - Обнаружено и исправлено расхождение счётчика в Integrity Matrix: 52 → 53, GovernanceDecisionRound добавлен в Governance inventory.
 - Остаётся несогласованность описания Balance: Integrity Matrix говорит о SQL VIEW, физическая спецификация не требует отдельной таблицы/cache, текущая SQLite schema не содержит view. Решение отложено, view не создавался.
 null
+
+## 6. PD-12 — storage of allocation rule
+
+Пользователь выбрал расширение существующего `AGREEMENT_CONTRIBUTION_RULE`; отдельная AllocationRule сущность для MVP не вводится. Кандидатные нормализованные поля: `shared_result_allocation_required`, `allocation_unit_or_currency`, `full_allocation_required`. Правило привязано к AgreementVersion + ContributionType и неизменяемо после публикации/использования; изменение оформляется новой AgreementVersion. Открыты каталог кодов unit/currency, semantic family и DECIMAL p/s, остаток/carry-forward, команды/подтверждения и физические/транзакционные проверки.
