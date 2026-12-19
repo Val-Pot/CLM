@@ -272,14 +272,14 @@ Supporting reference table balance_types и техническая Review Lock R
 
 ## 2.8. Новые логические сущности — физическое отображение открыто
 
-После предыдущей редакции логическая ER дополнена следующими сущностями. Они присутствуют в логической модели, но пока отсутствуют в текущем физическом каталоге и поколоночных спецификациях. Их нельзя считать реализованными физически или автоматически включёнными в утверждённый MVP table count:
+После предыдущей редакции логическая ER дополнена следующими сущностями. Они присутствуют в логической модели, отсутствуют в основном каталоге предметных таблиц и имеют отдельную кандидатную поколоночную спецификацию. Кандидатная спецификация не означает утверждение Physical ER или автоматическое включение в MVP. Их нельзя считать реализованными физически или автоматически включёнными в утверждённый MVP table count:
 
 | Логическая сущность | Предлагаемое физическое имя | Физический статус |
 |---|---|---|
-| ProjectStatusTransition | project_status_transitions | PHYSICAL MAPPING OPEN |
-| SelfAttestation | self_attestations | PHYSICAL MAPPING OPEN |
-| SharedResultAllocation | shared_result_allocations | PHYSICAL MAPPING OPEN |
-| SharedResultAllocationLine | shared_result_allocation_lines | PHYSICAL MAPPING OPEN |
+| ProjectStatusTransition | project_status_transitions | CANDIDATE COLUMN SPEC AVAILABLE; PHYSICAL APPROVAL OPEN |
+| SelfAttestation | self_attestations | CANDIDATE COLUMN SPEC AVAILABLE; LIFECYCLE/ACL OPEN |
+| SharedResultAllocation | shared_result_allocations | CANDIDATE COLUMN SPEC AVAILABLE; PD-12 DETAILS OPEN |
+| SharedResultAllocationLine | shared_result_allocation_lines | CANDIDATE COLUMN SPEC AVAILABLE; PT-03 CLOSURE OPEN |
 
 До утверждения Physical ER требуется определить атрибуты, PK/FK, project-scoped candidate keys, статусы, уникальность, индексы, транзакционные инварианты и соответствие MVP scope. Для Allocation дополнительно определить ограничения сумм/единиц и связь с ContributionSource. Для SelfAttestation подтвердить, что запись не создаёт Contribution/LedgerEntry и не заменяет Verification/Acceptance.
 
