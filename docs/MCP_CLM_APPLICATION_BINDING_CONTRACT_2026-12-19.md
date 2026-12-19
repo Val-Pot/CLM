@@ -384,3 +384,28 @@ Evidence:
 This proves request-scope isolation in the CI ASGI fixture under concurrent requests. It
 does not prove production JWT verification, production IdP behavior, distributed deployment
 isolation, or MySQL concurrency safety.
+
+
+## 14. CI fixtures for fixed MCP operation bindings
+
+The CI endpoint test server now includes two fixed-operation examples in addition to the
+generic test probes:
+
+- `ci_test.record_fixed` always dispatches to the registered `ci_test.record` command.
+- `ci_test.whoami_fixed` always dispatches to the registered `ci_test.whoami` query.
+
+Their MCP input schemas do not contain `command_name` or `query_name`. The integration
+test also places misleading operation-name values inside payload/filter data and confirms
+that dispatch remains bound to the server-selected operation.
+
+These remain CI-only tools. The generic `ci_test.command` and `ci_test.query` probes also
+remain CI-only; none of these names are part of the production allow-list.
+
+Evidence:
+- GitHub Actions Run #453: https://github.com/Val-Pot/CLM/actions/runs/50541404583 — SUCCESS.
+- MCP SDK/HTTP suite: 25 tests passed.
+- Full ACL test discovery: 131 tests passed.
+
+Run #452 failed because the test's expected tool-name set had not yet been updated for the
+two newly registered CI fixtures. The assertion was corrected in the following commit;
+Run #453 validates the corrected test and implementation together.
