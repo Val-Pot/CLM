@@ -29,6 +29,7 @@ from tools.command_layer.core import (
     ActorContext, AuthorizationFacts, CommandDefinition, CommandDispatcher,
     CommandError, CommandRegistry, CommandRequest, LockBackend, LockPlan,
 )
+from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
 from tools.command_layer.repositories import WriteRepository
 
 
@@ -89,6 +90,7 @@ class ProjectDecisionReference:
         registry.freeze()
         self.dispatcher = CommandDispatcher(
             registry,
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: db),
             authorization_resolver=self._resolve_authorization,
             lock_backend_factory=lambda uow: NoopLocks(),
             audit_writer=self._write_audit,
