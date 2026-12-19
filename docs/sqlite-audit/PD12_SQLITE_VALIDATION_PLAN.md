@@ -122,3 +122,8 @@ The user confirmed the proposals previously listed in this section:
 - Numeric magnitude/scale limits remain pending the approved value_role and unit/currency domains.
 
 These decisions are approved for the SQLite model. They do not by themselves authorize adding the missing Allocation tables; the value_role and unit/currency code inventories and remaining schema details must still be reconciled.
+
+
+## 8. Domain inventory gate — current finding
+
+The repository audit in `docs/sqlite-audit/PD12_VALUE_ROLE_UNIT_CATALOG_AUDIT.md` confirms that `value_role` and unit codes are currently free-form TEXT domains in the SQLite schema; no authoritative finite code inventory is present in the seed. The existing InputValue schema also requires `unit` while allowing nullable `currency_code`, so the canonical dimension rule for monetary values is not yet expressible without further decision. These are real model gaps, not merely missing numeric p/s values. Keep Allocation tables out of the SQLite schema until the role catalogue, dimension mapping and monetary InputValue shape are decided.
