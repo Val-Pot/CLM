@@ -309,6 +309,7 @@ AGREEMENT_TERM хранит структурированные условия р
 - project_id — FK → PROJECT;
 - work_item_id — FK → WORK_ITEM;
 - agreement_version_id — FK → AGREEMENT_VERSION;
+- agreement_contribution_rule_id — FK → AGREEMENT_CONTRIBUTION_RULE; правило должно принадлежать указанной AgreementVersion;
 - allocation_version_no — номер версии распределения в рамках общего результата;
 - total_value — общая распределяемая величина;
 - unit_or_currency — единица измерения или валюта;
@@ -321,6 +322,8 @@ AGREEMENT_TERM хранит структурированные условия р
 
 Правила:
 - Allocation относится к одному WorkItem, Project и AgreementVersion одного Project.
+- Allocation ссылается на конкретное AgreementContributionRule этой AgreementVersion; все ContributionInput в его AllocationLine должны иметь тип вклада, совпадающий с ContributionType правила. Все строки одной Allocation используют одно правило и один ContributionType.
+- Если shared_result_allocation_required=FALSE, Allocation по правилу запрещена; если TRUE, Allocation.unit_or_currency совпадает с allocation_unit_or_currency правила.
 - Общая величина и единица фиксируются явно; CLM не вычисляет их из WorkLog или участия ИИ.
 - CONFIRMED означает, что распределение согласовано по правилам указанной AgreementVersion; оно не означает выплату.
 - Новая версия создаётся отдельной записью; предыдущая получает SUPERSEDED. WITHDRAWN — отзыв без замены.
