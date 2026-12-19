@@ -265,6 +265,20 @@ RESOURCE_PROVISION и IP_PROVISION исключены из MVP решением 
 
 ## 8. Следующий шаг
 
-Каталог и пять поколоночных спецификаций содержат 52 предметные таблицы MVP после добавления work_log_correction_reviewer_assignments. Следующий этап — завершить поатрибутную сверку логической ER ↔ physical column specs, закрыть межпроектные FK/command guarantees, AgreementTerm.value, MethodVersion temporal semantics, DECIMAL precision, code catalogs, JSON schemas и полноту dependency closure относительно утверждённого WorkLog review lock whitelist.
+Каталог содержит 53 предметные строки текущего физического перечня, включая governance_decision_rounds; из них 52 были охвачены предыдущим ACL/column audit, а governance_decision_rounds требует отдельной поколоночной сверки. Supporting balance_types учитывается отдельно. Следующий этап — завершить поатрибутную сверку логической ER ↔ physical column specs, закрыть межпроектные FK/command guarantees, AgreementTerm.value, MethodVersion temporal semantics, DECIMAL precision, code catalogs, JSON schemas и полноту dependency closure относительно утверждённого WorkLog review lock whitelist.
 
 Supporting reference table balance_types и техническая Review Lock Registry не увеличивают число предметных таблиц. Balance в MVP реализуется SQL VIEW. DDL не создавать, пока Physical ER и матрица ограничений не пройдут полную сверку и не будут явно утверждены.
+
+
+## 2.8. Новые логические сущности — физическое отображение открыто
+
+После предыдущей редакции логическая ER дополнена следующими сущностями. Они присутствуют в логической модели, но пока отсутствуют в текущем физическом каталоге и поколоночных спецификациях. Их нельзя считать реализованными физически или автоматически включёнными в утверждённый MVP table count:
+
+| Логическая сущность | Предлагаемое физическое имя | Физический статус |
+|---|---|---|
+| ProjectStatusTransition | project_status_transitions | PHYSICAL MAPPING OPEN |
+| SelfAttestation | self_attestations | PHYSICAL MAPPING OPEN |
+| SharedResultAllocation | shared_result_allocations | PHYSICAL MAPPING OPEN |
+| SharedResultAllocationLine | shared_result_allocation_lines | PHYSICAL MAPPING OPEN |
+
+До утверждения Physical ER требуется определить атрибуты, PK/FK, project-scoped candidate keys, статусы, уникальность, индексы, транзакционные инварианты и соответствие MVP scope. Для Allocation дополнительно определить ограничения сумм/единиц и связь с ContributionSource. Для SelfAttestation подтвердить, что запись не создаёт Contribution/LedgerEntry и не заменяет Verification/Acceptance.
