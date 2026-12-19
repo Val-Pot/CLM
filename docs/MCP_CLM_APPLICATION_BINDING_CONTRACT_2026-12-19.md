@@ -333,3 +333,38 @@ This contract does not:
 - define MySQL DDL, migrations, stored procedures or ORM models;
 - select a production host, deployment topology or secrets manager;
 - change domain semantics, command permissions, query visibility or idempotency policy.
+
+
+## 12. CI implementation correction — MCP tool error signaling
+
+The first endpoint bridge returned application failures as ordinary successful tool data
+(`{"ok": false, "error": ...}`). That shape is misleading to MCP clients: a denied or
+failed operation must not look like a successful tool execution.
+
+The CI bridge now raises the official Python SDK `ToolError` for every expected
+`CommandError` from either endpoint. The SDK consequently returns a tool result with
+`isError=true`, safe error text containing the stable application error code, and no
+success `structuredContent`. Successful invocations retain the existing
+`{"ok": true, "data": ...}` envelope.
+
+Covered negative cases include:
+- Project/ACL denial for command and query calls;
+- missing Project membership;
+- unknown command and unknown query;
+- client attempts to inject trusted actor/permission fields;
+- Query repository write attempt, which is rejected by the read-only session.
+
+This is a correction to the CI adapter's error semantics; it does not change Command/Query
+application contracts or authorize any production tool. The SDK error behavior follows the
+official Python SDK v2 `ToolError` contract:
+https://py.sdk.modelcontextprotocol.io/servers/handling-errors/
+
+CI evidence for the error-signaling correction:
+- Run #447: https://github.com/Val-Pot/CLM/actions/runs/50541118239 — SUCCESS.
+- Run #448: https://github.com/Val-Pot/CLM/actions/runs/50541133822 — SUCCESS.
+- Run #448 MCP SDK/HTTP suite: 23 tests passed.
+- Run #448 full ACL test discovery: 129 tests passed.
+
+The additional Query write-attempt-through-MCP integration case was added immediately after
+Run #448 and is being validated in the subsequent workflow run. Do not count it as passed
+until that run completes successfully.
