@@ -15,6 +15,7 @@ from tools.command_layer.query import (
     QueryAccessFacts, QueryDefinition, QueryDispatcher, QueryEndpoint,
     QueryRegistry, ReadModel,
 )
+from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.command_layer.repositories import WriteRepository
 
 
@@ -66,11 +67,12 @@ class AdapterBoundaryTests(unittest.TestCase):
         registry.freeze()
         dispatcher = CommandDispatcher(
             registry,
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
             authorization_resolver=self.authorization_resolver,
             lock_backend_factory=lambda uow: NoopLocks(),
             audit_writer=lambda context, result: None,
         )
-        self.command_endpoint = CommandEndpoint(self.db, dispatcher)
+        self.command_endpoint = CommandEndpoint(dispatcher)
 
         queries = QueryRegistry()
         queries.register(QueryDefinition(
@@ -85,7 +87,7 @@ class AdapterBoundaryTests(unittest.TestCase):
             }),
         ))
         queries.freeze()
-        self.query_endpoint = QueryEndpoint(QueryDispatcher(queries, self.path))
+        self.query_endpoint = QueryEndpoint(QueryDispatcher(queries, SQLiteReadOnlySessionFactory(self.path)))
 
         self.principals = {
             "web-session-valid": ResolvedPrincipal(self.actor, "web:test-client"),
