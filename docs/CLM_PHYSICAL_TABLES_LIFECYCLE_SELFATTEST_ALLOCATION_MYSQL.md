@@ -279,3 +279,10 @@ The SQLite candidate now has a lifecycle transition guard in addition to confirm
 The schema probe asserts the exact scoped composite FK tuples, not merely FK presence. CI run #301 / ID 50501368175 passed all configured workflow steps. This does not close aggregate command invariants or PT-03 lock closure.
 
 Remaining explicit candidate mapping issue: ProjectStatusTransition.transition_request_id is currently SQLite TEXT while the candidate physical spec declares BINARY(16). Existing Project lifecycle test/command token shape must be reconciled before changing the field; do not silently claim exact type parity. Also unresolved: Allocation total/line Decimal canonical grammar and numeric bounds, same-Project AgreementVersion binding, aggregate sums, active recognition caps, ACL bypass protection and PT-03 lock mapping.
+
+
+## 17. PD-12 command invariants and PT-03 serialization contract
+
+The command-level predicates and lock protocol are consolidated in `docs/sqlite-audit/PD12_ALLOCATION_COMMAND_INVARIANTS_AND_PT03_LOCK_CLOSURE_2026-12-19.md`. This contract is the current engineering baseline for P1 (Allocation pool), P2 (AllocationLine recognition) and P3 (InputValue recognition) caps, all calculated with exact decimal arithmetic.
+
+The reference probe `tests/pd12_allocation_decimal_invariant_smoke.py` tests deterministic predicate arithmetic only. It does not implement production commands, does not exercise InnoDB locking and does not close B-03/PT-03. Production command integration and MySQL 8.4 concurrency tests remain required.
