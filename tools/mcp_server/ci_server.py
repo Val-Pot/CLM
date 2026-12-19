@@ -115,6 +115,20 @@ def _bounded_json_value(
     return normalized
 
 
+def _bounded_json_input(value, *, field_name: str):
+    """Validate and detach a bounded JSON request object before endpoint dispatch."""
+    try:
+        normalized = _bounded_json_value(value)
+    except (TypeError, ValueError, RecursionError):
+        raise CommandError(
+            "INVALID_REQUEST",
+            f"{field_name} exceeds the supported JSON input limits",
+        ) from None
+    if not isinstance(normalized, dict):
+        raise CommandError("INVALID_REQUEST", f"{field_name} must be a JSON object")
+    return normalized
+
+
 @dataclass(frozen=True)
 class VerifiedExternalIdentity:
     """Identity assertion returned by a trusted token verifier."""
@@ -332,6 +346,7 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
     def invoke_command(command_name, project_id, payload, ctx):
         try:
             actor = _actor_from_mcp_context(ctx)
+            payload = _bounded_json_input(payload, field_name="payload")
             _reject_transport_identity_fields(payload)
             request = CommandRequest(
                 command_name=command_name,
@@ -354,6 +369,7 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
     def invoke_query(query_name, project_id, filters, ctx):
         try:
             actor = _actor_from_mcp_context(ctx)
+            filters = _bounded_json_input(filters, field_name="filters")
             _reject_transport_identity_fields(filters, "filters")
             request = QueryRequest(
                 query_name=query_name,
