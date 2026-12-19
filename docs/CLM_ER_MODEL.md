@@ -864,6 +864,10 @@ erDiagram
     WORKSPACE ||--o{ WORKSPACE_MEMBER : contains
     WORKSPACE ||--o{ PROJECT : owns
     PROJECT ||--o{ PROJECT_PARTICIPANT : has
+    PROJECT ||--o{ PROJECT_STATUS_TRANSITION : transitions
+    USER ||--o{ PROJECT_STATUS_TRANSITION : changes
+    PROJECT_DECISION o|--o{ PROJECT_STATUS_TRANSITION : grounds
+    GOVERNANCE_DECISION o|--o{ PROJECT_STATUS_TRANSITION : authorizes
     PROJECT ||--o{ PROJECT_DECISION : records
     PROJECT_DECISION ||--o{ PROJECT_DECISION_PARTICIPANT : includes
     PROJECT_PARTICIPANT ||--o{ PROJECT_DECISION_PARTICIPANT : acknowledges
@@ -881,6 +885,11 @@ erDiagram
     METHOD_VERSION o|--o{ AGREEMENT_CONTRIBUTION_RULE : selects
     MEASUREMENT_METHOD ||--|{ METHOD_VERSION : versions
     PROJECT ||--o{ WORK_ITEM : contains
+    WORK_ITEM ||--o{ SHARED_RESULT_ALLOCATION : allocates
+    AGREEMENT_VERSION ||--o{ SHARED_RESULT_ALLOCATION : governs
+    SHARED_RESULT_ALLOCATION ||--|{ SHARED_RESULT_ALLOCATION_LINE : distributes
+    PROJECT_PARTICIPANT ||--o{ SHARED_RESULT_ALLOCATION_LINE : receives
+    CONTRIBUTION_INPUT ||--o{ SHARED_RESULT_ALLOCATION_LINE : basis
     WORK_ITEM o|--o{ WORK_LOG : records
     PROJECT_PARTICIPANT ||--o{ WORK_LOG : performs
     USER ||--o{ WORK_LOG : creates
@@ -906,6 +915,9 @@ erDiagram
     EVIDENCE ||--o{ CONTRIBUTION_INPUT_EVIDENCE : attached
     MEASUREMENT_RECORD ||--o{ MEASUREMENT_EVIDENCE : supported
     EVIDENCE ||--o{ MEASUREMENT_EVIDENCE : attached
+    CONTRIBUTION_INPUT ||--o{ SELF_ATTESTATION : self_attested
+    PROJECT_PARTICIPANT ||--o{ SELF_ATTESTATION : attests
+    USER ||--o{ SELF_ATTESTATION : submits
     CONTRIBUTION_INPUT ||--o{ VERIFICATION_RECORD : verified
     CONTRIBUTION_INPUT ||--o{ ACCEPTANCE : accepted
     PROJECT ||--o{ GOVERNANCE_POLICY : configures
@@ -921,6 +933,7 @@ erDiagram
     PROJECT_PARTICIPANT ||--o{ CONTRIBUTION : receives
     CONTRIBUTION ||--o{ CONTRIBUTION_SOURCE : based_on
     CONTRIBUTION_INPUT ||--o{ CONTRIBUTION_SOURCE : source
+    SHARED_RESULT_ALLOCATION_LINE o|--o{ CONTRIBUTION_SOURCE : allocation_basis
     CONTRIBUTION_INPUT_VALUE o|--o{ CONTRIBUTION_SOURCE : allocated_from
     CONTRIBUTION_TYPE ||--o{ CONTRIBUTION : classifies
     CONTRIBUTION ||--o{ CONTRIBUTION_VALUATION : valued
@@ -972,6 +985,10 @@ erDiagram
 18. MEASUREMENT_EVIDENCE → MeasurementRecord и Evidence одного Project; Project определяется через ContributionInput измерения. supersedes_measurement_record_id, если указан, ведёт к MeasurementRecord того же ContributionInput; UNIQUE(supersedes_measurement_record_id) исключает разветвление истории измерений.
 19. WORK_LOG.created_by_user_id должен совпадать с User его ProjectParticipant; в MVP делегированное создание WorkLog не допускается. WORK_LOG_REVISION → WorkLog и фактический USER-автор изменения; changed_by_user_id для UPDATE/CANCEL до блокировки совпадает с created_by_user_id; снимок previous_values должен позволять восстановить прежние значения до изменения.
 20. WORK_LOG_CORRECTION → исходная WorkLog и, для REPLACE, новая WorkLog того же Project и ProjectParticipant. replacement_work_log_id допускает NULL только для CANCEL; исходная запись не удаляется. corrected_by_user_id совпадает с created_by_user_id исходной WorkLog; source_work_log_id должен ссылаться на заблокированную ACTIVE запись. UNIQUE(source_work_log_id) и UNIQUE(replacement_work_log_id) исключают разветвление цепочки.
+21. PROJECT_STATUS_TRANSITION → Project, actor и optional ProjectDecision/GovernanceDecision одного Project; from_status/to_status должны соответствовать разрешённому переходу.
+22. SELF_ATTESTATION → ContributionInput и ProjectParticipant одного Project; attested_by_user_id должен соответствовать пользователю ProjectParticipant; audited_by_user_id не должен соответствовать тому же ProjectParticipant.
+23. SHARED_RESULT_ALLOCATION → WorkItem, AgreementVersion и Project одного Project; allocation lines → ContributionInput/ProjectParticipant того же Project.
+24. CONTRIBUTION_SOURCE с allocation_line_id → AllocationLine и Contribution одного Project и того же ProjectParticipant/ContributionInput.
 
 Изоляция Workspace должна обеспечиваться не только фильтрами интерфейса, но и обязательной проверкой контекста при чтении и изменении данных.
 
@@ -1027,6 +1044,14 @@ erDiagram
 19. WORK_LOG_CORRECTION_REVIEW_ITEM: source FK должен указывать на текущую эффективную запись стадии; superseded/withdrawn источники и уже сторнированные LedgerEntry недопустимы. Для Ledger текущими эффективными считаются исходные или заменяющие LedgerEntry, чьё влияние остаётся в текущем net balance; исходная запись, компенсированная LedgerCorrection, и её reversal leg не рассматриваются повторно, replacement leg остаётся текущим до следующей коррекции. stage_code соответствует ровно одной typed source/replacement паре. При decision=NULL item либо ссылается на одну исходную запись без replacement FK, либо является stage-level item без source/replacement FK. Для REVISED обязателен source и replacement соответствующего типа; replacement должен ссылаться на source через supersedes-FK, а для LEDGER — LedgerCorrection.source_entry_id должен совпадать с source_ledger_entry_id. Для NO_CHANGE_REQUIRED обязателен source, replacement отсутствует, rationale обязателен. Для NOT_APPLICABLE и NO_EXISTING_RESULT все source/replacement FK отсутствуют; rationale обязателен для NOT_APPLICABLE. Каждая текущая эффективная downstream source record включается в один item review; исторические superseded/withdrawn версии и уже сторнированные LedgerEntry не включаются повторно. Если текущих эффективных записей по стадии нет, создаётся один stage-level item. reviewed_by_user_id и reviewed_at обязательны при decision != NULL. Решение item после фиксации неизменно.
 20. Открытие review атомарно фиксирует полный транзитивный dependency closure: исходный ContributionInput и его WorkLog, все downstream-записи, затронутые Contribution/ContributionSource, их ContributionValuation и LedgerEntry, а также все sibling ContributionInput, входящие в затронутые Contribution. Обычные downstream-записи и операции блокируются по всему closure, включая действия через sibling ContributionInput и изменения общих Contribution/Valuation/Ledger. Один ContributionInput и любой зависимый source downstream-объект могут входить не более чем в один открытый review. Создание WorkLogCorrection с пересекающейся областью блокируется до закрытия существующего review; проверка пересечения, фиксация closure и создание review выполняются в одной сериализуемой транзакции.
 21. Для WORK_LOG_CORRECTION_REVIEW_ITEM ровно одна source-FK пары stage_code должна быть заполнена для решений REVISED/NO_CHANGE_REQUIRED; соответствие stage_code и FK: MEASUREMENT → measurement_record, VERIFICATION → verification_record, ACCEPTANCE → acceptance, CONTRIBUTION → contribution, VALUATION → contribution_valuation, LEDGER → ledger_entry. Все source-FK других стадий NULL. Для REVISED заполнена ровно одна replacement-FK той же стадии (для LEDGER — ledger_correction_id), остальные replacement-FK NULL. Для decision=NULL допустим либо один source-FK и нулевые replacement-FK, либо нулевые source/replacement FK для stage-level item. Для NOT_APPLICABLE/NO_EXISTING_RESULT все source/replacement FK NULL. Логический source_record_identity — пара (stage_code, PK исходной записи), а не отдельное хранимое поле; он уникален в пределах WorkLogCorrection. Для каждой стадии допускается не более одного stage-level item без source FK. Глобальная блокировка source_record_identity и dependency closure между открытыми review обеспечивается сериализуемой серверной транзакцией.
+### 13.2. Дополнительные проектные уточнения ER-23—ER-25
+
+| Код | Уточнение | Статус |
+|---|---|---|
+| ER-23 | История статусов Project выделяется в PROJECT_STATUS_TRANSITION; текущий Project.status остаётся оперативным состоянием. | Проектное решение логического уровня; ACL для переходов ACTIVE/PAUSED/FORMING и полный набор guard conditions открыты. |
+| ER-24 | Предварительное самоудостоверение самопилота хранится отдельно от VerificationRecord и Acceptance и не создаёт Contribution/Ledger. | Проектное решение логического уровня; точная команда, permission и runtime-реализация не утверждены. |
+| ER-25 | Ручное распределение общей ценности результата моделируется через SHARED_RESULT_ALLOCATION и SHARED_RESULT_ALLOCATION_LINE; ContributionSource может ссылаться на строку распределения. | Предложение логической структуры; физические ограничения, транзакционная команда и окончательное место договорного правила остаются открытыми. |
+
 ## 14. Минимальный ACL — сущности и ограничения
 
 ### 14.1. Независимые отношения участия
