@@ -187,3 +187,10 @@ Before choosing numeric precision, resolve the semantic discriminator and the su
 - How an allowed unallocated remainder is represented and whether it can carry forward.
 
 No field, enum, DECIMAL precision/scale or DDL is approved by this review. This is a semantic gap analysis, not a product decision.
+
+
+## 13. PD-12 AllocationLine binding — decision applied
+
+The user decision closes the source-binding choice: every AllocationLine must reference one exact ContributionInputValue belonging to its ContributionInput. The existing value_role is reused through normalized AgreementContributionRule.allocation_value_role; no second semantic enum is introduced. Qualitative-only inputs and independent contractual bases without a matching numeric InputValue are excluded from MVP.
+
+Physical consequences: mandatory FK plus scoped composite ownership key; role and unit/currency match checks against the exact InputValue and AgreementContributionRule; both AllocationLine and InputValue recognition caps remain independently enforced transactionally. This does not close PT-03 lock integration or approve DECIMAL precision/scale and DDL.
