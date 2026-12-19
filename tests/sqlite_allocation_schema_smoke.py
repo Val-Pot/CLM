@@ -58,6 +58,56 @@ for table in (
     if not fk_tuples(table):
         raise SystemExit(f"{table}: no foreign keys found")
 
+def has_fk(table, parent, pairs):
+    expected_pairs = set(pairs)
+    rows = db.execute(f"PRAGMA foreign_key_list({table})").fetchall()
+    grouped = {}
+    for row in rows:
+        grouped.setdefault(row[0], {"parent": row[2], "pairs": set()})
+        grouped[row[0]]["pairs"].add((row[3], row[4]))
+    return any(
+        item["parent"] == parent and item["pairs"] == expected_pairs
+        for item in grouped.values()
+    )
+
+required_fks = [
+    ("shared_result_allocations", "work_items", {
+        ("project_id", "project_id"), ("work_item_id", "work_item_id")
+    }),
+    ("shared_result_allocations", "agreement_contribution_rules", {
+        ("agreement_version_id", "agreement_version_id"),
+        ("agreement_contribution_rule_id", "agreement_contribution_rule_id")
+    }),
+    ("shared_result_allocation_lines", "shared_result_allocations", {
+        ("project_id", "project_id"),
+        ("shared_result_allocation_id", "shared_result_allocation_id")
+    }),
+    ("shared_result_allocation_lines", "contribution_inputs", {
+        ("project_id", "project_id"),
+        ("contribution_input_id", "contribution_input_id"),
+        ("project_participant_id", "project_participant_id")
+    }),
+    ("shared_result_allocation_lines", "contribution_input_values", {
+        ("contribution_input_id", "contribution_input_id"),
+        ("contribution_input_value_id", "contribution_input_value_id")
+    }),
+    ("contribution_sources", "shared_result_allocation_lines", {
+        ("contribution_input_id", "contribution_input_id"),
+        ("shared_result_allocation_line_id", "shared_result_allocation_line_id")
+    }),
+    ("project_status_transitions", "project_decisions", {
+        ("project_id", "project_id"),
+        ("project_decision_id", "project_decision_id")
+    }),
+    ("project_status_transitions", "governance_decisions", {
+        ("project_id", "project_id"),
+        ("governance_decision_id", "governance_decision_id")
+    }),
+]
+for table, parent, pairs in required_fks:
+    if not has_fk(table, parent, pairs):
+        raise SystemExit(f"{table}: missing scoped FK to {parent}: {sorted(pairs)}")
+
 indexes = {
     row[1]: row[4] for row in db.execute("PRAGMA index_list(shared_result_allocations)")
 }
@@ -80,6 +130,7 @@ expected_triggers = {
     "trg_shared_result_allocation_rule_update",
     "trg_shared_result_allocation_line_domain_insert",
     "trg_shared_result_allocation_line_domain_update",
+    "trg_shared_result_allocation_status_transition",
     "trg_shared_result_allocation_confirmed_immutable",
     "trg_shared_result_allocation_no_delete",
     "trg_shared_result_allocation_line_confirmed_immutable",
