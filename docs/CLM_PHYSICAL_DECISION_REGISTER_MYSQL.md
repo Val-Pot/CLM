@@ -228,3 +228,10 @@ This decision closes the source-reference choice. DECIMAL precision/scale, remai
 Every AllocationLine is bound to one exact numeric ContributionInputValue. AgreementContributionRule stores allocation_value_role by reusing the existing InputValue.value_role domain. AllocationLine uses a mandatory composite FK over (contribution_input_id, contribution_input_value_id). This prevents a line from pointing to a numeric value belonging to another input.
 
 PT-03 whitelist is unchanged. Project anchor serializes every allocation and recognition command; the existing ContributionInputValue typed lock is acquired next in the approved order. Confirmed Allocation/lines are immutable. Three aggregate caps are checked separately under the same serialization protocol. WorkLogCorrection impact on referenced allocation source values remains open.
+
+
+## PD-12 / WorkLogCorrection dependency decision
+
+A WorkLogCorrection never directly rewrites ContributionInputValue or PD-12 Allocation data. WorkLog correction and numeric InputValue amendment are separate operations. InputValues used by confirmed AllocationLines are immutable; replacement values are new rows, preserving history.
+
+Before correction review closes, the command discovers AllocationLines referencing InputValues belonging to affected ContributionInputs. The Reviewer records NO_ALLOCATION_IMPACT if the referenced InputValue remains valid. If correction invalidates the InputValue basis, every affected effective CONFIRMED Allocation must first be superseded or withdrawn; replacement allocation versions must use valid InputValues and pass all three PD-12 aggregate caps. No automatic reallocation is allowed. This impact decision is correction-level audit metadata, not a seventh review stage or a new PT-03 typed lock resource. The Project serialization anchor protects discovery and all related commands.
