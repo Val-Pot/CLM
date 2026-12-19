@@ -174,3 +174,17 @@
 
 Требуется определить permission mapping и согласование для DRAFT/FORMING/ACTIVE/PAUSED, точные guard conditions, обязательные завершающие процедуры, переходы из PAUSED, а также restore semantics. Не вводить project.close или отдельный CLOSED business status.
 
+
+
+## 4. Дополнение 19.12.2026 — физические mapping gaps
+
+Подробный review: `docs/CLM_PHYSICAL_MAPPING_GAP_REVIEW_MYSQL.md`.
+
+- **PT-03:** утверждённый typed whitelist не расширять молча. Найдены потенциальные новые зависимости WorkLogCorrection closure через SELF_ATTESTATION и SHARED_RESULT_ALLOCATION_LINE. До реализации нужно определить correction semantics; затем либо добавить ресурсы/edges и согласованно пересмотреть lock order, либо зафиксировать независимость/immutability этих записей. Статус остаётся CLOSURE VALIDATION PENDING.
+- **PD-12:** ручное согласованное распределение подтверждено как бизнес-правило, но текущий candidate Allocation моделирует один scalar pool на WorkItem/allocation version. Multiple components, allocation-rule storage, partial recognition and carry-forward, quantity vs contractual value vs monetary accrual, commands/permissions remain open. Не считать candidate schema полным покрытием PD-12.
+- **PD-13:** физический mapping PROJECT_STATUS_TRANSITION предложен, но transition graph, ACL/guards, PAUSED allowlist, completion/cancellation guards и restore semantics открыты.
+- **PT-02:** numeric semantic groups approved, exact p/s/ranges pending. Для Allocation не выбирать precision/scale без определения семантической группы и единицы/валюты.
+- **GovernanceDecisionRound:** candidate column spec существует (§11.1 governance physical spec); integrity matrix review добавлен. MySQL 8.4 generated-key uniqueness DDL smoke остаётся pending.
+- Четыре новые логические сущности имеют candidate mapping, но их MVP inclusion и полное физическое утверждение не зафиксированы.
+
+Никакого DDL или тестов это дополнение не создаёт и не подтверждает.
