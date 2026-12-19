@@ -504,3 +504,10 @@ WorkLogCorrection does not mutate ContributionInputValue or Allocation/Allocatio
 Correction review discovers affected AllocationLines by following affected ContributionInputs to their referenced InputValues and AllocationLines, using current reads under the Project serialization anchor. Allocation/AllocationLine are not inserted into persistent review_lock_registry. Reviewer records an explicit correction-level allocation-impact decision: NO_ALLOCATION_IMPACT if the referenced InputValue remains valid, or IMPACTS_ALLOCATION if the correction invalidates its evidential basis. In the latter case, review cannot close until every affected effective CONFIRMED Allocation is superseded or withdrawn through a PD-12 command; any replacement uses valid InputValues and is checked against the independent line-total, line-recognition and InputValue-recognition caps. No automatic reallocation or in-place rewrite is permitted.
 
 This decision closes the semantic dependency without expanding the PT-03 typed whitelist. Allocation impact is correction-level audit metadata, not a seventh review stage or persistent typed lock resource. Project anchor remains the first lock for all commands.
+
+
+## 14. PD-12 allocation impact — AuditEvent enforcement
+
+Allocation-impact decisions use the existing append-only `audit_events`; no new table and no seventh ReviewItem stage are introduced. One event per affected AllocationLine records `object_type='SHARED_RESULT_ALLOCATION_LINE'`, `object_id=<line_id>`, `project_id`, `actor_user_id=<assigned Reviewer>`, `context_reference='WLC:<work_log_correction_id>'`, `result='SUCCESS'`, and action_code `work_log_correction.allocation_source.no_impact` or `work_log_correction.allocation_source.impact_detected`.
+
+Correction close requires a decision for every discovered affected line. An impact_detected decision blocks close until its affected effective CONFIRMED Allocation is superseded or withdrawn. AuditEvent is append-only and authoritative for this binary decision. No new rationale field is introduced; existing correction reason and ReviewItem rationale remain as defined. The correlation reference is not a payload.
