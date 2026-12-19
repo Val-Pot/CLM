@@ -7,13 +7,58 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
-from typing import Mapping, Protocol
+from typing import Annotated, Mapping, Protocol
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
 from tools.command_layer.core import ActorContext, CommandError, canonical_uuid_bytes
+
+
+_UUID7_PATTERN = (
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-"
+    r"[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+)
+
+
+class _StrictInputModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
+
+
+class FixedRecordInput(_StrictInputModel):
+    """Strict payload for the CI-only fixed record operation."""
+
+    value: str = Field(min_length=1, max_length=200)
+
+
+class FixedWhoamiFilters(_StrictInputModel):
+    """Strict filters for the CI-only fixed whoami query."""
+
+    marker: str | None = Field(default=None, max_length=80)
+
+
+class FixedRecordResult(BaseModel):
+    """Approved public result shape for the CI-only fixed record fixture."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    actor_user_id: str = Field(pattern=_UUID7_PATTERN)
+    value: str = Field(min_length=1, max_length=200)
+
+
+class FixedWhoamiResult(BaseModel):
+    """Approved minimized result shape for the CI-only fixed query fixture."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    actor_user_id: str = Field(pattern=_UUID7_PATTERN)
+    label: str = Field(min_length=1, max_length=120)
+    marker: str | None = Field(max_length=80)
+
+
 
 
 @dataclass(frozen=True)
@@ -280,18 +325,36 @@ def create_ci_endpoint_test_server(*, command_endpoint, query_endpoint) -> MCPSe
 
     @server.tool(name="ci_test.record_fixed", description="CI-only fixed mapping to the ci_test.record command")
     def record_fixed_tool(
-        project_id: str,
-        payload: dict[str, object],
+        project_id: Annotated[str, Field(pattern=_UUID7_PATTERN)],
+        payload: FixedRecordInput,
         ctx: Context,
-    ) -> dict[str, object]:
-        return invoke_command("ci_test.record", project_id, payload, ctx)
+    ) -> FixedRecordResult:
+        result = invoke_command(
+            "ci_test.record",
+            project_id,
+            payload.model_dump(mode="json"),
+            ctx,
+        )
+        try:
+            return FixedRecordResult.model_validate(result["data"])
+        except Exception as error:
+            raise ToolError("INTERNAL_ERROR: command result does not match its approved DTO") from error
 
     @server.tool(name="ci_test.whoami_fixed", description="CI-only fixed mapping to the ci_test.whoami query")
     def whoami_fixed_tool(
-        project_id: str,
-        filters: dict[str, object],
+        project_id: Annotated[str, Field(pattern=_UUID7_PATTERN)],
+        filters: FixedWhoamiFilters,
         ctx: Context,
-    ) -> dict[str, object]:
-        return invoke_query("ci_test.whoami", project_id, filters, ctx)
+    ) -> FixedWhoamiResult:
+        result = invoke_query(
+            "ci_test.whoami",
+            project_id,
+            filters.model_dump(mode="json", exclude_none=True),
+            ctx,
+        )
+        try:
+            return FixedWhoamiResult.model_validate(result["data"])
+        except Exception as error:
+            raise ToolError("INTERNAL_ERROR: query result does not match its approved ReadModel DTO") from error
 
     return server
