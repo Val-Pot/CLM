@@ -153,3 +153,8 @@ Further row-level family passes are recorded in `docs/sqlite-audit/PHYSICAL_ER_F
 These sections record per-table MATCH, COMMAND-LEVEL, GAP / NEEDS DECISION and DEFERRED CANDIDATE dispositions. They are family-level passes, not a declaration that all 53 catalogue rows are fully reconciled. The six field dispositions from the baseline remain tracked, and unresolved gaps must be resolved or explicitly accepted before B-02 can close.
 
 **Current disposition:** B-02 remains OPEN. No SQLite schema change and no production MySQL DDL/migration authorization.
+
+
+## 10. Consolidated per-table disposition
+
+The current consolidated 53-row register is `docs/sqlite-audit/PHYSICAL_ER_CONSOLIDATED_TABLE_DISPOSITION_2026-12-19.md`. It summarizes the table-family evidence in the FK relation reconciliation report §§11–18 and distinguishes MATCH base structure, command-level ownership, concrete GAPs and deferred candidate scope. The register is an audit index, not closure evidence: B-02 remains OPEN until all column/key/constraint/trigger parity and command/write-path tests are reconciled.
