@@ -1,3 +1,4 @@
+import sqlite3
 import unittest
 import uuid
 
@@ -689,7 +690,7 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 },
             )
         assert_mcp_tool_error(self, result, "FORBIDDEN")
-        connection = __import__("sqlite3").connect(self.query_db_path)
+        connection = sqlite3.connect(self.query_db_path)
         try:
             self.assertEqual(
                 connection.execute("SELECT label FROM query_fixture").fetchall(),
