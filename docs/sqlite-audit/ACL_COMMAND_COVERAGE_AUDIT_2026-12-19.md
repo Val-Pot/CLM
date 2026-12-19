@@ -230,3 +230,25 @@ CI evidence:
 - ACL discovery suite: 52 tests, all passed.
 
 No ACL grant was approved, no manifest status changed, and no production adapter, DDL, migration, or seed was created. The SQLite/no-op-lock test suite does not establish MySQL/InnoDB concurrency safety.
+
+
+## 12. Project and Workspace candidate-scope denial tests
+
+Extended `tests/acl/test_acl_ownership_workspace_reader.py` with explicit denial cases for the first Project/Workspace catalogue slice.
+
+The tests use the actual SQLite schema role-assignment rows and the unchanged approved manifest:
+
+- Workspace membership and an active Workspace Administrator assignment do not grant `project.view`.
+- A Project CONTRIBUTOR assignment does not grant `project.view`; its only approved grant remains `evidence.view / OWN`.
+- A Project FOUNDER assignment does not activate candidate `project.create`, `project.metadata.manage`, or `project.view`.
+- A Workspace Administrator assignment does not activate candidate `workspace.view`, `workspace.manage`, or `project.create`.
+
+This confirms separation of Workspace membership from Project data access and confirms that candidate role mappings remain inert. It does not prove the positive production authorization path for these commands: there are still no approved grants for them. The tests intentionally do not promote any candidate mapping or invent an approval.
+
+CI evidence:
+- Commit: `493688d5dd66e13f83b2b2f2fb99c2e5b5321d44`.
+- Run #401: [SQLite schema validation](https://github.com/Val-Pot/CLM/actions/runs/50526845639).
+- Result: SUCCESS.
+- ACL discovery suite: 56 tests, all passed.
+
+No production role grants, DDL, migrations, seed generation, or production adapters were added. No-op SQLite lock fixtures do not establish InnoDB concurrency safety.
