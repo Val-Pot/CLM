@@ -1,0 +1,57 @@
+# Physical ER row-level reconciliation — baseline 2026-12-19
+
+**Branch:** `physical/mysql-design`  
+**Status:** BASELINE / PARTIAL — not Physical ER approval  
+**Scope:** five primary column-specification documents compared with `db/sqlite/schema.sql`.
+
+## 1. Inventory
+
+A direct parse of the current branch files found:
+
+- 58 SQLite `CREATE TABLE` statements;
+- 471 declared SQLite columns;
+- 460 column rows in the five primary physical specification documents;
+- 454 of those specification rows have matching SQLite column declarations and are included in the existing parity test inventory;
+- 6 specification rows are not represented as ordinary SQLite column declarations and need explicit disposition;
+- 17 SQLite columns are outside the five primary specification-row inventory: 10 ProjectStatusTransition candidate columns, 3 ValueRole catalogue columns and 4 UnitCode catalogue columns.
+
+The six unmatched specification rows are not six confirmed schema defects. They comprise five newer PD-12 Allocation-related fields and one generated MySQL column represented by a different SQLite mechanism. Their status must be decided explicitly.
+
+## 2. Six specification rows not represented as ordinary SQLite columns
+
+| Table | Specification column | Current SQLite disposition | Required action |
+|---|---|---|---|
+| `agreement_contribution_rules` | `shared_result_allocation_required` | Absent | Decide whether to admit into SQLite now or defer with explicit scope rationale |
+| `agreement_contribution_rules` | `allocation_unit_or_currency` | Absent | Same; verify PD-12 canonical dimension and rule contract |
+| `agreement_contribution_rules` | `allocation_value_role` | Absent | Same; verify against ValueRole catalogue |
+| `agreement_contribution_rules` | `full_allocation_required` | Absent | Same; verify partial/full allocation semantics |
+| `contribution_sources` | `shared_result_allocation_line_id` | Absent | Decide candidate AllocationLine linkage and downstream recognition scope |
+| `work_log_correction_reviewer_assignments` | `active_correction_id` | No generated column; active uniqueness is represented by a partial UNIQUE index on `work_log_correction_id WHERE revoked_at IS NULL` | Record as an intentional SQLite equivalent, and verify equivalent semantics against target MySQL generated-column design |
+
+The first five fields are described in current physical specifications but are not present in the current SQLite schema. Do not silently treat them as covered by the 454-field parity test. Any SQLite schema change must follow the relevant PD-12 decision and fixture/data review.
+
+The sixth row is a representation difference rather than an absent invariant: the SQLite partial unique index enforces at most one active reviewer assignment per correction. The MySQL candidate uses a stored generated column plus UNIQUE. Keep the two implementations explicitly distinguished.
+
+## 3. Seventeen SQLite columns outside the primary-spec parity inventory
+
+- `project_status_transitions`: 10 candidate columns. This table is outside the 53-row subject-table catalogue and its lifecycle candidate specification; presence in SQLite does not approve MVP inclusion.
+- `value_roles`: 3 supporting catalogue columns.
+- `unit_codes`: 4 supporting catalogue columns.
+
+These 17 columns explain the difference between 454 parity-scope fields and 471 total SQLite columns, but do not explain or close the six specification-row dispositions in §2.
+
+## 4. What the current parity test proves
+
+The existing `tests/sqlite_physical_spec_parity.py` checks a defined set of 454 fields and selected mappings: nullability, character limits, ASCII restrictions, date/time canonical forms, UUID binary lengths, boolean/integer mappings, JSON validity, decimal-as-text representation and selected currency shapes.
+
+It does not establish complete table-level reconciliation. In particular, it does not by itself prove all PK/FK/candidate-key/UNIQUE/CHECK/index definitions, all cross-table invariants, transaction behavior, MySQL 8.4 compatibility or concurrency correctness.
+
+## 5. Next reconciliation work
+
+1. Resolve the five absent PD-12 fields against the current approved decision status and SQLite-stage scope.
+2. Record the generated-column/partial-index equivalence as an intentional platform-specific mapping.
+3. For each of the 53 catalogue subject tables, reconcile all columns and types, then PK/candidate keys, FKs, UNIQUE/CHECK constraints and indexes against the logical ER and Integrity Matrix.
+4. Reconcile the four candidate logical entities separately; do not merge them into the 53-table count without explicit approval.
+5. Preserve the distinction between SQLite static-audit evidence and MySQL 8.4 DDL/transaction/concurrency evidence.
+
+**No production MySQL DDL or migration is authorized by this baseline.**
