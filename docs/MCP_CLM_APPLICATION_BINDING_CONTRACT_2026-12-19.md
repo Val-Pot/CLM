@@ -653,3 +653,46 @@ allow-list remains empty.
 
 **Verification status:** consolidated changes are committed; the corresponding
 GitHub Actions run must complete successfully before this section is considered verified.
+
+
+## 24. Consolidated audit follow-up — identity mapping failure and release boundary
+
+The CI bearer middleware now distinguishes an unmapped verified identity from an
+unexpected identity-mapper infrastructure failure:
+- an unmapped identity remains a fail-closed HTTP 403;
+- an unexpected mapper exception returns a generic HTTP 503 response and does not
+  expose exception details.
+
+A transport integration test injects an internal mapper exception and verifies the
+safe 503 response.
+
+### What the consolidated CI audit establishes
+
+The official SDK test suite exercises the current CI/reference implementation across
+tool discovery, Streamable HTTP construction, bearer-header handling, request-local
+identity mapping, concurrent actor isolation, fixed and generic endpoint bridges,
+Command/Query ACL behavior, read-only Query access, bounded JSON input/output,
+strict fixed DTOs, and safe error responses.
+
+Run #470 passed all workflow steps. Its MCP SDK suite executed 35 tests successfully.
+This verifies the current CI fixtures, not production readiness.
+
+### Remaining production release gates — not implemented by this CI work
+
+The following requirements remain open and must not be inferred from the passing CI:
+1. Real OAuth/JWT verification, issuer/audience validation, key rotation, revocation,
+   discovery metadata and production identity mapping.
+2. HTTPS deployment, trusted proxy configuration, secret management and network policy.
+3. HTTP request-body limits, per-principal/client rate limits, concurrency limits and
+   execution timeouts at the production transport/runtime boundary. The CI JSON
+   argument bounds are not a substitute for these controls.
+4. Production MySQL 8.4 repositories, transactions, locking and multi-session tests.
+5. Owner-approved production tool catalogue entries, operation-specific schemas,
+   production persistence and ACL evidence for each operation.
+
+The default MCP server still advertises zero tools. Generic and fixed `ci_test.*`
+tools exist only in the explicit CI endpoint test server. No production allow-list
+entry has been added.
+
+**Verification status:** the identity-mapper fail-closed change and its test are
+committed; the next GitHub Actions run must pass before this follow-up is closed.
