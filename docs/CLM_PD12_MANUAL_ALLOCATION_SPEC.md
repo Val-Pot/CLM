@@ -84,3 +84,13 @@ CLM регистрирует персональные факты A и B отде
 - CLM_DOMAIN_MODEL.md — Contribution, ContributionSource, AgreementContributionRule.
 - CLM_ER_MODEL.md — логические связи и ограничения.
 - CLM_SCENARIO_VALIDATION.md — сквозной сценарий нескольких участников и общего результата.
+
+
+## 9. Scalar-pool boundary for MVP
+
+- One WorkItem has at most one effective scalar allocation pool at a time.
+- One Allocation version contains one positive `total_value` and one `unit_or_currency`; every AllocationLine uses the same unit/currency.
+- Multiple Allocation versions for the same WorkItem are permitted for audited revision/supersession, but only one effective CONFIRMED version may cover the result at a time.
+- Different components that need independent values, units/currencies or allocation decisions must be modelled as separate WorkItems. No parent WorkItem/group entity or component table is introduced by PD-12 MVP.
+- A scalar pool may be allocated among multiple ContributionInputs/Participants. This does not merge their personal Contribution records.
+- Partial allocation/carry-forward, changes or partial rejection of the result, rule storage and recognition timing remain open and are not inferred by this scope decision.
