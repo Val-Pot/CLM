@@ -13,12 +13,13 @@ ROOT = Path(__file__).resolve().parents[2]
 DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
 NOW = "2026-12-19T12:00:00.000000Z"
 
-from tools.command_layer.core import (
+import sys
+sys.path.insert(0, str(ROOT / "tools/command_layer"))
+
+from core import (
     ActorContext, CommandError, CommandExecutionPipeline, LockBackend,
 )
-from tools.command_layer.role_permissions import (
-    ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader,
-)
+from role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
 
 
 def uid(n):
