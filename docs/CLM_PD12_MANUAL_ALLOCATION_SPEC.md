@@ -174,3 +174,10 @@ The affected set consists of effective CONFIRMED AllocationLines whose exact Con
 The set remains stable because all allocation create/edit/confirm/revise commands must reject ContributionInputs held by an active WorkLogCorrection review lock, after taking Project anchor and existing PT-03 ContributionInput/InputValue locks. No Allocation/AllocationLine persistent typed lock is added.
 
 For each affected line, exactly one append-only AuditEvent decision is required. Same-decision retry is idempotent; opposite decision is rejected. Close blocks on a missing decision or an impact_detected Allocation that remains effective CONFIRMED. Correction terminal status, close AuditEvent and lock release are atomic. Required MySQL 8.4 concurrency tests cover both command orderings, decision races, supersession/close race and rollback.
+
+
+## PD-12 snapshot / remediation rule
+
+Review-open persists one system-authored `work_log_correction.allocation_source.discovered` AuditEvent per effective CONFIRMED AllocationLine in the affected closure. These events form the immutable discovery snapshot; Reviewer decision events are separate. Close checks decisions against the snapshot.
+
+Normal allocation writes against a ContributionInput in active correction review are blocked. The only exception is an explicit remediation command linked to the same correction and an existing `impact_detected` decision. It may supersede/withdraw the affected effective Allocation and create a replacement version, using Project anchor and existing PT-03 InputValue locks and producing its own audit event. Replacement lines do not enter the original snapshot. Close requires every snapshot line to have one decision and every impact-detected source Allocation to be superseded or withdrawn.
