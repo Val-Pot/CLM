@@ -97,41 +97,36 @@ These are outside the current 53-row catalog count. Candidate column mappings ex
 Continue row-by-row column reconciliation against the corresponding logical ER section, recording exact column-spec section anchors and discrepancies. Then reconcile each table against the integrity matrix. Update the existing SQLite schema only after the relevant blocking decisions are closed.
 
 
-## 6. Existing SQLite schema snapshot
+## 6. Current SQLite schema snapshot — reconciled 2026-12-19
 
-A repository inspection found that a SQLite schema already exists at `db/sqlite/schema.sql`; therefore it is incorrect to describe the repository as having no SQLite fixture at all.
+A direct inventory of the current `db/sqlite/schema.sql` is recorded in `docs/sqlite-audit/SQLITE_SCHEMA_INVENTORY_2026-12-19.md`.
 
-Current snapshot:
-- 55 `CREATE TABLE` statements;
-- 53 catalog subject tables are represented;
-- `balance_types` is the supporting reference table;
-- `review_lock_registry` is the technical lock table;
-- the four newer logical entities (`project_status_transitions`, `self_attestations`, `shared_result_allocations`, `shared_result_allocation_lines`) are absent.
+Current syntactic snapshot:
+- 58 CREATE TABLE statements;
+- 471 declared columns across those tables;
+- 344 table-level constraints;
+- 49 explicit named CREATE INDEX statements;
+- 31 explicit CREATE TRIGGER statements;
+- no CREATE VIEW statement.
 
-The schema header labels it `DRAFT / MODEL_DERIVED`. It is a candidate SQLite schema derived from the existing five physical column-spec documents, not a MySQL DDL translation and not evidence that all open logical/physical decisions are resolved.
+Classification of the 58 tables:
+- 53 subject tables from §1;
+- three supporting reference tables: `balance_types`, `value_roles`, `unit_codes`;
+- one technical table: `review_lock_registry`;
+- one candidate logical entity present in SQLite but outside the 53-row catalogue: `project_status_transitions`.
 
-An existing parity script is present at `tests/sqlite_physical_spec_parity.py`. Its declared expected inventory is 454 field declarations across the five source specification documents. The script was executed successfully in GitHub Actions run `50486068943`; see §7 for the verified result and its scope.
+The four newer logical entities remain outside the 53-row subject-table count. Of these, only `project_status_transitions` is present in SQLite. `self_attestations`, `shared_result_allocations` and `shared_result_allocation_lines` are absent. Presence in SQLite is not Physical ER approval.
 
-**Disposition:** preserve the existing SQLite schema as a model-derived audit artifact. Do not overwrite it or add the four new entities until the unresolved semantics and PT-03 closure decisions are resolved. Run and inspect the existing parity/static tests, then record the exact gaps between this schema and the current logical/physical model. The reconciliation findings are recorded in `docs/CLM_SQLITE_PHYSICAL_ER_RECONCILIATION_AUDIT.md`.
+The `balances` VIEW is listed as a planned derived view in §2 but is not created in the SQLite schema. This is consistent with the current plan to derive Balance as a SQL VIEW / optional cache rather than a base table.
 
+The parity script still checks 454 fields across the five primary column-spec documents. The current SQLite schema has 471 column declarations; the additional 17 are the 10 ProjectStatusTransition columns, 3 ValueRole columns and 4 UnitCode columns. Therefore 454 is the parity-test scope, not the total number of columns in the SQLite schema.
 
-## 7. CI execution evidence — 2026-12-19
+The old 55-table snapshot in this section has been superseded. Do not use historical counts as current inventory.
 
-The repository's `.github/workflows/sqlite-schema-check.yml` ran on push commit `39288643650d210dfa43a16f585e1f74c7876694`.
+## 7. CI evidence and scope
 
-- GitHub Actions run: `50486068943`
-- Job `validate`: **success**
-- SQLite DDL execution: PASS; 55 tables
-- SQLite `integrity_check`: `ok`
-- SQLite `foreign_key_check`: PASS
-- Physical specification parity: PASS; 454 fields checked
-- UUIDv7 binary codec vectors: PASS
-- Semantic constraint smoke: PASS
-- Review dependency closure contract probe: PASS
-- Review dependency closure against actual schema: PASS
-- GovernancePolicy command lifecycle: PASS
-- GovernanceDecision command lifecycle: PASS
-- ACL role matrix/permission catalog/versioned manifest: PASS
-- ACL seed design unit tests: **26 tests, OK**
+GitHub Actions run #264 (run ID `50493134546`) on commit `6574c60e04d0bc4b9b29bd502ed5c55b5a96d285` completed job `validate` successfully. The run included eight Project lifecycle tests and the workflow's configured schema/parity/UUID/semantic checks.
 
-This is verified evidence for the current SQLite model-derived schema and the checks in this workflow. It does **not** validate MySQL DDL, MySQL transaction isolation/locking, or the four newer candidate entities absent from the SQLite schema. The MySQL 8.4 Reviewer and GovernanceDecision workflows are separate and were not part of this run.
+This is evidence only for the checks executed by that workflow at that commit. It does not validate MySQL 8.4 DDL, InnoDB transaction isolation/locking, MySQL concurrency, production ACL runtime, or all candidate entities not represented by the SQLite schema.
+
+**Disposition:** retain the SQLite schema as a model-derived audit artifact. Continue row-level reconciliation against canonical Logical ER, Physical specs and Integrity Matrix. Do not infer Physical ER approval from SQLite presence or CI success.
