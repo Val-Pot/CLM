@@ -76,7 +76,7 @@ class ProjectDecisionReference:
             name="project.decision.acknowledge",
             permission_code="project.decision.acknowledge",
             lock_plan_resolver=lambda payload, actor, project: LockPlan.build([project]),
-            subject_participant_id_resolver=lambda payload, actor, project: payload["participant_row_id"],
+            subject_participant_id_resolver=self._resolve_subject_participant,
             own_subject_only=True,
             handler=self._acknowledge,
         ))
@@ -93,6 +93,16 @@ class ProjectDecisionReference:
             lock_backend_factory=lambda uow: NoopLocks(),
             audit_writer=self._write_audit,
         )
+
+    def _resolve_subject_participant(self, payload, actor, project_id):
+        row = self.db.execute(
+            """SELECT project_participant_id FROM project_decision_participants
+               WHERE project_decision_participant_id=? AND project_id=?""",
+            (payload["participant_row_id"], project_id),
+        ).fetchone()
+        if row is None:
+            raise CommandError("NOT_FOUND", "ProjectDecisionParticipant not found")
+        return row[0]
 
     def timestamp(self):
         self.clock += 1
