@@ -27,8 +27,7 @@ The Python package under `tools/command_layer/` is an executable test harness fo
 - Deduplicates and sorts Project anchors by canonical 16-byte UUID value.
 - Enforces the typed-resource whitelist and global order:
   ContributionInput → ContributionInputValue → WorkLog → MeasurementRecord →
-  VerificationRecord → Acceptance → Contribution → ContributionValuation → LedgerEntry.
-- Sorts resource IDs by canonical 16-byte binary value within each type.
+  VerificationRecord → Acceptance → Contribution → ContributionValuation → LedgerEntry →\n  WorkLogCorrection → WorkLogCorrectionReviewerAssignment → WorkLogCorrectionReviewItem →\n  ReviewLockRegistry → ProjectParticipant → ProjectRoleAssignment.\n- Sorts resource IDs by canonical 16-byte binary value within each type.
 - Deduplicates identical (type, ID) lock requests.
 - Validates the complete lock set before acquiring the first lock, avoiding partial acquisition caused by an invalid later resource.
 - Does not add Allocation or AllocationLine to the persistent PT-03 resource whitelist.
@@ -52,7 +51,7 @@ Run:
 
 `python -m unittest discover -s tests/command_layer -p 'test_*.py' -v`
 
-The lock tests cover Project-first order, cross-Project sorting, every typed resource rank, within-type binary sorting, deduplication, unknown-type rejection, malformed IDs, missing Project anchors, full-plan prevalidation and single-plan enforcement.
+The lock tests cover Project-first order, cross-Project sorting, the complete PT-03 plus correction/reviewer lock order, within-type binary sorting, deduplication, unknown-type rejection, malformed IDs, missing Project anchors, full-plan prevalidation and single-plan enforcement.
 
 ## Next test slices
 
