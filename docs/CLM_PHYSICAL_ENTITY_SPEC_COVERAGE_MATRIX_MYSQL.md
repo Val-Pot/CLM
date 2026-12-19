@@ -94,7 +94,7 @@ These are outside the current 53-row catalog count. Candidate column mappings ex
 
 ## 5. Next audit step
 
-Continue row-by-row column reconciliation against the corresponding logical ER section, recording exact column-spec section anchors and discrepancies. Then reconcile each table against the integrity matrix. Update the existing SQLite schema only after the relevant blocking decisions are closed.
+Exact section anchors are now recorded for all 53 subject tables. The first row-level baseline is documented in `docs/sqlite-audit/PHYSICAL_ER_ROW_LEVEL_RECONCILIATION_BASELINE_2026-12-19.md`: 460 specification column rows were found, 454 are in the current parity-test inventory, and six require explicit disposition (five absent PD-12 fields and one generated-column/partial-index platform equivalent). This is not complete row-level reconciliation. Continue with per-table column/type/NULLability and PK/candidate-key/FK/UNIQUE/CHECK/index comparison against Logical ER and Integrity Matrix. Update the existing SQLite schema only after relevant decisions are closed.
 
 
 ## 6. Current SQLite schema snapshot — reconciled 2026-12-19
