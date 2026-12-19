@@ -148,6 +148,27 @@ class RepositoryAccessContractTests(unittest.TestCase):
         self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
         self.assertNotIn("sensitive lock planning details", str(failure.exception))
 
+    def test_audit_writer_failure_rolls_back_command_transaction(self):
+        def fail_audit(context, result):
+            raise RuntimeError("audit persistence failed")
+
+        pipeline = CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: self.db))
+        with self.assertRaises(CommandError) as failure:
+            pipeline.execute(
+                actor=self.actor, project_id=self.project,
+                permission_code="sample.write", project_ids=[self.project],
+                resources={}, authorization_resolver=lambda *args: self.facts,
+                lock_backend_factory=lambda uow: self._NoopLocks(),
+                handler=lambda context: (
+                    context.unit_of_work.execute(
+                        "INSERT INTO records(value) VALUES (?)", ("must rollback",)
+                    ) or "created"
+                ),
+                audit_writer=fail_audit,
+            )
+        self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM records").fetchone()[0], 0)
+
     def test_unexpected_unit_of_work_begin_error_is_sanitized(self):
         class BrokenFactory:
             def begin(self):
