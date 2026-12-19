@@ -523,3 +523,10 @@ Correction close requires a decision for every discovered affected line. An impa
 6. Close, terminal status, audit append and review-lock release are one transaction. Any failure rolls back all of them.
 
 Acceptance tests: allocation-before-review included; review-before-allocation blocks allocation mutation; duplicate/same/opposite decisions; missing decision; unresolved impact; supersession racing close; no-line case; rollback after attempted close. MySQL 8.4 two-session tests are required for race/atomicity claims.
+
+
+### 15.1 Discovery snapshot and narrowly scoped remediation exception
+
+At review-open, persist the exact affected AllocationLine set using one system-authored append-only AuditEvent per discovered effective CONFIRMED line, action_code `work_log_correction.allocation_source.discovered`, object_type `SHARED_RESULT_ALLOCATION_LINE`, object_id the line ID and context_reference `WLC:<correction_id>`. Reviewer decisions are separate events. Close validates decisions against discovery events rather than re-deriving the set from current Allocation versions.
+
+Normal allocation mutations against ContributionInputs in an active correction closure are blocked. A narrowly scoped remediation command is allowed only when it carries the same correction_id and an `impact_detected` decision exists for a discovered line. It may supersede/withdraw the affected effective Allocation and create a replacement version using valid InputValues; it takes the same Project anchor and PT-03 InputValue locks and is separately audited. Replacement lines are not added to the discovery snapshot. No other allocation write bypasses the active review lock.
