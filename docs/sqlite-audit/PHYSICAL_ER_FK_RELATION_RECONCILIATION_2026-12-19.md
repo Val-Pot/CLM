@@ -551,3 +551,46 @@ This pass adds structural observations but does not close the row-level reconcil
 7. Complete per-column parity for all 53 catalogue tables, including exact FK tuples, candidate keys, CHECK predicates and trigger field lists.
 
 No SQLite schema changes were made. B-02 remains OPEN. No MySQL 8.4 compatibility or concurrency result is claimed by this static review.
+
+
+## 16. Identity, membership, role assignment and ACL table-family pass
+
+The current SQLite schema and Identity/ACL physical specification were rechecked together for all 14 subject tables in this family.
+
+### 16.1. Confirmed declarative structures
+
+- `users`: primary UUID key; status and created_at fields have basic domain/format constraints.
+- `workspaces`: primary UUID key; name/status/created_at have basic row-local constraints.
+- `workspace_members`: Workspace and User FKs; UUID/timestamp/status checks. No active (workspace_id,user_id) uniqueness constraint/index exists.
+- `workspace_roles` and `project_roles`: unique role code and row-local code/name/status shape checks.
+- `workspace_role_assignments`: role/member/assigner FKs, canonical UTC timestamp checks and `valid_to IS NULL OR valid_to > valid_from`.
+- `projects`: Workspace FK and candidate key `(workspace_id, project_id)`.
+- `project_participants`: Project/User FKs and candidate key `(project_id, project_participant_id)`; no active (project_id,user_id) uniqueness constraint/index exists.
+- `project_role_assignments`: Participant/Role/assigner FKs and strict positive interval CHECK when valid_to is supplied.
+- `permissions`: unique permission code and scope field.
+- `project_role_permissions` and `workspace_role_permissions`: composite primary keys and FKs to role and permission catalogues.
+- `delegations`: same-Project composite FK for delegator Participant; Permission/User FKs; object_type/object_id all-or-none CHECK; valid_to > valid_from; revoked_at >= created_at.
+- `audit_events`: Workspace/Project/actor/delegation FKs; composite (workspace_id, project_id) FK to Project; delegation requires Project; UPDATE/DELETE triggers make the table append-only.
+
+### 16.2. Confirmed gaps and boundaries
+
+**Active membership and participation uniqueness remain unresolved.** The physical spec explicitly requires an active-key mechanism but leaves the definition of ACTIVE and the exact status/left_at relationship open. SQLite currently has no partial UNIQUE index or equivalent generated active key for either WorkspaceMember or ProjectParticipant. This remains GAP / NEEDS DECISION, not an already-enforced invariant.
+
+**Temporal role assignment overlap is not prevented by the row CHECK.** The current CHECK only guarantees valid_to > valid_from. It does not prevent overlapping intervals for the same member/role or participant/role. This is a command-level temporal invariant and requires a stable serialization anchor, mandatory write path, and positive/negative concurrency tests. Do not replace it with a simplistic UNIQUE pair because role history permits non-overlapping repeated intervals.
+
+**Delegation scope and authority remain command-level.** Declarative constraints prove that the delegator belongs to the stated Project and that the Permission exists, but do not prove:
+- the delegated permission is Project-scoped;
+- the delegator currently holds that permission at the relevant instant;
+- the delegate does not receive greater authority than the delegator;
+- subdelegation is prohibited;
+- the polymorphic object belongs to the stated Project and is of the permitted object type;
+- revocation/expiry is applied to every authorization decision.
+These are centralized ACL-command requirements already described in the spec; the remaining evidence must connect each write/read path to runtime enforcement and negative tests.
+
+**Role catalogue and permission seed are not runtime ACL.** The role/permission mapping tables are structurally keyed, but the static seed validator does not prove that every application command consults the effective role, scope, temporal assignment and delegation chain. The spec's normative seed matrix and authorization tests must be tied to actual command entry points and DB principal boundaries.
+
+**AuditEvent polymorphic object integrity is intentionally not an ordinary FK.** Its object_type/object_id pair is not constrained to a single entity table. The Project/Workspace scope FK is present, but typed object existence, object-to-Project consistency and actor/action authorization remain command-level. Append-only trigger coverage is present.
+
+### 16.3. Disposition
+
+This pass confirms the base structural mapping for all 14 Identity/ACL subject tables and identifies the outstanding declarative and command-level boundaries. It does not close the active membership gap, temporal overlap enforcement, runtime ACL, or polymorphic AuditEvent checks. Full field-by-field parity and MySQL 8.4 validation remain outstanding. B-02 remains OPEN. No SQLite schema changes were made.
