@@ -1,7 +1,7 @@
 # CLM Production Boundary — Command and Query Access Contract
 
 **Date:** 2026-12-19  
-**Status:** PROPOSAL FOR OWNER REVIEW — not an approved deployment decision and not runtime implementation  
+**Status:** HISTORICAL DESIGN NOTE — production topology is deferred; CI-first validation is the current development strategy  
 **Branch:** physical/mysql-design
 
 ## 1. Purpose
@@ -12,9 +12,9 @@ This document complements `CLM_COMMAND_LAYER_ARCHITECTURE_CONTRACT_2026-12-19.md
 
 Repository state at the time of drafting: no PHP runtime/backend files are present. The contracts below are therefore production design requirements, not claims about existing executable code.
 
-## 2. Recommended logical topology
+## 2. Production topology — deferred
 
-Recommended starting point for owner review: a **modular monolith**. Command and Query are separate application modules/interfaces but may initially run in the same PHP process and deployment unit.
+The modular-monolith option below is not the agreed starting point and must not be treated as an approved recommendation. The project starts with executable validation in GitHub Actions. Production language, process topology, service boundaries and deployment model remain undecided until the CI reference contracts and tests provide sufficient evidence.
 
 ```text
 Web HTTP Adapter ─────┐
@@ -38,7 +38,7 @@ Other Adapter ────────┘                 |
                    MySQL 8.4 (canonical)
 ```
 
-This is a logical separation. It does not require two independently deployed services. The key rule is that delivery adapters cannot access repositories, Unit of Work instances or database connections directly.
+This diagram is retained only as a future logical responsibility map. It does not prescribe the first implementation environment or deployment topology. The current implementation environment is GitHub Actions with a Python CI reference implementation.
 
 ## 3. Application interfaces
 
@@ -138,15 +138,15 @@ Adapters may map these to HTTP status codes or MCP error objects, but:
 
 The exact HTTP status mapping and MCP envelope are not set in this document.
 
-## 8. Packaging options
+## 8. Packaging options — no selection
 
 | Option | Advantages | Costs / risks | Status |
 |---|---|---|---|
-| Modular monolith: Command and Query modules in one PHP backend | Lowest operational overhead; one codebase; clear module boundaries; straightforward initial transaction ownership | Requires strict dependency and DB-credential boundaries inside one deployment | Recommended starting proposal |
-| Separate Command and Query services | Stronger process and credential isolation; independent scaling | More deployment, authentication, tracing and operational complexity; network boundary between modules | Valid future option |
-| Separate service per command/domain | Independent deployment and scaling | Distributed transaction/consistency complexity; more service-to-service authorization; high MVP overhead | Not recommended as initial topology |
+| Modular monolith | Low operational overhead; clear modules | Requires strict dependency and DB-credential boundaries | Not selected |
+| Separate Command and Query services | Stronger process and credential isolation; independent scaling | More deployment, authentication, tracing and operational complexity | Not selected |
+| Separate service per command/domain | Independent deployment and scaling | Distributed transaction/consistency complexity; higher operational overhead | Not selected |
 
-A modular monolith does not mean a single unrestricted database connection or a shared generic repository API. The module and principal boundaries remain mandatory.
+No production packaging option is selected. This is intentionally deferred until CI validation has exercised the application contracts and the owner makes an explicit deployment decision.
 
 ## 9. Required verification before production readiness
 
@@ -182,4 +182,19 @@ A modular monolith does not mean a single unrestricted database connection or a 
 6. Define the initial Query catalogue and per-query disclosure rules.
 7. Decide whether post-commit notifications require an outbox in MVP.
 
-Until these decisions are approved, this document remains a proposal. No runtime PHP implementation, MySQL grants, DDL, migrations or public endpoint names are authorized by it.
+## 11. Current development strategy: CI-first
+
+The agreed initial implementation environment is GitHub Actions, not a PHP monolith or deployed service.
+
+1. Keep Python as a CI reference implementation only; it is not the production runtime decision.
+2. Implement and test Command Layer contracts in small increments: transaction ownership, lock planning/order, authorization, command registry/dispatcher, repository capabilities, command access boundary, audit and error mapping.
+3. Add Query-side contracts and tests separately: named query registry, trusted actor context, disclosure/access guard, read-model DTOs, and read-only repository capability. Do not introduce generic SQL/CRUD endpoints.
+4. Exercise adapter contracts in CI with fake/in-process Web and MCP adapter fixtures. Verify trusted identity is supplied out-of-band and caller payload cannot override actor, permission, scope or command definition. These fixtures do not constitute real Web/MCP integration.
+5. Use SQLite only for fast deterministic contract/integration tests. It does not prove InnoDB locking or concurrency behavior.
+6. Add a MySQL 8.4 service-backed CI job for transaction semantics, constraints and two-session concurrency when the CI harness is ready and the owner authorizes it. Do not claim race safety before those tests pass.
+7. Keep production language, deployment topology, MySQL runtime grants and public transport envelopes undecided until the evidence and explicit owner decisions justify them.
+8. No DDL/migration changes without the separate Physical ER approval gate.
+
+The immediate next development task is to design and implement the **Query Layer CI contract** alongside the existing Command Layer tests, beginning with a read-only repository boundary and named query registry. It must not introduce production runtime code or choose a deployment topology.
+
+No PHP implementation, production DB grants, DDL, migrations or deployment resources are authorized by this document.
