@@ -81,6 +81,12 @@ class SQLiteReadOnlySession:
         except sqlite3.DatabaseError as exc:
             raise CommandError("FORBIDDEN", "query attempted an operation outside read-only access") from exc
 
+    def fetch_one(self, sql: str, parameters=()):
+        return self._execute(sql, parameters).fetchone()
+
+    def fetch_all(self, sql: str, parameters=()):
+        return self._execute(sql, parameters).fetchall()
+
     def close(self) -> None:
         if not self.__closed:
             self.__connection.close()
@@ -105,10 +111,10 @@ class ReadOnlyQueryRepository:
         self.__session = session
 
     def fetch_one(self, sql: str, parameters=()):
-        return self.__session._execute(sql, parameters).fetchone()
+        return self.__session.fetch_one(sql, parameters)
 
     def fetch_all(self, sql: str, parameters=()):
-        return self.__session._execute(sql, parameters).fetchall()
+        return self.__session.fetch_all(sql, parameters)
 
 
 @dataclass(frozen=True)
