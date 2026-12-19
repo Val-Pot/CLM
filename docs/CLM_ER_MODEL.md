@@ -1278,3 +1278,12 @@ Correction review discovers all AllocationLines referencing InputValues belongin
 The Reviewer allocation-impact decision is recorded in the existing append-only AUDIT_EVENT, not as a seventh ReviewItem stage and not in a new table. Emit one event per affected AllocationLine: `object_type='SHARED_RESULT_ALLOCATION_LINE'`, `object_id=<line_id>`, `project_id`, `actor_user_id=<reviewer>`, `context_reference='WLC:<work_log_correction_id>'`, `result='SUCCESS'`. `action_code` is exactly one of `work_log_correction.allocation_source.no_impact` or `work_log_correction.allocation_source.impact_detected`. This event is the authoritative binary decision for that line. It is append-only; no rationale field is added because this decision records dependency validity, while existing correction reason and ReviewItem rationale remain unchanged.
 
 Correction close is blocked if any discovered affected AllocationLine lacks a decision event, or if an `impact_detected` event exists and the affected effective CONFIRMED Allocation has not been superseded or withdrawn. Replacement/revision is performed through the PD-12 allocation command and audited separately. `context_reference` is a correlation key only, not a serialized payload.
+
+
+## PD-12 WorkLogCorrection impact closure — transactional semantics
+
+The affected AllocationLine set consists of effective CONFIRMED lines whose exact ContributionInputValue belongs to the full transitive WorkLogCorrection dependency closure, including sibling ContributionInputs reached through shared Contribution. Historical superseded/withdrawn Allocation versions and DRAFT allocations are excluded. Discovery occurs after Project anchor and PT-03 closure locks; close recomputes the set under current reads.
+
+The existing persistent review lock on ContributionInput freezes the affected set: allocation create/edit/confirm/revise commands must reject ContributionInputs held by an active WorkLogCorrection review after taking Project anchor and existing PT-03 ContributionInput/InputValue locks. No Allocation/AllocationLine typed lock is added.
+
+One append-only AuditEvent decision per Correction/AllocationLine pair is required. Same-decision retries are idempotent; opposite decisions are rejected. Missing decisions or an impact_detected event whose Allocation remains effective CONFIRMED block close. Close status, close AuditEvent and review-lock release are atomic. MySQL 8.4 two-session tests are required for allocation-before-review, review-before-allocation, decision race, supersession/close race and rollback.
