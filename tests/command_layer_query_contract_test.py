@@ -55,6 +55,19 @@ class QueryLayerContractTests(unittest.TestCase):
         registry.freeze()
         return QueryDispatcher(registry, SQLiteReadOnlySessionFactory(self.path))
 
+    def test_query_request_normalizes_project_and_detaches_filters(self):
+        source = {"limit": 5}
+        request = QueryRequest(
+            "project.summary",
+            str(__import__("uuid").UUID(bytes=self.project)),
+            source,
+        )
+        source["limit"] = 99
+        self.assertEqual(request.project_id, self.project)
+        self.assertEqual(request.filters["limit"], 5)
+        with self.assertRaises(TypeError):
+            request.filters["limit"] = 10
+
     def test_named_query_returns_read_model(self):
         result = self.make_dispatcher().dispatch(
             QueryRequest("project.summary", self.project, {}), self.actor
