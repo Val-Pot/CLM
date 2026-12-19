@@ -260,3 +260,17 @@ A dedicated SQLite trigger now rejects invalid Allocation status transitions. Al
 The Allocation schema probe now asserts exact composite FK tuples for Allocation→WorkItem, Allocation→AgreementContributionRule, AllocationLine→Allocation, AllocationLine→ContributionInput/Participant, AllocationLine→ContributionInputValue, ContributionSource→AllocationLine, and ProjectStatusTransition→ProjectDecision/GovernanceDecision.
 
 GitHub Actions run #301 (ID 50501368175) completed SUCCESS; all workflow steps passed. Current SQLite inventory: 60 tables, 499 columns, 367 table-level constraints, 50 indexes, 40 triggers, 169 FKs. B-01 remains PARTIALLY CLOSED and B-02 remains OPEN. This CI is SQLite evidence only, not MySQL/InnoDB concurrency proof.
+
+
+## 8. PD-12 command invariants and PT-03 lock closure — 2026-12-19
+
+A consolidated engineering contract is now recorded in `docs/sqlite-audit/PD12_ALLOCATION_COMMAND_INVARIANTS_AND_PT03_LOCK_CLOSURE_2026-12-19.md`. It separates three independent exact-decimal caps:
+- P1: sum of AllocationLine.allocated_value <= Allocation.total_value, with equality when full_allocation_required=TRUE;
+- P2: active ContributionSource recognition against one AllocationLine <= that line's allocated_value;
+- P3: active ContributionSource recognition against one exact ContributionInputValue <= that InputValue.value.
+
+The contract specifies Project-anchor-first serialization, existing PT-03 typed resource order, sorted BINARY(16) lock acquisition, current reads after locks, no Allocation lock-type expansion, correction-review exclusion and the narrow correction-linked remediation exception.
+
+A deterministic Python Decimal reference probe is added at `tests/pd12_allocation_decimal_invariant_smoke.py`. It rejects float inputs and checks exact 0.1 + 0.2 arithmetic, partial/full pool behavior and independent P2/P3 failures. It is a reference predicate test, not production command code and not evidence of concurrent correctness.
+
+**B-03 remains OPEN. PT-03 remains OPEN.** Production write-path integration, ACL/bypass enforcement and MySQL 8.4 two-session tests are not implemented. Do not claim that SQLite tests close these blockers.
