@@ -500,7 +500,7 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
             lock_plan_resolver=lambda payload, actor, project: LockPlan.build([project]),
             handler=lambda context, payload: "acknowledged",
             own_subject_only=True,
-            subject_participant_id_resolver=lambda payload, actor, project: payload["subject_participant_id"],
+            subject_participant_id_resolver=lambda uow, payload, actor, project: payload["subject_participant_id"],
         ))
         registry.freeze()
         dispatcher = CommandDispatcher(
