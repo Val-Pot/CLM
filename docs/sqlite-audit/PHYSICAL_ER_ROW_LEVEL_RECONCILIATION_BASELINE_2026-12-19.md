@@ -55,3 +55,26 @@ It does not establish complete table-level reconciliation. In particular, it doe
 5. Preserve the distinction between SQLite static-audit evidence and MySQL 8.4 DDL/transaction/concurrency evidence.
 
 **No production MySQL DDL or migration is authorized by this baseline.**
+
+## 6. SQLite FK structural inventory — static result
+
+A second static pass parsed every table-level FK declaration in the current SQLite schema and checked that each referenced parent tuple is declared as a parent PRIMARY KEY or UNIQUE tuple (including explicit unique indexes).
+
+- 160 FK constraints found across the 58 tables.
+- 0 missing parent tables.
+- 0 FK targets whose referenced column tuple lacks a declared PK/UNIQUE key.
+
+This is a useful structural consistency result, but it is not a semantic proof that every FK matches the intended Logical ER relationship. It also does not prove that all required FKs are present, that composite Project scope is complete, that command-level PD-11 invariants are enforced, or that MySQL 8.4 accepts the eventual DDL.
+
+### Known scope difference
+
+`contribution_sources.shared_result_allocation_line_id` is specified as a nullable FK to `shared_result_allocation_lines`, but neither that column nor the candidate parent table is present in the current SQLite schema. This is consistent with the four Allocation-related candidate entities remaining outside the admitted SQLite schema. Record it as a deliberate candidate-scope omission pending explicit inclusion, not as an unexplained broken FK.
+
+The apparent difference between the number of FK-marked column rows and actual FK constraints in tables such as `delegations` and `measurement_records` is not automatically a defect: one composite FK spans multiple column rows, while a single column can participate in both a standalone and composite FK. Compare actual tuples and referenced candidate keys, not raw counts.
+
+### Required next checks
+
+1. Compare each declared SQLite FK tuple with the exact relation and scope rule in Logical ER and Integrity Matrix.
+2. Identify required-but-absent FK constraints, including those intentionally deferred with candidate entities.
+3. Separately review non-FK invariants: UNIQUE, CHECK, conditional uniqueness, append-only triggers and command-level transactional invariants.
+4. Keep candidate entities and supporting/technical tables separate from the 53 subject-table scope.
