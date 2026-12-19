@@ -225,3 +225,10 @@ WorkLogCorrection does not mutate or recalculate ContributionInputValue, SharedR
 Correction review discovers, under the Project serialization anchor, AllocationLines referencing InputValues of affected ContributionInputs. They are not persistent PT-03 lock resources. The correction audit context records the impact set and a reviewer decision. If the exact InputValue remains valid, record NO_ALLOCATION_IMPACT and leave the confirmed Allocation unchanged. If its evidential basis/value is invalidated, review completion is blocked until each affected effective CONFIRMED Allocation is superseded or withdrawn. A replacement version references valid InputValues and is checked against all three PD-12 caps. Old values and allocation versions remain historical; no automatic reallocation occurs.
 
 The impact decision is correction-level audit data, not a seventh PT-03 resource stage. Project anchor serializes impact discovery, allocation supersession/withdrawal and correction completion. No new typed lock resource is introduced.
+
+
+## PD-12 allocation impact decision audit contract
+
+The allocation-impact decision is stored in the existing append-only AUDIT_EVENT. It is not a seventh WorkLogCorrectionReviewItem stage and does not introduce a new table. One event is written per affected AllocationLine: object_type `SHARED_RESULT_ALLOCATION_LINE`, object_id the exact line ID, project_id, actor_user_id the assigned Reviewer, context_reference `WLC:<work_log_correction_id>`, result `SUCCESS`, and action_code either `work_log_correction.allocation_source.no_impact` or `work_log_correction.allocation_source.impact_detected`.
+
+The event is authoritative and immutable. Correction close requires one decision for every discovered affected line. Any impact_detected decision requires the affected effective CONFIRMED Allocation to be superseded or withdrawn before close. No new rationale field is added; existing correction reason and ReviewItem rationale remain unchanged. The correlation reference is not a payload.
