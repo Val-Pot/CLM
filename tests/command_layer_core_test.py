@@ -14,12 +14,10 @@ from tools.command_layer.core import (
     LockPlan,
     LockBackend,
     LockCoordinator,
-    SQLiteUnitOfWork,
     canonical_uuid_bytes,
-    run_in_unit_of_work,
 )
 
-from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteUnitOfWorkFactory, run_in_unit_of_work
 
 
 class CommandLayerCoreTests(unittest.TestCase):
