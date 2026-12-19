@@ -717,7 +717,7 @@ PT-11 остаётся: **LOGICAL ENTITY APPROVED; COLUMN/INDEX/FK DESIGN CANDID
 
 ### 17.1. Число таблиц
 
-Текущий каталог содержит **52 предметные таблицы + 1 supporting reference table `balance_types` = 53 строки каталога**. Ранее встречающееся число 51 — исторический снимок до добавления `work_log_correction_reviewer_assignments`; оно больше не является текущим количеством. Review Lock Registry — техническая таблица и отдельно от предметного счёта; `balances` — производный VIEW/optional cache.
+Текущий каталог содержит **53 предметные строки + 1 supporting reference table `balance_types` = 54 строки каталога**. Число 52 относится к предыдущему срезу до добавления `governance_decision_rounds`; по нему завершён предыдущий проход покрытия. Новая строка требует отдельной поколоночной сверки. Review Lock Registry — техническая таблица и отдельно от предметного счёта; `balances` — производный VIEW/optional cache.
 
 ### 17.2. Решения, которые уже согласованы
 
@@ -738,8 +738,18 @@ PT-11 остаётся: **LOGICAL ENTITY APPROVED; COLUMN/INDEX/FK DESIGN CANDID
 3. Конкретные JSON schemas: root, required keys, types, enums, version compatibility.
 4. UUIDv7 BINARY(16) codec и golden test vectors.
 5. Полная проверка PT-03 dependency closure против всех downstream write commands.
-6. Завершение column/key/FK/CHECK/index audit для всех 52 subject tables и supporting `balance_types`.
+6. Завершение column/key/FK/CHECK/index audit для 53 текущих предметных строк каталога и supporting `balance_types`, включая отдельную проверку `governance_decision_rounds`.
 7. Финализация Ledger entry_type/sign compatibility.
 8. Согласование технических параметров retention и deployment environment до production; они не должны блокировать фиксацию бизнес-смысла полей, но остаются operational gates.
 
 **Статус:** Physical ER всё ещё не утверждена. MySQL DDL/migrations не созданы; MySQL 8.4 DDL/concurrency tests не запускались.
+
+
+## 18. Сверка после расширения логической ER и каталога
+
+Повторная проверка текущих файлов выявила два новых слоя расхождений, которые предыдущие статусы не отражали:
+
+1. В каталоге присутствует `governance_decision_rounds`, но предыдущий audit snapshot и пять поколоночных спецификаций не подтверждают завершённую поатрибутную проверку этой таблицы. Поэтому текущий каталог содержит 53 предметные строки, но документально подтверждённое предыдущее покрытие составляло 52. До закрытия отдельной спецификации нельзя считать её проверенной.
+2. Логическая ER содержит `PROJECT_STATUS_TRANSITION`, `SELF_ATTESTATION`, `SHARED_RESULT_ALLOCATION` и `SHARED_RESULT_ALLOCATION_LINE`; эти четыре сущности отсутствуют в текущем физическом каталоге и integrity matrix. Их физическое отображение открыто и должно быть решено до утверждения Physical ER. Они не включаются автоматически в число 53 текущих физических строк.
+
+Итого на данном шаге: **53 предметные строки в текущем каталоге (52 ранее покрытые + 1 ожидает отдельной спецификации), 1 supporting reference table, 4 новые логические сущности с открытым физическим отображением**. Это инвентарный статус документов, не утверждение состава схемы и не результат DDL/test execution.
