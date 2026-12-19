@@ -68,7 +68,7 @@
 Каждый Project относится ровно к одному Workspace.
 
 
-#### 3.1.1. PROJECT_STATUS_TRANSITION
+#### 3.1.4. PROJECT_STATUS_TRANSITION
 
 - project_status_transition_id — PK;
 - project_id — FK → PROJECT;
@@ -296,6 +296,53 @@ AGREEMENT_TERM хранит структурированные условия р
 - status;
 - created_at;
 - created_by_user_id — FK → USER.
+
+
+### 6.1.1. SHARED_RESULT_ALLOCATION
+
+- shared_result_allocation_id — PK;
+- project_id — FK → PROJECT;
+- work_item_id — FK → WORK_ITEM;
+- agreement_version_id — FK → AGREEMENT_VERSION;
+- allocation_version_no — номер версии распределения в рамках общего результата;
+- total_value — общая распределяемая величина;
+- unit_or_currency — единица измерения или валюта;
+- status — DRAFT, CONFIRMED, SUPERSEDED или WITHDRAWN;
+- created_by_user_id — FK → USER;
+- created_at;
+- confirmed_at — nullable;
+- reason — обязательное основание;
+- supersedes_allocation_id — nullable FK → SHARED_RESULT_ALLOCATION.
+
+Правила:
+- Allocation относится к одному WorkItem, Project и AgreementVersion одного Project.
+- Общая величина и единица фиксируются явно; CLM не вычисляет их из WorkLog или участия ИИ.
+- CONFIRMED означает, что распределение согласовано по правилам указанной AgreementVersion; оно не означает выплату.
+- Новая версия создаётся отдельной записью; предыдущая получает SUPERSEDED. WITHDRAWN — отзыв без замены.
+- Для одного WorkItem и одной действующей серии общей величины не допускается несколько параллельных CONFIRMED allocation sets, перекрывающих один и тот же результат.
+- Уникальность версии и линейность supersedes-цепочки обеспечиваются ограничениями/транзакционной командой.
+- Изменение общего результата или договорного правила требует новой версии распределения; история не переписывается.
+
+### 6.1.2. SHARED_RESULT_ALLOCATION_LINE
+
+- shared_result_allocation_line_id — PK;
+- shared_result_allocation_id — FK → SHARED_RESULT_ALLOCATION;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- allocated_value — согласованная абсолютная величина;
+- unit_or_currency — единица/валюта, совпадающая с общей величиной;
+- allocation_ratio — nullable доля, если договорённость использует процентное представление;
+- rationale — основание индивидуального распределения.
+
+Ограничения:
+- ContributionInput и ProjectParticipant относятся к тому же Project, что и Allocation/WorkItem; ContributionInput принадлежит указанному ProjectParticipant.
+- Для одной Allocation одна строка соответствует одному ContributionInput; уникальность пары Allocation + ContributionInput обязательна.
+- Сумма allocated_value по строкам не превышает total_value. Если правило требует полного распределения, сумма должна быть равна total_value; иначе остаток явно допустим по Agreement.
+- Если хранится allocation_ratio, сумма долей не превышает 1 (или 100% при выбранном формате), а абсолютная величина должна быть согласована с общей величиной в той же единице.
+- Смешение единиц и валют в одном Allocation запрещено.
+- Строки подтверждённого Allocation неизменяемы; исправление — новая версия Allocation.
+- Персональные ContributionInput остаются отдельными. Allocation не объединяет авторство и не создаёт Contribution автоматически.
+
 
 ### 6.2. WORK_LOG
 
@@ -603,9 +650,10 @@ Contribution представляет признанный вклад. Связ�
 - contribution_input_value_id — nullable FK → CONTRIBUTION_INPUT_VALUE;
 - allocated_value — nullable;
 - unit — nullable;
-- source_role.
+- source_role;
+- shared_result_allocation_line_id — nullable FK → SHARED_RESULT_ALLOCATION_LINE.
 
-Один ContributionInput может быть основанием нескольких Contribution при частичном признании; один Contribution может иметь несколько ContributionInput как основания. Если основанием распределения является конкретная количественная/денежная величина, contribution_input_value_id обязателен и указывает именно на неё. Для качественного/нечислового основания он равен NULL. allocated_value отражает признанную долю выбранной исходной величины, а не повторяет само исходное значение. При наличии contribution_input_value_id единица и валюта распределения должны соответствовать выбранному ContributionInputValue; суммарное распределение по всем ContributionSource не может превышать исходное значение. Проверка суммарного распределения выполняется транзакционной командой с блокировкой исходной ContributionInputValue.
+Если ContributionSource возникает из распределённого общего результата, он ссылается на соответствующую SHARED_RESULT_ALLOCATION_LINE; ссылка обязательна для такого основания и NULL для обычного самостоятельного основания. AllocationLine и ContributionSource должны относиться к одному ContributionInput и одному ProjectParticipant. Один ContributionInput может быть основанием нескольких Contribution при частичном признании; один Contribution может иметь несколько ContributionInput как основания. Если основанием распределения является конкретная количественная/денежная величина, contribution_input_value_id обязателен и указывает именно на неё. Для качественного/нечислового основания он равен NULL. allocated_value отражает признанную долю выбранной исходной величины, а не повторяет само исходное значение. При наличии contribution_input_value_id единица и валюта распределения должны соответствовать выбранному ContributionInputValue; суммарное распределение по всем ContributionSource не может превышать исходное значение. Проверка суммарного распределения выполняется транзакционной командой с блокировкой исходной ContributionInputValue.
 
 Физическая реализация сохраняет contribution_input_id как явную связь с фактом и использует составной FK (contribution_input_id, contribution_input_value_id) → CONTRIBUTION_INPUT_VALUE(contribution_input_id, contribution_input_value_id), чтобы выбранная величина обязательно принадлежала тому же ContributionInput. Для этого в ContributionInputValue требуется candidate key UNIQUE(contribution_input_id, contribution_input_value_id).
 
