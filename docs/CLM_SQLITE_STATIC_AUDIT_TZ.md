@@ -193,3 +193,6 @@ Seed должен быть минимальным и воспроизводим�
 - Не объявлять concurrency/locking проверенными на основании SQLite.
 - Не изменять исторические миграции без отдельного коммита и описания причины.
 - Не удалять legacy artifacts без отдельного решения.
+
+
+**Уточнение после повторной инвентаризации:** GovernanceDecisionRound не является сущностью без column spec: её кандидатные колонки уже описаны в `CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md` §11.1. SQLite audit readiness всё равно зависит от сверки и проверки MySQL-специфичных механизмов (в частности active-round uniqueness).
