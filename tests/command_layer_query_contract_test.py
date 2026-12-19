@@ -12,6 +12,9 @@ from tools.command_layer.query import (
 )
 
 
+from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory
+
+
 class QueryLayerContractTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -51,7 +54,7 @@ class QueryLayerContractTests(unittest.TestCase):
             ),
         ))
         registry.freeze()
-        return QueryDispatcher(registry, self.path)
+        return QueryDispatcher(registry, SQLiteReadOnlySessionFactory(self.path))
 
     def test_named_query_returns_read_model(self):
         result = self.make_dispatcher().dispatch(
