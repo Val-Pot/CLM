@@ -585,6 +585,16 @@ WHEN NOT EXISTS (
 )
 BEGIN SELECT RAISE(ABORT,'allocation line source, participant, rule or dimension mismatch'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_status_transition
+BEFORE UPDATE OF status ON shared_result_allocations
+FOR EACH ROW
+WHEN NOT (
+  (OLD.status='DRAFT' AND NEW.status IN ('DRAFT','CONFIRMED','WITHDRAWN'))
+  OR (OLD.status='CONFIRMED' AND NEW.status IN ('SUPERSEDED','WITHDRAWN'))
+  OR (OLD.status IN ('SUPERSEDED','WITHDRAWN') AND NEW.status=OLD.status)
+)
+BEGIN SELECT RAISE(ABORT,'invalid Allocation lifecycle transition'); END;
+
 CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_confirmed_immutable
 BEFORE UPDATE ON shared_result_allocations
 FOR EACH ROW
