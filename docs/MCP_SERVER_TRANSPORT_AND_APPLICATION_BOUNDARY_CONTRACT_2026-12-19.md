@@ -243,3 +243,33 @@ SDK references:
 - A subsequent workflow-only commit adds `tools/mcp_server/**` to the workflow path filters so future changes to this scaffold trigger CI. Its run is being evaluated separately.
 - Workflow path-filter commit: `6bb05c7c9443322c816c4d5bee907669ad3bc48b`.
 - GitHub Actions Run #421: https://github.com/Val-Pot/CLM/actions/runs/50528893654 — SUCCESS; ACL suite: 112 tests, MCP SDK suite: 6 tests.
+
+## 16. CI-only Streamable HTTP authentication boundary tests (2026-12-19)
+
+The earlier Section 14 evidence boundary is superseded only for the CI test fixture described here:
+
+- `CIBearerAuthMiddleware` wraps the official SDK ASGI app and checks every HTTP request. It requires exactly one `Authorization: Bearer ...` header; query-string tokens and duplicate Authorization headers are rejected.
+- `TokenVerifier` is an injected interface. The test suite uses a static token lookup double; it does not verify JWT signatures, issuer, audience/resource, expiry, `nbf`, revocation, or OAuth metadata.
+- A valid test principal must carry the required transport scope `clm:mcp`. Missing/invalid token returns HTTP 401; insufficient scope or an unmapped external identity returns HTTP 403.
+- After verification, issuer/subject is mapped to `ActorContext` and placed in the individual ASGI request scope. No shared mutable current-user field is used.
+- A test-only custom route verifies that alternating Alice/Bob/Alice requests resolve to the corresponding distinct internal actors. This route is a test probe, not a production MCP tool or endpoint.
+- The official SDK `Client` connects to the Streamable HTTP ASGI app through `httpx2.ASGITransport`; it completes protocol initialization and `tools/list` over HTTP. The server still advertises zero business tools.
+- Test file: `tests/acl/test_mcp_sdk_server_ci.py`. MCP HTTP/auth suite: 11 cases; SDK discovery/protocol suite: 4 cases; identity mapper unit suite: 3 cases; total 18 cases.
+
+CI evidence:
+
+- Implementation commit: `327d6d0466fd7fb4cd3d40633248f527953972aa`.
+- HTTP test commit: `cc3bf8450074131ec873869703bb94d4297afc9a`.
+- GitHub Actions Run #423: https://github.com/Val-Pot/CLM/actions/runs/50529557371 — SUCCESS; ACL suite: 120 tests; MCP SDK/HTTP suite: 14 tests.
+
+Remaining boundary:
+
+- The verifier remains a test double, not cryptographic or OAuth verification.
+- No production issuer, audience, token policy, OAuth client, consent, endpoint, or TLS deployment decision has been made.
+- No CLM command/query endpoint or business tool is registered. No ACL grant, DDL, migration, production runtime, or database adapter was approved.
+- The request-scope identity probe validates isolation at the ASGI boundary; it does not yet prove a real authenticated business command/query receives that actor through the complete production application path.
+
+SDK implementation references:
+- ASGI application and lifecycle: https://py.sdk.modelcontextprotocol.io/run/asgi/
+- Official SDK Streamable HTTP Client transport: https://py.sdk.modelcontextprotocol.io/client/transports/
+- Official SDK HTTP/ASGI integration test pattern: https://github.com/modelcontextprotocol/python-sdk/blob/main/tests/docs_src/test_asgi.py
