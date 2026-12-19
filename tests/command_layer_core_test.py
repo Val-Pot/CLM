@@ -493,24 +493,26 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
             grant_project_id=self.project,
             grant_permission_code="project.decision.acknowledge",
         )
+        events = []
         registry = CommandRegistry()
         registry.register(CommandDefinition(
             name="project.decision.acknowledge",
             permission_code="project.decision.acknowledge",
             lock_plan_resolver=lambda payload, actor, project: LockPlan.build([project]),
-            handler=lambda context, payload: "acknowledged",
+            handler=lambda context, payload: events.append("handler") or "acknowledged",
             own_subject_only=True,
-            subject_participant_id_resolver=lambda uow, payload, actor, project: payload["subject_participant_id"],
+            subject_participant_id_resolver=lambda uow, payload, actor, project:
+                events.append(("subject", uow.active, db.in_transaction)) or payload["subject_participant_id"],
         ))
         registry.freeze()
         dispatcher = CommandDispatcher(
             registry,
             authorization_resolver=lambda *args: facts,
             lock_backend_factory=lambda uow: type("Noop", (LockBackend,), {
-                "lock_project_anchor": lambda self, project_id: None,
-                "lock_resource": lambda self, resource_type, resource_id: None,
+                "lock_project_anchor": lambda self, project_id: events.append("project_lock"),
+                "lock_resource": lambda self, resource_type, resource_id: events.append("resource_lock"),
             })(),
-            audit_writer=lambda context, result: None,
+            audit_writer=lambda context, result: events.append("audit"),
         )
 
         accepted = dispatcher.dispatch(
@@ -520,6 +522,9 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
             actor,
         )
         self.assertEqual(accepted, "acknowledged")
+        self.assertEqual(events, [
+            "project_lock", ("subject", True, True), "handler", "audit"
+        ])
 
         with self.assertRaises(CommandError) as denied:
             dispatcher.dispatch(
@@ -529,6 +534,7 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
                 actor,
             )
         self.assertEqual(denied.exception.code, "FORBIDDEN")
+        self.assertEqual(events[-1], ("subject", True, True))
         self.assertFalse(db.in_transaction)
 
     def test_own_subject_command_requires_server_owned_subject_resolver(self):
