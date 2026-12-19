@@ -85,3 +85,10 @@ The current schema has 31 explicit triggers. This count includes ProjectStatusTr
 8. No MySQL DDL, MySQL migrations or InnoDB tests are included.
 
 **B-01 status:** PARTIALLY CLOSED — direct schema inventory and table classification completed. Cross-document reconciliation and refresh of all dependent inventories remain OPEN.
+
+
+## 9. Normative count interpretation
+
+The **53** count refers only to the canonical subject-table rows in the Physical ER coverage matrix. The **58** count refers to all executable `CREATE TABLE` definitions in this SQLite file. The five-table difference is fully classified in §2: three supporting reference tables, one technical lock registry and one candidate logical entity (`project_status_transitions`).
+
+Use the [Physical Table Register and SQLite Inventory](../PHYSICAL_TABLE_REGISTER_AND_SQLITE_INVENTORY.md) as the normative explanation of the two counts. This inventory remains the authority for the actual SQLite table count; the 53-row coverage matrix remains the authority for the current subject catalogue. All 58 tables remain in scope for physical SQLite audits.
