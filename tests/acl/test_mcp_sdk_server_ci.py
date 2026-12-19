@@ -271,7 +271,10 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             QueryEndpoint,
             QueryRegistry,
             ReadModel,
+            ReadOnlyQueryRepository,
+            SQLiteReadOnlySession,
         )
+        from tools.command_layer.role_permissions import RoleAssignment
         from tools.mcp_server.ci_server import (
             create_ci_endpoint_test_server,
             create_ci_authenticated_streamable_http_app,
@@ -419,21 +422,104 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.temp_db.close()
         self.query_db_path = self.temp_db.name
         query_connection = sqlite3.connect(self.query_db_path)
+        query_connection.executescript(
+            (root / "db/sqlite/schema.sql").read_text(encoding="utf-8")
+        )
         query_connection.execute("CREATE TABLE query_fixture (label TEXT NOT NULL)")
         query_connection.execute(
             "INSERT INTO query_fixture(label) VALUES ('read-only-fixture')"
+        )
+        query_connection.execute(
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+            (self.alice_id, "ACTIVE", now),
+        )
+        query_connection.execute(
+            "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+            (self.role_workspace_id, "MCP Query workspace", "ACTIVE", now),
+        )
+        query_connection.execute(
+            """INSERT INTO projects(project_id,workspace_id,name,status,created_at)
+               VALUES(?,?,?,?,?)""",
+            (self.role_project_id, self.role_workspace_id, "MCP Query project", "ACTIVE", now),
+        )
+        query_connection.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,?,?)""",
+            (self.role_participant_id, self.role_project_id, self.alice_id, "ACTIVE", now),
+        )
+        query_connection.execute(
+            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",
+            (role_id, "CONTRIBUTOR", "Contributor"),
+        )
+        query_connection.execute(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,
+                valid_from,assigned_by_user_id)
+               VALUES(?,?,?,?,?)""",
+            (assignment_id, self.role_participant_id, role_id,
+             "2026-12-01T00:00:00.000000Z", self.alice_id),
         )
         query_connection.commit()
         query_connection.close()
 
         def query_access_resolver(actor, project_id, filters):
-            return QueryAccessFacts(
-                user_active=True,
-                participant_active=True,
-                participant_user_id=actor.actor_user_id,
-                participant_project_id=project_id,
-                query_allowed=actor.actor_user_id == self.alice_id,
-            )
+            # Query Layer access facts are resolved from a separate read-only
+            # SQLite session using the same approved manifest resolver.
+            with SQLiteReadOnlySession.open(self.query_db_path) as session:
+                repository = ReadOnlyQueryRepository(session)
+                participant = repository.fetch_one(
+                    """SELECT u.status, pp.project_participant_id, pp.user_id,
+                              pp.project_id, p.workspace_id
+                         FROM project_participants pp
+                         JOIN users u ON u.user_id=pp.user_id
+                         JOIN projects p ON p.project_id=pp.project_id
+                        WHERE pp.project_id=? AND pp.user_id=?
+                          AND pp.status='ACTIVE' AND pp.left_at IS NULL
+                          AND u.status='ACTIVE'""",
+                    (project_id, actor.actor_user_id),
+                )
+                if participant is None:
+                    return QueryAccessFacts(
+                        user_active=False,
+                        participant_active=False,
+                        participant_user_id=actor.actor_user_id,
+                        participant_project_id=project_id,
+                        query_allowed=False,
+                    )
+                user_status, participant_id, participant_user_id, participant_project_id, workspace_id = participant
+                project_roles = repository.fetch_all(
+                    """SELECT pr.code, pra.valid_from, pra.valid_to
+                         FROM project_role_assignments pra
+                         JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
+                        WHERE pra.project_participant_id=?""",
+                    (participant_id,),
+                )
+                assignments = [
+                    RoleAssignment(code, "PROJECT", project_id, valid_from, valid_to)
+                    for code, valid_from, valid_to in project_roles
+                ]
+                resolution = self.role_reader._resolver.resolve(
+                    actor=actor,
+                    project_id=project_id,
+                    workspace_id=workspace_id,
+                    participant_id=participant_id,
+                    participant_user_id=participant_user_id,
+                    participant_project_id=participant_project_id,
+                    user_active=(user_status == "ACTIVE"),
+                    participant_active=True,
+                    workspace_member_active=False,
+                    permission_code="evidence.view",
+                    assignments=assignments,
+                    now=now,
+                )
+                return QueryAccessFacts(
+                    user_active=True,
+                    participant_active=True,
+                    participant_user_id=participant_user_id,
+                    participant_project_id=participant_project_id,
+                    query_allowed=resolution is not None,
+                )
 
         def query_handler(repository, actor, project_id, filters):
             row = repository.fetch_one("SELECT label FROM query_fixture")
@@ -555,7 +641,7 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "ci_test.query",
                 {
                     "query_name": "ci_test.whoami",
-                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
                     "filters": {"marker": "from-alice"},
                 },
             )
@@ -577,7 +663,7 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "ci_test.query",
                 {
                     "query_name": "ci_test.whoami",
-                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
                     "filters": {},
                 },
             )
