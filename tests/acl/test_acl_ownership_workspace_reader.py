@@ -176,6 +176,18 @@ class ACLObjectAndWorkspaceReaderTests(unittest.TestCase):
         # The real approved resolver still denies this candidate mapping; capture
         # verifies the reader's trusted row-to-assignment projection only.
 
+    def test_active_workspace_candidate_role_still_has_no_approved_permission(self):
+        self._insert_workspace_role_assignment(self.member)
+        manifest = json.loads((ROOT / "config/acl/acl-manifest.v1.json").read_text())
+        real_reader = SQLiteRoleAssignmentReader(ApprovedRolePermissionResolver(manifest))
+        from core import SQLiteUnitOfWork
+        with SQLiteUnitOfWork(self.db) as uow:
+            result = real_reader.resolve(
+                uow, self.actor, self.project, "workspace.view", now=NOW
+            )
+            uow._rollback()
+        self.assertIsNone(result)
+
     def test_inactive_workspace_membership_does_not_supply_roles(self):
         self._insert_workspace_role_assignment(self.member, status="INACTIVE")
         result, capture = self._workspace_reader()
