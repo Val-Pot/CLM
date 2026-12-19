@@ -239,3 +239,20 @@ USER_CONFIRMED означает, что пользователь принял п
 - PD-12 specification: `94d5fcdcc7f27b44e5f08f6d004080206dba953e`
 - Product Description: `8508656aea2eaf4f8c4b5490279f4d805c49f039`
 
+
+## 11. ER-синхронизация и открытые физические решения (19 декабря 2026)
+
+В ветке `physical/mysql-design` выполнено логическое согласование:
+- добавлена PROJECT_STATUS_TRANSITION для истории Project lifecycle;
+- добавлена SELF_ATTESTATION как отдельная предварительная запись самопилота, не являющаяся VerificationRecord/Acceptance и не создающая Contribution/Ledger;
+- предложены SHARED_RESULT_ALLOCATION и SHARED_RESULT_ALLOCATION_LINE для ручного распределения PD-12;
+- ContributionSource может ссылаться на строку Allocation;
+- добавлен сквозной сценарий G и проверки отказа;
+- Domain Model синхронизирована с выбранной сущностью ProjectStatusTransition и ручным распределением.
+
+**Не закрыто:**
+1. PD-12: физическая структура и транзакционная команда, правило в AgreementTerm или отдельной структуре, частичные распределения/остатки и concurrency gates.
+2. Project lifecycle: permission mapping для DRAFT/FORMING/ACTIVE/PAUSED, точные guard conditions, процедуры COMPLETED/CANCELLED, restore semantics.
+3. Self-attestation: точные runtime-команды, включение режима, permission и тесты; текущая запись — логическая спецификация, не реализованная функция.
+4. Ни DDL, ни MySQL migrations не создавались; новые сущности не проверялись в MySQL.
+
