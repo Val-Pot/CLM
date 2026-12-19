@@ -93,7 +93,7 @@ CLM регистрирует персональные факты A и B отде
 - Multiple Allocation versions for the same WorkItem are permitted for audited revision/supersession, but only one effective CONFIRMED version may cover the result at a time.
 - Different components that need independent values, units/currencies or allocation decisions must be modelled as separate WorkItems. No parent WorkItem/group entity or component table is introduced by PD-12 MVP.
 - A scalar pool may be allocated among multiple ContributionInputs/Participants. This does not merge their personal Contribution records.
-- Partial allocation/carry-forward, changes or partial rejection of the result, rule storage and recognition timing remain open and are not inferred by this scope decision.
+- Partial allocation is governed by full_allocation_required. Remainder is derived and is not carried forward. Changes or partial rejection of the result and recognition timing remain separate open questions.
 
 
 ## 10. AgreementContributionRule binding
