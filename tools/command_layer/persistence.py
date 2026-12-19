@@ -22,7 +22,6 @@ class UnitOfWork(Protocol):
  
 
 @runtime_checkable
-@runtime_checkable
 class TransactionalUnitOfWork(UnitOfWork, Protocol):
     """Adapter-owned transaction control; never passed to handlers or repositories."""
 
