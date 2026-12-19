@@ -82,7 +82,8 @@ class SQLiteRoleAssignmentReaderIntegrationTests(unittest.TestCase):
         manifest = json.loads(
             (ROOT / "config/acl/acl-manifest.v1.json").read_text(encoding="utf-8")
         )
-        self.db.commit()  # leave the connection ready for the command-owned transaction\n        self.reader = SQLiteRoleAssignmentReader(ApprovedRolePermissionResolver(manifest))
+        self.db.commit()  # leave the connection ready for the command-owned transaction
+        self.reader = SQLiteRoleAssignmentReader(ApprovedRolePermissionResolver(manifest))
         self.actor = ActorContext(self.user)
 
     def tearDown(self):
