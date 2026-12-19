@@ -126,3 +126,16 @@ Until these are answered and the PoC passes, provider selection remains OPEN.
 ## 10. Non-authorization
 
 This document does not select a provider or authorize implementation. It does not change the production identity contract, CLM identity schema, ACL, DDL, migrations, application runtime, MCP allow-list, or production deployment. The candidate descriptions are a dated research snapshot and must be revalidated during the PoC.
+
+
+## 11. Controlled PoC plan
+
+The comparable Clerk-vs-Auth0 test protocol, acceptance criteria, evidence rules and external prerequisites are specified in `docs/CLM_MCP_IDENTITY_PROVIDER_POC_PLAN_2026-12-19.md`.
+
+The PoC has not yet been executed. In particular, the Clerk CLI's `mcp check` validates registration/settings and Protected Resource Metadata; it does not itself perform sign-in, consent, token issuance, or a tool call. Use disposable development instances because some Clerk OAuth settings are instance-wide. Clerk's verifier must enforce the exact resource audience; token verification alone is insufficient.
+
+Current source references for these details:
+- https://clerk.com/docs/guides/ai/mcp/register-with-cli
+- https://clerk.com/docs/guides/configure/auth-strategies/oauth/verify-oauth-tokens
+- https://clerk.com/docs/expressjs/guides/ai/mcp/build-mcp-server
+- https://support.auth0.com/center/s/article/mcp-audience-error-with-auth0
