@@ -242,3 +242,12 @@ Resolved: ACTIVE membership predicate; candidate entity dispositions; partial al
 Still open: engineering actions T-01–T-15, exact numeric p/s and ranges, legal retention durations/bases, operational owner and RPO/RTO, full reconciliation and tests. B-01/B-02 and other technical blockers are not closed by this confirmation.
 
 **No Physical ER approval is implied. No MySQL DDL or forward-only migrations are authorized.**
+
+
+## 7. Scope and SQLite implementation refresh — 2026-12-19
+
+Owner-confirmed admitted MVP subject scope is 56 entities: the original 53 plus ProjectStatusTransition, SharedResultAllocation and SharedResultAllocationLine. SelfAttestation is DEFERRED. Current SQLite executable inventory: 60 tables, 499 columns, 367 table-level constraints, 50 explicit indexes, 39 triggers, 169 FK constraints. The two Allocation tables, four rule controls and nullable ContributionSource AllocationLine link are now implemented.
+
+CI workflow run #298 / ID 50501231286: SUCCESS. DDL execution, table count, integrity check, FK check, expanded parity, Allocation schema probe, UUID, semantic, Project lifecycle, review-closure, governance and ACL checks all passed.
+
+B-01 remains PARTIALLY CLOSED pending complete cross-document inventory reconciliation and index/trigger inventory alignment. B-02 remains OPEN pending full 56-entity field/key/FK/UNIQUE/CHECK/index/trigger and command/write-path reconciliation. PD-12 aggregate predicates, numeric p/s/ranges, recognition caps, ACL boundary, PT-03 locking and MySQL 8.4 concurrency are not proven by SQLite CI. No production MySQL DDL/migration is authorized.
