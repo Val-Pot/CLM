@@ -63,10 +63,42 @@ class PT03LockPlanTests(unittest.TestCase):
                 "CONTRIBUTION",
                 "CONTRIBUTION_VALUATION",
                 "LEDGER_ENTRY",
+                "WORK_LOG_CORRECTION",
+                "WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT",
+                "WORK_LOG_CORRECTION_REVIEW_ITEM",
+                "REVIEW_LOCK_REGISTRY",
+                "PROJECT_PARTICIPANT",
+                "PROJECT_ROLE_ASSIGNMENT",
             ),
         )
 
-    def test_coordinator_executes_project_then_typed_locks(self):
+
+    def test_correction_review_and_actor_locks_follow_all_typed_resources(self):
+        plan = build_lock_plan(
+            [uid(1)],
+            [
+                ResourceLock("PROJECT_ROLE_ASSIGNMENT", uid(1)),
+                ResourceLock("REVIEW_LOCK_REGISTRY", uid(1)),
+                ResourceLock("WORK_LOG_CORRECTION_REVIEW_ITEM", uid(1)),
+                ResourceLock("WORK_LOG_CORRECTION", uid(1)),
+                ResourceLock("LEDGER_ENTRY", uid(1)),
+                ResourceLock("PROJECT_PARTICIPANT", uid(1)),
+                ResourceLock("WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT", uid(1)),
+            ],
+        )
+        self.assertEqual(
+            [r.resource_type for r in plan.resources],
+            [
+                "LEDGER_ENTRY",
+                "WORK_LOG_CORRECTION",
+                "WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT",
+                "WORK_LOG_CORRECTION_REVIEW_ITEM",
+                "REVIEW_LOCK_REGISTRY",
+                "PROJECT_PARTICIPANT",
+                "PROJECT_ROLE_ASSIGNMENT",
+            ],
+        )
+\n    def test_coordinator_executes_project_then_typed_locks(self):
         backend = RecordingBackend()
         coordinator = PT03LockCoordinator(backend)
         coordinator.acquire(
