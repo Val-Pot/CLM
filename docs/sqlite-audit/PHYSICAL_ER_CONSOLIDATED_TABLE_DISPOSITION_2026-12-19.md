@@ -113,3 +113,14 @@ B-02 should not close merely because every table has a row in this register. Clo
 **Current disposition:** B-02 remains OPEN. This register is a consolidated map of findings, not proof that all rows are closed.
 
 **No SQLite schema change, MySQL DDL or migration was created or authorized by this document.**
+
+
+## 3.1. Owner-admitted entities added to the 56-entity scope — 2026-12-19
+
+| Table | Entity | Current SQLite disposition | Remaining closure |
+|---|---|---|---|
+| project_status_transitions | ProjectStatusTransition | IMPLEMENTED; same-Project decision FKs now scoped | transition_request_id type parity (TEXT vs BINARY(16)); ACL/write-path tests; full row reconciliation |
+| shared_result_allocations | SharedResultAllocation | IMPLEMENTED; one-confirmed partial UNIQUE; lifecycle and immutable-history triggers | exact decimal validation, same-Project AgreementVersion command check, aggregate and PT-03 lock protocol |
+| shared_result_allocation_lines | SharedResultAllocationLine | IMPLEMENTED; scoped FKs and source role/unit checks | aggregate caps, ContributionSource participant/Project check, PT-03 lock protocol |
+
+The baseline 53-row register remains the historical original catalogue; these three entities are now admitted, bringing the subject scope to 56. SelfAttestation remains deferred. The register remains an audit index, not evidence that B-02 is closed.
