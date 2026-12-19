@@ -632,6 +632,23 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("command_name", fixed_command.input_schema["properties"])
             fixed_query = next(tool for tool in tools.tools if tool.name == "ci_test.whoami_fixed")
             self.assertNotIn("query_name", fixed_query.input_schema["properties"])
+            fixed_command_schema = fixed_command.input_schema
+            self.assertEqual(
+                set(fixed_command_schema["properties"]),
+                {"project_id", "payload"},
+            )
+            self.assertIn("value", fixed_command_schema["$defs"]["FixedRecordInput"]["properties"])
+            self.assertEqual(
+                fixed_command_schema["$defs"]["FixedRecordInput"]["additionalProperties"],
+                false,
+            )
+            self.assertIn("pattern", fixed_command_schema["properties"]["project_id"])
+            self.assertEqual(
+                fixed_query.input_schema["$defs"]["FixedWhoamiFilters"]["additionalProperties"],
+                false,
+            )
+            self.assertIn("output_schema", fixed_command.model_dump())
+            self.assertIn("output_schema", fixed_query.model_dump())
 
     async def test_authenticated_mcp_command_uses_actor_context_and_shared_pipeline(self):
         async with await self._with_client("alice-token") as client:
@@ -667,17 +684,14 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 "ci_test.record_fixed",
                 {
                     "project_id": str(uuid.UUID(bytes=self.project_id)),
-                    "payload": {
-                        "value": "fixed-operation",
-                        "command_name": "ci_test.role_checked",
-                    },
+                    "payload": {"value": "fixed-operation"},
                 },
             )
             query = await client.call_tool(
                 "ci_test.whoami_fixed",
                 {
                     "project_id": str(uuid.UUID(bytes=self.role_project_id)),
-                    "filters": {"query_name": "not-the-registered-query"},
+                    "filters": {"marker": "fixed-query-marker"},
                 },
             )
         self.assertFalse(command.is_error)
@@ -688,6 +702,76 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(query.is_error)
         self.assertEqual(query.structured_content["data"]["label"], "read-only-fixture")
+
+
+    async def test_fixed_tool_schemas_reject_unknown_fields_and_invalid_values(self):
+        async with await self._with_client("alice-token") as client:
+            unknown_payload = await client.call_tool(
+                "ci_test.record_fixed",
+                {
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": "must-not-run", "command_name": "ci_test.role_checked"},
+                },
+            )
+            empty_value = await client.call_tool(
+                "ci_test.record_fixed",
+                {
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": ""},
+                },
+            )
+            invalid_uuid = await client.call_tool(
+                "ci_test.record_fixed",
+                {
+                    "project_id": "018f0000-0000-6000-8000-000000000090",
+                    "payload": {"value": "must-not-run"},
+                },
+            )
+            unknown_filter = await client.call_tool(
+                "ci_test.whoami_fixed",
+                {
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
+                    "filters": {"unexpected": "field"},
+                },
+            )
+        self.assertTrue(unknown_payload.is_error)
+        self.assertTrue(empty_value.is_error)
+        self.assertTrue(invalid_uuid.is_error)
+        self.assertTrue(unknown_filter.is_error)
+        self.assertEqual(
+            self.command_db.execute("SELECT COUNT(*) FROM command_rows").fetchone()[0], 0
+        )
+        self.assertEqual(
+            self.command_db.execute("SELECT COUNT(*) FROM command_audit").fetchone()[0], 0
+        )
+
+    async def test_fixed_tool_output_is_schema_validated_and_minimized(self):
+        async with await self._with_client("alice-token") as client:
+            command = await client.call_tool(
+                "ci_test.record_fixed",
+                {
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": "dto-check"},
+                },
+            )
+            query = await client.call_tool(
+                "ci_test.whoami_fixed",
+                {
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
+                    "filters": {"marker": "dto-marker"},
+                },
+            )
+        self.assertFalse(command.is_error)
+        self.assertEqual(
+            set(command.structured_content),
+            {"actor_user_id", "value"},
+        )
+        self.assertFalse(query.is_error)
+        self.assertEqual(
+            set(query.structured_content),
+            {"actor_user_id", "label", "marker"},
+        )
+        self.assertEqual(query.structured_content["marker"], "dto-marker")
 
     async def test_payload_cannot_smuggle_actor_or_permission(self):
         reserved_payloads = [
