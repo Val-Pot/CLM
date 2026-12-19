@@ -599,7 +599,7 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         ))
         query_registry.freeze()
         self.query_endpoint = QueryEndpoint(
-            QueryDispatcher(query_registry, self.query_db_path)
+            QueryDispatcher(query_registry, SQLiteReadOnlySessionFactory(self.query_db_path))
         )
 
         self.server = create_ci_endpoint_test_server(
