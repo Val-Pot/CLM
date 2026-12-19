@@ -99,6 +99,27 @@ class QueryLayerContractTests(unittest.TestCase):
             self.assertEqual(failure.exception.code, "FORBIDDEN")
             self.assertEqual(called, [])
 
+    def test_query_authorization_denial_happens_before_session_open(self):
+        class NeverOpenFactory:
+            def open(self):
+                raise AssertionError("read session must not open before authorization")
+
+        registry = QueryRegistry()
+        registry.register(QueryDefinition(
+            name="project.summary",
+            access_resolver=lambda *args: QueryAccessFacts(
+                user_active=True, participant_active=False,
+                participant_user_id=self.actor_id,
+                participant_project_id=self.project, query_allowed=True,
+            ),
+            handler=lambda *args: self.fail("handler must not run after denial"),
+        ))
+        registry.freeze()
+        dispatcher = QueryDispatcher(registry, NeverOpenFactory())
+        with self.assertRaises(CommandError) as failure:
+            dispatcher.dispatch(QueryRequest("project.summary", self.project, {}), self.actor)
+        self.assertEqual(failure.exception.code, "FORBIDDEN")
+
     def test_read_only_session_denies_mutation_even_through_fetch_api(self):
         with SQLiteReadOnlySession.open(self.path) as session:
             repo = ReadOnlyQueryRepository(session)
