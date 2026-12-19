@@ -7,6 +7,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
