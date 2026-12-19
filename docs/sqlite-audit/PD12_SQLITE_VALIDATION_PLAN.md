@@ -109,3 +109,16 @@ The following candidate rules are recommended for SQLite implementation but are 
 - Do not choose numeric magnitude/scale limits until the permitted value_role and unit/currency domains are enumerated.
 
 These proposals must not be translated into DDL until the user confirms them and the missing code-domain inventory is reconciled.
+
+
+## 7. Structural decisions — USER CONFIRMED
+
+The user confirmed the proposals previously listed in this section:
+- Allocation series identity is `(project_id, work_item_id)`; one effective CONFIRMED Allocation maximum per WorkItem.
+- Do not store `allocation_ratio`; derive display ratio exactly from `allocated_value / total_value`.
+- Do not persist or carry forward remainder; derive `total_value - SUM(allocated_value)` exactly for each Allocation version. Full-allocation rules require zero remainder.
+- Exact unit/currency code equality; no conversions or aliases in MVP.
+- Canonical decimal TEXT in SQLite and Python `Decimal` for all arithmetic; SQLite REAL is prohibited.
+- Numeric magnitude/scale limits remain pending the approved value_role and unit/currency domains.
+
+These decisions are approved for the SQLite model. They do not by themselves authorize adding the missing Allocation tables; the value_role and unit/currency code inventories and remaining schema details must still be reconciled.
