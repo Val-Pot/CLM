@@ -164,3 +164,18 @@ This refinement does not decide:
 - numeric precision/scale, code registry for unit/currency, or exact command/permission names.
 
 These remain business/physical design gates. No DDL or test is implied by this candidate refinement.
+
+
+## 10. PD-12 MVP scalar-pool decision
+
+**USER DECISION:** one scalar allocation pool per WorkItem for MVP.
+
+Physical consequences for this candidate mapping:
+- `shared_result_allocations` remains one scalar parent row per allocation version, with one `total_value` and one `unit_or_currency`.
+- Every line in that allocation version uses the parent's same unit/currency. Mixed unit/currency or value-role lines are invalid.
+- The version series is scoped to one WorkItem. Multiple historical versions are permitted; no more than one effective CONFIRMED allocation may cover the WorkItem/result at a time. A revision creates a new immutable version and supersedes the prior confirmed version according to the command protocol.
+- Multiple ContributionInput/Participant lines are permitted within the scalar pool. A line is unique per ContributionInput within an Allocation.
+- Multiple independently allocatable components are not represented inside one WorkItem. Each such component must be a separate WorkItem with its own scalar allocation series. Parent grouping is outside this PD-12 MVP mapping.
+- No component table, component identifier, component-specific unit or multi-pool-per-WorkItem extension is required for this MVP decision.
+
+This closes only the multiple-components scope question. It does not close allocation-rule storage, partial allocation/carry-forward, changed/partially rejected result handling, numeric precision/scale, commands/permissions, ContributionSource recognition limits or PT-03 lock closure. Candidate keys and aggregate rules in §§4–6 remain subject to reconciliation and MySQL 8.4 validation; no DDL is authorized by this note.
