@@ -549,3 +549,22 @@ oversized strings and serialized payloads.
 
 **Verification status:** implementation and tests have been committed; the corresponding
 GitHub Actions run must complete successfully before this gate is considered closed.
+
+## 20. CI verification — malformed endpoint result rejection
+
+The MCP SDK integration suite now injects deliberately malformed results at the
+Application Endpoint boundary and invokes the fixed tools through the official SDK.
+
+Negative cases verify that:
+- a command result containing an undeclared internal ACL field is rejected;
+- a query ReadModel containing an undeclared internal storage field is rejected;
+- a command result containing a non-JSON application value (`Decimal`) is rejected.
+
+The tool returns a safe `INTERNAL_ERROR` tool error in each case. Endpoint result
+details are not included in the public error text. These tests complement the
+standalone bounded JSON validator tests: the DTO rejects undeclared fields and
+unsupported values before serialization, while the bounded validator remains the
+common JSON-safety check after DTO validation.
+
+**Verification status:** tests have been committed; the corresponding GitHub Actions
+run is pending. The production MCP allow-list remains empty.
