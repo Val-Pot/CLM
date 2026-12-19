@@ -19,6 +19,7 @@ from tools.command_layer.query import (
     QueryAccessFacts, QueryDefinition, QueryDispatcher, QueryRegistry,
     QueryRequest, ReadModel,
 )
+from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.command_layer.repositories import ReadRepository, WriteRepository
 
 
@@ -104,6 +105,7 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
         self.command_registry.freeze()
         self.command_dispatcher = CommandDispatcher(
             self.command_registry,
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
             authorization_resolver=self.resolve_command_access,
             lock_backend_factory=lambda uow: NoopLocks(),
             audit_writer=self.write_audit,
@@ -116,7 +118,7 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
             handler=self.read_decisions,
         ))
         self.query_registry.freeze()
-        self.query_dispatcher = QueryDispatcher(self.query_registry, self.path)
+        self.query_dispatcher = QueryDispatcher(self.query_registry, SQLiteReadOnlySessionFactory(self.path))
 
     def tearDown(self):
         self.db.close()
