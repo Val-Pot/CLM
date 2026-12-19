@@ -165,3 +165,12 @@ This is not a seventh PT-03 stage and does not add Allocation/AllocationLine to 
 ## PD-12 allocation-impact audit record
 
 For each affected AllocationLine, the assigned Reviewer records one binary decision in the existing append-only AuditEvent: `object_type='SHARED_RESULT_ALLOCATION_LINE'`, `object_id=<line_id>`, `project_id`, `actor_user_id=<reviewer>`, `context_reference='WLC:<work_log_correction_id>'`, `result='SUCCESS'`, and action_code `work_log_correction.allocation_source.no_impact` or `work_log_correction.allocation_source.impact_detected`. This is not a seventh ReviewItem stage. Correction close requires a decision for every discovered line; impact_detected requires the affected effective CONFIRMED Allocation to be superseded or withdrawn first. No new audit table or rationale field is added.
+
+
+## PD-12 / WorkLogCorrection — stable affected set and close predicate
+
+The affected set consists of effective CONFIRMED AllocationLines whose exact ContributionInputValue belongs to the full transitive WorkLogCorrection dependency closure (including sibling ContributionInputs reached through shared Contribution). Historical superseded/withdrawn Allocation versions and DRAFT allocations are not decision targets. The set is discovered after Project anchor and PT-03 closure locks at review-open, and recomputed under current reads at close.
+
+The set remains stable because all allocation create/edit/confirm/revise commands must reject ContributionInputs held by an active WorkLogCorrection review lock, after taking Project anchor and existing PT-03 ContributionInput/InputValue locks. No Allocation/AllocationLine persistent typed lock is added.
+
+For each affected line, exactly one append-only AuditEvent decision is required. Same-decision retry is idempotent; opposite decision is rejected. Close blocks on a missing decision or an impact_detected Allocation that remains effective CONFIRMED. Correction terminal status, close AuditEvent and lock release are atomic. Required MySQL 8.4 concurrency tests cover both command orderings, decision races, supersession/close race and rollback.
