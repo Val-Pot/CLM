@@ -214,3 +214,10 @@ The existing domain documents distinguish four concepts that must not be collaps
 Therefore SHARED_RESULT_ALLOCATION.total_value is not automatically a valuation or a Ledger amount. It is a manually agreed scalar basis for distributing one shared result. The existing unit_or_currency alone does not identify whether the basis is a quantity, contractual value or monetary amount. Existing PT-02 DECIMAL grouping also does not approve p/s for Allocation.
 
 Recommended next design step (proposal only): add one explicit semantic discriminator to the AgreementContributionRule/Allocation contract, or reuse a canonical ContributionInputValue.value_role code if its existing catalogue can express the required distinctions without ambiguity. Do not add both. Then decide whether each AllocationLine must reference a concrete ContributionInputValue or may carry an independent allocation basis. Until this is resolved, no numeric precision or MySQL DDL should be selected for PD-12.
+
+
+## 7. PD-12 AllocationLine source binding — USER DECISION
+
+Every AllocationLine must reference one exact ContributionInputValue belonging to its ContributionInput. Reuse existing ContributionInputValue.value_role through normalized AgreementContributionRule.allocation_value_role; no parallel enum. The rule fixes one value_role and one unit/currency. Qualitative-only inputs or independent contractual allocation bases without a matching numeric InputValue are outside MVP.
+
+This decision closes the source-reference choice. DECIMAL precision/scale, remainder representation, PT-03 lock integration and DDL remain open.
