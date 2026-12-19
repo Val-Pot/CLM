@@ -5,11 +5,11 @@
 
 ## 1. Subject tables
 
-The catalog contains **53 subject tables**. The `balance_types` row is a supporting reference table and is listed separately below. `balances` is a VIEW/optional cache, not a subject table.
+The catalog contains **53 subject tables**. The matrix lists exactly those 53 subject tables; supporting `balance_types` is excluded from this table. The `balance_types` row is a supporting reference table and is listed separately below. `balances` is a VIEW/optional cache, not a subject table.
 
 | Physical table | Logical entity | Specification group | Column specification | Coverage status |
 |---|---|---|---|---|
-| `users` | User | IDENTITY/ACL | docs/CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md | COLUMN SPEC PRESENT — SECTION MATCH TO VERIFY |
+| `users` | User | IDENTITY/ACL | docs/CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md | COLUMN SPEC DOCUMENT MAPPED — ROW-LEVEL RECONCILIATION PENDING |
 | `workspaces` | Workspace | IDENTITY/ACL | docs/CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md | COLUMN SPEC PRESENT — SECTION MATCH TO VERIFY |
 | `workspace_members` | WorkspaceMember | IDENTITY/ACL | docs/CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md | COLUMN SPEC PRESENT — SECTION MATCH TO VERIFY |
 | `workspace_roles` | WorkspaceRole | IDENTITY/ACL | docs/CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md | COLUMN SPEC PRESENT — SECTION MATCH TO VERIFY |
@@ -53,7 +53,6 @@ The catalog contains **53 subject tables**. The `balance_types` row is a support
 | `contributions` | Contribution | RECOGNITION/LEDGER | docs/CLM_PHYSICAL_TABLES_RECOGNITION_LEDGER_MYSQL.md | COLUMN SPEC PRESENT — SECTION MATCH TO VERIFY |
 | `contribution_sources` | ContributionSource | RECOGNITION/LEDGER | docs/CLM_PHYSICAL_TABLES_RECOGNITION_LEDGER_MYSQL.md | COLUMN SPEC PRESENT — SECTION MATCH TO VERIFY |
 | `contribution_valuations` | ContributionValuation | RECOGNITION/LEDGER | docs/CLM_PHYSICAL_TABLES_RECOGNITION_LEDGER_MYSQL.md | COLUMN SPEC PRESENT — SECTION MATCH TO VERIFY |
-| `balance_types` | BalanceType | RECOGNITION/LEDGER | docs/CLM_PHYSICAL_TABLES_RECOGNITION_LEDGER_MYSQL.md | COLUMN SPEC PRESENT — SECTION MATCH TO VERIFY |
 | `contribution_ledger_entries` | ContributionLedgerEntry | RECOGNITION/LEDGER | docs/CLM_PHYSICAL_TABLES_RECOGNITION_LEDGER_MYSQL.md | COLUMN SPEC PRESENT — SECTION MATCH TO VERIFY |
 | `contribution_ledger_corrections` | ContributionLedgerCorrection | RECOGNITION/LEDGER | docs/CLM_PHYSICAL_TABLES_RECOGNITION_LEDGER_MYSQL.md | COLUMN SPEC PRESENT — SECTION MATCH TO VERIFY |
 | `governance_policies` | GovernancePolicy | DECISIONS/PROFILES/EVIDENCE/GOVERNANCE | docs/CLM_PHYSICAL_TABLES_DECISIONS_EVIDENCE_GOVERNANCE_MYSQL.md | COLUMN SPEC PRESENT — SECTION MATCH TO VERIFY |
