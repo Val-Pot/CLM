@@ -337,9 +337,8 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         manifest = json.loads(
             (root / "config/acl/acl-manifest.v1.json").read_text(encoding="utf-8")
         )
-        self.role_reader = SQLiteRoleAssignmentReader(
-            ApprovedRolePermissionResolver(manifest)
-        )
+        self.approved_role_resolver = ApprovedRolePermissionResolver(manifest)
+        self.role_reader = SQLiteRoleAssignmentReader(self.approved_role_resolver)
 
         class NoopLockBackend(LockBackend):
             def lock_project_anchor(self, project_id):
@@ -499,7 +498,7 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     RoleAssignment(code, "PROJECT", project_id, valid_from, valid_to)
                     for code, valid_from, valid_to in project_roles
                 ]
-                resolution = self.role_reader._resolver.resolve(
+                resolution = self.approved_role_resolver.resolve(
                     actor=actor,
                     project_id=project_id,
                     workspace_id=workspace_id,
