@@ -252,3 +252,26 @@ CI evidence:
 - ACL discovery suite: 56 tests, all passed.
 
 No production role grants, DDL, migrations, seed generation, or production adapters were added. No-op SQLite lock fixtures do not establish InnoDB concurrency safety.
+
+
+## 13. Delegation deny-by-default boundary tests
+
+Added `tests/acl/test_delegation_acl_boundary.py` against the canonical SQLite schema fixture and the unchanged approved ACL manifest.
+
+Evidence established:
+
+- No Project role in the current candidate role set (FOUNDER, PROJECT_MANAGER, CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT) resolves the unapproved `delegation.manage` permission.
+- No role assignment also resolves to no permission, as expected.
+- Both create and revoke command paths using `delegation.manage` fail with `FORBIDDEN` before the handler and AuditEvent writer are reached.
+- Denied command paths do not create or mutate Delegation rows.
+- The delegator's identity alone is not treated as a grant.
+
+Important boundary: these tests prove the current deny-by-default ACL boundary only. They do **not** implement or prove successful Delegation creation, revocation, delegated command execution, exact object-scope matching, expiry enforcement, or the no-subdelegation / no-escalation rules. Those positive lifecycle/use contracts require a separately approved permission basis and dedicated CI reference tests. In particular, the catalogue's `READY_FOR_CI_CONTRACT` label does not override the currently unapproved role→permission mapping.
+
+CI evidence:
+- Commit: `19b3f506a46b7431080b30135db2ee07336637d6`.
+- Run #403: [SQLite schema validation](https://github.com/Val-Pot/CLM/actions/runs/50527047503).
+- Result: SUCCESS.
+- ACL discovery suite: 61 tests, all passed.
+
+No role grant was approved, no ACL manifest or seed status changed, and no production Delegation adapter, DDL or migration was added. SQLite/no-op lock fixtures do not establish InnoDB concurrency safety.
