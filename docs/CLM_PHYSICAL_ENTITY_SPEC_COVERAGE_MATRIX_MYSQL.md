@@ -90,7 +90,7 @@ These are outside the current 53-row catalog count. Candidate column mappings ex
 - GovernanceDecisionRound has a candidate column section (§11.1) and a separate integrity review; MySQL 8.4 DDL verification is still pending.
 - Four newer logical entities are not silently added to the 53-table count.
 - Exact numeric precision, complete code catalogs, JSON schemas, unresolved PD-12/PD-13 rules and PT-03 dependency closure remain gates.
-- No DDL, SQLite fixture, migration or test execution is implied by this inventory.
+- This inventory does not create or change DDL, the existing SQLite schema, migrations or tests. The existing SQLite schema and its verified CI status are documented in §§6–7.
 
 ## 5. Next audit step
 
