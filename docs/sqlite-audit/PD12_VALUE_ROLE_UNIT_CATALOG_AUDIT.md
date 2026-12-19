@@ -108,3 +108,22 @@ The user approved the semantic roles, initial code inventory and canonical monet
 The catalogue uses two reference tables (`value_roles`, `unit_codes`). FKs enforce code existence; triggers or equivalent executable predicates enforce role/dimension compatibility. Unit and currency are mutually exclusive. Exact code matching only; no conversion or aliases.
 
 This approval closes the semantic-role and canonical-dimension decisions. It does not establish numeric p/s, range or rounding, and does not itself add tables or alter the SQLite schema. The existing-data inventory in §8 of the specification must pass before DDL admission.
+
+
+## 8. Repository inventory and implementation result
+
+Inventory was performed against the current branch copies of:
+- `db/sqlite/schema.sql`: schema definition only; it contained no seeded InputValue rows or domain seed statements.
+- `tests/sqlite_semantic_smoke.py`: one pre-existing InputValue fixture, using `HOUR / EFFORT / NULL`; no other InputValue role/unit/currency fixture was found in this file.
+- `db/seeds/0001_self_pilot_bootstrap.sql`: no `value_role`, `unit` or `currency_code` entries and no ContributionInputValue rows.
+
+This is a tracked-file inventory of the three named schema/seed/test sources, not a claim that an external or untracked runtime SQLite database has been inspected. No runtime database file was available in this repository-level check. No legacy value was found in the inspected InputValue fixtures; the one existing fixture conforms to the approved catalogue.
+
+Implementation now present in `db/sqlite/schema.sql`:
+- reference tables `value_roles` and `unit_codes`, seeded with the approved four roles and seven codes;
+- nullable `contribution_input_values.unit`;
+- foreign keys from InputValue role, unit and currency fields to the catalogues;
+- a mutually-exclusive unit/currency CHECK;
+- INSERT and UPDATE triggers enforcing role-to-dimension compatibility and the canonical currency/non-currency shape.
+
+The semantic smoke test now covers all approved role/code pairs, unknown codes, wrong dimensions, missing fields, simultaneous unit/currency, lowercase/alias variants, and UPDATE enforcement. Execution status remains pending until the workflow is run successfully.
