@@ -205,4 +205,17 @@ The Python CI reference core now enforces a narrow persistence boundary:
 The private Python implementation members are test-reference encapsulation, not a security boundary against hostile in-process code. Production enforcement still depends on module/API boundaries, controlled database connection ownership, and database privileges. The production adapter must not expose the raw connection to handlers or repositories. SQLite tests establish only this application contract, not MySQL/InnoDB lock or transaction behavior.
 
 
+## 13. Explicit read and write repository contracts (CI reference)
+
+The CI reference implementation separates repository capabilities:
+- `ReadRepository` is constructed with an active Unit of Work and exposes read-oriented `fetch_one` / `fetch_all` methods. It has no write convenience methods.
+- `WriteRepository` requires a `CommandExecutionContext`, which is created by the shared pipeline only after Project serialization and authorization have succeeded. It exposes `execute_write` / `executemany_write` for parameterized mutations and inherits the read methods.
+- Both repository types use the same active Unit of Work. Neither starts, commits, rolls back, retries, nor exposes the raw database connection.
+- Repository failures propagate to the command boundary; the command transaction owns rollback. A command must not split business writes and audit writes across separate Unit of Work instances.
+
+The separation is an application contract, not a sandbox against hostile in-process Python: Python code with direct access to the UoW or database connection can still bypass conventions. The production implementation must keep connection ownership inside the transaction adapter, expose repositories only to command handlers, and use database principals/grants to deny direct business-table writes from delivery adapters and unrelated application components. SQL read/write intent is not cryptographically enforced by these CI reference classes.
+
+Tests cover active-UoW requirements, command-context requirement for write repositories, read/write capability separation, absence of transaction lifecycle methods, and rollback after repository failure. They do not prove production authorization or MySQL/InnoDB concurrency behavior.
+
+
 **Current implementation status (2026-12-19):** a CI-only Python reference core exists under `tools/command_layer/` with UUIDv7 validation, stable error taxonomy, Unit of Work boundary, ordered lock-plan/coordinator contract, deny-by-default authorization evaluator and shared command execution pipeline. The pipeline orders Project anchors → server-resolved authorization → typed locks → handler → audit → commit; authorization denial and audit failure roll back and prevent later stages. Contract tests run through the repository CI workflow. This is not the production Command Layer and does not prove MySQL/InnoDB concurrency behavior. No MySQL DDL or migrations are created or approved by this work.
