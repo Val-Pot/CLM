@@ -203,3 +203,30 @@ Scope limits:
 - The reader does not enable candidate mappings, generate seed data, or change the manifest's approval state.
 
 The next meaningful ACL increment is to test object-level ownership for `evidence.view` and add focused Workspace-role reader cases (active, inactive, missing and duplicate membership), then connect exact role resolution to additional commands only when their grants and command contracts are approved.
+
+
+## 11. Evidence OWN and Workspace role reader boundary tests
+
+Added `tests/acl/test_acl_ownership_workspace_reader.py` against the canonical SQLite schema fixture.
+
+Evidence ownership:
+- The command's server-owned subject resolver looks up the Evidence row by Evidence ID and Project, then resolves the active ProjectParticipant for the Evidence `owner_user_id`.
+- The shared Command Layer `own_subject_only` guard compares that owner participant with the authenticated actor's participant.
+- Positive case: the actor can reach the handler for Evidence they own.
+- Negative case: Evidence owned by another active Project participant is denied with `FORBIDDEN`.
+- Missing Evidence fails with `NOT_FOUND` before the handler.
+- This demonstrates the object-owner-to-participant path for the CI reference. It is not a production Evidence command implementation.
+
+Workspace reader:
+- Active WorkspaceMember causes its WorkspaceRoleAssignment rows to be projected into trusted `RoleAssignment` values with `WORKSPACE` scope.
+- Inactive, left, or missing membership contributes no Workspace role assignments.
+- Multiple WorkspaceMember rows for the same actor and Workspace fail closed (reader returns no resolution). The current SQLite fixture permits this duplicate, so this case is executable.
+- A real `ApprovedRolePermissionResolver` test confirms that even an active `WORKSPACE_ADMINISTRATOR` assignment does not activate candidate `workspace.view`; no Workspace permission has been approved.
+
+CI evidence:
+- Commit: `73c06527fc52b40dae7af3b87707c938795d93db`.
+- Run #399: [SQLite schema validation](https://github.com/Val-Pot/CLM/actions/runs/50526697554).
+- Result: SUCCESS.
+- ACL discovery suite: 52 tests, all passed.
+
+No ACL grant was approved, no manifest status changed, and no production adapter, DDL, migration, or seed was created. The SQLite/no-op-lock test suite does not establish MySQL/InnoDB concurrency safety.
