@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-19  
 **Branch:** `physical/mysql-design`  
-**Status:** Stage A completed; SQLite CI contract hardening continues. Production-runtime stages are deferred and outside the current work scope.  
+**Status:** Persistence-neutral Stage A completed; SQLite CI contract hardening continues with lifecycle and request-boundary tests. Production-runtime stages are deferred and outside the current work scope.  
 **Basis:** Current repository tree and CI reference implementations
 
 ## 1. Purpose
@@ -194,6 +194,25 @@ Before implementing concrete MySQL adapters, refactor the application boundary a
 Run #518 is not used as evidence for the persistence contract tests because their test functions were not actually executed by that earlier script invocation. Run #521 exposed this test-runner mismatch; the fix is included in commit `cdcb4f8a50c8a4299361dc20389a2a3266783232`, and #522 verifies the corrected test execution.
 
 **Scope note:** the SQLite command fixture deliberately uses caller-owned connections, while the SQLite read-only factory owns and closes its per-query connection. Production connection-pool ownership and cleanup semantics remain part of the MySQL adapter contract in Stage B; this CI run does not establish MySQL transaction or concurrency behavior.
+
+### Stage A follow-on — transaction and request boundary hardening
+
+After the initial Stage A gate, the CI reference contracts were tightened further:
+
+1. `TransactionalUnitOfWork` is distinct from the statement-only `UnitOfWork` capability. Command handlers and repositories receive `UnitOfWorkAccess`, which exposes neither commit nor rollback.
+2. The Command Layer sanitizes unexpected failures across the full pipeline call, including Unit of Work acquisition and context-manager cleanup.
+3. Tests cover rollback when audit writing fails, as well as sanitized Unit of Work acquisition, commit and cleanup failures.
+4. Actor and request Project identifiers are normalized to canonical UUIDv7 bytes at construction.
+5. Command payload and query filter mappings are detached from caller-owned mappings and exposed as read-only top-level mappings. LockPlan resource mappings are read-only.
+6. Query execution sanitizes unexpected resolver/handler failures and checks access before opening the read-only session.
+
+CI evidence:
+- Run #535: transaction boundary hardening — successful.
+- Run #537: acquisition/cleanup failure tests — successful.
+- Run #538: audit-failure rollback test — successful.
+- Runs #539–#542 cover UUID normalization and immutable request/lock-plan mappings; their final status is recorded separately after completion.
+
+These are SQLite CI reference-contract checks only. They do not establish production database locking or concurrency behavior.
 
 ### Deferred production-runtime work (not in current work scope)
 
