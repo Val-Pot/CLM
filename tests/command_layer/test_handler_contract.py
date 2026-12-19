@@ -42,6 +42,9 @@ class FakeLocks:
 
 
 class FakeCatalog:
+    def __init__(self, events):
+        self.events = events
+
     def require(self, permission, scope):
         self.events.append(f"catalog:{permission}:{scope}")
         if permission != "project.role.assign" or scope != "PROJECT":
