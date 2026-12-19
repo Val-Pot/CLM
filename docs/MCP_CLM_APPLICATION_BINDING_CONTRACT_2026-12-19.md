@@ -500,3 +500,23 @@ validation fails. The fixed result tests assert the exact returned field sets.
 **Scope limitation:** these are CI fixtures only. They do not establish production tool
 schemas, production DTO choices, or a production allow-list. The next verification step
 is a full GitHub Actions run against this commit; no CI result is claimed by this section.
+
+
+## 18. CI verification — strict fixed-tool schemas and result DTOs
+
+The first full CI run after introducing the strict fixed-tool input and output models
+(Run #460) exposed two failures in the fixed Query result tests. The Query endpoint
+returns the actor identifier in compact UUID hexadecimal form via `ActorContext.hex()`,
+while `FixedWhoamiResult.actor_user_id` initially applied the hyphenated UUIDv7 pattern.
+
+The output DTO constraint was corrected to validate the compact UUIDv7 representation.
+No application endpoint, ACL rule, query handler, or production tool exposure was changed.
+
+Verification:
+- GitHub Actions Run #461: https://github.com/Val-Pot/CLM/actions/runs/50542500846 — SUCCESS.
+- Full validation job: 133 tests passed.
+- Separate MCP SDK suite: 27 tests passed.
+- All workflow steps completed successfully.
+
+This closes the CI verification gate for the current fixed-tool schema and result DTO
+fixtures. It does not approve production schemas or populate the production MCP allow-list.
