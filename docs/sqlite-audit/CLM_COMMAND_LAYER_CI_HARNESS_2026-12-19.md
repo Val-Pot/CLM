@@ -8,7 +8,9 @@
 
 The Python package under `tools/command_layer/` is an executable test harness for validating Command Layer orchestration contracts in GitHub Actions. It exists only to support automated tests at different levels while production architecture and runtime technology remain undecided.
 
-## Implemented in the initial slice
+## Implemented slices
+
+### Command orchestration
 
 - Trusted actor context is passed separately from command payload.
 - A command must declare a non-empty Project ID and explicit permission.
@@ -19,24 +21,46 @@ The Python package under `tools/command_layer/` is an executable test harness fo
 - Authorization failure prevents command execution and audit append; the Unit of Work rolls back.
 - Stable error codes are represented by `CommandError`.
 
+### PT-03 lock plan
+
+- Requires at least one Project anchor for a Project-scoped write command.
+- Deduplicates and sorts Project anchors by canonical 16-byte UUID value.
+- Enforces the typed-resource whitelist and global order:
+  ContributionInput → ContributionInputValue → WorkLog → MeasurementRecord →
+  VerificationRecord → Acceptance → Contribution → ContributionValuation → LedgerEntry.
+- Sorts resource IDs by canonical 16-byte binary value within each type.
+- Deduplicates identical (type, ID) lock requests.
+- Validates the complete lock set before acquiring the first lock, avoiding partial acquisition caused by an invalid later resource.
+- Does not add Allocation or AllocationLine to the persistent PT-03 resource whitelist.
+- Acquires one complete plan once per command transaction; callers cannot append a later, potentially out-of-order lock set.
+
 ## Deliberate limits
 
 - The harness uses dependency-injected protocols and test doubles; it does not connect to SQLite or MySQL.
-- No real SQL transaction, row lock, deadlock retry, isolation-level, or concurrency guarantee is claimed.
-- PT-03 typed-resource ordering is not yet implemented.
+- It does not implement real SQL transactions, row locks, isolation levels, deadlock retry, or concurrency guarantees.
+- It models the lock order but does not prove that a future production adapter issues the corresponding SQL in the same order.
 - ACL policy data and Allocation permissions are not invented.
-- No Allocation or Contribution business command is implemented in this first slice.
+- No Allocation or Contribution business command is implemented.
 - No HTTP, MCP, PHP, deployment, or production adapter is created.
 - No MySQL DDL or migration is created or modified.
 
+## Tests
+
+Run:
+
+`python -m compileall -q tools/command_layer tests/command_layer`
+
+`python -m unittest discover -s tests/command_layer -p 'test_*.py' -v`
+
+The lock tests cover Project-first order, cross-Project sorting, every typed resource rank, within-type binary sorting, deduplication, unknown-type rejection, malformed IDs, missing Project anchors, full-plan prevalidation and single-plan enforcement.
+
 ## Next test slices
 
-1. Add a deterministic PT-03 lock coordinator model and order-violation tests.
-2. Add ACL manifest adapter tests against the existing versioned permission catalog.
-3. Add rollback and atomic audit tests with a transactional test repository.
-4. Add domain command models for Project lifecycle, Allocation and Contribution recognition, keeping unresolved Allocation ACL decisions explicit.
-5. Add MySQL 8.4 integration tests only when a canonical approved schema and safe test fixture are available.
-6. Add two-session InnoDB concurrency tests before making any race-safety claim.
+1. Add ACL manifest adapter tests against the existing versioned permission catalog.
+2. Add rollback and atomic audit tests with a transactional test repository.
+3. Add domain command models for Project lifecycle, Allocation and Contribution recognition, keeping unresolved Allocation ACL decisions explicit.
+4. Add MySQL 8.4 integration tests only when a canonical approved schema and safe test fixture are available.
+5. Add two-session InnoDB concurrency tests before making any race-safety claim.
 
 ## Interpretation of CI results
 
