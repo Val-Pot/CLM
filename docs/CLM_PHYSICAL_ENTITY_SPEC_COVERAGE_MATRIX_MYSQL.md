@@ -130,3 +130,12 @@ GitHub Actions run #264 (run ID `50493134546`) on commit `6574c60e04d0bc4b9b29bd
 This is evidence only for the checks executed by that workflow at that commit. It does not validate MySQL 8.4 DDL, InnoDB transaction isolation/locking, MySQL concurrency, production ACL runtime, or all candidate entities not represented by the SQLite schema.
 
 **Disposition:** retain the SQLite schema as a model-derived audit artifact. Continue row-level reconciliation against canonical Logical ER, Physical specs and Integrity Matrix. Do not infer Physical ER approval from SQLite presence or CI success.
+
+
+## 8. Normative table-count convention
+
+This matrix contains **53 canonical subject-table rows**. It is not the total count of executable SQLite tables. The current `db/sqlite/schema.sql` contains **58 CREATE TABLE definitions**: the 53 subject tables plus three supporting reference tables (`balance_types`, `value_roles`, `unit_codes`), one technical table (`review_lock_registry`) and one candidate logical entity (`project_status_transitions`).
+
+Use 53 for subject-catalogue coverage and 58 for the complete current SQLite physical-table inventory. All 58 definitions remain in scope for executable schema audits. Do not force the counts to match by silently promoting supporting/technical structures or the candidate entity into the subject catalogue. The candidate `project_status_transitions` requires explicit Physical ER/MVP disposition.
+
+See the normative [Physical Table Register and SQLite Inventory](PHYSICAL_TABLE_REGISTER_AND_SQLITE_INVENTORY.md) and the detailed [SQLite Schema Inventory](sqlite-audit/SQLITE_SCHEMA_INVENTORY_2026-12-19.md).
