@@ -91,7 +91,7 @@ class ACLObjectAndWorkspaceReaderTests(unittest.TestCase):
         self.db.commit()
 
     def _dispatch_evidence_view(self, evidence_id):
-        pipeline = CommandExecutionPipeline()
+        pipeline = CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: self.db))
 
         def authorize(uow, actor, project_id, permission_code):
             resolution = self.reader.resolve(uow, actor, project_id, permission_code, now=NOW)
@@ -111,7 +111,7 @@ class ACLObjectAndWorkspaceReaderTests(unittest.TestCase):
             return row[0]
 
         return pipeline.execute(
-            self.db, actor=self.actor, project_id=self.project,
+            actor=self.actor, project_id=self.project,
             permission_code="evidence.view", project_ids=[self.project], resources=None,
             authorization_resolver=authorize,
             lock_backend_factory=lambda uow: NoopLocks(),
@@ -141,7 +141,7 @@ class ACLObjectAndWorkspaceReaderTests(unittest.TestCase):
     def _workspace_reader(self):
         capture = CaptureResolver()
         reader = SQLiteRoleAssignmentReader(capture)
-        from tools.command_layer.core import SQLiteUnitOfWork
+        from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork
         with SQLiteUnitOfWork(self.db) as uow:
             result = reader.resolve(uow, self.actor, self.project, "workspace.view", now=NOW)
             uow._rollback()
@@ -178,7 +178,7 @@ class ACLObjectAndWorkspaceReaderTests(unittest.TestCase):
         self._insert_workspace_role_assignment(self.member)
         manifest = json.loads((ROOT / "config/acl/acl-manifest.v1.json").read_text())
         real_reader = SQLiteRoleAssignmentReader(ApprovedRolePermissionResolver(manifest))
-        from core import SQLiteUnitOfWork
+        from tools.command_layer.core import SQLiteUnitOfWork
         with SQLiteUnitOfWork(self.db) as uow:
             result = real_reader.resolve(
                 uow, self.actor, self.project, "workspace.view", now=NOW
@@ -211,7 +211,7 @@ class ACLObjectAndWorkspaceReaderTests(unittest.TestCase):
 
 
     def _resolve_real(self, permission):
-        from core import SQLiteUnitOfWork
+        from tools.command_layer.core import SQLiteUnitOfWork
         with SQLiteUnitOfWork(self.db) as uow:
             result = self.reader.resolve(
                 uow, self.actor, self.project, permission, now=NOW
