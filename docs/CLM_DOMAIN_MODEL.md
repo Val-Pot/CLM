@@ -170,7 +170,7 @@ ProjectDecision предназначена для протоколировани
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
 | ContributionType | Классификация вкладов | id, code, name, description |
-| AgreementContributionRule | Правила обработки типа вклада в версии Agreement | id, agreement_version_id, contribution_type_id, method_version_id, measurement_required, acceptance_required, valuation_required |
+| AgreementContributionRule | Правила обработки типа вклада в версии Agreement, включая PD-12 scalar allocation | id, agreement_version_id, contribution_type_id, method_version_id, measurement_required, acceptance_required, valuation_required, shared_result_allocation_required, allocation_unit_or_currency, full_allocation_required |
 | ContributionInput | Зарегистрированный факт/заявление о вкладе | id, project_id, project_participant_id, agreement_contribution_rule_id (nullable), contribution_type_id, input_kind, description, occurred_at, submitted_at, submitted_by_user_id, status |
 | ContributionInputValue | Исходная величина факта | id, contribution_input_id, value, unit, value_role, currency_code |
 | MeasurementMethod / MethodVersion | Методика и её версия | id, code, version_no, definition, valid_from, valid_to |
@@ -204,6 +204,8 @@ WorkLog хранит created_by_user_id — фактического польз�
 
 Структура Allocation является предложением логической ER-модели; физические ключи, ограничения, команды и точное размещение договорного правила остаются открытыми. Подробности — в CLM_PD12_MANUAL_ALLOCATION_SPEC.md.
 
+
+Для MVP договорное правило распределения хранится в существующем AgreementContributionRule, а не в отдельной сущности. Нормализованные атрибуты правила: shared_result_allocation_required, allocation_unit_or_currency и full_allocation_required. При включённом распределении правило задаёт один допустимый код единицы/валюты для scalar pool; каждая AllocationVersion и все её AllocationLine должны ему соответствовать. Если полное распределение не требуется, остаток фиксируется явно, но его перенос и дальнейшее использование пока не определены. Изменение правила оформляется новой версией Agreement, без переписывания использованного правила.
 ### 3.6. Проверка и приёмка
 
 | Сущность | Ответственность | Основные атрибуты |
