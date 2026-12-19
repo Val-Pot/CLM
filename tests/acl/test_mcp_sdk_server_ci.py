@@ -1,3 +1,4 @@
+import asyncio
 import sqlite3
 import unittest
 import uuid
@@ -203,12 +204,32 @@ class MCPHTTPBearerBoundaryTests(unittest.IsolatedAsyncioTestCase):
             alice_again = await client.get(
                 "/__ci/whoami", headers={"Authorization": "Bearer alice-token"}
             )
+            concurrent_tokens = [
+                "alice-token" if index % 2 == 0 else "bob-token"
+                for index in range(20)
+            ]
+            concurrent_responses = await asyncio.gather(*[
+                client.get(
+                    "/__ci/whoami",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                for token in concurrent_tokens
+            ])
         self.assertEqual(alice.status_code, 200)
         self.assertEqual(bob.status_code, 200)
         self.assertEqual(alice_again.status_code, 200)
         self.assertEqual(alice.json()["actor_user_id"], alice_id.hex())
         self.assertEqual(bob.json()["actor_user_id"], bob_id.hex())
         self.assertEqual(alice_again.json()["actor_user_id"], alice_id.hex())
+        self.assertTrue(all(response.status_code == 200 for response in concurrent_responses))
+        expected_actor_ids = [
+            alice_id.hex() if token == "alice-token" else bob_id.hex()
+            for token in concurrent_tokens
+        ]
+        self.assertEqual(
+            [response.json()["actor_user_id"] for response in concurrent_responses],
+            expected_actor_ids,
+        )
 
     async def test_valid_but_unmapped_identity_fails_closed(self):
         mapper, verifier, _, _ = auth_fixture()
