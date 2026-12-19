@@ -193,8 +193,13 @@ def _actor_from_mcp_context(ctx) -> ActorContext:
 def _reject_transport_identity_fields(value, path: str = "payload") -> None:
     """Reject client attempts to smuggle trusted identity/ACL selectors in payloads."""
     reserved = {
-        "actor", "actor_id", "actor_user_id", "user_id", "role",
-        "permission_code", "service_identity", "trusted_identity",
+        "actor", "actor_id", "actor_user_id", "user_id",
+        "submitter", "submitter_id", "submitter_user_id", "submitted_by_user_id",
+        "role", "role_id", "role_assignment_id",
+        "permission", "permission_code", "permission_id",
+        "grant", "grant_id", "grant_scope", "authorization_scope",
+        "delegation", "delegation_id", "delegation_scope",
+        "service_identity", "trusted_identity",
     }
     if isinstance(value, Mapping):
         for key, nested in value.items():
