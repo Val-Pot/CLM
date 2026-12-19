@@ -199,3 +199,12 @@ Candidate row checks: if shared_result_allocation_required=FALSE then allocation
 The fields are immutable as part of the published AgreementVersion rule. Changing them requires a new AgreementVersion/rule; no in-place mutation of a rule already used by an Allocation. `rule_parameters` remains for supplementary non-key parameters and must not duplicate these normalized controls.
 
 This is candidate physical mapping only. The unit/currency code registry, scalar value semantic family, DECIMAL precision/scale, and exact AgreementVersion binding keys remain open. Cross-row line-sum equality/upper-bound checks remain transactional. No DDL is created by this mapping note.
+
+
+## 13. PD-12 source binding — user decision applied
+
+Add mandatory contribution_input_value_id to SHARED_RESULT_ALLOCATION_LINES. It must identify one numeric ContributionInputValue belonging to the same ContributionInput; enforce with a scoped composite FK/candidate key. The referenced InputValue's value_role and unit/currency must match the parent AgreementContributionRule's allocation_value_role and allocation_unit_or_currency.
+
+Reuse existing ContributionInputValue.value_role; add normalized allocation_value_role to AgreementContributionRule. Do not create a parallel semantic enum. Qualitative-only inputs and independent contractual allocation bases without a matching numeric InputValue are outside PD-12 MVP.
+
+This makes exact source provenance available for both active recognition caps: against AllocationLine.allocated_value and against the referenced InputValue.value. PT-03 lock closure, decimal precision/scale and DDL remain open.
