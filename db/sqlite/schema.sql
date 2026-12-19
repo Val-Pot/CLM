@@ -70,6 +70,30 @@ CREATE TABLE IF NOT EXISTS projects (
   FOREIGN KEY (workspace_id) REFERENCES workspaces (workspace_id)
 );
 
+CREATE TABLE IF NOT EXISTS project_status_transitions (
+ project_status_transition_id BLOB NOT NULL CHECK(typeof(project_status_transition_id)='blob' AND length(project_status_transition_id)=16),
+ project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+ from_status TEXT COLLATE BINARY CHECK(from_status IS NULL OR from_status IN ('DRAFT','FORMING','ACTIVE','PAUSED','COMPLETED','CANCELLED','ARCHIVED')),
+ to_status TEXT COLLATE BINARY NOT NULL CHECK(to_status IN ('DRAFT','FORMING','ACTIVE','PAUSED','COMPLETED','CANCELLED','ARCHIVED')),
+ changed_by_user_id BLOB NOT NULL CHECK(typeof(changed_by_user_id)='blob' AND length(changed_by_user_id)=16),
+ changed_at TEXT NOT NULL CHECK(length(changed_at)=27 AND changed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+ reason TEXT NOT NULL CHECK(length(trim(reason))>0),
+ project_decision_id BLOB CHECK(project_decision_id IS NULL OR (typeof(project_decision_id)='blob' AND length(project_decision_id)=16)),
+ governance_decision_id BLOB CHECK(governance_decision_id IS NULL OR (typeof(governance_decision_id)='blob' AND length(governance_decision_id)=16)),
+ transition_request_id TEXT COLLATE BINARY,
+ PRIMARY KEY(project_status_transition_id),
+ FOREIGN KEY(project_id) REFERENCES projects(project_id),
+ FOREIGN KEY(changed_by_user_id) REFERENCES users(user_id),
+ FOREIGN KEY(project_decision_id) REFERENCES project_decisions(project_decision_id),
+ FOREIGN KEY(governance_decision_id) REFERENCES governance_decisions(governance_decision_id),
+ CHECK(from_status IS NULL OR from_status<>to_status),
+ CHECK(NOT(project_decision_id IS NOT NULL AND governance_decision_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_project_status_transition_request ON project_status_transitions(project_id,transition_request_id) WHERE transition_request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_project_status_transition_history ON project_status_transitions(project_id,changed_at,project_status_transition_id);
+CREATE TRIGGER IF NOT EXISTS trg_project_status_transitions_no_update BEFORE UPDATE ON project_status_transitions BEGIN SELECT RAISE(ABORT,'project status transition history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_project_status_transitions_no_delete BEFORE DELETE ON project_status_transitions BEGIN SELECT RAISE(ABORT,'project status transition history is immutable'); END;
+
 CREATE TABLE IF NOT EXISTS project_participants (
   project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),

@@ -9,6 +9,8 @@ on:
     paths:
       - 'db/sqlite/schema.sql'
       - 'tests/sqlite_semantic_smoke.py'
+      - 'tests/project_lifecycle_smoke.py'
+      - 'tools/project_lifecycle.py'
       - 'tests/sqlite_review_closure_smoke.py'
       - 'tests/sqlite_review_closure_relational_smoke.py'
       - 'tests/governance_policy_command_smoke.py'
@@ -65,7 +67,7 @@ jobs:
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
               ORDER BY name
           """).fetchall()
-          expected = 57
+          expected = 58
           actual = len(tables)
           if actual != expected:
               raise SystemExit(f"Expected {expected} tables, got {actual}")
@@ -89,6 +91,8 @@ jobs:
         run: python3 tests/uuid_binary_codec_vectors.py
       - name: Run semantic constraint smoke tests
         run: python3 tests/sqlite_semantic_smoke.py
+      - name: Run Project lifecycle command tests
+        run: python3 tests/project_lifecycle_smoke.py
       - name: Run review dependency closure contract probe
         run: python3 tests/sqlite_review_closure_smoke.py
       - name: Run review dependency closure against actual schema tables
