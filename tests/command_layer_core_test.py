@@ -374,6 +374,31 @@ class CommandLayerCoreTests(unittest.TestCase):
         self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
         self.assertEqual(db.execute("SELECT COUNT(*) FROM business_rows").fetchone()[0], 0)
 
+    def test_pipeline_normalizes_unexpected_authorization_resolver_failure(self):
+        db = sqlite3.connect(":memory:")
+        actor = ActorContext(self.project_a)
+        class Recorder(LockBackend):
+            def lock_project_anchor(self, project_id):
+                pass
+            def lock_resource(self, resource_type, resource_id):
+                pass
+
+        def broken_resolver(*args):
+            raise RuntimeError("database adapter detail")
+
+        with self.assertRaises(CommandError) as failure:
+            CommandExecutionPipeline().execute(
+                db, actor=actor, project_id=self.project_a,
+                permission_code="sample.write", project_ids=[self.project_a],
+                resources={}, authorization_resolver=broken_resolver,
+                lock_backend_factory=lambda uow: Recorder(),
+                handler=lambda context: "must not run",
+                audit_writer=lambda context, result: None,
+            )
+        self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
+        self.assertNotIn("database adapter detail", failure.exception.message)
+        self.assertFalse(db.in_transaction)
+
     def test_execution_pipeline_requires_authorization_project_anchor(self):
         db = sqlite3.connect(":memory:")
         actor = ActorContext(self.project_a)
