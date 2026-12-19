@@ -19,6 +19,8 @@ from tools.command_layer.core import (
     run_in_unit_of_work,
 )
 
+from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+
 
 class CommandLayerCoreTests(unittest.TestCase):
     def setUp(self):
