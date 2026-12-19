@@ -1,7 +1,7 @@
 # PD-12 — SQLite validation plan
 
 **Stage:** SQLite model audit only.
-**Status:** BLOCKED ON MODEL INCLUSION / PHYSICAL RECONCILIATION.
+**Status:** VALUE ROLE / UNIT CATALOGUE IMPLEMENTED — FULL SQLITE VALIDATION PENDING.
 **Canonical working test environment:** SQLite derivative schema at `db/sqlite/schema.sql`.
 **Not in scope:** MySQL DDL, MySQL server tests, InnoDB locking, isolation, concurrency or deployment.
 
@@ -140,3 +140,16 @@ Approved codes: `MIN`, `HOUR`, `UNIT`, `MAD`, `EUR`, `USD`, `RUB`. Monetary Inpu
 Before schema admission, inventory all existing SQLite, seed and fixture values. Unknown codes block admission and require explicit mapping; no inferred or silent migration is allowed. Add `value_roles` and `unit_codes` reference tables, FKs and cross-table compatibility enforcement as specified. Then implement the positive, negative and regression cases in the specification.
 
 The following remain open and continue to block final Allocation admission: PT-02 numeric precision/scale, magnitude and sign/range/rounding rules; any remaining Allocation lifecycle/audit structural decisions; and successful reconciliation of all canonical model documents. No MySQL DDL or MySQL tests are in scope.
+
+
+## 10. ValueRole catalogue implementation checkpoint
+
+The repository-level inventory and implementation checkpoint is complete for the tracked SQLite schema, the self-pilot seed and the semantic smoke test:
+- no legacy InputValue codes were found in those inspected sources;
+- the one existing InputValue fixture is `HOUR / EFFORT / NULL`;
+- the SQLite schema now contains `value_roles` and `unit_codes`, their approved seed rows, nullable InputValue `unit`, FKs and insert/update dimensional-compatibility triggers;
+- the semantic smoke test includes positive and negative catalogue cases.
+
+The schema now has 57 tables (the prior 55 plus the two catalogue tables). The self-pilot bootstrap seed is unchanged because it creates no ContributionInputValue rows.
+
+This checkpoint does not certify an external/untracked runtime database and does not claim test success. The full SQLite workflow still must run on this commit. If it fails, fix the implementation and rerun before marking the catalogue slice PASS. Allocation table admission remains blocked by the other open PD-12 decisions; MySQL DDL remains out of scope.
