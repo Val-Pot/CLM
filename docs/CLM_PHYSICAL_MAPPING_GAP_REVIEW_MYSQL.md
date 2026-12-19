@@ -45,8 +45,8 @@ Until then PT-03 dependency closure remains OPEN for the new entities. This is a
 
 The manual allocation specification confirms the business rule: parties agree the distribution manually; no algorithm derives shares from WorkLog, AI use or indirect signals. It explicitly leaves the following open:
 
-- allocation rule storage: AgreementTerm, AgreementContributionRule extension, or separate linked structure;
-- multiple allocatable components within one WorkItem/result;
+- allocation rule storage in existing AgreementContributionRule: DECIDED; normalized candidate controls are documented in §11 and the logical ER; no separate rule entity for MVP;
+- multiple allocatable components within one WorkItem/result: CLOSED for MVP — separate WorkItems;
 - changed or partially rejected result;
 - partial allocation and carry-forward of remaining value;
 - distinction between quantity, contractual value and monetary accrual;
