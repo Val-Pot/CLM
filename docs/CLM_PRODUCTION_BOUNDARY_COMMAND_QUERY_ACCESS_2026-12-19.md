@@ -195,7 +195,7 @@ The agreed initial implementation environment is GitHub Actions, not a PHP monol
 7. Keep production language, deployment topology, MySQL runtime grants and public transport envelopes undecided until the evidence and explicit owner decisions justify them.
 8. No DDL/migration changes without the separate Physical ER approval gate.
 
-The Query Layer CI contract has been implemented and its initial test suite is part of GitHub Actions. The next development step is cross-boundary verification of Command and Query behavior; it must not introduce production runtime code or choose a deployment topology.
+The Query Layer CI contract and sequential Command/Query cross-boundary tests are implemented and included in GitHub Actions. The next development step is adapter-boundary verification using in-process Web/MCP fixtures; it must not introduce production runtime code or choose a deployment topology.
 
 
 
@@ -229,6 +229,22 @@ The cross-boundary test suite is `tests/command_query_boundary_contract_test.py`
 The suite is a deterministic sequential visibility/rollback test. It does not establish concurrent snapshot guarantees, cross-process isolation behavior under load, MySQL transaction isolation, or InnoDB race safety. Those require later MySQL 8.4 service-backed and multi-session tests. Python object encapsulation remains a CI convention, not hostile-code isolation.
 
 The workflow runs this suite as a separate step after the Query Layer contract tests. No production runtime, transport adapter, business Query catalogue, MySQL grant, DDL or migration is introduced.
+
+
+## 14. Web / MCP adapter boundary CI fixtures
+
+The CI-only adapter fixtures are implemented in `tools/command_layer/adapters.py` and tested by `tests/command_layer_adapter_boundary_test.py`.
+
+- `PrincipalResolver` resolves a trusted `ResolvedPrincipal` from an out-of-band credential. Transport payloads do not construct or supply the actor context.
+- `WebAdapterFixture` and `MCPAdapterFixture` accept strict command/query envelope shapes and route only to the existing `CommandEndpoint` and `QueryEndpoint`.
+- Command permission codes and Query access decisions remain server-owned by their registered application definitions. The adapters expose no database, repository, dispatcher or endpoint handles.
+- Actor, role, permission and scope override fields at the transport envelope level are rejected. An actor-like value inside a business payload is not used as authentication identity; command authorization receives the separately resolved ActorContext.
+- Unknown command/query names are rejected by the application registries. Access denials retain the stable application error code; unexpected adapter failures are mapped to INTERNAL_ERROR without exposing internal exception text.
+- Both fixtures exercise the same application endpoints. The MCP fixture does not implement MCP protocol negotiation, service authentication, end-user consent or production identity binding. The Web fixture does not implement HTTP, cookies, sessions, CSRF or token verification.
+
+Tests cover both adapter paths for Command and Query, trusted principal resolution, actor spoof attempts, strict envelope validation, invalid credentials, independent Query denial, unknown names and absence of exposed persistence handles.
+
+These fixtures validate routing and application-boundary conventions only. They are not real Web/MCP integrations or hostile-code isolation. Python private attributes are not a security boundary. Production must separately implement and review authentication, service-to-user identity binding, transport protections, process boundaries and database privileges. No production adapter, runtime, database grant, DDL or migration is introduced.
 
 
 No PHP implementation, production DB grants, DDL, migrations or deployment resources are authorized by this document.
