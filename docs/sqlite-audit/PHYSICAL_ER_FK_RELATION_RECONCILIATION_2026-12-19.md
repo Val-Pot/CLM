@@ -217,3 +217,36 @@ B-02 remains OPEN. The full all-table UNIQUE/CHECK/trigger inventory and command
 The observed guards are SQLite derivative behavior only. They do not establish MySQL 8.4 trigger syntax/acceptance, InnoDB concurrency behavior, ACL enforcement, or completeness of all command paths. CHECK constraints and triggers cannot replace the command-level same-Project, actor-identity, profile/rule, temporal-overlap, aggregate-cap and review-closure validations listed in §4.
 
 **Disposition:** first trigger-body pass complete; full 53-table CHECK/trigger reconciliation remains OPEN. B-02 remains OPEN. No production MySQL DDL or migrations are authorized.
+
+
+## 11. Immutable-history coverage against Integrity Matrix §6
+
+This pass compared the Integrity Matrix §6 candidate list with the actual 31 SQLite trigger bodies and the current physical specifications. The result is a protection-ownership inventory, not a claim that every candidate must use a SQLite trigger.
+
+| Table / record family | Integrity Matrix §6 intent | SQLite trigger protection | Current disposition |
+|---|---|---|---|
+| `agreement_versions` | After agreement, content is not rewritten; changes use a new version | No table trigger found | GAP / NEEDS DECISION — define exact post-agreement boundary, permitted interval/status changes, and mandatory command/DB protection |
+| `project_process_profile_versions` | Published version immutable | No table trigger found | GAP / NEEDS DECISION — publication boundary and immutable payload protection not represented by trigger; prove command/privilege enforcement or add derivative guard after decision |
+| `project_decisions` | Decision is superseded by a new row; original decision text is not updated | No table trigger found | GAP / NEEDS DECISION — no SQLite trigger prevents payload UPDATE/DELETE; define whether status-only SUPERSEDED is allowed and prove command/DB boundary |
+| `work_log_revisions` | Append-only | UPDATE and DELETE triggers present | TRIGGER GUARD PRESENT |
+| `work_log_corrections` | After decision, history should not be rewritten/deleted | No table trigger found | GAP / NEEDS DECISION — specify whether protection begins at creation, review-open, or terminal decision; define permitted lifecycle updates |
+| `work_log_correction_review_items` | Accepted decisions remain immutable and retained | No table trigger found | GAP / NEEDS DECISION — stage outcome and decision immutability need explicit update/delete contract |
+| `measurement_records` | Committed measurement result/basis not overwritten | No table trigger found | GAP / NEEDS DECISION — already documented in §10 and source spec §§15/17 |
+| `verification_records` / `acceptances` | Immutable payload; only CURRENT → SUPERSEDED | Status-only UPDATE and no-DELETE triggers present | TRIGGER GUARD PRESENT |
+| `contributions` / `contribution_valuations` | Immutable payload; only documented terminal/supersession transitions | Status-only UPDATE and no-DELETE triggers present | TRIGGER GUARD PRESENT |
+| `contribution_ledger_entries` | Append-only | UPDATE and DELETE triggers present | TRIGGER GUARD PRESENT |
+| `contribution_ledger_corrections` | Correction history retained; no rewriting of completed correction legs | No table trigger found | GAP / NEEDS DECISION — define whether any status/metadata transition is allowed and establish enforcement |
+| `governance_electorate_entries` / `governance_random_draws` | Immutable snapshot / draw protocol | UPDATE and DELETE triggers present | TRIGGER GUARD PRESENT |
+| `governance_votes` | Vote versions are historical records; interval/version history must not be overwritten | No table trigger found | GAP / NEEDS DECISION — define allowed closure of valid_to and immutable vote payload; current-vote uniqueness alone does not protect history |
+| `audit_events` | Append-only | UPDATE and DELETE triggers present | TRIGGER GUARD PRESENT |
+| `governance_policies` / `governance_decisions` | Published/terminal policy and decision lifecycle; original decision options immutable | Lifecycle/content triggers present | TRIGGER GUARD PRESENT for the inspected lifecycle predicates; full field-by-field parity still required |
+
+### Interpretation and limits
+
+- Integrity Matrix §6 calls these **candidates** for UPDATE/DELETE protection and explicitly allows documented status-only transitions. Absence of a SQLite trigger is therefore not by itself proof of a design defect if a mandatory command/DB-privilege boundary is specified and tested.
+- However, the current evidence does not provide a complete per-table mapping from each immutable-history requirement to a concrete trigger, privilege restriction, stored command or application command with complete write-path coverage and negative tests.
+- For the tables marked GAP / NEEDS DECISION, do not infer that ordinary application convention is sufficient. The protection owner, exact protected columns, allowed transitions and all write paths must be named.
+- `governance_votes` needs special care: closing a prior version's `valid_to` is a permitted history operation, but the vote identity/value/actor/round/version payload must not be rewritten. A blanket no-UPDATE trigger would be incorrect; a status/interval-only guard or mandatory atomic command is required.
+- `work_log_corrections` and `work_log_correction_review_items` similarly need an explicit distinction between mutable in-progress workflow fields and immutable source/decision history. A blanket trigger must not block legitimate lifecycle progression.
+
+**Disposition:** immutable-history ownership is not fully reconciled. Several required protections are present, but multiple table families still lack a demonstrated DB/command enforcement contract. B-02 remains OPEN; no SQLite schema change is made in this pass.
