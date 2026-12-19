@@ -178,7 +178,7 @@ class ACLObjectAndWorkspaceReaderTests(unittest.TestCase):
         self._insert_workspace_role_assignment(self.member)
         manifest = json.loads((ROOT / "config/acl/acl-manifest.v1.json").read_text())
         real_reader = SQLiteRoleAssignmentReader(ApprovedRolePermissionResolver(manifest))
-        from tools.command_layer.core import SQLiteUnitOfWork
+        from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork
         with SQLiteUnitOfWork(self.db) as uow:
             result = real_reader.resolve(
                 uow, self.actor, self.project, "workspace.view", now=NOW
@@ -211,7 +211,7 @@ class ACLObjectAndWorkspaceReaderTests(unittest.TestCase):
 
 
     def _resolve_real(self, permission):
-        from tools.command_layer.core import SQLiteUnitOfWork
+        from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork
         with SQLiteUnitOfWork(self.db) as uow:
             result = self.reader.resolve(
                 uow, self.actor, self.project, permission, now=NOW
