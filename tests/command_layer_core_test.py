@@ -3,6 +3,10 @@ import sqlite3
 import unittest
 
 from tools.command_layer.core import (
+    ActorContext,
+    AuthorizationFacts,
+    AuthorizationGuard,
+    DelegationFacts,
     CommandError,
     ERROR_CODES,
     LOCK_ORDER,
