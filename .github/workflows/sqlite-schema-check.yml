@@ -67,7 +67,7 @@ jobs:
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
               ORDER BY name
           """).fetchall()
-          expected = 58
+          expected = 60
           actual = len(tables)
           if actual != expected:
               raise SystemExit(f"Expected {expected} tables, got {actual}")
@@ -87,6 +87,8 @@ jobs:
           PY
       - name: Run physical specification parity audit
         run: python3 tests/sqlite_physical_spec_parity.py
+      - name: Run allocation schema and PD-12 mapping probes
+        run: python3 tests/sqlite_allocation_schema_smoke.py
       - name: Run UUIDv7 binary codec reference vectors
         run: python3 tests/uuid_binary_codec_vectors.py
       - name: Run semantic constraint smoke tests
