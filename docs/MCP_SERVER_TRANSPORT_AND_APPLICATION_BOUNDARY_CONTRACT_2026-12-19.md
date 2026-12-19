@@ -199,3 +199,14 @@ External protocol references:
 - https://modelcontextprotocol.io/specification/2026-07-28/basic
 - https://modelcontextprotocol.io/specification/2026-07-28/server/tools
 - https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization
+
+
+## 13. CI contract validation
+
+- Contract file commit: `890f99c62c5ec22b7e5f34b2304cdc6c5830a613`.
+- Static contract test: `tests/acl/test_mcp_server_contract.py`.
+- Test assertions were corrected after the first run exposed four mismatches between test literals and the normative wording; no application or contract behavior was changed by that correction.
+- Latest CI: [Run #418](https://github.com/Val-Pot/CLM/actions/runs/50528529188) — SUCCESS; ACL discovery suite: 106 tests passed.
+- Latest test commit: `2a41d90cfcde99f55d70999b5839af5271feaf8b`.
+
+This CI validates the presence of the documented boundary constraints only. It does not run an MCP SDK server, protocol conformance suite, OAuth verifier, production tool, or production database adapter.
