@@ -178,4 +178,4 @@ No partial Source-set writes are exposed as independent commands.
 9. Only after explicit authorization, run MySQL 8.4 installation and two-session concurrency tests.
 10. Reconcile implementation against Physical ER; no DDL/migration work before explicit Physical ER approval.
 
-**Current implementation status:** architecture only. No Command Layer runtime code, MySQL DDL or migrations are created by this document.
+**Current implementation status (2026-12-19):** a CI-only Python reference core exists under `tools/command_layer/` with UUIDv7 validation, stable error taxonomy, Unit of Work boundary, ordered lock-plan/coordinator contract and deny-by-default authorization evaluator. Tests run through the repository CI workflow. This is not the production Command Layer and does not prove MySQL/InnoDB concurrency behavior. No MySQL DDL or migrations are created or approved by this work.
