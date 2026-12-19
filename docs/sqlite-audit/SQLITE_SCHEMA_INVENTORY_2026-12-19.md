@@ -105,3 +105,10 @@ Consequences:
 - `self_attestations` remains deferred and is not to be implemented for MVP.
 
 The current counts and candidate statuses in §§2–7 above are historical pre-decision snapshots. This decision changes catalogue scope only; it does not close row-level reconciliation, PD-11, command invariants, or MySQL compatibility.
+
+
+## 11. Updated SQLite executable inventory — 2026-12-19
+
+The current schema has **60 CREATE TABLE definitions** after adding shared_result_allocations and shared_result_allocation_lines to the existing 58-table derivative. The admitted subject scope is **56 entities** (53 baseline + ProjectStatusTransition + both Allocation entities). Three supporting reference tables and one technical table remain outside subject count; SelfAttestation is deferred.
+
+The inventory was refreshed by schema execution in CI workflow after the latest schema changes. Do not use the historical 58-table count as the current SQLite count.
