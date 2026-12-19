@@ -306,3 +306,76 @@ Canonical InputValue shape:
 SQLite catalogue design uses two reference tables, `value_roles` and `unit_codes`, with FKs for code existence and triggers/validated predicates for cross-table dimension compatibility. Existing-data inventory is mandatory before schema admission; unknown legacy codes must not be guessed or silently rewritten.
 
 Numeric precision/scale, magnitude, sign/range and rounding remain PT-02 open decisions. This approval is for SQLite model specification and does not authorize MySQL DDL or tests.
+
+
+## 5. Подтверждение решений владельцем — 2026-12-19
+
+Пользователь подтвердил: **«Принял все»** — все варианты, ранее предложенные ассистентом в пакете U-PER-01, U-SCOPE-01, U-PD12-01, U-HIST-01, U-NUM-01, U-OPS-01 и U-OPS-02, приняты как решения владельца. Ниже фиксируется содержание согласованных рекомендаций. Это подтверждение **не является утверждением всей Physical ER** и не разрешает создание MySQL DDL или миграций.
+
+### U-PER-01 — ACTIVE membership / participation
+
+- Строка считается активной, только если одновременно `status = 'ACTIVE'` и `left_at IS NULL`.
+- При выходе участника устанавливается неактивный статус и `left_at`; повторное вступление создаёт новую строку, историческая строка не переиспользуется.
+- Отдельный статус SUSPENDED для MVP не вводится; временное ограничение доступа относится к ACL.
+- Технический выбор partial/generated unique key и тесты остаются инженерной задачей.
+
+### U-SCOPE-01 — admission кандидатов
+
+| Entity | Решение |
+|---|---|
+| `project_status_transitions` | INCLUDE — включить в MVP Physical ER |
+| `self_attestations` | DEFER — отложить, не включать в MVP |
+| `shared_result_allocations` | INCLUDE — включить в MVP Physical ER |
+| `shared_result_allocation_lines` | INCLUDE — включить в MVP Physical ER |
+
+Admission не означает, что текущая SQLite-реализация автоматически считается полностью сверенной: требуется завершить field/constraint/command reconciliation и PD-11 same-Project проверку.
+
+### U-PD12-01 — partial allocation и изменение результата
+
+- Если `full_allocation_required = FALSE`, подтверждённая Allocation может оставлять остаток нераспределённым; остаток не переносится автоматически и вычисляется как разница.
+- Если `full_allocation_required = TRUE`, сумма распределения должна равняться исходному значению.
+- При изменении исходного результата прежняя Allocation не редактируется по месту: прежняя версия закрывается/суперседируется, создаётся новая версия.
+- Автоматическое перераспределение запрещено; новая версия должна быть явно рассчитана и подтверждена. Ранее подтверждённые ограничения PD-12 сохраняются.
+
+### U-HIST-01 — границы неизменяемости
+
+Принят вариант B: payload фиксируется на соответствующем событии/этапе жизненного цикла; разрешённые переходы статуса и служебные temporal updates задаются отдельно для каждого типа записи. Универсальный blanket immutable trigger не применяется.
+
+- **AgreementVersion:** редактируема до вступления в силу; после effective — неизменяема; изменения оформляются новой версией.
+- **ProjectDecision:** payload неизменяем с регистрации; допустим только переход RECORDED → SUPERSEDED; DELETE запрещён.
+- **ProjectProcessProfileVersion:** неизменяема после публикации; изменения — новой версией.
+- **Evidence:** metadata/content неизменяемы после загрузки; физическое удаление запрещено; отзыв доступа/связи оформляется отдельно.
+- **MeasurementRecord:** payload неизменяем после фиксации; допускается только ACTIVE → SUPERSEDED; payload не редактируется.
+- **WorkLogCorrection:** source, author и reason неизменяемы с создания; workflow-поля изменяемы во время review; после завершения запись неизменяема.
+- **WorkLogCorrectionReviewItem:** source/stage/lineage неизменяемы; decision изменяем до фиксации; после фиксации неизменяем.
+- **GovernanceVote:** vote и actor неизменяемы; допускается контролируемое однократное закрытие `valid_to` предыдущей версии; DELETE запрещён.
+- **ContributionSource:** lineage неизменяема после фиксации Contribution; изменения оформляются новой версией Contribution.
+- **ContributionLedgerCorrection:** проведённая correction неизменяема; source/reversal/replacement legs не переписываются.
+- **ContributionInputValue:** значение неизменяемо после ссылки из CONFIRMED AllocationLine; замена — новой строкой.
+- Для остальных исторических семейств действует тот же принцип: конкретная freeze boundary и исключения должны быть отражены в таблице/команде, без расширения запретов за пределы согласованного контракта.
+
+Инженерная задача: выбрать enforcement (trigger, command, privilege boundary или комбинацию) для каждого семейства и покрыть все write paths положительными/отрицательными тестами.
+
+### U-NUM-01 — numeric domains и rounding
+
+- Принят вариант B: отдельные precision/scale по смысловым группам, а не единый универсальный DECIMAL.
+- Денежные значения и обычные количества неотрицательны; measured value допускает знак, определяемый методом; included_quantity неотрицательно; allocated_value строго положительно; valuation amount неотрицательно; VotingWeight неотрицателен (ноль означает отсутствие применимого веса); RiskCoefficient неотрицателен и ограничивается согласованным диапазоном.
+- Ledger sign/dimension compatibility определяется отдельно по `entry_type`, включая reversal/correction; нельзя применять общее правило положительности ко всем ledger legs.
+- Промежуточное округление запрещено. Округление выполняется только на явно определённых границах результата с правилом, соответствующим валюте/операции.
+- Точные p/s, максимумы и конкретный диапазон RiskCoefficient остаются инженерной детализацией на основании инвентаризации реальных диапазонов; их нельзя выдумывать.
+
+### U-OPS-01 — retention и archive
+
+- Принят вариант B: разные сроки/правила для категорий данных.
+- Раздельно управляются архивирование проекта, хранение Audit/history/ledger/governance, Evidence metadata и бинарного содержимого, а также удаление/анонимизация персональных данных.
+- Сроки хранения и правовое основание по категориям должны быть определены до production; настоящее согласие не задаёт произвольные числовые сроки.
+
+### U-OPS-02 — backup / recovery
+
+- Принят вариант B: backup + PITR + проверка восстановления.
+- До production должны быть назначены операционный владелец, расписание и контроль backup, периодические restore tests, incident responsibility, а также числовые RPO/RTO.
+- Конкретные RPO/RTO и инфраструктурные параметры остаются production-operational детализацией.
+
+### Статус после подтверждения
+
+Все семь групп owner decisions закрыты на уровне выбранных продуктовых правил. Технические действия T-01–T-15 остаются открытыми до выполнения и предъявления evidence. Не закрываются автоматически B-01/B-02 и остальные технические blockers. **Physical ER не утверждена; MySQL DDL и forward-only migrations не разрешены.**
