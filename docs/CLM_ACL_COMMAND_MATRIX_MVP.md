@@ -800,3 +800,12 @@ Contributor получает evidence.view = OWN только для собст�
 
 ### 2.53.5. Delegation allowlist
 Единственный transferable permission — contribution_input.create_for_other. Для остальных permissions создание Delegation запрещено даже при валидном FK на permissions(code). Проверка обязательна при создании и использовании Delegation; исходный grant должен принадлежать делегатору напрямую.
+
+
+### 2.53.6. PD-12 allocation-impact decision during WorkLogCorrection review
+
+| Команда | Permission / guard | Actor → Subject | Scope | Ограничения | Audit |
+|---|---|---|---|---|---|
+| Решение о влиянии Correction на AllocationLine | contribution.review.work; active assigned Reviewer; CO-02 повторно проверяется | Reviewer → конкретная AllocationLine в контексте WorkLogCorrection | Project / Correction | Одна неизменяемая бинарная decision на каждую обнаруженную AllocationLine; no-impact оставляет Allocation без изменений; impact-detected блокирует закрытие Correction до supersede/withdraw затронутой effective CONFIRMED Allocation; обычные stage-specific permissions не заменяются | Обязательный append-only AuditEvent с action_code `work_log_correction.allocation_source.no_impact` или `work_log_correction.allocation_source.impact_detected` |
+
+Решение не является седьмым ReviewItem stage. Оно использует существующий `AUDIT_EVENT`: object_type `SHARED_RESULT_ALLOCATION_LINE`, object_id — точная AllocationLine, context_reference — `WLC:<work_log_correction_id>`, result `SUCCESS`. Для одной пары Correction/AllocationLine допускается только одно решение; повторная запись/смена решения запрещена. Если решение требуется пересмотреть, текущая Correction не редактируется: она должна быть закрыта по допустимому процессу, а новая Correction/новый review создаёт новую оценку зависимости. Проверка полноты набора решений и отсутствия незакрытых impact-detected Allocation выполняется командой закрытия review.
