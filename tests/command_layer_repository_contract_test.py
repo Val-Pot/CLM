@@ -148,6 +148,61 @@ class RepositoryAccessContractTests(unittest.TestCase):
         self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
         self.assertNotIn("sensitive lock planning details", str(failure.exception))
 
+    def test_unexpected_unit_of_work_begin_error_is_sanitized(self):
+        class BrokenFactory:
+            def begin(self):
+                raise RuntimeError("sensitive connection acquisition details")
+
+        pipeline = CommandExecutionPipeline(BrokenFactory())
+        with self.assertRaises(CommandError) as failure:
+            pipeline.execute(
+                actor=self.actor, project_id=self.project,
+                permission_code="sample.write", project_ids=[self.project],
+                resources={}, authorization_resolver=lambda *args: self.facts,
+                lock_backend_factory=lambda uow: self._NoopLocks(),
+                handler=lambda context: "unused",
+                audit_writer=lambda context, result: None,
+            )
+        self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
+        self.assertNotIn("sensitive connection acquisition details", str(failure.exception))
+
+    def test_unexpected_unit_of_work_exit_error_is_sanitized(self):
+        class BrokenTransaction:
+            active = True
+            def execute(self, statement, parameters=()):
+                return None
+            def executemany(self, statement, parameters):
+                return None
+            def _commit(self):
+                raise RuntimeError("commit failed")
+            def _rollback(self):
+                raise RuntimeError("sensitive rollback diagnostics")
+
+        class BrokenContext:
+            def __enter__(self):
+                return BrokenTransaction()
+            def __exit__(self, exc_type, exc, traceback):
+                if exc_type is not None:
+                    raise RuntimeError("sensitive rollback diagnostics")
+                return False
+
+        class BrokenFactory:
+            def begin(self):
+                return BrokenContext()
+
+        pipeline = CommandExecutionPipeline(BrokenFactory())
+        with self.assertRaises(CommandError) as failure:
+            pipeline.execute(
+                actor=self.actor, project_id=self.project,
+                permission_code="sample.write", project_ids=[self.project],
+                resources={}, authorization_resolver=lambda *args: self.facts,
+                lock_backend_factory=lambda uow: self._NoopLocks(),
+                handler=lambda context: "unused",
+                audit_writer=lambda context, result: None,
+            )
+        self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
+        self.assertNotIn("sensitive rollback diagnostics", str(failure.exception))
+
     def test_delivery_endpoint_exposes_only_command_handle(self):
         registry = CommandRegistry()
         registry.register(CommandDefinition(
