@@ -217,3 +217,10 @@ Allocation/AllocationLine are not added to the PT-03 typed whitelist or persiste
 Use the existing append-only AuditEvent, one event per affected AllocationLine. `object_type` is `SHARED_RESULT_ALLOCATION_LINE`, `object_id` is the exact line ID, `project_id` is the Project, `actor_user_id` is the assigned Reviewer, `context_reference` is `WLC:<work_log_correction_id>`, and `result` is `SUCCESS`. `action_code` is either `work_log_correction.allocation_source.no_impact` or `work_log_correction.allocation_source.impact_detected`.
 
 The event is the authoritative binary decision. Correction close requires a decision for each discovered line; an impact_detected decision requires superseding or withdrawing the affected effective CONFIRMED Allocation first. No new table, seventh ReviewItem stage or rationale field is added. The existing correction reason and ReviewItem rationale retain their existing roles.
+
+
+## PD-12 correction-impact transaction — decision
+
+The affected AllocationLine set is the set of effective CONFIRMED lines whose exact ContributionInputValue belongs to the full transitive WorkLogCorrection dependency closure, including sibling ContributionInputs reached through shared Contribution. Historical superseded/withdrawn Allocation versions and DRAFT versions are excluded. Discovery occurs after Project anchor and PT-03 closure locks; close recomputes the set using current reads.
+
+To freeze this set, all allocation create/edit/confirm/revise commands must check the active WorkLogCorrection review lock on the relevant ContributionInput after acquiring Project anchor and existing PT-03 ContributionInput/InputValue locks. No new typed lock resource is introduced. One immutable AuditEvent decision is required per Correction/AllocationLine pair; same-decision retries are idempotent and opposite decisions fail. Close requires every line to have a decision and every impact_detected Allocation to be superseded/withdrawn. Correction status, close event and lock release are atomic. MySQL 8.4 two-session tests are mandatory for race and rollback guarantees.
