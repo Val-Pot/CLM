@@ -201,3 +201,12 @@ Physical consequences: mandatory FK plus scoped composite ownership key; role an
 **USER DECISION APPLIED:** AllocationLine references an exact ContributionInputValue by mandatory composite FK. The existing value_role domain is reused through AgreementContributionRule.allocation_value_role. No new persistent typed lock resource is introduced. Project anchor is the first serialization lock; the existing CONTRIBUTION_INPUT_VALUE lock follows in the approved PT-03 order. Confirmed Allocation/AllocationLine are immutable and revision is versioned.
 
 Three aggregate caps remain separate and transactional: Allocation line sum vs total_value; active recognition per AllocationLine; active recognition per ContributionInputValue. WorkLogCorrection dependency semantics for a source InputValue referenced by an AllocationLine remain open and are not silently treated as closed.
+
+
+## 8. PD-12 correction dependency — resolved decision
+
+WorkLogCorrection does not rewrite ContributionInputValue, Allocation or AllocationLine. A correction to WorkLog evidence is separate from amendment of the registered numeric InputValue. A ContributionInputValue referenced by a CONFIRMED AllocationLine is immutable; any replacement is a new InputValue and preserves the old historical row.
+
+Correction review must discover affected AllocationLines through the affected ContributionInputs and their referenced InputValues under the Project anchor. Reviewer records an explicit allocation-impact decision in correction audit context. If the InputValue remains valid, record NO_ALLOCATION_IMPACT. If its basis is invalidated, correction review cannot close until each affected effective CONFIRMED Allocation is superseded or withdrawn; any replacement Allocation must reference valid InputValues and satisfy all three PD-12 caps. No automatic recalculation or transfer of line values is permitted.
+
+Allocation/AllocationLine are not added to the PT-03 typed whitelist or persistent review locks. The impact decision is correction-level audit data, not a seventh review stage. All discovery, supersession/withdrawal and close operations serialize through the Project anchor.
