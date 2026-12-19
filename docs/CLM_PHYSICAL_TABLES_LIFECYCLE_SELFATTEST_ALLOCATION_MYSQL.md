@@ -60,6 +60,7 @@ Candidate key: UNIQUE(project_id, self_attestation_id). ContributionInput и Pro
 | project_id | BINARY(16) | NO | Supporting scope column; FK → projects |
 | work_item_id | BINARY(16) | NO | Composite FK (project_id, work_item_id) → work_items |
 | agreement_version_id | BINARY(16) | NO | Scoped FK to agreement_versions in same Project |
+| agreement_contribution_rule_id | BINARY(16) | NO | Composite FK with agreement_version_id to the exact rule of this AgreementVersion |
 | allocation_version_no | INT UNSIGNED | NO | > 0; version within WorkItem/result series |
 | total_value | DECIMAL(p,s) | NO | Positive agreed total |
 | unit_or_currency | VARCHAR(64) ASCII | NO | Explicit unit/currency code |
@@ -70,7 +71,7 @@ Candidate key: UNIQUE(project_id, self_attestation_id). ContributionInput и Pro
 | reason | TEXT | NO | Required basis |
 | supersedes_allocation_id | BINARY(16) | YES | Same-Project self-FK |
 
-Candidate keys: UNIQUE(project_id, shared_result_allocation_id), UNIQUE(project_id, work_item_id, allocation_version_no). WorkItem and AgreementVersion must belong to the same Project. supersedes predecessor must refer to the same Project and WorkItem; no self-reference; linearity requires a unique predecessor successor if confirmed. CONFIRMED allocation is immutable; correction creates a new version. Only one effective CONFIRMED set may cover the same result series. total_value > 0; precision/scale/range/rounding remain open. Aggregate line sum <= total_value; equality only where Agreement explicitly requires full allocation. Aggregate enforcement is transactional under Allocation anchor, not CHECK. Allocation does not mean payment or create Contribution automatically.
+Candidate keys: UNIQUE(project_id, shared_result_allocation_id), UNIQUE(project_id, work_item_id, allocation_version_no). WorkItem and AgreementVersion must belong to the same Project. Allocation references one exact AgreementContributionRule belonging to that AgreementVersion; all AllocationLines' ContributionInputs must match the rule's ContributionType. The rule's shared_result_allocation_required must be TRUE and its allocation_unit_or_currency must equal Allocation.unit_or_currency. supersedes predecessor must refer to the same Project and WorkItem; no self-reference; linearity requires a unique predecessor successor if confirmed. CONFIRMED allocation is immutable; correction creates a new version. Only one effective CONFIRMED set may cover the same result series. total_value > 0; precision/scale/range/rounding remain open. Aggregate line sum <= total_value; equality only where Agreement explicitly requires full allocation. Aggregate enforcement is transactional under Allocation anchor, not CHECK. Allocation does not mean payment or create Contribution automatically.
 
 **Открыто:** definition of result series; active confirmed uniqueness; status timestamp rules; exact Agreement rule storage; numeric precision; partial/remaining allocation rules.
 
