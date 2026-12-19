@@ -137,8 +137,34 @@ Recommended order:
 6. **Keep system-only and blocked operations in negative registry tests.** Verify ordinary user dispatch cannot invoke them.
 7. **Only after role mapping approval** enable the corresponding runtime/seed path. Do not infer approval from green structural CI.
 
-## 8. Current conclusion
+## 8. CI resolver reference added
 
-The CI has a useful, real authorization slice for ProjectDecision and a strong static ACL design validator. It does not yet provide catalog-wide command ACL coverage or runtime role-to-permission proof.
+A first executable role-to-permission resolver reference was added:
 
-The next useful implementation unit is not a blanket grant matrix. It is a small role-assignment-to-AuthorizationFacts resolver contract with tests against the currently approved grant set only, while preserving the candidate/disabled status of all unapproved mappings.
+- `tools/command_layer/role_permissions.py`
+- `tests/acl/test_role_permission_resolver.py`
+
+It reads the ACL manifest and activates only mappings that are both marked `approved` and present in `approval_policy.approved_grants`. The current effective set therefore remains exactly `evidence.view / CONTRIBUTOR / OWN`.
+
+Covered resolver cases:
+- active approved ProjectRole assignment resolves to server-side `AuthorizationFacts`;
+- candidate Founder/Workspace Administrator mappings remain denied;
+- wrong Project/Workspace scope is ignored;
+- not-yet-valid and expired assignments are ignored;
+- inactive User/ProjectParticipant is denied;
+- ProjectRole authorization does not incorrectly require Workspace membership;
+- actor/participant identity mismatch, unknown permission and unknown scope fail closed;
+- `OWN` is returned as an explicit restriction marker, not silently converted into an unrestricted Project grant.
+
+The resolver is deliberately a pure CI reference. It accepts `RoleAssignment` records supplied by a trusted reader; it does not query the database, seed permissions, implement a production adapter, or replace the Command Layer's own-subject/object guard. The `OWN` marker must be connected to the command's server-owned target resolver before an operation is exposed.
+
+## 9. Current conclusion
+
+The CI now has:
+1. a static ACL design validator;
+2. a limited executable role-to-permission resolution contract for the one explicitly approved grant;
+3. executable ProjectDecision direct-grant command checks.
+
+It still does **not** have catalogue-wide command ACL coverage, a production DB-backed role-assignment reader, or proof of complete runtime role-to-permission behavior. Candidate mappings remain inactive and seed generation remains disabled.
+
+Next implementation should connect the trusted role-assignment reader to the resolver in CI using the existing SQLite schema as a fixture only, then verify the complete path from role assignment through resolved authorization facts and the shared Command Layer. No production DDL or grant approval is implied.
