@@ -7,8 +7,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/command_layer"))
 
-from core import CommandError, SQLiteUnitOfWork
-from delegation_policy import SQLiteDelegationUseReader
+from tools.command_layer.core import CommandError
+from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork
+from tools.command_layer.delegation_policy import SQLiteDelegationUseReader
 
 DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
 NOW = "2026-12-19T12:00:00.000000Z"
@@ -142,7 +143,7 @@ class SQLiteDelegationUseReaderTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "STATE_CONFLICT")
 
     def _inactive_uow(self):
-        from core import SQLiteUnitOfWork
+        from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork
         return SQLiteUnitOfWork(self.db)
 
 
