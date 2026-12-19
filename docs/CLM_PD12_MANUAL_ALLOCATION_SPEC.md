@@ -138,3 +138,16 @@ CLM регистрирует персональные факты A и B отде
 - какая DECIMAL precision/scale family подходит каждому выбранному semantic kind.
 
 Ни DECIMAL(p,s), ни новый enum/каталог, ни DDL этим анализом не утверждаются.
+
+
+## 13. Решение пользователя: точное числовое основание AllocationLine
+
+**Решение для MVP:** каждая AllocationLine обязательно ссылается на одну конкретную ContributionInputValue, принадлежащую её ContributionInput. Самостоятельная договорная величина без соответствующего числового ContributionInputValue в PD-12 MVP не допускается.
+
+Семантический discriminator не дублируется новым enum: используется существующий ContributionInputValue.value_role. В AgreementContributionRule добавляется нормализованное поле allocation_value_role, обязательное при shared_result_allocation_required=TRUE. Каждое правило фиксирует одну роль и один допустимый код unit/currency; выбранный InputValue каждой AllocationLine должен совпадать с обоими параметрами правила.
+
+Качественные ContributionInput без подходящего числового InputValue не включаются в AllocationLine. Для их распределения потребуется отдельное расширение.
+
+Причина: точная привязка обеспечивает происхождение величины и совместимость роли/единицы, а также два независимых лимита признания — по AllocationLine.allocated_value и по исходному ContributionInputValue.value. Allocation при этом не становится ContributionValuation или LedgerEntry.
+
+Это решение не утверждает DECIMAL(p,s) и не разрешает DDL.
