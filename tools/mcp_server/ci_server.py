@@ -45,7 +45,7 @@ class FixedRecordResult(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    actor_user_id: str = Field(pattern=_UUID7_PATTERN)
+    actor_user_id: str = Field(pattern=r"^[0-9a-fA-F]{12}7[0-9a-fA-F]{3}[89aAbB][0-9a-fA-F]{15}$")
     value: str = Field(min_length=1, max_length=200)
 
 
