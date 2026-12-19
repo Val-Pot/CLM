@@ -341,9 +341,14 @@ class ProjectDecisionMutationReferenceTests(unittest.TestCase):
         self.assertEqual(result["status"], "DISAGREED")
 
     def test_not_required_is_terminal(self):
-        row = self.add_participant_row(202, self.decision, self.actor_pp, "NOT_REQUIRED")
+        self.db.execute(
+            """UPDATE project_decision_participants
+               SET acknowledgement_status='NOT_REQUIRED'
+               WHERE project_decision_participant_id=?""", (self.own_row,)
+        )
+        self.db.commit()
         with self.assertRaises(DomainError) as error:
-            self.ref.acknowledge(self.actor, row, "ACKNOWLEDGED", None, "nr-1")
+            self.ref.acknowledge(self.actor, self.own_row, "ACKNOWLEDGED", None, "nr-1")
         self.assertEqual(error.exception.code, "STATE_CONFLICT")
 
     def test_own_row_only(self):
