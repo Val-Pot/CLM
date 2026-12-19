@@ -17,6 +17,7 @@ on:
       - 'tests/governance_decision_command_smoke.py'
       - 'tests/sqlite_physical_spec_parity.py'
       - 'tests/sqlite_allocation_schema_smoke.py'
+      - 'tests/pd12_allocation_decimal_invariant_smoke.py'
       - 'tests/uuid_binary_codec_vectors.py'
       - '.github/workflows/sqlite-schema-check.yml'
       - 'config/acl/**'
@@ -88,6 +89,8 @@ jobs:
           PY
       - name: Run physical specification parity audit
         run: python3 tests/sqlite_physical_spec_parity.py
+      - name: Run PD-12 exact-decimal aggregate invariant probes
+        run: python3 tests/pd12_allocation_decimal_invariant_smoke.py
       - name: Run allocation schema and PD-12 mapping probes
         run: python3 tests/sqlite_allocation_schema_smoke.py
       - name: Run UUIDv7 binary codec reference vectors
