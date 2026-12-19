@@ -771,6 +771,58 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(query.structured_content["marker"], "dto-marker")
 
+    async def test_fixed_command_rejects_endpoint_result_with_undeclared_internal_fields(self):
+        self.command_endpoint.handle = lambda request, actor: {
+            "actor_user_id": actor.actor_user_id.hex(),
+            "value": "safe",
+            "internal_acl_facts": {"permission": "hidden"},
+        }
+        async with await self._with_client("alice-token") as client:
+            result = await client.call_tool(
+                "ci_test.record_fixed",
+                {
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": "input"},
+                },
+            )
+        assert_mcp_tool_error(self, result, "INTERNAL_ERROR")
+
+    async def test_fixed_query_rejects_endpoint_result_with_undeclared_internal_fields(self):
+        from tools.command_layer.query import ReadModel
+
+        self.query_endpoint.handle = lambda request, actor: ReadModel({
+            "actor_user_id": actor.actor_user_id.hex(),
+            "label": "safe",
+            "marker": None,
+            "internal_storage_path": "/private/fixture",
+        })
+        async with await self._with_client("alice-token") as client:
+            result = await client.call_tool(
+                "ci_test.whoami_fixed",
+                {
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
+                    "filters": {},
+                },
+            )
+        assert_mcp_tool_error(self, result, "INTERNAL_ERROR")
+
+    async def test_fixed_command_rejects_endpoint_result_with_unsupported_value(self):
+        from decimal import Decimal
+
+        self.command_endpoint.handle = lambda request, actor: {
+            "actor_user_id": actor.actor_user_id.hex(),
+            "value": Decimal("12.50"),
+        }
+        async with await self._with_client("alice-token") as client:
+            result = await client.call_tool(
+                "ci_test.record_fixed",
+                {
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": "input"},
+                },
+            )
+        assert_mcp_tool_error(self, result, "INTERNAL_ERROR")
+
     async def test_payload_cannot_smuggle_actor_or_permission(self):
         reserved_payloads = [
             {"actor_user_id": self.bob_id.hex()},
