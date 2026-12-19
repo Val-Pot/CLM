@@ -16,7 +16,7 @@ NOW = "2026-12-19T12:00:00.000000Z"
 
 sys.path.insert(0, str(ROOT / "tools/command_layer"))
 
-from tools.command_layer.core import (
+from core import (
     ActorContext, CommandError, CommandExecutionPipeline, LockBackend,
 )
 from tools.command_layer.role_permissions import (
@@ -82,7 +82,7 @@ class SQLiteRoleAssignmentReaderIntegrationTests(unittest.TestCase):
         manifest = json.loads(
             (ROOT / "config/acl/acl-manifest.v1.json").read_text(encoding="utf-8")
         )
-        self.reader = SQLiteRoleAssignmentReader(ApprovedRolePermissionResolver(manifest))
+        self.db.commit()  # leave the connection ready for the command-owned transaction\n        self.reader = SQLiteRoleAssignmentReader(ApprovedRolePermissionResolver(manifest))
         self.actor = ActorContext(self.user)
 
     def tearDown(self):
@@ -147,7 +147,7 @@ class SQLiteRoleAssignmentReaderIntegrationTests(unittest.TestCase):
         self.assertEqual(denied.exception.code, "FORBIDDEN")
 
     def test_reader_requires_active_unit_of_work(self):
-        from tools.command_layer.core import SQLiteUnitOfWork
+        from core import SQLiteUnitOfWork
         uow = SQLiteUnitOfWork(self.db)
         with self.assertRaises(CommandError) as denied:
             self.reader.resolve(uow, self.actor, self.project, "evidence.view", now=NOW)
