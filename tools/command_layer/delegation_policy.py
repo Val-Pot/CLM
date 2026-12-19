@@ -82,9 +82,9 @@ class DelegationPolicy:
             request.project_id, request.delegator_project_id,
         )):
             raise CommandError("INVALID_REQUEST", "Delegation identities and scope must be canonical 16-byte IDs")
-        if request.delegator_object_type is None != (request.delegator_object_id is None):
+        if (request.delegator_object_type is None) != (request.delegator_object_id is None):
             raise CommandError("INVALID_REQUEST", "delegator object scope is incomplete")
-        if request.requested_object_type is None != (request.requested_object_id is None):
+        if (request.requested_object_type is None) != (request.requested_object_id is None):
             raise CommandError("INVALID_REQUEST", "requested object scope is incomplete")
         if request.delegator_object_id is not None and (
             not isinstance(request.delegator_object_id, bytes) or len(request.delegator_object_id) != 16
