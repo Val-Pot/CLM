@@ -108,7 +108,7 @@ Command permission does not imply Query permission. Query access must be evaluat
 | Create ordinary ProjectDecision | Command | `project.decision.create`, Project | READY_FOR_CI_CONTRACT | Snapshot participants; not Governance voting. |
 | View one/list ProjectDecision | Query | `project.decision.view`, Project | READY_FOR_CI_CONTRACT | Does not grant Agreement or Governance access. |
 | Supersede ProjectDecision | Command | `project.decision.create`, Project | READY_FOR_CI_CONTRACT | New immutable record; old decision retained. |
-| Acknowledge/disagree on own decision participant row | Command | `project.decision.acknowledge`, own participant row | READY_FOR_CI_CONTRACT | Not a vote; cannot change decision text or another participant's status. |
+| Acknowledge/disagree on own decision participant row | Command | `project.decision.acknowledge`, own participant row | BLOCKED_DOMAIN | Allowed source states, one-way transition rules and retry/idempotency behavior are not fully specified. The own-row authorization guard is testable independently; do not implement the mutation until the transition contract is fixed. |
 | View ProjectProcessProfileVersion | Query | `project.process_profile.view`, Project | READY_FOR_CI_CONTRACT | Contributor visibility limited to own process needs. |
 | Publish new profile version | Command | `project.process_profile.manage`, Project | READY_FOR_CI_CONTRACT | Immutable published version; author/time/reason; validate rule compatibility. |
 | Explicitly reassign unfinished Input to profile version | Command | `project.process_profile.manage`, Project | CONDITIONAL | Atomic close/open assignment; check completed stages, review locks and agreement-rule compatibility. |
@@ -172,11 +172,12 @@ Command permission does not imply Query permission. Query access must be evaluat
 
 ## 6. First CI vertical slice recommendation
 
-**Recommended first slice: ordinary ProjectDecision lifecycle**, consisting of:
+**First CI slice: ProjectDecision creation and independent read.** It consists of:
 1. `project.decision.create` — create immutable decision and participant snapshot;
-2. `project.decision.view` — read one/list within Project scope;
-3. `project.decision.acknowledge` — participant acknowledges or disagrees only with their own snapshot row;
-4. supersession via a new `project.decision.create` command referencing the predecessor.
+2. `project.decision.view` — read one/list within Project scope, with independently resolved access;
+3. own-participant authorization guard contract for the future acknowledgement command, without mutating acknowledgement state yet.
+
+The state-changing acknowledgement command and supersession are the next increments, after their transition/retry rules are made explicit. The existing status values alone do not define the full command contract.
 
 Why this slice:
 - the command names and permission codes are explicit in the ACL matrix;
@@ -190,13 +191,17 @@ This recommendation is a sequencing proposal, not a change to MVP scope or ACL. 
 ## 7. Explicit blockers before further executable business fixtures
 
 1. **Physical parity:** admitted subject scope is 56 entities; row-level column/key/FK/CHECK/index/trigger and command/write-path reconciliation is still open. SQLite presence does not establish Physical ER approval.
-2. **ProjectDecision storage contract:** the current MySQL column-spec document lists `UNIQUE(supersedes_decision_id)` as a constraint, while the current SQLite `project_decisions` definition does not contain the corresponding UNIQUE constraint. This is a concrete parity item to reconcile; do not silently assume the SQLite schema is authoritative. Also confirm exact acknowledgement transitions and audit/idempotency semantics before writing a concrete handler fixture.
+2. **ProjectDecision storage contract:** `UNIQUE(supersedes_decision_id)` in the MySQL column-spec document is explicitly conditional — only if a single linear successor chain is confirmed. The current SQLite omission is therefore not yet a proven parity defect. Keep the uniqueness rule open rather than forcing it into SQLite. Acknowledgement transitions and retry/idempotency semantics also need explicit definition.
 3. **ACL seed:** role→permission grants are not to be guessed. Use the approved mapping only after verifying its current canonical seed matrix and validator.
 4. **Query visibility:** several stage and Agreement/Evidence/Delegation read policies remain incomplete. Keep these queries deny-by-default until specified.
 5. **Contribution pipeline:** implement only after command-specific permission, stage prerequisites, lock set, conflict checks, audit and idempotency are verified against the command matrix and domain specs.
 6. **Allocation / correction closure:** do not infer allocation write semantics from generic Contribution operations; PD-12/PT-03 rules and concurrency evidence are required.
 7. **MySQL:** SQLite CI cannot establish InnoDB lock/race safety. MySQL 8.4 two-session tests remain a separate later gate.
 
-## 8. Next execution step
+## 8. CI reference progress and next execution step
 
-Inspect the current ProjectDecision / ProjectDecisionParticipant physical mapping, scenario requirements and ACL rows; then add the smallest Python CI reference tests for create → independent read → own acknowledgement, including cross-Project denial, wrong-user denial, duplicate/invalid state handling and transaction rollback. Do not add production handlers, DDL, migrations, or role seed assumptions.
+Added `tests/project_decision_command_query_contract_test.py` for the first slice: atomic creation of ProjectDecision + participant snapshot + AuditEvent, rejection of cross-Project participants with rollback, exact create permission, independent read permission and Project isolation. The test uses explicit in-memory fixture grants; it does not promote or assume the candidate role seed mapping.
+
+The test deliberately does not implement acknowledgement mutation or supersession. Before those increments, define acknowledgement source/target transitions, whether same-outcome retry is idempotent, audit event semantics, and whether a predecessor may have more than one successor. The MySQL unique-successor note is conditional, not an approved invariant.
+
+Do not add production handlers, DDL, migrations, or role seed assumptions.
