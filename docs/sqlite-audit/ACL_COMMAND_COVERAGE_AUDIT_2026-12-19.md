@@ -275,3 +275,34 @@ CI evidence:
 - ACL discovery suite: 61 tests, all passed.
 
 No role grant was approved, no ACL manifest or seed status changed, and no production Delegation adapter, DDL or migration was added. SQLite/no-op lock fixtures do not establish InnoDB concurrency safety.
+
+
+## 14. Delegation eligibility policy reference
+
+Added a separate CI-only policy evaluator:
+
+- `tools/command_layer/delegation_policy.py`
+- `tests/acl/test_delegation_policy.py`
+
+The evaluator reads the existing `delegation` section of `config/acl/acl-manifest.v1.json`. The manifest currently identifies exactly one transferable permission code: `contribution_input.create_for_other`. It also requires direct permission held by the delegator, prohibits self-delegation and subdelegation, prohibits scope widening, and requires validity checks on every use.
+
+Tests cover:
+- the exact transferable-permission allowlist (no other permission is transferable);
+- Project scope equality;
+- object scope preservation and narrowing, with widening or changing a delegator's object scope denied;
+- self-delegation and subdelegation denial;
+- direct permission requirement;
+- unknown and non-transferable permission denial;
+- required, positive validity interval and expiry;
+- repeated validity check at use time;
+- incomplete object scope rejection.
+
+**Critical distinction:** the policy evaluator checks whether a proposed Delegation satisfies the manifest's transfer constraints. It does not prove that the delegator currently has an effective grant. The `delegator_has_direct_permission` input must be supplied by a trusted authorization resolver. In the current ACL manifest, the role mappings for both `delegation.manage` and `contribution_input.create_for_other` remain candidate/unapproved; therefore no Project role can currently create a real Delegation through the approved role resolver. The policy-positive tests are isolated reference tests, not a production authorization grant.
+
+CI evidence:
+- Policy test commit: `ae41a22bbbbf919bd7444bca7131d930af2a91a3` (initial run exposed an object-scope pair validation defect).
+- Corrected implementation commit: `d4e6c618e1bf53f51650fc88516d5c34d502cab9`.
+- Run #406: [SQLite schema validation](https://github.com/Val-Pot/CLM/actions/runs/50527300967) — SUCCESS.
+- ACL discovery suite: 75 tests, all passed.
+
+No ACL grant approval, manifest/seed promotion, production Delegation lifecycle, DDL, or migration was performed. SQLite/no-op lock tests do not establish MySQL/InnoDB concurrency safety.
