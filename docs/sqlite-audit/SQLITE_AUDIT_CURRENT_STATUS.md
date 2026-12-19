@@ -1,39 +1,39 @@
 # CLM SQLite audit — current status
 
-> **Superseding status note — 2026-12-19:** The historical body below has not yet been reconciled with the latest branch state. In particular, its inventory counts (55 tables / 454 columns), workflow evidence (#211), and residual list predate later ValueRole/UnitCode and Project lifecycle work. Do not use those figures as current. The current schema at this branch contains **58 CREATE TABLE statements** (verified directly from `db/sqlite/schema.sql`). The latest recorded Project lifecycle CI run #264 (run ID `50493134546`, commit `6574c60e04d0bc4b9b29bd502ed5c55b5a96d285`) passed its `validate` job, including eight Project lifecycle tests. This does not by itself establish full SQLite audit completion.
+> **Reconciled inventory — 2026-12-19:** Current schema inventory is recorded in [`SQLITE_SCHEMA_INVENTORY_2026-12-19.md`](SQLITE_SCHEMA_INVENTORY_2026-12-19.md). Direct parsing of `db/sqlite/schema.sql` found 58 tables, 471 column declarations, 160 REFERENCES clauses, 567 CHECK expressions, 49 explicit indexes and 31 triggers. This supersedes the historical inventory values retained in older sections below.
 
-> The authoritative prioritized residual work and evidence classification are now tracked in [`docs/CLM_PHYSICAL_ER_EXIT_BLOCKERS_MYSQL.md`](../CLM_PHYSICAL_ER_EXIT_BLOCKERS_MYSQL.md). Reconcile this historical report against that register before using any older count or PASS claim.
+> The authoritative prioritized residual work and evidence classification are tracked in [`docs/CLM_PHYSICAL_ER_EXIT_BLOCKERS_MYSQL.md`](../CLM_PHYSICAL_ER_EXIT_BLOCKERS_MYSQL.md). The inventory pass partially closes B-01; cross-document reconciliation remains open.
 
-**Date:** 2026-12-17  
+**Date:** 2026-12-19  
 **Repository:** `Val-Pot/CLM`  
 **Branch:** `physical/mysql-design`  
-**Status:** broad structural and semantic suite passing; final audit is **not complete**.
-
-This document is the current status authority. Earlier per-pass notes below retain historical run counts and should not be read as current inventory after GD-05.
+**Status:** SQLite derivative checks have passing evidence, but the Physical ER / SQLite audit is **not complete**.
 
 ## 1. Current SQLite derivative inventory
 
-Verified against `db/sqlite/schema.sql` at the current branch state:
-
 | Metric | Current count |
 |---|---:|
-| SQLite tables | 55 |
-| Physical specification tables | 54 |
-| Subject tables in catalogue | 53 |
-| Supporting reference tables | 1 (`balance_types`) |
-| Additional SQLite technical table | 1 (`review_lock_registry`) |
-| Foreign-key declarations | 153 |
-| CHECK expressions / column checks | 552 |
-| Explicit indexes | 47 |
-| Triggers | 27 |
+| CREATE TABLE statements | 58 |
+| Declared columns across tables | 471 |
+| REFERENCES clauses | 160 |
+| CHECK expressions | 567 |
+| Explicit CREATE INDEX statements | 49 |
+| CREATE TRIGGER statements | 31 |
+| CREATE VIEW statements | 0 |
+| Subject tables in 53-row catalogue | 53 |
+| Supporting reference tables | 3 (`balance_types`, `value_roles`, `unit_codes`) |
+| Additional technical table | 1 (`review_lock_registry`) |
+| Candidate logical table present in SQLite | 1 (`project_status_transitions`) |
 | Source physical columns checked by parity script | 454 |
 | NULL / NOT NULL declarations checked | 454 |
-| BINARY(16) UUID columns | 212 |
-| DECIMAL source columns mapped to TEXT | 13 |
+| BINARY(16) UUID columns in parity scope | 212 |
+| DECIMAL source columns mapped to TEXT in parity scope | 13 |
 
-The 54 physical specification tables comprise 53 subject tables plus `balance_types`. The 55th SQLite table is the technical `review_lock_registry`. `balances` remains a derived VIEW / optional cache, not a base table. The 27 triggers include 10 strict append-only guards, 8 result-immutability guards, 8 GovernancePolicy/Decision lifecycle guards and 1 GovernanceDecision options guard.
+The 58 tables classify as 53 subject tables + three supporting reference tables + one technical lock table + one candidate ProjectStatusTransition table. The four newer logical entities remain outside the 53-row subject catalogue; only `project_status_transitions` is present in SQLite. `self_attestations`, `shared_result_allocations` and `shared_result_allocation_lines` are absent.
 
-GD-05 adds `governance_decision_rounds`; the physical ER catalogue and coverage checkpoint have been reconciled to include it.
+The 454 parity fields are the five primary source-specification documents' declared scope, not the total number of SQLite columns. The additional 17 declarations are 10 ProjectStatusTransition + 3 ValueRole + 4 UnitCode columns.
+
+The 49 explicit indexes reconcile as 42 secondary access-path indexes + 7 conditional/expression/generated-key UNIQUE indexes. The prior index matrix's 47 count is superseded; see `INDEX_ACCESS_PATH_MATRIX.md`. The 31 trigger count is syntactic and does not prove complete invariant coverage.
 
 ## 2. Existing executable checks
 
