@@ -249,7 +249,6 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
     def test_create_commits_decision_snapshot_and_audit_atomically(self):
         decision_id = uid(51)
         self.command_dispatcher.dispatch(
-            self.db,
             CommandRequest("project.decision.create", self.project, self.request(decision_id)),
             self.actor,
         )
@@ -273,7 +272,7 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
         request = self.request(decision_id, [self.actor_participant, self.outsider_participant])
         with self.assertRaises(CommandError) as failure:
             self.command_dispatcher.dispatch(
-                self.db, CommandRequest("project.decision.create", self.project, request), self.actor
+                CommandRequest("project.decision.create", self.project, request), self.actor
             )
         self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
         self.assertEqual(self.db.execute(
