@@ -204,6 +204,7 @@ class AuthorizationFacts:
 
     user_active: bool
     participant_active: bool
+    participant_id: bytes
     participant_user_id: bytes
     participant_project_id: bytes
     direct_grant_valid: bool
@@ -239,6 +240,7 @@ class AuthorizationGuard:
         canonical_uuid_bytes(project_id)
         if not permission_code or not isinstance(permission_code, str):
             raise CommandError("INVALID_REQUEST", "exact permission code is required")
+        canonical_uuid_bytes(facts.participant_id)
         canonical_uuid_bytes(facts.participant_user_id)
         canonical_uuid_bytes(facts.participant_project_id)
         canonical_uuid_bytes(facts.grant_project_id)
@@ -254,11 +256,8 @@ class AuthorizationGuard:
             if subject_participant_id is None:
                 raise CommandError("INVALID_REQUEST", "subject participant is required")
             canonical_uuid_bytes(subject_participant_id)
-            if subject_participant_id != facts.participant_user_id and subject_participant_id != getattr(facts, "participant_id", None):
-                # The trusted facts adapter should supply the participant identity separately
-                # when own-subject checks are needed; see subject_user_id below.
-                if getattr(facts, "subject_user_id", None) != actor.actor_user_id:
-                    raise CommandError("FORBIDDEN", "own-subject permission cannot target another participant")
+            if subject_participant_id != facts.participant_id:
+                raise CommandError("FORBIDDEN", "own-subject permission cannot target another participant")
 
         if facts.direct_grant_valid:
             if (facts.grant_project_id != project_id
