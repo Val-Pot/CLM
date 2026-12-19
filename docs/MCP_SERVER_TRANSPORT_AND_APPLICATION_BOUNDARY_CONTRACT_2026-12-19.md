@@ -369,3 +369,10 @@ No IdP, issuer, token profile, OAuth client policy, scope set, mapping schema, d
 
 
 The dated identity-provider candidate comparison is maintained in `docs/IDENTITY_PROVIDER_OPTIONS_COMPARISON_2026-12-19.md` (research only; no provider selected).
+
+
+## 20. Identity-provider PoC plan
+
+The controlled Clerk-versus-Auth0 comparison protocol is specified in `docs/CLM_MCP_IDENTITY_PROVIDER_POC_PLAN_2026-12-19.md`. It requires RFC 9728 discovery, public-client PKCE, RFC 8707 resource binding, exact audience verification, and independent CLM identity/ACL checks.
+
+The PoC is not yet executed. It requires disposable provider tenants, an approved HTTPS test resource URL, and the intended MCP clients. No production provider or tool is approved.
