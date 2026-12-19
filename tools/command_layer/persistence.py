@@ -19,16 +19,43 @@ class UnitOfWork(Protocol):
 
     def executemany(self, statement: str, parameters: Iterable[Any]) -> Any: ...
 
+ 
+
+@runtime_checkable
+class TransactionalUnitOfWork(UnitOfWork, Protocol):
+    """Adapter-owned transaction control; never passed to handlers or repositories."""
+
     def _commit(self) -> None: ...
 
     def _rollback(self) -> None: ...
+
+
+class UnitOfWorkAccess:
+    """Restricted statement capability exposed to application callbacks."""
+
+    __slots__ = ("__transaction",)
+
+    def __init__(self, transaction: TransactionalUnitOfWork):
+        if not isinstance(transaction, TransactionalUnitOfWork):
+            raise TypeError("transactional Unit of Work is required")
+        self.__transaction = transaction
+
+    @property
+    def active(self) -> bool:
+        return self.__transaction.active
+
+    def execute(self, statement: str, parameters: Any = ()) -> Any:
+        return self.__transaction.execute(statement, parameters)
+
+    def executemany(self, statement: str, parameters: Iterable[Any]) -> Any:
+        return self.__transaction.executemany(statement, parameters)
 
 
 @runtime_checkable
 class UnitOfWorkFactory(Protocol):
     """Creates a fresh Unit of Work for one command execution."""
 
-    def begin(self) -> ContextManager[UnitOfWork]: ...
+    def begin(self) -> ContextManager[TransactionalUnitOfWork]: ...
 
 
 @runtime_checkable
@@ -55,10 +82,10 @@ class ReadOnlySessionFactory(Protocol):
 class CallableUnitOfWorkFactory:
     """Small adapter for a callable returning a context-managed Unit of Work."""
 
-    def __init__(self, factory: Callable[[], ContextManager[UnitOfWork]]):
+    def __init__(self, factory: Callable[[], ContextManager[TransactionalUnitOfWork]]):
         if not callable(factory):
             raise TypeError("Unit of Work factory must be callable")
         self._factory = factory
 
-    def begin(self) -> ContextManager[UnitOfWork]:
+    def begin(self) -> ContextManager[TransactionalUnitOfWork]:
         return self._factory()
