@@ -1264,3 +1264,10 @@ PT-03 is not expanded. The existing Project serialization anchor is the first lo
 The same Project anchor protects the separate aggregates: sum of lines ≤ Allocation.total_value; active recognition from a line ≤ line.allocated_value; active recognition from the referenced InputValue ≤ InputValue.value. The last two caps are independent. No new typed lock resource is needed for AllocationLine because it is immutable after confirmation and all mutations/recognition commands serialize on the Project anchor; its row is read after the anchor and InputValue locks.
 
 This does not by itself close WorkLogCorrection dependency semantics for AllocationLine. If a WorkLogCorrection changes a downstream Measurement/ContributionInputValue basis used by an AllocationLine, correction handling must explicitly decide whether the Allocation is unaffected, requires review, or must be superseded. Until that semantic dependency is resolved, do not claim full PT-03 dependency closure for PD-12.
+
+
+## PD-12 correction dependency — resolved
+
+A WorkLogCorrection does not directly modify ContributionInputValue or Allocation/AllocationLine. WorkLog evidence correction and numeric InputValue amendment are separate operations. A numeric InputValue referenced by a CONFIRMED AllocationLine is immutable; a corrected value is a new InputValue and the old row remains historical.
+
+Correction review discovers all AllocationLines referencing InputValues belonging to affected ContributionInputs. The Reviewer explicitly records whether the referenced InputValue remains valid. If valid, the Allocation remains unchanged. If invalidated, review cannot close until all affected effective CONFIRMED Allocations are superseded or withdrawn. Replacement Allocation versions must use valid InputValues and satisfy all three PD-12 caps. No automatic reallocation occurs. This decision is recorded as correction-level audit metadata, not a seventh review stage or a new PT-03 lock resource. All commands use the Project serialization anchor.
