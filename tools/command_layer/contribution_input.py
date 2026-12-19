@@ -2,7 +2,13 @@
 from dataclasses import dataclass
 import json
 
-from core import CommandError, UnitOfWorkRepository, _is_pipeline_authorized_context
+try:
+    from .core import CommandError, UnitOfWorkRepository, _is_pipeline_authorized_context
+except ImportError:
+    try:
+    from .core import CommandError
+except ImportError:
+    from core import CommandError, UnitOfWorkRepository, _is_pipeline_authorized_context
 
 
 @dataclass(frozen=True)
