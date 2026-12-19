@@ -234,3 +234,76 @@ def authorize_delegated_use(
         object_type=request.object_type,
         object_id=request.object_id,
     )
+
+
+class SQLiteDelegationUseReader:
+    """CI-only reader for persisted Delegation facts inside an active Unit of Work."""
+
+    def __init__(self, direct_permission_resolver):
+        if not callable(direct_permission_resolver):
+            raise ValueError("direct permission resolver is required")
+        self._direct_permission_resolver = direct_permission_resolver
+
+    def resolve(
+        self, uow, *, actor_user_id: bytes, delegation_id: bytes,
+        permission_code: str, project_id: bytes, subject_participant_id: bytes,
+        object_type: str | None, object_id: bytes | None, now: str,
+    ) -> DelegationUseDecision:
+        if not getattr(uow, "active", False):
+            raise CommandError("STATE_CONFLICT", "Delegation reader requires an active Unit of Work")
+        row = uow.execute(
+            """
+            SELECT d.delegation_id, d.project_id, d.delegator_participant_id,
+                   d.delegate_user_id, d.permission_code, d.object_type, d.object_id,
+                   d.valid_from, d.valid_to, d.status, d.revoked_at,
+                   pp.project_id, pp.user_id, pp.status, pp.left_at,
+                   delegate.status
+              FROM delegations d
+              JOIN project_participants pp
+                ON pp.project_id = d.project_id
+               AND pp.project_participant_id = d.delegator_participant_id
+              JOIN users delegate ON delegate.user_id = d.delegate_user_id
+             WHERE d.delegation_id = ?
+            """,
+            (delegation_id,),
+        ).fetchall()
+        if len(row) != 1:
+            raise CommandError("FORBIDDEN", "Delegation not found or ambiguous")
+        (
+            stored_id, stored_project, delegator_participant, delegate_user,
+            stored_permission, stored_object_type, stored_object_id,
+            valid_from, valid_to, status, revoked_at, participant_project,
+            delegator_user, participant_status, left_at, delegate_status,
+        ) = row[0]
+        if valid_to is None:
+            raise CommandError("FORBIDDEN", "Delegation must have a finite expiry")
+        direct = self._direct_permission_resolver(
+            uow=uow, delegator_user_id=delegator_user,
+            project_id=stored_project, permission_code=stored_permission,
+        )
+        request = DelegationUseRequest(
+            delegation_id=stored_id,
+            project_id=stored_project,
+            delegator_participant_id=delegator_participant,
+            delegator_project_id=participant_project,
+            delegator_user_id=delegator_user,
+            delegate_user_id=delegate_user,
+            actor_user_id=actor_user_id,
+            permission_code=stored_permission,
+            object_type=stored_object_type,
+            object_id=stored_object_id,
+            requested_project_id=project_id,
+            requested_subject_participant_id=subject_participant_id,
+            requested_object_type=object_type,
+            requested_object_id=object_id,
+            status=status,
+            revoked_at=revoked_at,
+            valid_from=valid_from,
+            valid_to=valid_to,
+            delegator_participant_active=(participant_status == "ACTIVE" and left_at is None),
+            delegate_user_active=(delegate_status == "ACTIVE"),
+            delegator_has_current_direct_permission=(direct is True),
+        )
+        if stored_permission != permission_code:
+            raise CommandError("FORBIDDEN", "Delegation permission does not match command")
+        return authorize_delegated_use(request, now=now)
