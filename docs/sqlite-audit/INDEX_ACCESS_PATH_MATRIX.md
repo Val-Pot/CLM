@@ -13,7 +13,7 @@ For every candidate, the audit checked that:
 2. every indexed column exists;
 3. the exact ordered column list was not already covered by a PK, UNIQUE key, or existing index as a leftmost prefix.
 
-All 41 candidates passed those structural checks and were added as named `ix_*` indexes. The semantic smoke test asserts their presence and exact column order through `PRAGMA index_list` and `PRAGMA index_info`.
+All 41 original candidates passed those structural checks and were added as named `ix_*` indexes. A later Project lifecycle addition introduced one further secondary index and one conditional UNIQUE index; see the current reconciliation below. The semantic smoke test asserts their presence and exact column order through `PRAGMA index_list` and `PRAGMA index_info`.
 
 ## Index matrix
 
@@ -72,7 +72,7 @@ All 41 candidates passed those structural checks and were added as named `ix_*` 
 
 ## Decision
 
-**ADD TO SQLITE DERIVATIVE:** all 41 explicitly stated index candidates.  
+**ADD TO SQLITE DERIVATIVE:** all 41 original explicitly stated index candidates.  
 **COVERED:** none of these exact ordered candidate keys was covered by an existing key/index at the time of audit.  
 **DEFER:** final MySQL index selection and query-plan tuning until representative SQL and MySQL 8.4 test environment are available.
 
@@ -92,4 +92,4 @@ The SQLite derivative also uses five explicit UNIQUE indexes for conditional or 
 
 These are integrity indexes, not additional secondary query-path candidates in the 41-row matrix. GD-05 adds `ux_governance_decision_round_open`, a generated nullable unique key enforcing one OPEN round per GovernanceDecision. The MySQL 8.4 equivalents must be designed and tested separately; SQLite partial/expression UNIQUE syntax is not mechanically portable.
 
-**Current explicit index count:** 41 secondary access-path indexes + 6 conditional/expression/generated-key UNIQUE indexes = 47.
+**Current explicit index count at the 2026-12-19 schema inventory:** 42 secondary access-path indexes + 7 conditional/expression/generated-key UNIQUE indexes = 49. The two additions beyond the previous 47 are `ix_project_status_transition_history` (secondary access path) and `uq_project_status_transition_request` (conditional/idempotency uniqueness). The Project lifecycle indexes are not yet backed by representative workload SQL/EXPLAIN evidence. The original 41-row matrix remains the legacy baseline; this updated count is structural reconciliation, not a completed workload review.
