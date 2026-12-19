@@ -90,3 +90,21 @@ The detailed follow-up passes are recorded in `PHYSICAL_ER_FK_RELATION_RECONCILI
 The §18 pass explicitly retains the WorkLogMeasurement full-inclusion uniqueness gap, WorkLog/Correction/ReviewItem/ReviewerAssignment/LedgerCorrection lifecycle protection gaps, BalanceType status-domain question, PT-02 numeric domains, and the deferred AllocationLine field in ContributionSource. It also distinguishes command-level predicates from row-local schema enforcement and MySQL-only concurrency requirements.
 
 These passes do not close B-02: a consolidated 53-row disposition and all unresolved decisions are still required. The baseline counts (460 spec rows, 454 parity inventory, 471 SQLite columns) remain historical inventory facts and are not changed by the later family-level analysis.
+
+
+## 7. Updated disposition of the six baseline field rows — 2026-12-19
+
+Following the owner's explicit admission of Allocation into MVP and confirmation of PD-12 semantics, the six prior dispositions are now:
+
+| Table | Field | Updated disposition |
+|---|---|---|
+| `agreement_contribution_rules` | `shared_result_allocation_required` | REQUIRED — add to SQLite and include in expanded parity inventory |
+| `agreement_contribution_rules` | `allocation_unit_or_currency` | REQUIRED — add to SQLite and include in expanded parity inventory |
+| `agreement_contribution_rules` | `allocation_value_role` | REQUIRED — add to SQLite and include in expanded parity inventory |
+| `agreement_contribution_rules` | `full_allocation_required` | REQUIRED — add to SQLite and include in expanded parity inventory |
+| `contribution_sources` | `shared_result_allocation_line_id` | REQUIRED nullable lineage FK to admitted AllocationLine; add to SQLite and parity inventory |
+| `work_log_correction_reviewer_assignments` | `active_correction_id` | INTENTIONAL PLATFORM EQUIVALENCE — SQLite partial UNIQUE index is the implementation; MySQL generated nullable key remains a target-platform equivalent to verify |
+
+The first five are no longer pending product-scope decisions. They are engineering implementation/reconciliation gaps. The final row is not a missing SQLite field and must not be added as a generated column merely to mirror MySQL syntax.
+
+The baseline 454-field parity count is superseded once the five required fields are added to the executable derivative and validator. B-02 remains OPEN until the expanded parity and all table/constraint/command reconciliation passes.
