@@ -84,6 +84,25 @@ class RepositoryAccessContractTests(unittest.TestCase):
         self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM records").fetchone()[0], 0)
 
+    def test_command_handler_receives_no_transaction_control(self):
+        observed = {}
+
+        def handler(context):
+            observed["has_commit"] = hasattr(context.unit_of_work, "_commit")
+            observed["has_rollback"] = hasattr(context.unit_of_work, "_rollback")
+            context.unit_of_work.execute(
+                "INSERT INTO records(value) VALUES (?)", ("handler-write",)
+            )
+            return "ok"
+
+        self.assertEqual(self.run_authorized(handler), "ok")
+        self.assertFalse(observed["has_commit"])
+        self.assertFalse(observed["has_rollback"])
+        self.assertEqual(
+            self.db.execute("SELECT value FROM records").fetchall(),
+            [("handler-write",)],
+        )
+
     def test_repositories_have_no_transaction_lifecycle_or_connection_api(self):
         def handler(context):
             read = ReadRepository(context.unit_of_work)
