@@ -746,3 +746,163 @@ This pass compares the current SQLite table definitions, indexes and trigger inv
 | governance_random_draws | MATCH base/immutability; GAP candidate/selection/algorithm contract |
 
 This pass is limited to this table family and does not complete the 53-table row-level reconciliation. It does not change SQLite schema, close B-02, or establish MySQL 8.4 compatibility/concurrency. All candidate and command-level dispositions remain visible for subsequent closure.
+
+
+## 18. WorkLog / Review, Recognition and Ledger — row-level family pass
+
+This pass inspects the current SQLite definitions for the WorkLog/review and Recognition/Ledger families against their two primary physical specifications and the Integrity Matrix. It distinguishes row-local declarative checks from mandatory command-level predicates. No schema changes were made.
+
+### 18.1. WorkItem and WorkLog
+
+**MATCH — base structure and direct scope keys.**
+- WorkItem contains the seven specified columns, PK, UNIQUE(project_id, work_item_id), Project FK and creator FK.
+- WorkLog contains all 14 specified columns, UNIQUE(project_id, work_log_id), same-Project WorkItem and ProjectParticipant composite FKs, and the same-participant ContributionInput FK.
+- ended_at >= started_at is checked; quantity requires unit when quantity is present.
+- status is closed to ACTIVE/CANCELLED/SUPERSEDED.
+- Five candidate access indexes are present for participant/time, Input, WorkItem, creator/time and status/time.
+
+**GAP / NEEDS DECISION — WorkLog immutability and author update boundary.**
+- The specification prohibits physical deletion and permits pre-downstream updates only by the WorkLog author, atomically with WorkLogRevision. The inspected trigger inventory has no WorkLog UPDATE/DELETE guard.
+- The relational schema does not prove created_by_user_id equals the User of project_participant_id, nor that only that author can update before downstream lock. Define mandatory command/DB-principal boundary and negative tests for direct UPDATE/DELETE, wrong actor, missing revision and update-after-lock. A blanket no-UPDATE trigger would be incompatible with permitted pre-lock edits unless the write mechanism is redesigned.
+
+**GAP / NEEDS DECISION — numeric domain.**
+- quantity is stored as TEXT in SQLite with only “unit required when quantity is present”. Canonical decimal syntax, positivity/sign, scale and magnitude are not constrained. PT-02 owns this domain.
+
+**COMMAND-LEVEL.**
+- WorkLog/Input/Participant/Project identity and creator-user equality beyond the available FKs; downstream lock detection; and the atomic WorkLog + Revision write remain command predicates.
+
+### 18.2. WorkLogMeasurement
+
+**MATCH — pair identity and references.**
+- PK, UNIQUE(work_log_id, measurement_record_id), both parent FKs and positive-if-present included_quantity CHECK are present.
+- Reverse access index (measurement_record_id, work_log_id) is present.
+
+**GAP / NEEDS DECISION — full inclusion uniqueness.**
+- No partial UNIQUE index or generated nullable active key limits one NULL included_quantity row per WorkLog. The specification explicitly says NULL means full inclusion and prohibits any other link for that WorkLog.
+- Current pair uniqueness does not enforce this. This is the previously identified concrete gap. Decide SQLite equivalent plus MySQL generated-key design, or explicitly assign enforcement to a mandatory serialized measurement-link command with positive/negative concurrency tests. The command must also prohibit mixing NULL/full and partial rows.
+
+**COMMAND-LEVEL.**
+- Same Project/Participant/Input between WorkLog and MeasurementRecord; partial included_quantity sum cap; full/partial mutual exclusion; and prohibition on adding links after MeasurementRecord fixation require the Project/WorkLog serialization protocol and current reads.
+- included_quantity precision/scale/magnitude remains PT-02.
+
+### 18.3. WorkLogRevision and WorkLogCorrection
+
+**MATCH — revision base shape.**
+- WorkLogRevision has the seven specified fields; previous_values is valid JSON object; change_type is UPDATE/CANCEL.
+- UPDATE/DELETE triggers make WorkLogRevision append-only.
+
+**GAP / NEEDS DECISION — WorkLogCorrection lifecycle/history protection.**
+- WorkLogCorrection has the specified 11 columns, same-Project source/replacement composite FKs, unique source and replacement identities, REPLACE/CANCEL shape, closed review-status domain and paired reviewer/time checks.
+- No UPDATE/DELETE trigger exists for WorkLogCorrection. Yet review workflow must permit controlled status progression and final reviewed_by/reviewed_at, while preserving correction identity, source/replacement, type, reason, actor and corrected_at. Define field-level allowed transitions and post-terminal immutability, or mandatory command/DB boundary with negative tests. Physical DELETE must be prohibited.
+- Correction's actor must equal source WorkLog creator; replacement WorkLog must preserve Project/Participant/Input/creator; source must be ACTIVE and downstream-locked. These remain command predicates, not proven by current FKs/CHECKs.
+
+### 18.4. WorkLogCorrectionReviewItem
+
+**MATCH — stage shape and duplicate identity protections.**
+- All specified source/replacement typed FK columns, decision/rationale/reviewer fields and row-local stage/decision checks are present.
+- Six UNIQUE(work_log_correction_id, source_<stage>_id) constraints prevent duplicate source items per stage (NULLs in other stage columns remain allowed).
+- Expression UNIQUE index `ux_review_item_stage_level` limits stage-level items with all source IDs NULL to one per Correction/stage.
+- CHECKs tie stage_code to the permitted source and replacement columns; REVISED requires source and replacement; NO_CHANGE_REQUIRED requires source, no replacement and rationale; NOT_APPLICABLE/NO_EXISTING_RESULT require no source/replacement; decision and reviewer/time are paired.
+
+**GAP / NEEDS DECISION — ReviewItem lifecycle/history protection.**
+- No UPDATE/DELETE trigger exists. The workflow requires mutable pending items followed by a recorded decision; after decision, the decision and its source/replacement lineage must not be rewritten. Define exact mutable fields before decision, immutable fields after decision, allowed one-time transition, and deletion prohibition. Or document a mandatory command/DB boundary and test every direct write path.
+- Stage-level completeness (exactly six stage rows when review is applicable), same-Project typed source/replacement chain, supersedes relationships, and LedgerCorrection.source_entry_id equality are not proven by local CHECKs/FKs. They remain review commands with required positive/negative tests.
+
+### 18.5. ReviewerAssignment and ReviewLockRegistry
+
+**MATCH — base shape and active uniqueness.**
+- ReviewerAssignment has all specified fields, same-Project composite FKs to Correction and reviewer/assigner/revoker Participants, all-or-none revocation metadata and revoked_at > assigned_at.
+- Partial UNIQUE index `ux_reviewer_assignment_active_correction` on work_log_correction_id WHERE revoked_at IS NULL enforces at most one active reviewer assignment per Correction.
+- ReviewLockRegistry resource whitelist and discriminator-to-exactly-one-typed-ID CHECK are present; typed resource FKs and partial UNIQUE active-resource key `ux_review_lock_active_resource` are present.
+
+**GAP / NEEDS DECISION — ReviewerAssignment history mutation.**
+- No trigger prevents deletion or rewriting assignment identity/assigned_at/assigner/reason; no trigger restricts revocation to the specified one-time transition. The partial UNIQUE index enforces only one current row, not historical immutability. Define permitted revocation-only UPDATE and no-DELETE guard, or mandatory command/DB boundary with negative tests.
+- Active reviewer role, authority, actor identity, CO-02 and correction state are command/ACL predicates.
+
+**COMMAND-LEVEL / NOT TESTABLE IN SQLITE.**
+- ReviewLockRegistry typed columns and resource whitelist are structurally present, but the schema does not prove complete transitive dependency closure, all lock rows are acquired atomically, retained through pending review, or released atomically on terminal close/rollback.
+- Project anchor serialization, canonical lock order, InnoDB current reads, deadlock/retry and race freedom require MySQL 8.4 two-session tests. Existing SQLite relational/process probes do not establish these properties.
+
+### 18.6. Verification, Acceptance and Contribution
+
+**MATCH — result lifecycle and lineage.**
+- VerificationRecord and Acceptance have candidate keys scoped to ContributionInput, composite same-Input supersedes FKs, unique predecessor keys and self-reference guards.
+- Their closed result/status domains and Acceptance parameters_json root-object check are present.
+- Contributions have same-Project Participant FK, ContributionType FK, scoped candidate keys, same-Project/Participant/Type supersedes FK, unique predecessor and closed ACTIVE/SUPERSEDED/WITHDRAWN status.
+- Existing status-only UPDATE triggers and no-DELETE triggers protect VerificationRecord, Acceptance and Contribution payloads according to their permitted lifecycle.
+
+**COMMAND-LEVEL.**
+- Reviewer/acceptor Participant must belong to the Input Project and actor User must match Participant User. Acceptance self-acceptance prohibition and delegation prohibition are not established by current simple FKs.
+- Contribution recognition requires applicable AgreementContributionRule, positive Acceptance when required, same Project/Participant/Type across sources and source lineage; this is the recognition command contract.
+
+### 18.7. ContributionSource
+
+**MATCH — local quantitative/qualitative shape.**
+- Required contribution_id and contribution_input_id FKs and composite FK to the exact ContributionInputValue are present.
+- CHECK enforces qualitative source (value FK, allocated_value and unit all NULL) versus quantitative source (all three non-NULL).
+
+**DEFERRED CANDIDATE — PD-12 AllocationLine field.**
+- The primary spec includes nullable shared_result_allocation_line_id, mandatory for Allocation-derived recognition. The current SQLite table has no such column and no FK; the candidate AllocationLine table is outside the admitted 53-table subject schema and the Allocation family remains gated by B-03/PD-12.
+- Treat this as an explicit deferred Allocation candidate-scope omission, not an ordinary broken FK. If Allocation enters the admitted Physical ER, add/reconcile the column and same-Project/source/participant/value-role/unit constraints before approval. If excluded from MVP, update the primary spec and candidate disposition explicitly. Do not silently treat the current ContributionSource as fully matching the expanded candidate spec.
+
+**COMMAND-LEVEL.**
+- Same Project/Participant/ContributionType across Contribution and Input; source_role semantics; unit/value_role match; active allocated-value caps per InputValue and (when applicable) AllocationLine; and immutable source lineage require the recognition command and Project serialization anchor.
+- allocated_value numeric domain remains PT-02. The open question whether duplicate Contribution/Input/source_role combinations are allowed remains in the primary spec.
+
+### 18.8. ContributionValuation
+
+**MATCH — base keys and lifecycle.**
+- All ten specified columns, Contribution/AgreementVersion/User/self FKs, unique predecessor and closed ACTIVE/SUPERSEDED/WITHDRAWN status are present.
+- Existing status-only UPDATE and no-DELETE triggers protect payload and lineage.
+
+**COMMAND-LEVEL.**
+- Valuation is allowed only when every source Input has FULL ProfileAssignment; valuation_required must agree across source rules; AgreementVersion must belong to the same Project; superseding versions must preserve basis and unit/currency. These cross-table conditions are not proven by current simple FKs.
+- Amount precision, scale, magnitude and sign remain PT-02.
+
+### 18.9. BalanceType and ContributionLedgerEntry
+
+**MATCH — base shape and append-only ledger.**
+- BalanceType has PK, unique code, name/description/status columns. The current SQLite schema does not close status to ACTIVE/RETIRED; the spec identifies that catalogue but says its exact code list is still to be settled.
+- LedgerEntry has all 15 specified columns, same-Project Participant and optional Contribution composite FKs, BalanceType/User FKs, explicit balance_type_id and quantity/unit XOR amount/currency CHECK.
+- UPDATE/DELETE triggers make LedgerEntry append-only. Four access indexes plus project/participant/time and Contribution/time paths are present.
+
+**GAP / NEEDS DECISION — BalanceType status domain.**
+- The spec says ACTIVE/RETIRED; SQLite only constrains ASCII length and does not enforce this closed domain. Confirm whether these are the final allowed states, then align CHECK and tests. Do not infer an additional status or code list.
+
+**COMMAND-LEVEL / PT-02.**
+- Ledger entry_type-to-sign/dimension compatibility, numeric domains, currency/unit catalogue validity, reason/source_reference semantic rules and balance aggregation are not proven by the XOR CHECK. PT-02 and PT-05 own these definitions.
+- LedgerEntry must not be treated as a direct derivation of entry_type from balance_type; explicit balance_type_id is present as agreed.
+
+### 18.10. ContributionLedgerCorrection
+
+**MATCH — structural legs and same-Project scope.**
+- Correction has source/reversal/optional replacement Entry FKs scoped by project_id; unique source, reversal and replacement legs; self-leg exclusion CHECKs; required reason, actor and timestamp.
+- This guarantees each leg belongs to the same Project as the correction.
+
+**GAP / NEEDS DECISION — correction immutability and exact leg compatibility.**
+- No UPDATE/DELETE guard exists for ContributionLedgerCorrection. The row represents a committed correction and should not be rewritten/deleted; define and enforce append-only behavior.
+- FKs do not prove source/reversal/replacement share Participant, BalanceType and measurement dimension (unit or currency), nor that reversal is a full exact compensating amount. These are required by the agreed full-reversal MVP policy and must be checked by the LedgerCorrection command with PT-02 entry_type/sign matrix.
+- Replacement is optional; repeated correction is allowed only against the current replacement leg. Unique(source_entry_id) alone does not prove source is the currently effective leg. Command-level Project serialization and current read are required.
+
+### 18.11. Family disposition
+
+| Table | Disposition |
+|---|---|
+| work_items | MATCH base structure; COMMAND-LEVEL author/Project ownership |
+| work_logs | MATCH base structure; GAP update/delete and author boundary; COMMAND-LEVEL lock and actor predicates; PT-02 numeric domain |
+| work_log_measurements | MATCH pair/FKs; GAP full-inclusion uniqueness; COMMAND-LEVEL sum, mixing, same-Project/Participant and post-fixation |
+| work_log_revisions | MATCH JSON/shape; append-only triggers present; COMMAND-LEVEL atomic WorkLog+Revision |
+| work_log_corrections | MATCH row shape/FKs; GAP field-level lifecycle immutability/delete prohibition; COMMAND-LEVEL source/replacement identity |
+| work_log_correction_review_items | MATCH stage/decision shape and uniqueness; GAP post-decision immutability/delete; COMMAND-LEVEL stage completeness and typed lineage |
+| work_log_correction_reviewer_assignments | MATCH same-Project FKs/active uniqueness; GAP revocation-only lifecycle and delete protection; COMMAND-LEVEL ACL/CO-02 |
+| review_lock_registry | MATCH typed whitelist/shape and active uniqueness; COMMAND-LEVEL closure/acquire/release/serialization |
+| verification_records | MATCH; status-only immutable trigger and no-delete guard |
+| acceptances | MATCH; status-only immutable trigger and no-delete guard |
+| contributions | MATCH; status-only immutable trigger and no-delete guard |
+| contribution_sources | MATCH base shape; DEFERRED candidate AllocationLine column; COMMAND-LEVEL recognition/source caps |
+| contribution_valuations | MATCH base shape; status-only immutable trigger and no-delete guard; COMMAND-LEVEL FULL/profile/Agreement consistency |
+| balance_types | MATCH base columns/unique code; GAP status domain confirmation |
+| contribution_ledger_entries | MATCH shape and XOR; append-only triggers present; COMMAND-LEVEL/PT-02 sign and numeric compatibility |
+| contribution_ledger_corrections | MATCH leg keys/scope; GAP append-only; COMMAND-LEVEL exact full reversal and leg compatibility |
+
+This is a row-level pass over the WorkLog / Review and Recognition / Ledger family only. It does not complete the 53-table reconciliation, close B-02, approve deferred Allocation scope, or establish MySQL 8.4 compatibility/concurrency. No SQLite schema changes were made.
