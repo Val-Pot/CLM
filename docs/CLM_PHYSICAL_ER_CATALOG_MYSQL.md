@@ -282,3 +282,8 @@ Supporting reference table balance_types и техническая Review Lock R
 | SharedResultAllocationLine | shared_result_allocation_lines | PHYSICAL MAPPING OPEN |
 
 До утверждения Physical ER требуется определить атрибуты, PK/FK, project-scoped candidate keys, статусы, уникальность, индексы, транзакционные инварианты и соответствие MVP scope. Для Allocation дополнительно определить ограничения сумм/единиц и связь с ContributionSource. Для SelfAttestation подтвердить, что запись не создаёт Contribution/LedgerEntry и не заменяет Verification/Acceptance.
+
+
+## 2.9. Candidate column specifications for newly mapped logical entities
+
+Candidate physical mapping for ProjectStatusTransition, SelfAttestation, SharedResultAllocation and SharedResultAllocationLine is documented separately in `docs/CLM_PHYSICAL_TABLES_LIFECYCLE_SELFATTEST_ALLOCATION_MYSQL.md`. These four entities are not yet approved as part of the MVP physical table count. Their inclusion, unresolved semantics and physical constraints must be decided before DDL and before building the SQLite audit fixture.
