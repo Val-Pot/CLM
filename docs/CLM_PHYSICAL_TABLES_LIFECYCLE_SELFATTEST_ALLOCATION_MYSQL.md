@@ -216,3 +216,12 @@ This makes exact source provenance available for both active recognition caps: a
 SHARED_RESULT_ALLOCATION_LINES gains mandatory contribution_input_value_id BINARY(16). Add/use UNIQUE(contribution_input_id, contribution_input_value_id) on contribution_input_values and composite FK (contribution_input_id, contribution_input_value_id) from AllocationLine. This proves exact InputValue ownership without duplicating a polymorphic reference. Add allocation_value_role VARCHAR(64) ASCII to agreement_contribution_rules; reuse the existing InputValue.value_role code domain. Enabled allocation rules require one role and one unit/currency; each referenced InputValue must match both. Role/unit semantic matching is a command check.
 
 No PT-03 whitelist extension: Allocation/AllocationLine are not persistent lock resources. Every mutation and recognition command starts with Project anchor; then locks the relevant InputValue using the existing typed lock class and order. Confirmed Allocation/AllocationLine are immutable. Aggregate checks run as current/locking reads under the Project anchor. This candidate mapping still requires MySQL 8.4 DDL validation.
+
+
+## 10. WorkLogCorrection and PD-12 source integrity
+
+WorkLogCorrection does not mutate or recalculate ContributionInputValue, SharedResultAllocation or AllocationLine. Correction of a WorkLog and correction of a registered numeric ContributionInputValue are separate domain operations. ContributionInputValue referenced by a CONFIRMED AllocationLine is immutable; no in-place UPDATE/DELETE is allowed.
+
+Correction review discovers, under the Project serialization anchor, AllocationLines referencing InputValues of affected ContributionInputs. They are not persistent PT-03 lock resources. The correction audit context records the impact set and a reviewer decision. If the exact InputValue remains valid, record NO_ALLOCATION_IMPACT and leave the confirmed Allocation unchanged. If its evidential basis/value is invalidated, review completion is blocked until each affected effective CONFIRMED Allocation is superseded or withdrawn. A replacement version references valid InputValues and is checked against all three PD-12 caps. Old values and allocation versions remain historical; no automatic reallocation occurs.
+
+The impact decision is correction-level audit data, not a seventh PT-03 resource stage. Project anchor serializes impact discovery, allocation supersession/withdrawal and correction completion. No new typed lock resource is introduced.
