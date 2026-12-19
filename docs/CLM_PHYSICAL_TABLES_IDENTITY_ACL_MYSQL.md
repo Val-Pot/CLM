@@ -606,3 +606,15 @@ Required MySQL 8.4 concurrency cases: allocation committed before review-open is
 Review-open writes one system-authored append-only AuditEvent per discovered effective CONFIRMED AllocationLine using action_code `work_log_correction.allocation_source.discovered` and the same object/context tuple as the Reviewer decision events. This is the durable snapshot of the affected-line set. Reviewer decision events are separate and must match each discovered event exactly once.
 
 Normal Allocation mutations against an input held by an active WorkLogCorrection review are rejected. A single narrow remediation path is allowed only with the same correction_id and a prior `impact_detected` decision for a discovered line. It may supersede or withdraw the affected effective Allocation and create a replacement version using valid InputValues. It must use the Project anchor, existing PT-03 InputValue locks and separate audit. Replacement lines are not added to the original discovery snapshot. Close checks the discovery snapshot, decision coverage and that every impact-detected source Allocation is no longer effective CONFIRMED.
+
+
+### 18.1. WorkLogCorrection allocation-impact action codes
+
+The following stable `audit_events.action_code` values are required by the PD-12 correction workflow and must be included in the closed runtime action-code catalog before DDL/seed approval:
+
+- `work_log_correction.allocation_source.discovered` — system records one discovered effective CONFIRMED AllocationLine at review-open;
+- `work_log_correction.allocation_source.no_impact` — assigned Reviewer confirms the exact source InputValue remains valid;
+- `work_log_correction.allocation_source.impact_detected` — assigned Reviewer confirms the correction invalidates the source basis;
+- `work_log_correction.allocation.remediated` — successful correction-linked Allocation supersession/withdrawal and optional replacement version.
+
+All events use `result='SUCCESS'`, `object_type='SHARED_RESULT_ALLOCATION_LINE'` for discovery/decision events, and the exact `WLC:<work_log_correction_id>` context reference. The remediation event identifies the affected Allocation as its object and uses the same correction correlation reference. These codes are additions to the still-to-be-finalized action-code catalog; their presence here does not claim that the runtime catalog or seed has been implemented.
