@@ -8,14 +8,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/command_layer"))
 
-from core import (
+from tools.command_layer.core import (
     ActorContext, AuthorizationFacts, CommandDefinition, CommandDispatcher,
     CommandError, CommandRegistry, CommandRequest, DelegationFacts, LockPlan,
 )
-from contribution_input import (
+from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+from tools.command_layer.contribution_input import (
     CreateContributionInputForOther, write_contribution_input_audit,
 )
-from delegation_policy import SQLiteDelegationUseReader
+from tools.command_layer.delegation_policy import SQLiteDelegationUseReader
 
 DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
 NOW = "2026-12-19T12:00:00.000000Z"
@@ -161,6 +162,7 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
         self.auth_resolver = authorization_resolver
         self.dispatcher = CommandDispatcher(
             self.registry,
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
             authorization_resolver=lambda uow, actor, project_id, permission:
                 self.auth_resolver(uow, actor, project_id, permission),
             lock_backend_factory=lambda uow: _NoopLocks(),
@@ -191,7 +193,7 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
         # Keep this value in the test fixture's trusted server-side resolver.
         self.auth_resolver = self._make_authorization_resolver(request.payload)
         return self.dispatcher.dispatch(
-            self.db, request, actor or ActorContext(self.delegate)
+            request, actor or ActorContext(self.delegate)
         )
 
     def _make_authorization_resolver(self, payload):
