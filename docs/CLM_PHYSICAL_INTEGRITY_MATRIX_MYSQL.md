@@ -17,7 +17,7 @@ CHECK не может обращаться к другим таблицам. UNI
 
 ## 2. Полнота таблиц MVP
 
-Каталог содержит 52 предметные таблицы MVP, supporting reference table balance_types и отдельное производное представление Balance (в MVP только SQL VIEW):
+Каталог содержит 53 предметные таблицы MVP, supporting reference table balance_types и производное представление Balance (см. §10 физической спецификации Ledger; отдельная таблица/cache не создаётся):
 
 | Группа | Таблицы |
 |---|---|
@@ -27,7 +27,7 @@ CHECK не может обращаться к другим таблицам. UNI
 | Inputs / Work / Evidence / Measurement | contribution_inputs, contribution_input_values, work_items, work_logs, work_log_revisions, work_log_corrections, work_log_correction_review_items, work_log_correction_reviewer_assignments, measurement_methods, method_versions, measurement_records, work_log_measurements, evidence, contribution_input_evidence, measurement_evidence |
 | Verification / Acceptance / Recognition | verification_records, acceptances, contributions, contribution_sources, contribution_valuations |
 | Ledger | balance_types (reference), contribution_ledger_entries, contribution_ledger_corrections |
-| Governance | governance_policies, voting_weight_assignments, governance_decisions, governance_electorate_entries, governance_votes, governance_random_draws |
+| Governance | governance_policies, voting_weight_assignments, governance_decisions, governance_decision_rounds, governance_electorate_entries, governance_votes, governance_random_draws |
 
 Balance не является первичной таблицей: в MVP только SQL VIEW; cache/snapshot не вводить без отдельного решения после измерений. Review lifecycle хранится в WorkLogCorrection; отдельной предметной таблицы WorkLogCorrectionReview логическая ER не содержит. Техническая lock registry допускается отдельно и не является бизнес-сущностью. ResourceProvision и IPProvision исключены из MVP решением P-10 и не входят в актуальный физический каталог.
 
@@ -355,7 +355,7 @@ CHECK не заменяет:
 
 ## 9. Следующий шаг
 
-Провести независимую проверку всех 52 предметных таблиц и supporting reference/technical tables на:
+Провести независимую проверку всех 53 предметных таблиц и supporting reference/technical tables на:
 - полноту колонок относительно ER;
 - правильность PK/FK и candidate keys;
 - nullable/default semantics;
