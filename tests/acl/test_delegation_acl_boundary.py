@@ -137,7 +137,7 @@ class DelegationACLBoundaryTests(unittest.TestCase):
         # Revocation uses the same permission in the approved command matrix;
         # the delegator's identity alone is not an authorization grant.
         reached = []
-        pipeline = CommandExecutionPipeline()
+        pipeline = CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: self.db))
 
         def authorize(uow, actor, project_id, permission_code):
             result = self.reader.resolve(
@@ -149,7 +149,7 @@ class DelegationACLBoundaryTests(unittest.TestCase):
 
         with self.assertRaises(CommandError) as denied:
             pipeline.execute(
-                self.db, actor=self.actor, project_id=self.project,
+                actor=self.actor, project_id=self.project,
                 permission_code="delegation.manage", project_ids=[self.project],
                 resources=None, authorization_resolver=authorize,
                 lock_backend_factory=lambda uow: NoopLocks(),
@@ -170,7 +170,7 @@ class DelegationACLBoundaryTests(unittest.TestCase):
         self.assertEqual(after, before)
 
     def _dispatch_denied(self):
-        from tools.command_layer.core import SQLiteUnitOfWork
+        from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork
         with SQLiteUnitOfWork(self.db) as uow:
             result = self.reader.resolve(
                 uow, self.actor, self.project, "delegation.manage", now=NOW
