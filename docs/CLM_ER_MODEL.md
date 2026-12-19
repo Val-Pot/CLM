@@ -1221,3 +1221,12 @@ Workspace Administrator не получает автоматического д�
 - VerificationRecord: self-verification запрещена. `verified_by_participant_id` не может совпадать с `ContributionInput.project_participant_id`; проверка по идентификаторам ProjectParticipant выполняется в domain command.
 - WorkLogCorrection: существующая модель фиксирует `corrected_by_user_id` как User автора исходной WorkLog. Этот Actor и владелец исходной WorkLog не могут быть назначенным Reviewer, `reviewed_by_user_id` или Actor решения review item.
 - WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT хранит назначение, отзыв и замену Reviewer на конкретной Correction. Review lifecycle и items остаются в существующих сущностях; новые permission codes не добавляются.
+
+
+#### PD-12 MVP scope clarification — one scalar pool per WorkItem
+
+For the MVP, one WorkItem represents at most one scalar shared-result allocation pool at a time. A pool has exactly one agreed `total_value` and one `unit_or_currency`; every AllocationLine in that allocation version uses that same unit/currency. A WorkItem must not contain multiple independently allocated components, mixed units/currencies or separate value roles within one Allocation.
+
+If a deliverable contains distinct components that require independent allocation (including components with different units/currencies or different value semantics), each component is represented by a separate WorkItem and receives its own Allocation/version series. A parent/grouping relation between such WorkItems is not introduced by this PD-12 decision and remains outside this MVP scope.
+
+Allocation versioning remains allowed: the scalar-pool restriction is not a one-row-ever restriction. A revised allocation for the same WorkItem is a new version in the same series; only one effective CONFIRMED allocation set may cover that WorkItem/result at a time. Historical versions remain immutable. This rule does not decide the still-open handling of partial recognition/carry-forward or the exact storage of the Agreement allocation rule.
