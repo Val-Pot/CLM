@@ -511,3 +511,15 @@ This decision closes the semantic dependency without expanding the PT-03 typed w
 Allocation-impact decisions use the existing append-only `audit_events`; no new table and no seventh ReviewItem stage are introduced. One event per affected AllocationLine records `object_type='SHARED_RESULT_ALLOCATION_LINE'`, `object_id=<line_id>`, `project_id`, `actor_user_id=<assigned Reviewer>`, `context_reference='WLC:<work_log_correction_id>'`, `result='SUCCESS'`, and action_code `work_log_correction.allocation_source.no_impact` or `work_log_correction.allocation_source.impact_detected`.
 
 Correction close requires a decision for every discovered affected line. An impact_detected decision blocks close until its affected effective CONFIRMED Allocation is superseded or withdrawn. AuditEvent is append-only and authoritative for this binary decision. No new rationale field is introduced; existing correction reason and ReviewItem rationale remain as defined. The correlation reference is not a payload.
+
+
+## 15. PD-12 / WorkLogCorrection transactional integrity requirements
+
+1. Derive affected AllocationLines from the correction source WorkLog's ContributionInput and the full transitive WorkLogCorrection dependency closure, including sibling ContributionInputs reached through shared Contribution. Deduplicate ContributionInput/InputValue IDs and process AllocationLine PKs in BINARY(16) ascending order.
+2. Only AllocationLines in the currently effective CONFIRMED Allocation version are decision targets. Historical superseded/withdrawn Allocation versions and DRAFT versions are excluded.
+3. Every allocation mutation/confirmation command checks the existing active WorkLogCorrection review lock on the relevant ContributionInput after acquiring Project anchor and PT-03 InputValue locks. This prevents the effective affected-line set from changing during review; no new persistent typed lock is introduced.
+4. Exactly one immutable AuditEvent decision exists per `(project_id, work_log_correction_id, allocation_line_id)`. Same-decision retries are idempotent; opposite decisions are rejected. Project anchor is the concurrency guard because AuditEvent's polymorphic object reference cannot provide a conventional FK/unique key for this tuple.
+5. Correction close requires a decision for every affected line and requires each `impact_detected` Allocation to be superseded or withdrawn. The affected set is recomputed under current reads and must match the stable review closure; mismatch blocks close.
+6. Close, terminal status, audit append and review-lock release are one transaction. Any failure rolls back all of them.
+
+Acceptance tests: allocation-before-review included; review-before-allocation blocks allocation mutation; duplicate/same/opposite decisions; missing decision; unresolved impact; supersession racing close; no-line case; rollback after attempted close. MySQL 8.4 two-session tests are required for race/atomicity claims.
