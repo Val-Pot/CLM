@@ -133,3 +133,104 @@ class DelegationPolicy:
             raise CommandError("FORBIDDEN", "manifest does not require per-use validity checks")
         instant = _utc(now)
         return _utc(decision.valid_from) <= instant < _utc(decision.valid_to)
+
+
+@dataclass(frozen=True)
+class DelegationUseRequest:
+    """Trusted persisted Delegation facts plus the current command target."""
+
+    delegation_id: bytes
+    project_id: bytes
+    delegator_participant_id: bytes
+    delegator_project_id: bytes
+    delegator_user_id: bytes
+    delegate_user_id: bytes
+    actor_user_id: bytes
+    permission_code: str
+    object_type: str | None
+    object_id: bytes | None
+    requested_project_id: bytes
+    requested_subject_participant_id: bytes
+    requested_object_type: str | None
+    requested_object_id: bytes | None
+    status: str
+    revoked_at: str | None
+    valid_from: str
+    valid_to: str
+    delegator_participant_active: bool
+    delegate_user_active: bool
+    delegator_has_current_direct_permission: bool
+
+
+@dataclass(frozen=True)
+class DelegationUseDecision:
+    delegation_id: bytes
+    actor_user_id: bytes
+    delegator_participant_id: bytes
+    permission_code: str
+    project_id: bytes
+    object_type: str | None
+    object_id: bytes | None
+
+
+def authorize_delegated_use(
+    request: DelegationUseRequest, *, now: str
+) -> DelegationUseDecision:
+    """Authorize one delegated command use from fresh trusted persisted facts.
+
+    The caller must load the Delegation and current delegator permission inside
+    the command transaction. This function does not grant the underlying
+    permission to the delegate outside this exact command invocation.
+    """
+    if not isinstance(request, DelegationUseRequest):
+        raise CommandError("INVALID_REQUEST", "trusted Delegation use facts are required")
+    ids = (
+        request.delegation_id, request.project_id, request.delegator_participant_id,
+        request.delegator_project_id, request.delegator_user_id,
+        request.delegate_user_id, request.actor_user_id, request.requested_project_id,
+        request.requested_subject_participant_id,
+    )
+    if any(not isinstance(value, bytes) or len(value) != 16 for value in ids):
+        raise CommandError("INVALID_REQUEST", "Delegation use identifiers must be canonical 16-byte IDs")
+    if (request.object_type is None) != (request.object_id is None):
+        raise CommandError("INVALID_REQUEST", "persisted Delegation object scope is incomplete")
+    if (request.requested_object_type is None) != (request.requested_object_id is None):
+        raise CommandError("INVALID_REQUEST", "requested object scope is incomplete")
+    for object_id in (request.object_id, request.requested_object_id):
+        if object_id is not None and (not isinstance(object_id, bytes) or len(object_id) != 16):
+            raise CommandError("INVALID_REQUEST", "Delegation object identifier is invalid")
+    if request.permission_code != "contribution_input.create_for_other":
+        raise CommandError("FORBIDDEN", "Delegation does not authorize this permission")
+    if request.status != "ACTIVE" or request.revoked_at is not None:
+        raise CommandError("FORBIDDEN", "Delegation is not active")
+    if request.actor_user_id != request.delegate_user_id:
+        raise CommandError("FORBIDDEN", "actor is not the designated delegate")
+    if request.delegate_user_id == request.delegator_user_id:
+        raise CommandError("FORBIDDEN", "self-delegation is forbidden")
+    if request.project_id != request.delegator_project_id:
+        raise CommandError("FORBIDDEN", "Delegation owner Project mismatch")
+    if request.requested_project_id != request.project_id:
+        raise CommandError("FORBIDDEN", "Delegation cannot be used across Projects")
+    if request.requested_subject_participant_id != request.delegator_participant_id:
+        raise CommandError("FORBIDDEN", "Delegation cannot be used for another participant")
+    if not request.delegator_participant_active or not request.delegate_user_active:
+        raise CommandError("FORBIDDEN", "Delegation participant or delegate is inactive")
+    if not request.delegator_has_current_direct_permission:
+        raise CommandError("FORBIDDEN", "delegator no longer holds the permission directly")
+    if request.object_id is not None and (
+        request.requested_object_type != request.object_type
+        or request.requested_object_id != request.object_id
+    ):
+        raise CommandError("FORBIDDEN", "Delegation object scope does not match the command target")
+    start, end, instant = _utc(request.valid_from), _utc(request.valid_to), _utc(now)
+    if end <= start or instant < start or instant >= end:
+        raise CommandError("FORBIDDEN", "Delegation is outside its active validity interval")
+    return DelegationUseDecision(
+        delegation_id=request.delegation_id,
+        actor_user_id=request.actor_user_id,
+        delegator_participant_id=request.delegator_participant_id,
+        permission_code=request.permission_code,
+        project_id=request.project_id,
+        object_type=request.object_type,
+        object_id=request.object_id,
+    )
