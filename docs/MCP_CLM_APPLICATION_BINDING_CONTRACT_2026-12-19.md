@@ -568,3 +568,21 @@ common JSON-safety check after DTO validation.
 
 **Verification status:** tests have been committed; the corresponding GitHub Actions
 run is pending. The production MCP allow-list remains empty.
+
+
+## 21. CI implementation — sanitized application errors
+
+The CI MCP adapter no longer forwards `CommandError.message` to MCP clients.
+It maps the known public error classes to fixed descriptions and maps unrecognized
+application error codes to `INTERNAL_ERROR`. The original exception remains chained
+internally for test/debug execution, but its message is not included in the tool response.
+
+A protocol-level negative test injects a deliberately sensitive internal detail into an
+`INTERNAL_ERROR` and verifies that the MCP response contains only the safe public code
+and description.
+
+Scope remains CI-only. This change does not define the final production error catalogue,
+and it does not authorize any production MCP tools.
+
+**Verification status:** implementation and test are committed; the corresponding
+GitHub Actions run must complete successfully before this gate is considered closed.
