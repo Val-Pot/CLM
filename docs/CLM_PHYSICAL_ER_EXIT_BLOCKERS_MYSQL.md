@@ -204,3 +204,20 @@ The two current counts are intentionally different: **53 canonical subject table
 Command-level items include profile/policy/weight temporal non-overlap, approval/eligibility/snapshot predicates, vote value/deadline/continuity and draw reproducibility. ProjectDecisionParticipant acknowledgement transitions remain command-level.
 
 B-02 remains OPEN. No SQLite schema changes were made. This pass does not certify MySQL 8.4 compatibility or concurrency.
+
+
+Дополнительный row-level проход по WorkLog / Review, Recognition и Ledger зафиксирован в `docs/sqlite-audit/PHYSICAL_ER_FK_RELATION_RECONCILIATION_2026-12-19.md` §18. Сверены 16 таблиц: WorkItem, WorkLog, WorkLogMeasurement, WorkLogRevision, WorkLogCorrection, WorkLogCorrectionReviewItem, ReviewerAssignment, ReviewLockRegistry, VerificationRecord, Acceptance, Contribution, ContributionSource, ContributionValuation, BalanceType, LedgerEntry и LedgerCorrection.
+
+Подтверждены: WorkItem/WorkLog scope candidate keys and composite FKs; append-only WorkLogRevision; ReviewItem six-stage source uniqueness and stage-level expression UNIQUE; active ReviewerAssignment uniqueness; typed ReviewLockRegistry resource whitelist and active-resource uniqueness; immutable status-only lifecycle guards for VerificationRecord/Acceptance/Contribution/ContributionValuation; ContributionSource qualitative/quantitative row shape; LedgerEntry explicit BalanceType, XOR measurement shape and append-only guards; LedgerCorrection same-Project leg FKs and unique legs.
+
+Новые/уточнённые GAP / NEEDS DECISION:
+- WorkLog UPDATE/DELETE and author-only pre-lock boundary are not protected by schema triggers; atomic WorkLog+Revision and post-lock correction-only writes need mandatory command/DB boundary and negative tests.
+- WorkLogMeasurement still has no full-inclusion NULL uniqueness/mixing guard; choose SQLite/MySQL key design or mandatory serialized command enforcement.
+- WorkLogCorrection, ReviewItem, ReviewerAssignment and LedgerCorrection lack field-level lifecycle/no-delete guards. Define exact permitted transitions and immutable payload fields or enforce mandatory command/DB boundary with negative tests.
+- ContributionSource lacks candidate spec's shared_result_allocation_line_id; explicitly DEFERRED with PD-12/Allocation candidate scope, not an unnoticed mismatch.
+- BalanceType status is not constrained to ACTIVE/RETIRED; confirm final domain.
+- PT-02 numeric domains remain open for WorkLog quantity, included_quantity, allocated_value, valuation amount, Ledger quantity/amount and related numeric groups.
+
+Command-level requirements retained: same-Project/Participant/ContributionType lineage; WorkLog lock detection and creator identity; WorkLogMeasurement sum/full-vs-partial and post-fixation; six-stage review completeness and typed supersedes lineage; Reviewer ACL/CO-02; PT-03 dependency closure and InnoDB locking; ContributionSource allocation caps; ContributionValuation FULL/profile and Agreement scope; Ledger sign/entry_type compatibility and full reversal leg equality.
+
+No SQLite schema changes were made. B-02 remains OPEN; no MySQL DDL or migration authorization is implied.
