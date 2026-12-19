@@ -1,13 +1,10 @@
 import json
-import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/command_layer"))
-
-from core import ActorContext, AuthorizationGuard, CommandError
-from role_permissions import ApprovedRolePermissionResolver, RoleAssignment
+from tools.command_layer.core import ActorContext, AuthorizationGuard, CommandError
+from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, RoleAssignment
 
 
 NOW = "2026-12-19T12:00:00.000000Z"
