@@ -244,6 +244,10 @@ class AuthorizationGuard:
         canonical_uuid_bytes(facts.participant_user_id)
         canonical_uuid_bytes(facts.participant_project_id)
         canonical_uuid_bytes(facts.grant_project_id)
+        if object_id is not None:
+            canonical_uuid_bytes(object_id)
+        if facts.grant_object_id is not None:
+            canonical_uuid_bytes(facts.grant_object_id)
 
         if not facts.user_active or not facts.participant_active:
             raise CommandError("FORBIDDEN", "active User and ProjectParticipant are required")
