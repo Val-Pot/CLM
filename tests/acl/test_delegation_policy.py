@@ -6,8 +6,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/command_layer"))
 
-from core import CommandError
-from delegation_policy import DelegationPolicy, DelegationRequest
+from tools.command_layer.core import CommandError
+from tools.command_layer.delegation_policy import DelegationPolicy, DelegationRequest
 
 NOW = "2026-12-19T12:00:00.000000Z"
 START = "2026-12-19T12:00:00.000000Z"
