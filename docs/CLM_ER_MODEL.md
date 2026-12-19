@@ -243,6 +243,7 @@ AGREEMENT_TERM хранит структурированные условия р
 - valuation_required — признак необходимости оценки;
 - shared_result_allocation_required — признак того, что общий результат данного типа вклада подлежит распределению через PD-12;
 - allocation_unit_or_currency — согласованный код единственной допустимой единицы/валюты scalar allocation pool; NULL, если распределение не требуется;
+- allocation_value_role — единственная допустимая семантическая роль из ContributionInputValue.value_role; NULL, если распределение не требуется;
 - full_allocation_required — признак обязательного полного распределения общей величины; при FALSE допускается явно зафиксированный остаток;
 - rule_parameters — дополнительные параметры правила, не дублирующие нормализованные поля.
 
@@ -337,6 +338,7 @@ AGREEMENT_TERM хранит структурированные условия р
 - shared_result_allocation_id — FK → SHARED_RESULT_ALLOCATION;
 - project_participant_id — FK → PROJECT_PARTICIPANT;
 - contribution_input_id — FK → CONTRIBUTION_INPUT;
+- contribution_input_value_id — обязательный FK → CONTRIBUTION_INPUT_VALUE того же ContributionInput; точное числовое основание распределения;
 - allocated_value — согласованная абсолютная величина;
 - unit_or_currency — единица/валюта, совпадающая с общей величиной;
 - allocation_ratio — nullable доля, если договорённость использует процентное представление;
