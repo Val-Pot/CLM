@@ -19,6 +19,8 @@ on:
       - 'tests/sqlite_allocation_schema_smoke.py'
       - 'tests/pd12_allocation_decimal_invariant_smoke.py'
       - 'tests/uuid_binary_codec_vectors.py'
+      - 'tools/command_layer/**'
+      - 'tests/command_layer/**'
       - '.github/workflows/sqlite-schema-check.yml'
       - 'config/acl/**'
       - 'tools/acl/**'
@@ -46,6 +48,8 @@ on:
       - 'docs/CLM_ACL_SEED_VALIDATION_AND_TESTS.md'
       - 'docs/CLM_ACL_PERMISSION_COMMAND_AUDIT.md'
       - 'docs/CLM_ACL_COMMAND_MATRIX_MVP.md'
+      - 'tools/command_layer/**'
+      - 'tests/command_layer/**'
   workflow_dispatch:
 
 jobs:
@@ -111,3 +115,7 @@ jobs:
         run: python3 tools/acl/validate_seed_matrix.py --json
       - name: Run ACL seed design unit tests
         run: python3 -m unittest discover -s tests/acl -p 'test_*.py' -v
+      - name: Compile Python Command Layer CI harness
+        run: python3 -m compileall -q tools/command_layer tests/command_layer
+      - name: Run Python Command Layer orchestration contract tests
+        run: python3 -m unittest discover -s tests/command_layer -p 'test_*.py' -v
