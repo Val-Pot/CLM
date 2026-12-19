@@ -195,7 +195,7 @@ The agreed initial implementation environment is GitHub Actions, not a PHP monol
 7. Keep production language, deployment topology, MySQL runtime grants and public transport envelopes undecided until the evidence and explicit owner decisions justify them.
 8. No DDL/migration changes without the separate Physical ER approval gate.
 
-The immediate next development task is to design and implement the **Query Layer CI contract** alongside the existing Command Layer tests, beginning with a read-only repository boundary and named query registry. It must not introduce production runtime code or choose a deployment topology.
+The Query Layer CI contract has been implemented and its initial test suite is part of GitHub Actions. The next development step is cross-boundary verification of Command and Query behavior; it must not introduce production runtime code or choose a deployment topology.
 
 
 
@@ -214,6 +214,21 @@ The CI reference now includes `tools/command_layer/query.py` and `tests/command_
 Tests cover registry allow-list/freeze, unknown-query rejection, membership and Project-scope denial before handler execution, trusted actor separation, immutable read-model envelope, endpoint surface and attempted DML/DDL/PRAGMA/ATTACH denial.
 
 This is a Python/SQLite CI reference only. The authorizer and private-member conventions are not a production security boundary. Production read-only enforcement still requires a dedicated read-only database principal and a controlled query adapter. SQLite tests do not prove MySQL grants, InnoDB isolation or production disclosure correctness. No business query catalogue, production adapter, PHP runtime, MySQL grant, DDL or migration is introduced by this stage.
+
+
+## 13. Command / Query cross-boundary CI tests
+
+The cross-boundary test suite is `tests/command_query_boundary_contract_test.py`. It exercises both application boundaries against the same file-backed SQLite test database:
+
+- A successful Command transaction commits an update; a subsequent Query observes the committed version and value.
+- A Command that writes and then fails rolls back; a subsequent Query observes the original committed state, not the uncommitted update.
+- Query handlers receive a `ReadOnlyQueryRepository` without Command `WriteRepository` mutation methods.
+- Query access is independently resolved. A valid Command grant does not imply Query disclosure permission.
+- Project-scope mismatch is denied before the Query handler runs, even if the actor has a valid Command grant for the requested Project.
+
+The suite is a deterministic sequential visibility/rollback test. It does not establish concurrent snapshot guarantees, cross-process isolation behavior under load, MySQL transaction isolation, or InnoDB race safety. Those require later MySQL 8.4 service-backed and multi-session tests. Python object encapsulation remains a CI convention, not hostile-code isolation.
+
+The workflow runs this suite as a separate step after the Query Layer contract tests. No production runtime, transport adapter, business Query catalogue, MySQL grant, DDL or migration is introduced.
 
 
 No PHP implementation, production DB grants, DDL, migrations or deployment resources are authorized by this document.
