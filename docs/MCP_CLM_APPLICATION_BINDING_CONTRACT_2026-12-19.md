@@ -470,3 +470,33 @@ Before treating fixed-operation fixtures as representative production patterns:
    reaches the endpoint.
 5. Keep generic probes CI-only and keep the production allow-list empty.
 
+
+
+## 17. CI implementation — strict fixed-tool schemas and result DTOs
+
+The two fixed-operation CI fixtures now use operation-specific Pydantic models rather than
+unrestricted nested dictionaries:
+
+- `ci_test.record_fixed` accepts a strict payload containing one required `value`
+  string (1–200 characters); unknown fields are forbidden.
+- `ci_test.whoami_fixed` accepts only an optional `marker` string (maximum 80
+  characters); unknown fields are forbidden.
+- Both fixed tools declare a UUIDv7-formatted `project_id` input constraint. The
+  application UUID parser remains authoritative and validates the UUID version.
+- The fixed command result is validated against `FixedRecordResult`.
+- The fixed query ReadModel is validated against `FixedWhoamiResult`; the adapter
+  returns only the declared actor ID, label and marker fields.
+- MCP SDK output schemas are generated from the DTO return annotations, and runtime
+  result validation rejects missing, malformed or unexpected fields.
+
+The generic `ci_test.command` and `ci_test.query` tools remain deliberately generic
+CI-only probes. They are not production schema examples and must not be registered in
+the production tool catalogue.
+
+Added integration checks cover generated input/output schemas, strict unknown-field
+rejection, empty and malformed inputs, and the absence of business/audit writes when
+validation fails. The fixed result tests assert the exact returned field sets.
+
+**Scope limitation:** these are CI fixtures only. They do not establish production tool
+schemas, production DTO choices, or a production allow-list. The next verification step
+is a full GitHub Actions run against this commit; no CI result is claimed by this section.
