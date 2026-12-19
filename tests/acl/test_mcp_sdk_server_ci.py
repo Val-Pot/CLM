@@ -37,6 +37,15 @@ class StaticCITokenVerifier:
         return self.principals.get(token)
 
 
+def assert_mcp_tool_error(testcase, result, code):
+    testcase.assertTrue(result.is_error)
+    testcase.assertIsNone(result.structured_content)
+    visible_text = "\\n".join(
+        block.text for block in result.content if hasattr(block, "text")
+    )
+    testcase.assertIn(code, visible_text)
+
+
 def auth_fixture():
     alice_identity = VerifiedExternalIdentity("https://issuer.test", "alice")
     bob_identity = VerifiedExternalIdentity("https://issuer.test", "bob")
@@ -666,11 +675,7 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     "filters": {},
                 },
             )
-        self.assertFalse(result.is_error)
-        self.assertEqual(result.structured_content["ok"], False)
-        self.assertEqual(
-            result.structured_content["error"]["code"], "FORBIDDEN"
-        )
+        assert_mcp_tool_error(self, result, "FORBIDDEN")
 
 
     async def test_command_acl_denies_authenticated_bob_before_write_and_audit(self):
@@ -683,9 +688,7 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     "payload": {"value": "must-not-be-written"},
                 },
             )
-        self.assertFalse(result.is_error)
-        self.assertEqual(result.structured_content["ok"], False)
-        self.assertEqual(result.structured_content["error"]["code"], "FORBIDDEN")
+        assert_mcp_tool_error(self, result, "FORBIDDEN")
         self.assertEqual(
             self.command_db.execute("SELECT COUNT(*) FROM command_rows").fetchone()[0], 0
         )
@@ -723,11 +726,7 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     "payload": {},
                 },
             )
-        self.assertFalse(result.is_error)
-        self.assertFalse(result.structured_content["ok"])
-        self.assertEqual(
-            result.structured_content["error"]["code"], "FORBIDDEN"
-        )
+        assert_mcp_tool_error(self, result, "FORBIDDEN")
 
     async def test_unknown_command_and_query_are_not_dispatched(self):
         async with await self._with_client("alice-token") as client:
@@ -747,9 +746,5 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     "filters": {},
                 },
             )
-        self.assertEqual(
-            command.structured_content["error"]["code"], "INVALID_REQUEST"
-        )
-        self.assertEqual(
-            query.structured_content["error"]["code"], "INVALID_REQUEST"
-        )
+        assert_mcp_tool_error(self, command, "INVALID_REQUEST")
+        assert_mcp_tool_error(self, query, "INVALID_REQUEST")
