@@ -28,21 +28,30 @@ Status: CI PASS for the implemented source-posting and correction path. This is 
 - Test command: `python -m unittest discover -s tests -p "*_test.py" -v`.
 - Result: 219 tests passed.
 
+## Follow-up implementation: initial valuation
+
+The lifecycle decision is now resolved in favor of a validated optional `initial_valuation` object in `contribution.recognize`.
+
+- The object accepts amount, currency/unit, valuation basis, and an optional AgreementVersion ID.
+- Amount and currency/unit are validated; the currency/unit must exist in the unit catalog.
+- Every source AgreementContributionRule must require valuation, and all sources must resolve to one AgreementVersion.
+- Every source Input must have a historical FULL ProfileAssignment.
+- The ContributionValuation is created before the posting service runs, inside the same UnitOfWork.
+- A VALUATION Ledger Posting rule consumes that just-created active valuation.
+- Contribution, ContributionSources, ContributionValuation, LedgerEntries, and both audit events commit or roll back together.
+- If the configured posting rule requires valuation and the initial valuation is omitted, recognition fails and all writes roll back.
+- Later valuation changes remain on the existing `valuation.create` / `valuation.withdraw` lifecycle.
+
+CI evidence for this extension:
+- Workflow run: `50609897281` (run #8).
+- Head commit: `8ad86afddf9f959df044fc46032be0433efb1d6f`.
+- Result: SUCCESS.
+- Test command: `python -m unittest discover -s tests -p "*_test.py" -v`.
+- Result: 221 tests passed.
+
 ## Explicit implementation gates
 
-### 1. Valuation-based posting versus Recognition atomicity
-
-The approved decisions select ContributionValuation when the applicable rule requires valuation, while also requiring Ledger posting to commit atomically with Recognition. The current lifecycle makes those two requirements incompatible:
-
-1. `contribution.recognize` creates the Contribution.
-2. `valuation.create` requires that Contribution to exist.
-3. The valuation therefore cannot exist yet when the Recognition handler runs its posting service.
-
-The CI service contains a VALUATION rule path, but it requires exactly one compatible active valuation and therefore cannot be used by the current create-then-value command sequence. It must not be represented as complete.
-
-A lifecycle decision is needed before enabling this path: either provide the valuation as a validated part of Recognition so Contribution + Valuation + Ledger post atomically, or permit posting atomically with `valuation.create` instead of Recognition. The latter changes the approved atomicity decision and should not be done silently.
-
-### 2. Contribution supersession
+### 1. Contribution supersession
 
 The approved revision policy is rule-controlled. The current implementation does not yet reverse or replace existing Ledger postings during Contribution supersession. This needs an explicit rule-level transition contract and tests before claiming LP-08 complete.
 
