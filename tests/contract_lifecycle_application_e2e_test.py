@@ -10,7 +10,7 @@ from tools.command_layer.core import (
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH,
-    WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_ACCEPT, OBLIGATION_CREATE,
+    WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
     INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
     build_contract_lifecycle_ci_application,
 )
@@ -134,6 +134,20 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "parameterized_agreed_text": "Principal=1000 TST; repayment=50% of positive net project income.",
             "change_reason": None,
         })
+        rule_id = uid(42)
+        self.db.execute(
+            """INSERT INTO agreement_contribution_rules
+               (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+                method_version_id,measurement_required,acceptance_required,valuation_required,
+                shared_result_allocation_required,rule_parameters)
+               VALUES(?,?,?,NULL,0,1,0,0,'{}')""",
+            (rule_id, self.version, self.contribution_type),
+        )
+        self.db.executemany(
+            "UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+            ((rule_id, input_id) for input_id in self.inputs),
+        )
+        self.db.commit()
         self.founder(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         with self.assertRaises(CommandError):
             self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
@@ -142,7 +156,8 @@ class ContractLifecycleE2ETests(unittest.TestCase):
 
     def test_full_founder_executor_contract_and_four_repayments(self):
         self.grants[self.founder_user].update({
-            WORK_ITEM_CREATE, WORK_ACCEPT, OBLIGATION_CREATE, INCOME_RECORD,
+            WORK_ITEM_CREATE, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
+            OBLIGATION_CREATE, INCOME_RECORD,
             REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
         })
         self.grants[self.executor_user].update({WORK_LOG_RECORD, SETTLEMENT_CONFIRM})
@@ -158,10 +173,21 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                 "started_at": NOW, "ended_at": NOW, "quantity": "1.00",
                 "unit": "DELIVERABLE", "description": f"Work product {i+1}",
             })
+            self.founder(WORK_VERIFY, {
+                "agreement_id": self.agreement, "contribution_input_id": input_id,
+                "comment": "Verified against the agreed deliverable",
+            })
             self.founder(WORK_ACCEPT, {
                 "agreement_id": self.agreement, "contribution_input_id": input_id,
-                "acceptance_id": uid(60+i), "comment": "Accepted",
+                "comment": "Accepted",
             })
+        self.founder(WORK_RECOGNIZE, {
+            "agreement_id": self.agreement,
+            "sources": [
+                {"contribution_input_id": input_id, "source_role": "DELIVERABLE"}
+                for input_id in self.inputs
+            ],
+        })
         self.founder(OBLIGATION_CREATE, {
             "agreement_id": self.agreement, "agreement_version_id": self.version,
             "obligation_id": self.obligation, "executor_participant_id": self.executor_pp,
@@ -211,7 +237,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         ).fetchone()[0], 2)
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM audit_events WHERE result='SUCCESS'",
-        ).fetchone()[0], 29)
+        ).fetchone()[0], 32)
 
     def test_party_role_cannot_be_smuggled_and_non_party_is_denied(self):
         with self.assertRaises(CommandError):
