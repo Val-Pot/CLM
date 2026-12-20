@@ -488,6 +488,104 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
 
 class SQLiteContributionRepository(_WriteBase, ContributionRepository):
     """Transactional Contribution aggregate and source adapter."""
+    def get_recognition_source(self, input_id: bytes) -> Any:
+        return self._one("""SELECT i.project_id,i.project_participant_id,i.contribution_type_id,
+            COALESCE(i.agreement_contribution_rule_id,(
+                SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+                WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
+                  AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                    WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1)),
+            i.status,r.measurement_required,r.acceptance_required,r.shared_result_allocation_required,
+            r.agreement_version_id,a.project_id,r.allocation_unit_or_currency,r.allocation_value_role,
+            r.contribution_type_id
+            FROM contribution_inputs i
+            LEFT JOIN agreement_contribution_rules r ON r.agreement_contribution_rule_id=
+                COALESCE(i.agreement_contribution_rule_id,(
+                    SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+                    WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
+                      AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                        WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1))
+            LEFT JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+            LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
+            WHERE i.contribution_input_id=?""",(input_id,))
+
+    def has_current_measurement(self, project_id: bytes, input_id: bytes) -> bool:
+        return self._one("SELECT 1 FROM measurement_records WHERE contribution_input_id=? AND project_id=? AND status='CURRENT' LIMIT 1",
+                         (input_id,project_id)) is not None
+
+    def get_current_acceptance(self, input_id: bytes) -> Any:
+        return self._one("SELECT decision FROM acceptances WHERE contribution_input_id=? AND record_status='CURRENT'",(input_id,))
+
+    def get_input_value(self, input_id: bytes, value_id: bytes) -> Any:
+        return self._one("""SELECT value,unit,currency_code,value_role FROM contribution_input_values
+            WHERE contribution_input_id=? AND contribution_input_value_id=?""",(input_id,value_id))
+
+    def get_allocation_line(self, line_id: bytes) -> Any:
+        return self._one("""SELECT l.project_id,l.project_participant_id,l.contribution_input_id,
+            l.contribution_input_value_id,l.allocated_value,l.unit_or_currency,a.status,a.agreement_contribution_rule_id
+            FROM shared_result_allocation_lines l JOIN shared_result_allocations a
+              ON a.shared_result_allocation_id=l.shared_result_allocation_id
+            WHERE l.shared_result_allocation_line_id=?""",(line_id,))
+
+    def get_active_contribution(self, contribution_id: bytes) -> Any:
+        return self._one("SELECT project_id,project_participant_id,contribution_type_id,status FROM contributions WHERE contribution_id=?",
+                         (contribution_id,))
+
+    def active_allocated_value_rows(self, value_id: bytes) -> tuple[Any,...]:
+        return tuple(self._all("""SELECT cs.allocated_value FROM contribution_sources cs
+            JOIN contributions c ON c.contribution_id=cs.contribution_id
+            WHERE cs.contribution_input_value_id=? AND c.status='ACTIVE'""",(value_id,)))
+
+    def get_input_value_amount(self, value_id: bytes) -> Any:
+        return self._one("SELECT value FROM contribution_input_values WHERE contribution_input_value_id=?",(value_id,))
+
+    def active_allocation_line_rows(self, line_id: bytes) -> tuple[Any,...]:
+        return tuple(self._all("""SELECT cs.allocated_value FROM contribution_sources cs
+            JOIN contributions c ON c.contribution_id=cs.contribution_id
+            WHERE cs.shared_result_allocation_line_id=? AND c.status='ACTIVE'""",(line_id,)))
+
+    def get_allocation_line_amount(self, line_id: bytes) -> Any:
+        return self._one("SELECT allocated_value FROM shared_result_allocation_lines WHERE shared_result_allocation_line_id=?",(line_id,))
+
+    def list_contribution_source_inputs(self, contribution_id: bytes) -> tuple[Any,...]:
+        return tuple(self._all("SELECT contribution_input_id FROM contribution_sources WHERE contribution_id=?",(contribution_id,)))
+
+    def get_input_profile_code(self, input_id: bytes) -> Any:
+        return self._one("""SELECT p.profile_code FROM contribution_inputs i
+            JOIN contribution_input_profile_assignments pa ON pa.contribution_input_id=i.contribution_input_id
+              AND pa.valid_from<=i.submitted_at AND (pa.valid_to IS NULL OR pa.valid_to>i.submitted_at)
+            JOIN project_process_profile_versions p ON p.project_process_profile_version_id=pa.project_process_profile_version_id
+            WHERE i.contribution_input_id=?""",(input_id,))
+
+    def get_contribution_for_valuation(self, contribution_id: bytes) -> Any:
+        return self._one("""SELECT project_id,project_participant_id,contribution_type_id,status,supersedes_contribution_id
+            FROM contributions WHERE contribution_id=?""",(contribution_id,))
+
+    def list_valuation_source_rules(self, contribution_id: bytes) -> tuple[Any,...]:
+        return tuple(self._all("""SELECT i.contribution_input_id,i.submitted_at,
+            COALESCE(i.agreement_contribution_rule_id,(
+                SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+                WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
+                  AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                    WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1)),
+            r.valuation_required,r.agreement_version_id,p.profile_code,pa.valid_from,pa.valid_to
+            FROM contribution_sources cs JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+            LEFT JOIN agreement_contribution_rules r ON r.agreement_contribution_rule_id=
+                COALESCE(i.agreement_contribution_rule_id,(
+                    SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+                    WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
+                      AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                        WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1))
+            LEFT JOIN contribution_input_profile_assignments pa ON pa.contribution_input_id=i.contribution_input_id
+              AND pa.valid_from<=i.submitted_at AND (pa.valid_to IS NULL OR pa.valid_to>i.submitted_at)
+            LEFT JOIN project_process_profile_versions p ON p.project_process_profile_version_id=pa.project_process_profile_version_id
+            WHERE cs.contribution_id=?""",(contribution_id,)))
+
+    def get_agreement_project(self, agreement_version_id: bytes) -> Any:
+        return self._one("""SELECT a.project_id FROM agreement_versions av
+            JOIN agreements a ON a.agreement_id=av.agreement_id WHERE av.agreement_version_id=?""",
+            (agreement_version_id,))
+
     def recognize_contribution(self, record: Any) -> None:
         self._write("""INSERT INTO contributions
             (contribution_id,project_id,project_participant_id,contribution_type_id,recognized_at,status,created_at,supersedes_contribution_id)
@@ -523,6 +621,25 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
 
 class SQLiteValuationRepository(_WriteBase, ValuationRepository):
     """Transactional immutable Valuation versions."""
+    def get_unit_code(self, unit_code: str) -> Any:
+        return self._one("SELECT unit_code FROM unit_codes WHERE unit_code=?",(unit_code,))
+
+    def get_rule_valuation_requirements(self, rule_id: bytes) -> Any:
+        return self._one("SELECT valuation_required,agreement_version_id FROM agreement_contribution_rules WHERE agreement_contribution_rule_id=?",
+                         (rule_id,))
+
+    def get_valuation_successor(self, valuation_id: bytes) -> Any:
+        return self._one("""SELECT v.contribution_id,v.amount,v.currency_or_unit,v.valuation_basis,v.status,
+            c.supersedes_contribution_id FROM contribution_valuations v
+            JOIN contributions c ON c.contribution_id=v.contribution_id
+            WHERE v.contribution_valuation_id=?""",(valuation_id,))
+
+    def has_active_valuation(self, contribution_id: bytes, superseded_contribution_id: bytes | None,
+                             unit: str, basis: str) -> bool:
+        return self._one("""SELECT 1 FROM contribution_valuations v WHERE v.status='ACTIVE'
+            AND (v.contribution_id=? OR v.contribution_id=?) AND v.currency_or_unit=?
+            AND v.valuation_basis=? LIMIT 1""",(contribution_id,superseded_contribution_id,unit,basis)) is not None
+
     def create_valuation(self, record: Any) -> None:
         self._write("""INSERT INTO contribution_valuations
             (contribution_valuation_id,contribution_id,amount,currency_or_unit,valuation_basis,valued_at,
