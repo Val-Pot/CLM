@@ -670,6 +670,75 @@ class SQLiteValuationRepository(_WriteBase, ValuationRepository):
 
 class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
     """Transactional Ledger entry and correction adapter."""
+    def get_balance_type_by_code(self, code: str) -> Any:
+        return self._one("SELECT balance_type_id,status FROM balance_types WHERE code=?",(code,))
+
+    def get_balance_type_code(self, balance_type_id: bytes) -> Any:
+        return self._one("SELECT code FROM balance_types WHERE balance_type_id=?",(balance_type_id,))
+
+    def list_contribution_source_rule_ids(self, contribution_id: bytes) -> tuple[Any,...]:
+        return tuple(self._all("""SELECT DISTINCT COALESCE((
+            SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+            WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
+              AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1),
+            i.agreement_contribution_rule_id)
+            FROM contribution_sources cs JOIN contribution_inputs i
+              ON i.contribution_input_id=cs.contribution_input_id
+            WHERE cs.contribution_id=?""",(contribution_id,)))
+
+    def list_posted_source_references(self, contribution_id: bytes, prefix: str) -> tuple[Any,...]:
+        return tuple(self._all("SELECT source_reference FROM contribution_ledger_entries WHERE contribution_id=? AND source_reference LIKE ?",
+                               (contribution_id,prefix+"%")))
+
+    def list_posting_entries(self, contribution_id: bytes, prefix: str) -> tuple[Any,...]:
+        return tuple(self._all("""SELECT ledger_entry_id,source_reference FROM contribution_ledger_entries
+            WHERE contribution_id=? AND source_reference LIKE ? ORDER BY ledger_entry_id""",
+            (contribution_id,prefix+"%")))
+
+    def get_correction_replacement(self, source_entry_id: bytes) -> Any:
+        return self._one("SELECT replacement_entry_id FROM contribution_ledger_corrections WHERE source_entry_id=?",
+                         (source_entry_id,))
+
+    def get_contribution_for_posting(self, contribution_id: bytes) -> Any:
+        return self._one("""SELECT project_id,project_participant_id,status,supersedes_contribution_id
+            FROM contributions WHERE contribution_id=?""",(contribution_id,))
+
+    def list_posting_sources(self, contribution_id: bytes) -> tuple[Any,...]:
+        return tuple(self._all("""SELECT cs.contribution_source_id,cs.allocated_value,cs.unit,
+            COALESCE((SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+              WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
+                AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                  WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1),
+              i.agreement_contribution_rule_id),i.occurred_at,v.value_role
+            FROM contribution_sources cs JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+            LEFT JOIN contribution_input_values v ON v.contribution_input_value_id=cs.contribution_input_value_id
+            WHERE cs.contribution_id=? ORDER BY cs.contribution_source_id""",(contribution_id,)))
+
+    def list_active_valuations_for_posting(self, contribution_id: bytes, unit: str) -> tuple[Any,...]:
+        return tuple(self._all("""SELECT amount,currency_or_unit,status FROM contribution_valuations
+            WHERE contribution_id=? AND status='ACTIVE' AND currency_or_unit=? ORDER BY valued_at DESC""",
+            (contribution_id,unit)))
+
+    def get_entry_for_correction(self, entry_id: bytes) -> Any:
+        return self._one("""SELECT project_id,project_participant_id,contribution_id,entry_type,balance_type_id,
+            quantity,unit,amount,currency,occurred_at FROM contribution_ledger_entries WHERE ledger_entry_id=?""",
+            (entry_id,))
+
+    def get_correction_for_source(self, entry_id: bytes) -> Any:
+        return self._one("SELECT source_entry_id,replacement_entry_id FROM contribution_ledger_corrections WHERE source_entry_id=?",
+                         (entry_id,))
+
+    def is_reversal_entry(self, entry_id: bytes) -> bool:
+        return self._one("SELECT 1 FROM contribution_ledger_corrections WHERE reversal_entry_id=?",(entry_id,)) is not None
+
+    def list_unreversed_contribution_entries(self, contribution_id: bytes) -> tuple[Any,...]:
+        return tuple(self._all("""SELECT e.ledger_entry_id FROM contribution_ledger_entries e
+            WHERE e.contribution_id=? AND NOT EXISTS (
+              SELECT 1 FROM contribution_ledger_corrections c
+              WHERE c.source_entry_id=e.ledger_entry_id OR c.reversal_entry_id=e.ledger_entry_id)
+            ORDER BY e.ledger_entry_id""",(contribution_id,)))
+
     def post_entry(self, record: Any) -> None:
         self._write("""INSERT INTO contribution_ledger_entries
             (ledger_entry_id,project_id,project_participant_id,contribution_id,entry_type,balance_type_id,
