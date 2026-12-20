@@ -116,8 +116,8 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         return self.call_as(self.executor_user, name, payload)
 
     def _prepare_published_agreement(self):
-        self.grants[self.founder_user].update({AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT})
-        self.grants[self.executor_user].update({AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT})
+        self.grants[self.founder_user].update({AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH})
+        self.grants[self.executor_user].update({AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH})
         self.founder(AGREEMENT_CREATE, {"agreement_id": self.agreement, "agreement_type": "SERVICE"})
         self.founder("agreement.party.add", {
             "agreement_id": self.agreement, "agreement_party_id": uid(40),
