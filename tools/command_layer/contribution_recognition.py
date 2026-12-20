@@ -156,11 +156,11 @@ class RecognizeContribution:
                 _id(value_id, "contribution_input_value_id")
             if line_id is not None:
                 _id(line_id, "shared_result_allocation_line_id")
+            source_role = _required_text(raw.get("source_role"), "source_role")
             source_identity = (input_id, value_id, line_id, source_role)
             if source_identity in seen:
                 raise CommandError("INVALID_REQUEST", "duplicate ContributionSource")
             seen.add(source_identity)
-            source_role = _required_text(raw.get("source_role"), "source_role")
             if value_id is None:
                 if raw.get("allocated_value") is not None or raw.get("unit") is not None or line_id is not None:
                     raise CommandError("DOMAIN_INVARIANT", "qualitative source cannot carry allocation fields")
