@@ -71,7 +71,6 @@
       ],
       "gaps": [
         "remaining domain-operation port adoption for other vertical slices",
-        "Authorization and Lock adapters",
         "production implementations"
       ]
     },
@@ -228,7 +227,7 @@
     },
     {
       "id": "domain_repository_ports",
-      "status": "PARTIAL_SQLITE_ADAPTERS_AND_FOUR_LIFECYCLE_PORTS_ADOPTED",
+      "status": "SQLITE_DOMAIN_ADAPTER_BUNDLE_IMPLEMENTED_REMAINING_HANDLER_MIGRATION",
       "evidence": [
         "tools/command_layer/domain_ports.py",
         "tools/command_layer/sqlite_domain_repositories.py",
@@ -247,7 +246,7 @@
         "migrate remaining SQL-backed command/query vertical slices",
         "production adapter"
       ],
-      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence, Agreement, Review, Contribution, Valuation, Ledger and Audit. Agreement and Review/Contribution/Valuation/Ledger lifecycle command handlers and corresponding read models use domain ports. Read-only lifecycle adapters expose no write methods. Authorization and Lock adapters remain unimplemented; other application slices still include legacy SQL paths. The full SQLite CI validation workflow, including the new lifecycle adapter and command contracts, passed on PR #9. SQLite is a CI reference only."
+      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence, Agreement, Review, Contribution, Valuation, Ledger, Audit, Authorization and Lock. Agreement and Review/Contribution/Valuation/Ledger lifecycle handlers and corresponding read models use domain ports. Authorization resolution activates only ACL-manifest approved role grants and checks delegated use against current persisted facts. SQLite lock adapter validates typed targets under the CI UnitOfWork; BEGIN IMMEDIATE is not a production row-lock guarantee. Other application slices still include legacy SQL paths. SQLite is a CI reference only."
     },
     {
       "id": "runtime_composition_contract",
