@@ -181,7 +181,7 @@ class RecognizeContribution:
                           i.agreement_contribution_rule_id,i.status,
                           r.measurement_required,r.acceptance_required,r.shared_result_allocation_required,
                           r.agreement_version_id,a.project_id,r.allocation_unit_or_currency,
-                          r.allocation_value_role
+                          r.allocation_value_role,r.contribution_type_id
                    FROM contribution_inputs i
                    LEFT JOIN agreement_contribution_rules r
                      ON r.agreement_contribution_rule_id=i.agreement_contribution_rule_id
@@ -196,8 +196,8 @@ class RecognizeContribution:
                 raise CommandError("DOMAIN_INVARIANT", "each source requires a valid Project-scoped AgreementContributionRule")
             if row[4] not in ("SUBMITTED", "IN_REVIEW", "VERIFIED", "ACCEPTED"):
                 raise CommandError("DOMAIN_INVARIANT", "source ContributionInput is not eligible for recognition")
-            if row[9] != context.project_id:
-                raise CommandError("DOMAIN_INVARIANT", "source Agreement must belong to this Project")
+            if row[9] != context.project_id or row[12] != row[2]:
+                raise CommandError("DOMAIN_INVARIANT", "source Agreement must belong to this Project and ContributionType")
             if rows and (row[1] != rows[0][0] or row[2] != rows[0][1]):
                 raise CommandError("DOMAIN_INVARIANT", "all sources must share ProjectParticipant and ContributionType")
             if bool(row[7]) != (line_id is not None):
@@ -464,11 +464,13 @@ class CreateContributionValuation:
                 raise CommandError("STATE_CONFLICT", "valuation changed before supersession")
         else:
             current = uow.execute(
-                """SELECT 1 FROM contribution_valuations
-                   WHERE contribution_id=? AND status='ACTIVE' LIMIT 1""", (contribution_id,)
+                """SELECT 1 FROM contribution_valuations v
+                   WHERE v.status='ACTIVE' AND
+                     (v.contribution_id=? OR v.contribution_id=?) LIMIT 1""",
+                (contribution_id, contribution[4]),
             ).fetchone()
             if current is not None:
-                raise CommandError("STATE_CONFLICT", "current valuation requires explicit supersession")
+                raise CommandError("STATE_CONFLICT", "current valuation in this Contribution lineage requires explicit supersession")
 
         valuation_id = self._id_factory()
         if not isinstance(valuation_id, bytes) or len(valuation_id) != 16:
