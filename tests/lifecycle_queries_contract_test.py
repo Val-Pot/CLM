@@ -212,5 +212,102 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.assertEqual(totals[self.participant_b.hex()], "2")
 
 
+    def test_every_project_read_model_excludes_foreign_project_rows(self):
+        other_project = uid(50)
+        other_input = uid(51)
+        other_contribution = uid(52)
+        other_participant = uid(53)
+        other_user = uid(54)
+        other_balance_type = uid(55)
+        self.db.execute(
+            "INSERT INTO contribution_inputs VALUES(?,?)",
+            (other_input, other_project),
+        )
+        self.db.execute(
+            "INSERT INTO verification_records VALUES(?,?,?,?,?,?,?,?,?)",
+            (uid(56), other_input, "FOREIGN_VERIFIED", "CURRENT",
+             other_participant, other_user, "2026-12-20T10:00:00Z", None, None),
+        )
+        self.db.execute(
+            "INSERT INTO acceptances VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (uid(57), other_input, "FOREIGN_ACCEPTED", "CURRENT",
+             other_participant, other_user, "2026-12-20T10:01:00Z", None, None, "{}"),
+        )
+        self.db.execute(
+            "INSERT INTO measurement_records VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (uid(58), other_project, other_input, uid(59), "999", "hours",
+             "2026-12-20T10:00:00Z", "2026-12-20T10:01:00Z",
+             "RECORDED", other_user, None),
+        )
+        self.db.execute(
+            "INSERT INTO contributions VALUES(?,?,?,?,?,?,?,?)",
+            (other_contribution, other_project, other_participant, uid(60),
+             "2026-12-20T10:02:00Z", "ACTIVE", "2026-12-20T10:02:00Z", None),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_sources VALUES(?,?,?,?,?,?,?,?)",
+            (uid(61), other_contribution, other_input, uid(62), "999", "hours",
+             "FOREIGN", None),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_valuations VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (uid(63), other_contribution, "999999", "USD", "FOREIGN",
+             "2026-12-20T10:03:00Z", None, other_user, "ACTIVE", None),
+        )
+        self.db.execute(
+            "INSERT INTO project_participants VALUES(?,?,?,?,?)",
+            (other_participant, other_project, other_user, "ACTIVE", None),
+        )
+        self.db.execute(
+            "INSERT INTO balance_types VALUES(?,?,?)",
+            (other_balance_type, "FOREIGN", "Foreign balance"),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_ledger_entries VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (uid(64), other_project, other_participant, other_contribution, "EARN",
+             other_balance_type, "999", "hours", None, None,
+             "2026-12-20T10:04:00Z", "2026-12-20T10:04:00Z",
+             "foreign-batch", None, other_user),
+        )
+        self.db.commit()
+
+        review = read_project_review_records(self.repo, None, self.project, {})
+        measurements = read_project_measurements(self.repo, None, self.project, {})
+        contributions = read_project_contributions(self.repo, None, self.project, {})
+        project_ledger = read_project_ledger_entries(self.repo, None, self.project, {})
+        own_ledger = read_own_ledger_entries(
+            self.repo, SimpleNamespace(actor_user_id=self.user_a), self.project, {},
+        )
+        definitions = {
+            "EARN": SimpleNamespace(direction=1),
+            "REVERSAL": SimpleNamespace(direction=-1),
+        }
+        own_balances = read_own_balances(
+            self.repo, SimpleNamespace(actor_user_id=self.user_a),
+            self.project, {}, definitions,
+        )
+        project_balances = read_project_balances(
+            self.repo, None, self.project, {}, definitions,
+        )
+
+        self.assertEqual(len(review.data["verification_records"]), 1)
+        self.assertEqual(len(review.data["acceptances"]), 1)
+        self.assertEqual(len(measurements.data["items"]), 1)
+        self.assertEqual(len(contributions.data["items"]), 1)
+        self.assertEqual(len(project_ledger.data["entries"]), 3)
+        self.assertEqual(len(own_ledger.data["entries"]), 2)
+        self.assertEqual(len(own_balances.data["balances"]), 1)
+        self.assertEqual(len(project_balances.data["balances"]), 2)
+        rendered = str((
+            review.data, measurements.data, contributions.data,
+            project_ledger.data, own_ledger.data,
+            own_balances.data, project_balances.data,
+        ))
+        self.assertNotIn(other_contribution.hex(), rendered)
+        self.assertNotIn(other_input.hex(), rendered)
+        self.assertNotIn("999999", rendered)
+        self.assertNotIn("foreign-batch", rendered)
+
+
 if __name__ == "__main__":
     unittest.main()
