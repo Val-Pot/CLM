@@ -8,7 +8,7 @@ from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteReadOnly
 from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.domain_ports import (
     ContributionInputReadRepository, ContributionInputRepository,
-    EvidenceReadRepository, EvidenceRepository,
+    EvidenceReadRepository, EvidenceRepository, AgreementRepository, AgreementReadRepository,
 )
 from tools.command_layer.core import CommandError
 
@@ -98,6 +98,65 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             (self.input_id,),
         ).fetchone()
         self.assertEqual(value, ("2.5000", "HOUR", "EFFORT"))
+
+
+    def test_agreement_write_port_persists_draft_aggregate_on_shared_uow(self):
+        factory = SQLiteDomainRepositoryBundleFactory()
+        agreement_id, party_id, version_id = uid(30), uid(31), uid(32)
+        uow = SQLiteUnitOfWork(self.db)
+        with uow:
+            bundle = factory.for_write(uow)
+            repo = bundle.agreements
+            self.assertIsInstance(repo, AgreementRepository)
+            repo.create_agreement({
+                "id": agreement_id, "project_id": self.project,
+                "agreement_type": "COLLABORATION", "created_at": NOW,
+                "created_by_user_id": self.user,
+            })
+            repo.add_party({
+                "id": party_id, "project_id": self.project,
+                "agreement_id": agreement_id,
+                "project_participant_id": self.participant,
+                "party_role": "CONTRIBUTOR",
+            })
+            self.assertEqual(repo.get_agreement_in_project(self.project, agreement_id)[2], "DRAFT")
+            self.assertTrue(repo.party_exists(self.project, agreement_id, party_id))
+            self.assertEqual(repo.count_parties(agreement_id), 1)
+            self.assertFalse(repo.has_non_draft_version(agreement_id))
+            self.assertEqual(repo.next_version_number(agreement_id), 1)
+            repo.create_draft_version({
+                "id": version_id, "agreement_id": agreement_id, "version_no": 1,
+                "valid_from": "2027-01-01", "valid_to": None,
+                "raw_agreed_text": "Raw", "parameterized_agreed_text": "Final",
+                "raw_text_hash": b"r" * 32, "parameterized_text_hash": b"p" * 32,
+                "created_at": NOW, "created_by_user_id": self.user,
+                "change_reason": None,
+            })
+            self.assertEqual(repo.next_version_number(agreement_id), 2)
+            uow._commit()
+        self.assertEqual(
+            self.db.execute("SELECT status,version_no FROM agreement_versions WHERE agreement_version_id=?",
+                            (version_id,)).fetchone(),
+            ("DRAFT", 1),
+        )
+
+    def test_agreement_read_port_has_no_mutation_capabilities(self):
+        agreement_id = uid(33)
+        self.db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'DRAFT',?,?)""",
+            (agreement_id, self.project, "COLLABORATION", NOW, self.user),
+        )
+        self.db.commit()
+        with SQLiteReadOnlySession.open(self.path) as session:
+            repo = SQLiteDomainRepositoryBundleFactory().for_read(session).agreements
+            self.assertIsInstance(repo, AgreementReadRepository)
+            self.assertEqual(repo.get_agreement_in_project(self.project, agreement_id)[2], "DRAFT")
+            self.assertFalse(hasattr(repo, "create_agreement"))
+            self.assertFalse(hasattr(repo, "add_party"))
+            self.assertFalse(hasattr(repo, "remove_party"))
+            self.assertFalse(hasattr(repo, "create_draft_version"))
 
     def test_bundle_rejects_inactive_transaction(self):
         factory = SQLiteDomainRepositoryBundleFactory()
