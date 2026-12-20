@@ -211,6 +211,44 @@ class AdapterBoundaryTests(unittest.TestCase):
                          "command_endpoint", "query_endpoint", "principal_resolver"):
                 self.assertFalse(hasattr(adapter, name), name)
 
+    def test_web_and_mcp_adapter_errors_are_sanitized_and_consistent(self):
+        secret = "database-password=must-not-leak"
+
+        def fail(request, actor):
+            raise CommandError("INTERNAL_ERROR", secret)
+
+        self.command_endpoint.handle = fail
+        web_result = self.web.handle_command(self.command_envelope(), "web-session-valid")
+        mcp_result = self.mcp.handle_command(self.command_envelope(), "mcp-client-valid")
+
+        expected = {
+            "ok": False,
+            "error": {
+                "code": "INTERNAL_ERROR",
+                "message": "Application operation failed",
+            },
+        }
+        self.assertEqual(web_result, expected)
+        self.assertEqual(mcp_result, expected)
+        self.assertNotIn(secret, repr(web_result))
+        self.assertNotIn(secret, repr(mcp_result))
+
+    def test_unknown_application_error_codes_are_mapped_to_internal_error(self):
+        self.command_endpoint.handle = lambda request, actor: (_ for _ in ()).throw(
+            CommandError("DATABASE_FAILURE", "driver details must not leak")
+        )
+        result = self.web.handle_command(self.command_envelope(), "web-session-valid")
+        self.assertEqual(
+            result,
+            {
+                "ok": False,
+                "error": {
+                    "code": "INTERNAL_ERROR",
+                    "message": "Application operation failed",
+                },
+            },
+        )
+
     def test_transport_envelope_is_strict(self):
         result = self.web.handle_query(
             {"query_name": "project.read", "project_id": self.query_envelope()["project_id"],
