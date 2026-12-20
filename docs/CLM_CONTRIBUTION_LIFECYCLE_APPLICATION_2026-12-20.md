@@ -16,6 +16,7 @@ Registered command names:
 - `acceptance.decide`
 - `contribution.recognize` (recognition and withdrawal operation)
 - `valuation.create` (valuation creation and withdrawal operation)
+- `evidence.upload.register` (trusted sealed UploadReceipt registration)
 - `evidence.attach_own`
 - `measurement.evidence.attach`
 - `ledger.adjust`
@@ -53,7 +54,7 @@ Ledger/Balance reads, and audit read/export remain outside this composition.
 ## Tests
 
 `tests/clm_contribution_lifecycle_application_contract_test.py` verifies
-that all eight implemented commands and both existing queries are registered
+that all nine implemented commands and both existing queries are registered
 in frozen registries, and that unimplemented Agreement, WorkItem and
 Delegation commands remain unavailable.
 
