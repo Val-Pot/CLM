@@ -41,6 +41,7 @@ class RecognitionValuationTests(unittest.TestCase):
         self.rule_id, self.rule2_id = uid(11), uid(12)
         self.agreement2_id, self.version2_id = uid(19), uid(20)
         self.input1, self.input2, self.input3 = uid(13), uid(14), uid(15)
+        self.no_accept_input = uid(21)
         self.value1, self.value2, self.value3 = uid(16), uid(17), uid(18)
         self.db.execute("INSERT INTO workspaces VALUES(?,?,?,?)",
                         (self.workspace, "CI", "ACTIVE", NOW))
@@ -105,6 +106,13 @@ class RecognitionValuationTests(unittest.TestCase):
                  supersedes_acceptance_id,parameters_json)
                 VALUES(?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",
                 (uid(70+index), iid, self.actor_pp, self.actor_user, NOW))
+        self.db.execute("""INSERT INTO contribution_inputs
+            (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+             contribution_type_id,input_kind,description,occurred_at,submitted_at,
+             submitted_by_user_id,status,parameters_json)
+            VALUES(?,?,?,?,?,'WORK','without acceptance',NULL,?,?,'SUBMITTED','{}')""",
+            (self.no_accept_input, self.project, self.owner_pp, self.rule_id,
+             self.type_id, NOW, self.owner_user))
         self.db.commit()
         self.actor = ActorContext(self.actor_user)
         self.allowed = True
@@ -210,10 +218,11 @@ class RecognitionValuationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contributions").fetchone()[0], 0)
 
     def test_recognition_requires_accepted_source_when_rule_requires_acceptance(self):
-        self.db.execute("DELETE FROM acceptances WHERE contribution_input_id=?", (self.input1,))
-        self.db.commit()
         with self.assertRaises(CommandError) as failure:
-            self.recognize()
+            self.recognize([{
+                "contribution_input_id": self.no_accept_input,
+                "source_role": "PRIMARY",
+            }])
         self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
 
     def test_recognition_requires_measurement_when_rule_requires_it(self):
@@ -235,9 +244,9 @@ class RecognitionValuationTests(unittest.TestCase):
     def test_recognition_rejects_cross_project_and_mixed_participant_sources(self):
         with self.assertRaises(CommandError):
             self.recognize([self.source(), self.source(uid(99), uid(98))])
+        self.db.execute("INSERT INTO users VALUES(?,?,?)", (uid(33), "ACTIVE", NOW))
         self.db.execute("INSERT INTO project_participants VALUES(?,?,?,?,?,?)",
                         (uid(32), self.project, uid(33), "ACTIVE", NOW, None))
-        self.db.execute("INSERT INTO users VALUES(?,?,?)", (uid(33), "ACTIVE", NOW))
         self.db.execute("""INSERT INTO contribution_inputs
             (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
              contribution_type_id,input_kind,submitted_at,submitted_by_user_id,status,parameters_json)
