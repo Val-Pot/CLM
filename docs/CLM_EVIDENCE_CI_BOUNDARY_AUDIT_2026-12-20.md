@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-20  
 **Scope:** Evidence metadata visibility and relational boundaries in the SQLite CI reference.  
-**Status:** Metadata visibility, own-attachment and provider-neutral upload validation/staging CI contracts are covered. Transactional Evidence registration and binary-content delivery remain unimplemented.  
+**Status:** Metadata visibility, own-attachment, provider-neutral upload validation/staging and transactional metadata registration CI contracts are covered. Durable orphan cleanup and binary-content delivery remain unimplemented.  
 **Boundary:** This audit does not approve production storage, change schema/migrations/seeds, or add MCP tools.
 
 ## 1. Existing data model
@@ -105,3 +105,13 @@ The link and success AuditEvent are committed atomically. Duplicate attachment r
 CI #566 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602919864.
 
 This is a CI reference command only. It does not upload bytes, issue a content link, or authorize attachment to another participant's Input. `measurement.evidence.attach` remains separate and unimplemented. The provider-neutral upload validation/staging contracts are covered separately in `tests/evidence_upload_boundary_contract_test.py`.
+
+## 8. Trusted upload registration CI reference
+
+Added a CI-only `evidence.register_upload` command handler. It accepts exactly one server-created `UploadReceipt`, verifies the receipt seal against the upload coordinator, validates the canonical generated storage key and immutable metadata, and rejects duplicate storage locators.
+
+A separate `EvidenceUploadAuthorizer` performs the exact `evidence.upload` ACL check before any staging I/O, using the shared `AuthorizationGuard` and a Project anchor. Registration rechecks the permission through the normal Command Dispatcher. Delegated upload is denied. The owner is always derived from the trusted ActorContext.
+
+The command writes the Evidence metadata row and the `EVIDENCE_UPLOADED` AuditEvent in the same Unit of Work. Tests cover successful registration, server-derived ownership, pre-staging denial, forged receipts, extra client fields, duplicate locator, storage-before-registration ordering, and rollback/cleanup when audit insertion fails.
+
+The CI reference remains provider-neutral and uses only the in-memory storage fake. It does not create a production endpoint, storage provider, schema change, migration, seed, or MCP allow-list entry. Durable cleanup reconciliation for a staged object whose deletion fails remains open. Binary content delivery remains separate and requires `evidence.view` plus parent visibility.
