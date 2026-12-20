@@ -356,8 +356,8 @@ Exit: end-to-end run passes and proves the exact expected balances, payouts, act
 - [x] Missing consent, publication, income, Settlement and closure capabilities recorded.
 - [x] Agreed financial parameters translated into deterministic test expectations.
 - [x] Production MCP allow-list kept separate from CI business tool exposure.
-- [ ] Core lifecycle extension implemented.
-- [ ] MCP business tools implemented.
-- [ ] Full contract E2E executed and passed.
+- [x] Core lifecycle extension implemented and tested through the shared Core application.
+- [x] Fixed MCP business and bounded read tools implemented in the CI-only server.
+- [x] Full Founder/Executor contract E2E executed through MCP and passed, including denied premature closure and successful final closure.
 
-No completion claim is made until the final three implementation blocks have executable evidence.
+Final executable evidence is recorded in `docs/CLM_CONTRACT_E2E_BLOCK_9_FINAL_ACCEPTANCE_2026-12-20.md`. Production allow-list remains empty; CI/reference completion is not a production-readiness claim.
