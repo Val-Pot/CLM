@@ -30,6 +30,8 @@ Registered queries:
 - `contribution.list_project` — Contribution sources and valuation history
 - `ledger.list_own`
 - `ledger.list_project`
+- `ledger.balance_own`
+- `ledger.balance_project` — exact balance aggregation using server-owned EntryType direction
 
 Each command has a fixed permission code and a server-owned lock-plan
 resolver. The shared dispatcher applies the same project anchor, authorization,
@@ -60,8 +62,11 @@ Ledger/Balance reads, and audit read/export remain outside this composition.
 
 `tests/lifecycle_queries_contract_test.py` executes the review, measurement,
 contribution/source/valuation and own/project ledger read models against SQLite.
-The project ledger query returns immutable entry history and does not invent a
-balance aggregation or direction semantics.
+The ledger-entry queries return immutable entry history. The balance queries
+aggregate by participant, BalanceType, value kind and unit/currency using the
+server-owned EntryType direction from the same immutable posting configuration.
+They use Decimal arithmetic, include reversal entries, and fail closed if an
+EntryType is missing or its direction is invalid.
 
 `tests/clm_contribution_lifecycle_application_contract_test.py` verifies
 that all nine implemented commands and both existing queries are registered
