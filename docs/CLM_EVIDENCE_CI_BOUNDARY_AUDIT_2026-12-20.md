@@ -142,3 +142,20 @@ Added a provider-neutral `EvidenceContentAccess` service reference. Each access 
 - only then asks the provider adapter for a short-lived read-only access descriptor (CI TTL constrained to 1–300 seconds).
 
 The storage key is not returned in the access grant. The CI provider fake returns a non-routable `ci-private://` descriptor and is not a signed URL implementation. Real signed URL issuance, revocation semantics, provider credentials and durable cleanup remain unimplemented. Permission to attach Evidence does not imply permission to retrieve its binary content.
+
+## 11. VerificationRecord and Acceptance command references
+
+Added CI-only contribution_input.verify and acceptance.decide handlers in tools/command_layer/contribution_review.py. Both are registered in the frozen test CommandRegistry and execute through the shared CommandDispatcher, AuthorizationGuard, Project anchor and UnitOfWork pipeline.
+
+The command contracts:
+- require their own exact permissions (contribution_input.verify and acceptance.decide);
+- derive the reviewer identity from trusted ActorContext and the active ProjectParticipant; request payloads cannot supply reviewer, Project, status or timestamp fields;
+- reject self-verification and self-acceptance, cross-Project Inputs, inactive owners/reviewers, delegated execution and unsupported payload fields;
+- keep Verification and Acceptance independent; a positive Verification does not create an Acceptance;
+- preserve immutable result history. A current result cannot be overwritten: replacement must explicitly name the current record, which is superseded in the same UnitOfWork as insertion of the new version;
+- require Acceptance only when the linked AgreementContributionRule says acceptance_required=1; when a rule is linked but does not require Acceptance, the command rejects the decision;
+- write the result row and its AuditEvent in one transaction.
+
+The new shared-pipeline contract suite covers exact-permission denial, owner self-review denial, cross-Project isolation, independent Verification and Acceptance, explicit supersession, stale/wrong supersession targets, payload field injection and audit failure rollback (including rollback of the supersede status transition).
+
+This is a SQLite CI reference, not production command registration. The older tests/contribution_review_commands_smoke.py remains as a legacy SQL probe and is not treated as proof of the shared Command Layer contract. No schema, migration, seed, production endpoint, MCP allow-list or MySQL implementation was changed.
