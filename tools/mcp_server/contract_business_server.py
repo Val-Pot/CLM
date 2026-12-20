@@ -7,6 +7,7 @@ This module is not part of the production MCP registry.
 from __future__ import annotations
 
 from typing import Annotated, Literal
+import logging
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -25,7 +26,7 @@ from tools.command_layer.contract_lifecycle_application import (
 )
 
 
-UUID7 = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+logger = logging.getLogger(__name__)\n\nUUID7 = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
 Uuid7 = Annotated[str, Field(pattern=UUID7)]
 Money = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$", max_length=16)]
 
@@ -336,6 +337,7 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
             }
             return MutationResult.model_validate(fields)
         except Exception as error:
+            logger.exception("contract MCP command failed")
             raise _public_error(error) from error
 
     def invoke_query(query_name: str, project_id: str, dto: AgreementQueryInput, ctx: Context):
@@ -360,6 +362,7 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
                 return SettlementListResult(ok=True, **data)
             raise CommandError("INTERNAL_ERROR", "query mapping is not registered")
         except Exception as error:
+            logger.exception("contract MCP query failed")
             raise _public_error(error) from error
 
     @server.tool(name="clm.agreement.get_summary", description="Read the current Agreement and AgreementVersion state as an authorized party.")
