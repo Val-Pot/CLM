@@ -2,7 +2,7 @@
 
 Date: 2026-12-20  
 Branch: `mcp/contract-e2e`  
-Status: implementation and CI verification in progress.
+Status: implemented; both GitHub Actions validation workflows passed.
 
 ## Scope
 
@@ -56,3 +56,10 @@ The workflow runs this test over the official MCP SDK Streamable HTTP transport.
 This block exposes command tools only. It does not yet expose contract read/query tools, nor does it claim the entire two-work/four-repayment scenario has been driven through MCP. The unified Core lifecycle E2E is separately covered by `tests/contract_lifecycle_application_e2e_test.py`.
 
 Block 9 remains responsible for authorized bounded query DTOs, full MCP-driven Founder/Executor E2E, independent readback and financial reconciliation, and closure tests. Production allow-list remains empty; no MySQL schema, DDL or migrations are changed.
+
+## Validation result
+
+- SQLite CI Reference: PASS — https://github.com/Val-Pot/CLM/actions/runs/50649203610
+- SQLite schema validation: PASS — https://github.com/Val-Pot/CLM/actions/runs/50649203559
+
+The full existing SQLite CI reference suite, Core contract E2E, MCP transport/auth suites, and the new operation-specific contract MCP test suite passed on the same branch head.
