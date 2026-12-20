@@ -380,6 +380,46 @@ class RecognitionValuationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT status FROM contribution_valuations WHERE contribution_valuation_id=?",
                                          (valuation.contribution_valuation_id,)).fetchone()[0], "ACTIVE")
 
+    def test_valuation_rejects_contribution_identifier_from_another_project(self):
+        other_project = uid(80)
+        other_participant = uid(81)
+        foreign_contribution = uid(82)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (other_project, self.workspace, "Foreign", "ACTIVE", NOW),
+        )
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            (other_participant, other_project, self.owner_user, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO contributions
+               (contribution_id,project_id,project_participant_id,contribution_type_id,
+                recognized_at,status,created_at,supersedes_contribution_id)
+               VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
+            (foreign_contribution, other_project, other_participant,
+             self.type_id, NOW, NOW),
+        )
+        self.db.commit()
+
+        with self.assertRaises(CommandError) as failure:
+            self.dispatch("valuation.create", {
+                "contribution_id": foreign_contribution,
+                "amount": "12.50",
+                "currency_or_unit": "USD",
+                "valuation_basis": "AGREED",
+            })
+        self.assertEqual(failure.exception.code, "NOT_FOUND")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM contribution_valuations WHERE contribution_id=?",
+                (foreign_contribution,),
+            ).fetchone()[0],
+            0,
+        )
+
 
 class _NoopLocks:
     def lock_project_anchor(self, project_id): pass
