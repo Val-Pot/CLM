@@ -62,10 +62,11 @@ class ApplicationArchitectureInventoryTests(unittest.TestCase):
         components = {item["id"]: item for item in self.inventory["components"]}
         ports = components["domain_repository_ports"]
         runtime = components["runtime_composition_contract"]
-        self.assertEqual(ports["status"], "PARTIAL_SQLITE_ADAPTERS_AND_FOUR_LIFECYCLE_PORTS_ADOPTED")
+        self.assertEqual(ports["status"], "SQLITE_DOMAIN_ADAPTER_BUNDLE_IMPLEMENTED_REMAINING_HANDLER_MIGRATION")
         self.assertEqual(runtime["status"], "EXPLICIT_NEUTRAL_CONTRACT_CI_TESTED")
         self.assertIn("migrate remaining SQL-backed", " ".join(ports["gaps"]))
-        self.assertIn("AuthorizationRepository", " ".join(ports["gaps"]))
+        self.assertNotIn("AuthorizationRepository", " ".join(ports["gaps"]))
+        self.assertIn("Authorization resolution", ports["note"])
         self.assertTrue((ROOT / "tools/command_layer/sqlite_domain_repositories.py").is_file())
         self.assertTrue((ROOT / "tests/sqlite_domain_repository_adapter_contract_test.py").is_file())
         self.assertTrue((ROOT / "tests/sqlite_lifecycle_repository_adapter_contract_test.py").is_file())
