@@ -24,6 +24,7 @@ from .contribution_recognition import RecognizeContribution, ContributionRecogni
 
 AGREEMENT_CONFIRM = "agreement.version.confirm"
 AGREEMENT_PUBLISH = "agreement.version.publish"
+REPAYMENT_POLICY_CONFIGURE = "contract.repayment_policy.configure"
 WORK_ITEM_CREATE = "work_item.create"
 WORK_LOG_RECORD = "work_log.record"
 WORK_VERIFY = "contract.work.verify"
@@ -139,6 +140,11 @@ class PublishAgreementVersion:
         publisher = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
         if publisher[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may publish an AgreementVersion")
+        policy = context.unit_of_work.execute(
+            "SELECT 1 FROM ci_repayment_policies WHERE agreement_version_id=?", (version_id,)
+        ).fetchone()
+        if policy is None:
+            raise CommandError("DOMAIN_INVARIANT", "published contract requires an immutable repayment policy")
         parties = context.unit_of_work.execute(
             "SELECT agreement_party_id,party_role FROM agreement_parties WHERE project_id=? AND agreement_id=?",
             (context.project_id, agreement_id),
@@ -167,6 +173,38 @@ class PublishAgreementVersion:
             (agreement_id, context.project_id),
         )
         return ContractMutation(AGREEMENT_PUBLISH, "AGREEMENT_VERSION", version_id, agreement_id)
+
+
+class ConfigureRepaymentPolicy:
+    def __init__(self, clock):
+        self.clock = clock
+
+    def __call__(self, context, payload):
+        required = {"agreement_id", "agreement_version_id", "currency", "principal", "allocation_rate"}
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST", "invalid repayment policy payload")
+        agreement_id = _id(payload, "agreement_id")
+        version_id = _id(payload, "agreement_version_id")
+        version = _agreement_version(context.unit_of_work, context.project_id, agreement_id, version_id)
+        if version[0] != "DRAFT" or version[1] != "DRAFT":
+            raise CommandError("DOMAIN_INVARIANT", "repayment policy can only be configured on a draft AgreementVersion")
+        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may configure repayment economics")
+        currency = _text(payload["currency"], "currency", 3)
+        if len(currency) != 3 or not currency.isascii() or not currency.isupper():
+            raise CommandError("INVALID_REQUEST", "currency must be a three-letter uppercase code")
+        principal = _amount(payload["principal"], "principal")
+        rate = _amount(payload["allocation_rate"], "allocation_rate")
+        if principal <= 0 or rate < 0 or rate > 1:
+            raise CommandError("DOMAIN_INVARIANT", "principal must be positive and allocation rate between zero and one")
+        context.unit_of_work.execute(
+            """INSERT INTO ci_repayment_policies
+               (agreement_version_id,currency,principal,allocation_rate,configured_by_user_id,configured_at)
+               VALUES(?,?,?,?,?,?)""",
+            (version_id, currency, str(principal), str(rate), context.actor.actor_user_id, self.clock()),
+        )
+        return ContractMutation(REPAYMENT_POLICY_CONFIGURE, "REPAYMENT_POLICY", version_id, agreement_id)
 
 
 class CreateContractWorkItem:
@@ -375,7 +413,7 @@ class CreateCompensationObligation:
 
     def __call__(self, context, payload):
         required = {"agreement_id", "agreement_version_id", "obligation_id",
-                    "executor_participant_id", "source_contribution_input_ids", "currency", "principal"}
+                    "executor_participant_id", "source_contribution_input_ids"}
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid CompensationObligation payload")
         agreement_id = _id(payload, "agreement_id")
@@ -392,6 +430,12 @@ class CreateCompensationObligation:
         version = _agreement_version(context.unit_of_work, context.project_id, agreement_id, version_id)
         if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
             raise CommandError("DOMAIN_INVARIANT", "obligation requires a published AgreementVersion")
+        policy = context.unit_of_work.execute(
+            "SELECT currency,principal FROM ci_repayment_policies WHERE agreement_version_id=?",
+            (version_id,),
+        ).fetchone()
+        if policy is None:
+            raise CommandError("DOMAIN_INVARIANT", "published AgreementVersion has no repayment policy")
         party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may create the obligation")
@@ -430,8 +474,7 @@ class CreateCompensationObligation:
         adapter.create_obligation(
             obligation_id=obligation_id, project_id=context.project_id,
             agreement_version_id=version_id, executor_participant_id=executor_id,
-            currency=_text(payload["currency"], "currency", 3),
-            principal=_amount(payload["principal"], "principal"),
+            currency=policy[0], principal=money(policy[1]),
         )
         for input_id in source_ids:
             context.unit_of_work.execute(
@@ -465,7 +508,7 @@ class RecordProjectIncome:
 
 class AllocateRepaymentAndCreateSettlement:
     def __call__(self, context, payload):
-        required = {"agreement_id", "obligation_id", "income_event_id", "allocation_id", "settlement_id", "rate"}
+        required = {"agreement_id", "obligation_id", "income_event_id", "allocation_id", "settlement_id"}
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid repayment allocation payload")
         agreement_id = _id(payload, "agreement_id")
@@ -489,16 +532,22 @@ class AllocateRepaymentAndCreateSettlement:
         ).fetchone()
         if version is None or version[0] != agreement_id or version[1] != "PUBLISHED":
             raise CommandError("DOMAIN_INVARIANT", "obligation is not attached to this published Agreement")
+        policy = context.unit_of_work.execute(
+            "SELECT currency,allocation_rate FROM ci_repayment_policies WHERE agreement_version_id=?",
+            (obligation[0],),
+        ).fetchone()
+        if policy is None or policy[0] != obligation[1]:
+            raise CommandError("DOMAIN_INVARIANT", "repayment policy is missing or inconsistent")
         event = context.unit_of_work.execute(
             "SELECT currency FROM ci_project_income_events WHERE income_event_id=? AND project_id=?",
             (event_id, context.project_id),
         ).fetchone()
-        if event is None or event[0] != obligation[1]:
+        if event is None or event[0] != policy[0]:
             raise CommandError("DOMAIN_INVARIANT", "income and obligation currencies must match")
         adapter = SQLiteContractEconomicsRepository(context.unit_of_work)
         allocation = adapter.allocate_income_event(
             allocation_id=allocation_id, event_id=event_id,
-            obligation_id=obligation_id, rate=_amount(payload["rate"], "rate"),
+            obligation_id=obligation_id, rate=money(policy[1]),
         )
         adapter.create_settlement(settlement_id=settlement_id, allocation_id=allocation_id)
         return ContractMutation(REPAYMENT_ALLOCATE, "SETTLEMENT", settlement_id, agreement_id)
@@ -599,6 +648,7 @@ def build_contract_lifecycle_ci_application(
     commands = (
         CommandDefinition(AGREEMENT_CONFIRM, AGREEMENT_CONFIRM, _version_lock, ConfirmAgreementVersion(clock)),
         CommandDefinition(AGREEMENT_PUBLISH, AGREEMENT_PUBLISH, _version_lock, PublishAgreementVersion()),
+        CommandDefinition(REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _version_lock, ConfigureRepaymentPolicy(clock)),
         CommandDefinition(WORK_ITEM_CREATE, WORK_ITEM_CREATE, _version_lock, CreateContractWorkItem(clock)),
         CommandDefinition(WORK_LOG_RECORD, WORK_LOG_RECORD, _agreement_lock, RecordContractWorkLog(clock)),
         CommandDefinition(WORK_VERIFY, WORK_VERIFY, _agreement_lock, verify),
