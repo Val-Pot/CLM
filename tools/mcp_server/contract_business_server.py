@@ -19,7 +19,7 @@ from tools.command_layer.core import ActorContext, CommandEndpoint, CommandError
 from tools.command_layer.query import QueryEndpoint, QueryRequest, ReadModel
 from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AgreementMutation
 from tools.command_layer.contract_lifecycle_application import (
-    ContractMutation,
+    ContractMutation, ReviewRecordCreated, ContributionRecognized,
     AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE,
     WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
