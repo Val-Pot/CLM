@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteReadOnlySession
 from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
-from tools.command_layer.core import CommandError
+from tools.command_layer.domain_ports import (\n    ContributionInputReadRepository, ContributionInputRepository,\n    EvidenceReadRepository, EvidenceRepository,\n)\nfrom tools.command_layer.core import CommandError
 
 ROOT = Path(__file__).resolve().parents[1]
 DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
@@ -63,6 +63,8 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
         uow = SQLiteUnitOfWork(self.db)
         with uow:
             bundle = factory.for_write(uow)
+            self.assertIsInstance(bundle.contribution_inputs, ContributionInputRepository)
+            self.assertIsInstance(bundle.evidence, EvidenceRepository)
             self.assertEqual(bundle.projects.get_workspace_id(self.project), self.workspace)
             participant = bundle.memberships.get_active_participant(self.project, self.user)
             self.assertEqual(participant[0], self.participant)
@@ -108,9 +110,16 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
         self.db.commit()
         with SQLiteReadOnlySession.open(self.path) as session:
             bundle = SQLiteDomainRepositoryBundleFactory().for_read(session)
+            self.assertIsInstance(bundle.contribution_inputs, ContributionInputReadRepository)
+            self.assertIsInstance(bundle.evidence, EvidenceReadRepository)
+            self.assertFalse(hasattr(bundle.contribution_inputs, "create_input"))
+            self.assertFalse(hasattr(bundle.evidence, "register_evidence"))
             rows = bundle.contribution_inputs.list_project_inputs(self.project, {})
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0][0], self.input_id)
+            values = bundle.contribution_inputs.list_input_values((self.input_id,))
+            self.assertEqual(values, ())
+            self.assertEqual(bundle.contribution_inputs.list_input_values(()), ())
             with self.assertRaises(CommandError):
                 session._execute("DELETE FROM contribution_inputs")
 
