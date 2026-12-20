@@ -6,6 +6,7 @@ from tools.command_layer.clm_contribution_lifecycle_application import (
     MEASUREMENT_EVIDENCE_ATTACH, LEDGER_ADJUST, EVIDENCE_UPLOAD,
     REVIEW_QUERY, MEASUREMENT_QUERY, CONTRIBUTION_QUERY,
     LEDGER_OWN_QUERY, LEDGER_PROJECT_QUERY,
+    BALANCE_OWN_QUERY, BALANCE_PROJECT_QUERY,
     build_clm_contribution_lifecycle_ci_application,
 )
 from tools.command_layer.contribution_input_application import CREATE_OWN, OWN_QUERY, PROJECT_QUERY
@@ -87,7 +88,8 @@ class CLMContributionLifecycleCompositionTests(unittest.TestCase):
              EVIDENCE_ATTACH, EVIDENCE_UPLOAD, MEASUREMENT_EVIDENCE_ATTACH, LEDGER_ADJUST},
         )
         for query_name in (OWN_QUERY, PROJECT_QUERY, REVIEW_QUERY, MEASUREMENT_QUERY,
-                           CONTRIBUTION_QUERY, LEDGER_OWN_QUERY, LEDGER_PROJECT_QUERY):
+                           CONTRIBUTION_QUERY, LEDGER_OWN_QUERY, LEDGER_PROJECT_QUERY,
+                           BALANCE_OWN_QUERY, BALANCE_PROJECT_QUERY):
             app.query_registry.get(query_name)
 
     def test_unregistered_command_families_remain_denied(self):
