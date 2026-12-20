@@ -106,10 +106,10 @@ class MCPApplicationCompositionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(command.is_error)
         self.assertFalse(query.is_error)
-        self.assertEqual(command.structuredContent["value"], "integration")
-        self.assertEqual(command.structuredContent["actor_user_id"], ALICE_ID.hex())
-        self.assertEqual(query.structuredContent["marker"], "read-path")
-        self.assertEqual(query.structuredContent["actor_user_id"], ALICE_ID.hex())
+        self.assertEqual(command.structured_content["value"], "integration")
+        self.assertEqual(command.structured_content["actor_user_id"], ALICE_ID.hex())
+        self.assertEqual(query.structured_content["marker"], "read-path")
+        self.assertEqual(query.structured_content["actor_user_id"], ALICE_ID.hex())
         command_request, command_actor = self.command_endpoint.handle.call_args.args
         query_request, query_actor = self.query_endpoint.handle.call_args.args
         self.assertEqual(command_request.command_name, "ci_test.record")
