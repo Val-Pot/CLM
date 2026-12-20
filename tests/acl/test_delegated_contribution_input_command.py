@@ -281,6 +281,33 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
             "ContributionInput", self.new_input, self.delegation, "SUCCESS",
         ))
 
+    def test_initial_assignment_uses_latest_effective_profile_not_future_version(self):
+        effective_version = uid(14)
+        future_version = uid(15)
+        self.db.executemany(
+            """INSERT INTO project_process_profile_versions
+               (project_process_profile_version_id,project_id,version_no,profile_code,
+                specification_revision,valid_from,created_by_user_id,created_at,reason)
+               VALUES(?,?,?,'EXTENDED','CI-2',?,?,?,'CI profile fixture')""",
+            (
+                (effective_version, self.project, 2,
+                 "2026-12-19T11:30:00.000000Z", self.delegator, NOW),
+                (future_version, self.project, 3,
+                 "2026-12-19T13:00:00.000000Z", self.delegator, NOW),
+            ),
+        )
+        self.db.commit()
+
+        self.dispatch()
+
+        assigned_version = self.db.execute(
+            """SELECT project_process_profile_version_id
+               FROM contribution_input_profile_assignments
+               WHERE contribution_input_id=?""",
+            (self.new_input,),
+        ).fetchone()[0]
+        self.assertEqual(assigned_version, effective_version)
+
     def test_missing_effective_profile_rejects_input_without_partial_writes(self):
         self.db.execute(
             "DELETE FROM project_process_profile_versions WHERE project_process_profile_version_id=?",
