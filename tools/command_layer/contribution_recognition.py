@@ -156,9 +156,10 @@ class RecognizeContribution:
                 _id(value_id, "contribution_input_value_id")
             if line_id is not None:
                 _id(line_id, "shared_result_allocation_line_id")
-            if input_id in seen:
-                raise CommandError("INVALID_REQUEST", "duplicate ContributionInput source")
-            seen.add(input_id)
+            source_identity = (input_id, value_id, line_id, source_role)
+            if source_identity in seen:
+                raise CommandError("INVALID_REQUEST", "duplicate ContributionSource")
+            seen.add(source_identity)
             source_role = _required_text(raw.get("source_role"), "source_role")
             if value_id is None:
                 if raw.get("allocated_value") is not None or raw.get("unit") is not None or line_id is not None:
@@ -194,9 +195,9 @@ class RecognizeContribution:
                 raise CommandError("DOMAIN_INVARIANT", "each source requires a valid Project-scoped AgreementContributionRule")
             if row[4] not in ("SUBMITTED", "IN_REVIEW", "VERIFIED", "ACCEPTED"):
                 raise CommandError("DOMAIN_INVARIANT", "source ContributionInput is not eligible for recognition")
-            if any(x != row[1] for x in (rows[0][1],)) if rows else False:
-                raise CommandError("DOMAIN_INVARIANT", "all sources must belong to one ProjectParticipant")
-            if rows and (row[1] != rows[0][1] or row[2] != rows[0][2]):
+            if row[9] != context.project_id:
+                raise CommandError("DOMAIN_INVARIANT", "source Agreement must belong to this Project")
+            if rows and (row[1] != rows[0][0] or row[2] != rows[0][1]):
                 raise CommandError("DOMAIN_INVARIANT", "all sources must share ProjectParticipant and ContributionType")
             if bool(row[7]) != (line_id is not None):
                 raise CommandError("DOMAIN_INVARIANT", "source allocation line must match the Agreement rule")
@@ -284,30 +285,32 @@ class RecognizeContribution:
         for input_id, value_id, allocation, unit, source_role, line_id in sources:
             if value_id is None:
                 continue
-            existing = uow.execute(
-                """SELECT COALESCE(SUM(CAST(cs.allocated_value AS NUMERIC)),0)
+            existing_rows = uow.execute(
+                """SELECT cs.allocated_value
                    FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
                    WHERE cs.contribution_input_value_id=? AND c.status='ACTIVE'""",
                 (value_id,),
-            ).fetchone()[0]
+            ).fetchall()
+            existing_total = sum((Decimal(item[0]) for item in existing_rows), Decimal(0))
             source_row = uow.execute(
                 "SELECT value FROM contribution_input_values WHERE contribution_input_value_id=?",
                 (value_id,),
             ).fetchone()
-            if Decimal(str(existing)) + allocation > Decimal(source_row[0]):
+            if existing_total + allocation > Decimal(source_row[0]):
                 raise CommandError("DOMAIN_INVARIANT", "active ContributionSource allocations exceed source value")
             if line_id is not None:
-                existing_line = uow.execute(
-                    """SELECT COALESCE(SUM(CAST(cs.allocated_value AS NUMERIC)),0)
+                line_rows = uow.execute(
+                    """SELECT cs.allocated_value
                        FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
                        WHERE cs.shared_result_allocation_line_id=? AND c.status='ACTIVE'""",
                     (line_id,),
-                ).fetchone()[0]
+                ).fetchall()
+                existing_line_total = sum((Decimal(item[0]) for item in line_rows), Decimal(0))
                 line_row = uow.execute(
                     "SELECT allocated_value FROM shared_result_allocation_lines WHERE shared_result_allocation_line_id=?",
                     (line_id,),
                 ).fetchone()
-                if Decimal(str(existing_line)) + allocation > Decimal(line_row[0]):
+                if existing_line_total + allocation > Decimal(line_row[0]):
                     raise CommandError("DOMAIN_INVARIANT", "active ContributionSource allocations exceed allocation line")
 
         now = self._clock()
@@ -338,7 +341,7 @@ class RecognizeContribution:
     def _withdraw(self, context, payload):
         _allowed_payload(payload, {"operation", "contribution_id", "reason"})
         contribution_id = _id(payload.get("contribution_id"), "contribution_id")
-        reason = _required_text(payload.get("reason"), "reason", 1000)
+        reason = _required_text(payload.get("reason"), "reason", 255)
         row = context.unit_of_work.execute(
             """SELECT project_id,status FROM contributions WHERE contribution_id=?""",
             (contribution_id,),
