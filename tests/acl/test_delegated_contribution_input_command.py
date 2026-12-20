@@ -165,7 +165,9 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
                 )
             else:
                 write_contribution_input_audit(
-                    context, result, audit_event_id_factory=lambda: self.audit_id,
+                    context, result,
+                    repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
+                    audit_event_id_factory=lambda: self.audit_id,
                     clock=lambda: NOW,
                 )
 
