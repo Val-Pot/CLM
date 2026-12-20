@@ -72,6 +72,9 @@ class MeasurementEvidenceTests(unittest.TestCase):
         self.db.execute("""INSERT INTO method_versions
             (method_version_id,measurement_method_id,version_no,status,definition,valid_from,created_at,created_by_user_id)
             VALUES(?,?,1,'ACTIVE','{}','2026-01-01',?,?)""", (self.version_id, self.method_id, NOW, self.actor_id))
+        self.db.execute("""INSERT INTO project_participants
+            (project_participant_id,project_id,user_id,status,joined_at) VALUES(?,?,?,'ACTIVE',?)""",
+            (uid(19), self.other_project, self.actor_id, NOW))
         for mid, project in ((self.measurement_id, self.project), (self.other_measurement, self.other_project)):
             input_id = self.input_id if project == self.project else uid(18)
             if project != self.project:
