@@ -64,12 +64,21 @@ class ReviewRepository(Protocol):
 
 
 @runtime_checkable
-class AgreementRepository(Protocol):
+class AgreementReadRepository(Protocol):
     def get_agreement_in_project(self, project_id: bytes, agreement_id: bytes) -> Any: ...
+    def has_non_draft_version(self, agreement_id: bytes) -> bool: ...
+    def count_parties(self, agreement_id: bytes) -> int: ...
+    def party_exists(self, project_id: bytes, agreement_id: bytes, party_id: bytes) -> bool: ...
+    def next_version_number(self, agreement_id: bytes) -> int: ...
+    def get_contribution_rule(self, project_id: bytes, rule_id: bytes) -> Any: ...
+
+
+@runtime_checkable
+class AgreementRepository(AgreementReadRepository, Protocol):
     def create_agreement(self, record: Any) -> None: ...
     def add_party(self, record: Any) -> None: ...
     def remove_party(self, project_id: bytes, agreement_id: bytes, party_id: bytes) -> None: ...
-    def get_contribution_rule(self, project_id: bytes, rule_id: bytes) -> Any: ...
+    def create_draft_version(self, record: Any) -> None: ...
 
 
 @runtime_checkable
@@ -193,7 +202,7 @@ class ReadRepositoryBundle(Protocol):
     contribution_inputs: ContributionInputReadRepository
     evidence: EvidenceReadRepository
     reviews: ReviewRepository
-    agreements: AgreementRepository
+    agreements: AgreementReadRepository
     work: WorkReadRepository
     project_income: ProjectIncomeReadRepository
     compensation: CompensationReadRepository
@@ -216,7 +225,7 @@ PORT_CATALOGUE = {
     "contribution_input": ("create_input", "add_input_values", "assign_process_profile", "get_input_in_project", "list_own_inputs", "list_project_inputs"),
     "evidence": ("register_evidence", "get_evidence_in_project", "attach_to_contribution_input", "attach_to_measurement", "list_evidence_for_input"),
     "review": ("create_verification", "create_acceptance", "supersede_current_review", "list_project_reviews"),
-    "agreement": ("get_agreement_in_project", "create_agreement", "add_party", "remove_party", "get_contribution_rule"),
+    "agreement": ("get_agreement_in_project", "has_non_draft_version", "count_parties", "party_exists", "next_version_number", "create_agreement", "add_party", "remove_party", "create_draft_version", "get_contribution_rule"),
     "work": ("create_work_item", "get_work_item_in_project", "list_work_items", "create_work_log", "list_work_logs"),
     "project_income": ("record_income_event", "get_income_event_in_project", "list_income_events"),
     "compensation": ("create_obligation", "get_obligation_in_project", "calculate_outstanding"),

@@ -230,6 +230,90 @@ class SQLiteEvidenceRepository(_WriteBase, EvidenceRepository):
         ))
 
 
+class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
+    """SQLite CI implementation of the Agreement draft domain port."""
+
+    def get_agreement_in_project(self, project_id: bytes, agreement_id: bytes) -> Any:
+        return self._one(
+            "SELECT agreement_id,project_id,status,agreement_type FROM agreements "
+            "WHERE agreement_id=? AND project_id=?",
+            (agreement_id, project_id),
+        )
+
+    def has_non_draft_version(self, agreement_id: bytes) -> bool:
+        return self._one(
+            "SELECT 1 FROM agreement_versions WHERE agreement_id=? AND status<>'DRAFT' LIMIT 1",
+            (agreement_id,),
+        ) is not None
+
+    def count_parties(self, agreement_id: bytes) -> int:
+        row = self._one("SELECT COUNT(*) FROM agreement_parties WHERE agreement_id=?", (agreement_id,))
+        return int(row[0])
+
+    def party_exists(self, project_id: bytes, agreement_id: bytes, party_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM agreement_parties
+               WHERE agreement_party_id=? AND agreement_id=? AND project_id=?""",
+            (party_id, agreement_id, project_id),
+        ) is not None
+
+    def next_version_number(self, agreement_id: bytes) -> int:
+        row = self._one(
+            "SELECT COALESCE(MAX(version_no),0)+1 FROM agreement_versions WHERE agreement_id=?",
+            (agreement_id,),
+        )
+        return int(row[0])
+
+    def create_agreement(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'DRAFT',?,?)""",
+            (record["id"], record["project_id"], record["agreement_type"],
+             record["created_at"], record["created_by_user_id"]),
+        )
+
+    def add_party(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO agreement_parties
+               (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
+               VALUES(?,?,?,?,?)""",
+            (record["id"], record["project_id"], record["agreement_id"],
+             record["project_participant_id"], record["party_role"]),
+        )
+
+    def remove_party(self, project_id: bytes, agreement_id: bytes, party_id: bytes) -> None:
+        self._write(
+            "DELETE FROM agreement_parties WHERE agreement_party_id=? AND agreement_id=? AND project_id=?",
+            (party_id, agreement_id, project_id),
+        )
+
+    def create_draft_version(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+                raw_agreed_text,parameterized_agreed_text,raw_text_hash,
+                parameterized_text_hash,created_at,created_by_user_id,change_reason)
+               VALUES(?,?,?,'DRAFT',?,?,?,?,?,?,?,?,?)""",
+            (record["id"], record["agreement_id"], record["version_no"],
+             record["valid_from"], record.get("valid_to"), record["raw_agreed_text"],
+             record["parameterized_agreed_text"], record["raw_text_hash"],
+             record["parameterized_text_hash"], record["created_at"],
+             record["created_by_user_id"], record.get("change_reason")),
+        )
+
+    def get_contribution_rule(self, project_id: bytes, rule_id: bytes) -> Any:
+        return self._one(
+            """SELECT r.agreement_contribution_rule_id,r.agreement_version_id,
+                      r.contribution_type_id,r.method_version_id
+               FROM agreement_contribution_rules r
+               JOIN agreement_versions v ON v.agreement_version_id=r.agreement_version_id
+               JOIN agreements a ON a.agreement_id=v.agreement_id
+               WHERE a.project_id=? AND r.agreement_contribution_rule_id=?""",
+            (project_id, rule_id),
+        )
+
+
 class SQLiteAuditRepository(_WriteBase, AuditRepository):
     def append_event(self, event: Any) -> None:
         self._write(
@@ -241,6 +325,51 @@ class SQLiteAuditRepository(_WriteBase, AuditRepository):
              event["actor_user_id"], event["action_code"], event["object_type"],
              event["object_id"], event["occurred_at"], event["result"],
              event.get("delegation_id")),
+        )
+
+
+class SQLiteReadAgreementRepository(_ReadBase):
+    """Read-only Agreement repository view; no mutation methods are exposed."""
+
+    def get_agreement_in_project(self, project_id: bytes, agreement_id: bytes) -> Any:
+        return self._one(
+            "SELECT agreement_id,project_id,status,agreement_type FROM agreements "
+            "WHERE agreement_id=? AND project_id=?", (agreement_id, project_id),
+        )
+
+    def has_non_draft_version(self, agreement_id: bytes) -> bool:
+        return self._one(
+            "SELECT 1 FROM agreement_versions WHERE agreement_id=? AND status<>'DRAFT' LIMIT 1",
+            (agreement_id,),
+        ) is not None
+
+    def count_parties(self, agreement_id: bytes) -> int:
+        return int(self._one(
+            "SELECT COUNT(*) FROM agreement_parties WHERE agreement_id=?", (agreement_id,),
+        )[0])
+
+    def party_exists(self, project_id: bytes, agreement_id: bytes, party_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM agreement_parties
+               WHERE agreement_party_id=? AND agreement_id=? AND project_id=?""",
+            (party_id, agreement_id, project_id),
+        ) is not None
+
+    def next_version_number(self, agreement_id: bytes) -> int:
+        return int(self._one(
+            "SELECT COALESCE(MAX(version_no),0)+1 FROM agreement_versions WHERE agreement_id=?",
+            (agreement_id,),
+        )[0])
+
+    def get_contribution_rule(self, project_id: bytes, rule_id: bytes) -> Any:
+        return self._one(
+            """SELECT r.agreement_contribution_rule_id,r.agreement_version_id,
+                      r.contribution_type_id,r.method_version_id
+               FROM agreement_contribution_rules r
+               JOIN agreement_versions v ON v.agreement_version_id=r.agreement_version_id
+               JOIN agreements a ON a.agreement_id=v.agreement_id
+               WHERE a.project_id=? AND r.agreement_contribution_rule_id=?""",
+            (project_id, rule_id),
         )
 
 
@@ -295,10 +424,11 @@ class SQLiteWriteRepositoryBundle:
         self.memberships = SQLiteMembershipRepository(uow)
         self.contribution_inputs = SQLiteContributionInputRepository(uow)
         self.evidence = SQLiteEvidenceRepository(uow)
+        self.agreements = SQLiteAgreementRepository(uow)
         self.audit = SQLiteAuditRepository(uow)
         # These ports are deliberately not fabricated: their implementations
         # must be added with the corresponding domain vertical slice.
-        self.reviews = self.agreements = self.contributions = None
+        self.reviews = self.contributions = None
         self.valuations = self.ledger = self.authorization = self.locks = None
 
 
@@ -309,7 +439,8 @@ class SQLiteReadRepositoryBundle:
         self.memberships = _ReadMembershipRepository(session)
         self.contribution_inputs = SQLiteReadContributionInputRepository(session)
         self.evidence = _ReadEvidenceRepository(session)
-        self.reviews = self.agreements = self.contributions = None
+        self.agreements = SQLiteReadAgreementRepository(session)
+        self.reviews = self.contributions = None
         self.valuations = self.ledger = self.authorization = None
 
 
