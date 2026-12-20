@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import hashlib
 import re
 import uuid
-from typing import Callable
+from typing import Callable, Protocol
 
 MAX_EVIDENCE_BYTES = 25 * 1024 * 1024
 _ALLOWED_MIME = frozenset({"application/pdf", "image/jpeg", "image/png", "image/webp"})
