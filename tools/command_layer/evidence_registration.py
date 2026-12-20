@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Mapping
 
-from .core import (AuthorizationGuard, CommandError, LockCoordinator, LockPlan,\n                   UnitOfWorkAccess, _is_pipeline_authorized_context)
+from .core import (AuthorizationGuard, CommandError, LockCoordinator, LockPlan,
+                   UnitOfWorkAccess, _is_pipeline_authorized_context)
 from .evidence_upload import UploadReceipt
 
 
