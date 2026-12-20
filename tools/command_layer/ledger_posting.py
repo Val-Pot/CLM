@@ -207,7 +207,24 @@ class LedgerPostingService:
         reverse_rule_ids = set()
         for (rule_id,) in source_rows:
             rule = self.config.rules.get(rule_id)
-            if rule is not None and rule.supersession_mode == "REVERSE_AND_REPOST":
+            if rule is None:
+                prefix_check = f"CLMPOST:{contribution_id.hex()}:"
+                posted = uow.execute(
+                    """SELECT source_reference FROM contribution_ledger_entries
+                       WHERE contribution_id=? AND source_reference LIKE ?""",
+                    (contribution_id, prefix_check + "%"),
+                ).fetchall()
+                if any(
+                    len(parts := row[0].split(":")) >= 6
+                    and parts[0] == "CLMPOST"
+                    and parts[-2] == rule_id.hex()
+                    for row in posted
+                ):
+                    raise CommandError(
+                        "DOMAIN_INVARIANT",
+                        "server posting configuration is missing for a superseded Contribution rule",
+                    )
+            elif rule.supersession_mode == "REVERSE_AND_REPOST":
                 reverse_rule_ids.add(rule_id)
         if not reverse_rule_ids:
             return ()
