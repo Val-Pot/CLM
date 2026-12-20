@@ -265,7 +265,16 @@ class AgreementDraftApplicationTests(unittest.TestCase):
         self.assertEqual(failure.exception.code, "FORBIDDEN")
         self.grants[self.actor_id].add(AGREEMENT_EDIT_DRAFT)
         with self.assertRaises(CommandError):
-            self.add_party(agreement_id, project= self.other_project)
+            self.call(
+                "agreement.party.add",
+                {
+                    "agreement_id": agreement_id,
+                    "agreement_party_id": uid(44),
+                    "project_participant_id": self.other_pp,
+                    "party_role": "CONTRIBUTOR",
+                },
+                project=self.other_project,
+            )
 
     def test_audit_failure_rolls_back_agreement_creation(self):
         app = build_agreement_draft_ci_application(
