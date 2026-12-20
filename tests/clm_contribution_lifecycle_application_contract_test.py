@@ -1,0 +1,121 @@
+import unittest
+from contextlib import contextmanager
+
+from tools.command_layer.clm_contribution_lifecycle_application import (
+    VERIFY, ACCEPT, RECOGNIZE, VALUATION, EVIDENCE_ATTACH,
+    MEASUREMENT_EVIDENCE_ATTACH, LEDGER_ADJUST,
+    build_clm_contribution_lifecycle_ci_application,
+)
+from tools.command_layer.contribution_input_application import CREATE_OWN, OWN_QUERY, PROJECT_QUERY
+from tools.command_layer.ledger_posting import LedgerPostingConfig, LedgerPostingService
+from tools.command_layer.query import QueryAccessFacts
+
+
+class _Uow:
+    active = True
+    def execute(self, sql, params=()):
+        raise AssertionError("no command SQL expected during composition")
+
+
+class _UowFactory:
+    @contextmanager
+    def begin(self):
+        tx = _Uow()
+        yield tx
+
+
+class _Session:
+    active = True
+    def fetch_one(self, sql, params=()):
+        raise AssertionError("no query SQL expected during composition")
+    def fetch_all(self, sql, params=()):
+        raise AssertionError("no query SQL expected during composition")
+    def close(self):
+        self.active = False
+
+
+class _ReadFactory:
+    @contextmanager
+    def open(self):
+        session = _Session()
+        try:
+            yield session
+        finally:
+            session.close()
+
+
+class _Locks:
+    def lock_project_anchor(self, project_id):
+        pass
+    def lock_resource(self, resource_type, resource_id):
+        pass
+
+
+class CLMContributionLifecycleCompositionTests(unittest.TestCase):
+    def test_composes_all_implemented_contribution_lifecycle_commands(self):
+        posting = LedgerPostingService(
+            config=LedgerPostingConfig(version="ci-test-v1", rules=(), entry_types=()),
+            id_factory=lambda: bytes.fromhex("00000000000070008000000000000009"),
+            clock=lambda: "2026-12-20T09:00:00.000000Z",
+        )
+        app = build_clm_contribution_lifecycle_ci_application(
+            unit_of_work_factory=_UowFactory(),
+            read_only_session_factory=_ReadFactory(),
+            authorization_resolver=lambda *args: None,
+            query_access_resolver=lambda actor, project, permission: QueryAccessFacts(
+                user_active=False,
+                participant_active=False,
+                participant_user_id=actor.actor_user_id,
+                participant_project_id=project,
+                query_allowed=False,
+            ),
+            lock_backend_factory=lambda uow: _Locks(),
+            audit_event_id_factory=lambda: bytes.fromhex("00000000000070008000000000000008"),
+            id_factory=lambda: bytes.fromhex("00000000000070008000000000000007"),
+            clock=lambda: "2026-12-20T09:00:00.000000Z",
+            parent_visible=lambda *args: False,
+            measurement_attachable=lambda *args: False,
+            ledger_posting_service=posting,
+        )
+        self.assertTrue(app.command_registry.frozen)
+        self.assertEqual(
+            set(app.command_registry.definitions),
+            {CREATE_OWN, VERIFY, ACCEPT, RECOGNIZE, VALUATION,
+             EVIDENCE_ATTACH, MEASUREMENT_EVIDENCE_ATTACH, LEDGER_ADJUST},
+        )
+        app.query_registry.get(OWN_QUERY)
+        app.query_registry.get(PROJECT_QUERY)
+
+    def test_unregistered_command_families_remain_denied(self):
+        posting = LedgerPostingService(
+            config=LedgerPostingConfig(version="ci-test-v1", rules=(), entry_types=()),
+            id_factory=lambda: bytes.fromhex("00000000000070008000000000000009"),
+            clock=lambda: "2026-12-20T09:00:00.000000Z",
+        )
+        app = build_clm_contribution_lifecycle_ci_application(
+            unit_of_work_factory=_UowFactory(),
+            read_only_session_factory=_ReadFactory(),
+            authorization_resolver=lambda *args: None,
+            query_access_resolver=lambda actor, project, permission: QueryAccessFacts(
+                user_active=False, participant_active=False,
+                participant_user_id=actor.actor_user_id,
+                participant_project_id=project, query_allowed=False,
+            ),
+            lock_backend_factory=lambda uow: _Locks(),
+            audit_event_id_factory=lambda: bytes.fromhex("00000000000070008000000000000008"),
+            id_factory=lambda: bytes.fromhex("00000000000070008000000000000007"),
+            clock=lambda: "2026-12-20T09:00:00.000000Z",
+            parent_visible=lambda *args: False,
+            measurement_attachable=lambda *args: False,
+            ledger_posting_service=posting,
+        )
+        with self.assertRaises(Exception):
+            app.command_registry.get("agreement.create")
+        with self.assertRaises(Exception):
+            app.command_registry.get("work_item.create")
+        with self.assertRaises(Exception):
+            app.command_registry.get("delegation.create")
+
+
+if __name__ == "__main__":
+    unittest.main()
