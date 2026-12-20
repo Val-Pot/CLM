@@ -36,6 +36,7 @@ from .ledger_posting import (
     ledger_correction_lock_plan, write_ledger_correction_audit,
 )
 from .contribution_input import ContributionInputCreated, write_contribution_input_audit
+from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from .lifecycle_queries import (
     read_project_review_records, read_project_measurements,
     read_project_contributions, read_own_ledger_entries, read_project_ledger_entries,
@@ -151,10 +152,14 @@ def build_clm_contribution_lifecycle_ci_application(
         measurement_attachable=measurement_attachable,
     )
 
+    repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
+
     def audit_writer(context, result):
         if isinstance(result, ContributionInputCreated):
             return write_contribution_input_audit(
-                context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
+                context, result,
+                repository_bundle_factory=repository_bundle_factory,
+                audit_event_id_factory=audit_event_id_factory, clock=clock,
             )
         if isinstance(result, ReviewRecordCreated):
             return write_review_record_audit(
