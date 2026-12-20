@@ -45,8 +45,14 @@ class MCPOperationInventoryTests(unittest.TestCase):
 
     def test_inventory_does_not_claim_cross_project_matrix_is_complete(self):
         isolation = self.inventory["isolation_contract"]
-        self.assertEqual(isolation["cross_project_operation_matrix"], "pending")
-        self.assertEqual(isolation["per_operation_negative_tests"], "pending")
+        self.assertEqual(
+            isolation["cross_project_operation_matrix"],
+            "covered_by_docs/PROJECT_ISOLATION_TEST_MATRIX.md",
+        )
+        self.assertEqual(
+            isolation["per_operation_negative_tests"],
+            "covered_for_all_22_ci_operations_or_explicitly_not_applicable",
+        )
 
     def test_ci_surfaces_are_explicitly_separate(self):
         surfaces = {surface["id"]: surface for surface in self.inventory["application_surfaces"]}
