@@ -51,10 +51,13 @@ The injected command authorization resolver must resolve current approved
 server-side grants and membership facts. Query access remains separately
 resolved for own/project visibility.
 
-The application does not register project-decision test fixtures as production
-handlers, and does not claim complete coverage of the MVP catalogue. Project
-Decision has executable CI reference contracts but no reusable application
-handler module in the current source inventory. Agreement/Party lifecycle,
+The contribution lifecycle application does not absorb ProjectDecision commands.
+ProjectDecision has its own reusable SQLite CI application builder in
+`tools/command_layer/project_decision_application.py`, with independent create
+and list contracts. It is registered as a separate surface in
+`docs/mcp_operation_inventory.json`; it is not a production handler or MCP tool.
+The overall CI inventory still does not claim complete coverage of the MVP
+catalogue. Agreement/Party lifecycle,
 WorkItem/WorkLog, profile lifecycle, Delegation lifecycle, review-stage reads,
 Ledger/Balance reads, and audit read/export remain outside this composition.
 
