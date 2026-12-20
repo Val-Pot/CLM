@@ -7,7 +7,13 @@ is not a production concurrency guarantee and no MySQL behavior is implied.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
+import json
+from pathlib import Path
 from typing import Any
+
+from .core import ActorContext, AuthorizationFacts, DelegationFacts
+from .role_permissions import ApprovedRolePermissionResolver, RoleAssignment
 
 from .domain_ports import (
     ProjectRepository, MembershipRepository, ContributionInputRepository,
@@ -801,6 +807,203 @@ class SQLiteReadLedgerRepository(_ReadBase):
     list_own_entries = SQLiteLedgerRepository.list_own_entries
     calculate_balances = SQLiteLedgerRepository.calculate_balances
 
+
+class SQLiteAuthorizationRepository:
+    """SQLite CI resolver over trusted persisted membership, role and delegation facts.
+
+    The ACL manifest remains the authority for approved grants. Candidate mappings
+    in database role-permission tables are not activated by this adapter.
+    """
+
+    def __init__(self, access):
+        if not getattr(access, "active", False):
+            raise CommandError("STATE_CONFLICT", "authorization access must be active")
+        self._access = access
+        manifest_path = Path(__file__).resolve().parents[2] / "config" / "acl" / "acl-manifest.v1.json"
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self._resolver = ApprovedRolePermissionResolver(manifest)
+        except (OSError, ValueError, TypeError) as exc:
+            raise CommandError("INTERNAL_ERROR", "ACL manifest is unavailable or invalid") from exc
+
+    def _one(self, sql, params=()):
+        if hasattr(self._access, "execute"):
+            return self._access.execute(sql, params).fetchone()
+        return self._access.fetch_one(sql, params)
+
+    def _all(self, sql, params=()):
+        if hasattr(self._access, "execute"):
+            return self._access.execute(sql, params).fetchall()
+        return self._access.fetch_all(sql, params)
+
+    @staticmethod
+    def _now():
+        return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+    def _resolve_direct(self, actor_user_id, project_id, permission_code, now):
+        actor = ActorContext(actor_user_id)
+        participant = self._one(
+            """SELECT u.status, pp.project_participant_id, pp.user_id, pp.project_id,
+                      p.workspace_id, pp.status, pp.left_at
+                 FROM project_participants pp
+                 JOIN users u ON u.user_id=pp.user_id
+                 JOIN projects p ON p.project_id=pp.project_id
+                WHERE pp.project_id=? AND pp.user_id=?""",
+            (project_id, actor_user_id),
+        )
+        if participant is None:
+            return None
+        user_status, participant_id, participant_user_id, participant_project_id, workspace_id, participant_status, left_at = participant
+        participant_active = participant_status == "ACTIVE" and left_at is None
+        project_assignments = self._all(
+            """SELECT pr.code, pra.valid_from, pra.valid_to
+                 FROM project_role_assignments pra
+                 JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
+                WHERE pra.project_participant_id=?""",
+            (participant_id,),
+        )
+        assignments = [
+            RoleAssignment(code, "PROJECT", project_id, valid_from, valid_to)
+            for code, valid_from, valid_to in project_assignments
+        ]
+        workspace_member = self._all(
+            """SELECT workspace_member_id FROM workspace_members
+                WHERE workspace_id=? AND user_id=?
+                  AND status='ACTIVE' AND left_at IS NULL""",
+            (workspace_id, actor_user_id),
+        )
+        workspace_member_active = len(workspace_member) == 1
+        if len(workspace_member) > 1:
+            raise CommandError("FORBIDDEN", "ambiguous Workspace membership")
+        if workspace_member_active:
+            workspace_assignments = self._all(
+                """SELECT wr.code, wra.valid_from, wra.valid_to
+                     FROM workspace_role_assignments wra
+                     JOIN workspace_roles wr ON wr.workspace_role_id=wra.workspace_role_id
+                    WHERE wra.workspace_member_id=?""",
+                (workspace_member[0][0],),
+            )
+            assignments.extend(
+                RoleAssignment(code, "WORKSPACE", workspace_id, valid_from, valid_to)
+                for code, valid_from, valid_to in workspace_assignments
+            )
+        if user_status != "ACTIVE" or not participant_active:
+            return AuthorizationFacts(
+                user_active=(user_status == "ACTIVE"), participant_active=participant_active,
+                participant_id=participant_id, participant_user_id=participant_user_id,
+                participant_project_id=participant_project_id, direct_grant_valid=False,
+                grant_project_id=project_id, grant_permission_code=permission_code,
+            )
+        resolved = self._resolver.resolve(
+            actor=actor, project_id=project_id, workspace_id=workspace_id,
+            participant_id=participant_id, participant_user_id=participant_user_id,
+            participant_project_id=participant_project_id, user_active=True,
+            participant_active=True, workspace_member_active=workspace_member_active,
+            permission_code=permission_code, assignments=assignments, now=now,
+        )
+        if resolved is not None:
+            return resolved.facts
+        return AuthorizationFacts(
+            user_active=True, participant_active=True, participant_id=participant_id,
+            participant_user_id=participant_user_id, participant_project_id=participant_project_id,
+            direct_grant_valid=False, grant_project_id=project_id,
+            grant_permission_code=permission_code,
+        )
+
+    def resolve_command_facts(self, actor_user_id: bytes, project_id: bytes, permission_code: str):
+        return self._resolve_direct(actor_user_id, project_id, permission_code, self._now())
+
+    def resolve_query_facts(self, actor_user_id: bytes, project_id: bytes, permission_code: str):
+        return self._resolve_direct(actor_user_id, project_id, permission_code, self._now())
+
+    def resolve_delegation(self, actor_user_id: bytes, project_id: bytes,
+                           permission_code: str, object_id: bytes | None):
+        now = self._now()
+        if object_id is None:
+            rows = self._all(
+                """SELECT d.delegation_id,d.project_id,d.delegator_participant_id,
+                          d.delegate_user_id,d.permission_code,d.object_id,d.valid_from,
+                          d.valid_to,d.status,d.revoked_at,pp.user_id,pp.status,pp.left_at,
+                          u.status
+                     FROM delegations d
+                     JOIN project_participants pp
+                       ON pp.project_id=d.project_id
+                      AND pp.project_participant_id=d.delegator_participant_id
+                     JOIN users u ON u.user_id=d.delegate_user_id
+                    WHERE d.project_id=? AND d.delegate_user_id=? AND d.permission_code=?
+                      AND d.object_id IS NULL""",
+                (project_id, actor_user_id, permission_code),
+            )
+        else:
+            rows = self._all(
+                """SELECT d.delegation_id,d.project_id,d.delegator_participant_id,
+                          d.delegate_user_id,d.permission_code,d.object_id,d.valid_from,
+                          d.valid_to,d.status,d.revoked_at,pp.user_id,pp.status,pp.left_at,
+                          u.status
+                     FROM delegations d
+                     JOIN project_participants pp
+                       ON pp.project_id=d.project_id
+                      AND pp.project_participant_id=d.delegator_participant_id
+                     JOIN users u ON u.user_id=d.delegate_user_id
+                    WHERE d.project_id=? AND d.delegate_user_id=? AND d.permission_code=?
+                      AND (d.object_id IS NULL OR d.object_id=?)""",
+                (project_id, actor_user_id, permission_code, object_id),
+            )
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise CommandError("FORBIDDEN", "ambiguous active Delegation records")
+        (delegation_id, stored_project, delegator_participant_id, delegate_user_id,
+         stored_permission, stored_object_id, valid_from, valid_to, status, revoked_at,
+         delegator_user_id, participant_status, left_at, delegate_status) = rows[0]
+        if valid_to is None:
+            return None
+        source = self._resolve_direct(delegator_user_id, stored_project, stored_permission, now)
+        source_valid = bool(source and source.user_active and source.participant_active and source.direct_grant_valid)
+        active = (status == "ACTIVE" and revoked_at is None and
+                  valid_from <= now < valid_to and
+                  participant_status == "ACTIVE" and left_at is None and
+                  delegate_status == "ACTIVE")
+        return DelegationFacts(
+            delegation_id=delegation_id, delegator_user_id=delegator_user_id,
+            delegate_user_id=delegate_user_id, project_id=stored_project,
+            permission_code=stored_permission, object_id=stored_object_id,
+            active=active, source_grant_valid=source_valid,
+        )
+
+
+class SQLiteLockRepository(_WriteBase, LockRepository):
+    """SQLite CI lock adapter.
+
+    BEGIN IMMEDIATE owns the database write reservation. These reads validate
+    requested lock targets; they do not claim row-level or production lock parity.
+    """
+
+    _RESOURCE_TABLES = {
+        "ContributionInput": ("contribution_inputs", "contribution_input_id"),
+        "ContributionInputValue": ("contribution_input_values", "contribution_input_value_id"),
+        "WorkLog": ("work_logs", "work_log_id"),
+        "MeasurementRecord": ("measurement_records", "measurement_record_id"),
+        "VerificationRecord": ("verification_records", "verification_record_id"),
+        "Acceptance": ("acceptances", "acceptance_id"),
+        "Contribution": ("contributions", "contribution_id"),
+        "ContributionValuation": ("contribution_valuations", "contribution_valuation_id"),
+        "LedgerEntry": ("ledger_entries", "ledger_entry_id"),
+    }
+
+    def lock_project_anchor(self, project_id: bytes) -> None:
+        if self._one("SELECT project_id FROM projects WHERE project_id=?", (project_id,)) is None:
+            raise CommandError("NOT_FOUND", "Project lock anchor was not found")
+
+    def lock_resource(self, resource_type: str, resource_id: bytes) -> None:
+        target = self._RESOURCE_TABLES.get(resource_type)
+        if target is None:
+            raise CommandError("INVALID_REQUEST", "unsupported lock resource type")
+        table, column = target
+        if self._one(f"SELECT {column} FROM {table} WHERE {column}=?", (resource_id,)) is None:
+            raise CommandError("NOT_FOUND", "Lock resource was not found")
+
+
 class SQLiteWriteRepositoryBundle:
     def __init__(self, uow: UnitOfWork):
         self.unit_of_work = uow
@@ -814,7 +1017,7 @@ class SQLiteWriteRepositoryBundle:
         self.contributions = SQLiteContributionRepository(uow)
         self.valuations = SQLiteValuationRepository(uow)
         self.ledger = SQLiteLedgerRepository(uow)
-        self.authorization = self.locks = None
+        self.authorization = SQLiteAuthorizationRepository(uow)\n        self.locks = SQLiteLockRepository(uow)
 
 
 class SQLiteReadRepositoryBundle:
@@ -829,7 +1032,7 @@ class SQLiteReadRepositoryBundle:
         self.contributions = SQLiteReadContributionRepository(session)
         self.valuations = SQLiteReadValuationRepository(session)
         self.ledger = SQLiteReadLedgerRepository(session)
-        self.authorization = None
+        self.authorization = SQLiteAuthorizationRepository(session)
 
 
 class _ReadProjectRepository(_ReadBase):
