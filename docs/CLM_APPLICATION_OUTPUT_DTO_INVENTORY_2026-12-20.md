@@ -141,3 +141,17 @@ Do not invent DTOs for operations that remain blocked, conditional, deferred, or
 This is a source inventory of the current branch and existing CI fixtures. It does not claim production HTTP behavior, production MCP allow-list readiness, production identity, or database runtime readiness.
 
 No schema, migration, seed, physical model, production allow-list, or production runtime changes are included.
+
+## 9. ProjectDecision read-model completeness correction
+
+The ACL matrix explicitly allows a Project actor with `project.decision.view` to see the participant list and acknowledgement status for a ProjectDecision. The initial CI read reference returned only decision title, text and status, omitting this approved read content. It also omitted domain fields needed to identify the decision's basis, recording actor/time and supersession lineage.
+
+The CI reference query in `tests/project_decision_command_query_contract_test.py` now returns:
+- ProjectDecision: ID, title, decision text, rationale, recording User ID, recorded timestamp, status and predecessor ID;
+- participant snapshot: participant-row ID, ProjectParticipant ID, participation role, acknowledgement status and acknowledgement timestamp.
+
+It intentionally does not return participant comments. The ACL matrix explicitly grants visibility of participant list and acknowledgement status, but does not establish a comment visibility rule. It also does not expose ACL facts, grants, permissions, repository/session handles or unrelated Project records.
+
+The test asserts the complete decision fields and participant snapshot, including absence of comment and internal authorization fields. Raw UUID values remain internal CI read-model values; they still require explicit encoding and strict DTO validation before any JSON transport binding. This correction does not authorize a public DTO or MCP tool.
+
+CI evidence: commit `1a8cf73c8288d89ded07baa0bd63291efa0f6ae7`; run #549 pending at the time this inventory entry was drafted.
