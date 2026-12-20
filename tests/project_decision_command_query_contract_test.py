@@ -43,6 +43,20 @@ class NoopLocks(LockBackend):
         pass
 
 
+class ProjectDecisionReadRepositoryBundleFactory:
+    """Keeps this legacy ProjectDecision fixture on its own read-only query adapter."""
+
+    class Bundle:
+        def __init__(self, session):
+            self._session = session
+
+        def fetch_all(self, sql, parameters=()):
+            return self._session.fetch_all(sql, parameters)
+
+    def for_read(self, session):
+        return self.Bundle(session)
+
+
 class ProjectDecisionCommandQueryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -118,7 +132,11 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
             handler=self.read_decisions,
         ))
         self.query_registry.freeze()
-        self.query_dispatcher = QueryDispatcher(self.query_registry, SQLiteReadOnlySessionFactory(self.path))
+        self.query_dispatcher = QueryDispatcher(
+            self.query_registry,
+            SQLiteReadOnlySessionFactory(self.path),
+            ProjectDecisionReadRepositoryBundleFactory(),
+        )
 
     def tearDown(self):
         self.db.close()
