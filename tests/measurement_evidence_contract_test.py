@@ -82,7 +82,7 @@ class MeasurementEvidenceTests(unittest.TestCase):
                     (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
                      contribution_type_id,input_kind,description,occurred_at,submitted_at,submitted_by_user_id,
                      status,parameters_json) VALUES(?,?,?,NULL,?,'WORK_RESULT','CI',NULL,?,?,'SUBMITTED','{}')""",
-                    (input_id, project, uid(16), uid(17), NOW, self.actor_id))
+                    (input_id, project, uid(19), uid(17), NOW, self.actor_id))
             self.db.execute("""INSERT INTO measurement_records
                 (measurement_record_id,project_id,contribution_input_id,method_version_id,measured_value,
                  unit,measured_at,recorded_at,status,created_by_user_id)
