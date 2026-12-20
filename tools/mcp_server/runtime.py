@@ -65,6 +65,31 @@ def create_local_streamable_http_app(server: MCPServer | None = None):
     return app
 
 
+def create_authenticated_streamable_http_app(
+    *,
+    token_verifier,
+    identity_resolver,
+    server: MCPServer | None = None,
+    required_scope: str = "clm:mcp",
+):
+    """Compose the SDK app with injected provider-neutral auth adapters.
+
+    This factory does not select or implement a provider. The caller must inject
+    a verifier that performs full token validation and a trusted CLM identity
+    resolver. The default local runtime deliberately does not call this factory.
+    """
+    from .auth import BearerTokenAuthMiddleware
+
+    app = create_local_streamable_http_app(server)
+    app.add_middleware(
+        BearerTokenAuthMiddleware,
+        token_verifier=token_verifier,
+        identity_resolver=identity_resolver,
+        required_scope=required_scope,
+    )
+    return app
+
+
 def run_local_server(config: MCPRuntimeConfig | None = None) -> None:
     """Run the unauthenticated, empty-tool server on loopback only."""
     selected = config or MCPRuntimeConfig.from_env()
