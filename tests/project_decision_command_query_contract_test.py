@@ -228,13 +228,41 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
     @staticmethod
     def read_decisions(repo, actor, project_id, filters):
         rows = repo.fetch_all(
-            """SELECT project_decision_id,title,decision_text,status
+            """SELECT project_decision_id,title,decision_text,rationale,
+                      recorded_by_user_id,recorded_at,status,supersedes_decision_id
                FROM project_decisions WHERE project_id=?
                ORDER BY recorded_at,project_decision_id""",
             (project_id,),
         )
+        participant_rows = repo.fetch_all(
+            """SELECT pdp.project_decision_id,pdp.project_decision_participant_id,
+                      pdp.project_participant_id,pdp.participation_role,
+                      pdp.acknowledgement_status,pdp.acknowledged_at
+               FROM project_decision_participants pdp
+               JOIN project_decisions pd ON pd.project_decision_id=pdp.project_decision_id
+               WHERE pd.project_id=?
+               ORDER BY pdp.project_decision_id,pdp.project_decision_participant_id""",
+            (project_id,),
+        )
+        participants_by_decision = {}
+        for participant in participant_rows:
+            participants_by_decision.setdefault(participant[0], []).append({
+                "participant_row_id": participant[1],
+                "project_participant_id": participant[2],
+                "participation_role": participant[3],
+                "acknowledgement_status": participant[4],
+                "acknowledged_at": participant[5],
+            })
         return ReadModel({"items": tuple({
-            "id": row[0], "title": row[1], "decision_text": row[2], "status": row[3]
+            "id": row[0],
+            "title": row[1],
+            "decision_text": row[2],
+            "rationale": row[3],
+            "recorded_by_user_id": row[4],
+            "recorded_at": row[5],
+            "status": row[6],
+            "supersedes_decision_id": row[7],
+            "participants": tuple(participants_by_decision.get(row[0], ())),
         } for row in rows)})
 
     def request(self, decision_id=None, participants=None):
@@ -308,7 +336,48 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
             QueryRequest("project.decision.list", self.project, {}), self.actor
         )
         self.assertEqual(len(result.data["items"]), 1)
-        self.assertEqual(result.data["items"][0]["id"], decision_id)
+        item = result.data["items"][0]
+        self.assertEqual(item["id"], decision_id)
+        self.assertEqual(
+            {
+                key: item[key]
+                for key in (
+                    "title", "decision_text", "rationale", "recorded_by_user_id",
+                    "recorded_at", "status", "supersedes_decision_id",
+                )
+            },
+            {
+                "title": "Decision title",
+                "decision_text": "Approved approach",
+                "rationale": "Recorded rationale",
+                "recorded_by_user_id": self.actor_id,
+                "recorded_at": NOW,
+                "status": "RECORDED",
+                "supersedes_decision_id": None,
+            },
+        )
+        self.assertEqual(
+            item["participants"],
+            (
+                {
+                    "participant_row_id": uid(20),
+                    "project_participant_id": self.actor_participant,
+                    "participation_role": "AUTHOR",
+                    "acknowledgement_status": "PENDING",
+                    "acknowledged_at": None,
+                },
+                {
+                    "participant_row_id": uid(21),
+                    "project_participant_id": self.other_participant,
+                    "participation_role": "INFORMED",
+                    "acknowledgement_status": "PENDING",
+                    "acknowledged_at": None,
+                },
+            ),
+        )
+        self.assertNotIn("comment", item["participants"][0])
+        self.assertNotIn("actor_user_id", item)
+        self.assertNotIn("permission", item)
 
 
     def test_acknowledgement_authorization_is_limited_to_own_snapshot_row(self):
