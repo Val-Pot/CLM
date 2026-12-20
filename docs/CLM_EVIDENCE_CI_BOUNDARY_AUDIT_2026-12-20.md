@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-20  
 **Scope:** Evidence metadata visibility and relational boundaries in the SQLite CI reference.  
-**Status:** Metadata visibility, own-attachment, provider-neutral upload validation/staging and transactional metadata registration CI contracts are covered. Durable orphan cleanup and binary-content delivery remain unimplemented.  
+**Status:** Metadata visibility, own-attachment, provider-neutral upload validation/staging, transactional metadata registration, MeasurementRecord attachment and per-request binary-access authorization CI contracts are covered. Durable orphan cleanup and a real storage provider remain unimplemented.  
 **Boundary:** This audit does not approve production storage, change schema/migrations/seeds, or add MCP tools.
 
 ## 1. Existing data model
@@ -115,3 +115,25 @@ A separate `EvidenceUploadAuthorizer` performs the exact `evidence.upload` ACL c
 The command writes the Evidence metadata row and the `EVIDENCE_UPLOADED` AuditEvent in the same Unit of Work. Tests cover successful registration, server-derived ownership, pre-staging denial, forged receipts, extra client fields, duplicate locator, storage-before-registration ordering, and rollback/cleanup when audit insertion fails.
 
 The CI reference remains provider-neutral and uses only the in-memory storage fake. It does not create a production endpoint, storage provider, schema change, migration, seed, or MCP allow-list entry. Durable cleanup reconciliation for a staged object whose deletion fails remains open. Binary content delivery remains separate and requires `evidence.view` plus parent visibility.
+
+## 9. MeasurementRecord Evidence attachment CI reference
+
+Added a separate `measurement.evidence.attach` handler reference. It does not reuse `evidence.attach_own` and does not inherit ownership restrictions from that command. The command:
+- requires the separate `measurement.evidence.attach` permission through the shared Command Dispatcher;
+- checks that the MeasurementRecord and Evidence are both in the command Project;
+- invokes an explicit parent-visibility policy adapter (the handler does not infer `measurement.view` from the attach permission);
+- invokes an explicit MeasurementRecord mutability adapter; a fixed MeasurementRecord rejects changes to its Evidence set;
+- rejects delegated execution and duplicate links;
+- writes the `measurement_evidence` link and its `EVIDENCE_ATTACHED_TO_MEASUREMENT` AuditEvent in the same command transaction.
+
+The CI test exercises same-Project linking, cross-Project denial, parent visibility denial, immutable MeasurementRecord denial, duplicate rejection and audit output. No schema, migration, seed or MCP allow-list changes were made.
+
+## 10. Binary Evidence access policy boundary
+
+Added a provider-neutral `EvidenceContentAccess` service reference. Each access request:
+- requires a linked Evidence object under a named ContributionInput or MeasurementRecord in the current Project;
+- checks visibility of that exact parent;
+- invokes the separate `evidence.view` authorization callback on every request;
+- only then asks the provider adapter for a short-lived read-only access descriptor (CI TTL constrained to 1–300 seconds).
+
+The storage key is not returned in the access grant. The CI provider fake returns a non-routable `ci-private://` descriptor and is not a signed URL implementation. Real signed URL issuance, revocation semantics, provider credentials and durable cleanup remain unimplemented. Permission to attach Evidence does not imply permission to retrieve its binary content.
