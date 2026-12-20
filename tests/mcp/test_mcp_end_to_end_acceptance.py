@@ -88,9 +88,17 @@ class MCPEndToEndAcceptanceTests(unittest.IsolatedAsyncioTestCase):
 
     @asynccontextmanager
     async def mcp_client(self, token):
-        async with self.app.router.lifespan_context(self.app):
+        # The SDK session manager is single-lifecycle; each helper client gets
+        # a fresh CI server/app while sharing the same Core fixture endpoints.
+        app = create_ci_authenticated_application_app(
+            command_endpoint=self.fixture.command_endpoint,
+            query_endpoint=self.fixture.query_endpoint,
+            token_verifier=AcceptanceVerifier(),
+            identity_resolver=AcceptanceResolver(),
+        )
+        async with app.router.lifespan_context(app):
             async with httpx2.AsyncClient(
-                transport=httpx2.ASGITransport(app=self.app),
+                transport=httpx2.ASGITransport(app=app),
                 base_url="http://127.0.0.1:8765",
                 headers={"Authorization": f"Bearer {token}"},
             ) as http_client:
