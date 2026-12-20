@@ -219,5 +219,160 @@
     "mysql_innodb_concurrency_proven": false,
     "distributed_storage_acid": false,
     "durable_rejected_attempt_audit": false
+  },
+  "contract_coverage": {
+    "scope": "registered_sqlite_ci_operations_only",
+    "status": "documented_executable_contracts",
+    "operations": {
+      "contribution_input.create_own": {
+        "tests": [
+          "tests/contribution_input_create_own_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "contribution_input.verify": {
+        "tests": [
+          "tests/contribution_review_command_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "acceptance.decide": {
+        "tests": [
+          "tests/contribution_review_command_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "contribution.recognize": {
+        "tests": [
+          "tests/contribution_recognition_command_contract_test.py",
+          "tests/ledger_posting_correction_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "valuation.create": {
+        "tests": [
+          "tests/contribution_recognition_command_contract_test.py",
+          "tests/ledger_posting_correction_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "evidence.upload.register": {
+        "tests": [
+          "tests/evidence_registration_contract_test.py",
+          "tests/evidence_upload_boundary_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "evidence.attach_own": {
+        "tests": [
+          "tests/evidence_attach_own_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "measurement.evidence.attach": {
+        "tests": [
+          "tests/measurement_evidence_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "ledger.adjust": {
+        "tests": [
+          "tests/ledger_posting_correction_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "contribution_input.list_own": {
+        "tests": [
+          "tests/contribution_input_query_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "contribution_input.list_project": {
+        "tests": [
+          "tests/contribution_input_query_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "review.list_project": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "measurement.list_project": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "contribution.list_project": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "ledger.list_own": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "ledger.list_project": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "ledger.balance_own": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "ledger.balance_project": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "agreement.create": {
+        "tests": [
+          "tests/agreement_draft_application_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "agreement.party.add": {
+        "tests": [
+          "tests/agreement_draft_application_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "agreement.party.remove": {
+        "tests": [
+          "tests/agreement_draft_application_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "agreement.version.create_draft": {
+        "tests": [
+          "tests/agreement_draft_application_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "project.decision.create": {
+        "tests": [
+          "tests/project_decision_application_contract_test.py",
+          "tests/project_decision_command_query_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "project.decision.list": {
+        "tests": [
+          "tests/project_decision_application_contract_test.py",
+          "tests/project_decision_command_query_contract_test.py"
+        ],
+        "status": "tested"
+      }
+    }
   }
 }
