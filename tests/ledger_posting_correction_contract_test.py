@@ -41,22 +41,19 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             config=config, id_factory=lambda: next(self.ledger_ids), clock=lambda: NOW,
         )
         registry = CommandRegistry()
-        registry.register(CommandDefinition(
-            name="contribution.recognize", permission_code="contribution.recognize",
-            lock_plan_resolver=base_registry.get("contribution.recognize").lock_plan_resolver,
-            handler=RecognizeContribution(
-                id_factory=lambda: next(self.ids), clock=lambda: NOW,
-                posting_service=self.posting,
-            ),
-        ))
-        registry.register(CommandDefinition(
-            name="contribution.withdraw", permission_code="contribution.recognize",
-            lock_plan_resolver=base_registry.get("contribution.withdraw").lock_plan_resolver,
-            handler=RecognizeContribution(
-                id_factory=lambda: next(self.ids), clock=lambda: NOW,
-                posting_service=self.posting,
-            ),
-        ))
+        for definition in base_registry._definitions.values():
+            if definition.name in ("contribution.recognize", "contribution.withdraw"):
+                registry.register(CommandDefinition(
+                    name=definition.name,
+                    permission_code=definition.permission_code,
+                    lock_plan_resolver=definition.lock_plan_resolver,
+                    handler=RecognizeContribution(
+                        id_factory=lambda: next(self.ids), clock=lambda: NOW,
+                        posting_service=self.posting,
+                    ),
+                ))
+            else:
+                registry.register(definition)
         registry.register(CommandDefinition(
             name="ledger.adjust", permission_code="ledger.adjust",
             lock_plan_resolver=ledger_correction_lock_plan,
