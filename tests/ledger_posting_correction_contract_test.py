@@ -113,6 +113,67 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][2], "5.0000")
 
+    def test_initial_valuation_and_ledger_post_are_atomic_with_recognition(self):
+        self.posting.config = LedgerPostingConfig(
+            version="ci-valuation-v1",
+            rules=[
+                LedgerPostingRule(
+                    self.rule_id, "VALUATION", "LABOR", "EARNED",
+                    "AMOUNT", None, "USD",
+                ),
+                LedgerPostingRule(self.rule2_id, "NONE"),
+            ],
+            entry_types=[
+                EntryTypeDefinition("EARNED", 1, "REVERSED"),
+                EntryTypeDefinition("REVERSED", -1, "EARNED"),
+            ],
+        )
+        contribution = self.recognize(
+            initial_valuation={
+                "amount": "125.50",
+                "currency_or_unit": "USD",
+                "valuation_basis": "agreed fixed value",
+            },
+        )
+        valuation = self.db.execute(
+            """SELECT amount,currency_or_unit,status
+               FROM contribution_valuations WHERE contribution_id=?""",
+            (contribution.contribution_id,),
+        ).fetchone()
+        self.assertEqual(valuation, ("125.50", "USD", "ACTIVE"))
+        rows = self.ledger_rows(contribution.contribution_id)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0][1], rows[0][4], rows[0][5]), ("EARNED", "125.50", "USD"))
+        actions = self.db.execute(
+            "SELECT action_code,object_type FROM audit_events ORDER BY rowid"
+        ).fetchall()
+        self.assertEqual(actions, [
+            ("CONTRIBUTION_RECOGNIZED", "Contribution"),
+            ("CONTRIBUTION_VALUATION_CREATED", "ContributionValuation"),
+        ])
+
+    def test_valuation_posting_requires_initial_valuation_and_rolls_back_recognition(self):
+        self.posting.config = LedgerPostingConfig(
+            version="ci-valuation-v1",
+            rules=[
+                LedgerPostingRule(
+                    self.rule_id, "VALUATION", "LABOR", "EARNED",
+                    "AMOUNT", None, "USD",
+                ),
+                LedgerPostingRule(self.rule2_id, "NONE"),
+            ],
+            entry_types=[
+                EntryTypeDefinition("EARNED", 1, "REVERSED"),
+                EntryTypeDefinition("REVERSED", -1, "EARNED"),
+            ],
+        )
+        with self.assertRaises(CommandError) as failure:
+            self.recognize()
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contributions").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contribution_valuations").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contribution_ledger_entries").fetchone()[0], 0)
+
     def test_rule_can_explicitly_recognize_without_ledger_posting(self):
         contribution = self.recognize([self.source(self.input3, self.value3, "2.0000")])
         self.assertEqual(self.ledger_rows(contribution.contribution_id), [])
