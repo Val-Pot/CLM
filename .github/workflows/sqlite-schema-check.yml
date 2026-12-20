@@ -201,3 +201,5 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_runtime -v
       - name: Run provider-neutral MCP identity boundary tests
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_auth_boundary -v
+      - name: Run MCP to CLM Core application composition tests
+        run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_application_composition -v
