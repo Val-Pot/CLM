@@ -196,9 +196,20 @@ class ProjectDecisionReference:
         if current == "NOT_REQUIRED":
             raise CommandError("STATE_CONFLICT", "NOT_REQUIRED participant cannot respond")
         if current == outcome:
-            result = {"status": current, "changed": False}
-            self._idempotency_store(repo, context.actor.actor_user_id, command, target_id,
-                                    payload["request_key"], {"outcome": outcome, "comment": comment}, result)
+            result = {
+                "status": current,
+                "changed": False,
+                "first_response_at": first_at,
+            }
+            self._idempotency_store(
+                repo,
+                context.actor.actor_user_id,
+                command,
+                target_id,
+                payload["request_key"],
+                {"outcome": outcome, "comment": comment},
+                result,
+            )
             return {**result, "_audit": None}
         if current not in ("PENDING", "ACKNOWLEDGED", "DISAGREED"):
             raise CommandError("STATE_CONFLICT", "unsupported acknowledgement transition")
@@ -487,11 +498,43 @@ class ProjectDecisionMutationReferenceTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "FORBIDDEN")
 
     def test_same_outcome_retry_is_idempotent_and_does_not_duplicate_audit(self):
-        self.ref.acknowledge(self.actor, self.own_row, "ACKNOWLEDGED", None, "ack-2")
+        first = self.ref.acknowledge(
+            self.actor, self.own_row, "ACKNOWLEDGED", None, "ack-2"
+        )
         count = self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
-        result = self.ref.acknowledge(self.actor, self.own_row, "ACKNOWLEDGED", None, "ack-3")
-        self.assertFalse(result["changed"])
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], count)
+        result = self.ref.acknowledge(
+            self.actor, self.own_row, "ACKNOWLEDGED", None, "ack-3"
+        )
+        self.assertEqual(result, {
+            "status": "ACKNOWLEDGED",
+            "changed": False,
+            "first_response_at": first["first_response_at"],
+        })
+        self.assertNotIn("_audit", result)
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0],
+            count,
+        )
+
+    def test_acknowledgement_replay_and_change_results_never_expose_audit_metadata(self):
+        first = self.ref.acknowledge(
+            self.actor, self.own_row, "ACKNOWLEDGED", None, "ack-visible"
+        )
+        replay = self.ref.acknowledge(
+            self.actor, self.own_row, "ACKNOWLEDGED", None, "ack-visible"
+        )
+        changed = self.ref.acknowledge(
+            self.actor, self.own_row, "DISAGREED", "Changed mind", "ack-change"
+        )
+        self.assertEqual(first, replay)
+        self.assertEqual(first["status"], "ACKNOWLEDGED")
+        self.assertEqual(first["changed"], True)
+        self.assertEqual(changed["status"], "DISAGREED")
+        self.assertEqual(changed["changed"], True)
+        for result in (first, replay, changed):
+            self.assertNotIn("_audit", result)
+            self.assertNotIn("actor_user_id", result)
+            self.assertNotIn("permission_code", result)
 
     def test_same_key_different_payload_is_idempotency_conflict(self):
         self.ref.acknowledge(self.actor, self.own_row, "ACKNOWLEDGED", None, "key-1")
@@ -527,7 +570,12 @@ class ProjectDecisionMutationReferenceTests(unittest.TestCase):
         successor = uid(300)
         result = self.ref.supersede(self.actor, self.project, self.decision, successor,
                                     "Revised", "New text", "New rationale", "sup-1")
-        self.assertEqual(result["participant_count"], 2)
+        self.assertEqual(
+            result,
+            {"successor_id": successor.hex(), "participant_count": 2},
+        )
+        self.assertNotIn("_audit", result)
+        self.assertNotIn("actor_user_id", result)
         after = self.db.execute(
             "SELECT title,decision_text,rationale,status FROM project_decisions WHERE project_decision_id=?",
             (self.decision,),
