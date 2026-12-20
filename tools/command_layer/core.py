@@ -289,6 +289,7 @@ class CommandExecutionContext:
     permission_code: str
     delegation_id: bytes | None
     unit_of_work: UnitOfWork
+    repositories: object | None = field(default=None, repr=False, compare=False)
     _pipeline_capability: object | None = field(default=None, repr=False, compare=False)
 
 
@@ -325,12 +326,13 @@ class CommandExecutionPipeline:
     only after authorization succeeds. The audit callback runs before commit.
     """
 
-    def __init__(self, unit_of_work_factory: UnitOfWorkFactory, authorization_guard: AuthorizationGuard | None = None):
+    def __init__(self, unit_of_work_factory: UnitOfWorkFactory, authorization_guard: AuthorizationGuard | None = None, repository_bundle_factory=None):
         if not isinstance(unit_of_work_factory, UnitOfWorkFactory):
             raise CommandError("INVALID_REQUEST", "UnitOfWorkFactory is required")
         self.unit_of_work_factory = unit_of_work_factory
         self.authorization_guard = authorization_guard or AuthorizationGuard()
         self.lock_coordinator = LockCoordinator()
+        self.repository_bundle_factory = repository_bundle_factory
 
     @_sanitize_unexpected_command_errors
     def execute(
@@ -395,6 +397,8 @@ class CommandExecutionPipeline:
                     permission_code=permission_code,
                     delegation_id=delegation_id,
                     unit_of_work=uow,
+                    repositories=(self.repository_bundle_factory.for_write(uow)
+                                  if self.repository_bundle_factory is not None else None),
                     _pipeline_capability=_PIPELINE_CONTEXT_CAPABILITY,
                 )
                 result = handler(context)
@@ -506,6 +510,7 @@ class CommandDispatcher:
         audit_writer,
         unit_of_work_factory: UnitOfWorkFactory,
         pipeline: CommandExecutionPipeline | None = None,
+        repository_bundle_factory=None,
     ):
         if not isinstance(registry, CommandRegistry) or not registry.frozen:
             raise ValueError("a frozen CommandRegistry is required")
@@ -519,7 +524,9 @@ class CommandDispatcher:
         self.audit_writer = audit_writer
         if pipeline is not None and pipeline.unit_of_work_factory is not unit_of_work_factory:
             raise ValueError("dispatcher and pipeline must share the same UnitOfWorkFactory")
-        self.pipeline = pipeline or CommandExecutionPipeline(unit_of_work_factory)
+        self.pipeline = pipeline or CommandExecutionPipeline(
+            unit_of_work_factory, repository_bundle_factory=repository_bundle_factory,
+        )
 
     def dispatch(self, request: CommandRequest, actor: ActorContext):
         if not isinstance(request, CommandRequest):
