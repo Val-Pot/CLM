@@ -37,7 +37,7 @@ class RecognitionValuationTests(unittest.TestCase):
         self.actor_user, self.owner_user = uid(3), uid(4)
         self.actor_pp, self.owner_pp = uid(5), uid(6)
         self.type_id, self.agreement_id = uid(7), uid(8)
-        self.version_id, self.full_profile_id = uid(9), uid(10)
+        self.version_id, self.full_profile_id, self.basic_profile_id = uid(9), uid(10), uid(22)
         self.rule_id, self.rule2_id = uid(11), uid(12)
         self.agreement2_id, self.version2_id = uid(19), uid(20)
         self.input1, self.input2, self.input3 = uid(13), uid(14), uid(15)
@@ -81,6 +81,11 @@ class RecognitionValuationTests(unittest.TestCase):
              specification_revision,valid_from,created_by_user_id,created_at,reason)
             VALUES(?,?,1,'FULL','CI',?,?,?,'fixture')""",
             (self.full_profile_id, self.project, NOW, self.actor_user, NOW))
+        self.db.execute("""INSERT INTO project_process_profile_versions
+            (project_process_profile_version_id,project_id,version_no,profile_code,
+             specification_revision,valid_from,created_by_user_id,created_at,reason)
+            VALUES(?,?,2,'BASIC','CI',?,?,?,'fixture')""",
+            (self.basic_profile_id, self.project, NOW, self.actor_user, NOW))
         for index, (iid, vid, value_id, rule_id, value) in enumerate((
             (self.input1, self.version_id, self.value1, self.rule_id, "10.0000"),
             (self.input2, self.version_id, self.value2, self.rule_id, "8.0000"),
@@ -99,7 +104,7 @@ class RecognitionValuationTests(unittest.TestCase):
                 (contribution_input_profile_assignment_id,project_id,contribution_input_id,
                  project_process_profile_version_id,valid_from,valid_to,assigned_by_user_id,reason)
                 VALUES(?,?,?,?,?,NULL,?,'fixture')""",
-                (uid(40+index), self.project, iid, self.full_profile_id, NOW, self.actor_user))
+                (uid(40+index), self.project, iid, self.basic_profile_id if index == 2 else self.full_profile_id, NOW, self.actor_user))
             self.db.execute("""INSERT INTO acceptances
                 (acceptance_id,contribution_input_id,decision,record_status,
                  decided_by_participant_id,decided_by_user_id,decided_at,comment,
@@ -295,10 +300,7 @@ class RecognitionValuationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contribution_sources").fetchone()[0], 0)
 
     def test_valuation_requires_full_historical_profile_and_agreement_rule(self):
-        contribution = self.recognize()
-        self.db.execute("UPDATE project_process_profile_versions SET profile_code='BASIC' WHERE project_process_profile_version_id=?",
-                        (self.full_profile_id,))
-        self.db.commit()
+        contribution = self.recognize([self.source(self.input3, self.value3, "2.0000")])
         with self.assertRaises(CommandError) as failure:
             self.dispatch("valuation.create", {
                 "contribution_id": contribution.contribution_id, "amount": "12.50",
