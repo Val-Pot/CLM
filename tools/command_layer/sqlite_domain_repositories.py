@@ -449,11 +449,11 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
         if filters: raise CommandError("INVALID_REQUEST","unsupported Review filters")
         v=self._all("""SELECT 'VERIFICATION',v.verification_record_id,v.contribution_input_id,v.result,
             v.record_status,v.verified_by_participant_id,v.verified_by_user_id,v.verified_at,v.comment,
-            v.supersedes_verification_id FROM verification_records v JOIN contribution_inputs i
+            v.supersedes_verification_id,NULL FROM verification_records v JOIN contribution_inputs i
             ON i.contribution_input_id=v.contribution_input_id WHERE i.project_id=?""",(project_id,))
         a=self._all("""SELECT 'ACCEPTANCE',a.acceptance_id,a.contribution_input_id,a.decision,
             a.record_status,a.decided_by_participant_id,a.decided_by_user_id,a.decided_at,a.comment,
-            a.supersedes_acceptance_id FROM acceptances a JOIN contribution_inputs i
+            a.supersedes_acceptance_id,a.parameters_json FROM acceptances a JOIN contribution_inputs i
             ON i.contribution_input_id=a.contribution_input_id WHERE i.project_id=?""",(project_id,))
         return tuple(sorted((*v,*a),key=lambda r:(r[7],r[1])))
 
@@ -483,7 +483,7 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
     def list_project_contributions(self, project_id: bytes, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported Contribution filters")
         return tuple(self._all("""SELECT contribution_id,project_participant_id,contribution_type_id,
-            recognized_at,status,supersedes_contribution_id FROM contributions WHERE project_id=?
+            recognized_at,status,created_at,supersedes_contribution_id FROM contributions WHERE project_id=?
             ORDER BY recognized_at,contribution_id""",(project_id,)))
     def list_sources(self, contribution_ids: tuple[bytes,...]) -> tuple[Any,...]:
         if not contribution_ids: return ()
@@ -547,13 +547,13 @@ class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
     def list_project_entries(self, project_id: bytes, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported Ledger filters")
         return tuple(self._all("""SELECT ledger_entry_id,project_participant_id,contribution_id,entry_type,
-            balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,reason
-            FROM contribution_ledger_entries WHERE project_id=? ORDER BY occurred_at,recorded_at,ledger_entry_id""",(project_id,)))
+            balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,reason,bt.code,bt.name
+            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id WHERE project_id=? ORDER BY occurred_at,recorded_at,ledger_entry_id""",(project_id,)))
     def list_own_entries(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported Ledger filters")
         return tuple(self._all("""SELECT ledger_entry_id,project_participant_id,contribution_id,entry_type,
             balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,reason
-            FROM contribution_ledger_entries WHERE project_id=? AND project_participant_id=?
+            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id WHERE project_id=? AND project_participant_id=?
             ORDER BY occurred_at,recorded_at,ledger_entry_id""",(project_id,participant_id)))
     def calculate_balances(self, project_id: bytes, participant_id: bytes | None, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported balance filters")
