@@ -1,0 +1,222 @@
+"""Composed CI application for the implemented CLM contribution lifecycle.
+
+SQLite CI reference only. The module composes reviewed handlers; all trusted
+authorization, visibility, locking and persistence dependencies are injected.
+No role grants, production transport, or production MCP tools are inferred.
+"""
+from __future__ import annotations
+
+from .application import CIApplication, build_ci_application
+from .core import CommandDefinition, CommandError, LockPlan
+from .contribution_review import (
+    CreateVerificationRecord, DecideAcceptance, ReviewRecordCreated,
+    write_review_record_audit,
+)
+from .contribution_recognition import (
+    RecognizeContribution, CreateContributionValuation,
+    ContributionRecognized, ContributionWithdrawn,
+    ValuationCreated, ValuationWithdrawn,
+    recognition_lock_plan, valuation_lock_plan,
+    write_recognition_audit, write_valuation_audit,
+)
+from .evidence import (
+    AttachEvidenceToOwnInput, EvidenceAttached, write_evidence_attach_audit,
+)
+from .measurement_evidence import (
+    AttachEvidenceToMeasurement, MeasurementEvidenceAttached,
+    write_measurement_evidence_attach_audit,
+)
+from .ledger_posting import (
+    LedgerPostingService, LedgerCorrectionResult,
+    ledger_correction_lock_plan, write_ledger_correction_audit,
+)
+from .contribution_input_application import (
+    CREATE_OWN, OWN_QUERY, PROJECT_QUERY,
+    build_contribution_input_ci_application,
+)
+
+
+VERIFY = "contribution_input.verify"
+ACCEPT = "acceptance.decide"
+RECOGNIZE = "contribution.recognize"
+VALUATION = "valuation.create"
+EVIDENCE_ATTACH = "evidence.attach_own"
+MEASUREMENT_EVIDENCE_ATTACH = "measurement.evidence.attach"
+LEDGER_ADJUST = "ledger.adjust"
+
+
+def _required_id(payload, field):
+    value = payload.get(field) if isinstance(payload, dict) else None
+    if not isinstance(value, bytes) or len(value) != 16:
+        raise CommandError("INVALID_REQUEST", f"{field} must be a 16-byte identifier")
+    return value
+
+
+def _input_lock(payload, actor, project_id):
+    return LockPlan.build(
+        [project_id],
+        {"ContributionInput": [_required_id(payload, "contribution_input_id")]},
+    )
+
+
+def _evidence_lock(payload, actor, project_id):
+    return LockPlan.build(
+        [project_id],
+        {
+            "ContributionInput": [_required_id(payload, "contribution_input_id")],
+            "Evidence": [_required_id(payload, "evidence_id")],
+        },
+    )
+
+
+def _measurement_evidence_lock(payload, actor, project_id):
+    return LockPlan.build(
+        [project_id],
+        {
+            "MeasurementRecord": [_required_id(payload, "measurement_record_id")],
+            "Evidence": [_required_id(payload, "evidence_id")],
+        },
+    )
+
+
+def build_clm_contribution_lifecycle_ci_application(
+    *,
+    unit_of_work_factory,
+    read_only_session_factory,
+    authorization_resolver,
+    query_access_resolver,
+    lock_backend_factory,
+    audit_event_id_factory,
+    id_factory,
+    clock,
+    parent_visible,
+    measurement_attachable,
+    ledger_posting_service: LedgerPostingService,
+):
+    """Build one frozen application surface for the implemented lifecycle slice.
+
+    Required access callbacks are trusted server-side adapters. Their grants
+    must be derived from current ACL/membership facts, never from request data.
+    LedgerPostingService must carry the reviewed immutable CI posting config.
+    """
+    for name, callback in (
+        ("parent_visible", parent_visible),
+        ("measurement_attachable", measurement_attachable),
+        ("audit_event_id_factory", audit_event_id_factory),
+    ):
+        if not callable(callback):
+            raise ValueError(f"{name} is required")
+    if not isinstance(ledger_posting_service, LedgerPostingService):
+        raise ValueError("reviewed LedgerPostingService is required")
+
+    review_verify = CreateVerificationRecord(
+        id_factory=id_factory, clock=clock, parent_visible=parent_visible,
+    )
+    review_accept = DecideAcceptance(
+        id_factory=id_factory, clock=clock, parent_visible=parent_visible,
+    )
+    recognize = RecognizeContribution(
+        id_factory=id_factory, clock=clock, posting_service=ledger_posting_service,
+    )
+    valuation = CreateContributionValuation(id_factory=id_factory, clock=clock)
+    evidence_attach = AttachEvidenceToOwnInput(id_factory=id_factory)
+    measurement_attach = AttachEvidenceToMeasurement(
+        id_factory=id_factory,
+        parent_visible=parent_visible,
+        measurement_attachable=measurement_attachable,
+    )
+
+    def audit_writer(context, result):
+        if isinstance(result, ReviewRecordCreated):
+            return write_review_record_audit(
+                context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
+            )
+        if isinstance(result, (ContributionRecognized, ContributionWithdrawn)):
+            return write_recognition_audit(
+                context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
+            )
+        if isinstance(result, (ValuationCreated, ValuationWithdrawn)):
+            return write_valuation_audit(
+                context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
+            )
+        if isinstance(result, EvidenceAttached):
+            return write_evidence_attach_audit(
+                context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
+            )
+        if isinstance(result, MeasurementEvidenceAttached):
+            return write_measurement_evidence_attach_audit(
+                context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
+            )
+        if isinstance(result, LedgerCorrectionResult):
+            return write_ledger_correction_audit(
+                context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
+            )
+        raise CommandError("INTERNAL_ERROR", "no audit writer for command result type")
+
+    commands = (
+        CommandDefinition(
+            name=VERIFY, permission_code=VERIFY,
+            lock_plan_resolver=_input_lock, handler=review_verify,
+        ),
+        CommandDefinition(
+            name=ACCEPT, permission_code=ACCEPT,
+            lock_plan_resolver=_input_lock, handler=review_accept,
+        ),
+        CommandDefinition(
+            name=RECOGNIZE, permission_code=RECOGNIZE,
+            lock_plan_resolver=recognition_lock_plan, handler=recognize,
+        ),
+        CommandDefinition(
+            name=VALUATION, permission_code=VALUATION,
+            lock_plan_resolver=valuation_lock_plan, handler=valuation,
+        ),
+        CommandDefinition(
+            name=EVIDENCE_ATTACH, permission_code=EVIDENCE_ATTACH,
+            lock_plan_resolver=_evidence_lock, handler=evidence_attach,
+            own_subject_only=True,
+            subject_participant_id_resolver=lambda uow, actor, project_id: (
+                (row[0] if (row := uow.execute(
+                    "SELECT project_participant_id FROM project_participants "
+                    "WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL",
+                    (project_id, actor.actor_user_id),
+                ).fetchone()) is not None else None)
+            ),
+        ),
+        CommandDefinition(
+            name=MEASUREMENT_EVIDENCE_ATTACH,
+            permission_code=MEASUREMENT_EVIDENCE_ATTACH,
+            lock_plan_resolver=_measurement_evidence_lock,
+            handler=measurement_attach,
+        ),
+        CommandDefinition(
+            name=LEDGER_ADJUST, permission_code=LEDGER_ADJUST,
+            lock_plan_resolver=ledger_correction_lock_plan,
+            handler=ledger_posting_service.correct,
+        ),
+    )
+
+    # Reuse the exact already-reviewed ContributionInput operations and query
+    # definitions, then add the remaining lifecycle command definitions.
+    base = build_contribution_input_ci_application(
+        unit_of_work_factory=unit_of_work_factory,
+        read_only_session_factory=read_only_session_factory,
+        authorization_resolver=authorization_resolver,
+        query_access_resolver=query_access_resolver,
+        lock_backend_factory=lock_backend_factory,
+        audit_event_id_factory=audit_event_id_factory,
+        id_factory=id_factory,
+        clock=clock,
+    )
+    all_commands = tuple(base.command_registry.definitions.values()) + commands
+    return build_ci_application(
+        command_definitions=all_commands,
+        query_definitions=(
+            base.query_registry.get(OWN_QUERY),
+            base.query_registry.get(PROJECT_QUERY),
+        ),
+        unit_of_work_factory=unit_of_work_factory,
+        read_only_session_factory=read_only_session_factory,
+        authorization_resolver=authorization_resolver,
+        lock_backend_factory=lock_backend_factory,
+        audit_writer=audit_writer,
+    )
