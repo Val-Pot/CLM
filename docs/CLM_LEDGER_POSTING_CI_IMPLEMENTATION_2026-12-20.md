@@ -49,6 +49,20 @@ CI evidence for this extension:
 - Test command: `python -m unittest discover -s tests -p "*_test.py" -v`.
 - Result: 221 tests passed.
 
+## 3. Posting idempotency across configuration versions — implemented
+
+- Replay protection is keyed by Contribution and AgreementContributionRule, not only by the current configuration version.
+- A configuration update cannot create a second effective posting for a rule already posted for the same Contribution.
+- Historical correction/reversal legs use separate reference namespaces and do not count as a new posting batch.
+- Added a regression test that posts under `ci-v1`, changes the server configuration to `ci-v2`, and confirms a second posting fails with `STATE_CONFLICT` without adding LedgerEntries.
+
+CI evidence:
+- Workflow run: [#21](https://github.com/Val-Pot/CLM/actions/runs/50612032368).
+- Head commit: `2771e0e9c1e7475482d377e3d79a7f126019b010`.
+- Result: SUCCESS.
+- Test command: `python -m unittest discover -s tests -p "*_test.py" -v`.
+- Result: **225 tests passed**.
+
 ## Explicit implementation gates
 
 ### 1. Contribution supersession — implemented in SQLite CI
