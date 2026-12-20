@@ -403,3 +403,15 @@ CI:
 - Run #558 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601969160.
 
 This closes the CI read-reference gap only. The access resolver in tests uses fixture grants; it is not a production authorization implementation. No production DTO, MCP tool, allow-list entry, schema, migration, seed or runtime behavior was added.
+
+## 17. Own ContributionInput creation CI reference
+
+Added a separate `contribution_input.create_own` reference handler. It resolves the target ProjectParticipant from the trusted Actor and Project inside the UnitOfWork; client-supplied participant identity is rejected. The CommandDefinition requires the exact own-create permission and does not permit Delegation. Input, initial profile assignment, typed InputValues and success AuditEvent are written atomically. The audit action is `CONTRIBUTION_INPUT_CREATED` with no delegation reference.
+
+Tests cover own participant binding, attempted target override, missing permission, inactive participation and audit rollback.
+
+CI:
+- Run #559 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602125722.
+- Run #560 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602172610.
+
+This closes the own-create CI reference gap, not production implementation. The shared command handler and permission resolver remain reference-only. No production DTO, MCP tool, allow-list entry, schema, migration, seed or production runtime change was made.
