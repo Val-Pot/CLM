@@ -60,3 +60,10 @@ Regression coverage verifies that:
 - lookup before freeze is rejected.
 
 The allow-list remains explicit and fixed for the lifetime of the frozen registry.
+
+## CI evidence for registry hardening
+
+- Implementation/test commit: `d656e82a7987675dac5d44ac1efce25b27412eed`.
+- GitHub Actions Run #42: https://github.com/Val-Pot/CLM/actions/runs/50614693293 — SUCCESS.
+- Full SQLite CI suite: **231 tests passed**.
+- An earlier run (#40) exposed stale test-fixture access to the former internal `_definitions` dictionary. The fixture was migrated to the read-only `definitions` view; the complete suite then passed in Run #42.
