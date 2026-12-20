@@ -4,8 +4,11 @@ import unittest
 from pathlib import Path
 
 from tools.command_layer.core import (
-    ActorContext, CommandError, CommandExecutionContext, _PIPELINE_CONTEXT_CAPABILITY,
+    ActorContext, AuthorizationFacts, CommandDefinition, CommandDispatcher,
+    CommandError, CommandExecutionContext, CommandRegistry, CommandRequest, LockPlan,
+    _PIPELINE_CONTEXT_CAPABILITY,
 )
+from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
 from tools.command_layer.measurement_evidence import (
     AttachEvidenceToMeasurement, EvidenceContentAccess,
     write_measurement_evidence_attach_audit,
@@ -105,20 +108,69 @@ class MeasurementEvidenceTests(unittest.TestCase):
         )
         self.visible = True
         self.attachable = True
+        self.audit_failure = False
         self.handler = AttachEvidenceToMeasurement(
             id_factory=lambda: self.link_id,
             parent_visible=lambda ctx, mid: self.visible,
             measurement_attachable=lambda ctx, mid: self.attachable,
         )
+
+        registry = CommandRegistry()
+        registry.register(CommandDefinition(
+            name="measurement.evidence.attach",
+            permission_code="measurement.evidence.attach",
+            lock_plan_resolver=lambda payload, actor, project: LockPlan.build(
+                [project], {"MeasurementRecord": [payload["measurement_record_id"]]}
+            ),
+            handler=self.handler,
+        ))
+        registry.freeze()
+
+        def resolve(uow, actor, project_id, permission):
+            user = uow.execute("SELECT status FROM users WHERE user_id=?", (actor.actor_user_id,)).fetchone()
+            participant = uow.execute(
+                """SELECT project_participant_id,status,left_at FROM project_participants
+                   WHERE project_id=? AND user_id=? ORDER BY joined_at DESC LIMIT 1""",
+                (project_id, actor.actor_user_id),
+            ).fetchone()
+            return AuthorizationFacts(
+                user_active=bool(user and user[0] == "ACTIVE"),
+                participant_active=bool(participant and participant[1] == "ACTIVE" and participant[2] is None),
+                participant_id=participant[0] if participant else uid(16),
+                participant_user_id=actor.actor_user_id,
+                participant_project_id=project_id,
+                direct_grant_valid=True,
+                grant_project_id=project_id,
+                grant_permission_code=permission,
+            )
+
+        def audit_writer(context, result):
+            write_measurement_evidence_attach_audit(
+                context, result,
+                audit_event_id_factory=lambda: b"bad" if self.audit_failure else self.audit_id,
+                clock=lambda: NOW,
+            )
+
+        self.dispatcher = CommandDispatcher(
+            registry,
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
+            authorization_resolver=resolve,
+            lock_backend_factory=lambda uow: _NoopLocks(),
+            audit_writer=audit_writer,
+        )
+    def dispatch(self, payload=None):
+        return self.dispatcher.dispatch(
+            CommandRequest("measurement.evidence.attach", self.project, payload or {
+                "measurement_record_id": self.measurement_id,
+                "evidence_id": self.evidence_id,
+            }), self.actor
+        )
+
     def tearDown(self):
         self.db.close()
         self.temp.cleanup()
     def test_attaches_same_project_evidence_and_audits(self):
-        result = self.handler(self.context, {"measurement_record_id": self.measurement_id,
-                                             "evidence_id": self.evidence_id})
-        write_measurement_evidence_attach_audit(
-            self.context, result, audit_event_id_factory=lambda: self.audit_id, clock=lambda: NOW)
-        self.db.commit()
+        result = self.dispatch()
         self.assertEqual(self.db.execute("SELECT evidence_id FROM measurement_evidence").fetchone()[0],
                          self.evidence_id)
         self.assertEqual(self.db.execute("SELECT action_code FROM audit_events WHERE audit_event_id=?",
@@ -126,16 +178,15 @@ class MeasurementEvidenceTests(unittest.TestCase):
                          "EVIDENCE_ATTACHED_TO_MEASUREMENT")
     def test_cross_project_parent_or_evidence_is_not_attachable(self):
         with self.assertRaises(CommandError):
-            self.handler(self.context, {"measurement_record_id": self.other_measurement,
-                                        "evidence_id": self.evidence_id})
+            self.dispatch({"measurement_record_id": self.other_measurement,
+                           "evidence_id": self.evidence_id})
         with self.assertRaises(CommandError):
-            self.handler(self.context, {"measurement_record_id": self.measurement_id,
-                                        "evidence_id": self.other_project_evidence})
+            self.dispatch({"measurement_record_id": self.measurement_id,
+                           "evidence_id": self.other_project_evidence})
     def test_parent_visibility_is_independent_and_required(self):
         self.visible = False
         with self.assertRaises(CommandError) as failure:
-            self.handler(self.context, {"measurement_record_id": self.measurement_id,
-                                        "evidence_id": self.evidence_id})
+            self.dispatch()
         self.assertEqual(failure.exception.code, "FORBIDDEN")
     def test_fixed_measurement_rejects_new_evidence(self):
         self.attachable = False
@@ -150,6 +201,14 @@ class MeasurementEvidenceTests(unittest.TestCase):
             self.handler(self.context, {"measurement_record_id": self.measurement_id,
                                         "evidence_id": self.evidence_id})
         self.assertEqual(failure.exception.code, "STATE_CONFLICT")
+
+    def test_audit_failure_rolls_back_measurement_evidence_link(self):
+        self.audit_failure = True
+        with self.assertRaises(CommandError):
+            self.dispatch()
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM measurement_evidence").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 0)
+
     def test_binary_access_requires_parent_visibility_and_evidence_view_each_time(self):
         self.handler(self.context, {"measurement_record_id": self.measurement_id,
                                     "evidence_id": self.evidence_id})
