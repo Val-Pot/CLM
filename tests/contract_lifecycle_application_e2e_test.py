@@ -41,7 +41,9 @@ class ContractLifecycleE2ETests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "contract.sqlite"
-        self.db = sqlite3.connect(self.path)
+        # MCP Streamable HTTP executes synchronous tools in a worker thread.
+        # This CI fixture is shared across the setup thread and that worker.
+        self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(BASE_DDL)
         self.db.executescript(EXT_DDL)
