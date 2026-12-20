@@ -227,17 +227,19 @@
     },
     {
       "id": "domain_repository_ports",
-      "status": "PROTOCOL_CATALOGUE_DEFINED_NOT_ADOPTED",
+      "status": "PARTIAL_SQLITE_ADAPTERS_IMPLEMENTED_NOT_ADOPTED",
       "evidence": [
-        "tools/command_layer/domain_ports.py"
+        "tools/command_layer/domain_ports.py",
+        "tools/command_layer/sqlite_domain_repositories.py",
+        "tests/sqlite_domain_repository_adapter_contract_test.py"
       ],
       "gaps": [
-        "concrete SQLite repository bundle",
-        "handler migration",
-        "adapter contract tests",
+        "complete implementations for Review, Agreement, Contribution, Valuation, Ledger, Authorization and Lock ports",
+        "migrate ContributionInput command/query handlers and audit writer to domain ports",
+        "adapter contract tests for every implemented port",
         "production adapter"
       ],
-      "note": "Ports are target contracts; current SQL-backed handlers are not migrated."
+      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence and Audit subsets. Bundles are intentionally partial and expose unimplemented ports as None; they are not valid complete bundles. Existing handlers remain SQL-backed and are not migrated."
     },
     {
       "id": "runtime_composition_contract",
