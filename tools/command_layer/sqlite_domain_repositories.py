@@ -611,12 +611,14 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
         return tuple(self._all("""SELECT contribution_id,project_participant_id,contribution_type_id,
             recognized_at,status,created_at,supersedes_contribution_id FROM contributions WHERE project_id=?
             ORDER BY recognized_at,contribution_id""",(project_id,)))
-    def list_sources(self, contribution_ids: tuple[bytes,...]) -> tuple[Any,...]:
+    def list_sources(self, project_id: bytes, contribution_ids: tuple[bytes,...]) -> tuple[Any,...]:
         if not contribution_ids: return ()
         marks=",".join("?" for _ in contribution_ids)
-        return tuple(self._all(f"""SELECT contribution_source_id,contribution_id,contribution_input_id,
-            contribution_input_value_id,allocated_value,unit,source_role,shared_result_allocation_line_id
-            FROM contribution_sources WHERE contribution_id IN ({marks}) ORDER BY contribution_id,contribution_source_id""",contribution_ids))
+        return tuple(self._all(f"""SELECT cs.contribution_source_id,cs.contribution_id,cs.contribution_input_id,
+            cs.contribution_input_value_id,cs.allocated_value,cs.unit,cs.source_role,cs.shared_result_allocation_line_id
+            FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
+            WHERE c.project_id=? AND cs.contribution_id IN ({marks})
+            ORDER BY cs.contribution_id,cs.contribution_source_id""",(project_id,*contribution_ids)))
 
 
 class SQLiteValuationRepository(_WriteBase, ValuationRepository):
