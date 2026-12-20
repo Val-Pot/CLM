@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "audit_document": "docs/CLM_APPLICATION_ARCHITECTURE_READINESS_AUDIT_2026-12-20.md",
+  "audit_document": "docs/CLM_DOMAIN_REPOSITORY_PORTS_AND_RUNTIME_COMPOSITION_2026-12-20.md",
   "scope": "repository_architecture_readiness_sqlite_ci_reference_only",
   "overall_status": "BLOCKED_FOR_PRODUCTION_INTEGRATION",
   "production_mcp_allowlist": [],
@@ -224,13 +224,42 @@
         "backup/recovery",
         "incident procedures"
       ]
+    },
+    {
+      "id": "domain_repository_ports",
+      "status": "PROTOCOL_CATALOGUE_DEFINED_NOT_ADOPTED",
+      "evidence": [
+        "tools/command_layer/domain_ports.py"
+      ],
+      "gaps": [
+        "concrete SQLite repository bundle",
+        "handler migration",
+        "adapter contract tests",
+        "production adapter"
+      ],
+      "note": "Ports are target contracts; current SQL-backed handlers are not migrated."
+    },
+    {
+      "id": "runtime_composition_contract",
+      "status": "EXPLICIT_NEUTRAL_CONTRACT_CI_TESTED",
+      "evidence": [
+        "tools/command_layer/runtime.py",
+        "tests/domain_ports_runtime_contract_test.py"
+      ],
+      "gaps": [
+        "production transport principal provider",
+        "production identity verifier",
+        "process lifecycle and listener",
+        "concrete production persistence adapters"
+      ],
+      "note": "Runtime composition is a contract and in-process dispatcher, not a deployed production service."
     }
   ],
   "required_order": [
-    "domain_repository_ports",
-    "production_neutral_composition_contract",
-    "one_end_to_end_vertical_slice",
-    "production_persistence_and_identity_adapters",
+    "complete_sqlite_domain_repository_bundle",
+    "migrate_one_vertical_slice_to_domain_ports",
+    "production_neutral_composition_and_identity_adapter",
+    "production_persistence_adapter_in_separately_authorized_stage",
     "file_storage_and_outbox_backends",
     "web_and_mcp_and_messaging_adapters",
     "frontends",
