@@ -84,11 +84,13 @@ class LedgerPostingConfig:
 
     def __init__(self, *, version: str, rules, entry_types):
         self.version = _text(version, "config version", 64)
+        rules = tuple(rules)
+        entry_types = tuple(entry_types)
         self.rules = {rule.agreement_contribution_rule_id: rule for rule in rules}
-        if len(self.rules) != len(tuple(rules)):
+        if len(self.rules) != len(rules):
             raise ValueError("duplicate posting rule")
         self.entry_types = {entry.code: entry for entry in entry_types}
-        if len(self.entry_types) != len(tuple(entry_types)):
+        if len(self.entry_types) != len(entry_types):
             raise ValueError("duplicate EntryType")
         for entry in self.entry_types.values():
             if entry.reversal_code not in self.entry_types:
@@ -232,8 +234,9 @@ class LedgerPostingService:
                 if valuation_cache is None:
                     valuation_cache = uow.execute(
                         """SELECT amount,currency_or_unit,status FROM contribution_valuations
-                           WHERE contribution_id=? AND status='ACTIVE' ORDER BY valued_at DESC""",
-                        (contribution_id,),
+                           WHERE contribution_id=? AND status='ACTIVE' AND currency_or_unit=?
+                           ORDER BY valued_at DESC""",
+                        (contribution_id, rule.unit_or_currency),
                     ).fetchall()
                 if len(valuation_cache) != 1:
                     raise CommandError("DOMAIN_INVARIANT", "VALUATION posting requires exactly one active ContributionValuation")
@@ -336,10 +339,6 @@ class LedgerPostingService:
                WHERE e.contribution_id=? AND NOT EXISTS (
                  SELECT 1 FROM contribution_ledger_corrections c
                  WHERE c.source_entry_id=e.ledger_entry_id OR c.reversal_entry_id=e.ledger_entry_id
-               )
-               AND NOT EXISTS (
-                 SELECT 1 FROM contribution_ledger_corrections c
-                 WHERE c.replacement_entry_id=e.ledger_entry_id
                )
                ORDER BY e.ledger_entry_id""", (contribution_id,)
         ).fetchall()
