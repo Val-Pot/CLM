@@ -12,7 +12,7 @@ from tools.command_layer.sqlite_adapters import (
     SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory,
 )
 from tools.command_layer.project_decision_application import (
-    CREATE, LIST, build_project_decision_ci_application,
+    CREATE, LIST, VIEW_PERMISSION, build_project_decision_ci_application,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,7 +74,7 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
         self.actor = ActorContext(self.actor_id)
         self.other_actor = ActorContext(self.other_id)
         self.command_grants = {self.actor_id: {CREATE}}
-        self.query_grants = {self.actor_id: set(), self.other_id: {LIST}}
+        self.query_grants = {self.actor_id: set(), self.other_id: {VIEW_PERMISSION}}
 
         def command_access(uow, actor, project_id, permission):
             row = uow.execute(
@@ -198,7 +198,7 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
         with self.assertRaises(CommandError) as denied:
             self.app.query_endpoint.handle(QueryRequest(LIST, self.project, {}), self.actor)
         self.assertEqual(denied.exception.code, "FORBIDDEN")
-        self.query_grants[self.actor_id].add(LIST)
+        self.query_grants[self.actor_id].add(VIEW_PERMISSION)
         result = self.app.query_endpoint.handle(
             QueryRequest(LIST, self.project, {}), self.actor
         )
