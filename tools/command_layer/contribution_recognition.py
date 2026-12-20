@@ -192,7 +192,7 @@ class RecognizeContribution:
             ).fetchone()
             if row is None or row[0] != context.project_id:
                 raise CommandError("NOT_FOUND", "source ContributionInput was not found in this Project")
-            if row[3] is None or row[5] is None or row[8] != row[9]:
+            if row[3] is None or row[5] is None or row[8] is None or row[9] is None:
                 raise CommandError("DOMAIN_INVARIANT", "each source requires a valid Project-scoped AgreementContributionRule")
             if row[4] not in ("SUBMITTED", "IN_REVIEW", "VERIFIED", "ACCEPTED"):
                 raise CommandError("DOMAIN_INVARIANT", "source ContributionInput is not eligible for recognition")
