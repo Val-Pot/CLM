@@ -120,6 +120,16 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                 "agreement_id": agreement, "agreement_version_id": version,
                 "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
             })
+            await call(founder, "clm.agreement.add_contribution_rule", {
+                "agreement_id": agreement, "agreement_version_id": version,
+                "agreement_contribution_rule_id": str(uuid.UUID(bytes=uid(42))),
+                "contribution_type_id": str(uuid.UUID(bytes=self.fixture.contribution_type)),
+                "method_version_id": None, "measurement_required": False,
+                "acceptance_required": True, "valuation_required": False,
+                "shared_result_allocation_required": False,
+                "allocation_unit_or_currency": None, "allocation_value_role": None,
+                "full_allocation_required": False, "rule_parameters": {},
+            })
             await call(founder, "clm.agreement.confirm_version", {
                 "agreement_id": agreement, "agreement_version_id": version,
             })
