@@ -154,10 +154,6 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "agreement_id": self.agreement, "agreement_version_id": self.version,
             "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
         })
-        self.founder(REPAYMENT_POLICY_CONFIGURE, {
-            "agreement_id": self.agreement, "agreement_version_id": self.version,
-            "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
-        })
         self.founder(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         with self.assertRaises(CommandError):
             self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
