@@ -260,6 +260,8 @@ class LedgerPostingService:
         for (rule_id,) in source_rows:
             rule = self.config.rules.get(rule_id)
             if rule is None:
+                if rule_id is None:
+                    continue
                 prefix_check = f"CLMPOST:{contribution_id.hex()}:"
                 posted = ledger_repo.list_posted_source_references(contribution_id, prefix_check)
                 if any(
