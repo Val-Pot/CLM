@@ -348,5 +348,80 @@ class AdapterBoundaryTests(unittest.TestCase):
         self.assertEqual(result["error"]["code"], "FORBIDDEN")
         self.assertEqual(result["error"]["message"], "Request is not authorized")
 
+
+    def test_all_application_error_codes_have_stable_non_sensitive_adapter_mapping(self):
+        cases = (
+            ("INVALID_REQUEST", "INVALID_REQUEST", "Request is invalid"),
+            ("NOT_FOUND", "FORBIDDEN", "Request is not authorized"),
+            ("FORBIDDEN", "FORBIDDEN", "Request is not authorized"),
+            ("STATE_CONFLICT", "STATE_CONFLICT", "Request conflicts with the current state"),
+            ("DOMAIN_INVARIANT", "STATE_CONFLICT", "Request conflicts with the current state"),
+            ("REVIEW_LOCKED", "STATE_CONFLICT", "Request conflicts with the current state"),
+            ("CONCURRENCY_RETRY_EXHAUSTED", "STATE_CONFLICT",
+             "Request conflicts with the current state"),
+            ("INTERNAL_ERROR", "INTERNAL_ERROR", "Application operation failed"),
+        )
+        secret = "SQL constraint failed: private_table row=foreign-object-id"
+        for source_code, public_code, public_message in cases:
+            with self.subTest(source_code=source_code):
+                self.command_endpoint.handle = lambda request, actor, code=source_code: (
+                    (_ for _ in ()).throw(CommandError(code, secret))
+                )
+                for adapter, credential in (
+                    (self.web, "web-session-valid"),
+                    (self.mcp, "mcp-client-valid"),
+                ):
+                    result = adapter.handle_command(self.command_envelope(), credential)
+                    self.assertEqual(
+                        result,
+                        {"ok": False, "error": {
+                            "code": public_code, "message": public_message
+                        }},
+                    )
+                    self.assertNotIn(secret, repr(result))
+                    self.assertNotIn("private_table", repr(result))
+                    self.assertNotIn("foreign-object-id", repr(result))
+
+    def test_query_endpoint_database_exceptions_are_sanitized_for_both_adapters(self):
+        secret = "sqlite3.IntegrityError: UNIQUE constraint failed: secret_table.secret"
+
+        def fail(request, actor):
+            raise RuntimeError(secret)
+
+        self.query_endpoint.handle = fail
+        for adapter, credential in (
+            (self.web, "web-session-valid"),
+            (self.mcp, "mcp-client-valid"),
+        ):
+            result = adapter.handle_query(self.query_envelope(), credential)
+            self.assertEqual(
+                result,
+                {"ok": False, "error": {
+                    "code": "INTERNAL_ERROR",
+                    "message": "Application operation failed",
+                }},
+            )
+            self.assertNotIn(secret, repr(result))
+            self.assertNotIn("secret_table", repr(result))
+
+    def test_principal_resolver_exception_details_never_reach_adapter_response(self):
+        secret = "token=private; database=internal"
+
+        def fail(credential):
+            raise RuntimeError(secret)
+
+        adapter = MCPAdapterFixture(
+            PrincipalResolver(fail), self.command_endpoint, self.query_endpoint
+        )
+        result = adapter.handle_command(self.command_envelope(), "credential")
+        self.assertEqual(
+            result,
+            {"ok": False, "error": {
+                "code": "FORBIDDEN", "message": "Request is not authorized"
+            }},
+        )
+        self.assertNotIn(secret, repr(result))
+        self.assertNotIn("private", repr(result))
+
 if __name__ == "__main__":
     unittest.main()
