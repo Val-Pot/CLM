@@ -196,9 +196,11 @@ class LedgerPostingService:
             raise CommandError("DOMAIN_INVARIANT", "posting requires an active Contribution in this Project")
         sources = uow.execute(
             """SELECT cs.contribution_source_id,cs.allocated_value,cs.unit,
-                      i.agreement_contribution_rule_id,i.occurred_at
+                      i.agreement_contribution_rule_id,i.occurred_at,v.value_role
                FROM contribution_sources cs
                JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+               LEFT JOIN contribution_input_values v
+                 ON v.contribution_input_value_id=cs.contribution_input_value_id
                WHERE cs.contribution_id=? ORDER BY cs.contribution_source_id""", (contribution_id,)
         ).fetchall()
         if not sources:
@@ -209,7 +211,7 @@ class LedgerPostingService:
         batch_id = self._new_id()
         groups = {}
         valuation_cache = None
-        for source_id, allocation, source_unit, rule_id, occurred_at in sources:
+        for source_id, allocation, source_unit, rule_id, occurred_at, source_value_role in sources:
             rule = self.config.rules.get(rule_id)
             if rule is None:
                 raise CommandError("DOMAIN_INVARIANT", "server posting configuration is missing for an AgreementContributionRule")
@@ -220,8 +222,8 @@ class LedgerPostingService:
             if rule.mode == "SOURCE":
                 if allocation is None or source_unit is None:
                     raise CommandError("DOMAIN_INVARIANT", "SOURCE posting requires a quantitative ContributionSource")
-                if rule.value_kind != "QUANTITY" or source_unit != rule.unit_or_currency:
-                    raise CommandError("DOMAIN_INVARIANT", "ContributionSource unit is incompatible with posting rule")
+                if source_unit != rule.unit_or_currency or (rule.value_role is not None and source_value_role != rule.value_role):
+                    raise CommandError("DOMAIN_INVARIANT", "ContributionSource value role/unit is incompatible with posting rule")
                 amount = _decimal(allocation, "allocated_value", positive=True)
                 key = (rule_id, balance_id, entry_type.code, rule.value_kind, rule.unit_or_currency)
                 current = groups.setdefault(key, [Decimal("0"), occurred_at])
@@ -255,7 +257,7 @@ class LedgerPostingService:
             raise CommandError("STATE_CONFLICT", "Contribution already has a posting batch for this config version")
         entry_ids = []
         for index, ((rule_id, balance_id, entry_type_code, value_kind, unit), (value, occurred_at)) in enumerate(sorted(groups.items(), key=lambda item: item[0][0])):
-            reference = f"{prefix}{rule_id.hex()}:{index}"
+            reference = f"{prefix}{batch_id.hex()}:{rule_id.hex()}:{index}"
             entry_ids.append(self._insert_entry(
                 context, participant_id=contribution[1], contribution_id=contribution_id,
                 entry_type_code=entry_type_code, balance_type_id=balance_id,
