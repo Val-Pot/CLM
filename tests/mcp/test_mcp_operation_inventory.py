@@ -30,8 +30,8 @@ class MCPOperationInventoryTests(unittest.TestCase):
             for surface in surfaces
             for operation in surface["queries"]
         ]
-        self.assertEqual(len(commands), 13)
-        self.assertEqual(len(queries), 9)
+        self.assertEqual(len(commands), 14)
+        self.assertEqual(len(queries), 10)
         self.assertEqual(len(commands), len(set(commands)))
         self.assertEqual(len(queries), len(set(queries)))
         self.assertEqual(
@@ -51,13 +51,18 @@ class MCPOperationInventoryTests(unittest.TestCase):
         )
         self.assertEqual(
             isolation["per_operation_negative_tests"],
-            "covered_for_all_22_ci_operations_or_explicitly_not_applicable",
+            "covered_for_all_24_ci_operations_or_explicitly_not_applicable",
         )
 
     def test_ci_surfaces_are_explicitly_separate(self):
         surfaces = {surface["id"]: surface for surface in self.inventory["application_surfaces"]}
         self.assertIn("clm_contribution_lifecycle_ci", surfaces)
         self.assertIn("agreement_draft_ci", surfaces)
+        self.assertIn("project_decision_ci", surfaces)
+        self.assertEqual(
+            surfaces["project_decision_ci"]["builder"],
+            "tools/command_layer/project_decision_application.py:build_project_decision_ci_application",
+        )
         self.assertEqual(
             surfaces["agreement_draft_ci"]["builder"],
             "tools/command_layer/agreement_draft_application.py:build_agreement_draft_ci_application",
