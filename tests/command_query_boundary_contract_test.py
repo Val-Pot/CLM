@@ -16,6 +16,25 @@ from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQ
 from tools.command_layer.repositories import WriteRepository
 
 
+class ProjectStateReadRepository:
+    def __init__(self, session):
+        self._session = session
+
+    def get_state(self, project_id):
+        row = self._session.fetch_one(
+            "SELECT version, value FROM project_state WHERE project_id = ?", (project_id,)
+        )
+        return {"version": row[0], "value": row[1]}
+
+
+class BoundaryReadRepositoryBundleFactory:
+    def for_read(self, session):
+        class Bundle:
+            def __init__(self, active_session):
+                self.state = ProjectStateReadRepository(active_session)
+        return Bundle(session)
+
+
 class NoopLocks(LockBackend):
     def lock_project_anchor(self, project_id):
         pass
@@ -61,17 +80,12 @@ class CommandQueryBoundaryTests(unittest.TestCase):
                 participant_user_id=actor.actor_user_id,
                 participant_project_id=project, query_allowed=True,
             ),
-            handler=lambda repo, actor, project, filters: ReadModel({
-                "version": repo.fetch_one(
-                    "SELECT version FROM project_state WHERE project_id = ?", (project,)
-                )[0],
-                "value": repo.fetch_one(
-                    "SELECT value FROM project_state WHERE project_id = ?", (project,)
-                )[0],
-            }),
+            handler=lambda repo, actor, project, filters: ReadModel(
+                repo.state.get_state(project)
+            ),
         ))
         self.query_registry.freeze()
-        self.query = QueryDispatcher(self.query_registry, SQLiteReadOnlySessionFactory(self.path))
+        self.query = QueryDispatcher(self.query_registry, SQLiteReadOnlySessionFactory(self.path), BoundaryReadRepositoryBundleFactory())
 
     def tearDown(self):
         self.db.close()
@@ -128,16 +142,14 @@ class CommandQueryBoundaryTests(unittest.TestCase):
             observed.append(repo)
             self.assertFalse(hasattr(repo, "execute_write"))
             self.assertFalse(hasattr(repo, "executemany_write"))
-            return ReadModel({"value": repo.fetch_one(
-                "SELECT value FROM project_state WHERE project_id = ?", (project,)
-            )[0]})
+            return ReadModel({"value": repo.state.get_state(project)["value"]})
 
         registry = QueryRegistry()
         registry.register(QueryDefinition("read.only", lambda a, p, f: QueryAccessFacts(
             True, True, a.actor_user_id, p, True
         ), handler))
         registry.freeze()
-        result = QueryDispatcher(registry, SQLiteReadOnlySessionFactory(self.path)).dispatch(
+        result = QueryDispatcher(registry, SQLiteReadOnlySessionFactory(self.path), BoundaryReadRepositoryBundleFactory()).dispatch(
             QueryRequest("read.only", self.project, {}), self.actor
         )
         self.assertEqual(result.data["value"], "initial")
