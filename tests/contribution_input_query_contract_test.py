@@ -309,6 +309,12 @@ class ContributionInputQueryContractTests(unittest.TestCase):
                 self.actor_a,
             )
         self.assertEqual(failure.exception.code, "FORBIDDEN")
+        with self.assertRaises(CommandError) as project_failure:
+            self.dispatcher.dispatch(
+                QueryRequest("contribution_input.list_project", other_project, {}),
+                self.actor_a,
+            )
+        self.assertEqual(project_failure.exception.code, "FORBIDDEN")
 
 
 if __name__ == "__main__":
