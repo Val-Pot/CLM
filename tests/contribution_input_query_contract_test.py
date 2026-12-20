@@ -247,6 +247,37 @@ class ContributionInputQueryContractTests(unittest.TestCase):
             )
         self.assertEqual(failure.exception.code, "FORBIDDEN")
 
+    def test_evidence_link_cannot_cross_project_or_duplicate_parent_pair(self):
+        other_project = uid(40)
+        other_evidence = uid(41)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (other_project, self.workspace, "Other", "ACTIVE", NOW),
+        )
+        self.db.execute(
+            """INSERT INTO evidence
+               (evidence_id,project_id,owner_user_id,evidence_type,storage_provider,
+                uri_or_storage_key,created_at)
+               VALUES(?,?,?,'DOCUMENT','CI_PRIVATE','private://other',?)""",
+            (other_evidence, other_project, self.user_a, NOW),
+        )
+        self.db.commit()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO contribution_input_evidence
+                   (contribution_input_evidence_id,project_id,contribution_input_id,evidence_id)
+                   VALUES(?,?,?,?)""",
+                (uid(42), self.project, self.input_a, other_evidence),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO contribution_input_evidence
+                   (contribution_input_evidence_id,project_id,contribution_input_id,evidence_id)
+                   VALUES(?,?,?,?)""",
+                (uid(43), self.project, self.input_a, self.evidence_a),
+            )
+        self.db.rollback()
+
     def test_rejoining_does_not_restore_own_visibility_to_old_participation_inputs(self):
         self.db.execute(
             "UPDATE project_participants SET status='LEFT',left_at=? WHERE project_participant_id=?",
