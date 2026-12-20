@@ -66,6 +66,7 @@ class ReviewCommandTests(unittest.TestCase):
         self.db.commit()
         self.actor = ActorContext(self.reviewer_user)
         self.allowed = True
+        self.visible = True
         self.audit_failure = False
         self.id_values = iter(uid(i) for i in range(30, 80))
         self.audit_values = iter(uid(i) for i in range(80, 130))
@@ -75,14 +76,16 @@ class ReviewCommandTests(unittest.TestCase):
             lock_plan_resolver=lambda p, a, project: LockPlan.build(
                 [project], {"ContributionInput": [p["contribution_input_id"]]}
             ),
-            handler=CreateVerificationRecord(id_factory=lambda: next(self.id_values), clock=lambda: NOW),
+            handler=CreateVerificationRecord(id_factory=lambda: next(self.id_values), clock=lambda: NOW,
+                                          parent_visible=lambda context, input_id: self.visible),
         ))
         self.registry.register(CommandDefinition(
             name="acceptance.decide", permission_code="acceptance.decide",
             lock_plan_resolver=lambda p, a, project: LockPlan.build(
                 [project], {"ContributionInput": [p["contribution_input_id"]]}
             ),
-            handler=DecideAcceptance(id_factory=lambda: next(self.id_values), clock=lambda: NOW),
+            handler=DecideAcceptance(id_factory=lambda: next(self.id_values), clock=lambda: NOW,
+                                    parent_visible=lambda context, input_id: self.visible),
         ))
         self.registry.freeze()
 
@@ -163,6 +166,16 @@ class ReviewCommandTests(unittest.TestCase):
         ):
             with self.assertRaises(CommandError) as failure:
                 self.dispatch(name, {"contribution_input_id": self.input_id, key: value}, actor=owner)
+            self.assertEqual(failure.exception.code, "FORBIDDEN")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM verification_records").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM acceptances").fetchone()[0], 0)
+
+    def test_parent_visibility_is_required_for_both_review_commands(self):
+        self.visible = False
+        for name, key, value in (("contribution_input.verify", "result", "VERIFIED"),
+                                 ("acceptance.decide", "decision", "ACCEPTED")):
+            with self.assertRaises(CommandError) as failure:
+                self.dispatch(name, {"contribution_input_id": self.input_id, key: value})
             self.assertEqual(failure.exception.code, "FORBIDDEN")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM verification_records").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM acceptances").fetchone()[0], 0)
