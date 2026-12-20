@@ -28,7 +28,7 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             rules=[
                 LedgerPostingRule(
                     self.rule_id, "SOURCE", "LABOR", "EARNED",
-                    "QUANTITY", "EFFORT", "UNIT",
+                    "QUANTITY", "QUANTITY", "UNIT",
                 ),
                 LedgerPostingRule(self.rule2_id, "NONE"),
             ],
