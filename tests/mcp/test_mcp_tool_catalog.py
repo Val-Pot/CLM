@@ -3,7 +3,7 @@ import json
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "docs" / "mcp_tool_catalog.v1.json"
 INVENTORY = ROOT / "docs" / "mcp_operation_inventory.json"
 
