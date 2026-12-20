@@ -328,6 +328,51 @@ class SQLiteAuditRepository(_WriteBase, AuditRepository):
         )
 
 
+class SQLiteReadAgreementRepository(_ReadBase):
+    """Read-only Agreement repository view; no mutation methods are exposed."""
+
+    def get_agreement_in_project(self, project_id: bytes, agreement_id: bytes) -> Any:
+        return self._one(
+            "SELECT agreement_id,project_id,status,agreement_type FROM agreements "
+            "WHERE agreement_id=? AND project_id=?", (agreement_id, project_id),
+        )
+
+    def has_non_draft_version(self, agreement_id: bytes) -> bool:
+        return self._one(
+            "SELECT 1 FROM agreement_versions WHERE agreement_id=? AND status<>'DRAFT' LIMIT 1",
+            (agreement_id,),
+        ) is not None
+
+    def count_parties(self, agreement_id: bytes) -> int:
+        return int(self._one(
+            "SELECT COUNT(*) FROM agreement_parties WHERE agreement_id=?", (agreement_id,),
+        )[0])
+
+    def party_exists(self, project_id: bytes, agreement_id: bytes, party_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM agreement_parties
+               WHERE agreement_party_id=? AND agreement_id=? AND project_id=?""",
+            (party_id, agreement_id, project_id),
+        ) is not None
+
+    def next_version_number(self, agreement_id: bytes) -> int:
+        return int(self._one(
+            "SELECT COALESCE(MAX(version_no),0)+1 FROM agreement_versions WHERE agreement_id=?",
+            (agreement_id,),
+        )[0])
+
+    def get_contribution_rule(self, project_id: bytes, rule_id: bytes) -> Any:
+        return self._one(
+            """SELECT r.agreement_contribution_rule_id,r.agreement_version_id,
+                      r.contribution_type_id,r.method_version_id
+               FROM agreement_contribution_rules r
+               JOIN agreement_versions v ON v.agreement_version_id=r.agreement_version_id
+               JOIN agreements a ON a.agreement_id=v.agreement_id
+               WHERE a.project_id=? AND r.agreement_contribution_rule_id=?""",
+            (project_id, rule_id),
+        )
+
+
 class SQLiteReadContributionInputRepository(_ReadBase):
     def list_own_inputs(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any, ...]:
         if filters:
@@ -394,6 +439,7 @@ class SQLiteReadRepositoryBundle:
         self.memberships = _ReadMembershipRepository(session)
         self.contribution_inputs = SQLiteReadContributionInputRepository(session)
         self.evidence = _ReadEvidenceRepository(session)
+        self.agreements = SQLiteReadAgreementRepository(session)
         self.reviews = self.agreements = self.contributions = None
         self.valuations = self.ledger = self.authorization = None
 
