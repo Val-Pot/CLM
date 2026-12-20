@@ -241,7 +241,7 @@
       "kind": "commands",
       "status": "implemented_ci_reference",
       "source": "tools/command_layer/agreement_draft_application.py",
-      "symbol": "AddAgreementParty; RemoveAgreementParty",
+      "symbol": "AddAgreementParty",
       "notes": "Draft-only AgreementParty membership; target must be an active ProjectParticipant in the same Project; mutation denied once a non-DRAFT version exists; audit is atomic."
     },
     {
@@ -259,6 +259,14 @@
       "source": "docs/CLM_ACL_COMMAND_MATRIX_MVP.md",
       "symbol": "Agreement visibility and consent lifecycle",
       "notes": "Agreement read visibility remains a policy gap; publication requires party confirmations but physical consent persistence/transition is not implemented here. No read or publish endpoint is exposed."
+    },
+    {
+      "id": "agreement.party.remove",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/agreement_draft_application.py",
+      "symbol": "RemoveAgreementParty",
+      "notes": "Removes a draft AgreementParty only while Agreement remains DRAFT and no non-draft version exists; AuditEvent is atomic."
     }
   ],
   "global_findings": [
