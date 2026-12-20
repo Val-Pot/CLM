@@ -15,9 +15,9 @@
         "decision": "CON-01"
       }
     ],
-    "pending_mapping_count": 157,
-    "candidate_base_seed_mapping_count": 41,
-    "candidate_explicit_mapping_count": 116
+    "pending_mapping_count": 159,
+    "candidate_base_seed_mapping_count": 42,
+    "candidate_explicit_mapping_count": 117
   },
   "role_codes": {
     "workspace_roles": [
