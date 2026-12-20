@@ -213,6 +213,34 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
             )
         self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
 
+
+    def test_query_excludes_foreign_project_decisions_and_participant_rows(self):
+        foreign_decision = uid(54)
+        self.db.execute(
+            """INSERT INTO project_decisions
+               (project_decision_id,project_id,title,decision_text,rationale,
+                recorded_by_user_id,recorded_at,status,supersedes_decision_id)
+               VALUES(?,?,?,?,?,?,?,'RECORDED',NULL)""",
+            (foreign_decision, self.other_project, "Foreign", "Private", None,
+             self.outsider_id, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO project_decision_participants
+               (project_decision_participant_id,project_id,project_decision_id,
+                project_participant_id,participation_role,acknowledgement_status,
+                acknowledged_at,comment)
+               VALUES(?,?,?,?,?,'PENDING',NULL,NULL)""",
+            (uid(55), self.other_project, foreign_decision,
+             self.outsider_pp, "AUTHOR"),
+        )
+        self.db.commit()
+        self.query_grants[self.actor_id].add(VIEW_PERMISSION)
+
+        result = self.app.query_endpoint.handle(
+            QueryRequest(LIST, self.project, {}), self.actor
+        )
+        self.assertEqual(result.data["items"], ())
+
     def test_unknown_command_and_query_are_not_registered(self):
         with self.assertRaises(CommandError):
             self.app.command_endpoint.handle(
