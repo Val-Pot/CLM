@@ -140,7 +140,7 @@ class CLMContributionLifecycleCompositionTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             config.entry_types["FAKE"] = earn
         with self.assertRaises(TypeError):
-            config.rules[uid(1)] = object()
+            config.rules[bytes.fromhex("00000000000070008000000000000001")] = object()
 
 
 if __name__ == "__main__":
