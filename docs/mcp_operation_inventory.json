@@ -133,6 +133,24 @@
         }
       ],
       "queries": []
+    },
+    {
+      "id": "project_decision_ci",
+      "builder": "tools/command_layer/project_decision_application.py:build_project_decision_ci_application",
+      "commands": [
+        {
+          "name": "project.decision.create",
+          "permission": "project.decision.create",
+          "subject_scope": "project"
+        }
+      ],
+      "queries": [
+        {
+          "name": "project.decision.list",
+          "permission": "project.decision.view",
+          "visibility": "project"
+        }
+      ]
     }
   ],
   "isolation_contract": {
@@ -141,17 +159,18 @@
     "command_authorization": "server_resolved_project_membership_and_grants",
     "query_authorization": "server_resolved_query_access_before_read_only_session",
     "cross_project_operation_matrix": "covered_by_docs/PROJECT_ISOLATION_TEST_MATRIX.md",
-    "per_operation_negative_tests": "covered_for_all_22_ci_operations_or_explicitly_not_applicable",
+    "per_operation_negative_tests": "covered_for_all_24_ci_operations_or_explicitly_not_applicable",
     "notes": [
       "The inventory describes CI composition surfaces, not production MCP tools.",
       "A registered operation is not considered exhaustively cross-project tested merely because its handler contains a project predicate.",
       "Agreement draft composition is a separate CI builder and is not implicitly included in the contribution lifecycle builder.",
-      "The SQLite CI project-isolation matrix is documented in docs/PROJECT_ISOLATION_TEST_MATRIX.md; this is not evidence of production transport or deployment isolation."
+      "The SQLite CI project-isolation matrix is documented in docs/PROJECT_ISOLATION_TEST_MATRIX.md; this is not evidence of production transport or deployment isolation.",
+      "ProjectDecision create/list is a third independent CI composition surface; its reusable builder and contracts are included in the inventory, not production MCP."
     ]
   },
   "counts": {
-    "ci_command_operations": 13,
-    "ci_query_operations": 9,
+    "ci_command_operations": 14,
+    "ci_query_operations": 10,
     "production_mcp_tools": 0
   },
   "adapter_error_contract": {
