@@ -1,0 +1,31 @@
+name: Python Command Layer CI harness
+
+on:
+  push:
+    branches: [physical/mysql-design, ci/python-command-layer-harness]
+    paths:
+      - 'tools/command_layer/**'
+      - 'tests/command_layer/**'
+      - '.github/workflows/python-command-layer-ci.yml'
+      - 'docs/sqlite-audit/CLM_COMMAND_LAYER_CI_HARNESS_2026-12-19.md'
+  pull_request:
+    paths:
+      - 'tools/command_layer/**'
+      - 'tests/command_layer/**'
+      - '.github/workflows/python-command-layer-ci.yml'
+      - 'docs/sqlite-audit/CLM_COMMAND_LAYER_CI_HARNESS_2026-12-19.md'
+  workflow_dispatch:
+
+jobs:
+  command-layer-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile Python sources
+        run: python -m compileall -q tools/command_layer tests/command_layer
+      - name: Run Command Layer orchestration contract tests
+        run: python -m unittest discover -s tests/command_layer -p 'test_*.py' -v

@@ -15,6 +15,8 @@ on:
       - 'tests/contribution_recognition_command_contract_test.py'
       - 'tools/project_lifecycle.py'
       - 'tools/command_layer/**'
+      - 'tests/command_layer/**'
+      - 'tests/command_layer/**'
       - 'tools/mcp_server/**'
       - 'docs/MCP_SERVER_TRANSPORT_AND_APPLICATION_BOUNDARY_CONTRACT_2026-12-19.md'
       - 'tests/command_layer_core_test.py'
@@ -233,3 +235,7 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_contract_business_server -v
       - name: Run full Founder Executor contract lifecycle through MCP
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_contract_lifecycle_mcp_e2e -v
+      - name: Compile Python Command Layer CI harness
+        run: python3 -m compileall -q tools/command_layer tests/command_layer
+      - name: Run Python Command Layer orchestration contract tests
+        run: python3 -m unittest discover -s tests/command_layer -p 'test_*.py' -v
