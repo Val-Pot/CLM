@@ -129,10 +129,19 @@ class EvidenceRegistrationTests(unittest.TestCase):
         forged = UploadReceipt("CI_PRIVATE","evidence/"+"c"*32,"x.pdf","application/pdf",5,b"x"*32,object())
         with self.assertRaises(CommandError):
             self.register_receipt(self.actor,self.project,forged)
-    def test_duplicate_storage_locator_is_rejected(self):
-        self.upload()
+    def test_duplicate_storage_locator_is_rejected_and_new_stage_is_cleaned(self):
+        existing_key = "evidence/" + "c" * 32
+        self.db.execute("""INSERT INTO evidence
+            (evidence_id,project_id,owner_user_id,evidence_type,storage_provider,
+             uri_or_storage_key,filename,mime_type,size_bytes,created_at,checksum)
+            VALUES(?,?,?,'DOCUMENT','CI_PRIVATE',?,'old.pdf','application/pdf','5',?,?)""",
+            (uid(8), self.project, self.actor_id, existing_key, NOW, b"x" * 32))
+        self.db.commit()
+        self.uploader._key_factory = lambda: "c" * 32
         with self.assertRaises(CommandError): self.upload()
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0],1)
+        self.assertEqual(self.storage.objects,{})
+        self.assertEqual(self.storage.delete_calls,[existing_key])
     def test_registration_payload_rejects_extra_client_fields(self):
         receipt = self.uploader.upload(actor=self.actor, project_id=self.project, filename="x.pdf",
             content=PDF, authorize=self.authorizer,
