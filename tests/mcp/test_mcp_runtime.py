@@ -1,6 +1,10 @@
 import unittest
 from unittest.mock import patch
 
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
 from tools.mcp_server.runtime import (
     MCPRuntimeConfig,
     create_local_mcp_server,
@@ -39,10 +43,6 @@ class MCPRuntimeConfigTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     MCPRuntimeConfig(port=value)
 
-    def test_default_server_has_no_business_tools_registered(self):
-        server = create_local_mcp_server()
-        self.assertEqual(server.name, "CLM MCP Server (local; no business tools)")
-
     def test_asgi_app_has_sdk_mcp_route_and_lifespan(self):
         app = create_local_streamable_http_app()
         self.assertTrue(callable(app))
@@ -57,6 +57,29 @@ class MCPRuntimeConfigTests(unittest.TestCase):
         self.assertEqual(kwargs["port"], 8765)
         self.assertEqual(kwargs["log_level"], "warning")
         self.assertFalse(kwargs["access_log"])
+
+
+class MCPRuntimeProtocolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_default_server_advertises_zero_tools(self):
+        async with Client(create_local_mcp_server()) as client:
+            result = await client.list_tools()
+        self.assertEqual(result.tools, [])
+
+    async def test_streamable_http_works_with_managed_asgi_lifespan(self):
+        server = create_local_mcp_server()
+        app = create_local_streamable_http_app(server)
+        async with app.router.lifespan_context(app):
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app),
+                base_url="http://127.0.0.1:8765",
+            ) as http_client:
+                transport = streamable_http_client(
+                    "http://127.0.0.1:8765/mcp",
+                    http_client=http_client,
+                )
+                async with Client(transport) as client:
+                    result = await client.list_tools()
+        self.assertEqual(result.tools, [])
 
 
 if __name__ == "__main__":
