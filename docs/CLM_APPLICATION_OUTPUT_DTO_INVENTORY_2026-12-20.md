@@ -199,3 +199,24 @@ Remaining scope gaps (not silently implemented):
 - `ContributionInputCreated` remains an internal typed result with binary UUIDs, not a public transport DTO. No public MCP tool or production allow-list entry was added.
 
 This is SQLite CI reference work only. It does not alter the canonical schema, migrations, seeds, production runtime or MCP allow-list.
+
+## 12. ContributionInputValue creation in the CI reference
+
+The CI-only delegated ContributionInput command now accepts an optional `values` array and creates typed `ContributionInputValue` rows in the same UnitOfWork as the parent Input, initial profile assignment and success AuditEvent.
+
+Implemented boundary:
+- Each item has exactly `value`, `value_role`, `unit`, `currency_code`; unknown fields are rejected.
+- Decimal values must arrive as strings, parse as finite Python `Decimal`, and are stored as the submitted decimal text. Binary floats, NaN and Infinity are rejected. No unapproved precision, scale, sign or range rule was introduced.
+- Exactly one of `unit` and `currency_code` must be present.
+- Role and dimension codes are checked against the approved `value_roles` and `unit_codes` catalogues; exact dimension and currency representation are required.
+- At most 100 value rows are accepted per command.
+- All items are validated before the parent Input is inserted. A bad value therefore cannot leave a partial Input, ProfileAssignment, InputValue or success AuditEvent.
+- Existing SQLite schema FKs and role/dimension triggers remain the final persistence-level guard.
+
+Tests cover multiple typed values, preservation of decimal text (including trailing zeroes), float and non-finite rejection, unknown role/unit, role/dimension mismatch, currency-shape mismatch, missing/both dimension fields and extra item fields.
+
+CI evidence:
+- Handler implementation commit `c51c366877f86f0e2a2c01b0593cdc1113e9edd2`; Run #555 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601775792.
+- Command contract tests commit `d110210e5a0ea65fecf68fd2b25b9e5b32365c48`; Run #556 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601792046.
+
+This remains a CI reference command, not a public transport DTO or production command. The accepted decimal string is preserved; the open numeric precision/scale/range/rounding decisions remain open.
