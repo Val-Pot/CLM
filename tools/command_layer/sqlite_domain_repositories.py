@@ -1017,7 +1017,8 @@ class SQLiteWriteRepositoryBundle:
         self.contributions = SQLiteContributionRepository(uow)
         self.valuations = SQLiteValuationRepository(uow)
         self.ledger = SQLiteLedgerRepository(uow)
-        self.authorization = SQLiteAuthorizationRepository(uow)\n        self.locks = SQLiteLockRepository(uow)
+        self.authorization = SQLiteAuthorizationRepository(uow)
+        self.locks = SQLiteLockRepository(uow)
 
 
 class SQLiteReadRepositoryBundle:
