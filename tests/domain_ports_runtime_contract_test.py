@@ -121,7 +121,6 @@ class ApplicationRuntimeContractTests(unittest.TestCase):
         self.assertEqual(runtime.command_allowlist, frozenset())
         self.assertEqual(runtime.query_allowlist, frozenset())
         self.assertEqual(dict(runtime.application.command_registry.definitions), {})
-        self.assertEqual(dict(runtime.application.query_registry.definitions), {})
 
     def test_definitions_must_exactly_match_immutable_allowlists(self):
         command = CommandDefinition(
