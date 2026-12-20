@@ -9,7 +9,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT
 from tools.command_layer.contract_lifecycle_application import (
-    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE,
+    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
     WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
 )
@@ -49,7 +49,7 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
         self.fixture.grants[self.fixture.founder_user].update({
             AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH,
             REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, WORK_ITEM_CREATE, WORK_VERIFY, WORK_ACCEPT,
-            WORK_RECOGNIZE, OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE,
+            WORK_RECOGNIZE, OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, AGREEMENT_CLOSE,
             SETTLEMENT_CONFIRM,
         })
         self.fixture.grants[self.fixture.executor_user].update({
@@ -187,6 +187,11 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                 ],
             })
 
+            blocked_close = await founder.call_tool("clm.agreement.close", {
+                "project_id": project, "payload": {"agreement_id": agreement},
+            })
+            self.assertTrue(blocked_close.is_error, "Agreement cannot close with unpaid principal")
+
             for index in range(4):
                 event, allocation, settlement = (str(uuid.UUID(bytes=uid(70 + index))),
                                                   str(uuid.UUID(bytes=uid(80 + index))),
@@ -227,6 +232,9 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all(item["status"] == "PAID"
                                 and item["founder_confirmed"] and item["executor_confirmed"]
                                 for item in settlements["settlements"]))
+            await call(founder, "clm.agreement.close", {"agreement_id": agreement})
+            closed = await call(founder, "clm.agreement.get_summary", {"agreement_id": agreement}, query=True)
+            self.assertEqual(closed["data"]["status"], "CLOSED")
 
 
 if __name__ == "__main__":
