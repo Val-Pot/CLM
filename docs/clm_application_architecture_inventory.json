@@ -245,10 +245,9 @@
       "gaps": [
         "AuthorizationRepository and LockRepository SQLite adapters",
         "migrate remaining SQL-backed command/query vertical slices",
-        "run adapter and application contract tests in CI",
         "production adapter"
       ],
-      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence, Agreement, Review, Contribution, Valuation, Ledger and Audit. Agreement and Review/Contribution/Valuation/Ledger lifecycle command handlers and corresponding read models use domain ports. Read-only lifecycle adapters expose no write methods. Authorization and Lock adapters remain unimplemented; other application slices still include legacy SQL paths. CI execution of the new tranche is pending. SQLite is a CI reference only."
+      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence, Agreement, Review, Contribution, Valuation, Ledger and Audit. Agreement and Review/Contribution/Valuation/Ledger lifecycle command handlers and corresponding read models use domain ports. Read-only lifecycle adapters expose no write methods. Authorization and Lock adapters remain unimplemented; other application slices still include legacy SQL paths. The full SQLite CI validation workflow, including the new lifecycle adapter and command contracts, passed on PR #9. SQLite is a CI reference only."
     },
     {
       "id": "runtime_composition_contract",
