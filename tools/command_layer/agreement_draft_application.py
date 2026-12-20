@@ -11,7 +11,8 @@ from datetime import date
 from hashlib import sha256
 
 from .application import build_ci_application
-from .core import CommandDefinition, CommandError, LockPlan, UnitOfWorkRepository
+from .core import CommandDefinition, CommandError, LockPlan
+from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
 AGREEMENT_CREATE = "agreement.create"
 AGREEMENT_EDIT_DRAFT = "agreement.edit_draft"
@@ -23,27 +24,6 @@ class AgreementMutation:
     object_type: str
     object_id: bytes
     agreement_id: bytes
-
-
-class _AgreementRepository(UnitOfWorkRepository):
-    def fetch_one(self, statement, parameters=()):
-        return self.execute(statement, parameters).fetchone()
-
-    def fetch_all(self, statement, parameters=()):
-        return self.execute(statement, parameters).fetchall()
-
-    def agreement(self, agreement_id, project_id):
-        return self.fetch_one(
-            "SELECT status FROM agreements WHERE agreement_id=? AND project_id=?",
-            (agreement_id, project_id),
-        )
-
-    def has_non_draft_version(self, agreement_id):
-        return self.fetch_one(
-            """SELECT 1 FROM agreement_versions
-               WHERE agreement_id=? AND status<>'DRAFT' LIMIT 1""",
-            (agreement_id,),
-        ) is not None
 
 
 def _id(value, field):
@@ -63,30 +43,30 @@ def _text(value, field, maximum=None, allow_empty=False):
 
 
 class CreateAgreement:
-    def __init__(self, *, id_factory, clock):
+    def __init__(self, *, id_factory, clock, repository_bundle_factory):
         self.id_factory, self.clock = id_factory, clock
+        self.repository_bundle_factory = repository_bundle_factory
 
     def __call__(self, context, payload):
         if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "agreement_type"}:
             raise CommandError("INVALID_REQUEST", "invalid Agreement creation payload")
         agreement_id = _id(payload["agreement_id"], "agreement_id")
         agreement_type = _text(payload["agreement_type"], "agreement_type", 64)
-        repo = _AgreementRepository(context.unit_of_work)
-        repo.execute(
-            """INSERT INTO agreements
-               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
-               VALUES(?,?,?,'DRAFT',?,?)""",
-            (agreement_id, context.project_id, agreement_type, self.clock(),
-             context.actor.actor_user_id),
-        )
+        repo = self.repository_bundle_factory.for_write(context.unit_of_work).agreements
+        repo.create_agreement({
+            "id": agreement_id, "project_id": context.project_id,
+            "agreement_type": agreement_type, "created_at": self.clock(),
+            "created_by_user_id": context.actor.actor_user_id,
+        })
         return AgreementMutation(
             AGREEMENT_CREATE, "AGREEMENT", agreement_id, agreement_id,
         )
 
 
 class AddAgreementParty:
-    def __init__(self, *, id_factory):
+    def __init__(self, *, id_factory, repository_bundle_factory):
         self.id_factory = id_factory
+        self.repository_bundle_factory = repository_bundle_factory
 
     def __call__(self, context, payload):
         if not isinstance(payload, Mapping) or set(payload) != {
@@ -97,30 +77,26 @@ class AddAgreementParty:
         party_id = _id(payload["agreement_party_id"], "agreement_party_id")
         participant_id = _id(payload["project_participant_id"], "project_participant_id")
         party_role = _text(payload["party_role"], "party_role", 64)
-        repo = _AgreementRepository(context.unit_of_work)
-        agreement = repo.agreement(agreement_id, context.project_id)
-        if agreement is None or agreement[0] != "DRAFT" or repo.has_non_draft_version(agreement_id):
+        repositories = self.repository_bundle_factory.for_write(context.unit_of_work)
+        repo = repositories.agreements
+        agreement = repo.get_agreement_in_project(context.project_id, agreement_id)
+        if agreement is None or agreement[2] != "DRAFT" or repo.has_non_draft_version(agreement_id):
             raise CommandError("DOMAIN_INVARIANT", "parties can only be changed on a draft Agreement")
-        participant = repo.fetch_one(
-            """SELECT 1 FROM project_participants
-               WHERE project_participant_id=? AND project_id=?
-                 AND status='ACTIVE' AND left_at IS NULL""",
-            (participant_id, context.project_id),
-        )
-        if participant is None:
+        if not repositories.memberships.is_active_member(context.project_id, participant_id):
             raise CommandError("DOMAIN_INVARIANT", "AgreementParty must be an active participant in the same Project")
-        repo.execute(
-            """INSERT INTO agreement_parties
-               (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
-               VALUES(?,?,?,?,?)""",
-            (party_id, context.project_id, agreement_id, participant_id, party_role),
-        )
+        repo.add_party({
+            "id": party_id, "project_id": context.project_id, "agreement_id": agreement_id,
+            "project_participant_id": participant_id, "party_role": party_role,
+        })
         return AgreementMutation(
             AGREEMENT_EDIT_DRAFT, "AGREEMENT_PARTY", party_id, agreement_id,
         )
 
 
 class RemoveAgreementParty:
+    def __init__(self, *, repository_bundle_factory):
+        self.repository_bundle_factory = repository_bundle_factory
+
     def __call__(self, context, payload):
         if not isinstance(payload, Mapping) or set(payload) != {
             "agreement_id", "agreement_party_id"
@@ -128,29 +104,22 @@ class RemoveAgreementParty:
             raise CommandError("INVALID_REQUEST", "invalid AgreementParty removal payload")
         agreement_id = _id(payload["agreement_id"], "agreement_id")
         party_id = _id(payload["agreement_party_id"], "agreement_party_id")
-        repo = _AgreementRepository(context.unit_of_work)
-        agreement = repo.agreement(agreement_id, context.project_id)
-        if agreement is None or agreement[0] != "DRAFT" or repo.has_non_draft_version(agreement_id):
+        repo = self.repository_bundle_factory.for_write(context.unit_of_work).agreements
+        agreement = repo.get_agreement_in_project(context.project_id, agreement_id)
+        if agreement is None or agreement[2] != "DRAFT" or repo.has_non_draft_version(agreement_id):
             raise CommandError("DOMAIN_INVARIANT", "parties can only be removed from a draft Agreement")
-        party = repo.fetch_one(
-            """SELECT 1 FROM agreement_parties
-               WHERE agreement_party_id=? AND agreement_id=? AND project_id=?""",
-            (party_id, agreement_id, context.project_id),
-        )
-        if party is None:
+        if not repo.party_exists(context.project_id, agreement_id, party_id):
             raise CommandError("NOT_FOUND", "AgreementParty does not belong to this Agreement")
-        repo.execute(
-            "DELETE FROM agreement_parties WHERE agreement_party_id=?",
-            (party_id,),
-        )
+        repo.remove_party(context.project_id, agreement_id, party_id)
         return AgreementMutation(
             AGREEMENT_EDIT_DRAFT, "AGREEMENT_PARTY", party_id, agreement_id,
         )
 
 
 class CreateAgreementDraftVersion:
-    def __init__(self, *, id_factory, clock):
+    def __init__(self, *, id_factory, clock, repository_bundle_factory):
         self.id_factory, self.clock = id_factory, clock
+        self.repository_bundle_factory = repository_bundle_factory
 
     def __call__(self, context, payload):
         required = {
@@ -183,56 +152,39 @@ class CreateAgreementDraftVersion:
         reason = payload["change_reason"]
         if reason is not None:
             reason = _text(reason, "change_reason", 2000)
-        repo = _AgreementRepository(context.unit_of_work)
-        agreement = repo.agreement(agreement_id, context.project_id)
-        if agreement is None or agreement[0] != "DRAFT":
+        repo = self.repository_bundle_factory.for_write(context.unit_of_work).agreements
+        agreement = repo.get_agreement_in_project(context.project_id, agreement_id)
+        if agreement is None or agreement[2] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion requires a draft Agreement")
-        parties = repo.fetch_one(
-            "SELECT COUNT(*) FROM agreement_parties WHERE agreement_id=?",
-            (agreement_id,),
-        )[0]
-        if parties == 0:
+        if repo.count_parties(agreement_id) == 0:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion requires at least one AgreementParty")
-        version_no = repo.fetch_one(
-            "SELECT COALESCE(MAX(version_no),0)+1 FROM agreement_versions WHERE agreement_id=?",
-            (agreement_id,),
-        )[0]
-        repo.execute(
-            """INSERT INTO agreement_versions
-               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
-                raw_agreed_text,parameterized_agreed_text,raw_text_hash,
-                parameterized_text_hash,created_at,created_by_user_id,change_reason)
-               VALUES(?,?,?,'DRAFT',?,?,?,?,?,?,?,?,?)""",
-            (version_id, agreement_id, version_no, valid_from, valid_to,
-             raw_text, parameterized_text, sha256(raw_text.encode("utf-8")).digest(),
-             sha256(parameterized_text.encode("utf-8")).digest(), self.clock(),
-             context.actor.actor_user_id, reason),
-        )
+        version_no = repo.next_version_number(agreement_id)
+        repo.create_draft_version({
+            "id": version_id, "agreement_id": agreement_id, "version_no": version_no,
+            "valid_from": valid_from, "valid_to": valid_to, "raw_agreed_text": raw_text,
+            "parameterized_agreed_text": parameterized_text,
+            "raw_text_hash": sha256(raw_text.encode("utf-8")).digest(),
+            "parameterized_text_hash": sha256(parameterized_text.encode("utf-8")).digest(),
+            "created_at": self.clock(), "created_by_user_id": context.actor.actor_user_id,
+            "change_reason": reason,
+        })
         return AgreementMutation(
             AGREEMENT_EDIT_DRAFT, "AGREEMENT_VERSION", version_id, agreement_id,
         )
 
 
-def _write_audit(context, result, *, audit_event_id_factory, clock):
-    repo = _AgreementRepository(context.unit_of_work)
-    workspace = repo.fetch_one(
-        "SELECT workspace_id FROM projects WHERE project_id=?",
-        (context.project_id,),
-    )
-    if workspace is None:
-        raise CommandError("DOMAIN_INVARIANT", "Project does not exist")
-    repo.execute(
-        """INSERT INTO audit_events
-           (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-            object_type,object_id,occurred_at,result,denial_reason,delegation_id,context_reference)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-        ( _id(audit_event_id_factory(), "audit_event_id"), workspace[0],
-          context.project_id, context.actor.actor_user_id, result.action_code,
-          result.object_type, result.object_id, clock(), "SUCCESS", None,
-          context.delegation_id, "CI_REFERENCE"),
-    )
-
-
+def _write_audit(context, result, *, repository_bundle_factory, audit_event_id_factory, clock):
+    repositories = repository_bundle_factory.for_write(context.unit_of_work)
+    workspace_id = repositories.projects.get_workspace_id(context.project_id)
+    repositories.audit.append_event({
+        "id": _id(audit_event_id_factory(), "audit_event_id"),
+        "workspace_id": workspace_id, "project_id": context.project_id,
+        "actor_user_id": context.actor.actor_user_id, "action_code": result.action_code,
+        "object_type": result.object_type, "object_id": result.object_id,
+        "occurred_at": clock(), "result": "SUCCESS",
+        "delegation_id": context.delegation_id,
+    })
+}
 def _agreement_lock(payload, actor, project_id):
     agreement_id = _id(payload.get("agreement_id"), "agreement_id")
     return LockPlan.build([project_id])
@@ -257,13 +209,14 @@ def build_agreement_draft_ci_application(
         if not callable(callback):
             raise ValueError(f"{name} is required")
 
+    repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
+
     def audit_writer(context, result):
         if not isinstance(result, AgreementMutation):
             raise CommandError("INTERNAL_ERROR", "unknown Agreement mutation result")
         _write_audit(
-            context, result,
-            audit_event_id_factory=audit_event_id_factory,
-            clock=clock,
+            context, result, repository_bundle_factory=repository_bundle_factory,
+            audit_event_id_factory=audit_event_id_factory, clock=clock,
         )
 
     commands = (
@@ -271,25 +224,25 @@ def build_agreement_draft_ci_application(
             name=AGREEMENT_CREATE,
             permission_code=AGREEMENT_CREATE,
             lock_plan_resolver=lambda payload, actor, project_id: LockPlan.build([project_id]),
-            handler=CreateAgreement(id_factory=id_factory, clock=clock),
+            handler=CreateAgreement(id_factory=id_factory, clock=clock, repository_bundle_factory=repository_bundle_factory),
         ),
         CommandDefinition(
             name="agreement.party.add",
             permission_code=AGREEMENT_EDIT_DRAFT,
             lock_plan_resolver=_agreement_lock,
-            handler=AddAgreementParty(id_factory=id_factory),
+            handler=AddAgreementParty(id_factory=id_factory, repository_bundle_factory=repository_bundle_factory),
         ),
         CommandDefinition(
             name="agreement.party.remove",
             permission_code=AGREEMENT_EDIT_DRAFT,
             lock_plan_resolver=_agreement_lock,
-            handler=RemoveAgreementParty(),
+            handler=RemoveAgreementParty(repository_bundle_factory=repository_bundle_factory),
         ),
         CommandDefinition(
             name="agreement.version.create_draft",
             permission_code=AGREEMENT_EDIT_DRAFT,
             lock_plan_resolver=_agreement_lock,
-            handler=CreateAgreementDraftVersion(id_factory=id_factory, clock=clock),
+            handler=CreateAgreementDraftVersion(id_factory=id_factory, clock=clock, repository_bundle_factory=repository_bundle_factory),
         ),
     )
     return build_ci_application(
