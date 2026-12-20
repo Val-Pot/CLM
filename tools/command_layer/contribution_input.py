@@ -104,9 +104,28 @@ class CreateContributionInputForOther:
         ).fetchone()
         if workspace is None:
             raise CommandError("NOT_FOUND", "Project was not found")
-        contribution_input_id = self._id_factory()
         submitted_at = self._clock()
-        if not isinstance(contribution_input_id, bytes) or len(contribution_input_id) != 16:
+        profile_version = uow.execute(
+            """SELECT project_process_profile_version_id
+               FROM project_process_profile_versions
+               WHERE project_id=? AND valid_from<=?
+               ORDER BY valid_from DESC, version_no DESC
+               LIMIT 1""",
+            (context.project_id, submitted_at),
+        ).fetchone()
+        if profile_version is None:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "an effective ProjectProcessProfileVersion is required",
+            )
+        contribution_input_id = self._id_factory()
+        assignment_id = self._id_factory()
+        if (
+            not isinstance(contribution_input_id, bytes)
+            or len(contribution_input_id) != 16
+            or not isinstance(assignment_id, bytes)
+            or len(assignment_id) != 16
+        ):
             raise CommandError("INTERNAL_ERROR", "ID factory returned an invalid identifier")
         ContributionInputRepository(uow).create(
             contribution_input_id=contribution_input_id,
@@ -119,6 +138,22 @@ class CreateContributionInputForOther:
             submitted_at=submitted_at,
             submitted_by_user_id=context.actor.actor_user_id,
             parameters_json=parameters_json,
+        )
+        uow.execute(
+            """INSERT INTO contribution_input_profile_assignments
+               (contribution_input_profile_assignment_id,project_id,
+                contribution_input_id,project_process_profile_version_id,
+                valid_from,valid_to,assigned_by_user_id,reason)
+               VALUES(?,?,?,?,?,NULL,?,?)""",
+            (
+                assignment_id,
+                context.project_id,
+                contribution_input_id,
+                profile_version[0],
+                submitted_at,
+                context.actor.actor_user_id,
+                "Initial profile assignment at ContributionInput creation",
+            ),
         )
         result = ContributionInputCreated(
             contribution_input_id=contribution_input_id,
