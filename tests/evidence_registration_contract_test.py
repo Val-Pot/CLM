@@ -33,7 +33,7 @@ class EvidenceRegistrationTests(unittest.TestCase):
         self.db = sqlite3.connect(Path(self.temp.name) / "evidence-register.sqlite")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(DDL)
-        self.workspace, self.project = uid(1), uid(2)
+        self.workspace, self.project, self.other_project = uid(1), uid(2), uid(20)
         self.actor_id, self.other_user, self.pp = uid(3), uid(4), uid(5)
         self.evidence_id, self.audit_id = uid(6), uid(7)
         self.allowed = True
@@ -41,6 +41,8 @@ class EvidenceRegistrationTests(unittest.TestCase):
                         (self.workspace, "CI", "ACTIVE", NOW))
         self.db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
                         (self.project, self.workspace, "CI", "ACTIVE", NOW))
+        self.db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+                        (self.other_project, self.workspace, "Foreign", "ACTIVE", NOW))
         for user in (self.actor_id, self.other_user):
             self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
                             (user, "ACTIVE", NOW))
@@ -157,5 +159,13 @@ class EvidenceRegistrationTests(unittest.TestCase):
         self.uploader.upload(actor=self.actor,project_id=self.project,filename="x.pdf",content=PDF,
             authorize=lambda a,p: (self.authorizer(a,p), events.append(("authorized",True)))[1],register=register)
         self.assertEqual(events,[("authorized",True),("registered",True)])
+
+    def test_upload_registration_is_denied_in_foreign_project_and_cleans_staging(self):
+        with self.assertRaises(CommandError):
+            self.upload(project_id=self.other_project)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 0)
+        self.assertEqual(self.storage.objects, {})
+
 
 if __name__ == "__main__": unittest.main()
