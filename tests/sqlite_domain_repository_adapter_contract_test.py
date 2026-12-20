@@ -9,6 +9,7 @@ from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositor
 from tools.command_layer.domain_ports import (
     ContributionInputReadRepository, ContributionInputRepository,
     EvidenceReadRepository, EvidenceRepository, AgreementRepository, AgreementReadRepository,
+    AuthorizationRepository, LockRepository,
 )
 from tools.command_layer.core import CommandError
 
@@ -157,6 +158,53 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             self.assertFalse(hasattr(repo, "add_party"))
             self.assertFalse(hasattr(repo, "remove_party"))
             self.assertFalse(hasattr(repo, "create_draft_version"))
+
+    def test_authorization_adapter_resolves_only_manifest_approved_grants(self):
+        role_id, assignment_id = uid(40), uid(41)
+        self.db.execute(
+            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",
+            (role_id, "CONTRIBUTOR", "Contributor"),
+        )
+        self.db.execute(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,valid_from,assigned_by_user_id)
+               VALUES(?,?,?,?,?)""",
+            (assignment_id, self.participant, role_id, "2026-12-01T00:00:00.000000Z", self.user),
+        )
+        self.db.commit()
+        with SQLiteUnitOfWork(self.db) as uow:
+            bundle = SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            self.assertIsInstance(bundle.authorization, AuthorizationRepository)
+            facts = bundle.authorization.resolve_command_facts(
+                self.user, self.project, "evidence.view"
+            )
+            self.assertTrue(facts.direct_grant_valid)
+            self.assertEqual(facts.grant_permission_code, "evidence.view")
+            denied = bundle.authorization.resolve_command_facts(
+                self.user, self.project, "project.view"
+            )
+            self.assertFalse(denied.direct_grant_valid)
+            uow._commit()
+
+    def test_lock_adapter_is_transaction_bound_and_validates_targets(self):
+        with SQLiteUnitOfWork(self.db) as uow:
+            bundle = SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            self.assertIsInstance(bundle.locks, LockRepository)
+            bundle.locks.lock_project_anchor(self.project)
+            with self.assertRaises(CommandError) as missing:
+                bundle.locks.lock_resource("ContributionInput", self.input_id)
+            self.assertEqual(missing.exception.code, "NOT_FOUND")
+            with self.assertRaises(CommandError) as unsupported:
+                bundle.locks.lock_resource("UnknownResource", self.input_id)
+            self.assertEqual(unsupported.exception.code, "INVALID_REQUEST")
+            uow._commit()
+
+    def test_read_bundle_exposes_read_only_authorization_repository(self):
+        with SQLiteReadOnlySession.open(self.path) as session:
+            bundle = SQLiteDomainRepositoryBundleFactory().for_read(session)
+            self.assertIsInstance(bundle.authorization, AuthorizationRepository)
+            self.assertFalse(hasattr(bundle.authorization, "lock_project_anchor"))
+            self.assertFalse(hasattr(bundle.authorization, "create_role_assignment"))
 
     def test_bundle_rejects_inactive_transaction(self):
         factory = SQLiteDomainRepositoryBundleFactory()
