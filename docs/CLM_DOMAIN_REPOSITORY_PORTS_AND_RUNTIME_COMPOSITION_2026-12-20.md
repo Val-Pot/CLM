@@ -49,7 +49,7 @@ Two bundle interfaces are defined:
 
 `RepositoryBundleFactory` is the composition seam that constructs these bundles from the corresponding persistence capability.
 
-No concrete factory is shipped in this block. Existing handlers still use the current SQL-capable UnitOfWork/ReadOnlyQueryRepository path. That is an acknowledged migration gap, not a hidden compatibility adapter.
+The SQLite CI reference factory is implemented in `tools/command_layer/sqlite_domain_repositories.py`. The Review, Contribution, Valuation and Ledger write/read adapters are wired into the lifecycle bundles. The corresponding lifecycle handlers receive the write bundle from the command pipeline; read models consume the read bundle.
 
 ## 3. Production-neutral runtime composition contract
 
@@ -119,8 +119,8 @@ A port's existence does not make an operation production-ready. For each operati
 | Domain repository protocol catalogue | Defined |
 | Write/read bundle contracts | Defined |
 | RepositoryBundleFactory contract | Defined |
-| Concrete SQLite domain repository bundle | Not implemented |
-| Migration of current handlers to domain ports | Not implemented |
+| Concrete SQLite domain repository bundle | Partial; Project, Membership, ContributionInput, Evidence, Agreement, Review, Contribution, Valuation, Ledger and Audit adapters are present. Authorization and Lock adapters remain unimplemented. |
+| Migration of current handlers to domain ports | Review, Contribution, Valuation and Ledger lifecycle handlers and their read models are migrated; other SQL-backed handlers remain outside this tranche. |
 | Production persistence adapter | Not implemented |
 | Trusted identity resolver interface | Defined |
 | Production identity provider/verifier | Not implemented |
@@ -137,8 +137,9 @@ A port's existence does not make an operation production-ready. For each operati
 - [x] Definition/allow-list mismatch and duplicate definitions fail closed.
 - [x] Unlisted requests are denied before identity resolution.
 - [x] Ports and runtime have no database-driver dependency.
-- [ ] Existing SQL-backed handlers migrated to repository ports.
-- [ ] Concrete SQLite domain repository bundle implemented.
+- [x] Review, Contribution, Valuation and Ledger lifecycle handlers migrated to repository ports.
+- [x] Concrete SQLite reference adapters and read-only projections implemented for those four lifecycle ports.
+- [ ] Remaining SQL-backed handlers and Authorization/Lock adapters migrated/implemented.
 - [ ] Production persistence and identity adapters implemented.
 - [ ] Production transport deployed.
 
@@ -152,3 +153,14 @@ Added `tools/command_layer/sqlite_domain_repositories.py` with concrete SQLite i
 This is intentionally recorded as a **partial adapter tranche**, not a completed full domain bundle. Review, Agreement, Contribution, Valuation, Ledger, Authorization and Lock repositories are not implemented by this adapter yet. The bundle exposes those unavailable slots as `None`; callers must not treat it as a complete `WriteRepositoryBundle` or `ReadRepositoryBundle`. Existing ContributionInput command/query handlers are still SQL-backed and have not yet been migrated to these ports. The next acceptance gate remains completing the missing adapters and then migrating the full ContributionInput vertical slice, including authorization/validation lookups and audit persistence, with unchanged ACL, isolation and rollback behavior.
 
 The SQLite adapter is for executable CI reference only. It does not establish production locking, production error mapping, or MySQL compatibility. No MySQL work was performed.
+
+
+## 9. Review, Contribution, Valuation and Ledger tranche — 2026-12-20
+
+The next lifecycle tranche now adds concrete SQLite write adapters and separate read-only adapters for Review, Contribution, Valuation and Ledger. The write and read bundles expose these implementations rather than `None`. The command pipeline can attach the transaction-scoped write bundle to the trusted command context; the read dispatcher already supplies the read bundle to query handlers.
+
+The Review, Contribution, Valuation and Ledger lifecycle command modules no longer issue SQL directly. They call domain repository methods for invariant reads, state transitions, aggregate writes, posting, correction and AuditEvent persistence. The lifecycle read models for Review, Contribution, Valuation and Ledger now read through their domain ports. Measurement read projection remains session-backed because MeasurementRepository is outside this tranche.
+
+Contract tests cover the four write ports, read-only capability separation, handler SQL-boundary checks and shared UnitOfWork rollback of business and audit writes. These tests are committed, but their GitHub Actions result is pending; no test success is claimed until the workflow completes.
+
+**Remaining gaps:** AuthorizationRepository and LockRepository are still not implemented as SQLite domain adapters. Other command/query vertical slices may still use the legacy SQL-capable UnitOfWork/read-session path. SQLite remains a CI reference only. No MySQL schema, adapter, transaction or concurrency work is included.
