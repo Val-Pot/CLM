@@ -20,13 +20,26 @@ def _id(value, label):
     return value
 
 
-def _decimal(value, label, *, positive=False):
+def _decimal(value, label, *, positive=False, scale=None):
+    if isinstance(value, bool):
+        raise CommandError("INVALID_REQUEST", f"{label} must be a decimal")
     try:
-        result = Decimal(str(value))
+        raw = str(value)
+        if len(raw) > 128:
+            raise InvalidOperation
+        result = Decimal(raw)
     except (InvalidOperation, ValueError, TypeError) as exc:
         raise CommandError("INVALID_REQUEST", f"{label} must be a decimal") from exc
     if not result.is_finite() or (result <= 0 if positive else result < 0):
         raise CommandError("DOMAIN_INVARIANT", f"{label} must be {'positive' if positive else 'non-negative'}")
+    if scale is not None:
+        if not isinstance(scale, int) or isinstance(scale, bool) or not 0 <= scale <= 18:
+            raise CommandError("DOMAIN_INVARIANT", "configured decimal scale must be between 0 and 18")
+        normalized = result.normalize() if result else Decimal(0)
+        actual_scale = max(0, -normalized.as_tuple().exponent)
+        if actual_scale > scale:
+            raise CommandError("DOMAIN_INVARIANT", f"{label} exceeds configured scale {scale}")
+        return Decimal(format(result, f".{scale}f"))
     return result
 
 
@@ -48,12 +61,22 @@ class EntryTypeDefinition:
     code: str
     direction: int
     reversal_code: str
+    allowed_balance_type_codes: frozenset[str]
+    allowed_value_kinds: frozenset[str]
 
     def __post_init__(self):
         _text(self.code, "EntryType code", 32)
         _text(self.reversal_code, "reversal EntryType code", 32)
         if self.direction not in (-1, 1):
             raise ValueError("EntryType direction must be -1 or +1")
+        balances = frozenset(self.allowed_balance_type_codes)
+        kinds = frozenset(self.allowed_value_kinds)
+        if not balances or any(not isinstance(code, str) or not code.strip() for code in balances):
+            raise ValueError("EntryType must declare supported BalanceType codes")
+        if not kinds or not kinds <= {"QUANTITY", "AMOUNT"}:
+            raise ValueError("EntryType must declare supported value kinds")
+        object.__setattr__(self, "allowed_balance_type_codes", balances)
+        object.__setattr__(self, "allowed_value_kinds", kinds)
 
 
 @dataclass(frozen=True)
@@ -66,6 +89,7 @@ class LedgerPostingRule:
     value_role: str | None = None
     unit_or_currency: str | None = None
     supersession_mode: str = "REVERSE_AND_REPOST"
+    value_scale: int | None = None
 
     def __post_init__(self):
         _id(self.agreement_contribution_rule_id, "agreement_contribution_rule_id")
@@ -78,6 +102,8 @@ class LedgerPostingRule:
                 _text(getattr(self, field), field)
             if self.value_kind not in ("QUANTITY", "AMOUNT"):
                 raise ValueError("value_kind must be QUANTITY or AMOUNT")
+            if not isinstance(self.value_scale, int) or isinstance(self.value_scale, bool) or not 0 <= self.value_scale <= 18:
+                raise ValueError("posting rule must declare value_scale between 0 and 18")
             if self.value_kind == "AMOUNT" and (len(self.unit_or_currency) != 3 or not self.unit_or_currency.isalpha() or not self.unit_or_currency.isupper()):
                 raise ValueError("amount posting requires an ISO-like uppercase currency code")
 
@@ -101,6 +127,19 @@ class LedgerPostingConfig:
             reverse = self.entry_types[entry.reversal_code]
             if reverse.reversal_code != entry.code or reverse.direction != -entry.direction:
                 raise ValueError("EntryType reversal mapping must be reciprocal and opposite")
+            if (reverse.allowed_balance_type_codes != entry.allowed_balance_type_codes
+                    or reverse.allowed_value_kinds != entry.allowed_value_kinds):
+                raise ValueError("reversal EntryTypes must support identical BalanceType/value dimensions")
+        for rule in self.rules.values():
+            if rule.mode == "NONE":
+                continue
+            entry = self.entry_types.get(rule.entry_type_code)
+            if entry is None:
+                raise ValueError("posting rule references an unknown EntryType")
+            if rule.balance_type_code not in entry.allowed_balance_type_codes:
+                raise ValueError("posting rule EntryType is incompatible with BalanceType")
+            if rule.value_kind not in entry.allowed_value_kinds:
+                raise ValueError("posting rule EntryType is incompatible with value kind")
 
 
 @dataclass(frozen=True)
@@ -163,9 +202,15 @@ class LedgerPostingService:
 
     def _insert_entry(self, context, *, participant_id, contribution_id, entry_type_code,
                       balance_type_id, value_kind, value, unit_or_currency, source_reference,
-                      reason=None, occurred_at=None):
+                      value_scale, reason=None, occurred_at=None):
         entry_type = self._entry_type(entry_type_code)
-        signed = _decimal(value, "ledger magnitude") * entry_type.direction
+        balance = context.unit_of_work.execute(
+            "SELECT code FROM balance_types WHERE balance_type_id=?", (balance_type_id,)
+        ).fetchone()
+        if (balance is None or balance[0] not in entry_type.allowed_balance_type_codes
+                or value_kind not in entry_type.allowed_value_kinds):
+            raise CommandError("DOMAIN_INVARIANT", "EntryType is incompatible with BalanceType/value kind")
+        signed = _decimal(value, "ledger magnitude", scale=value_scale) * entry_type.direction
         entry_id = self._new_id()
         now = self._clock()
         if value_kind == "QUANTITY":
@@ -308,7 +353,7 @@ class LedgerPostingService:
                     raise CommandError("DOMAIN_INVARIANT", "SOURCE posting requires a quantitative ContributionSource")
                 if source_unit != rule.unit_or_currency or (rule.value_role is not None and source_value_role != rule.value_role):
                     raise CommandError("DOMAIN_INVARIANT", "ContributionSource value role/unit is incompatible with posting rule")
-                amount = _decimal(allocation, "allocated_value", positive=True)
+                amount = _decimal(allocation, "allocated_value", positive=True, scale=rule.value_scale)
                 key = (rule_id, balance_id, entry_type.code, rule.value_kind, rule.unit_or_currency)
                 current = groups.setdefault(key, [Decimal("0"), occurred_at])
                 current[0] += amount
@@ -330,7 +375,7 @@ class LedgerPostingService:
                 if currency != rule.unit_or_currency or rule.value_kind != "AMOUNT":
                     raise CommandError("DOMAIN_INVARIANT", "ContributionValuation is incompatible with posting rule")
                 key = (rule_id, balance_id, entry_type.code, rule.value_kind, rule.unit_or_currency)
-                groups[key] = [_decimal(amount, "valuation amount"), occurred_at]
+                groups[key] = [_decimal(amount, "valuation amount", positive=True, scale=rule.value_scale), occurred_at]
         # Replay protection is independent of config version: a rule may produce
         # only one effective posting identity for a Contribution. Historical
         # corrections use CLMREV/CLMREPL references and do not satisfy this check.
@@ -360,7 +405,8 @@ class LedgerPostingService:
                 context, participant_id=contribution[1], contribution_id=contribution_id,
                 entry_type_code=entry_type_code, balance_type_id=balance_id,
                 value_kind=value_kind, value=value, unit_or_currency=unit,
-                source_reference=reference, occurred_at=occurred_at,
+                source_reference=reference, value_scale=self.config.rules[rule_id].value_scale,
+                occurred_at=occurred_at,
             ))
         return LedgerPostingResult(contribution_id, tuple(entry_ids), batch_id)
 
@@ -392,15 +438,17 @@ class LedgerPostingService:
         value_kind = "QUANTITY" if is_quantity else "AMOUNT"
         original_value = source[5] if is_quantity else source[7]
         unit = source[6] if is_quantity else source[8]
-        magnitude = abs(_decimal(original_value, "source ledger value"))
+        original_decimal = abs(_decimal(original_value, "source ledger value"))
+        value_scale = max(0, -original_decimal.as_tuple().exponent)
+        magnitude = original_decimal
         if replacement_value is not None:
-            replacement_value = _decimal(replacement_value, "replacement_value", positive=True)
+            replacement_value = _decimal(replacement_value, "replacement_value", positive=True, scale=value_scale)
         balance_id = source[4]
         reversal_id = self._insert_entry(
             context, participant_id=source[1], contribution_id=source[2],
             entry_type_code=reverse_code, balance_type_id=balance_id,
             value_kind=value_kind, value=magnitude, unit_or_currency=unit,
-            source_reference=f"CLMREV:{source_entry_id.hex()}",
+            source_reference=f"CLMREV:{source_entry_id.hex()}", value_scale=value_scale,
             reason=reason, occurred_at=source[9],
         )
         replacement_id = None
@@ -409,7 +457,7 @@ class LedgerPostingService:
                 context, participant_id=source[1], contribution_id=source[2],
                 entry_type_code=source[3], balance_type_id=balance_id,
                 value_kind=value_kind, value=replacement_value, unit_or_currency=unit,
-                source_reference=f"CLMREPL:{source_entry_id.hex()}",
+                source_reference=f"CLMREPL:{source_entry_id.hex()}", value_scale=value_scale,
                 reason=reason, occurred_at=source[9],
             )
         correction_id = self._new_id()
