@@ -220,3 +220,26 @@ CI evidence:
 - Command contract tests commit `d110210e5a0ea65fecf68fd2b25b9e5b32365c48`; Run #556 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601792046.
 
 This remains a CI reference command, not a public transport DTO or production command. The accepted decimal string is preserved; the open numeric precision/scale/range/rounding decisions remain open.
+
+## 13. ContributionInput Query visibility reference
+
+Added CI-only named read-model handlers:
+- `contribution_input.list_own` — returns only Input rows whose ProjectParticipant belongs to the trusted Actor.
+- `contribution_input.list_project` — returns Input rows within the requested Project, subject to the exact `contribution_input.view_project` grant.
+
+Both rely on QueryDispatcher's independent access resolver and QueryAccessGuard; the Actor is never accepted from query filters. Both reject unsupported filters. Values are nested under their own parent Input. UUIDs are emitted as compact hex strings in this reference read model. The result omits opaque `parameters_json`, ACL internals and unrelated fields. Values preserve exact decimal text and role/unit/currency fields.
+
+Tests cover:
+- own-only visibility and no cross-participant leakage;
+- project-level visibility within Project scope;
+- nested typed InputValues;
+- exact permission checks;
+- active ProjectParticipant requirement and denial after Project exit;
+- denial of actor/participant filter overrides and unsupported filters;
+- no exposure of opaque parameters or internal authorization fields.
+
+CI evidence:
+- Query handler commit `aa767afb7e992dd8e7d37a259e8b165cf9211d88`; Run #557 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601925214.
+- Workflow integration and end-to-end query tests commit `37e791a353b901ffa01e7ba0c96e0d02e3a8bbe0`; Run #558 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601969160.
+
+This is still a SQLite CI reference. The fixture's permission resolver is test-only and is not a production ACL adapter. No public DTO, MCP tool, production allow-list entry or production runtime implementation was added.
