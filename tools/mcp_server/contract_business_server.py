@@ -15,6 +15,7 @@ from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
 from tools.command_layer.core import ActorContext, CommandEndpoint, CommandError, CommandRequest, canonical_uuid_bytes
+from tools.command_layer.query import QueryEndpoint, QueryRequest, ReadModel
 from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AgreementMutation
 from tools.command_layer.contract_lifecycle_application import (
     ContractMutation,
@@ -129,6 +130,87 @@ class SettlementConfirmInput(AgreementConfirmInput):
     settlement_id: Uuid7
 
 
+class AgreementQueryInput(StrictInput):
+    agreement_id: Uuid7
+
+
+class WorkItemReadDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    work_item_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(max_length=4000)
+    status: str = Field(min_length=1, max_length=32)
+    work_log_count: int = Field(ge=0, le=10000)
+    accepted_work_count: int = Field(ge=0, le=10000)
+
+
+class AgreementSummaryDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    agreement_type: str = Field(min_length=1, max_length=64)
+    status: str = Field(min_length=1, max_length=32)
+    current_version_id: str | None = Field(pattern=r"^[0-9a-f]{32}$")
+    version_no: int | None = Field(ge=1)
+    version_status: str | None = Field(max_length=32)
+    valid_from: str | None = Field(max_length=10)
+    valid_to: str | None = Field(max_length=10)
+
+
+class AgreementSummaryResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    data: AgreementSummaryDTO
+
+
+class WorkListResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    work_items: list[WorkItemReadDTO] = Field(max_length=100)
+
+
+class ObligationReadDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    obligation_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    principal: Money
+    paid: Money
+    outstanding: Money
+
+
+class CompensationTotalDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    principal: Money
+    paid: Money
+    outstanding: Money
+
+
+class CompensationSummaryResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    obligations: list[ObligationReadDTO] = Field(max_length=100)
+    totals: list[CompensationTotalDTO] = Field(max_length=10)
+
+
+class SettlementReadDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    settlement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    amount: Money
+    status: str = Field(min_length=1, max_length=32)
+    founder_confirmed: bool
+    executor_confirmed: bool
+
+
+class SettlementListResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    settlements: list[SettlementReadDTO] = Field(max_length=200)
+
+
 class MutationResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ok: bool
@@ -185,10 +267,12 @@ def _public_error(error: Exception) -> ToolError:
     return ToolError("INTERNAL_ERROR: Application operation failed")
 
 
-def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint) -> MCPServer:
+def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, query_endpoint: QueryEndpoint) -> MCPServer:
     """Register fixed, strict contract tools against a real Core endpoint."""
     if not isinstance(command_endpoint, CommandEndpoint):
         raise CommandError("INVALID_REQUEST", "Core CommandEndpoint is required")
+    if not isinstance(query_endpoint, QueryEndpoint):
+        raise CommandError("INVALID_REQUEST", "Core QueryEndpoint is required")
     server = MCPServer("CLM CI Contract Business Tools")
 
     def invoke(command_name: str, project_id: str, dto: StrictInput, ctx: Context) -> MutationResult:
@@ -227,6 +311,46 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint) -> 
             return MutationResult.model_validate(fields)
         except Exception as error:
             raise _public_error(error) from error
+
+    def invoke_query(query_name: str, project_id: str, dto: AgreementQueryInput, ctx: Context):
+        try:
+            actor = _actor(ctx)
+            request = QueryRequest(
+                query_name=query_name,
+                project_id=_bytes(project_id),
+                filters={"agreement_id": _bytes(dto.agreement_id)},
+            )
+            result = query_endpoint.handle(request, actor)
+            if not isinstance(result, ReadModel):
+                raise CommandError("INTERNAL_ERROR", "Core returned an unapproved query result type")
+            data = dict(result.data)
+            if query_name == "contract.agreement.summary":
+                return AgreementSummaryResult(ok=True, data=AgreementSummaryDTO.model_validate(data))
+            if query_name == "contract.work.list":
+                return WorkListResult(ok=True, **data)
+            if query_name == "contract.compensation.summary":
+                return CompensationSummaryResult(ok=True, **data)
+            if query_name == "contract.settlements.list":
+                return SettlementListResult(ok=True, **data)
+            raise CommandError("INTERNAL_ERROR", "query mapping is not registered")
+        except Exception as error:
+            raise _public_error(error) from error
+
+    @server.tool(name="clm.agreement.get_summary", description="Read the current Agreement and AgreementVersion state as an authorized party.")
+    def agreement_summary(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> AgreementSummaryResult:
+        return invoke_query("contract.agreement.summary", project_id, filters, ctx)
+
+    @server.tool(name="clm.work.list", description="List bounded WorkItem progress and work-log counts for an Agreement.")
+    def work_list(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> WorkListResult:
+        return invoke_query("contract.work.list", project_id, filters, ctx)
+
+    @server.tool(name="clm.compensation.get_summary", description="Read obligation principal, paid amount and outstanding balance for an Agreement.")
+    def compensation_summary(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> CompensationSummaryResult:
+        return invoke_query("contract.compensation.summary", project_id, filters, ctx)
+
+    @server.tool(name="clm.settlement.list", description="List bounded Settlement status and bilateral confirmation state for an Agreement.")
+    def settlement_list(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> SettlementListResult:
+        return invoke_query("contract.settlements.list", project_id, filters, ctx)
 
     @server.tool(name="clm.agreement.create", description="Create a draft Agreement in the authenticated Project.")
     def agreement_create(project_id: Uuid7, payload: AgreementCreateInput, ctx: Context) -> MutationResult:
