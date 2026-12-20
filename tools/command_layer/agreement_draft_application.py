@@ -26,6 +26,12 @@ class AgreementMutation:
 
 
 class _AgreementRepository(UnitOfWorkRepository):
+    def fetch_one(self, statement, parameters=()):
+        return self.execute(statement, parameters).fetchone()
+
+    def fetch_all(self, statement, parameters=()):
+        return self.execute(statement, parameters).fetchall()
+
     def agreement(self, agreement_id, project_id):
         return self.fetch_one(
             "SELECT status FROM agreements WHERE agreement_id=? AND project_id=?",
@@ -65,7 +71,7 @@ class CreateAgreement:
             raise CommandError("INVALID_REQUEST", "invalid Agreement creation payload")
         agreement_id = _id(payload["agreement_id"], "agreement_id")
         agreement_type = _text(payload["agreement_type"], "agreement_type", 64)
-        repo = _AgreementRepository(context)
+        repo = _AgreementRepository(context.unit_of_work)
         repo.execute(
             """INSERT INTO agreements
                (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
