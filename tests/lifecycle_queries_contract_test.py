@@ -1,10 +1,11 @@
 import sqlite3
 import unittest
+from types import SimpleNamespace
 
 from tools.command_layer.lifecycle_queries import (
     read_project_review_records, read_project_measurements,
     read_project_contributions, read_own_ledger_entries,
-    read_project_ledger_entries,
+    read_project_ledger_entries, read_own_balances, read_project_balances,
 )
 
 
@@ -131,6 +132,12 @@ class LifecycleReadModelTests(unittest.TestCase):
              uid(16),"2","hours",None,None,"2026-12-20T09:05:00.000000Z",
              "2026-12-20T09:05:00.000000Z","batch-b",None,self.user_b),
         )
+        self.db.execute(
+            "INSERT INTO contribution_ledger_entries VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (uid(19),self.project,self.participant_a,self.contribution_id,"REVERSAL",
+             uid(16),"1","hours",None,None,"2026-12-20T09:06:00.000000Z",
+             "2026-12-20T09:06:00.000000Z","batch-c",None,self.user_b),
+        )
         self.db.commit()
         self.repo = Repo(self.db)
 
@@ -163,10 +170,26 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.assertEqual(result.data["entries"][0]["project_participant_id"],
                          self.participant_a.hex())
 
-    def test_project_ledger_query_returns_all_project_entries_without_computing_balance(self):
+    def test_project_ledger_query_returns_all_project_entries(self):
         result = read_project_ledger_entries(self.repo, None, self.project, {})
-        self.assertEqual(len(result.data["entries"]), 2)
-        self.assertNotIn("balance", result.data)
+        self.assertEqual(len(result.data["entries"]), 3)
+
+    def test_own_balance_uses_trusted_entry_direction_and_exact_decimal(self):
+        class Actor:
+            actor_user_id = self.user_a
+        definitions = {"EARN": SimpleNamespace(direction=1),
+                       "REVERSAL": SimpleNamespace(direction=-1)}
+        result = read_own_balances(self.repo, Actor(), self.project, {}, definitions)
+        self.assertEqual(result.data["balances"][0]["total"], "2.5")
+
+    def test_project_balances_are_separate_by_participant_and_dimension(self):
+        definitions = {"EARN": SimpleNamespace(direction=1),
+                       "REVERSAL": SimpleNamespace(direction=-1)}
+        result = read_project_balances(self.repo, None, self.project, {}, definitions)
+        totals = {x["project_participant_id"]: x["total"]
+                  for x in result.data["balances"]}
+        self.assertEqual(totals[self.participant_a.hex()], "2.5")
+        self.assertEqual(totals[self.participant_b.hex()], "2")
 
 
 if __name__ == "__main__":
