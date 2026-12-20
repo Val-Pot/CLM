@@ -19,7 +19,7 @@ from tools.command_layer.query import QueryEndpoint, QueryRequest, ReadModel
 from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AgreementMutation
 from tools.command_layer.contract_lifecycle_application import (
     ContractMutation,
-    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE,
+    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE,
     WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
 )
@@ -65,6 +65,22 @@ class RepaymentPolicyInput(AgreementConfirmInput):
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
     principal: Money
     allocation_rate: Annotated[str, Field(pattern=r"^(0(\.[0-9]{1,2})?|1(\.0{1,2})?)$")]
+
+
+class ContributionRuleInput(StrictInput):
+    agreement_id: Uuid7
+    agreement_version_id: Uuid7
+    agreement_contribution_rule_id: Uuid7
+    contribution_type_id: Uuid7
+    method_version_id: Uuid7 | None = None
+    measurement_required: bool
+    acceptance_required: bool
+    valuation_required: bool
+    shared_result_allocation_required: bool
+    allocation_unit_or_currency: Annotated[str | None, Field(max_length=64)] = None
+    allocation_value_role: Annotated[str | None, Field(max_length=64)] = None
+    full_allocation_required: bool = False
+    rule_parameters: dict[str, str | int | bool | None] = Field(max_length=64)
 
 
 class WorkItemInput(AgreementConfirmInput):
@@ -376,6 +392,10 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @server.tool(name="clm.contract.configure_repayment_policy", description="Set immutable repayment terms on a draft AgreementVersion; Founder only.")
     def repayment_policy(project_id: Uuid7, payload: RepaymentPolicyInput, ctx: Context) -> MutationResult:
         return invoke(REPAYMENT_POLICY_CONFIGURE, project_id, payload, ctx)
+
+    @server.tool(name="clm.agreement.add_contribution_rule", description="Add a typed ContributionType rule to a draft AgreementVersion; Founder only.")
+    def agreement_rule_create(project_id: Uuid7, payload: ContributionRuleInput, ctx: Context) -> MutationResult:
+        return invoke(AGREEMENT_RULE_CREATE, project_id, payload, ctx)
 
     @server.tool(name="clm.work_item.create", description="Create a WorkItem under a published AgreementVersion; Founder only.")
     def work_item_create(project_id: Uuid7, payload: WorkItemInput, ctx: Context) -> MutationResult:
