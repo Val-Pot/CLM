@@ -51,11 +51,24 @@ CI evidence for this extension:
 
 ## Explicit implementation gates
 
-### 1. Contribution supersession
+### 1. Contribution supersession — implemented in SQLite CI
 
-The approved revision policy is rule-controlled. The current implementation does not yet reverse or replace existing Ledger postings during Contribution supersession. This needs an explicit rule-level transition contract and tests before claiming LP-08 complete.
+The server-owned `LedgerPostingRule` now carries a `supersession_mode`:
 
-### 3. Catalog and production integration
+- `REVERSE_AND_REPOST` (default): reverse every current effective posting from the predecessor Contribution, then post the successor from its own validated sources/valuation.
+- `CARRY_FORWARD`: retain the predecessor's existing Ledger effect and suppress a duplicate posting for the successor under that rule.
+- Rule selection is server-side. No client payload can choose the mode.
+- Reversal is append-only and follows any existing correction/replacement chain, so a prior replacement—not a stale original leg—is reversed.
+- If historical postings exist but the server configuration no longer contains their source rule, supersession fails closed.
+- Predecessor status change, reversal corrections, successor Contribution/Sources, successor postings, and audit write share one UnitOfWork; audit failure rolls back the complete supersession.
+
+CI coverage includes:
+- REVERSE_AND_REPOST: predecessor reversal plus successor posting.
+- CARRY_FORWARD: predecessor posting retained and successor duplicate suppressed.
+- Audit failure: no successor, status change, correction, or reversal survives.
+- Existing correction chains and withdrawal behavior remain covered by the regression suite.
+
+### 2. Catalog and production integration
 
 - Exact production BalanceType and EntryType inventory remains deferred; tests use a small injected CI catalog.
 - The configuration is server-owned and injected into the CI handler. No database configuration table or MySQL migration was added.
