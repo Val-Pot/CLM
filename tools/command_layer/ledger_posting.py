@@ -331,14 +331,28 @@ class LedgerPostingService:
                     raise CommandError("DOMAIN_INVARIANT", "ContributionValuation is incompatible with posting rule")
                 key = (rule_id, balance_id, entry_type.code, rule.value_kind, rule.unit_or_currency)
                 groups[key] = [_decimal(amount, "valuation amount"), occurred_at]
-        # Replay protection: one effective posting batch per Contribution/config version.
-        prefix = f"CLMPOST:{contribution_id.hex()}:{self.config.version}:"
-        existing = uow.execute(
-            "SELECT ledger_entry_id FROM contribution_ledger_entries WHERE contribution_id=? AND source_reference LIKE ?",
-            (contribution_id, prefix + "%"),
+        # Replay protection is independent of config version: a rule may produce
+        # only one effective posting identity for a Contribution. Historical
+        # corrections use CLMREV/CLMREPL references and do not satisfy this check.
+        existing_refs = uow.execute(
+            "SELECT source_reference FROM contribution_ledger_entries WHERE contribution_id=? AND source_reference LIKE ?",
+            (contribution_id, f"CLMPOST:{contribution_id.hex()}:%"),
         ).fetchall()
-        if existing:
-            raise CommandError("STATE_CONFLICT", "Contribution already has a posting batch for this config version")
+        existing_rule_ids = set()
+        for (reference,) in existing_refs:
+            parts = reference.split(":")
+            if len(parts) >= 6 and parts[0] == "CLMPOST":
+                try:
+                    existing_rule_ids.add(bytes.fromhex(parts[-2]))
+                except ValueError:
+                    continue
+        duplicate_rules = rule_ids.intersection(existing_rule_ids)
+        if duplicate_rules:
+            raise CommandError(
+                "STATE_CONFLICT",
+                "Contribution already has a Ledger posting for one or more AgreementContributionRules",
+            )
+        prefix = f"CLMPOST:{contribution_id.hex()}:{self.config.version}:"
         entry_ids = []
         for index, ((rule_id, balance_id, entry_type_code, value_kind, unit), (value, occurred_at)) in enumerate(sorted(groups.items(), key=lambda item: item[0][0])):
             reference = f"{prefix}{batch_id.hex()}:{rule_id.hex()}:{index}"
