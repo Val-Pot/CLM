@@ -18,6 +18,7 @@ from .contribution_input_query import (
 )
 from .query import QueryAccessFacts, QueryDefinition
 from .persistence import UnitOfWorkFactory, ReadOnlySessionFactory
+from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
 
 OWN_QUERY = "contribution_input.list_own"
@@ -48,15 +49,18 @@ def build_contribution_input_ci_application(
     if not callable(audit_event_id_factory):
         raise ValueError("audit_event_id_factory is required")
 
+    repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
     create_own_handler = CreateContributionInputForSelf(
         id_factory=id_factory,
         clock=clock,
+        repository_bundle_factory=repository_bundle_factory,
     )
 
     def audit_writer(context, result):
         write_contribution_input_audit(
             context,
             result,
+            repository_bundle_factory=repository_bundle_factory,
             audit_event_id_factory=audit_event_id_factory,
             clock=clock,
         )
@@ -105,4 +109,5 @@ def build_contribution_input_ci_application(
         authorization_resolver=authorization_resolver,
         lock_backend_factory=lock_backend_factory,
         audit_writer=audit_writer,
+        repository_bundle_factory=repository_bundle_factory,
     )
