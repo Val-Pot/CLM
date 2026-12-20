@@ -187,6 +187,42 @@ class ReviewCommandTests(unittest.TestCase):
             })
         self.assertEqual(failure.exception.code, "NOT_FOUND")
 
+    def _attach_agreement_rule(self, acceptance_required):
+        agreement_id, version_id, rule_id = uid(13), uid(14), uid(15)
+        self.db.execute("""INSERT INTO agreements
+            (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+            VALUES(?,?, 'CI','ACTIVE',?,?)""",
+            (agreement_id, self.project, NOW, self.owner_user))
+        self.db.execute("""INSERT INTO agreement_versions
+            (agreement_version_id,agreement_id,version_no,status,valid_from,raw_agreed_text,
+             parameterized_agreed_text,created_at,created_by_user_id)
+            VALUES(?,?,1,'ACTIVE','2026-01-01','raw','{}',?,?)""",
+            (version_id, agreement_id, NOW, self.owner_user))
+        self.db.execute("""INSERT INTO agreement_contribution_rules
+            (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+             measurement_required,acceptance_required,valuation_required)
+            VALUES(?,?,?,0,?,0)""",
+            (rule_id, version_id, self.type_id, int(acceptance_required)))
+        self.db.execute("UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+                        (rule_id, self.input_id))
+        self.db.commit()
+
+    def test_acceptance_obeys_linked_agreement_rule(self):
+        self._attach_agreement_rule(False)
+        with self.assertRaises(CommandError) as failure:
+            self.dispatch("acceptance.decide", {
+                "contribution_input_id": self.input_id, "decision": "ACCEPTED",
+            })
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM acceptances").fetchone()[0], 0)
+
+    def test_acceptance_is_allowed_when_linked_agreement_requires_it(self):
+        self._attach_agreement_rule(True)
+        result = self.dispatch("acceptance.decide", {
+            "contribution_input_id": self.input_id, "decision": "ACCEPTED",
+        })
+        self.assertEqual(result.result_code, "ACCEPTED")
+
     def test_new_current_record_requires_explicit_supersede(self):
         first = self.dispatch("contribution_input.verify", {
             "contribution_input_id": self.input_id, "result": "VERIFIED",
