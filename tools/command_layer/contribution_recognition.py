@@ -126,10 +126,11 @@ class ValuationWithdrawn:
 class RecognizeContribution:
     """Create a Contribution and immutable source set after checking every source."""
 
-    def __init__(self, *, id_factory: Callable[[], bytes], clock: Callable[[], str]):
+    def __init__(self, *, id_factory: Callable[[], bytes], clock: Callable[[], str], posting_service=None):
         if not callable(id_factory) or not callable(clock):
             raise ValueError("id_factory and clock are required")
         self._id_factory, self._clock = id_factory, clock
+        self._posting_service = posting_service
 
     def __call__(self, context, payload):
         _ensure_context(context)
@@ -340,6 +341,8 @@ class RecognizeContribution:
                 (source_id, contribution_id, input_id, value_id,
                  None if allocation is None else str(allocation), unit, source_role, line_id),
             )
+        if self._posting_service is not None:
+            self._posting_service.post_recognized(context, contribution_id)
         return ContributionRecognized(
             contribution_id, context.project_id, participant_id, contribution_type_id,
             len(sources), supersedes_id,
@@ -363,6 +366,8 @@ class RecognizeContribution:
         )
         if context.unit_of_work.execute("SELECT changes()").fetchone()[0] != 1:
             raise CommandError("STATE_CONFLICT", "Contribution changed before withdrawal")
+        if self._posting_service is not None:
+            self._posting_service.reverse_for_withdrawal(context, contribution_id, reason)
         return ContributionWithdrawn(contribution_id, context.project_id, reason)
 
 
