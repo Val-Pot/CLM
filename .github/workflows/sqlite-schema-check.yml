@@ -223,3 +223,5 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_end_to_end_acceptance -v
       - name: Run operation-specific contract MCP business tool tests
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_contract_business_server -v
+      - name: Run full Founder Executor contract lifecycle through MCP
+        run: PYTHONPATH=. python3 -m unittest tests.mcp.test_contract_lifecycle_mcp_e2e -v
