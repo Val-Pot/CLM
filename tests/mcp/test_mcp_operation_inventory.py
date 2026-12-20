@@ -54,6 +54,22 @@ class MCPOperationInventoryTests(unittest.TestCase):
             "covered_for_all_24_ci_operations_or_explicitly_not_applicable",
         )
 
+
+    def test_every_registered_operation_has_existing_executable_contract_tests(self):
+        operations = {
+            operation["name"]
+            for surface in self.inventory["application_surfaces"]
+            for operation in surface["commands"] + surface["queries"]
+        }
+        coverage = self.inventory["contract_coverage"]
+        self.assertEqual(coverage["scope"], "registered_sqlite_ci_operations_only")
+        self.assertEqual(set(coverage["operations"]), operations)
+        for name, item in coverage["operations"].items():
+            self.assertEqual(item["status"], "tested", name)
+            self.assertTrue(item["tests"], name)
+            for relative_path in item["tests"]:
+                self.assertTrue((ROOT / relative_path).is_file(), (name, relative_path))
+
     def test_ci_surfaces_are_explicitly_separate(self):
         surfaces = {surface["id"]: surface for surface in self.inventory["application_surfaces"]}
         self.assertIn("clm_contribution_lifecycle_ci", surfaces)
