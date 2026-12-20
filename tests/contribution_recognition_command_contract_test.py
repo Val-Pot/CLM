@@ -80,11 +80,11 @@ class RecognitionValuationTests(unittest.TestCase):
              specification_revision,valid_from,created_by_user_id,created_at,reason)
             VALUES(?,?,1,'FULL','CI',?,?,?,'fixture')""",
             (self.full_profile_id, self.project, NOW, self.actor_user, NOW))
-        for iid, vid, value_id, rule_id, value in (
+        for index, (iid, vid, value_id, rule_id, value) in enumerate((
             (self.input1, self.version_id, self.value1, self.rule_id, "10.0000"),
             (self.input2, self.version_id, self.value2, self.rule_id, "8.0000"),
             (self.input3, self.version_id, self.value3, self.rule2_id, "4.0000"),
-        ):
+        )):
             self.db.execute("""INSERT INTO contribution_inputs
                 (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
                  contribution_type_id,input_kind,description,occurred_at,submitted_at,
@@ -98,13 +98,13 @@ class RecognitionValuationTests(unittest.TestCase):
                 (contribution_input_profile_assignment_id,project_id,contribution_input_id,
                  project_process_profile_version_id,valid_from,valid_to,assigned_by_user_id,reason)
                 VALUES(?,?,?,?,?,NULL,?,'fixture')""",
-                (uid(value_id[0]+40), self.project, iid, self.full_profile_id, NOW, self.actor_user))
+                (uid(40+index), self.project, iid, self.full_profile_id, NOW, self.actor_user))
             self.db.execute("""INSERT INTO acceptances
                 (acceptance_id,contribution_input_id,decision,record_status,
                  decided_by_participant_id,decided_by_user_id,decided_at,comment,
                  supersedes_acceptance_id,parameters_json)
                 VALUES(?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",
-                (uid(value_id[0]+70), iid, self.actor_pp, self.actor_user, NOW))
+                (uid(70+index), iid, self.actor_pp, self.actor_user, NOW))
         self.db.commit()
         self.actor = ActorContext(self.actor_user)
         self.allowed = True
