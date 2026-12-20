@@ -150,6 +150,19 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
                ORDER BY submitted_at,contribution_input_id""", (project_id,),
         ))
 
+    def list_input_values(self, input_ids: tuple[bytes, ...]) -> tuple[Any, ...]:
+        if not input_ids:
+            return ()
+        marks = ",".join("?" for _ in input_ids)
+        return tuple(self._all(
+            f"""SELECT contribution_input_value_id,contribution_input_id,
+                       value,unit,value_role,currency_code
+                FROM contribution_input_values
+                WHERE contribution_input_id IN ({marks})
+                ORDER BY contribution_input_id,contribution_input_value_id""",
+            input_ids,
+        ))
+
 
 class SQLiteEvidenceRepository(_WriteBase, EvidenceRepository):
     def register_evidence(self, record: Any) -> None:
@@ -247,6 +260,19 @@ class SQLiteReadContributionInputRepository(_ReadBase):
                FROM contribution_inputs WHERE project_id=? AND contribution_input_id=?""",
             (project_id, input_id),
         )
+
+    def list_input_values(self, input_ids: tuple[bytes, ...]) -> tuple[Any, ...]:
+        if not input_ids:
+            return ()
+        marks = ",".join("?" for _ in input_ids)
+        return tuple(self._all(
+            f"""SELECT contribution_input_value_id,contribution_input_id,
+                       value,unit,value_role,currency_code
+                FROM contribution_input_values
+                WHERE contribution_input_id IN ({marks})
+                ORDER BY contribution_input_id,contribution_input_value_id""",
+            input_ids,
+        ))
 
 
 class SQLiteWriteRepositoryBundle:
