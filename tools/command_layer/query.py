@@ -10,6 +10,7 @@ from typing import Callable, Mapping
 
 from .core import ActorContext, CommandError, canonical_uuid_bytes
 from .persistence import ReadOnlySession, ReadOnlySessionFactory
+from .immutable import freeze_value
 
 
 class ReadOnlyQueryRepository:
@@ -39,7 +40,7 @@ class QueryRequest:
         object.__setattr__(self, "project_id", canonical_uuid_bytes(self.project_id))
         if not isinstance(self.filters, Mapping):
             raise CommandError("INVALID_REQUEST", "query filters must be a mapping")
-        object.__setattr__(self, "filters", MappingProxyType(dict(self.filters)))
+        object.__setattr__(self, "filters", freeze_value(dict(self.filters)))
 
 
 @dataclass(frozen=True)
@@ -76,7 +77,7 @@ class ReadModel:
     def __post_init__(self):
         if not isinstance(self.data, Mapping):
             raise CommandError("INTERNAL_ERROR", "query handler must return a mapping read model")
-        object.__setattr__(self, "data", MappingProxyType(dict(self.data)))
+        object.__setattr__(self, "data", freeze_value(dict(self.data)))
 
 
 @dataclass(frozen=True)
