@@ -187,8 +187,8 @@ class ReadRepositoryBundle(Protocol):
     session: ReadOnlySession
     projects: ProjectRepository
     memberships: MembershipRepository
-    contribution_inputs: ContributionInputRepository
-    evidence: EvidenceRepository
+    contribution_inputs: ContributionInputReadRepository
+    evidence: EvidenceReadRepository
     reviews: ReviewRepository
     agreements: AgreementRepository
     work: WorkReadRepository
