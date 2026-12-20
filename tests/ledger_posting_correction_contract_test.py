@@ -437,6 +437,61 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             (original,),
         ).fetchone()[0], 1)
 
+    def test_ledger_adjust_rejects_foreign_project_ledger_entry(self):
+        other_project = uid(900)
+        other_participant = uid(901)
+        foreign_contribution = uid(902)
+        foreign_entry = uid(903)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (other_project, self.workspace, "Foreign", "ACTIVE", NOW),
+        )
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            (other_participant, other_project, self.owner_user, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO contributions
+               (contribution_id,project_id,project_participant_id,contribution_type_id,
+                recognized_at,status,created_at,supersedes_contribution_id)
+               VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
+            (foreign_contribution, other_project, other_participant,
+             self.type_id, NOW, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO contribution_ledger_entries
+               (ledger_entry_id,project_id,project_participant_id,contribution_id,
+                entry_type,balance_type_id,quantity,unit,amount,currency,
+                occurred_at,recorded_at,source_reference,reason,created_by_user_id)
+               VALUES(?,?,?,?,? ,?, ?, ?,NULL,NULL,?,?,?,NULL,?)""",
+            (foreign_entry, other_project, other_participant, foreign_contribution,
+             "EARNED", self.balance_id, "1.0000", "UNIT", NOW, NOW,
+             "foreign-project-entry", self.owner_user),
+        )
+        self.db.commit()
+
+        with self.assertRaises(CommandError) as failure:
+            self.dispatch("ledger.adjust", {
+                "source_entry_id": foreign_entry,
+                "reason": "Attempt cross-project correction",
+            })
+        self.assertEqual(failure.exception.code, "NOT_FOUND")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM contribution_ledger_corrections WHERE source_entry_id=?",
+                (foreign_entry,),
+            ).fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM contribution_ledger_entries WHERE source_reference LIKE 'CLMREV:%'"
+            ).fetchone()[0],
+            0,
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
