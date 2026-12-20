@@ -17,6 +17,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from tools.command_layer.core import ActorContext, CommandEndpoint, CommandError, CommandRequest, canonical_uuid_bytes
 from tools.command_layer.query import QueryEndpoint, QueryRequest, ReadModel
+from tools.command_layer.contribution_review import ReviewRecordCreated
+from tools.command_layer.contribution_recognition import ContributionRecognized
 from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AgreementMutation
 from tools.command_layer.contract_lifecycle_application import (
     ContractMutation, ReviewRecordCreated, ContributionRecognized,
