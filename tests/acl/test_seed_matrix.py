@@ -24,7 +24,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
         self.assertEqual(errors, [], report)
 
     def test_exact_catalog_coverage(self):
-        self.assertEqual(len(self.catalog_codes), 57)
+        self.assertEqual(len(self.catalog_codes), 58)
         self.assertEqual(len(set(self.catalog_codes)), 57)
         self.assertEqual(set(self.catalog_codes), set(self.by_code))
 
@@ -88,7 +88,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_covers_exact_permission_catalog(self):
         manifest_codes = [item["code"] for item in self.manifest["permissions"]]
-        self.assertEqual(len(manifest_codes), 57)
+        self.assertEqual(len(manifest_codes), 58)
         self.assertEqual(len(set(manifest_codes)), 57)
         self.assertEqual(set(manifest_codes), set(self.catalog_codes))
 
@@ -140,7 +140,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_pending_mapping_counts_are_separated(self):
         policy = self.manifest["approval_policy"]
-        self.assertEqual(policy["pending_mapping_count"], 157)
+        self.assertEqual(policy["pending_mapping_count"], 159)
         self.assertEqual(policy["candidate_base_seed_mapping_count"], 41)
         self.assertEqual(policy["candidate_explicit_mapping_count"], 116)
 
