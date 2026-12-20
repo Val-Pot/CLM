@@ -41,7 +41,7 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             config=config, id_factory=lambda: next(self.ledger_ids), clock=lambda: NOW,
         )
         registry = CommandRegistry()
-        for definition in base_registry._definitions.values():
+        for definition in base_registry.definitions.values():
             if definition.name in ("contribution.recognize", "contribution.withdraw"):
                 registry.register(CommandDefinition(
                     name=definition.name,
