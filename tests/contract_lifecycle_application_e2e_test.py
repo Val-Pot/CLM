@@ -8,9 +8,9 @@ from tools.command_layer.core import (
     ActorContext, AuthorizationFacts, CommandError, CommandRequest, LockBackend,
 )
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
+from tools.command_layer.query import QueryRequest
 from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH,
-    REPAYMENT_POLICY_CONFIGURE,
     REPAYMENT_POLICY_CONFIGURE,
     WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
     INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
@@ -247,6 +247,32 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM audit_events WHERE result='SUCCESS'",
         ).fetchone()[0], 33)
+        agreement_summary = self.app.query_endpoint.handle(
+            QueryRequest("contract.agreement.summary", self.project, {"agreement_id": self.agreement}),
+            ActorContext(self.founder_user),
+        )
+        self.assertEqual(agreement_summary.data["status"], "ACTIVE")
+        self.assertEqual(agreement_summary.data["version_status"], "PUBLISHED")
+        work_list = self.app.query_endpoint.handle(
+            QueryRequest("contract.work.list", self.project, {"agreement_id": self.agreement}),
+            ActorContext(self.executor_user),
+        )
+        self.assertEqual(len(work_list.data["work_items"]), 1)
+        self.assertEqual(work_list.data["work_items"][0]["work_log_count"], 2)
+        compensation = self.app.query_endpoint.handle(
+            QueryRequest("contract.compensation.summary", self.project, {"agreement_id": self.agreement}),
+            ActorContext(self.founder_user),
+        )
+        self.assertEqual(compensation.data["totals"], [
+            {"currency": "TST", "principal": "1000.00", "paid": "1000.00", "outstanding": "0.00"}
+        ])
+        settlements = self.app.query_endpoint.handle(
+            QueryRequest("contract.settlements.list", self.project, {"agreement_id": self.agreement}),
+            ActorContext(self.executor_user),
+        )
+        self.assertEqual(len(settlements.data["settlements"]), 4)
+        self.assertTrue(all(item["founder_confirmed"] and item["executor_confirmed"]
+                            for item in settlements.data["settlements"]))
 
     def test_party_role_cannot_be_smuggled_and_non_party_is_denied(self):
         with self.assertRaises(CommandError):
@@ -264,6 +290,11 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.call_as(outsider, AGREEMENT_CONFIRM, {
                 "agreement_id": self.agreement, "agreement_version_id": self.version,
             })
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.compensation.summary", self.project, {"agreement_id": self.agreement}),
+                ActorContext(outsider),
+            )
 
     def test_executor_cannot_publish_or_create_obligation_and_founder_cannot_log_work(self):
         self.grants[self.founder_user].update({WORK_ITEM_CREATE, WORK_LOG_RECORD, OBLIGATION_CREATE})
