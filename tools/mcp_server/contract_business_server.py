@@ -26,7 +26,9 @@ from tools.command_layer.contract_lifecycle_application import (
 )
 
 
-logger = logging.getLogger(__name__)\n\nUUID7 = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+logger = logging.getLogger(__name__)
+
+UUID7 = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
 Uuid7 = Annotated[str, Field(pattern=UUID7)]
 Money = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$", max_length=16)]
 
