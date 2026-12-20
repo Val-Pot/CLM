@@ -22,7 +22,7 @@ from tools.command_layer.contribution_recognition import ContributionRecognized
 from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AgreementMutation
 from tools.command_layer.contract_lifecycle_application import (
     ContractMutation, ReviewRecordCreated, ContributionRecognized,
-    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE,
+    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
     WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
 )
@@ -59,6 +59,10 @@ class AgreementVersionDraftInput(StrictInput):
     raw_agreed_text: Annotated[str, Field(min_length=1, max_length=20000)]
     parameterized_agreed_text: Annotated[str, Field(min_length=1, max_length=20000)]
     change_reason: Annotated[str | None, Field(max_length=2000)] = None
+
+
+class AgreementCloseInput(StrictInput):
+    agreement_id: Uuid7
 
 
 class AgreementConfirmInput(StrictInput):
@@ -396,6 +400,10 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @server.tool(name="clm.agreement.create_draft_version", description="Create a draft AgreementVersion with the agreed texts and validity period.")
     def agreement_create_version(project_id: Uuid7, payload: AgreementVersionDraftInput, ctx: Context) -> MutationResult:
         return invoke("agreement.version.create_draft", project_id, payload, ctx)
+
+    @server.tool(name="clm.agreement.close", description="Close an Agreement only when all work is completed and every compensation obligation is fully settled.")
+    def agreement_close(project_id: Uuid7, payload: AgreementCloseInput, ctx: Context) -> MutationResult:
+        return invoke(AGREEMENT_CLOSE, project_id, payload, ctx)
 
     @server.tool(name="clm.agreement.confirm_version", description="Confirm the exact current draft AgreementVersion as the authenticated AgreementParty.")
     def agreement_confirm(project_id: Uuid7, payload: AgreementConfirmInput, ctx: Context) -> MutationResult:
