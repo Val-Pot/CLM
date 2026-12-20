@@ -54,8 +54,8 @@ class ApplicationArchitectureInventoryTests(unittest.TestCase):
 
     def test_required_order_keeps_frontends_and_channels_downstream_of_core(self):
         order = self.inventory["required_order"]
-        self.assertLess(order.index("domain_repository_ports"), order.index("one_end_to_end_vertical_slice"))
-        self.assertLess(order.index("one_end_to_end_vertical_slice"), order.index("web_and_mcp_and_messaging_adapters"))
+        self.assertLess(order.index("complete_sqlite_domain_repository_bundle"), order.index("migrate_one_vertical_slice_to_domain_ports"))
+        self.assertLess(order.index("migrate_one_vertical_slice_to_domain_ports"), order.index("web_and_mcp_and_messaging_adapters"))
         self.assertLess(order.index("web_and_mcp_and_messaging_adapters"), order.index("frontends"))
 
     def test_repository_ports_and_runtime_contract_are_recorded_without_claiming_migration(self):
