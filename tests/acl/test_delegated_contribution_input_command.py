@@ -41,7 +41,8 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
         self.delegator, self.delegate = uid(3), uid(4)
         self.delegator_pp, self.delegate_pp = uid(5), uid(6)
         self.delegation, self.contribution_type = uid(7), uid(8)
-        self.new_input, self.audit_id = uid(9), uid(10)
+        self.new_input, self.assignment_id, self.audit_id = uid(9), uid(12), uid(10)
+        self.profile_version = uid(13)
         self.db.execute(
             "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
             (self.workspace, "CI", "ACTIVE", NOW),
@@ -72,6 +73,13 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
             (self.contribution_type, "CI_TEST", "CI test type", "ACTIVE"),
         )
         self.db.execute(
+            """INSERT INTO project_process_profile_versions
+               (project_process_profile_version_id,project_id,version_no,profile_code,
+                specification_revision,valid_from,created_by_user_id,created_at,reason)
+               VALUES(?,?,1,'BASIC','CI-1',?,?,?,'CI profile fixture')""",
+            (self.profile_version, self.project, START, self.delegator, NOW),
+        )
+        self.db.execute(
             """INSERT INTO delegations
                (delegation_id,project_id,delegator_participant_id,delegate_user_id,
                 permission_code,object_type,object_id,valid_from,valid_to,status,
@@ -82,7 +90,7 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
              "ACTIVE", NOW, None, "CI-only fixture", self.delegator),
         )
         self.db.commit()
-        self._id_values = iter((self.new_input, self.audit_id))
+        self._id_values = iter((self.new_input, self.assignment_id, self.audit_id))
         self.handler = CreateContributionInputForOther(
             id_factory=lambda: next(self._id_values), clock=lambda: NOW,
         )
@@ -247,6 +255,22 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
         self.assertEqual(row, (
             self.delegator_pp, self.delegate, "SUBMITTED", '{"source":"CI"}'
         ))
+        assignment = self.db.execute(
+            """SELECT project_id,contribution_input_id,
+                      project_process_profile_version_id,valid_from,valid_to,
+                      assigned_by_user_id,reason
+               FROM contribution_input_profile_assignments
+               WHERE contribution_input_profile_assignment_id=?""",
+            (self.assignment_id,),
+        ).fetchone()
+        self.assertEqual(
+            assignment,
+            (
+                self.project, self.new_input, self.profile_version, NOW, None,
+                self.delegate,
+                "Initial profile assignment at ContributionInput creation",
+            ),
+        )
         audit = self.db.execute(
             """SELECT actor_user_id,action_code,object_type,object_id,delegation_id,result
                FROM audit_events WHERE audit_event_id=?""",
@@ -256,6 +280,30 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
             self.delegate, "CONTRIBUTION_INPUT_CREATED_FOR_OTHER",
             "ContributionInput", self.new_input, self.delegation, "SUCCESS",
         ))
+
+    def test_missing_effective_profile_rejects_input_without_partial_writes(self):
+        self.db.execute(
+            "DELETE FROM project_process_profile_versions WHERE project_process_profile_version_id=?",
+            (self.profile_version,),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError) as error:
+            self.dispatch()
+        self.assertEqual(error.exception.code, "DOMAIN_INVARIANT")
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM contribution_inputs").fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM contribution_input_profile_assignments"
+            ).fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0],
+            0,
+        )
 
     def test_wrong_target_participant_is_denied_before_insert(self):
         with self.assertRaises(CommandError):
