@@ -42,7 +42,9 @@ def _decimal(value, label, *, positive=False, scale=None):
                 if digit != 0:
                     break
                 trailing_zeros += 1
-        actual_scale = max(0, -parts.exponent - trailing_zeros)
+            actual_scale = max(0, -parts.exponent - trailing_zeros)
+        else:
+            actual_scale = 0
         if actual_scale > scale:
             raise CommandError("DOMAIN_INVARIANT", f"{label} exceeds configured scale {scale}")
         return Decimal(format(result, f".{scale}f"))
