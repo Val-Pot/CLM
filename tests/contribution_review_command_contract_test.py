@@ -9,6 +9,7 @@ from tools.command_layer.core import (
     CommandError, CommandRegistry, CommandRequest, LockPlan,
 )
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.contribution_review import (
     CreateVerificationRecord, DecideAcceptance, write_review_record_audit,
 )
@@ -114,6 +115,7 @@ class ReviewCommandTests(unittest.TestCase):
             self.registry, unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
             authorization_resolver=resolve, lock_backend_factory=lambda uow: _NoopLocks(),
             audit_writer=audit,
+            repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
         )
 
     def tearDown(self):

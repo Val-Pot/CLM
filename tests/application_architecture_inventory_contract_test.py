@@ -54,19 +54,24 @@ class ApplicationArchitectureInventoryTests(unittest.TestCase):
 
     def test_required_order_keeps_frontends_and_channels_downstream_of_core(self):
         order = self.inventory["required_order"]
-        self.assertLess(order.index("complete_sqlite_domain_repository_bundle"), order.index("migrate_one_vertical_slice_to_domain_ports"))
-        self.assertLess(order.index("migrate_one_vertical_slice_to_domain_ports"), order.index("web_and_mcp_and_messaging_adapters"))
+        self.assertLess(order.index("complete_sqlite_domain_repository_bundle"), order.index("migrate_remaining_vertical_slices_to_domain_ports"))
+        self.assertLess(order.index("migrate_remaining_vertical_slices_to_domain_ports"), order.index("web_and_mcp_and_messaging_adapters"))
         self.assertLess(order.index("web_and_mcp_and_messaging_adapters"), order.index("frontends"))
 
-    def test_repository_ports_and_runtime_contract_are_recorded_without_claiming_migration(self):
+    def test_repository_ports_and_runtime_contract_record_partial_adoption(self):
         components = {item["id"]: item for item in self.inventory["components"]}
         ports = components["domain_repository_ports"]
         runtime = components["runtime_composition_contract"]
-        self.assertEqual(ports["status"], "PARTIAL_SQLITE_ADAPTERS_IMPLEMENTED_NOT_ADOPTED")
+        self.assertEqual(ports["status"], "PARTIAL_SQLITE_ADAPTERS_AND_FOUR_LIFECYCLE_PORTS_ADOPTED")
         self.assertEqual(runtime["status"], "EXPLICIT_NEUTRAL_CONTRACT_CI_TESTED")
-        self.assertIn("migrate ContributionInput", " ".join(ports["gaps"]))
+        self.assertIn("migrate remaining SQL-backed", " ".join(ports["gaps"]))
+        self.assertIn("AuthorizationRepository", " ".join(ports["gaps"]))
         self.assertTrue((ROOT / "tools/command_layer/sqlite_domain_repositories.py").is_file())
         self.assertTrue((ROOT / "tests/sqlite_domain_repository_adapter_contract_test.py").is_file())
+        self.assertTrue((ROOT / "tests/sqlite_lifecycle_repository_adapter_contract_test.py").is_file())
+        for module in ("contribution_review.py", "contribution_recognition.py", "ledger_posting.py"):
+            source = (ROOT / "tools/command_layer" / module).read_text(encoding="utf-8")
+            self.assertNotIn(".execute(", source, module)
         self.assertTrue((ROOT / "tools/command_layer/domain_ports.py").is_file())
         self.assertTrue((ROOT / "tools/command_layer/runtime.py").is_file())
         self.assertTrue((ROOT / "docs/CLM_DOMAIN_REPOSITORY_PORTS_AND_RUNTIME_COMPOSITION_2026-12-20.md").is_file())

@@ -79,6 +79,7 @@ def build_ci_application(
         lock_backend_factory=lock_backend_factory,
         audit_writer=audit_writer,
         unit_of_work_factory=unit_of_work_factory,
+        repository_bundle_factory=repository_bundle_factory,
     )
     query_dispatcher = QueryDispatcher(
         queries, read_only_session_factory, repository_bundle_factory

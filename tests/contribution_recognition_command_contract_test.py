@@ -9,6 +9,7 @@ from tools.command_layer.core import (
     CommandError, CommandRegistry, CommandRequest, LockPlan,
 )
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.contribution_recognition import (
     RecognizeContribution, CreateContributionValuation,
     recognition_lock_plan, valuation_lock_plan,
@@ -176,6 +177,7 @@ class RecognitionValuationTests(unittest.TestCase):
             authorization_resolver=resolve,
             lock_backend_factory=lambda uow: _NoopLocks(),
             audit_writer=audit,
+            repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
         )
 
     def _insert_rule(self, rule_id, *, acceptance_required, valuation_required, measurement_required=False, version_id=None):
