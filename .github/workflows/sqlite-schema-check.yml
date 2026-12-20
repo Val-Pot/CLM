@@ -136,6 +136,8 @@ jobs:
         run: PYTHONPATH=. python3 tests/contribution_input_query_contract_test.py -v
       - name: Run ContributionInput create-own reference contracts
         run: PYTHONPATH=. python3 tests/contribution_input_create_own_contract_test.py -v
+      - name: Run own Evidence attachment reference contracts
+        run: PYTHONPATH=. python3 tests/evidence_attach_own_contract_test.py -v
       - name: Run ProjectDecision mutation CI reference contracts
         run: PYTHONPATH=. python3 tests/project_decision_mutation_reference_test.py -v
       - name: Run Project lifecycle command tests
