@@ -62,9 +62,11 @@ class ApplicationArchitectureInventoryTests(unittest.TestCase):
         components = {item["id"]: item for item in self.inventory["components"]}
         ports = components["domain_repository_ports"]
         runtime = components["runtime_composition_contract"]
-        self.assertEqual(ports["status"], "PROTOCOL_CATALOGUE_DEFINED_NOT_ADOPTED")
+        self.assertEqual(ports["status"], "PARTIAL_SQLITE_ADAPTERS_IMPLEMENTED_NOT_ADOPTED")
         self.assertEqual(runtime["status"], "EXPLICIT_NEUTRAL_CONTRACT_CI_TESTED")
-        self.assertIn("handler migration", " ".join(ports["gaps"]))
+        self.assertIn("migrate ContributionInput", " ".join(ports["gaps"]))
+        self.assertTrue((ROOT / "tools/command_layer/sqlite_domain_repositories.py").is_file())
+        self.assertTrue((ROOT / "tests/sqlite_domain_repository_adapter_contract_test.py").is_file())
         self.assertTrue((ROOT / "tools/command_layer/domain_ports.py").is_file())
         self.assertTrue((ROOT / "tools/command_layer/runtime.py").is_file())
         self.assertTrue((ROOT / "docs/CLM_DOMAIN_REPOSITORY_PORTS_AND_RUNTIME_COMPOSITION_2026-12-20.md").is_file())
