@@ -696,3 +696,26 @@ entry has been added.
 
 **Verification status:** the identity-mapper fail-closed change and its test are
 committed; the next GitHub Actions run must pass before this follow-up is closed.
+
+## 25. End-to-end MCP JSON output limit verification
+
+The generic CI-only endpoint bridge now has end-to-end official-SDK tests for all
+four output bounds enforced by the bounded JSON validator:
+
+- maximum per-string length and maximum nesting depth (Run #544);
+- maximum total JSON node count and maximum serialized UTF-8 byte size (Run #545).
+
+The tests inject oversized/deep command and query endpoint results, then verify that
+the MCP tools return sanitized INTERNAL_ERROR responses. The tests exercise the
+actual bridge path; they are not limited to direct unit calls of the serializer.
+
+Evidence:
+- Commit `c15e9d635505f78f24b8accd1052370d1b4da926`; Run #544 SUCCESS:
+  https://github.com/Val-Pot/CLM/actions/runs/50555303951.
+- Commit `65eeaac057512f85c81f5b43db4bfe8ae1053ab5`; Run #545 SUCCESS:
+  https://github.com/Val-Pot/CLM/actions/runs/50599930144.
+
+This closes the CI test gate for bounded MCP JSON result depth, node count,
+per-string length and serialized-byte size. It does not establish HTTP body-size,
+rate-limit, timeout, production transport, OAuth/JWT, production database, or
+production allow-list readiness. No production MCP tool is approved.
