@@ -391,3 +391,15 @@ CI:
 - Run #556 SUCCESS — command contract tests: https://github.com/Val-Pot/CLM/actions/runs/50601792046.
 
 Remaining gaps remain unchanged: no own-create handler, no ContributionInput read Query, and no public transport DTO/MCP tool. This change does not alter the schema, migrations, seeds or production runtime. SQLite is still only the CI reference.
+
+## 16. ContributionInput Query visibility CI reference
+
+Added separate CI-only named Query handlers for own and Project ContributionInput reads. The own query selects only records linked to the active ProjectParticipant belonging to the trusted Actor; the Project query selects records in the requested Project and is gated by the distinct `contribution_input.view_project` permission. QueryAccessGuard still requires an active user and active ProjectParticipant. Client filters cannot supply or override Actor/participant identity.
+
+The read model nests each Input's ContributionInputValues and returns their role, exact decimal text, unit and currency. It omits opaque `parameters_json` and internal ACL fields. UUIDs are compact hex strings in this CI reference. Tests cover own/project visibility, exact grants, project scope, access termination after exit, unsupported filters and absence of cross-participant leakage.
+
+CI:
+- Run #557 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601925214.
+- Run #558 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601969160.
+
+This closes the CI read-reference gap only. The access resolver in tests uses fixture grants; it is not a production authorization implementation. No production DTO, MCP tool, allow-list entry, schema, migration, seed or runtime behavior was added.
