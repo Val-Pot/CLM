@@ -229,6 +229,60 @@ class ContributionInputPostSubmissionLifecycleE2E(unittest.TestCase):
             "SELECT COUNT(*) FROM contribution_input_rule_assignments"
         ).fetchone()[0], 1)
 
+
+    def test_rule_replacement_appends_history_without_mutating_predecessor(self):
+        f = self.fixture
+        created = self.create_input()
+        first = f.db.execute(
+            """SELECT contribution_input_rule_assignment_id
+               FROM contribution_input_rule_assignments
+               WHERE contribution_input_id=?""", (created.contribution_input_id,)
+        ).fetchone()[0]
+        replaced = self.command(RULE_ASSIGN, {
+            "contribution_input_id": created.contribution_input_id,
+            "agreement_contribution_rule_id": self.rule_id,
+            "supersedes_assignment_id": first,
+            "reason": "Explicitly reconfirm applicable agreement rule before review",
+        }, ActorContext(f.actor_id))
+        rows = f.db.execute(
+            """SELECT contribution_input_rule_assignment_id,supersedes_assignment_id,reason
+               FROM contribution_input_rule_assignments
+               WHERE contribution_input_id=? ORDER BY assigned_at,contribution_input_rule_assignment_id""",
+            (created.contribution_input_id,),
+        ).fetchall()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0][0], first)
+        self.assertIsNone(rows[0][1])
+        self.assertEqual(rows[1][0], replaced.assignment_id)
+        self.assertEqual(rows[1][1], first)
+        self.assertEqual(rows[1][2], "Explicitly reconfirm applicable agreement rule before review")
+
+    def test_rule_replacement_is_blocked_after_verification_starts(self):
+        f = self.fixture
+        created = self.create_input()
+        first = f.db.execute(
+            """SELECT contribution_input_rule_assignment_id
+               FROM contribution_input_rule_assignments
+               WHERE contribution_input_id=?""", (created.contribution_input_id,)
+        ).fetchone()[0]
+        self.command(VERIFY, {
+            "contribution_input_id": created.contribution_input_id,
+            "result": "VERIFIED",
+            "comment": "Downstream review has started",
+        }, self.reviewer)
+        with self.assertRaises(CommandError) as failure:
+            self.command(RULE_ASSIGN, {
+                "contribution_input_id": created.contribution_input_id,
+                "agreement_contribution_rule_id": self.rule_id,
+                "supersedes_assignment_id": first,
+                "reason": "Attempted late replacement",
+            }, ActorContext(f.actor_id))
+        self.assertEqual(failure.exception.code, "STATE_CONFLICT")
+        self.assertEqual(f.db.execute(
+            "SELECT COUNT(*) FROM contribution_input_rule_assignments WHERE contribution_input_id=?",
+            (created.contribution_input_id,),
+        ).fetchone()[0], 1)
+
     def test_rule_assignment_requires_matching_contribution_type(self):
         f = self.fixture
         created = self.app.command_endpoint.handle(f.request(), ActorContext(f.actor_id))
