@@ -423,5 +423,39 @@ class AdapterBoundaryTests(unittest.TestCase):
         self.assertNotIn(secret, repr(result))
         self.assertNotIn("private", repr(result))
 
+
+    def test_query_not_found_and_domain_errors_are_collapsed_to_safe_public_codes(self):
+        cases = (
+            ("NOT_FOUND", "FORBIDDEN", "Request is not authorized"),
+            ("FORBIDDEN", "FORBIDDEN", "Request is not authorized"),
+            ("DOMAIN_INVARIANT", "STATE_CONFLICT",
+             "Request conflicts with the current state"),
+            ("REVIEW_LOCKED", "STATE_CONFLICT",
+             "Request conflicts with the current state"),
+            ("CONCURRENCY_RETRY_EXHAUSTED", "STATE_CONFLICT",
+             "Request conflicts with the current state"),
+        )
+        secret = "private Evidence ID=01890f3e-7c01-7cc3-98c4-dc0c0c07398f"
+
+        for source_code, public_code, public_message in cases:
+            with self.subTest(source_code=source_code):
+                def fail(request, actor, code=source_code):
+                    raise CommandError(code, secret)
+
+                self.query_endpoint.handle = fail
+                for adapter, credential in (
+                    (self.web, "web-session-valid"),
+                    (self.mcp, "mcp-client-valid"),
+                ):
+                    result = adapter.handle_query(self.query_envelope(), credential)
+                    self.assertEqual(
+                        result,
+                        {"ok": False, "error": {
+                            "code": public_code, "message": public_message
+                        }},
+                    )
+                    self.assertNotIn(secret, repr(result))
+                    self.assertNotIn("01890f3e", repr(result))
+
 if __name__ == "__main__":
     unittest.main()
