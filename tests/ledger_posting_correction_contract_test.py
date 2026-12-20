@@ -5,6 +5,7 @@ from tests.contribution_recognition_command_contract_test import (
     RecognitionValuationTests, uid, NOW,
 )
 from tools.command_layer.core import CommandDefinition, CommandDispatcher, CommandRegistry, CommandError
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.contribution_recognition import RecognizeContribution
 from tools.command_layer.ledger_posting import (
     EntryTypeDefinition, LedgerPostingConfig, LedgerPostingRule, LedgerPostingService,
@@ -89,6 +90,7 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             authorization_resolver=self.dispatcher.authorization_resolver,
             lock_backend_factory=self.dispatcher.lock_backend_factory,
             audit_writer=audit,
+            repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
         )
 
     def ledger_rows(self, contribution_id):
