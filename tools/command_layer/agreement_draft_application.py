@@ -199,6 +199,7 @@ def build_agreement_draft_ci_application(
     audit_event_id_factory,
     id_factory,
     clock,
+    repository_bundle_factory=None,
 ):
     """Compose Agreement draft creation, party management and draft version creation."""
     for name, callback in (
@@ -209,7 +210,7 @@ def build_agreement_draft_ci_application(
         if not callable(callback):
             raise ValueError(f"{name} is required")
 
-    repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
+    repository_bundle_factory = repository_bundle_factory or SQLiteDomainRepositoryBundleFactory()
 
     def audit_writer(context, result):
         if not isinstance(result, AgreementMutation):
