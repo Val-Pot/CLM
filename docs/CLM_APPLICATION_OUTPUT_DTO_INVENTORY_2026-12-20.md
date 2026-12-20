@@ -155,3 +155,22 @@ It intentionally does not return participant comments. The ACL matrix explicitly
 The test asserts the complete decision fields and participant snapshot, including absence of comment and internal authorization fields. Raw UUID values remain internal CI read-model values; they still require explicit encoding and strict DTO validation before any JSON transport binding. This correction does not authorize a public DTO or MCP tool.
 
 CI evidence: commit `1a8cf73c8288d89ded07baa0bd63291efa0f6ae7`; run #549 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50600965260. The full workflow, including ProjectDecision Command/Query reference contracts and official MCP SDK protocol boundary tests, completed successfully.
+
+## 10. ProjectDecision mutation result and history verification
+
+The CI mutation reference was audited for transport-visible result leakage and consistency:
+
+- `_audit` is used only by the transactional audit writer and is removed by the fixture dispatcher wrapper. Tests now assert that acknowledgement and supersession results do not contain `_audit`, actor identity or permission metadata.
+- Same-outcome acknowledgement with a new request key now returns the same stable result shape as the initial acknowledgement, including the original `first_response_at`, with `changed=false` and no duplicate audit event.
+- Replaying the same request key and payload returns the stored result without a second mutation or audit write.
+- Opposite acknowledgement outcome retains the original first-response timestamp and records a separate historical response/audit event.
+- Supersession returns only the successor identifier and participant count; audit context remains internal.
+- ProjectDecision query reference tests now prove that a superseded predecessor remains visible alongside its successor, the predecessor retains its original participant snapshot, and the successor has a fresh snapshot.
+
+The query still scopes results to the authorized Project. Comments remain excluded from the query result because the ACL matrix does not establish comment visibility.
+
+CI evidence:
+- Acknowledgement result consistency and leakage tests: commit `bf201dc140624bcb90db1ebe8725c0b47392bb3d`; Run #550 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601157052.
+- Historical visibility and snapshot test: commit `9bbfc2565d0b74f6586f4562a6f670d6ec9ad39e`; Run #551 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601173060.
+
+This verifies the current SQLite CI reference only. It does not assert production transport DTO readiness or concurrency guarantees beyond the test fixture.
