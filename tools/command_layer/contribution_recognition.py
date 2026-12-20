@@ -308,19 +308,19 @@ class RecognizeContribution:
             if existing_total + pending_total > Decimal(source_row[0]):
                 raise CommandError("DOMAIN_INVARIANT", "active ContributionSource allocations exceed source value")
         for line_id, pending_total in pending_lines.items():
-                line_rows = uow.execute(
-                    """SELECT cs.allocated_value
-                       FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
-                       WHERE cs.shared_result_allocation_line_id=? AND c.status='ACTIVE'""",
-                    (line_id,),
-                ).fetchall()
-                existing_line_total = sum((Decimal(item[0]) for item in line_rows), Decimal(0))
-                line_row = uow.execute(
-                    "SELECT allocated_value FROM shared_result_allocation_lines WHERE shared_result_allocation_line_id=?",
-                    (line_id,),
-                ).fetchone()
-                if existing_line_total + pending_total > Decimal(line_row[0]):
-                    raise CommandError("DOMAIN_INVARIANT", "active ContributionSource allocations exceed allocation line")
+            line_rows = uow.execute(
+                """SELECT cs.allocated_value
+                   FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
+                   WHERE cs.shared_result_allocation_line_id=? AND c.status='ACTIVE'""",
+                (line_id,),
+            ).fetchall()
+            existing_line_total = sum((Decimal(item[0]) for item in line_rows), Decimal(0))
+            line_row = uow.execute(
+                "SELECT allocated_value FROM shared_result_allocation_lines WHERE shared_result_allocation_line_id=?",
+                (line_id,),
+            ).fetchone()
+            if existing_line_total + pending_total > Decimal(line_row[0]):
+                raise CommandError("DOMAIN_INVARIANT", "active ContributionSource allocations exceed allocation line")
 
         now = self._clock()
         uow.execute(
