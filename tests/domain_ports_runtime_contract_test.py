@@ -163,13 +163,13 @@ class ApplicationRuntimeContractTests(unittest.TestCase):
 
     def test_unlisted_request_is_denied_before_identity_resolution(self):
         runtime = build_application_runtime(self.config())
-        request = CommandRequest("not.enabled", b"\x01" * 16, {})
+        request = CommandRequest("not.enabled", bytes.fromhex("01890f3e7c017cc398c4dc0c0c07398f"), {})
         with self.assertRaises(CommandError) as failure:
             runtime.handle_command(request, object())
         self.assertEqual(failure.exception.code, "FORBIDDEN")
         self.assertEqual(self.identity.calls, 0)
 
-        query = QueryRequest("not.enabled", b"\x01" * 16, {})
+        query = QueryRequest("not.enabled", bytes.fromhex("01890f3e7c017cc398c4dc0c0c07398f"), {})
         with self.assertRaises(CommandError) as failure:
             runtime.handle_query(query, object())
         self.assertEqual(failure.exception.code, "FORBIDDEN")
