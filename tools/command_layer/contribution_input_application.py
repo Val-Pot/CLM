@@ -82,11 +82,9 @@ def build_contribution_input_ci_application(
         handler=create_own_handler,
         own_subject_only=True,
         subject_participant_id_resolver=lambda uow, actor, project_id: (
-            (row[0] if (row := uow.execute(
-                "SELECT project_participant_id FROM project_participants "
-                "WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL",
-                (project_id, actor.actor_user_id),
-            ).fetchone()) is not None else None)
+            (row[0] if (row := repository_bundle_factory.for_write(uow).memberships.get_active_participant(
+                project_id, actor.actor_user_id
+            )) is not None else None)
         ),
     )
     queries = (
