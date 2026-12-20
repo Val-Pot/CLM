@@ -1,0 +1,69 @@
+# CLM contribution lifecycle application composition
+
+Date: 2026-12-20  
+Scope: SQLite CI reference only.
+
+## Composed application
+
+`tools/command_layer/clm_contribution_lifecycle_application.py` now builds one
+frozen application surface from the existing ContributionInput slice and the
+implemented contribution lifecycle handlers.
+
+Registered command names:
+
+- `contribution_input.create_own`
+- `contribution_input.verify`
+- `acceptance.decide`
+- `contribution.recognize` (recognition and withdrawal operation)
+- `valuation.create` (valuation creation and withdrawal operation)
+- `evidence.attach_own`
+- `measurement.evidence.attach`
+- `ledger.adjust`
+
+Registered queries:
+
+- `contribution_input.list_own`
+- `contribution_input.list_project`
+
+Each command has a fixed permission code and a server-owned lock-plan
+resolver. The shared dispatcher applies the same project anchor, authorization,
+lock acquisition, Unit of Work, audit and commit pipeline. Review and Evidence
+parent visibility callbacks are explicit dependencies. Ledger posting uses a
+required immutable server-owned `LedgerPostingService` configuration.
+
+The audit writer dispatches by trusted handler result type and writes the
+existing domain audit event inside the same Unit of Work. An unknown result
+type fails closed; no command is silently accepted without its audit writer.
+
+## Important boundary
+
+The ACL permission codes are the existing manifest codes. This composition
+does not infer role grants or activate candidate ACL manifest entries.
+The injected command authorization resolver must resolve current approved
+server-side grants and membership facts. Query access remains separately
+resolved for own/project visibility.
+
+The application does not register project-decision test fixtures as production
+handlers, and does not claim complete coverage of the MVP catalogue. Project
+Decision has executable CI reference contracts but no reusable application
+handler module in the current source inventory. Agreement/Party lifecycle,
+WorkItem/WorkLog, profile lifecycle, Delegation lifecycle, review-stage reads,
+Ledger/Balance reads, and audit read/export remain outside this composition.
+
+## Tests
+
+`tests/clm_contribution_lifecycle_application_contract_test.py` verifies
+that all eight implemented commands and both existing queries are registered
+in frozen registries, and that unimplemented Agreement, WorkItem and
+Delegation commands remain unavailable.
+
+Existing domain contract tests continue to own the detailed successful and
+negative behavior of each handler, including self-review denial, parent
+visibility, immutable supersession, exact decimal allocation, ledger reversal,
+and atomic audit rollback.
+
+## Non-goals
+
+SQLite remains a CI reference only. This change does not create MySQL DDL,
+migrations, production adapters, public API routes, production MCP tools,
+role grants, or a PR.
