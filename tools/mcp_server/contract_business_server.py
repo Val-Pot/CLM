@@ -126,7 +126,8 @@ class RepaymentInput(StrictInput):
     settlement_id: Uuid7
 
 
-class SettlementConfirmInput(AgreementConfirmInput):
+class SettlementConfirmInput(StrictInput):
+    agreement_id: Uuid7
     settlement_id: Uuid7
 
 
