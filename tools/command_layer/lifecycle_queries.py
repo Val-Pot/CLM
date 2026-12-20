@@ -1,7 +1,7 @@
 """Read-only CI reference queries for review, measurement, contribution and ledger."""
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 
 from .core import CommandError
 from .query import ReadModel
@@ -201,26 +201,32 @@ def _read_balances(repo, project_id, entry_type_definitions, *, actor_user_id=No
         tuple(params),
     )
     totals = {}
-    for row in rows:
-        participant_id, balance_code, balance_name, entry_code = row[:4]
-        definition = entry_type_definitions.get(entry_code)
-        if definition is None or getattr(definition, "direction", None) not in (-1, 1):
-            raise CommandError("DOMAIN_INVARIANT", "LedgerEntry has no trusted EntryType direction")
-        quantity, unit, amount, currency = row[4:]
-        if quantity is not None:
-            kind, raw_value, unit_code = "QUANTITY", quantity, unit
-        elif amount is not None:
-            kind, raw_value, unit_code = "AMOUNT", amount, currency
-        else:
-            raise CommandError("DOMAIN_INVARIANT", "LedgerEntry has no value")
-        try:
-            value = Decimal(raw_value)
-        except (InvalidOperation, TypeError, ValueError) as exc:
-            raise CommandError("DOMAIN_INVARIANT", "LedgerEntry contains an invalid decimal") from exc
-        if not value.is_finite():
-            raise CommandError("DOMAIN_INVARIANT", "LedgerEntry contains a non-finite decimal")
-        key = (participant_id, balance_code, balance_name, kind, unit_code)
-        totals[key] = totals.get(key, Decimal(0)) + value * definition.direction
+    # Posting rules cap fractional scale at 18; this precision leaves ample
+    # headroom for exact aggregation of persisted CI decimal strings.
+    with localcontext() as decimal_context:
+        decimal_context.prec = 256
+        for row in rows:
+            participant_id, balance_code, balance_name, entry_code = row[:4]
+            definition = entry_type_definitions.get(entry_code)
+            if definition is None or getattr(definition, "direction", None) not in (-1, 1):
+                raise CommandError("DOMAIN_INVARIANT", "LedgerEntry has no trusted EntryType direction")
+            quantity, unit, amount, currency = row[4:]
+            if quantity is not None:
+                kind, raw_value, unit_code = "QUANTITY", quantity, unit
+            elif amount is not None:
+                kind, raw_value, unit_code = "AMOUNT", amount, currency
+            else:
+                raise CommandError("DOMAIN_INVARIANT", "LedgerEntry has no value")
+            if not isinstance(raw_value, str) or len(raw_value) > 128:
+                raise CommandError("DOMAIN_INVARIANT", "LedgerEntry decimal representation is invalid")
+            try:
+                value = Decimal(raw_value)
+            except (InvalidOperation, TypeError, ValueError) as exc:
+                raise CommandError("DOMAIN_INVARIANT", "LedgerEntry contains an invalid decimal") from exc
+            if not value.is_finite():
+                raise CommandError("DOMAIN_INVARIANT", "LedgerEntry contains a non-finite decimal")
+            key = (participant_id, balance_code, balance_name, kind, unit_code)
+            totals[key] = totals.get(key, Decimal(0)) + value * definition.direction
 
     return ReadModel({"balances": tuple({
         "project_participant_id": _hex(key[0]),
