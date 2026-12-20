@@ -178,6 +178,40 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
         contribution = self.recognize([self.source(self.input3, self.value3, "2.0000")])
         self.assertEqual(self.ledger_rows(contribution.contribution_id), [])
 
+    def test_posting_replay_is_rejected_even_after_config_version_changes(self):
+        contribution = self.recognize()
+        before = len(self.ledger_rows(contribution.contribution_id))
+        self.posting.config = LedgerPostingConfig(
+            version="ci-v2",
+            rules=[
+                LedgerPostingRule(
+                    self.rule_id, "SOURCE", "LABOR", "EARNED",
+                    "QUANTITY", "QUANTITY", "UNIT",
+                ),
+                LedgerPostingRule(self.rule2_id, "NONE"),
+            ],
+            entry_types=[
+                EntryTypeDefinition("EARNED", 1, "REVERSED"),
+                EntryTypeDefinition("REVERSED", -1, "EARNED"),
+            ],
+        )
+        with self.assertRaises(CommandError) as failure:
+            self.dispatcher.pipeline.execute(
+                actor=self.actor,
+                project_id=self.project,
+                permission_code="contribution.recognize",
+                project_ids=[self.project],
+                resources={"Contribution": [contribution.contribution_id]},
+                authorization_resolver=self.dispatcher.authorization_resolver,
+                lock_backend_factory=self.dispatcher.lock_backend_factory,
+                handler=lambda context: self.posting.post_recognized(
+                    context, contribution.contribution_id,
+                ),
+                audit_writer=lambda context, result: None,
+            )
+        self.assertEqual(failure.exception.code, "STATE_CONFLICT")
+        self.assertEqual(len(self.ledger_rows(contribution.contribution_id)), before)
+
     def test_contribution_supersession_reverses_old_posting_and_posts_successor_atomically(self):
         previous = self.recognize()
         old_entry_id = self.ledger_rows(previous.contribution_id)[0][0]
