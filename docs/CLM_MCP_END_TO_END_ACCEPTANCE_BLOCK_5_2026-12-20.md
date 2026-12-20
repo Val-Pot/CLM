@@ -41,7 +41,7 @@ The suite uses the official MCP SDK client over the actual Streamable HTTP ASGI 
 
 ## 3. What this suite can establish
 
-After the GitHub Actions run passes, it can establish that the tested CI/reference composition works for the concrete fixture operations and scenarios above. It can also establish that the catalog's deny-by-default state is preserved.
+The passing GitHub Actions run establishes that the tested CI/reference composition works for the concrete fixture operations and scenarios above. It can also establish that the catalog's deny-by-default state is preserved.
 
 It cannot establish:
 
@@ -72,6 +72,17 @@ The initial run #690 exposed a test-harness lifecycle defect: the SDK Streamable
 |---|---|
 | Acceptance suite committed | Implemented |
 | Workflow step committed | Implemented |
-| GitHub Actions execution | Pending |
+| Initial run #690 | Failed: reused single-lifecycle SDK session manager; corrected |
+| SQLite schema validation #691 | PASS — corrected lifecycle; imported fixture tests were also discovered |
+| SQLite schema validation #692 | PASS — focused acceptance suite: 10 tests |
+| SQLite CI Reference #199 | PASS |
+| SQLite CI Reference #201 | PASS |
 | Production readiness | Not established |
 | 24 production tools | Blocked / unpublished |
+
+CI links:
+- [SQLite schema validation #692](https://github.com/Val-Pot/CLM/actions/runs/50643321275)
+- [SQLite CI Reference #201](https://github.com/Val-Pot/CLM/actions/runs/50643321298)
+- [Earlier validation #691](https://github.com/Val-Pot/CLM/actions/runs/50643118642)
+- [Earlier SQLite CI Reference #199](https://github.com/Val-Pot/CLM/actions/runs/50643118736)
+- [Initial failed run #690, corrected in #691](https://github.com/Val-Pot/CLM/actions/runs/50642916964)
