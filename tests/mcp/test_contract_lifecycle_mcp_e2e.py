@@ -13,7 +13,7 @@ from tools.command_layer.contract_lifecycle_application import (
     WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
 )
-from tools.command_layer.core import ActorContext
+from tools.command_layer.core import ActorContext, CommandRequest
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.contract_business_application import create_ci_authenticated_contract_business_app
 from tests.contract_lifecycle_application_e2e_test import ContractLifecycleE2ETests, uid
@@ -86,6 +86,14 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
         version = str(uuid.UUID(bytes=self.fixture.version))
         work_item = str(uuid.UUID(bytes=self.fixture.work_item))
         obligation = str(uuid.UUID(bytes=self.fixture.obligation))
+        # Prove the same Core endpoint and grant fixture are healthy before
+        # exercising the authenticated MCP adapter. This probe uses a separate ID.
+        self.fixture.app.command_endpoint.handle(
+            CommandRequest("agreement.create", self.fixture.project, {
+                "agreement_id": uid(900), "agreement_type": "SERVICE",
+            }),
+            ActorContext(self.fixture.founder_user),
+        )
         async with AsyncExitStack() as stack:
             founder = await stack.enter_async_context(self.client("founder"))
             executor = await stack.enter_async_context(self.client("executor"))
