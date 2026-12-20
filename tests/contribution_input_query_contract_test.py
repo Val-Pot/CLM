@@ -9,6 +9,7 @@ from tools.command_layer.query import (
     QueryAccessFacts, QueryDefinition, QueryDispatcher, QueryRegistry, QueryRequest,
 )
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.contribution_input_query import (
     read_own_contribution_inputs, read_project_contribution_inputs,
 )
@@ -132,7 +133,7 @@ class ContributionInputQueryContractTests(unittest.TestCase):
         ))
         self.registry.freeze()
         self.dispatcher = QueryDispatcher(
-            self.registry, SQLiteReadOnlySessionFactory(self.path)
+            self.registry, SQLiteReadOnlySessionFactory(self.path), SQLiteDomainRepositoryBundleFactory()
         )
 
     def tearDown(self):

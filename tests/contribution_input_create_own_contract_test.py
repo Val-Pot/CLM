@@ -78,6 +78,7 @@ class CreateOwnContributionInputTests(unittest.TestCase):
         self.handler = CreateContributionInputForSelf(
             id_factory=iter((self.input_id, self.assignment_id, uid(12))).__next__,
             clock=lambda: NOW,
+            repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
         )
         self.registry = CommandRegistry()
         self.registry.register(CommandDefinition(

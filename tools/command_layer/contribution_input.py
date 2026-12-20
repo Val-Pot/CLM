@@ -5,42 +5,19 @@ import json
 from decimal import Decimal, InvalidOperation
 
 try:
-    from .core import CommandError, UnitOfWorkRepository, _is_pipeline_authorized_context
+    from .core import CommandError, _is_pipeline_authorized_context
+    from .domain_ports import RepositoryBundleFactory
+    from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 except ImportError:
-    from core import CommandError, UnitOfWorkRepository, _is_pipeline_authorized_context
+    from core import CommandError, _is_pipeline_authorized_context
+    from domain_ports import RepositoryBundleFactory
+    from sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 @dataclass(frozen=True)
 class ContributionInputCreated:
     contribution_input_id: bytes
     project_id: bytes
     project_participant_id: bytes
     submitted_by_user_id: bytes
-
-
-class ContributionInputRepository(UnitOfWorkRepository):
-    def create(self, *, contribution_input_id, project_id, project_participant_id,
-               contribution_type_id, input_kind, description, occurred_at,
-               submitted_at, submitted_by_user_id, parameters_json):
-        self.execute(
-            """INSERT INTO contribution_inputs
-               (contribution_input_id, project_id, project_participant_id,
-                agreement_contribution_rule_id, contribution_type_id, input_kind,
-                description, occurred_at, submitted_at, submitted_by_user_id,
-                status, parameters_json)
-               VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?)""",
-            (contribution_input_id, project_id, project_participant_id,
-             contribution_type_id, input_kind, description, occurred_at,
-             submitted_at, submitted_by_user_id, parameters_json),
-        )
-
-    def create_values(self, *, contribution_input_id, values):
-        for value_id, value, unit, value_role, currency_code in values:
-            self.execute(
-                """INSERT INTO contribution_input_values
-                   (contribution_input_value_id,contribution_input_id,value,
-                    unit,value_role,currency_code)
-                   VALUES(?,?,?,?,?,?)""",
-                (value_id, contribution_input_id, value, unit, value_role, currency_code),
-            )
 
 
 class CreateContributionInputForOther:
@@ -51,11 +28,12 @@ class CreateContributionInputForOther:
     Project, submitter, or Delegation.
     """
 
-    def __init__(self, *, id_factory, clock):
-        if not callable(id_factory) or not callable(clock):
-            raise ValueError("id_factory and clock are required")
+    def __init__(self, *, id_factory, clock, repository_bundle_factory):
+        if not callable(id_factory) or not callable(clock) or not isinstance(repository_bundle_factory, RepositoryBundleFactory):
+            raise ValueError("id_factory, clock and repository_bundle_factory are required")
         self._id_factory = id_factory
         self._clock = clock
+        self._repository_bundle_factory = repository_bundle_factory
 
     def __call__(self, context, payload):
         if not _is_pipeline_authorized_context(context):
@@ -127,100 +105,48 @@ class CreateContributionInputForOther:
                 raise CommandError("INVALID_REQUEST", "InputValue.currency_code must be text or null")
             parsed_values.append((raw_value, unit, value_role, currency_code))
 
-        uow = context.unit_of_work
-        target = uow.execute(
-            """SELECT project_participant_id FROM project_participants
-               WHERE project_id=? AND project_participant_id=?
-                 AND status='ACTIVE' AND left_at IS NULL""",
-            (context.project_id, target_id),
-        ).fetchone()
-        if target is None:
+        repositories = self._repository_bundle_factory.for_write(context.unit_of_work)
+        if not repositories.memberships.is_active_member(context.project_id, target_id):
             raise CommandError("NOT_FOUND", "active target ProjectParticipant was not found")
-        contribution_type = uow.execute(
-            "SELECT contribution_type_id FROM contribution_types WHERE contribution_type_id=? AND status='ACTIVE'",
-            (contribution_type_id,),
-        ).fetchone()
-        if contribution_type is None:
+        if repositories.contribution_inputs.get_active_contribution_type(contribution_type_id) is None:
             raise CommandError("DOMAIN_INVARIANT", "active ContributionType is required")
-        workspace = uow.execute(
-            "SELECT workspace_id FROM projects WHERE project_id=?",
-            (context.project_id,),
-        ).fetchone()
-        if workspace is None:
-            raise CommandError("NOT_FOUND", "Project was not found")
+        repositories.projects.get_workspace_id(context.project_id)
         submitted_at = self._clock()
-        profile_version = uow.execute(
-            """SELECT project_process_profile_version_id
-               FROM project_process_profile_versions
-               WHERE project_id=? AND valid_from<=?
-               ORDER BY valid_from DESC, version_no DESC
-               LIMIT 1""",
-            (context.project_id, submitted_at),
-        ).fetchone()
+        profile_version = repositories.contribution_inputs.get_effective_process_profile_version(context.project_id, submitted_at)
         if profile_version is None:
-            raise CommandError(
-                "DOMAIN_INVARIANT",
-                "an effective ProjectProcessProfileVersion is required",
-            )
+            raise CommandError("DOMAIN_INVARIANT", "an effective ProjectProcessProfileVersion is required")
         validated_values = []
         for raw_value, unit, value_role, currency_code in parsed_values:
-            role = uow.execute(
-                "SELECT dimension_kind FROM value_roles WHERE value_role=?",
-                (value_role,),
-            ).fetchone()
             dimension_code = unit if unit is not None else currency_code
-            unit_row = uow.execute(
-                "SELECT dimension_kind,is_currency FROM unit_codes WHERE unit_code=?",
-                (dimension_code,),
-            ).fetchone()
-            if role is None or unit_row is None or role[0] != unit_row[0]:
+            compatibility = repositories.contribution_inputs.get_value_role_and_unit_code(value_role, dimension_code)
+            if compatibility is None or compatibility[0] != compatibility[1]:
                 raise CommandError("DOMAIN_INVARIANT", "InputValue role and unit/currency are incompatible")
-            if (role[0] == "CURRENCY") != (currency_code is not None) or bool(unit_row[1]) != (currency_code is not None):
+            if (compatibility[0] == "CURRENCY") != (currency_code is not None) or bool(compatibility[2]) != (currency_code is not None):
                 raise CommandError("DOMAIN_INVARIANT", "InputValue currency representation is incompatible with its role")
             validated_values.append((raw_value, unit, value_role, currency_code))
-
         contribution_input_id = self._id_factory()
         assignment_id = self._id_factory()
         value_ids = [self._id_factory() for _ in validated_values]
         identifiers = [contribution_input_id, assignment_id, *value_ids]
         if any(not isinstance(identifier, bytes) or len(identifier) != 16 for identifier in identifiers):
             raise CommandError("INTERNAL_ERROR", "ID factory returned an invalid identifier")
-        ContributionInputRepository(uow).create(
-            contribution_input_id=contribution_input_id,
-            project_id=context.project_id,
-            project_participant_id=target_id,
-            contribution_type_id=contribution_type_id,
-            input_kind=input_kind.strip(),
-            description=description,
-            occurred_at=occurred_at,
-            submitted_at=submitted_at,
-            submitted_by_user_id=context.actor.actor_user_id,
-            parameters_json=parameters_json,
-        )
-        uow.execute(
-            """INSERT INTO contribution_input_profile_assignments
-               (contribution_input_profile_assignment_id,project_id,
-                contribution_input_id,project_process_profile_version_id,
-                valid_from,valid_to,assigned_by_user_id,reason)
-               VALUES(?,?,?,?,?,NULL,?,?)""",
-            (
-                assignment_id,
-                context.project_id,
-                contribution_input_id,
-                profile_version[0],
-                submitted_at,
-                context.actor.actor_user_id,
-                "Initial profile assignment at ContributionInput creation",
-            ),
-        )
-        ContributionInputRepository(uow).create_values(
-            contribution_input_id=contribution_input_id,
-            values=[
-                (value_id, value, unit, value_role, currency_code)
-                for value_id, (value, unit, value_role, currency_code)
-                in zip(value_ids, validated_values)
-            ],
-        )
+        repositories.contribution_inputs.create_input({
+            "id": contribution_input_id, "project_id": context.project_id,
+            "participant_id": target_id, "type_id": contribution_type_id,
+            "input_kind": input_kind.strip(), "description": description,
+            "occurred_at": occurred_at, "submitted_at": submitted_at,
+            "submitted_by_user_id": context.actor.actor_user_id, "parameters_json": parameters_json,
+        })
+        repositories.contribution_inputs.assign_process_profile({
+            "id": assignment_id, "project_id": context.project_id, "input_id": contribution_input_id,
+            "profile_version_id": profile_version[0], "valid_from": submitted_at,
+            "assigned_by_user_id": context.actor.actor_user_id,
+            "reason": "Initial profile assignment at ContributionInput creation",
+        })
+        repositories.contribution_inputs.add_input_values(contribution_input_id, tuple({
+            "id": value_id, "value": value, "unit": unit, "value_role": value_role,
+            "currency_code": currency_code,
+        } for value_id, (value, unit, value_role, currency_code) in zip(value_ids, validated_values)))
         result = ContributionInputCreated(
             contribution_input_id=contribution_input_id,
             project_id=context.project_id,
@@ -233,9 +159,10 @@ class CreateContributionInputForOther:
 class CreateContributionInputForSelf:
     """Register an immutable ContributionInput for the trusted Actor's own participation."""
 
-    def __init__(self, *, id_factory, clock):
+    def __init__(self, *, id_factory, clock, repository_bundle_factory):
+        self._repository_bundle_factory = repository_bundle_factory
         self._shared_creator = CreateContributionInputForOther(
-            id_factory=id_factory, clock=clock,
+            id_factory=id_factory, clock=clock, repository_bundle_factory=repository_bundle_factory,
         )
 
     def __call__(self, context, payload):
@@ -248,12 +175,8 @@ class CreateContributionInputForSelf:
                 "INVALID_REQUEST",
                 "own ContributionInput cannot select another ProjectParticipant",
             )
-        participant = context.unit_of_work.execute(
-            """SELECT project_participant_id FROM project_participants
-               WHERE project_id=? AND user_id=?
-                 AND status='ACTIVE' AND left_at IS NULL""",
-            (context.project_id, context.actor.actor_user_id),
-        ).fetchone()
+        repositories = self._repository_bundle_factory.for_write(context.unit_of_work)
+        participant = repositories.memberships.get_active_participant(context.project_id, context.actor.actor_user_id)
         if participant is None:
             raise CommandError("FORBIDDEN", "active own ProjectParticipant is required")
         own_payload = dict(payload)
@@ -267,23 +190,12 @@ def write_contribution_input_audit(context, result, *, audit_event_id_factory, c
         raise CommandError("FORBIDDEN", "pipeline-authorized context is required")
     if not isinstance(result, ContributionInputCreated):
         raise CommandError("INVALID_REQUEST", "ContributionInput result is required")
-    workspace = context.unit_of_work.execute(
-        "SELECT workspace_id FROM projects WHERE project_id=?",
-        (context.project_id,),
-    ).fetchone()
-    if workspace is None:
-        raise CommandError("NOT_FOUND", "Project was not found")
-    action_code = (
-        "CONTRIBUTION_INPUT_CREATED_FOR_OTHER"
-        if context.delegation_id is not None
-        else "CONTRIBUTION_INPUT_CREATED"
-    )
-    context.unit_of_work.execute(
-        """INSERT INTO audit_events
-           (audit_event_id, workspace_id, project_id, actor_user_id, action_code,
-            object_type, object_id, occurred_at, result, delegation_id)
-           VALUES (?, ?, ?, ?, ?, 'ContributionInput', ?, ?, 'SUCCESS', ?)""",
-        (audit_event_id_factory(), workspace[0], context.project_id,
-         context.actor.actor_user_id, action_code, result.contribution_input_id,
-         clock(), context.delegation_id),
-    )
+    repositories = SQLiteDomainRepositoryBundleFactory().for_write(context.unit_of_work)
+    workspace_id = repositories.projects.get_workspace_id(context.project_id)
+    action_code = "CONTRIBUTION_INPUT_CREATED_FOR_OTHER" if context.delegation_id is not None else "CONTRIBUTION_INPUT_CREATED"
+    repositories.audit.append_event({
+        "id": audit_event_id_factory(), "workspace_id": workspace_id, "project_id": context.project_id,
+        "actor_user_id": context.actor.actor_user_id, "action_code": action_code,
+        "object_type": "ContributionInput", "object_id": result.contribution_input_id,
+        "occurred_at": clock(), "result": "SUCCESS", "delegation_id": context.delegation_id,
+    })
