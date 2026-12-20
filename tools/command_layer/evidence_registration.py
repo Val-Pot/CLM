@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Mapping
 
-from .core import CommandError, _is_pipeline_authorized_context
+from .core import (AuthorizationGuard, CommandError, LockCoordinator, LockPlan,\n                   UnitOfWorkAccess, _is_pipeline_authorized_context)
 from .evidence_upload import UploadReceipt
 
 
@@ -16,6 +16,31 @@ class EvidenceRegistered:
     storage_provider: str
     size_bytes: int
     mime_type: str
+
+
+class EvidenceUploadAuthorizer:
+    """Short pre-staging authorization check using the shared ACL evaluator."""
+
+    def __init__(self, *, unit_of_work_factory, authorization_resolver,
+                 lock_backend_factory, guard=None):
+        if not callable(authorization_resolver) or not callable(lock_backend_factory):
+            raise ValueError("authorization and lock backend adapters are required")
+        self._uow_factory = unit_of_work_factory
+        self._authorization_resolver = authorization_resolver
+        self._lock_backend_factory = lock_backend_factory
+        self._guard = guard or AuthorizationGuard()
+        self._locks = LockCoordinator()
+
+    def __call__(self, actor, project_id):
+        with self._uow_factory.begin() as transaction:
+            uow = UnitOfWorkAccess(transaction)
+            backend = self._lock_backend_factory(uow)
+            plan = LockPlan.build([project_id])
+            self._locks.acquire_project_anchors(plan, backend)
+            facts = self._authorization_resolver(uow, actor, project_id, "evidence.upload")
+            self._guard.require(actor, project_id, "evidence.upload", facts,
+                                delegation_allowed=False)
+            transaction._commit()
 
 
 class RegisterEvidenceUpload:
