@@ -131,6 +131,9 @@ class PublishAgreementVersion:
         version = _agreement_version(context.unit_of_work, context.project_id, agreement_id, version_id)
         if version[0] != "DRAFT" or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only the current draft AgreementVersion can be published")
+        publisher = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        if publisher[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may publish an AgreementVersion")
         parties = context.unit_of_work.execute(
             "SELECT agreement_party_id,party_role FROM agreement_parties WHERE project_id=? AND agreement_id=?",
             (context.project_id, agreement_id),
@@ -494,6 +497,10 @@ def _agreement_lock(payload, actor, project_id):
         resources["CompensationObligation"] = [payload["obligation_id"]]
     if isinstance(payload, Mapping) and isinstance(payload.get("settlement_id"), bytes):
         resources["Settlement"] = [payload["settlement_id"]]
+    if isinstance(payload, Mapping) and isinstance(payload.get("income_event_id"), bytes):
+        resources["ProjectIncomeEvent"] = [payload["income_event_id"]]
+    if isinstance(payload, Mapping) and isinstance(payload.get("allocation_id"), bytes):
+        resources["RepaymentAllocation"] = [payload["allocation_id"]]
     return LockPlan.build([project_id], resources)
 
 
