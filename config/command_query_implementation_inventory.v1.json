@@ -227,6 +227,38 @@
       "source": "docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md",
       "symbol": "ProjectDecision transition rules",
       "notes": "Acknowledgement transitions, retry/idempotency semantics and successor-chain cardinality are not sufficiently approved; no mutation endpoint is exposed."
+    },
+    {
+      "id": "agreement.create",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/agreement_draft_application.py",
+      "symbol": "CreateAgreement",
+      "notes": "Creates a Project-scoped DRAFT Agreement under agreement.create and writes AuditEvent in the same Unit of Work."
+    },
+    {
+      "id": "agreement.party.add_remove",
+      "kind": "commands",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/agreement_draft_application.py",
+      "symbol": "AddAgreementParty; RemoveAgreementParty",
+      "notes": "Draft-only AgreementParty membership; target must be an active ProjectParticipant in the same Project; mutation denied once a non-DRAFT version exists; audit is atomic."
+    },
+    {
+      "id": "agreement.version.create_draft",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/agreement_draft_application.py",
+      "symbol": "CreateAgreementDraftVersion",
+      "notes": "Creates sequential DRAFT AgreementVersion with explicit validity dates, both agreed text representations, server-computed SHA-256 hashes, author, timestamp and change reason."
+    },
+    {
+      "id": "agreement.read_publish_confirm",
+      "kind": "command_query",
+      "status": "not_implemented_policy_gate",
+      "source": "docs/CLM_ACL_COMMAND_MATRIX_MVP.md",
+      "symbol": "Agreement visibility and consent lifecycle",
+      "notes": "Agreement read visibility remains a policy gap; publication requires party confirmations but physical consent persistence/transition is not implemented here. No read or publish endpoint is exposed."
     }
   ],
   "global_findings": [
@@ -237,6 +269,7 @@
     "The SQLite CI application now composes the implemented ContributionInput, Verification, Acceptance, Recognition, Valuation, Evidence upload registration/attachment, Measurement Evidence attachment, and Ledger adjustment commands with two existing ContributionInput queries; this is a lifecycle slice, not the full MVP catalogue.",
     "Project-scoped review, measurement and contribution/source/valuation read models plus own/project LedgerEntry history reads are implemented and registered in the composed CI application; derived Balance aggregation remains a separate read-model gap.",
     "Own/project LedgerEntry and derived Balance queries now use trusted server-owned EntryType direction and Decimal arithmetic, with reversals included and unknown EntryTypes rejected.",
-    "ProjectDecision create and project-list operations are now registered in a dedicated frozen CI application slice with independent create/view permissions, same-Project active participant snapshot validation, and atomic AuditEvent writing; acknowledgement and supersession mutations remain intentionally unavailable."
+    "ProjectDecision create and project-list operations are now registered in a dedicated frozen CI application slice with independent create/view permissions, same-Project active participant snapshot validation, and atomic AuditEvent writing; acknowledgement and supersession mutations remain intentionally unavailable.",
+    "Agreement draft lifecycle CI reference now composes Agreement creation, draft-only AgreementParty add/remove, and AgreementVersion draft creation through the shared CommandDispatcher with explicit agreement.create/agreement.edit_draft permissions and atomic AuditEvent writes. Agreement read, party confirmation, publication, AgreementTerm/ContributionRule editing, and termination remain outside this slice."
   ]
 }
