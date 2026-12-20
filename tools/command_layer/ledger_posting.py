@@ -255,17 +255,7 @@ class LedgerPostingService:
         _context(context)
         uow = context.unit_of_work
         source_rows = uow.execute(
-            """SELECT DISTINCT COALESCE((
-                 SELECT ra.agreement_contribution_rule_id
-                 FROM contribution_input_rule_assignments ra
-                 WHERE ra.project_id=i.project_id
-                   AND ra.contribution_input_id=i.contribution_input_id
-                   AND NOT EXISTS (
-                     SELECT 1 FROM contribution_input_rule_assignments nx
-                     WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
-                   )
-                 LIMIT 1
-               ),i.agreement_contribution_rule_id)
+            """SELECT DISTINCT i.agreement_contribution_rule_id
                FROM contribution_sources cs
                JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
                WHERE cs.contribution_id=?""", (contribution_id,)
@@ -344,17 +334,7 @@ class LedgerPostingService:
             raise CommandError("DOMAIN_INVARIANT", "posting requires an active Contribution in this Project")
         sources = uow.execute(
             """SELECT cs.contribution_source_id,cs.allocated_value,cs.unit,
-                      COALESCE((
-                 SELECT ra.agreement_contribution_rule_id
-                 FROM contribution_input_rule_assignments ra
-                 WHERE ra.project_id=i.project_id
-                   AND ra.contribution_input_id=i.contribution_input_id
-                   AND NOT EXISTS (
-                     SELECT 1 FROM contribution_input_rule_assignments nx
-                     WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
-                   )
-                 LIMIT 1
-               ),i.agreement_contribution_rule_id),i.occurred_at,v.value_role
+                      i.agreement_contribution_rule_id,i.occurred_at,v.value_role
                FROM contribution_sources cs
                JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
                LEFT JOIN contribution_input_values v
