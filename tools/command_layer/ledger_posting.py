@@ -139,6 +139,13 @@ class LedgerPostingService:
         value = self._id()
         return _id(value, "generated identifier")
 
+    def requires_valuation(self, rule_ids):
+        return any(
+            self.config.rules.get(rule_id) is not None
+            and self.config.rules[rule_id].mode == "VALUATION"
+            for rule_id in rule_ids
+        )
+
     def _balance_id(self, uow, code):
         row = uow.execute("SELECT balance_type_id,status FROM balance_types WHERE code=?", (code,)).fetchone()
         if row is None or row[1] != "ACTIVE":
