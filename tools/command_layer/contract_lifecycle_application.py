@@ -1011,7 +1011,8 @@ def build_contract_lifecycle_ci_application(
                 result.action_code, result.object_type, result.object_id, result.agreement_id,
             )
             return _write_audit(
-                context, mutation, audit_event_id_factory=audit_event_id_factory, clock=clock,
+                context, mutation, repository_bundle_factory=repository_bundle_factory,
+                audit_event_id_factory=audit_event_id_factory, clock=clock,
             )
         raise CommandError("INTERNAL_ERROR", "no audit writer for contract command result")
 
