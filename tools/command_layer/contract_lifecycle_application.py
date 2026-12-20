@@ -451,22 +451,20 @@ class AcceptContractWork:
             "UPDATE contribution_inputs SET status='ACCEPTED' WHERE contribution_input_id=?",
             (input_id,),
         )
+        work_item_id = context.unit_of_work.execute(
+            "SELECT work_item_id FROM work_logs WHERE contribution_input_id=?",
+            (input_id,),
+        ).fetchone()[0]
         pending = context.unit_of_work.execute(
             """SELECT COUNT(*) FROM work_logs wl
                JOIN contribution_inputs ci ON ci.contribution_input_id=wl.contribution_input_id
                WHERE wl.work_item_id=? AND ci.status<>'ACCEPTED'""",
-            (context.unit_of_work.execute(
-                "SELECT work_item_id FROM work_logs WHERE contribution_input_id=?",
-                (input_id,),
-            ).fetchone()[0],),
+            (work_item_id,),
         ).fetchone()[0]
         if pending == 0:
             context.unit_of_work.execute(
                 "UPDATE work_items SET status='COMPLETED' WHERE work_item_id=? AND project_id=?",
-                (context.unit_of_work.execute(
-                    "SELECT work_item_id FROM work_logs WHERE contribution_input_id=?",
-                    (input_id,),
-                ).fetchone()[0], context.project_id),
+                (work_item_id, context.project_id),
             )
         return result
 
