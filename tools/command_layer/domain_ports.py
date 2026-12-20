@@ -216,9 +216,18 @@ class AuditRepository(Protocol):
 
 @runtime_checkable
 class AuthorizationRepository(Protocol):
-    def resolve_command_facts(self, actor_user_id: bytes, project_id: bytes, permission_code: str) -> Any: ...
-    def resolve_query_facts(self, actor_user_id: bytes, project_id: bytes, permission_code: str) -> Any: ...
-    def resolve_delegation(self, actor_user_id: bytes, project_id: bytes, permission_code: str, object_id: bytes | None) -> Any: ...
+    """Resolve current authorization facts from trusted persistence state."""
+    def resolve_command_facts(
+        self, actor_user_id: bytes, project_id: bytes, permission_code: str, *, now: str
+    ) -> Any: ...
+    def resolve_query_facts(
+        self, actor_user_id: bytes, project_id: bytes, permission_code: str, *, now: str
+    ) -> Any: ...
+    def resolve_delegation(
+        self, actor_user_id: bytes, project_id: bytes, permission_code: str,
+        delegation_id: bytes, subject_participant_id: bytes,
+        object_type: str | None, object_id: bytes | None, *, now: str
+    ) -> Any: ...
 
 
 @runtime_checkable

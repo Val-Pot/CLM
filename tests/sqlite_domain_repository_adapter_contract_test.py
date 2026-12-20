@@ -176,14 +176,14 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             bundle = SQLiteDomainRepositoryBundleFactory().for_write(uow)
             self.assertIsInstance(bundle.authorization, AuthorizationRepository)
             facts = bundle.authorization.resolve_command_facts(
-                self.user, self.project, "evidence.view"
+                self.user, self.project, "evidence.view", now=NOW
             )
             self.assertTrue(facts.direct_grant_valid)
             self.assertEqual(facts.grant_permission_code, "evidence.view")
             denied = bundle.authorization.resolve_command_facts(
-                self.user, self.project, "project.view"
+                self.user, self.project, "project.view", now=NOW
             )
-            self.assertFalse(denied.direct_grant_valid)
+            self.assertIsNone(denied)
             uow._commit()
 
     def test_lock_adapter_is_transaction_bound_and_validates_targets(self):
@@ -243,6 +243,32 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
         session.close()
         with self.assertRaises(CommandError):
             SQLiteDomainRepositoryBundleFactory().for_read(session)
+
+
+    def test_sqlite_lock_port_validates_project_and_typed_resource_targets(self):
+        uow = SQLiteUnitOfWork(self.db)
+        with uow:
+            bundle = SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            self.assertIsInstance(bundle.locks, LockRepository)
+            bundle.locks.lock_project_anchor(self.project)
+            bundle.contribution_inputs.create_input({
+                "id": self.input_id, "project_id": self.project,
+                "participant_id": self.participant, "type_id": self.type_id,
+                "input_kind": "WORK_RESULT", "description": "lock target",
+                "occurred_at": None, "submitted_at": NOW,
+                "submitted_by_user_id": self.user, "parameters_json": "{}",
+            })
+            bundle.locks.lock_resource("ContributionInput", self.input_id)
+            with self.assertRaises(CommandError) as missing:
+                bundle.locks.lock_project_anchor(uid(90))
+            self.assertEqual(missing.exception.code, "NOT_FOUND")
+            with self.assertRaises(CommandError) as unknown:
+                bundle.locks.lock_resource("UnknownResource", self.input_id)
+            self.assertEqual(unknown.exception.code, "INVALID_REQUEST")
+            with self.assertRaises(CommandError) as absent:
+                bundle.locks.lock_resource("ContributionInput", uid(91))
+            self.assertEqual(absent.exception.code, "NOT_FOUND")
+            uow._commit()
 
 
 if __name__ == "__main__":

@@ -119,7 +119,7 @@ A port's existence does not make an operation production-ready. For each operati
 | Domain repository protocol catalogue | Defined |
 | Write/read bundle contracts | Defined |
 | RepositoryBundleFactory contract | Defined |
-| Concrete SQLite domain repository bundle | CI reference adapters now cover Project, Membership, ContributionInput, Evidence, Agreement, Review, Contribution, Valuation, Ledger, Audit, Authorization and Lock. |
+| Concrete SQLite domain repository bundle | SQLite CI adapters are present for the listed ports, including Authorization and Lock; remaining unrelated vertical slices are not migrated. |
 | Migration of current handlers to domain ports | Review, Contribution, Valuation and Ledger lifecycle handlers and their read models are migrated; other SQL-backed handlers remain outside this tranche. |
 | Production persistence adapter | Not implemented |
 | Trusted identity resolver interface | Defined |
@@ -139,6 +139,8 @@ A port's existence does not make an operation production-ready. For each operati
 - [x] Ports and runtime have no database-driver dependency.
 - [x] Review, Contribution, Valuation and Ledger lifecycle handlers migrated to repository ports.
 - [x] Concrete SQLite reference adapters and read-only projections implemented for those four lifecycle ports.
+- [x] SQLite CI Authorization adapter resolves only explicitly approved ACL grants and rechecks persisted delegation use.
+- [x] SQLite CI Lock adapter validates Project anchors and typed resource targets; SQLite BEGIN IMMEDIATE remains a coarse database-writer lock, not row-level or production locking.
 - [ ] Remaining SQL-backed handlers migrated to domain ports.
 - [ ] Production persistence and identity adapters implemented.
 - [ ] Production transport deployed.
@@ -163,17 +165,18 @@ The Review, Contribution, Valuation and Ledger lifecycle command modules no long
 
 Contract tests cover the four write ports, read-only capability separation, handler SQL-boundary checks and shared UnitOfWork rollback of business and audit writes. These tests are committed and the full SQLite CI validation workflow passed on the current PR head. The run includes the new lifecycle adapter contracts, Review and Recognition/Valuation command contracts, and Ledger posting/correction contracts.
 
-**Remaining gaps:** AuthorizationRepository and LockRepository are still not implemented as SQLite domain adapters. Other command/query vertical slices may still use the legacy SQL-capable UnitOfWork/read-session path. SQLite remains a CI reference only. No MySQL schema, adapter, transaction or concurrency work is included.
+**Remaining gaps:** Other command/query vertical slices may still use the legacy SQL-capable UnitOfWork/read-session path. SQLite remains a CI reference only. No MySQL schema, adapter, transaction or concurrency work is included.
 
 
-## 10. Authorization and Lock SQLite adapter tranche — 2026-12-20
+## 10. SQLite lock adapter — CI reference only
 
-Implemented `SQLiteAuthorizationRepository` and `SQLiteLockRepository` in the CI reference bundle.
+The write bundle now exposes `SQLiteLockRepository`. It validates Project anchors and typed resource targets against the canonical SQLite fixture while the command UnitOfWork is active. The actual SQLite exclusion remains the adapter's existing `BEGIN IMMEDIATE`; the port methods do not claim row-level locks and do not emulate production `SELECT ... FOR UPDATE`. A contract test covers valid targets, missing targets and unknown resource types. At that point Authorization was deliberately unimplemented; Section 11 records the subsequent adapter. Candidate ACL role mappings must not be treated as approved grants.
 
-- Authorization facts are loaded from persisted User, ProjectParticipant, ProjectRoleAssignment and Workspace membership/role records. The resolver activates only role-to-permission mappings explicitly approved in `config/acl/acl-manifest.v1.json`; candidate mappings remain denied.
-- Direct command and query facts are returned as the existing `AuthorizationFacts` contract. Delegation resolution checks the persisted delegation, delegate/delegator activity, finite validity interval, exact Project/permission/object scope, and whether the delegator still holds the permission directly.
-- Lock requests use the existing canonical resource order and a fixed resource-to-table mapping. Project/resource targets are validated inside the active UnitOfWork.
-- SQLite `BEGIN IMMEDIATE` is still a database-wide write reservation, not a row-level lock proof. The adapter is CI/reference only and does not establish production concurrency semantics.
-- Read bundles expose the authorization read capability but do not expose lock/write capabilities.
 
-Contract tests cover approved-vs-unapproved direct grants, write/read bundle exposure and lock target validation. Remaining work in this architecture tranche is migration of the remaining SQL-backed command/query vertical slices. Production identity and persistence adapters remain separate, and no MySQL work is included.
+## 11. SQLite authorization adapter — CI reference only
+
+The repository bundle now binds SQLiteAuthorizationRepository to the active write UnitOfWork and to the read-only session for query-side fact resolution. The adapter uses the approved-grant resolver and reads current User, ProjectParticipant, Workspace membership and role-assignment state from the canonical SQLite fixture. Candidate ACL mappings remain denied; only entries in approval_policy.approved_grants can resolve.
+
+The authorization port requires an explicit UTC now value for direct command/query facts. Delegation resolution additionally requires the persisted delegation ID and exact subject/object target. Each use re-reads the persisted delegation and checks the delegator's current direct approved permission in the same active write transaction. The current ACL manifest has no approved contribution_input.create_for_other direct grant, so delegated use correctly remains denied until that grant is explicitly approved. This adapter does not approve or seed ACL policy.
+
+Tests cover approved versus candidate grants, expiry, read-only query resolution and fail-closed delegated use. This remains a SQLite CI adapter, not a production identity or persistence implementation.
