@@ -30,9 +30,12 @@ They verify:
 - missing transport scope is rejected before either endpoint is invoked;
 - the CI server registers only the four existing `ci_test.*` probes.
 
-The endpoint doubles isolate this transport-composition contract. Existing Core
-and application tests remain responsible for proving SQLite command transactions,
-ACL evaluation, query authorization and read-only repository behavior.
+The suite also reuses the repository's real SQLite MCP application fixture to
+exercise the new composition root with actual CommandEndpoint and QueryEndpoint
+instances, real registered handlers, ACL resolvers, Unit of Work, audit writer,
+and read-only query session. It verifies the command write and audit row in SQLite
+and the query ReadModel returned through MCP. Endpoint doubles remain in the smaller
+composition-isolation tests.
 
 ## Boundaries retained
 
