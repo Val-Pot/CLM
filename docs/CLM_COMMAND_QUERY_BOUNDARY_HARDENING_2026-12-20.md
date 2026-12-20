@@ -41,3 +41,22 @@ Existing command handlers continue to receive Mapping/dict and list-compatible v
 - Full SQLite CI command: `python -m unittest discover -s tests -p "*_test.py" -v`.
 - Result: **231 tests passed**.
 - The following docs-only commit records this evidence; it does not change the tested code.
+
+## Frozen CommandRegistry allow-list
+
+The same audit found a second allow-list integrity issue: CommandRegistry used a conventionally private mutable dictionary. Although registration was blocked after freeze, code holding the registry could still mutate that dictionary directly.
+
+Implemented:
+- CommandRegistry now stores definitions in a name-mangled private field.
+- `freeze()` replaces the mutable build-time dictionary with a read-only mapping snapshot.
+- `get()` fails closed until the registry is frozen, matching QueryRegistry behavior.
+- A read-only `definitions` view supports controlled introspection without exposing mutation.
+- Ledger Posting test setup now uses the read-only definitions view.
+
+Regression coverage verifies that:
+- the old mutable `_definitions` attribute is not exposed;
+- the definitions view rejects assignment after freeze;
+- registration remains blocked after freeze;
+- lookup before freeze is rejected.
+
+The allow-list remains explicit and fixed for the lifetime of the frozen registry.
