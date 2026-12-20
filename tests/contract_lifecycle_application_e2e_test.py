@@ -86,7 +86,8 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.version = uid(31)
         self.work_item = uid(32)
         self.obligation = uid(33)
-        self._prepare_published_agreement()
+        if getattr(self, 'prepare_agreement', True):
+            self._prepare_published_agreement()
 
     def tearDown(self):
         self.db.close()
