@@ -82,8 +82,12 @@ class ProjectIncomeEvent:
         _nonempty(self.project_id, "project_id")
         if not isinstance(self.currency, str) or len(self.currency) != 3 or not self.currency.isascii() or not self.currency.isupper():
             raise EconomicRuleError("currency must be a three-letter uppercase code")
-        object.__setattr__(self, "income_amount", money(self.income_amount))
-        object.__setattr__(self, "eligible_expenses", money(self.eligible_expenses))
+        income = money(self.income_amount)
+        expenses = money(self.eligible_expenses)
+        if income < ZERO or expenses < ZERO:
+            raise EconomicRuleError("income and eligible expenses cannot be negative")
+        object.__setattr__(self, "income_amount", income)
+        object.__setattr__(self, "eligible_expenses", expenses)
 
     @property
     def net_operating_income(self) -> Decimal:
@@ -184,7 +188,9 @@ def calculate_repayment_allocation(
     cap = (income_event.positive_operating_income * policy.allocation_rate).quantize(
         CENT, rounding=ROUND_HALF_UP
     )
-    return max(ZERO, cap - reserved)
+    if reserved > cap:
+        raise EconomicRuleError("existing allocations exceed the policy cap for this income event")
+    return cap - reserved
 
 
 def create_settlement(
