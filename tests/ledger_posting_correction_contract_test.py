@@ -2,7 +2,7 @@
 import unittest
 
 from tests.contribution_recognition_command_contract_test import (
-    RecognitionValuationTests, uid,
+    RecognitionValuationTests, uid, NOW,
 )
 from tools.command_layer.core import CommandDefinition, CommandDispatcher, CommandRegistry, CommandError
 from tools.command_layer.contribution_recognition import RecognizeContribution
