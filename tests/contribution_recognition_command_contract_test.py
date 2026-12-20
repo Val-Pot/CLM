@@ -349,6 +349,22 @@ class RecognitionValuationTests(unittest.TestCase):
                 "supersedes_valuation_id": first.contribution_valuation_id,
             })
 
+    def test_valuation_basis_or_unit_change_starts_a_separate_series(self):
+        contribution = self.recognize()
+        first = self.dispatch("valuation.create", {
+            "contribution_id": contribution.contribution_id, "amount": "12.50",
+            "currency_or_unit": "USD", "valuation_basis": "AGREED",
+        })
+        second = self.dispatch("valuation.create", {
+            "contribution_id": contribution.contribution_id, "amount": "10.00",
+            "currency_or_unit": "EUR", "valuation_basis": "MARKET",
+        })
+        self.assertNotEqual(first.contribution_valuation_id, second.contribution_valuation_id)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM contribution_valuations WHERE contribution_id=? AND status='ACTIVE'",
+            (contribution.contribution_id,),
+        ).fetchone()[0], 2)
+
     def test_valuation_withdrawal_and_audit_rollback(self):
         contribution = self.recognize()
         valuation = self.dispatch("valuation.create", {
