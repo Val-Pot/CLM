@@ -2,7 +2,7 @@
 
 Date: 2026-12-20  
 Branch: `mcp/contract-e2e`  
-Status: persistence reference implemented; application/MCP vertical integration remains open.
+Status: completed and superseded by the Core/MCP vertical integration and final E2E acceptance recorded in Blocks 8–9.
 
 ## Scope completed in this continuation
 
@@ -58,3 +58,19 @@ The extension is intentionally isolated from `db/sqlite/schema.sql`. It is a CI 
 ## Next implementation boundary
 
 The next large block must move these persistence operations behind typed Core commands and queries, derive Founder/Executor party role from trusted ActorContext plus AgreementParty membership, enforce authorization and project locking, append standard audit events, and compose them with the existing Agreement and Contribution application surfaces. Only after that should the MCP tools be registered in a CI-only MCP server and tested via Streamable HTTP as one contract lifecycle.
+
+
+## Subsequent implementation — Core vertical slice completed
+
+The limitations above describe the state at the initial persistence-only checkpoint. They were closed in the subsequent implementation:
+
+- Typed Core commands now cover Agreement version consent/publication, version-bound contribution rules and repayment policy, WorkItem creation/completion, WorkLog recording, Verification, Acceptance, Recognition, CompensationObligation, income events, repayment allocation, bilateral Settlement confirmation and guarded Agreement closure.
+- Four authorized bounded read models are exposed through the Core QueryEndpoint.
+- WorkLog recording links a ContributionInput to the matching AgreementVersion ContributionRule; WorkItem completion is explicit and requires all logged work to be accepted.
+- Agreement closure requires zero outstanding principal, no pending Settlement or allocation, and no unresolved WorkItem.
+- Core lifecycle and authorized readback are tested through the unified application composition.
+- The same complete business scenario is now driven through fixed operation-specific MCP tools and read back through MCP queries.
+
+See:
+- `docs/CLM_MCP_CONTRACT_BUSINESS_ADAPTER_BLOCK_8_2026-12-20.md`
+- `docs/CLM_CONTRACT_E2E_BLOCK_9_FINAL_ACCEPTANCE_2026-12-20.md`
