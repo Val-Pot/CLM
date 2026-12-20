@@ -11,6 +11,7 @@ from types import MappingProxyType
 from typing import Iterable, Mapping
 
 from .persistence import UnitOfWork, UnitOfWorkAccess, UnitOfWorkFactory
+from .immutable import freeze_value
 import uuid
 
 
@@ -419,7 +420,7 @@ class CommandRequest:
         object.__setattr__(self, "project_id", canonical_uuid_bytes(self.project_id))
         if not isinstance(self.payload, Mapping):
             raise CommandError("INVALID_REQUEST", "command payload must be a mapping")
-        object.__setattr__(self, "payload", MappingProxyType(dict(self.payload)))
+        object.__setattr__(self, "payload", freeze_value(dict(self.payload)))
 
 
 @dataclass(frozen=True)
