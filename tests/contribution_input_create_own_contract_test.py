@@ -31,7 +31,7 @@ class CreateOwnContributionInputTests(unittest.TestCase):
         self.db = sqlite3.connect(Path(self.temp.name) / "create-own.sqlite")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(DDL)
-        self.workspace, self.project = uid(1), uid(2)
+        self.workspace, self.project, self.other_project = uid(1), uid(2), uid(20)
         self.actor_id, self.other_user = uid(3), uid(4)
         self.actor_pp, self.other_pp = uid(5), uid(6)
         self.type_id, self.profile_version = uid(7), uid(8)
@@ -43,6 +43,10 @@ class CreateOwnContributionInputTests(unittest.TestCase):
         self.db.execute(
             "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
             (self.project, self.workspace, "CI", "ACTIVE", NOW),
+        )
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (self.other_project, self.workspace, "Other", "ACTIVE", NOW),
         )
         for user in (self.actor_id, self.other_user):
             self.db.execute(
@@ -202,6 +206,25 @@ class CreateOwnContributionInputTests(unittest.TestCase):
             self.assertEqual(
                 self.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0, table
             )
+
+    def test_create_own_is_denied_when_actor_targets_another_project(self):
+        request = self.request()
+        foreign_request = CommandRequest(
+            "contribution_input.create_own", self.other_project, request.payload,
+        )
+        with self.assertRaises(CommandError) as failure:
+            self.dispatch(foreign_request)
+        self.assertEqual(failure.exception.code, "FORBIDDEN")
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM contribution_inputs").fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM audit_events WHERE action_code='CONTRIBUTION_INPUT_CREATED'"
+            ).fetchone()[0],
+            0,
+        )
 
 
 class _NoopLocks:
