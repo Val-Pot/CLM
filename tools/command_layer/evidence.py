@@ -69,6 +69,14 @@ class AttachEvidenceToOwnInput:
         if evidence[0] != context.actor.actor_user_id:
             raise CommandError("FORBIDDEN", "own Evidence is required")
 
+        existing = uow.execute(
+            """SELECT 1 FROM contribution_input_evidence
+               WHERE contribution_input_id=? AND evidence_id=?""",
+            (input_id, evidence_id),
+        ).fetchone()
+        if existing is not None:
+            raise CommandError("STATE_CONFLICT", "Evidence is already attached to this Input")
+
         link_id = self._id_factory()
         if not isinstance(link_id, bytes) or len(link_id) != 16:
             raise CommandError("INTERNAL_ERROR", "ID factory returned an invalid identifier")
