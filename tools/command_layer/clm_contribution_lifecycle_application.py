@@ -212,7 +212,7 @@ def build_clm_contribution_lifecycle_ci_application(
             name=EVIDENCE_ATTACH, permission_code=EVIDENCE_ATTACH,
             lock_plan_resolver=_evidence_lock, handler=evidence_attach,
             own_subject_only=True,
-            subject_participant_id_resolver=lambda uow, actor, project_id: (
+            subject_participant_id_resolver=lambda uow, payload, actor, project_id: (
                 (row[0] if (row := uow.execute(
                     "SELECT project_participant_id FROM project_participants "
                     "WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL",
