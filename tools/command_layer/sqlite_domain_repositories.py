@@ -319,12 +319,12 @@ class SQLiteAuditRepository(_WriteBase, AuditRepository):
         self._write(
             """INSERT INTO audit_events
                (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-                object_type,object_id,occurred_at,result,delegation_id)
-               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                object_type,object_id,occurred_at,result,delegation_id,context_reference)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
             (event["id"], event["workspace_id"], event["project_id"],
              event["actor_user_id"], event["action_code"], event["object_type"],
              event["object_id"], event["occurred_at"], event["result"],
-             event.get("delegation_id")),
+             event.get("delegation_id"), event.get("context_reference")),
         )
 
 
