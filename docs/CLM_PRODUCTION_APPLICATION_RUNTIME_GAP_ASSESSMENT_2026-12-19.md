@@ -423,3 +423,11 @@ Nested Evidence metadata is now returned by the existing own-Input and Project-I
 Composite Project-scoped FKs and pair uniqueness are covered by tests for cross-Project and duplicate links. Full workflow CI #563 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602729083.
 
 This does not implement upload or content delivery. PT-07 file-size/MIME rules and the protected storage service contract are unresolved. The future upload must validate actual bytes and MIME outside the retryable DB transaction, then register metadata using a trusted storage receipt. Own Evidence attachment, MeasurementEvidence attachment and `evidence.view` content delivery remain unimplemented. No schema, migration, seed or production allow-list changes were made. See `docs/CLM_EVIDENCE_CI_BOUNDARY_AUDIT_2026-12-20.md`.
+
+## 19. Own Evidence attachment CI reference
+
+Implemented a CI-only `evidence.attach_own` handler. It verifies trusted Actor ownership of both ContributionInput and Evidence, active ProjectParticipant status, same-Project scope and absence of an existing link. Delegated attachment is denied. Link insertion and AuditEvent are one transaction; duplicate link is a safe state conflict.
+
+Full CI #566 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602919864.
+
+Remaining Evidence gaps: binary upload/storage service and PT-07 MIME/size policy; separate MeasurementEvidence attachment; binary content retrieval with per-request `evidence.view` and short-lived link; candidate role grants for upload/own attach. No production DTO, MCP tool, allow-list, schema, migration or seed change.
