@@ -174,3 +174,28 @@ CI evidence:
 - Historical visibility and snapshot test: commit `9bbfc2565d0b74f6586f4562a6f670d6ec9ad39e`; Run #551 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601173060.
 
 This verifies the current SQLite CI reference only. It does not assert production transport DTO readiness or concurrency guarantees beyond the test fixture.
+
+## 11. ContributionInput command boundary and initial profile assignment
+
+Audited the current CI implementation in `tools/command_layer/contribution_input.py` and its delegated-command tests against ACL sections 2.27, 2.28, 2.37 and 2.53.4 and the MVP command/query catalogue.
+
+Correction made:
+- `CreateContributionInputForOther` now resolves the latest `ProjectProcessProfileVersion` whose `valid_from` is not later than the command's `submitted_at`.
+- It creates the initial `ContributionInputProfileAssignment` in the same UnitOfWork transaction as the ContributionInput and success AuditEvent.
+- The assignment records the actual trusted Actor as `assigned_by_user_id`, uses the submission timestamp as `valid_from`, and records an explicit initial-assignment reason.
+- If no effective profile exists, the command fails closed with `DOMAIN_INVARIANT`; no Input, assignment or success audit event is committed.
+- Tests cover assignment persistence, absence of partial writes when no effective profile exists, and selection of the latest effective version while ignoring a future version.
+
+CI evidence:
+- Commit `a5903666f75e43cd5fe5459f9aacae87b501e71c`; Run #553 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601413628.
+- Commit `a2c11dab29bfe241fc48c81a1c75e20208799130`; Run #554 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601533613.
+- Intermediate Run #552 failed because it tested the new profile requirement before the fixture was updated to seed a ProjectProcessProfileVersion. The fixture was corrected in the next commit; #553 and #554 passed.
+
+Remaining scope gaps (not silently implemented):
+- The current executable CI handler is only `contribution_input.create_for_other`; a separate `create_own` reference is not present.
+- There is no ContributionInput read Query reference yet, so own/project visibility, field minimization and post-exit access are not yet exercised.
+- This handler stores the supplied `parameters` JSON object but does not create `ContributionInputValue` rows. Value creation and its unit/value_role/currency validation remain unverified.
+- Evidence upload, parent-link creation, metadata visibility and binary delivery are not implemented by this handler and remain separate ACL boundaries. In particular, `create_for_other` Delegation does not authorize attaching Evidence to another participant's Input.
+- `ContributionInputCreated` remains an internal typed result with binary UUIDs, not a public transport DTO. No public MCP tool or production allow-list entry was added.
+
+This is SQLite CI reference work only. It does not alter the canonical schema, migrations, seeds, production runtime or MCP allow-list.
