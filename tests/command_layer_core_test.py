@@ -467,6 +467,13 @@ class CommandRegistryDispatcherTests(unittest.TestCase):
         with self.assertRaises(CommandError) as frozen:
             registry.register(self._definition())
         self.assertEqual(frozen.exception.code, "STATE_CONFLICT")
+        self.assertFalse(hasattr(registry, "_definitions"))
+        self.assertEqual(tuple(registry.definitions), ("contribution_input.create",))
+        with self.assertRaises(TypeError):
+            registry.definitions["replacement"] = self._definition()
+        with self.assertRaises(CommandError) as unfrozen_lookup:
+            CommandRegistry().get("contribution_input.create")
+        self.assertEqual(unfrozen_lookup.exception.code, "STATE_CONFLICT")
 
     def test_dispatcher_uses_registered_permission_and_shared_pipeline(self):
         from tools.command_layer.core import CommandRegistry, CommandDispatcher, CommandRequest
