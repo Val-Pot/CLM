@@ -95,10 +95,10 @@ class ContributionInputQueryContractTests(unittest.TestCase):
             (
                 (self.evidence_a,self.project,self.user_a,"DOCUMENT","CI_PRIVATE",
                  "private://internal/a","proof-a.pdf","application/pdf","1024",
-                 "Evidence for A",NOW,b"\\x01"*32),
+                 "Evidence for A",NOW,bytes([1])*32),
                 (self.evidence_b,self.project,self.user_b,"IMAGE","CI_PRIVATE",
                  "private://internal/b","proof-b.png","image/png","2048",
-                 "Evidence for B",NOW,b"\\x02"*32),
+                 "Evidence for B",NOW,bytes([2])*32),
             ),
         )
         self.db.executemany(
