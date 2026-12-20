@@ -106,3 +106,22 @@ CREATE TRIGGER IF NOT EXISTS trg_ci_agreement_confirmation_no_delete
 BEFORE DELETE ON ci_agreement_version_confirmations BEGIN
   SELECT RAISE(ABORT, 'CI agreement confirmations are append-only');
 END;
+
+-- Structured, version-bound repayment economics. The rate and principal are
+-- never accepted from income-allocation or payout requests.
+CREATE TABLE IF NOT EXISTS ci_repayment_policies (
+  agreement_version_id BLOB PRIMARY KEY CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  principal TEXT NOT NULL CHECK(CAST(principal AS NUMERIC)>0),
+  allocation_rate TEXT NOT NULL CHECK(CAST(allocation_rate AS NUMERIC)>=0 AND CAST(allocation_rate AS NUMERIC)<=1),
+  configured_by_user_id BLOB NOT NULL CHECK(typeof(configured_by_user_id)='blob' AND length(configured_by_user_id)=16),
+  configured_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS trg_ci_repayment_policy_no_update
+BEFORE UPDATE ON ci_repayment_policies BEGIN
+  SELECT RAISE(ABORT, 'CI repayment policy is immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_ci_repayment_policy_no_delete
+BEFORE DELETE ON ci_repayment_policies BEGIN
+  SELECT RAISE(ABORT, 'CI repayment policy is immutable');
+END;
