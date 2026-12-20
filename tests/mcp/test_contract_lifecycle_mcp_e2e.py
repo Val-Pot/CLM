@@ -239,6 +239,57 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             closed = await call(founder, "clm.agreement.get_summary", {"agreement_id": agreement}, query=True)
             self.assertEqual(closed["data"]["status"], "CLOSED")
 
+            # Independent reconciliation against persisted source records,
+            # not only the public compensation read model.
+            obligation_row = self.fixture.db.execute(
+                "SELECT principal,paid FROM ci_compensation_obligations WHERE obligation_id=?",
+                (self.fixture.obligation,),
+            ).fetchone()
+            self.assertEqual(obligation_row, ("1000.00", "1000.00"))
+            income_totals = self.fixture.db.execute(
+                """SELECT COUNT(*),SUM(CAST(income_amount AS NUMERIC)),
+                          SUM(CAST(eligible_expenses AS NUMERIC))
+                   FROM ci_project_income_events WHERE project_id=?""",
+                (self.fixture.project,),
+            ).fetchone()
+            self.assertEqual(income_totals, (4, 2400, 400))
+            allocation_totals = self.fixture.db.execute(
+                """SELECT COUNT(*),SUM(CAST(amount AS NUMERIC))
+                   FROM ci_repayment_allocations WHERE obligation_id=?""",
+                (self.fixture.obligation,),
+            ).fetchone()
+            self.assertEqual(allocation_totals, (4, 1000))
+            settlement_totals = self.fixture.db.execute(
+                """SELECT COUNT(*),SUM(CAST(amount AS NUMERIC)),
+                          SUM(CASE WHEN status='PAID' THEN 1 ELSE 0 END)
+                   FROM ci_settlements WHERE obligation_id=?""",
+                (self.fixture.obligation,),
+            ).fetchone()
+            self.assertEqual(settlement_totals, (4, 1000, 4))
+            confirmation_count = self.fixture.db.execute(
+                """SELECT COUNT(*) FROM ci_settlement_confirmations sc
+                   JOIN ci_settlements s ON s.settlement_id=sc.settlement_id
+                   WHERE s.obligation_id=?""",
+                (self.fixture.obligation,),
+            ).fetchone()[0]
+            self.assertEqual(confirmation_count, 8)
+
+            # Closed Agreements are terminal: no second close and no new work.
+            repeated_close = await founder.call_tool("clm.agreement.close", {
+                "project_id": project, "payload": {"agreement_id": agreement},
+            })
+            self.assertTrue(repeated_close.is_error, "closed Agreement cannot be closed twice")
+            new_work = await founder.call_tool("clm.work_item.create", {
+                "project_id": project,
+                "payload": {
+                    "agreement_id": agreement, "agreement_version_id": version,
+                    "work_item_id": str(uuid.UUID(bytes=uid(199))),
+                    "title": "Post-closure work must be rejected",
+                    "description": None,
+                },
+            })
+            self.assertTrue(new_work.is_error, "closed Agreement cannot accept new WorkItems")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
