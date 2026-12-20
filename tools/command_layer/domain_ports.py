@@ -111,6 +111,29 @@ class LedgerRepository(Protocol):
 
 
 @runtime_checkable
+class ReviewReadRepository(Protocol):
+    def list_project_reviews(self, project_id: bytes, filters: Any) -> tuple[Any, ...]: ...
+
+
+@runtime_checkable
+class ContributionReadRepository(Protocol):
+    def list_project_contributions(self, project_id: bytes, filters: Any) -> tuple[Any, ...]: ...
+    def list_sources(self, contribution_ids: tuple[bytes, ...]) -> tuple[Any, ...]: ...
+
+
+@runtime_checkable
+class ValuationReadRepository(Protocol):
+    def list_contribution_valuations(self, project_id: bytes, contribution_ids: tuple[bytes, ...]) -> tuple[Any, ...]: ...
+
+
+@runtime_checkable
+class LedgerReadRepository(Protocol):
+    def list_project_entries(self, project_id: bytes, filters: Any) -> tuple[Any, ...]: ...
+    def list_own_entries(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any, ...]: ...
+    def calculate_balances(self, project_id: bytes, participant_id: bytes | None, filters: Any) -> tuple[Any, ...]: ...
+
+
+@runtime_checkable
 class WorkReadRepository(Protocol):
     def get_work_item_in_project(self, project_id: bytes, work_item_id: bytes) -> Any: ...
     def list_work_items(self, project_id: bytes, filters: Any) -> tuple[Any, ...]: ...
@@ -201,15 +224,15 @@ class ReadRepositoryBundle(Protocol):
     memberships: MembershipRepository
     contribution_inputs: ContributionInputReadRepository
     evidence: EvidenceReadRepository
-    reviews: ReviewRepository
+    reviews: ReviewReadRepository
     agreements: AgreementReadRepository
     work: WorkReadRepository
     project_income: ProjectIncomeReadRepository
     compensation: CompensationReadRepository
     settlements: SettlementReadRepository
-    contributions: ContributionRepository
-    valuations: ValuationRepository
-    ledger: LedgerRepository
+    contributions: ContributionReadRepository
+    valuations: ValuationReadRepository
+    ledger: LedgerReadRepository
     authorization: AuthorizationRepository
 
 
