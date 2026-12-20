@@ -121,6 +121,13 @@ class QueryRegistry:
         return definition
 
 
+class _LegacyReadRepositoryBundleFactory:
+    """Compatibility adapter for query handlers using the read-only SQL port."""
+
+    def for_read(self, session):
+        return ReadOnlyQueryRepository(session)
+
+
 class QueryDispatcher:
     """Executes named queries only, with trusted actor and read-only repository."""
 
@@ -132,8 +139,7 @@ class QueryDispatcher:
         self.__registry = registry
         self.__session_factory = session_factory
         if repository_bundle_factory is None:
-            from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
-            repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
+            repository_bundle_factory = _LegacyReadRepositoryBundleFactory()
         self.__repository_bundle_factory = repository_bundle_factory
 
     def dispatch(self, request: QueryRequest, actor: ActorContext) -> ReadModel:
