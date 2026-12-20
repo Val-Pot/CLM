@@ -1,4 +1,5 @@
 import unittest
+import uuid
 from unittest.mock import Mock
 
 import httpx2
@@ -9,6 +10,7 @@ from tools.command_layer.core import ActorContext, CommandEndpoint, CommandError
 from tools.command_layer.query import QueryEndpoint, QueryRequest, ReadModel
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.application import create_ci_authenticated_application_app
+from tests.acl.test_mcp_sdk_server_ci import MCPApplicationEndpointIntegrationTests
 
 
 PROJECT_ID = "018f0000-0000-7000-8000-000000000011"
@@ -144,6 +146,60 @@ class MCPApplicationCompositionTests(unittest.IsolatedAsyncioTestCase):
                         )
                         self.assertFalse(result.is_error)
         self.assertEqual([a.actor_user_id for a in actors], [ALICE_ID, BOB_ID, ALICE_ID])
+
+
+    async def test_real_sqlite_clm_core_endpoints_are_reached_through_mcp(self):
+        fixture = MCPApplicationEndpointIntegrationTests(
+            "test_mcp_tools_are_explicit_ci_only_endpoint_bridges"
+        )
+        await fixture.asyncSetUp()
+        try:
+            app = create_ci_authenticated_application_app(
+                command_endpoint=fixture.command_endpoint,
+                query_endpoint=fixture.query_endpoint,
+                token_verifier=FakeVerifier(),
+                identity_resolver=FakeResolver(),
+            )
+            project_id = str(uuid.UUID(bytes=fixture.role_project_id))
+            async with app.router.lifespan_context(app):
+                async with httpx2.AsyncClient(
+                    transport=httpx2.ASGITransport(app=app),
+                    base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer alice"},
+                ) as http_client:
+                    transport = streamable_http_client(
+                        "http://127.0.0.1:8765/mcp",
+                        http_client=http_client,
+                    )
+                    async with Client(transport) as client:
+                        command = await client.call_tool(
+                            "ci_test.record_fixed",
+                            {"project_id": project_id, "payload": {"value": "real-core"}},
+                        )
+                        query = await client.call_tool(
+                            "ci_test.whoami_fixed",
+                            {"project_id": project_id, "filters": {"marker": "real-query"}},
+                        )
+            self.assertFalse(command.is_error)
+            self.assertFalse(query.is_error)
+            self.assertEqual(command.structured_content["value"], "real-core")
+            self.assertEqual(command.structured_content["actor_user_id"], fixture.alice_id.hex())
+            self.assertEqual(query.structured_content["label"], "read-only-fixture")
+            self.assertEqual(query.structured_content["marker"], "real-query")
+            self.assertEqual(
+                fixture.command_db.execute(
+                    "SELECT actor_user_id,value FROM command_rows"
+                ).fetchall(),
+                [(fixture.alice_id.hex(), "real-core")],
+            )
+            self.assertEqual(
+                fixture.command_db.execute(
+                    "SELECT actor_user_id,event FROM command_audit"
+                ).fetchall(),
+                [(fixture.alice_id.hex(), "CI_TEST_COMMAND")],
+            )
+        finally:
+            await fixture.asyncTearDown()
 
     async def test_authentication_failure_stops_before_core_endpoint(self):
         async with self.app.router.lifespan_context(self.app):
