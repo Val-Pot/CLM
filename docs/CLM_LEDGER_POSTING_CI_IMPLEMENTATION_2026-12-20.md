@@ -63,6 +63,23 @@ CI evidence:
 - Test command: `python -m unittest discover -s tests -p "*_test.py" -v`.
 - Result: **225 tests passed**.
 
+## 4. Exact decimal and EntryType compatibility — implemented
+
+- Every non-`NONE` server posting rule now declares `value_scale` from 0 through 18.
+- Source allocations and valuation amounts are checked against that scale. Excess meaningful fractional precision is rejected; no rounding occurs. Redundant trailing zeroes are accepted.
+- Ledger values are written at the configured scale. Correction replacement values inherit the source entry's stored scale and cannot silently add precision.
+- Decimal parsing rejects booleans, non-finite values and oversized textual inputs.
+- Each CI EntryType declares its supported BalanceType codes and value kinds. Server configuration rejects a rule whose BalanceType or value kind is outside that declaration.
+- Reversal EntryTypes must be reciprocal, opposite in direction, and dimension-compatible with their original EntryType.
+- Runtime insertion checks the actual BalanceType/value dimensions again before writing a LedgerEntry.
+- No schema change was needed: the SQLite reference stores exact decimal text. No global currency scale or production catalog matrix was invented; scale is explicit in the server-owned posting rule.
+
+Tests added:
+- excess source precision is rejected and recognition rolls back;
+- redundant trailing zeroes are accepted and normalized;
+- correction replacement cannot exceed the source scale;
+- incompatible BalanceType and value-kind mappings fail configuration construction.
+
 ## Explicit implementation gates
 
 ### 1. Contribution supersession — implemented in SQLite CI
