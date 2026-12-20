@@ -979,6 +979,39 @@ class MCPApplicationEndpointIntegrationTests(unittest.IsolatedAsyncioTestCase):
         assert_mcp_tool_error(self, command_oversized, "INTERNAL_ERROR")
         assert_mcp_tool_error(self, query_deep, "INTERNAL_ERROR")
 
+    async def test_generic_endpoint_results_enforce_json_node_and_byte_limits(self):
+        from tools.command_layer.query import ReadModel
+
+        oversized_serialized = {
+            f"field_{index}": "x" * 100 for index in range(200)
+        }
+        excessive_nodes = {
+            f"field_{index}": index for index in range(520)
+        }
+        self.command_endpoint.handle = lambda request, actor: oversized_serialized
+        self.query_endpoint.handle = lambda request, actor: ReadModel(excessive_nodes)
+
+        async with await self._with_client("alice-token") as client:
+            command = await client.call_tool(
+                "ci_test.command",
+                {
+                    "command_name": "ci_test.record",
+                    "project_id": str(uuid.UUID(bytes=self.project_id)),
+                    "payload": {"value": "input"},
+                },
+            )
+            query = await client.call_tool(
+                "ci_test.query",
+                {
+                    "query_name": "ci_test.whoami",
+                    "project_id": str(uuid.UUID(bytes=self.role_project_id)),
+                    "filters": {},
+                },
+            )
+
+        assert_mcp_tool_error(self, command, "INTERNAL_ERROR")
+        assert_mcp_tool_error(self, query, "INTERNAL_ERROR")
+
     async def test_payload_cannot_smuggle_actor_or_permission(self):
         reserved_payloads = [
             {"actor_user_id": self.bob_id.hex()},
