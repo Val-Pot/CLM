@@ -11,6 +11,7 @@ on:
       - 'tests/sqlite_semantic_smoke.py'
       - 'tests/project_lifecycle_smoke.py'
       - 'tests/contribution_review_commands_smoke.py'
+      - 'tests/contribution_review_command_contract_test.py'
       - 'tools/project_lifecycle.py'
       - 'tools/command_layer/**'
       - 'tools/mcp_server/**'
@@ -152,8 +153,10 @@ jobs:
         run: PYTHONPATH=. python3 tests/project_decision_mutation_reference_test.py -v
       - name: Run Project lifecycle command tests
         run: python3 tests/project_lifecycle_smoke.py
-      - name: Run Contribution verification and acceptance command probes
+      - name: Run legacy Contribution review probes
         run: python3 tests/contribution_review_commands_smoke.py
+      - name: Run Verification and Acceptance shared Command Layer contracts
+        run: PYTHONPATH=. python3 tests/contribution_review_command_contract_test.py -v
       - name: Run review dependency closure contract probe
         run: python3 tests/sqlite_review_closure_smoke.py
       - name: Run review dependency closure against actual schema tables
