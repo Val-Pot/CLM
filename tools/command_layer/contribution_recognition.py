@@ -442,8 +442,8 @@ class CreateContributionValuation:
                    JOIN agreements a ON a.agreement_id=av.agreement_id
                    WHERE av.agreement_version_id=?""", (agreement_version_id,)
             ).fetchone()
-            if agreement is None or agreement[0] != context.project_id or agreement_version_id not in rule_versions:
-                raise CommandError("DOMAIN_INVARIANT", "valuation AgreementVersion must match a source rule in this Project")
+            if agreement is None or agreement[0] != context.project_id:
+                raise CommandError("DOMAIN_INVARIANT", "valuation AgreementVersion must belong to this Project")
         elif len(rule_versions) == 1:
             agreement_version_id = next(iter(rule_versions))
 
@@ -470,12 +470,13 @@ class CreateContributionValuation:
         else:
             current = uow.execute(
                 """SELECT 1 FROM contribution_valuations v
-                   WHERE v.status='ACTIVE' AND
-                     (v.contribution_id=? OR v.contribution_id=?) LIMIT 1""",
-                (contribution_id, contribution[4]),
+                   WHERE v.status='ACTIVE'
+                     AND (v.contribution_id=? OR v.contribution_id=?)
+                     AND v.currency_or_unit=? AND v.valuation_basis=? LIMIT 1""",
+                (contribution_id, contribution[4], currency_or_unit, valuation_basis),
             ).fetchone()
             if current is not None:
-                raise CommandError("STATE_CONFLICT", "current valuation in this Contribution lineage requires explicit supersession")
+                raise CommandError("STATE_CONFLICT", "a current valuation in this series requires explicit supersession")
 
         valuation_id = self._id_factory()
         if not isinstance(valuation_id, bytes) or len(valuation_id) != 16:
