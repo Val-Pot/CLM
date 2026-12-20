@@ -1,0 +1,237 @@
+"""SQLite CI-only persistence adapter for the narrow contract repayment slice.
+
+The adapter deliberately uses separate ci_* tables from the canonical schema.
+It is a test reference only; it is not a production adapter and does not
+implement or imply MySQL persistence/concurrency semantics.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+from .contract_economics import (
+    CompensationObligation, ProjectIncomeEvent, RepaymentAllocation,
+    RepaymentPolicy, Settlement, calculate_repayment_allocation,
+    create_settlement, confirm_settlement, apply_confirmed_settlement,
+    money, EconomicRuleError,
+)
+from .core import CommandError, canonical_uuid_bytes
+
+
+def _domain_error(exc: Exception) -> CommandError:
+    return CommandError("DOMAIN_INVARIANT", str(exc))
+
+
+class SQLiteContractEconomicsRepository:
+    """Transaction-bound CI adapter. Caller owns commit/rollback."""
+
+    def __init__(self, unit_of_work):
+        if not getattr(unit_of_work, "active", False):
+            raise CommandError("STATE_CONFLICT", "active Unit of Work is required")
+        self._uow = unit_of_work
+
+    def _one(self, sql, params=()):
+        return self._uow.execute(sql, params).fetchone()
+
+    def record_income_event(self, *, event_id, project_id, currency,
+                            income_amount, eligible_expenses, occurred_at,
+                            source_reference, actor_user_id):
+        event_id = canonical_uuid_bytes(event_id)
+        project_id = canonical_uuid_bytes(project_id)
+        actor_user_id = canonical_uuid_bytes(actor_user_id)
+        try:
+            event = ProjectIncomeEvent(
+                event_id.hex(), project_id.hex(), currency,
+                money(income_amount), money(eligible_expenses),
+            )
+        except (EconomicRuleError, ValueError) as exc:
+            raise _domain_error(exc) from exc
+        self._uow.execute(
+            """INSERT INTO ci_project_income_events
+               (income_event_id,project_id,currency,income_amount,eligible_expenses,
+                occurred_at,source_reference,created_by_user_id)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (event_id, project_id, event.currency, str(event.income_amount),
+             str(event.eligible_expenses), occurred_at, source_reference, actor_user_id),
+        )
+        return event
+
+    def create_obligation(self, *, obligation_id, project_id, agreement_version_id,
+                          executor_participant_id, currency, principal):
+        values = tuple(canonical_uuid_bytes(v) for v in (
+            obligation_id, project_id, agreement_version_id, executor_participant_id
+        ))
+        try:
+            obligation = CompensationObligation(
+                values[0].hex(), values[2].hex(), values[1].hex(), values[3].hex(),
+                currency, money(principal),
+            )
+        except (EconomicRuleError, ValueError) as exc:
+            raise _domain_error(exc) from exc
+        self._uow.execute(
+            """INSERT INTO ci_compensation_obligations
+               (obligation_id,project_id,agreement_version_id,executor_participant_id,
+                currency,principal,paid) VALUES(?,?,?,?,?,?,?)""",
+            (*values, currency, str(obligation.principal), "0.00"),
+        )
+        return obligation
+
+    def allocate_income_event(self, *, allocation_id, event_id, obligation_id, rate):
+        allocation_id = canonical_uuid_bytes(allocation_id)
+        event_id = canonical_uuid_bytes(event_id)
+        obligation_id = canonical_uuid_bytes(obligation_id)
+        event_row = self._one(
+            """SELECT project_id,currency,income_amount,eligible_expenses
+               FROM ci_project_income_events WHERE income_event_id=?""", (event_id,)
+        )
+        obligation_row = self._one(
+            """SELECT project_id,currency,principal,paid
+               FROM ci_compensation_obligations WHERE obligation_id=?""", (obligation_id,)
+        )
+        if event_row is None or obligation_row is None:
+            raise CommandError("NOT_FOUND", "income event or obligation was not found")
+        if event_row[0] != obligation_row[0]:
+            raise CommandError("DOMAIN_INVARIANT", "income event and obligation belong to different projects")
+        try:
+            event = ProjectIncomeEvent(event_id.hex(), event_row[0].hex(), event_row[1],
+                                       money(event_row[2]), money(event_row[3]))
+            policy = RepaymentPolicy("ci-effective-version", event_row[1], Decimal(str(rate)))
+            obligation = CompensationObligation(
+                obligation_id.hex(), "ci-effective-version", obligation_row[0].hex(),
+                "ci-executor", obligation_row[1], money(obligation_row[2]), money(obligation_row[3])
+            )
+            already = self._one(
+                "SELECT COALESCE(SUM(CAST(amount AS NUMERIC)),0) FROM ci_repayment_allocations WHERE income_event_id=?",
+                (event_id,),
+            )[0]
+            amount = calculate_repayment_allocation(policy, event, already_allocated=Decimal(str(already)))
+            amount = min(amount, obligation.outstanding)
+            if amount <= 0:
+                raise EconomicRuleError("no positive repayment allocation is available")
+            allocation = RepaymentAllocation(
+                allocation_id.hex(), event_id.hex(), obligation_id.hex(), event.currency, amount
+            )
+        except (EconomicRuleError, ValueError) as exc:
+            raise _domain_error(exc) from exc
+        self._uow.execute(
+            """INSERT INTO ci_repayment_allocations
+               (allocation_id,income_event_id,obligation_id,project_id,currency,amount)
+               VALUES(?,?,?,?,?,?)""",
+            (allocation_id, event_id, obligation_id, event_row[0], event.currency, str(amount)),
+        )
+        return allocation
+
+    def create_settlement(self, *, settlement_id, allocation_id):
+        settlement_id = canonical_uuid_bytes(settlement_id)
+        allocation_id = canonical_uuid_bytes(allocation_id)
+        row = self._one(
+            """SELECT a.obligation_id,a.currency,a.amount,o.project_id,o.agreement_version_id,
+                      o.executor_participant_id,o.principal,o.paid
+               FROM ci_repayment_allocations a JOIN ci_compensation_obligations o
+                 ON o.obligation_id=a.obligation_id
+               WHERE a.allocation_id=?""", (allocation_id,)
+        )
+        if row is None:
+            raise CommandError("NOT_FOUND", "repayment allocation was not found")
+        try:
+            obligation = CompensationObligation(
+                row[0].hex(), row[4].hex(), row[3].hex(), row[5].hex(),
+                row[1], money(row[6]), money(row[7]),
+            )
+            allocation_row = self._one(
+                "SELECT income_event_id,currency,amount FROM ci_repayment_allocations WHERE allocation_id=?",
+                (allocation_id,),
+            )
+            allocation = RepaymentAllocation(
+                allocation_id.hex(), allocation_row[0].hex(), row[0].hex(),
+                allocation_row[1], money(allocation_row[2]),
+            )
+            settlement = create_settlement(
+                settlement_id=settlement_id.hex(), obligation=obligation,
+                allocation=allocation, amount=allocation.amount,
+            )
+        except (EconomicRuleError, ValueError) as exc:
+            raise _domain_error(exc) from exc
+        self._uow.execute(
+            """INSERT INTO ci_settlements
+               (settlement_id,allocation_id,obligation_id,currency,amount,status)
+               VALUES(?,?,?,?,?,'PENDING')""",
+            (settlement_id, allocation_id, row[0], settlement.currency, str(settlement.amount)),
+        )
+        return settlement
+
+    def confirm_settlement(self, *, settlement_id, party_role, actor_user_id, confirmed_at):
+        settlement_id = canonical_uuid_bytes(settlement_id)
+        actor_user_id = canonical_uuid_bytes(actor_user_id)
+        if party_role not in ("FOUNDER", "EXECUTOR"):
+            raise CommandError("FORBIDDEN", "only Founder or Executor may confirm a settlement")
+        row = self._one(
+            """SELECT s.obligation_id,s.currency,s.amount,s.status,o.project_id,
+                      o.agreement_version_id,o.executor_participant_id,o.principal,o.paid
+               FROM ci_settlements s JOIN ci_compensation_obligations o
+                 ON o.obligation_id=s.obligation_id WHERE s.settlement_id=?""",
+            (settlement_id,),
+        )
+        if row is None:
+            raise CommandError("NOT_FOUND", "settlement was not found")
+        if row[3] == "PAID":
+            return {"status": "PAID", "settlement_id": settlement_id}
+        try:
+            current = Settlement(
+                settlement_id.hex(), row[0].hex(), "ci-allocation",
+                row[1], money(row[2]),
+                founder_confirmed=self._one(
+                    "SELECT 1 FROM ci_settlement_confirmations WHERE settlement_id=? AND party_role='FOUNDER'",
+                    (settlement_id,),
+                ) is not None,
+                executor_confirmed=self._one(
+                    "SELECT 1 FROM ci_settlement_confirmations WHERE settlement_id=? AND party_role='EXECUTOR'",
+                    (settlement_id,),
+                ) is not None,
+            )
+            updated = confirm_settlement(current, party_role=party_role)
+        except (EconomicRuleError, ValueError) as exc:
+            raise _domain_error(exc) from exc
+        self._uow.execute(
+            """INSERT OR IGNORE INTO ci_settlement_confirmations
+               (settlement_id,party_role,confirmed_by_user_id,confirmed_at) VALUES(?,?,?,?)""",
+            (settlement_id, party_role, actor_user_id, confirmed_at),
+        )
+        founder = self._one(
+            "SELECT 1 FROM ci_settlement_confirmations WHERE settlement_id=? AND party_role='FOUNDER'",
+            (settlement_id,),
+        ) is not None
+        executor = self._one(
+            "SELECT 1 FROM ci_settlement_confirmations WHERE settlement_id=? AND party_role='EXECUTOR'",
+            (settlement_id,),
+        ) is not None
+        if founder and executor:
+            obligation = CompensationObligation(
+                row[0].hex(), row[5].hex(), row[4].hex(), row[6].hex(),
+                row[1], money(row[7]), money(row[8]),
+            )
+            paid = apply_confirmed_settlement(
+                obligation,
+                Settlement(settlement_id.hex(), row[0].hex(), "ci-allocation",
+                           row[1], money(row[2]), True, True),
+            )
+            self._uow.execute(
+                "UPDATE ci_compensation_obligations SET paid=? WHERE obligation_id=?",
+                (str(paid.paid), row[0]),
+            )
+            self._uow.execute(
+                "UPDATE ci_settlements SET status='PAID' WHERE settlement_id=?",
+                (settlement_id,),
+            )
+        return {"status": "PAID" if founder and executor else "PENDING",
+                "settlement_id": settlement_id}
+
+    def get_balance(self, obligation_id):
+        obligation_id = canonical_uuid_bytes(obligation_id)
+        row = self._one(
+            "SELECT principal,paid FROM ci_compensation_obligations WHERE obligation_id=?",
+            (obligation_id,),
+        )
+        if row is None:
+            raise CommandError("NOT_FOUND", "compensation obligation was not found")
+        principal, paid = money(row[0]), money(row[1])
+        return {"principal": principal, "paid": paid, "outstanding": principal-paid}
