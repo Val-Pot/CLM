@@ -25,7 +25,7 @@ on:
       - 'tests/command_layer_adapter_boundary_test.py'
       - 'tests/project_decision_command_query_contract_test.py'
       - 'tests/project_decision_application_contract_test.py'
-      - 'tests/mcp/test_mcp_operation_inventory.py'
+      - 'tests/mcp/**'
       - 'docs/mcp_operation_inventory.json'
       - 'docs/PROJECT_ISOLATION_TEST_MATRIX.md'
       - 'docs/COMMAND_QUERY_CONTRACT_COMPLETENESS_AUDIT.md'
@@ -72,6 +72,9 @@ on:
       - 'config/acl/**'
       - 'tools/acl/**'
       - 'tests/acl/**'
+      - 'tests/mcp/**'
+      - 'tools/mcp_server/**'
+      - 'docs/CLM_MCP_RUNTIME_BLOCK_1_2026-12-20.md'
       - 'docs/MCP_SERVER_TRANSPORT_AND_APPLICATION_BOUNDARY_CONTRACT_2026-12-19.md'
       - 'docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md'
       - 'docs/CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md'
@@ -194,3 +197,5 @@ jobs:
         run: python3 -m unittest discover -s tests/acl -p 'test_*.py' -v
       - name: Run official MCP SDK protocol boundary tests
         run: PYTHONPATH=. python3 -m unittest tests.acl.test_mcp_sdk_server_ci -v
+      - name: Run local MCP runtime tests
+        run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_runtime -v
