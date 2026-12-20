@@ -468,17 +468,14 @@ def write_ledger_correction_audit(context, result, *, audit_event_id_factory, cl
     _context(context)
     if not isinstance(result, LedgerCorrectionResult):
         raise CommandError("INTERNAL_ERROR", "LedgerCorrection result is invalid")
-    workspace = context.unit_of_work.execute(
-        "SELECT workspace_id FROM projects WHERE project_id=?", (context.project_id,)
-    ).fetchone()
-    if workspace is None:
-        raise CommandError("NOT_FOUND", "Project was not found")
-    context.unit_of_work.execute(
-        """INSERT INTO audit_events
-           (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-            object_type,object_id,occurred_at,result,delegation_id,context_reference)
-           VALUES(?,?,?,?,?,'LedgerCorrection',?,?,'SUCCESS',NULL,?)""",
-        (audit_event_id_factory(), workspace[0], context.project_id,
-         context.actor.actor_user_id, "LEDGER_CORRECTION_CREATED",
-         result.correction_id, clock(), result.source_entry_id.hex()),
-    )
+    if context.repositories is None:
+        raise CommandError("INTERNAL_ERROR", "Audit repository bundle is required")
+    workspace_id = context.repositories.projects.get_workspace_id(context.project_id)
+    context.repositories.audit.append_event({
+        "id": audit_event_id_factory(), "workspace_id": workspace_id,
+        "project_id": context.project_id, "actor_user_id": context.actor.actor_user_id,
+        "action_code": "LEDGER_CORRECTION_CREATED", "object_type": "LedgerCorrection",
+        "object_id": result.correction_id, "occurred_at": clock(),
+        "result": "SUCCESS", "delegation_id": None,
+        "context_reference": result.source_entry_id.hex(),
+    })
