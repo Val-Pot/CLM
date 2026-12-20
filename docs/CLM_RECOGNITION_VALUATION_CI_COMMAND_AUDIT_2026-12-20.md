@@ -45,6 +45,7 @@ Added `tools/command_layer/contribution_recognition.py`.
 - Validates an optional AgreementVersion against the current Project and source rules.
 - Stores amount as a decimal string and validates it with Python Decimal; no floating-point arithmetic is used.
 - Revision requires an explicit current valuation from the same Contribution or its immediately superseded Contribution and preserves currency/unit and valuation basis.
+- A changed currency/unit or valuation basis starts a separate series without a supersedes link.
 - Withdrawal requires a reason and changes only an ACTIVE valuation to WITHDRAWN.
 
 Both command families append AuditEvent in the same UnitOfWork as their domain changes. Audit failure rolls back the complete operation.
@@ -64,6 +65,7 @@ Coverage includes:
 - historical FULL profile requirement;
 - valuation-required rule enforcement;
 - valuation supersession and immutable basis/unit;
+- separate valuation series when basis or currency/unit changes;
 - audit failure rollback.
 
 ## 4. Explicit boundaries and remaining work
