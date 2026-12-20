@@ -36,4 +36,8 @@ Existing command handlers continue to receive Mapping/dict and list-compatible v
 
 ## CI evidence
 
-Pending the full workflow for the final commit containing this change.
+- Code/test commit: `fd1a53479f70e9395eddff36a24ade977ccac3e9`.
+- GitHub Actions Run #37: https://github.com/Val-Pot/CLM/actions/runs/50614524551 — SUCCESS.
+- Full SQLite CI command: `python -m unittest discover -s tests -p "*_test.py" -v`.
+- Result: **231 tests passed**.
+- The following docs-only commit records this evidence; it does not change the tested code.
