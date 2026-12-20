@@ -97,7 +97,7 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
         async with self.client() as client:
             tools = await client.list_tools()
         for tool in tools.tools:
-            self.assertNotIn("command_name", str(tool.inputSchema))
+            self.assertNotIn("command_name", str(tool.input_schema))
             self.assertNotIn("actor_user_id", str(tool.inputSchema))
             self.assertNotIn("permission_code", str(tool.inputSchema))
 
