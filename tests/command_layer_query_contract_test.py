@@ -46,9 +46,7 @@ class QueryLayerContractTests(unittest.TestCase):
             access_resolver=access_resolver or self.allowed_facts,
             handler=handler or (
                 lambda repo, actor, project, filters: ReadModel({
-                    "title": repo.fetch_one(
-                        "SELECT title FROM projects WHERE project_id = ?", (project,)
-                    )[0]
+                    "title": repo.projects.get_project(project)[2]
                 })
             ),
         ))
