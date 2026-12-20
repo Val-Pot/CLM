@@ -31,7 +31,7 @@ Executable coverage: `tests/command_layer_adapter_boundary_test.py`.
 
 ## Audit and rollback boundary
 
-The adapter boundary intentionally does not return exception text or stack traces. Application command handlers are still responsible for transactional audit semantics: successful mutation and its audit event commit together; a failed command must not leave a partial mutation or success audit. Rejected attempts are not universally written to a durable security audit stream by this CI reference, and no claim of such coverage is made here.
+The adapter boundary intentionally does not return exception text or stack traces. Application command handlers are still responsible for transactional audit semantics: successful mutation and its audit event commit together; a failed command must not leave a partial mutation or success audit. Rejected attempts are not universally written to a durable security audit stream by this CI reference. The verified contract is narrower: denied commands do not execute the success audit callback, and an audit failure rolls back both business and partial audit writes. A separate durable security-event channel for rejected attempts is not implemented.
 
 ## Limitations
 
