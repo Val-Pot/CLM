@@ -174,7 +174,6 @@ class RecognizeContribution:
         uow = context.unit_of_work
         rows = []
         dimensions = set()
-        input_value_ids = set()
         for input_id, value_id, allocation, unit, source_role, line_id in sources:
             row = uow.execute(
                 """SELECT i.project_id,i.project_participant_id,i.contribution_type_id,
@@ -237,7 +236,6 @@ class RecognizeContribution:
                 if allocation > Decimal(value[0]):
                     raise CommandError("DOMAIN_INVARIANT", "allocation exceeds source value")
                 dimensions.add((value[3], expected_unit))
-                input_value_ids.add(value_id)
 
             line = None
             if line_id is not None:
@@ -389,6 +387,11 @@ class CreateContributionValuation:
         amount = _decimal(payload.get("amount"), "amount")
         currency_or_unit = _required_text(payload.get("currency_or_unit"), "currency_or_unit")
         valuation_basis = _required_text(payload.get("valuation_basis"), "valuation_basis")
+        unit_row = context.unit_of_work.execute(
+            "SELECT unit_code FROM unit_codes WHERE unit_code=?", (currency_or_unit,)
+        ).fetchone()
+        if unit_row is None:
+            raise CommandError("DOMAIN_INVARIANT", "valuation currency/unit must exist in the unit catalog")
         agreement_version_id = payload.get("agreement_version_id")
         if agreement_version_id is not None:
             _id(agreement_version_id, "agreement_version_id")
