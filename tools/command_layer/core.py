@@ -455,30 +455,38 @@ class CommandRegistry:
     """Explicit allow-list of commands, frozen before dispatch begins."""
 
     def __init__(self):
-        self._definitions: dict[str, CommandDefinition] = {}
-        self._frozen = False
+        self.__definitions: dict[str, CommandDefinition] | Mapping[str, CommandDefinition] = {}
+        self.__frozen = False
 
     def register(self, definition: CommandDefinition) -> None:
-        if self._frozen:
+        if self.__frozen:
             raise CommandError("STATE_CONFLICT", "command registry is frozen")
         if not isinstance(definition, CommandDefinition):
             raise CommandError("INVALID_REQUEST", "a CommandDefinition is required")
-        if definition.name in self._definitions:
+        if definition.name in self.__definitions:
             raise CommandError("STATE_CONFLICT", "command is already registered")
-        self._definitions[definition.name] = definition
+        self.__definitions[definition.name] = definition
 
     def freeze(self) -> None:
-        self._frozen = True
+        if not self.__frozen:
+            self.__definitions = MappingProxyType(dict(self.__definitions))
+            self.__frozen = True
 
     def get(self, name: str) -> CommandDefinition:
-        definition = self._definitions.get(name)
+        if not self.__frozen:
+            raise CommandError("STATE_CONFLICT", "command registry must be frozen before execution")
+        definition = self.__definitions.get(name)
         if definition is None:
             raise CommandError("INVALID_REQUEST", "command is not registered")
         return definition
 
     @property
+    def definitions(self) -> Mapping[str, CommandDefinition]:
+        return self.__definitions
+
+    @property
     def frozen(self) -> bool:
-        return self._frozen
+        return self.__frozen
 
 
 class CommandDispatcher:
