@@ -289,5 +289,64 @@ class AdapterBoundaryTests(unittest.TestCase):
         self.assertEqual(result["error"]["code"], "INVALID_REQUEST")
 
 
+
+    def test_mcp_rejects_non_mapping_and_malformed_command_payloads(self):
+        cases = (
+            None,
+            [],
+            {"command_name": "project.set_value", "project_id": self.command_envelope()["project_id"]},
+            {**self.command_envelope(), "payload": []},
+            {**self.command_envelope(), "payload": {"value": "x"}, "extra": "not-allowed"},
+        )
+        for envelope in cases:
+            with self.subTest(envelope=envelope):
+                result = self.mcp.handle_command(envelope, "mcp-client-valid")
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["error"]["code"], "INVALID_REQUEST")
+
+    def test_mcp_rejects_malformed_query_and_filter_envelopes(self):
+        cases = (
+            None,
+            [],
+            {"query_name": "project.read", "project_id": self.query_envelope()["project_id"]},
+            {**self.query_envelope(), "filters": []},
+            {**self.query_envelope(), "filters": {}, "actor_user_id": "spoofed"},
+        )
+        for envelope in cases:
+            with self.subTest(envelope=envelope):
+                result = self.mcp.handle_query(envelope, "mcp-client-valid")
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["error"]["code"], "INVALID_REQUEST")
+
+    def test_mcp_rejects_non_uuidv7_project_identifiers_before_endpoint_dispatch(self):
+        envelope = self.command_envelope()
+        envelope["project_id"] = "01890f3e-7c01-1cc3-98c4-dc0c0c07398f"
+        before = self.db.execute(
+            "SELECT value FROM project_state WHERE project_id = ?", (self.project,)
+        ).fetchone()[0]
+        result = self.mcp.handle_command(envelope, "mcp-client-valid")
+        after = self.db.execute(
+            "SELECT value FROM project_state WHERE project_id = ?", (self.project,)
+        ).fetchone()[0]
+        self.assertEqual(result["error"]["code"], "INVALID_REQUEST")
+        self.assertEqual(after, before)
+
+    def test_mcp_resolves_identity_out_of_band_and_ignores_query_identity_fields(self):
+        envelope = self.query_envelope()
+        envelope["filters"] = {"actor_user_id": str(__import__("uuid").UUID(bytes=self.other_actor_id))}
+        result = self.mcp.handle_query(envelope, "mcp-client-valid")
+        self.assertEqual(result, {"ok": True, "data": {"value": "initial"}})
+        self.assertEqual(self.resolved_actors[-1], self.actor_id)
+
+    def test_mcp_invalid_principal_resolver_result_fails_closed(self):
+        adapter = MCPAdapterFixture(
+            PrincipalResolver(lambda credential: {"actor": self.actor}),
+            self.command_endpoint,
+            self.query_endpoint,
+        )
+        result = adapter.handle_query(self.query_envelope(), "credential")
+        self.assertEqual(result["error"]["code"], "FORBIDDEN")
+        self.assertEqual(result["error"]["message"], "Request is not authorized")
+
 if __name__ == "__main__":
     unittest.main()
