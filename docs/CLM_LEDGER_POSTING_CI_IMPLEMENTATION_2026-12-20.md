@@ -80,6 +80,13 @@ Tests added:
 - correction replacement cannot exceed the source scale;
 - incompatible BalanceType and value-kind mappings fail configuration construction.
 
+CI evidence for the complete numeric/compatibility stage:
+- Workflow run: [#31](https://github.com/Val-Pot/CLM/actions/runs/50612509963).
+- Tested head commit: `e6fd2c682f181d70ea2b946462f434c84fe211a3`.
+- Result: SUCCESS.
+- Test command: `python -m unittest discover -s tests -p "*_test.py" -v`.
+- Result: **230 tests passed**.
+
 ## Explicit implementation gates
 
 ### 1. Contribution supersession — implemented in SQLite CI
