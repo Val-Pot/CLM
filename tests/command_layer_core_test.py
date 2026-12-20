@@ -457,6 +457,58 @@ class CommandLayerCoreTests(unittest.TestCase):
         )
         self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_rows").fetchone()[0], 0)
 
+
+    def test_deferred_commit_constraint_failure_rolls_back_business_and_audit(self):
+        db = sqlite3.connect(":memory:")
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("CREATE TABLE parent_rows (id INTEGER PRIMARY KEY)")
+        db.execute("""CREATE TABLE business_rows (
+            id INTEGER PRIMARY KEY,
+            parent_id INTEGER NOT NULL,
+            FOREIGN KEY(parent_id) REFERENCES parent_rows(id)
+                DEFERRABLE INITIALLY DEFERRED
+        )""")
+        db.execute("CREATE TABLE audit_rows (value TEXT NOT NULL)")
+        db.commit()
+        actor = ActorContext(self.project_a)
+        facts = AuthorizationFacts(
+            user_active=True, participant_active=True,
+            participant_id=self.project_b, participant_user_id=self.project_a,
+            participant_project_id=self.project_a, direct_grant_valid=True,
+            grant_project_id=self.project_a, grant_permission_code="sample.write",
+        )
+
+        class Recorder(LockBackend):
+            def lock_project_anchor(self, project_id):
+                pass
+            def lock_resource(self, resource_type, resource_id):
+                pass
+
+        def handler(context):
+            context.unit_of_work.execute(
+                "INSERT INTO business_rows(id,parent_id) VALUES (1,999)"
+            )
+            return "created"
+
+        def audit(context, result):
+            context.unit_of_work.execute(
+                "INSERT INTO audit_rows(value) VALUES (?)", (result,)
+            )
+
+        with self.assertRaises(CommandError) as failure:
+            CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: db)).execute(
+                actor=actor, project_id=self.project_a,
+                permission_code="sample.write", project_ids=[self.project_a],
+                resources={}, authorization_resolver=lambda *args: facts,
+                lock_backend_factory=lambda uow: Recorder(),
+                handler=handler, audit_writer=audit,
+            )
+        self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
+        self.assertEqual(failure.exception.message, "command execution failed")
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM business_rows").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_rows").fetchone()[0], 0)
+        self.assertFalse(db.in_transaction)
+
     def test_pipeline_normalizes_unexpected_authorization_resolver_failure(self):
         db = sqlite3.connect(":memory:")
         actor = ActorContext(self.project_a)
