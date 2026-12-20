@@ -19,6 +19,25 @@ from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQ
 from tools.command_layer.repositories import WriteRepository
 
 
+class AdapterStateReadRepository:
+    def __init__(self, session):
+        self._session = session
+
+    def get_value(self, project_id):
+        row = self._session.fetch_one(
+            "SELECT value FROM project_state WHERE project_id = ?", (project_id,)
+        )
+        return row[0]
+
+
+class AdapterReadRepositoryBundleFactory:
+    def for_read(self, session):
+        class Bundle:
+            def __init__(self, active_session):
+                self.state = AdapterStateReadRepository(active_session)
+        return Bundle(session)
+
+
 class NoopLocks(LockBackend):
     def lock_project_anchor(self, project_id):
         pass
@@ -81,13 +100,11 @@ class AdapterBoundaryTests(unittest.TestCase):
                 True, True, actor.actor_user_id, project, actor.actor_user_id == self.actor_id
             ),
             lambda repo, actor, project, filters: ReadModel({
-                "value": repo.fetch_one(
-                    "SELECT value FROM project_state WHERE project_id = ?", (project,)
-                )[0]
+                "value": repo.state.get_value(project)
             }),
         ))
         queries.freeze()
-        self.query_endpoint = QueryEndpoint(QueryDispatcher(queries, SQLiteReadOnlySessionFactory(self.path)))
+        self.query_endpoint = QueryEndpoint(QueryDispatcher(queries, SQLiteReadOnlySessionFactory(self.path), AdapterReadRepositoryBundleFactory()))
 
         self.principals = {
             "web-session-valid": ResolvedPrincipal(self.actor, "web:test-client"),
