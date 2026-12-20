@@ -279,14 +279,14 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
     codes = [row["code"] for row in rows]
     by_code = {row["code"]: row for row in rows}
 
-    if len(catalog_codes) != 57 or len(set(catalog_codes)) != 57:
+    if len(catalog_codes) != 58 or len(set(catalog_codes)) != 58:
         errors.append(
-            f"Physical catalog must contain 57 unique codes; got "
+            f"Physical catalog must contain 58 unique codes; got "
             f"{len(catalog_codes)} entries / {len(set(catalog_codes))} unique"
         )
-    if len(rows) != 57 or len(set(codes)) != 57:
+    if len(rows) != 58 or len(set(codes)) != 58:
         errors.append(
-            f"Matrix must contain 57 unique rows; got {len(rows)} rows / "
+            f"Matrix must contain 58 unique rows; got {len(rows)} rows / "
             f"{len(set(codes))} unique"
         )
     if set(catalog_codes) != set(codes):
