@@ -207,10 +207,10 @@
     {
       "id": "audit_read_export",
       "kind": "command_query",
-      "status": "not_implemented_in_inventory",
+      "status": "read_policy_gap",
       "source": "docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md",
       "symbol": "Candidate MVP catalogue",
-      "notes": "Audit read/export handlers not established by current module inventory."
+      "notes": "Audit read/export remains unimplemented; audit writes are atomic within command Unit of Work but no authorized read/export endpoint exists."
     },
     {
       "id": "ledger_entry_reads",
