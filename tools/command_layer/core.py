@@ -398,7 +398,9 @@ class CommandExecutionPipeline:
                     delegation_id=delegation_id,
                     unit_of_work=uow,
                     repositories=(self.repository_bundle_factory.for_write(uow)
-                                  if self.repository_bundle_factory is not None else None),
+                                  if self.repository_bundle_factory is not None
+                                  and callable(getattr(self.repository_bundle_factory, "for_write", None))
+                                  else None),
                     _pipeline_capability=_PIPELINE_CONTEXT_CAPABILITY,
                 )
                 result = handler(context)
