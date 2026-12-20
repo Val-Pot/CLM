@@ -146,7 +146,7 @@ class EvidenceRegistrationTests(unittest.TestCase):
             events.append(("registered", receipt.uri_or_storage_key in self.storage.objects))
             return self.register_receipt(actor, project, receipt)
         self.uploader.upload(actor=self.actor,project_id=self.project,filename="x.pdf",content=PDF,
-            authorize=lambda a,p: events.append(("authorized",True)),register=register)
+            authorize=lambda a,p: (self.authorizer(a,p), events.append(("authorized",True)))[1],register=register)
         self.assertEqual(events,[("authorized",True),("registered",True)])
 
 if __name__ == "__main__": unittest.main()
