@@ -65,14 +65,14 @@ class LedgerPostingRule:
     value_kind: str | None = None
     value_role: str | None = None
     unit_or_currency: str | None = None
-    supersession_mode: str = "REVERSE"
+    supersession_mode: str = "REVERSE_AND_REPOST"
 
     def __post_init__(self):
         _id(self.agreement_contribution_rule_id, "agreement_contribution_rule_id")
         if self.mode not in ("NONE", "SOURCE", "VALUATION"):
             raise ValueError("posting mode must be NONE, SOURCE, or VALUATION")
-        if self.supersession_mode not in ("REVERSE", "KEEP"):
-            raise ValueError("supersession_mode must be REVERSE or KEEP")
+        if self.supersession_mode not in ("REVERSE_AND_REPOST", "CARRY_FORWARD"):
+            raise ValueError("supersession_mode must be REVERSE_AND_REPOST or CARRY_FORWARD")
         if self.mode != "NONE":
             for field in ("balance_type_code", "entry_type_code", "value_kind", "unit_or_currency"):
                 _text(getattr(self, field), field)
@@ -207,7 +207,7 @@ class LedgerPostingService:
         reverse_rule_ids = set()
         for (rule_id,) in source_rows:
             rule = self.config.rules.get(rule_id)
-            if rule is not None and rule.supersession_mode == "REVERSE":
+            if rule is not None and rule.supersession_mode == "REVERSE_AND_REPOST":
                 reverse_rule_ids.add(rule_id)
         if not reverse_rule_ids:
             return ()
@@ -254,7 +254,7 @@ class LedgerPostingService:
         contribution_id = _id(contribution_id, "contribution_id")
         uow = context.unit_of_work
         contribution = uow.execute(
-            """SELECT project_id,project_participant_id,status
+            """SELECT project_id,project_participant_id,status,supersedes_contribution_id
                FROM contributions WHERE contribution_id=?""", (contribution_id,)
         ).fetchone()
         if contribution is None or contribution[0] != context.project_id or contribution[2] != "ACTIVE":
@@ -281,6 +281,8 @@ class LedgerPostingService:
             if rule is None:
                 raise CommandError("DOMAIN_INVARIANT", "server posting configuration is missing for an AgreementContributionRule")
             if rule.mode == "NONE":
+                continue
+            if contribution[3] is not None and rule.supersession_mode == "CARRY_FORWARD":
                 continue
             balance_id = self._balance_id(uow, rule.balance_type_code)
             entry_type = self._entry_type(rule.entry_type_code)
