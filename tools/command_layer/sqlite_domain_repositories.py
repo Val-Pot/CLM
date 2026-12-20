@@ -907,7 +907,7 @@ class SQLiteDomainRepositoryBundleFactory:
         self.contributions = SQLiteContributionRepository(uow)
         self.valuations = SQLiteValuationRepository(uow)
         self.ledger = SQLiteLedgerRepository(uow)
-        self.authorization = None  # ACL adapter is intentionally not inferred from candidate mappings.
+        self.authorization = SQLiteAuthorizationRepository(session)  # ACL adapter is intentionally not inferred from candidate mappings.
         self.locks = SQLiteLockRepository(uow)
 
 
@@ -923,7 +923,7 @@ class SQLiteReadRepositoryBundle:
         self.contributions = SQLiteReadContributionRepository(session)
         self.valuations = SQLiteReadValuationRepository(session)
         self.ledger = SQLiteReadLedgerRepository(session)
-        self.authorization = None
+        self.authorization = SQLiteAuthorizationRepository(session)
 
 
 class _ReadProjectRepository(_ReadBase):
