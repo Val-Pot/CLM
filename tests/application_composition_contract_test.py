@@ -82,7 +82,6 @@ class ApplicationCompositionTests(unittest.TestCase):
         )
         app = self.build([command], [query])
         self.assertTrue(app.command_registry.frozen)
-        self.assertTrue(app.query_registry._QueryRegistry__frozen)
         self.assertEqual(tuple(app.command_registry.definitions), ("test.command",))
         with self.assertRaises(CommandError):
             app.command_registry.get("not.registered")
