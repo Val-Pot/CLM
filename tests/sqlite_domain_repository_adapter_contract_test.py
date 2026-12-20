@@ -83,6 +83,10 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                 "id": self.value_id, "value": "2.5000", "unit": "HOUR",
                 "value_role": "EFFORT", "currency_code": None,
             },))
+            self.assertEqual(
+                bundle.contribution_inputs.list_input_values((self.input_id,)),
+                ((self.value_id, self.input_id, "2.5000", "HOUR", "EFFORT", None),),
+            )
             uow._commit()
         row = self.db.execute(
             "SELECT description,status FROM contribution_inputs WHERE contribution_input_id=?",
