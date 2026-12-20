@@ -1,0 +1,173 @@
+import sqlite3
+import unittest
+
+from tools.command_layer.lifecycle_queries import (
+    read_project_review_records, read_project_measurements,
+    read_project_contributions, read_own_ledger_entries,
+    read_project_ledger_entries,
+)
+
+
+def uid(n):
+    return n.to_bytes(16, "big")
+
+
+class Repo:
+    def __init__(self, connection):
+        self.connection = connection
+    def fetch_all(self, sql, parameters=()):
+        return self.connection.execute(sql, parameters).fetchall()
+
+
+class LifecycleReadModelTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.executescript("""
+        CREATE TABLE contribution_inputs (
+            contribution_input_id BLOB PRIMARY KEY, project_id BLOB NOT NULL
+        );
+        CREATE TABLE verification_records (
+            verification_record_id BLOB PRIMARY KEY, contribution_input_id BLOB,
+            result TEXT, record_status TEXT, verified_by_participant_id BLOB,
+            verified_by_user_id BLOB, verified_at TEXT, comment TEXT,
+            supersedes_verification_id BLOB
+        );
+        CREATE TABLE acceptances (
+            acceptance_id BLOB PRIMARY KEY, contribution_input_id BLOB,
+            decision TEXT, record_status TEXT, decided_by_participant_id BLOB,
+            decided_by_user_id BLOB, decided_at TEXT, comment TEXT,
+            supersedes_acceptance_id BLOB, parameters_json TEXT
+        );
+        CREATE TABLE measurement_records (
+            measurement_record_id BLOB PRIMARY KEY, project_id BLOB,
+            contribution_input_id BLOB, method_version_id BLOB,
+            measured_value TEXT, unit TEXT, measured_at TEXT, recorded_at TEXT,
+            status TEXT, created_by_user_id BLOB, supersedes_measurement_record_id BLOB
+        );
+        CREATE TABLE contributions (
+            contribution_id BLOB PRIMARY KEY, project_id BLOB,
+            project_participant_id BLOB, contribution_type_id BLOB,
+            recognized_at TEXT, status TEXT, created_at TEXT,
+            supersedes_contribution_id BLOB
+        );
+        CREATE TABLE contribution_sources (
+            contribution_source_id BLOB PRIMARY KEY, contribution_id BLOB,
+            contribution_input_id BLOB, contribution_input_value_id BLOB,
+            allocated_value TEXT, unit TEXT, source_role TEXT,
+            shared_result_allocation_line_id BLOB
+        );
+        CREATE TABLE contribution_valuations (
+            contribution_valuation_id BLOB PRIMARY KEY, contribution_id BLOB,
+            amount TEXT, currency_or_unit TEXT, valuation_basis TEXT, valued_at TEXT,
+            agreement_version_id BLOB, created_by_user_id BLOB, status TEXT,
+            supersedes_valuation_id BLOB
+        );
+        CREATE TABLE project_participants (
+            project_participant_id BLOB PRIMARY KEY, project_id BLOB,
+            user_id BLOB, status TEXT, left_at TEXT
+        );
+        CREATE TABLE balance_types (
+            balance_type_id BLOB PRIMARY KEY, code TEXT, name TEXT
+        );
+        CREATE TABLE contribution_ledger_entries (
+            ledger_entry_id BLOB PRIMARY KEY, project_id BLOB,
+            project_participant_id BLOB, contribution_id BLOB, entry_type TEXT,
+            balance_type_id BLOB, quantity TEXT, unit TEXT, amount TEXT,
+            currency TEXT, occurred_at TEXT, recorded_at TEXT,
+            source_reference TEXT, reason TEXT, created_by_user_id BLOB
+        );
+        """)
+        self.project = uid(1)
+        self.user_a, self.user_b = uid(2), uid(3)
+        self.participant_a, self.participant_b = uid(4), uid(5)
+        self.input_id, self.contribution_id = uid(6), uid(7)
+        self.db.execute("INSERT INTO contribution_inputs VALUES(?,?)", (self.input_id,self.project))
+        self.db.execute(
+            "INSERT INTO verification_records VALUES(?,?,?,?,?,?,?,?,?)",
+            (uid(8),self.input_id,"VERIFIED","CURRENT",self.participant_b,
+             self.user_b,"2026-12-20T09:00:00.000000Z",None,None),
+        )
+        self.db.execute(
+            "INSERT INTO acceptances VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (uid(9),self.input_id,"ACCEPTED","CURRENT",self.participant_b,
+             self.user_b,"2026-12-20T09:01:00.000000Z",None,None,"{}"),
+        )
+        self.db.execute(
+            "INSERT INTO measurement_records VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (uid(10),self.project,self.input_id,uid(11),"3.5","hours",
+             "2026-12-20T08:00:00.000000Z","2026-12-20T08:01:00.000000Z",
+             "RECORDED",self.user_a,None),
+        )
+        self.db.execute(
+            "INSERT INTO contributions VALUES(?,?,?,?,?,?,?,?)",
+            (self.contribution_id,self.project,self.participant_a,uid(12),
+             "2026-12-20T09:02:00.000000Z","ACTIVE",
+             "2026-12-20T09:02:00.000000Z",None),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_sources VALUES(?,?,?,?,?,?,?,?)",
+            (uid(13),self.contribution_id,self.input_id,uid(14),"3.5","hours",
+             "LABOR",None),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_valuations VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (uid(15),self.contribution_id,"100","USD","AGREED",
+             "2026-12-20T09:03:00.000000Z",None,self.user_b,"ACTIVE",None),
+        )
+        self.db.execute("INSERT INTO project_participants VALUES(?,?,?,?,?)",
+                        (self.participant_a,self.project,self.user_a,"ACTIVE",None))
+        self.db.execute("INSERT INTO project_participants VALUES(?,?,?,?,?)",
+                        (self.participant_b,self.project,self.user_b,"ACTIVE",None))
+        self.db.execute("INSERT INTO balance_types VALUES(?,?,?)",(uid(16),"LABOR","Labor"))
+        self.db.execute(
+            "INSERT INTO contribution_ledger_entries VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (uid(17),self.project,self.participant_a,self.contribution_id,"EARN",
+             uid(16),"3.5","hours",None,None,"2026-12-20T09:04:00.000000Z",
+             "2026-12-20T09:04:00.000000Z","batch-a",None,self.user_b),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_ledger_entries VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (uid(18),self.project,self.participant_b,self.contribution_id,"EARN",
+             uid(16),"2","hours",None,None,"2026-12-20T09:05:00.000000Z",
+             "2026-12-20T09:05:00.000000Z","batch-b",None,self.user_b),
+        )
+        self.db.commit()
+        self.repo = Repo(self.db)
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_review_query_returns_immutable_verification_and_acceptance_history(self):
+        result = read_project_review_records(self.repo, None, self.project, {})
+        self.assertEqual(len(result.data["verification_records"]), 1)
+        self.assertEqual(result.data["verification_records"][0]["result"], "VERIFIED")
+        self.assertEqual(result.data["acceptances"][0]["decision"], "ACCEPTED")
+
+    def test_measurement_query_returns_project_measurements(self):
+        result = read_project_measurements(self.repo, None, self.project, {})
+        self.assertEqual(len(result.data["items"]), 1)
+        self.assertEqual(result.data["items"][0]["measured_value"], "3.5")
+
+    def test_contribution_query_returns_sources_and_valuation_history(self):
+        result = read_project_contributions(self.repo, None, self.project, {})
+        item = result.data["items"][0]
+        self.assertEqual(item["id"], self.contribution_id.hex())
+        self.assertEqual(item["sources"][0]["source_role"], "LABOR")
+        self.assertEqual(item["valuations"][0]["amount"], "100")
+
+    def test_own_ledger_query_is_scoped_to_active_actor_participation(self):
+        class Actor:
+            actor_user_id = self.user_a
+        result = read_own_ledger_entries(self.repo, Actor(), self.project, {})
+        self.assertEqual(len(result.data["entries"]), 1)
+        self.assertEqual(result.data["entries"][0]["project_participant_id"],
+                         self.participant_a.hex())
+
+    def test_project_ledger_query_returns_all_project_entries_without_computing_balance(self):
+        result = read_project_ledger_entries(self.repo, None, self.project, {})
+        self.assertEqual(len(result.data["entries"]), 2)
+        self.assertNotIn("balance", result.data)
+
+
+if __name__ == "__main__":
+    unittest.main()
