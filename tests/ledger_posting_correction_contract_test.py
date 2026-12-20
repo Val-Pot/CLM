@@ -181,6 +181,29 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contributions").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contribution_ledger_entries").fetchone()[0], 0)
 
+    def test_trailing_zeroes_do_not_count_as_excess_fractional_precision(self):
+        contribution = self.recognize([self.source(allocation="1.23000")])
+        row = self.ledger_rows(contribution.contribution_id)[0]
+        self.assertEqual(row[2], "1.2300")
+
+    def test_correction_replacement_cannot_exceed_original_scale(self):
+        contribution = self.recognize()
+        source_id = self.ledger_rows(contribution.contribution_id)[0][0]
+        with self.assertRaises(CommandError) as failure:
+            self.dispatch("ledger.adjust", {
+                "source_entry_id": source_id,
+                "reason": "Excess scale",
+                "replacement_value": "3.12345",
+            })
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM contribution_ledger_entries WHERE contribution_id=?",
+            (contribution.contribution_id,),
+        ).fetchone()[0], 1)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM contribution_ledger_corrections",
+        ).fetchone()[0], 0)
+
     def test_entry_type_balance_type_and_value_kind_compatibility_is_checked_at_config_load(self):
         with self.assertRaises(ValueError):
             LedgerPostingConfig(
