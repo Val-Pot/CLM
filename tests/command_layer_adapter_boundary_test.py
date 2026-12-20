@@ -249,6 +249,37 @@ class AdapterBoundaryTests(unittest.TestCase):
             },
         )
 
+    def test_known_public_error_and_unexpected_exception_are_sanitized(self):
+        secret = "sql=SELECT * FROM private_table"
+
+        self.command_endpoint.handle = lambda request, actor: (_ for _ in ()).throw(
+            CommandError("FORBIDDEN", secret)
+        )
+        for adapter, credential in (
+            (self.web, "web-session-valid"),
+            (self.mcp, "mcp-client-valid"),
+        ):
+            denied = adapter.handle_command(self.command_envelope(), credential)
+            self.assertEqual(
+                denied["error"],
+                {"code": "FORBIDDEN", "message": "Request is not authorized"},
+            )
+            self.assertNotIn(secret, repr(denied))
+
+        self.command_endpoint.handle = lambda request, actor: (_ for _ in ()).throw(
+            RuntimeError(secret)
+        )
+        for adapter, credential in (
+            (self.web, "web-session-valid"),
+            (self.mcp, "mcp-client-valid"),
+        ):
+            failed = adapter.handle_command(self.command_envelope(), credential)
+            self.assertEqual(
+                failed["error"],
+                {"code": "INTERNAL_ERROR", "message": "Application operation failed"},
+            )
+            self.assertNotIn(secret, repr(failed))
+
     def test_transport_envelope_is_strict(self):
         result = self.web.handle_query(
             {"query_name": "project.read", "project_id": self.query_envelope()["project_id"],
