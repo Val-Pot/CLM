@@ -21,6 +21,9 @@ on:
       - 'tests/command_layer_persistence_contract_test.py'
       - 'tests/command_layer_repository_contract_test.py'
       - 'tests/sqlite_lifecycle_repository_adapter_contract_test.py'
+      - 'tests/contribution_review_command_contract_test.py'
+      - 'tests/contribution_recognition_command_contract_test.py'
+      - 'tests/ledger_posting_correction_contract_test.py'
       - 'tests/command_layer_query_contract_test.py'
       - 'tests/command_query_boundary_contract_test.py'
       - 'tests/command_layer_adapter_boundary_test.py'
@@ -202,6 +205,8 @@ jobs:
         run: PYTHONPATH=. python3 tests/contribution_review_command_contract_test.py -v
       - name: Run Recognition and Valuation shared Command Layer contracts
         run: PYTHONPATH=. python3 tests/contribution_recognition_command_contract_test.py -v
+      - name: Run Ledger posting and correction domain port contracts
+        run: PYTHONPATH=. python3 tests/ledger_posting_correction_contract_test.py -v
       - name: Run review dependency closure contract probe
         run: python3 tests/sqlite_review_closure_smoke.py
       - name: Run review dependency closure against actual schema tables
