@@ -178,6 +178,106 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
         contribution = self.recognize([self.source(self.input3, self.value3, "2.0000")])
         self.assertEqual(self.ledger_rows(contribution.contribution_id), [])
 
+    def test_contribution_supersession_reverses_old_posting_and_posts_successor_atomically(self):
+        previous = self.recognize()
+        old_entry_id = self.ledger_rows(previous.contribution_id)[0][0]
+        successor = self.recognize(
+            [self.source()],
+            supersedes_contribution_id=previous.contribution_id,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM contributions WHERE contribution_id=?",
+                (previous.contribution_id,),
+            ).fetchone()[0],
+            "SUPERSEDED",
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM contributions WHERE contribution_id=?",
+                (successor.contribution_id,),
+            ).fetchone()[0],
+            "ACTIVE",
+        )
+        correction = self.db.execute(
+            """SELECT source_entry_id,reversal_entry_id,replacement_entry_id
+               FROM contribution_ledger_corrections WHERE source_entry_id=?""",
+            (old_entry_id,),
+        ).fetchone()
+        self.assertIsNotNone(correction)
+        self.assertEqual(correction[0], old_entry_id)
+        self.assertIsNone(correction[2])
+        self.assertEqual(
+            self.db.execute(
+                "SELECT quantity FROM contribution_ledger_entries WHERE ledger_entry_id=?",
+                (correction[1],),
+            ).fetchone()[0],
+            "-2.0000",
+        )
+        self.assertEqual(len(self.ledger_rows(successor.contribution_id)), 1)
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM contribution_ledger_entries").fetchone()[0],
+            3,
+        )
+
+    def test_supersession_reversal_rolls_back_when_audit_fails(self):
+        previous = self.recognize()
+        old_entry_id = self.ledger_rows(previous.contribution_id)[0][0]
+        self.audit_failure = True
+        with self.assertRaises(Exception):
+            self.recognize(
+                [self.source()],
+                supersedes_contribution_id=previous.contribution_id,
+            )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM contributions WHERE contribution_id=?",
+                (previous.contribution_id,),
+            ).fetchone()[0],
+            "ACTIVE",
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM contribution_ledger_corrections").fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM contribution_ledger_entries WHERE contribution_id=?",
+                            (previous.contribution_id,)).fetchone()[0],
+            1,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM contributions").fetchone()[0],
+            1,
+        )
+        self.assertIsNotNone(old_entry_id)
+
+    def test_supersession_rule_can_preserve_prior_ledger_posting(self):
+        self.posting.config = LedgerPostingConfig(
+            version="ci-keep-v1",
+            rules=[
+                LedgerPostingRule(
+                    self.rule_id, "SOURCE", "LABOR", "EARNED",
+                    "QUANTITY", "QUANTITY", "UNIT", "KEEP",
+                ),
+                LedgerPostingRule(self.rule2_id, "NONE"),
+            ],
+            entry_types=[
+                EntryTypeDefinition("EARNED", 1, "REVERSED"),
+                EntryTypeDefinition("REVERSED", -1, "EARNED"),
+            ],
+        )
+        previous = self.recognize()
+        successor = self.recognize(
+            [self.source()],
+            supersedes_contribution_id=previous.contribution_id,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM contribution_ledger_corrections").fetchone()[0],
+            0,
+        )
+        self.assertEqual(len(self.ledger_rows(previous.contribution_id)), 1)
+        self.assertEqual(len(self.ledger_rows(successor.contribution_id)), 1)
+
     def test_correction_full_reversal_and_optional_replacement_are_append_only(self):
         contribution = self.recognize()
         source_id = self.ledger_rows(contribution.contribution_id)[0][0]
