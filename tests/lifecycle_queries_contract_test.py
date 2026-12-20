@@ -166,9 +166,11 @@ class LifecycleReadModelTests(unittest.TestCase):
         class Actor:
             actor_user_id = self.user_a
         result = read_own_ledger_entries(self.repo, Actor(), self.project, {})
-        self.assertEqual(len(result.data["entries"]), 1)
-        self.assertEqual(result.data["entries"][0]["project_participant_id"],
-                         self.participant_a.hex())
+        self.assertEqual(len(result.data["entries"]), 2)
+        self.assertTrue(all(
+            entry["project_participant_id"] == self.participant_a.hex()
+            for entry in result.data["entries"]
+        ))
 
     def test_project_ledger_query_returns_all_project_entries(self):
         result = read_project_ledger_entries(self.repo, None, self.project, {})
