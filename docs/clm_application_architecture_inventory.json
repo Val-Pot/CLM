@@ -231,15 +231,16 @@
       "evidence": [
         "tools/command_layer/domain_ports.py",
         "tools/command_layer/sqlite_domain_repositories.py",
-        "tests/sqlite_domain_repository_adapter_contract_test.py"
+        "tests/sqlite_domain_repository_adapter_contract_test.py",
+        "tools/command_layer/agreement_draft_application.py",
+        "docs/CLM_AGREEMENT_DRAFT_DOMAIN_PORTS_2026-12-20.md"
       ],
       "gaps": [
-        "complete implementations for Review, Agreement, Contribution, Valuation, Ledger, Authorization and Lock ports",
         "migrate ContributionInput command/query handlers and audit writer to domain ports",
         "adapter contract tests for every implemented port",
         "production adapter"
       ],
-      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence and Audit subsets. Bundles are intentionally partial and expose unimplemented ports as None; they are not valid complete bundles. Existing handlers remain SQL-backed and are not migrated."
+      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence, Audit and Agreement draft operations. Agreement draft handlers now use domain ports. Remaining Review, Contribution, Valuation, Ledger, Authorization and Lock ports are not implemented; bundles remain intentionally partial and are not valid complete bundles. Other existing handlers remain SQL-backed and are not migrated."
     },
     {
       "id": "runtime_composition_contract",
