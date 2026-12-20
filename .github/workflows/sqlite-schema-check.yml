@@ -199,3 +199,5 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.acl.test_mcp_sdk_server_ci -v
       - name: Run local MCP runtime tests
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_runtime -v
+      - name: Run provider-neutral MCP identity boundary tests
+        run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_auth_boundary -v
