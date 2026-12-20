@@ -16,7 +16,7 @@ from .agreement_draft_application import (
     build_agreement_draft_ci_application, _write_audit,
 )
 from .application import build_ci_application
-from .contract_economics import money
+from .contract_economics import CompensationObligation, EconomicRuleError, money, require_agreement_closure
 from .core import CommandDefinition, CommandError, LockPlan
 from .query import QueryAccessFacts, QueryDefinition, ReadModel
 from .sqlite_contract_economics import SQLiteContractEconomicsRepository
@@ -37,6 +37,7 @@ OBLIGATION_CREATE = "compensation_obligation.create"
 INCOME_RECORD = "project_income.record"
 REPAYMENT_ALLOCATE = "repayment.allocate_and_settle"
 SETTLEMENT_CONFIRM = "settlement.confirm"
+AGREEMENT_CLOSE = "agreement.close"
 
 
 @dataclass(frozen=True)
@@ -450,6 +451,23 @@ class AcceptContractWork:
             "UPDATE contribution_inputs SET status='ACCEPTED' WHERE contribution_input_id=?",
             (input_id,),
         )
+        pending = context.unit_of_work.execute(
+            """SELECT COUNT(*) FROM work_logs wl
+               JOIN contribution_inputs ci ON ci.contribution_input_id=wl.contribution_input_id
+               WHERE wl.work_item_id=? AND ci.status<>'ACCEPTED'""",
+            (context.unit_of_work.execute(
+                "SELECT work_item_id FROM work_logs WHERE contribution_input_id=?",
+                (input_id,),
+            ).fetchone()[0],),
+        ).fetchone()[0]
+        if pending == 0:
+            context.unit_of_work.execute(
+                "UPDATE work_items SET status='COMPLETED' WHERE work_item_id=? AND project_id=?",
+                (context.unit_of_work.execute(
+                    "SELECT work_item_id FROM work_logs WHERE contribution_input_id=?",
+                    (input_id,),
+                ).fetchone()[0], context.project_id),
+            )
         return result
 
 
@@ -672,6 +690,76 @@ class ConfirmContractSettlement:
         return ContractMutation(SETTLEMENT_CONFIRM, "SETTLEMENT", settlement_id, agreement_id)
 
 
+class CloseContractAgreement:
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"agreement_id"}:
+            raise CommandError("INVALID_REQUEST", "invalid Agreement closure payload")
+        agreement_id = _id(payload, "agreement_id")
+        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may close the Agreement")
+        agreement = context.unit_of_work.execute(
+            "SELECT status FROM agreements WHERE agreement_id=? AND project_id=?",
+            (agreement_id, context.project_id),
+        ).fetchone()
+        if agreement is None:
+            raise CommandError("NOT_FOUND", "Agreement was not found")
+        if agreement[0] != "ACTIVE":
+            raise CommandError("DOMAIN_INVARIANT", "only an active Agreement can be closed")
+        obligations = context.unit_of_work.execute(
+            """SELECT o.obligation_id,o.agreement_version_id,o.project_id,
+                      o.executor_participant_id,o.currency,o.principal,o.paid
+               FROM ci_compensation_obligations o
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               WHERE o.project_id=? AND v.agreement_id=?""",
+            (context.project_id, agreement_id),
+        ).fetchall()
+        if not obligations:
+            raise CommandError("DOMAIN_INVARIANT", "Agreement has no recognized compensation obligation")
+        unresolved_work = context.unit_of_work.execute(
+            """SELECT COUNT(*) FROM work_items wi
+               JOIN ci_work_item_agreements cia ON cia.work_item_id=wi.work_item_id
+               JOIN agreement_versions v ON v.agreement_version_id=cia.agreement_version_id
+               WHERE wi.project_id=? AND v.agreement_id=?
+                 AND wi.status NOT IN ('COMPLETED','CANCELLED')""",
+            (context.project_id, agreement_id),
+        ).fetchone()[0]
+        pending_settlements = context.unit_of_work.execute(
+            """SELECT COUNT(*) FROM ci_settlements s
+               JOIN ci_compensation_obligations o ON o.obligation_id=s.obligation_id
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               WHERE o.project_id=? AND v.agreement_id=? AND s.status<>'PAID'""",
+            (context.project_id, agreement_id),
+        ).fetchone()[0]
+        unresolved_allocations = context.unit_of_work.execute(
+            """SELECT COUNT(*) FROM ci_repayment_allocations a
+               JOIN ci_compensation_obligations o ON o.obligation_id=a.obligation_id
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               LEFT JOIN ci_settlements s ON s.allocation_id=a.allocation_id
+               WHERE o.project_id=? AND v.agreement_id=?
+                 AND (s.settlement_id IS NULL OR s.status<>'PAID')""",
+            (context.project_id, agreement_id),
+        ).fetchone()[0]
+        try:
+            for row in obligations:
+                obligation = CompensationObligation(
+                    row[0].hex(), row[1].hex(), row[2].hex(), row[3].hex(),
+                    row[4], money(row[5]), money(row[6]),
+                )
+                require_agreement_closure(
+                    obligation, unresolved_work_items=unresolved_work,
+                    pending_settlements=pending_settlements,
+                    unresolved_allocations=unresolved_allocations,
+                )
+        except EconomicRuleError as exc:
+            raise CommandError("DOMAIN_INVARIANT", str(exc)) from exc
+        context.unit_of_work.execute(
+            "UPDATE agreements SET status='CLOSED' WHERE agreement_id=? AND project_id=? AND status='ACTIVE'",
+            (agreement_id, context.project_id),
+        )
+        return ContractMutation(AGREEMENT_CLOSE, "AGREEMENT", agreement_id, agreement_id)
+
+
 def _project_lock(payload, actor, project_id):
     return LockPlan.build([project_id])
 
@@ -858,6 +946,7 @@ def build_contract_lifecycle_ci_application(
         CommandDefinition(INCOME_RECORD, INCOME_RECORD, _project_lock, RecordProjectIncome()),
         CommandDefinition(REPAYMENT_ALLOCATE, REPAYMENT_ALLOCATE, _agreement_lock, AllocateRepaymentAndCreateSettlement()),
         CommandDefinition(SETTLEMENT_CONFIRM, SETTLEMENT_CONFIRM, _agreement_lock, ConfirmContractSettlement(clock)),
+        CommandDefinition(AGREEMENT_CLOSE, AGREEMENT_CLOSE, _agreement_lock, CloseContractAgreement()),
     )
 
     def audit_writer(context, result):
