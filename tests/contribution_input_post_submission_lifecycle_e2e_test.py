@@ -1,10 +1,4 @@
-"""Composed SQLite E2E for Evidence, review, acceptance and recognition.
-
-The Agreement rule is attached to the created Input by fixture SQL because the
-current create-own command does not expose a rule-binding operation. This test
-therefore verifies the composed downstream lifecycle and records that boundary;
-it does not claim a fully automated registration-to-recognition path.
-"""
+"""Composed SQLite E2E for rule assignment, Evidence, review and recognition."""
 import unittest
 
 from tools.command_layer.core import ActorContext, AuthorizationFacts, CommandError, CommandRequest
@@ -12,7 +6,7 @@ from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQ
 from tools.command_layer.query import QueryAccessFacts
 from tools.command_layer.contribution_input_application import CREATE_OWN
 from tools.command_layer.clm_contribution_lifecycle_application import (
-    VERIFY, ACCEPT, RECOGNIZE, EVIDENCE_ATTACH,
+    VERIFY, ACCEPT, RECOGNIZE, EVIDENCE_ATTACH, RULE_ASSIGN,
     build_clm_contribution_lifecycle_ci_application,
 )
 from tools.command_layer.ledger_posting import LedgerPostingConfig, LedgerPostingRule, LedgerPostingService
@@ -38,16 +32,14 @@ class ContributionInputPostSubmissionLifecycleE2E(unittest.TestCase):
         f = self.fixture
         self.reviewer = ActorContext(f.other_user)
         self.grants = {
-            f.actor_id: {CREATE_OWN, EVIDENCE_ATTACH},
+            f.actor_id: {CREATE_OWN, EVIDENCE_ATTACH, RULE_ASSIGN},
             f.other_user: {VERIFY, ACCEPT, RECOGNIZE},
         }
         self.audit_failure = False
         self.ids = iter(uid(i) for i in range(100, 300))
         self.audit_ids = iter(uid(i) for i in range(400, 600))
 
-        # Recognition requires a Project-scoped Agreement rule and a positive
-        # current Acceptance. The current create-own handler writes a NULL rule;
-        # the fixture binds the rule explicitly to isolate downstream lifecycle.
+        # Recognition requires an explicitly assigned Project-scoped Agreement rule.
         self.agreement_id, self.version_id, self.rule_id = uid(20), uid(21), uid(22)
         f.db.execute(
             """INSERT INTO agreements
@@ -135,13 +127,12 @@ class ContributionInputPostSubmissionLifecycleE2E(unittest.TestCase):
         created = self.app.command_endpoint.handle(
             f.request(), ActorContext(f.actor_id)
         )
-        # Explicit fixture binding: no command currently performs this step.
-        f.db.execute(
-            "UPDATE contribution_inputs SET agreement_contribution_rule_id=? "
-            "WHERE contribution_input_id=?",
-            (self.rule_id, created.contribution_input_id),
-        )
-        f.db.commit()
+        assigned = self.command(RULE_ASSIGN, {
+            "contribution_input_id": created.contribution_input_id,
+            "agreement_contribution_rule_id": self.rule_id,
+            "reason": "Apply the active project agreement rule to this submitted fact",
+        }, ActorContext(f.actor_id))
+        self.assertEqual(assigned.agreement_contribution_rule_id, self.rule_id)
         return created
 
     def add_owned_evidence(self):
@@ -217,10 +208,67 @@ class ContributionInputPostSubmissionLifecycleE2E(unittest.TestCase):
             "SELECT action_code FROM audit_events ORDER BY occurred_at,audit_event_id"
         ).fetchall()]
         self.assertEqual(actions.count("CONTRIBUTION_INPUT_CREATED"), 1)
+        self.assertEqual(actions.count("CONTRIBUTION_INPUT_RULE_ASSIGNED"), 1)
         self.assertEqual(actions.count("EVIDENCE_ATTACHED_TO_OWN_INPUT"), 1)
         self.assertEqual(actions.count("CONTRIBUTION_INPUT_VERIFIED"), 1)
         self.assertEqual(actions.count("CONTRIBUTION_INPUT_ACCEPTANCE_DECIDED"), 1)
         self.assertEqual(actions.count("CONTRIBUTION_RECOGNIZED"), 1)
+
+
+    def test_rule_assignment_rejects_repeat_without_explicit_supersession(self):
+        f = self.fixture
+        created = self.create_input()
+        with self.assertRaises(CommandError) as failure:
+            self.command(RULE_ASSIGN, {
+                "contribution_input_id": created.contribution_input_id,
+                "agreement_contribution_rule_id": self.rule_id,
+                "reason": "duplicate",
+            }, ActorContext(f.actor_id))
+        self.assertEqual(failure.exception.code, "STATE_CONFLICT")
+        self.assertEqual(f.db.execute(
+            "SELECT COUNT(*) FROM contribution_input_rule_assignments"
+        ).fetchone()[0], 1)
+
+    def test_rule_assignment_requires_matching_contribution_type(self):
+        f = self.fixture
+        created = self.app.command_endpoint.handle(f.request(), ActorContext(f.actor_id))
+        other_type, other_rule = uid(88), uid(89)
+        f.db.execute(
+            "INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,?)",
+            (other_type, "OTHER_CI", "Other CI type", "ACTIVE"),
+        )
+        f.db.execute(
+            """INSERT INTO agreement_contribution_rules
+               (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+                method_version_id,measurement_required,acceptance_required,valuation_required)
+               VALUES(?,?,?,NULL,0,1,0)""",
+            (other_rule, self.version_id, other_type),
+        )
+        f.db.commit()
+        with self.assertRaises(CommandError) as failure:
+            self.command(RULE_ASSIGN, {
+                "contribution_input_id": created.contribution_input_id,
+                "agreement_contribution_rule_id": other_rule,
+                "reason": "wrong contribution type",
+            }, ActorContext(f.actor_id))
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+        self.assertEqual(f.db.execute(
+            "SELECT COUNT(*) FROM contribution_input_rule_assignments"
+        ).fetchone()[0], 0)
+
+    def test_rule_assignment_audit_failure_rolls_back_assignment(self):
+        f = self.fixture
+        created = self.app.command_endpoint.handle(f.request(), ActorContext(f.actor_id))
+        self.audit_failure = True
+        with self.assertRaises(CommandError):
+            self.command(RULE_ASSIGN, {
+                "contribution_input_id": created.contribution_input_id,
+                "agreement_contribution_rule_id": self.rule_id,
+                "reason": "audit rollback",
+            }, ActorContext(f.actor_id))
+        self.assertEqual(f.db.execute(
+            "SELECT COUNT(*) FROM contribution_input_rule_assignments"
+        ).fetchone()[0], 0)
 
     def test_recognition_is_blocked_until_positive_acceptance_exists(self):
         f = self.fixture
