@@ -104,7 +104,18 @@ class SQLiteContractEconomicsRepository:
                 (event_id,),
             )[0]
             amount = calculate_repayment_allocation(policy, event, already_allocated=Decimal(str(already)))
-            amount = min(amount, obligation.outstanding)
+            reserved_row = self._one(
+                """SELECT COALESCE(SUM(CAST(a.amount AS NUMERIC)),0)
+                   FROM ci_repayment_allocations a
+                   LEFT JOIN ci_settlements s ON s.allocation_id=a.allocation_id
+                   WHERE a.obligation_id=? AND (s.settlement_id IS NULL OR s.status='PENDING')""",
+                (obligation_id,),
+            )
+            reserved = Decimal(str(reserved_row[0]))
+            available_principal = obligation.outstanding - reserved
+            if available_principal <= 0:
+                raise EconomicRuleError("outstanding principal is already reserved by pending allocations")
+            amount = min(amount, available_principal)
             if amount <= 0:
                 raise EconomicRuleError("no positive repayment allocation is available")
             allocation = RepaymentAllocation(
