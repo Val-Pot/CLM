@@ -99,19 +99,19 @@ class SQLiteContractEconomicsRepository:
                 obligation_id.hex(), "ci-effective-version", obligation_row[0].hex(),
                 "ci-executor", obligation_row[1], money(obligation_row[2]), money(obligation_row[3])
             )
-            already = self._one(
-                "SELECT COALESCE(SUM(CAST(amount AS NUMERIC)),0) FROM ci_repayment_allocations WHERE income_event_id=?",
+            already_rows = self._uow.execute(
+                "SELECT amount FROM ci_repayment_allocations WHERE income_event_id=?",
                 (event_id,),
-            )[0]
-            amount = calculate_repayment_allocation(policy, event, already_allocated=Decimal(str(already)))
-            reserved_row = self._one(
-                """SELECT COALESCE(SUM(CAST(a.amount AS NUMERIC)),0)
-                   FROM ci_repayment_allocations a
+            ).fetchall()
+            already = sum((money(row[0]) for row in already_rows), Decimal("0.00"))
+            amount = calculate_repayment_allocation(policy, event, already_allocated=already)
+            reserved_rows = self._uow.execute(
+                """SELECT a.amount FROM ci_repayment_allocations a
                    LEFT JOIN ci_settlements s ON s.allocation_id=a.allocation_id
                    WHERE a.obligation_id=? AND (s.settlement_id IS NULL OR s.status='PENDING')""",
                 (obligation_id,),
-            )
-            reserved = Decimal(str(reserved_row[0]))
+            ).fetchall()
+            reserved = sum((money(row[0]) for row in reserved_rows), Decimal("0.00"))
             available_principal = obligation.outstanding - reserved
             if available_principal <= 0:
                 raise EconomicRuleError("outstanding principal is already reserved by pending allocations")
