@@ -6,7 +6,11 @@ from pathlib import Path
 
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteReadOnlySession
 from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
-from tools.command_layer.domain_ports import (\n    ContributionInputReadRepository, ContributionInputRepository,\n    EvidenceReadRepository, EvidenceRepository,\n)\nfrom tools.command_layer.core import CommandError
+from tools.command_layer.domain_ports import (
+    ContributionInputReadRepository, ContributionInputRepository,
+    EvidenceReadRepository, EvidenceRepository,
+)
+from tools.command_layer.core import CommandError
 
 ROOT = Path(__file__).resolve().parents[1]
 DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
