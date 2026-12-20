@@ -9,7 +9,7 @@ from tools.command_layer.core import (
     CommandError, CommandRegistry, CommandRequest, LockPlan,
 )
 from tools.command_layer.evidence_upload import EvidenceUploadCoordinator, InMemoryEvidenceStorage
-from tools.command_layer.evidence_registration import RegisterEvidenceUpload, write_evidence_upload_audit
+from tools.command_layer.evidence_registration import (EvidenceUploadAuthorizer, RegisterEvidenceUpload, write_evidence_upload_audit)
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,10 +78,15 @@ class EvidenceRegistrationTests(unittest.TestCase):
         def audit(context, result):
             write_evidence_upload_audit(context, result,
                 audit_event_id_factory=lambda: self.audit_id, clock=lambda: NOW)
+        self.uow_factory = SQLiteUnitOfWorkFactory(lambda: self.db)
         self.dispatcher = CommandDispatcher(
             registry, authorization_resolver=resolve,
             lock_backend_factory=lambda uow: _NoopLocks(), audit_writer=audit,
-            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
+            unit_of_work_factory=self.uow_factory,
+        )
+        self.authorizer = EvidenceUploadAuthorizer(
+            unit_of_work_factory=self.uow_factory, authorization_resolver=resolve,
+            lock_backend_factory=lambda uow: _NoopLocks(),
         )
     def tearDown(self):
         self.db.close(); self.temp.cleanup()
@@ -90,7 +95,7 @@ class EvidenceRegistrationTests(unittest.TestCase):
             CommandRequest("evidence.register_upload", project, {"upload_receipt": receipt}), actor)
     def upload(self, **changes):
         args = dict(actor=self.actor, project_id=self.project, filename="receipt.pdf", content=PDF,
-                    authorize=lambda actor, project: None, register=self.register_receipt)
+                    authorize=self.authorizer, register=self.register_receipt)
         args.update(changes)
         return self.uploader.upload(**args)
     def test_upload_registers_metadata_and_audit_in_one_transaction(self):
@@ -130,7 +135,7 @@ class EvidenceRegistrationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0],1)
     def test_registration_payload_rejects_extra_client_fields(self):
         receipt = self.uploader.upload(actor=self.actor, project_id=self.project, filename="x.pdf",
-            content=PDF, authorize=lambda a,p: None,
+            content=PDF, authorize=self.authorizer,
             register=lambda a,p,r: r)
         with self.assertRaises(CommandError):
             self.dispatcher.dispatch(CommandRequest("evidence.register_upload",self.project,
