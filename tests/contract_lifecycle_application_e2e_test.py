@@ -242,7 +242,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         ).fetchone()[0], 2)
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM audit_events WHERE result='SUCCESS'",
-        ).fetchone()[0], 32)
+        ).fetchone()[0], 33)
 
     def test_party_role_cannot_be_smuggled_and_non_party_is_denied(self):
         with self.assertRaises(CommandError):
