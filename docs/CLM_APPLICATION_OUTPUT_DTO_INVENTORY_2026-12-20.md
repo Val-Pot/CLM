@@ -154,4 +154,4 @@ It intentionally does not return participant comments. The ACL matrix explicitly
 
 The test asserts the complete decision fields and participant snapshot, including absence of comment and internal authorization fields. Raw UUID values remain internal CI read-model values; they still require explicit encoding and strict DTO validation before any JSON transport binding. This correction does not authorize a public DTO or MCP tool.
 
-CI evidence: commit `1a8cf73c8288d89ded07baa0bd63291efa0f6ae7`; run #549 pending at the time this inventory entry was drafted.
+CI evidence: commit `1a8cf73c8288d89ded07baa0bd63291efa0f6ae7`; run #549 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50600965260. The full workflow, including ProjectDecision Command/Query reference contracts and official MCP SDK protocol boundary tests, completed successfully.
