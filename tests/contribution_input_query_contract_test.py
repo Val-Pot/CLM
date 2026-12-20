@@ -38,6 +38,7 @@ class ContributionInputQueryContractTests(unittest.TestCase):
         self.type_id = uid(8)
         self.input_a, self.input_b = uid(9), uid(10)
         self.value_a, self.value_b = uid(11), uid(12)
+        self.evidence_a, self.evidence_b = uid(13), uid(14)
         self.actor_a, self.actor_b = ActorContext(self.user_a), ActorContext(self.user_b)
         self.db.execute(
             "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
@@ -84,6 +85,29 @@ class ContributionInputQueryContractTests(unittest.TestCase):
             (
                 (self.value_a, self.input_a, "1.2500", "HOUR", "EFFORT", None),
                 (self.value_b, self.input_b, "25.00", None, "MONETARY_AMOUNT", "MAD"),
+            ),
+        )
+        self.db.executemany(
+            """INSERT INTO evidence
+               (evidence_id,project_id,owner_user_id,evidence_type,storage_provider,
+                uri_or_storage_key,filename,mime_type,size_bytes,description,created_at,checksum)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                (self.evidence_a,self.project,self.user_a,"DOCUMENT","CI_PRIVATE",
+                 "private://internal/a","proof-a.pdf","application/pdf","1024",
+                 "Evidence for A",NOW,b"\\x01"*32),
+                (self.evidence_b,self.project,self.user_b,"IMAGE","CI_PRIVATE",
+                 "private://internal/b","proof-b.png","image/png","2048",
+                 "Evidence for B",NOW,b"\\x02"*32),
+            ),
+        )
+        self.db.executemany(
+            """INSERT INTO contribution_input_evidence
+               (contribution_input_evidence_id,project_id,contribution_input_id,
+                evidence_id,relation_description) VALUES(?,?,?,?,?)""",
+            (
+                (uid(15),self.project,self.input_a,self.evidence_a,"Supports A"),
+                (uid(16),self.project,self.input_b,self.evidence_b,"Supports B"),
             ),
         )
         self.db.commit()
@@ -152,6 +176,17 @@ class ContributionInputQueryContractTests(unittest.TestCase):
         self.assertNotIn("secret", str(item))
         self.assertNotIn("actor_user_id", item)
         self.assertNotIn("permission", item)
+        self.assertEqual(item["evidence"], ({
+            "id": self.evidence_a.hex(),
+            "evidence_type": "DOCUMENT",
+            "filename": "proof-a.pdf",
+            "mime_type": "application/pdf",
+            "size_bytes": "1024",
+            "description": "Evidence for A",
+            "created_at": NOW,
+        },))
+        self.assertNotIn("uri_or_storage_key", str(item))
+        self.assertNotIn("private://internal", str(item))
 
     def test_project_query_returns_project_inputs_and_nested_values(self):
         result = self.dispatcher.dispatch(
@@ -165,6 +200,9 @@ class ContributionInputQueryContractTests(unittest.TestCase):
         by_id = {item["id"]: item for item in items}
         self.assertEqual(by_id[self.input_b.hex()]["values"][0]["value"], "25.00")
         self.assertEqual(by_id[self.input_b.hex()]["values"][0]["currency_code"], "MAD")
+        self.assertEqual(by_id[self.input_b.hex()]["evidence"][0]["id"], self.evidence_b.hex())
+        self.assertNotIn("uri_or_storage_key", str(items))
+        self.assertNotIn("private://internal", str(items))
 
     def test_own_query_does_not_allow_actor_or_participant_filter_override(self):
         with self.assertRaises(CommandError) as failure:
