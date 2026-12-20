@@ -273,14 +273,19 @@ def _payload(dto: StrictInput) -> dict:
 
 
 def _public_error(error: Exception) -> ToolError:
-    if isinstance(error, CommandError) and error.code in {"FORBIDDEN", "INVALID_REQUEST", "STATE_CONFLICT"}:
-        code = error.code
+    if isinstance(error, CommandError):
         descriptions = {
             "FORBIDDEN": "Request is not authorized",
             "INVALID_REQUEST": "Request is invalid",
             "STATE_CONFLICT": "Request conflicts with the current state",
+            "DOMAIN_INVARIANT": "Request violates a business rule",
+            "NOT_FOUND": "Requested object was not found",
+            "INTERNAL_ERROR": "Application operation failed",
         }
-        return ToolError(f"{code}: {descriptions[code]}")
+        description = descriptions.get(error.code, "Application operation failed")
+        return ToolError(f"{error.code}: {description}")
+    import logging
+    logging.getLogger(__name__).exception("Unexpected contract MCP application failure", exc_info=error)
     return ToolError("INTERNAL_ERROR: Application operation failed")
 
 
