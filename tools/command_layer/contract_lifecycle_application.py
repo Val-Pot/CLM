@@ -38,6 +38,9 @@ class _ContractLifecycleReadRepositoryBundleFactory:
         def fetch_all(self, sql, parameters=()):
             return self._session.fetch_all(sql, parameters)
 
+    def for_write(self, unit_of_work):
+        return SQLiteDomainRepositoryBundleFactory().for_write(unit_of_work)
+
     def for_read(self, session):
         return self.Bundle(session)
 
