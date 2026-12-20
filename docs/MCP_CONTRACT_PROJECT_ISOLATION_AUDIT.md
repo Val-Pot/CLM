@@ -1,16 +1,28 @@
 # MCP Contract & Project Isolation Audit
 
-Status: implementation coverage added; execution evidence pending CI run.
+Status: CI contract hardening passed; operation inventory added; exhaustive per-operation isolation matrix remains open.
 
 ## Scope
 
-This audit covers the in-process MCP delivery contract fixture in `tools/command_layer/adapters.py`. It does not claim that a production MCP protocol server, HTTP transport, OAuth/Bearer validation, network limits, or deployment controls have been implemented. The fixture receives an already-resolved credential through `PrincipalResolver`.
+This audit covers the in-process MCP delivery contract fixture in `tools/command_layer/adapters.py` and the explicitly composed SQLite CI application surfaces. It does not claim that a production MCP protocol server, HTTP transport, OAuth/Bearer validation, network limits, or deployment controls have been implemented.
 
 ## Trust boundary
 
 `MCPAdapterFixture` accepts only a transport envelope and an out-of-band credential. The credential resolver must return a `ResolvedPrincipal` containing a trusted `ActorContext` and service identity. Actor identity, role, permission, scope, and authorization facts are not accepted as transport authority.
 
-Commands are passed to `CommandEndpoint`; queries are passed to `QueryEndpoint`. The named registries own the operation definitions and command permission codes. Query access is evaluated from server-resolved facts before a read-only repository is opened.
+Commands are passed to `CommandEndpoint`; queries are passed to `QueryEndpoint`. The named registries own operation definitions and command permission codes. Query access is evaluated from server-resolved facts before a read-only repository is opened.
+
+## Machine-readable operation inventory
+
+The authoritative inventory for the current SQLite CI composition is `docs/mcp_operation_inventory.json`.
+
+| CI application surface | Commands | Queries |
+|---|---:|---:|
+| Contribution lifecycle | 9 | 9 |
+| Agreement draft | 4 | 0 |
+| **Total** | **13** | **9** |
+
+The production MCP allow-list is empty. These 22 CI operations are not production MCP tools and must not be exposed as such by implication. Agreement draft is a separate CI composition builder; it is not implicitly part of the contribution lifecycle application.
 
 ## Contract matrix
 
@@ -37,9 +49,21 @@ Commands are passed to `CommandEndpoint`; queries are passed to `QueryEndpoint`.
 
 ## Project isolation
 
-The existing command/query pipeline enforces Project membership and permission checks using server-resolved authorization facts. Existing domain contract tests cover cross-Project references in multiple aggregates, including contribution recognition, measurement evidence, and project decisions. The adapter suite additionally checks that query access denial is preserved through MCP and Web adapters.
+The command/query pipeline requires Project-scoped requests and evaluates membership and permissions from server-resolved authorization facts. Domain handlers also apply Project predicates and same-Project relationship checks at relevant aggregate boundaries.
 
-This is not yet a claim of exhaustive isolation for every registered command and query. The remaining audit step is to enumerate the complete registered MCP surface and run a per-operation cross-Project matrix against the real composed application, rather than relying only on isolated domain fixtures.
+The inventory records the currently composed operations and their declared permission/visibility scopes. It does **not** claim exhaustive isolation for every operation. The per-operation cross-Project negative matrix is still pending. In particular, each command must be exercised with foreign-Project object identifiers and each query with foreign-Project data, using the composed application rather than isolated handler assumptions.
+
+## Isolation matrix status
+
+| Operation family | Inventory | Cross-Project negative matrix |
+|---|---|---|
+| ContributionInput commands/queries | Complete | Pending |
+| Verification and Acceptance | Complete | Pending |
+| Contribution recognition and valuation | Complete | Pending |
+| Evidence registration and attachment | Complete | Pending |
+| Measurement evidence attachment | Complete | Pending |
+| Ledger correction and read models | Complete | Pending |
+| Agreement draft and party/version operations | Complete | Pending |
 
 ## Explicit non-goals / not yet proven
 
@@ -48,12 +72,12 @@ This is not yet a claim of exhaustive isolation for every registered command and
 - Request byte-size, nesting-depth, rate, and timeout limits.
 - Production deployment isolation and hostile-code sandboxing.
 - MySQL/InnoDB transaction and locking behavior.
-- Exhaustive cross-Project matrix for every registered production operation.
+- Exhaustive cross-Project matrix for every registered CI operation.
 
 ## Acceptance gate
 
-1. CI executes the added adapter tests and the complete SQLite reference suite.
+1. CI executes adapter contract tests and the complete SQLite reference suite.
 2. All tests pass.
-3. Registered command/query names are exported as a machine-readable inventory.
-4. Each registered operation has an explicit Project isolation test or a documented reason why cross-Project access is valid.
+3. The machine-readable inventory remains consistent with the CI composition and explicitly keeps the production MCP allow-list empty.
+4. Each registered CI operation receives a cross-Project negative test or a documented reason why cross-Project access is valid.
 5. Production transport/authentication requirements remain separate acceptance items; the fixture must not be described as their implementation.
