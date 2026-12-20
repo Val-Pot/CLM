@@ -12,7 +12,7 @@ from tools.command_layer.query import QueryRequest
 from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
     REPAYMENT_POLICY_CONFIGURE,
-    WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
+    WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
     INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
     build_contract_lifecycle_ci_application,
 )
@@ -197,6 +197,9 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                 for input_id in self.inputs
             ],
         })
+        self.founder(WORK_ITEM_COMPLETE, {
+            "agreement_id": self.agreement, "work_item_id": self.work_item,
+        })
         self.founder(OBLIGATION_CREATE, {
             "agreement_id": self.agreement, "agreement_version_id": self.version,
             "obligation_id": self.obligation, "executor_participant_id": self.executor_pp,
@@ -249,7 +252,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         ).fetchone()[0], 2)
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM audit_events WHERE result='SUCCESS'",
-        ).fetchone()[0], 33)
+        ).fetchone()[0], 34)
         agreement_summary = self.app.query_endpoint.handle(
             QueryRequest("contract.agreement.summary", self.project, {"agreement_id": self.agreement}),
             ActorContext(self.founder_user),
@@ -285,7 +288,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.assertEqual(closed.data["status"], "CLOSED")
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM audit_events WHERE result='SUCCESS'",
-        ).fetchone()[0], 34)
+        ).fetchone()[0], 35)
 
     def test_party_role_cannot_be_smuggled_and_non_party_is_denied(self):
         with self.assertRaises(CommandError):
