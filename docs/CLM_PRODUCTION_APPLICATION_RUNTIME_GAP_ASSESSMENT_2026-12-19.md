@@ -415,3 +415,11 @@ CI:
 - Run #560 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602172610.
 
 This closes the own-create CI reference gap, not production implementation. The shared command handler and permission resolver remain reference-only. No production DTO, MCP tool, allow-list entry, schema, migration, seed or production runtime change was made.
+
+## 18. Evidence metadata visibility CI reference
+
+Nested Evidence metadata is now returned by the existing own-Input and Project-Input CI Queries, strictly through the visible parent ContributionInput. The read model omits storage provider, URI/key, checksum and binary content links. Own visibility is restricted to the current active ProjectParticipant row; rejoining does not expose Inputs from a previous participation.
+
+Composite Project-scoped FKs and pair uniqueness are covered by tests for cross-Project and duplicate links. Full workflow CI #563 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602729083.
+
+This does not implement upload or content delivery. PT-07 file-size/MIME rules and the protected storage service contract are unresolved. The future upload must validate actual bytes and MIME outside the retryable DB transaction, then register metadata using a trusted storage receipt. Own Evidence attachment, MeasurementEvidence attachment and `evidence.view` content delivery remain unimplemented. No schema, migration, seed or production allow-list changes were made. See `docs/CLM_EVIDENCE_CI_BOUNDARY_AUDIT_2026-12-20.md`.
