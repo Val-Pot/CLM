@@ -1,27 +1,32 @@
-# CLM Contract E2E — Block 8: CI-only MCP business adapter
+# CLM Contract E2E — CI-only MCP business adapter
 
 Date: 2026-12-20  
 Branch: `mcp/contract-e2e`  
-Status: complete; full Founder/Executor contract lifecycle and closure pass through the official MCP SDK over Streamable HTTP.
+Status: complete; full Founder/Executor contract lifecycle, readback and closure pass through the official MCP SDK over Streamable HTTP.
 
 ## Scope
 
-A separate authenticated CI-only MCP server exposes fixed, operation-specific tools for the Founder/Executor contract lifecycle. The existing generic `ci_test.*` probe server remains separate. The production MCP catalog and production allow-list are unchanged.
+A separate authenticated CI-only MCP server exposes 22 fixed, operation-specific tools. The existing generic `ci_test.*` probe server remains separate. The production MCP catalog and production allow-list are unchanged.
 
-The server maps each named tool to one fixed Core command identifier. No MCP tool accepts a client-selected command name or trusted actor, role, permission, grant, or delegation selector.
+Each tool maps to one fixed Core command or query identifier. No MCP tool accepts a client-selected command name or trusted actor, role, permission, grant or delegation selector. All mutation inputs use strict Pydantic models with extra fields forbidden, bounded strings/lists, UUIDv7 identifiers and exact-decimal string formats. Mutation and query results use explicit bounded DTOs.
 
-## Registered business tools
+The authenticated ActorContext is read from the request-scoped authentication boundary. Founder/Executor authority is derived inside Core from AgreementParty membership. The MCP layer does not accept a party role for confirmation, acceptance, work logging, allocation, settlement confirmation or closure.
 
-### Agreement setup
+## Registered mutation tools
+
+### Agreement setup and lifecycle
 - `clm.agreement.create`
 - `clm.agreement.add_party`
 - `clm.agreement.create_draft_version`
+- `clm.agreement.add_contribution_rule`
+- `clm.contract.configure_repayment_policy`
 - `clm.agreement.confirm_version`
 - `clm.agreement.publish_version`
+- `clm.agreement.close`
 
 ### Work and recognition
-- `clm.contract.configure_repayment_policy`
 - `clm.work_item.create`
+- `clm.work_item.complete`
 - `clm.work_log.record`
 - `clm.work.verify`
 - `clm.work.accept`
@@ -33,33 +38,47 @@ The server maps each named tool to one fixed Core command identifier. No MCP too
 - `clm.repayment.allocate_and_settle`
 - `clm.settlement.confirm`
 
-All inputs use strict Pydantic models with extra fields forbidden, bounded strings/lists, UUIDv7 identifiers and exact-decimal string formats. Output is an explicit bounded mutation DTO; arbitrary Core objects are not serialized to the MCP client.
+## Registered read tools
 
-The authenticated ActorContext is read from the request-scoped authentication boundary. Founder/Executor authority is derived inside Core from AgreementParty membership. The MCP layer does not accept a party role for confirmation, acceptance, work logging, allocation, settlement confirmation, or closure.
+- `clm.agreement.get_summary`
+- `clm.work.list`
+- `clm.compensation.get_summary`
+- `clm.settlement.list`
+
+The Core QueryEndpoint uses read-only sessions and AgreementParty-based project access. Query handlers return minimized DTOs; no write capability is available through the query path.
 
 ## Application composition
 
-`tools/mcp_server/contract_business_application.py` composes the fixed business server with the existing provider-neutral authenticated HTTP runtime. It requires injected token verifier and identity resolver implementations and does not implement production OAuth.
+`tools/mcp_server/contract_business_application.py` composes the fixed business server with the provider-neutral authenticated HTTP runtime. It requires injected token verifier and identity resolver implementations and does not implement or select production OAuth.
 
-## Tests
+## E2E acceptance
 
-`tests/mcp/test_contract_business_server.py` verifies:
-- exact business tool registry;
-- absence of generic command-dispatch tools;
-- strict rejection of unknown/identity-smuggling input before Core dispatch;
-- no command name, actor ID or permission selector in tool schemas.
+`tests/mcp/test_contract_lifecycle_mcp_e2e.py` drives the complete deterministic scenario through MCP tools:
+1. Create Agreement, assign Founder and Executor parties.
+2. Create AgreementVersion, contribution rule and repayment policy.
+3. Obtain both parties' consent and publish the version.
+4. Create WorkItem; Executor records two WorkLogs.
+5. Founder verifies and accepts both ContributionInputs, recognizes the contribution and explicitly completes the WorkItem.
+6. Create the 1,000 TST CompensationObligation.
+7. Record four income events, each 600 TST income less 100 TST eligible expenses.
+8. Allocate 50% of each 500 TST net event, creating four 250 TST Settlements.
+9. Verify that one confirmation alone does not reduce principal; require separate Founder and Executor confirmations for each Settlement.
+10. Verify four paid Settlements, 1,000 TST total paid and zero outstanding principal.
+11. Verify premature closure is denied; close the Agreement only after all work and compensation dependencies are resolved.
+12. Read Agreement, work, compensation and Settlement state back through bounded MCP query tools.
 
-The workflow runs this test over the official MCP SDK Streamable HTTP transport.\n\n`tests/mcp/test_contract_lifecycle_mcp_e2e.py` runs the complete deterministic scenario through MCP tools: Agreement creation, party setup, contribution rule and repayment policy, bilateral version consent, publication, two WorkLogs, verification, acceptance, recognition, explicit WorkItem completion, a 1,000 TST obligation, four 250 TST settlements with bilateral confirmations, denied premature closure, successful closure, and independent readback queries.
+The Core-level version of the lifecycle is also covered by `tests/contract_lifecycle_application_e2e_test.py`.
 
-## Boundaries and remaining work
+## Boundaries
 
-The full contract lifecycle is now driven through the MCP business tools and read back through bounded MCP query tools. Core-level E2E remains separately covered by `tests/contract_lifecycle_application_e2e_test.py`.
+- The new MCP server and deterministic token/identity adapters are CI-only.
+- Production MCP allow-list remains empty; existing 24 catalog operations remain blocked.
+- SQLite contract extension tables are test fixtures, not canonical production schema.
+- No production OAuth provider, production persistence adapter, MySQL DDL/migrations, bank integration or deployment-readiness claim is introduced.
 
-Block 9 remains responsible for authorized bounded query DTOs, full MCP-driven Founder/Executor E2E, independent readback and financial reconciliation, and closure tests. Production allow-list remains empty; no MySQL schema, DDL or migrations are changed.
+## Validation
 
-## Validation result
+- SQLite CI Reference: PASS — https://github.com/Val-Pot/CLM/actions/runs/50651284394
+- SQLite schema validation: PASS — https://github.com/Val-Pot/CLM/actions/runs/50651284423
 
-- SQLite CI Reference: PASS — https://github.com/Val-Pot/CLM/actions/runs/50649203610
-- SQLite schema validation: PASS — https://github.com/Val-Pot/CLM/actions/runs/50649203559
-
-The full existing SQLite CI reference suite, Core contract E2E, MCP transport/auth suites, and the new operation-specific contract MCP test suite passed on the same branch head.
+Both workflows include the complete existing suite, Core contract E2E, MCP transport/auth suites, operation-specific registry tests and full MCP-driven Founder/Executor contract E2E.
