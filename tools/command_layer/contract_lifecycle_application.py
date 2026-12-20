@@ -489,27 +489,24 @@ def _project_lock(payload, actor, project_id):
 
 
 def _agreement_lock(payload, actor, project_id):
-    resources = {"Agreement": [_id(payload, "agreement_id")]}
-    if isinstance(payload, Mapping) and isinstance(payload.get("work_item_id"), bytes):
-        resources["WorkItem"] = [payload["work_item_id"]]
+    # The current global LockPlan catalogue supports these established resource
+    # types. Agreement-level transitions are serialized by the Project anchor.
+    resources = {}
+    if isinstance(payload, Mapping) and isinstance(payload.get("work_log_id"), bytes):
+        resources["WorkLog"] = [payload["work_log_id"]]
     if isinstance(payload, Mapping) and isinstance(payload.get("contribution_input_id"), bytes):
         resources["ContributionInput"] = [payload["contribution_input_id"]]
-    if isinstance(payload, Mapping) and isinstance(payload.get("obligation_id"), bytes):
-        resources["CompensationObligation"] = [payload["obligation_id"]]
-    if isinstance(payload, Mapping) and isinstance(payload.get("settlement_id"), bytes):
-        resources["Settlement"] = [payload["settlement_id"]]
-    if isinstance(payload, Mapping) and isinstance(payload.get("income_event_id"), bytes):
-        resources["ProjectIncomeEvent"] = [payload["income_event_id"]]
-    if isinstance(payload, Mapping) and isinstance(payload.get("allocation_id"), bytes):
-        resources["RepaymentAllocation"] = [payload["allocation_id"]]
+    if isinstance(payload, Mapping) and isinstance(payload.get("acceptance_id"), bytes):
+        resources["Acceptance"] = [payload["acceptance_id"]]
     return LockPlan.build([project_id], resources)
 
 
 def _version_lock(payload, actor, project_id):
-    return LockPlan.build([project_id], {
-        "Agreement": [_id(payload, "agreement_id")],
-        "AgreementVersion": [_id(payload, "agreement_version_id")],
-    })
+    resources = {}
+    source_ids = payload.get("source_contribution_input_ids") if isinstance(payload, Mapping) else None
+    if isinstance(source_ids, (list, tuple)):
+        resources["ContributionInput"] = source_ids
+    return LockPlan.build([project_id], resources)
 
 
 def build_contract_lifecycle_ci_application(
