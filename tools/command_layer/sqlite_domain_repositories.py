@@ -594,10 +594,11 @@ class SQLiteWriteRepositoryBundle:
         self.evidence = SQLiteEvidenceRepository(uow)
         self.agreements = SQLiteAgreementRepository(uow)
         self.audit = SQLiteAuditRepository(uow)
-        # These ports are deliberately not fabricated: their implementations
-        # must be added with the corresponding domain vertical slice.
-        self.reviews = self.contributions = None
-        self.valuations = self.ledger = self.authorization = self.locks = None
+        self.reviews = SQLiteReviewRepository(uow)
+        self.contributions = SQLiteContributionRepository(uow)
+        self.valuations = SQLiteValuationRepository(uow)
+        self.ledger = SQLiteLedgerRepository(uow)
+        self.authorization = self.locks = None
 
 
 class SQLiteReadRepositoryBundle:
@@ -608,8 +609,11 @@ class SQLiteReadRepositoryBundle:
         self.contribution_inputs = SQLiteReadContributionInputRepository(session)
         self.evidence = _ReadEvidenceRepository(session)
         self.agreements = SQLiteReadAgreementRepository(session)
-        self.reviews = self.contributions = None
-        self.valuations = self.ledger = self.authorization = None
+        self.reviews = SQLiteReadReviewRepository(session)
+        self.contributions = SQLiteReadContributionRepository(session)
+        self.valuations = SQLiteReadValuationRepository(session)
+        self.ledger = SQLiteReadLedgerRepository(session)
+        self.authorization = None
 
 
 class _ReadProjectRepository(_ReadBase):
