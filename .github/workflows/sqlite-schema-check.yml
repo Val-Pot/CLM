@@ -156,6 +156,8 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.application_architecture_inventory_contract_test -v
       - name: Validate domain repository ports and application runtime composition
         run: PYTHONPATH=. python3 -m unittest tests.domain_ports_runtime_contract_test -v
+      - name: Run SQLite domain repository adapter contract tests
+        run: PYTHONPATH=. python3 tests/sqlite_domain_repository_adapter_contract_test.py -v
       - name: Run ContributionInput, parent Evidence and rejoin Query contracts
         run: PYTHONPATH=. python3 tests/contribution_input_query_contract_test.py -v
       - name: Run ContributionInput create-own reference contracts
