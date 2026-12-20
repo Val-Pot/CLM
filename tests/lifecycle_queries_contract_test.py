@@ -177,12 +177,30 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.assertEqual(len(result.data["entries"]), 3)
 
     def test_own_balance_uses_trusted_entry_direction_and_exact_decimal(self):
-        class Actor:
-            actor_user_id = self.user_a
+        actor = SimpleNamespace(actor_user_id=self.user_a)
         definitions = {"EARN": SimpleNamespace(direction=1),
                        "REVERSAL": SimpleNamespace(direction=-1)}
-        result = read_own_balances(self.repo, Actor(), self.project, {}, definitions)
+        result = read_own_balances(self.repo, actor, self.project, {}, definitions)
         self.assertEqual(result.data["balances"][0]["total"], "2.5")
+
+    def test_balance_aggregation_preserves_large_decimal_values_exactly(self):
+        self.db.execute(
+            "INSERT INTO contribution_ledger_entries VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (uid(20),self.project,self.participant_a,self.contribution_id,"EARN",
+             uid(16),"123456789012345678901234567890.123456789012345678","hours",
+             None,None,"2026-12-20T09:07:00.000000Z",
+             "2026-12-20T09:07:00.000000Z","batch-large",None,self.user_b),
+        )
+        definitions = {"EARN": SimpleNamespace(direction=1),
+                       "REVERSAL": SimpleNamespace(direction=-1)}
+        result = read_own_balances(
+            self.repo, SimpleNamespace(actor_user_id=self.user_a),
+            self.project, {}, definitions,
+        )
+        self.assertEqual(
+            result.data["balances"][0]["total"],
+            "123456789012345678901234567892.623456789012345678",
+        )
 
     def test_project_balances_are_separate_by_participant_and_dimension(self):
         definitions = {"EARN": SimpleNamespace(direction=1),
