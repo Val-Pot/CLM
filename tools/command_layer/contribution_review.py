@@ -129,15 +129,17 @@ def _create_version(
 
 
 class CreateVerificationRecord:
-    def __init__(self, *, id_factory: Callable[[], bytes], clock: Callable[[], str]):
-        if not callable(id_factory) or not callable(clock):
-            raise ValueError("ID factory and clock are required")
-        self._id_factory, self._clock = id_factory, clock
+    def __init__(self, *, id_factory: Callable[[], bytes], clock: Callable[[], str], parent_visible: Callable):
+        if not all(callable(x) for x in (id_factory, clock, parent_visible)):
+            raise ValueError("ID factory, clock and parent visibility adapter are required")
+        self._id_factory, self._clock, self._parent_visible = id_factory, clock, parent_visible
 
     def __call__(self, context, payload):
         input_id, _ = _validate_common(
             context, payload, {"contribution_input_id", "result", "comment", "supersedes_record_id"}
         )
+        if not self._parent_visible(context, input_id):
+            raise CommandError("FORBIDDEN", "ContributionInput is not visible to this reviewer")
         return _create_version(
             context, payload=payload, input_id=input_id, record_kind="VERIFICATION",
             result_code=payload.get("result"),
@@ -152,16 +154,18 @@ class CreateVerificationRecord:
 
 
 class DecideAcceptance:
-    def __init__(self, *, id_factory: Callable[[], bytes], clock: Callable[[], str]):
-        if not callable(id_factory) or not callable(clock):
-            raise ValueError("ID factory and clock are required")
-        self._id_factory, self._clock = id_factory, clock
+    def __init__(self, *, id_factory: Callable[[], bytes], clock: Callable[[], str], parent_visible: Callable):
+        if not all(callable(x) for x in (id_factory, clock, parent_visible)):
+            raise ValueError("ID factory, clock and parent visibility adapter are required")
+        self._id_factory, self._clock, self._parent_visible = id_factory, clock, parent_visible
 
     def __call__(self, context, payload):
         input_id, rule_id = _validate_common(
             context, payload,
             {"contribution_input_id", "decision", "comment", "supersedes_record_id", "parameters"},
         )
+        if not self._parent_visible(context, input_id):
+            raise CommandError("FORBIDDEN", "ContributionInput is not visible to this acceptor")
         if rule_id is not None:
             rule = context.unit_of_work.execute(
                 "SELECT acceptance_required FROM agreement_contribution_rules WHERE agreement_contribution_rule_id=?",
