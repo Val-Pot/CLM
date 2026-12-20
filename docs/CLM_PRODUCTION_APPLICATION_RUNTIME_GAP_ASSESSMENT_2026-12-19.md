@@ -312,3 +312,15 @@ CI evidence:
 This evidence is limited to the CI-only MCP bridge and its bounded JSON contract. It does not claim production transport readiness. The in-process Web/MCP adapter fixtures are not HTTP serializers and are not treated as external trust boundaries. Request DTO mappings remain top-level read-only in the application layer; the MCP boundary makes a bounded recursive detached JSON copy before dispatch.
 
 No schema, migration, seed, physical ER, production allow-list, production identity provider, or production runtime change is included.
+
+## 11. Web/MCP CI fixture error mapping
+
+An audit of the in-process Web and MCP adapter fixtures found that they exposed raw `CommandError.message` values, unlike the official-SDK MCP bridge's fixed public error descriptions. The shared fixture mapping now emits fixed descriptions for known public error codes and maps unknown codes to `INTERNAL_ERROR`. Web and MCP fixtures use the same mapping.
+
+Verification:
+- Run #546 SUCCESS for the implementation commit `b60234f4031bf2d2fc099fc364175a7387ffbca8`: https://github.com/Val-Pot/CLM/actions/runs/50600236209.
+- Run #547 SUCCESS for tests `7311284f516568d1741307e5c2a069bc4fdc7ac8`: https://github.com/Val-Pot/CLM/actions/runs/50600254196.
+
+The tests prove that sensitive-looking error messages and unknown infrastructure codes do not appear in Web/MCP fixture responses. The fixture adapters remain in-process CI test doubles, not HTTP serializers or production security boundaries. Operation-specific output DTO validation remains available only where a fixed MCP tool explicitly binds an approved DTO; generic fixture envelopes are not treated as a production response contract.
+
+No schema, migration, seed, physical ER, production allow-list, or production runtime change is included.
