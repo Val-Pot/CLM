@@ -1,34 +1,29 @@
 # ContributionInput post-submission lifecycle E2E — 2026-12-20
 
-## What is exercised
+## Completed path
 
-The test `tests/contribution_input_post_submission_lifecycle_e2e_test.py`
-runs one composed SQLite CI application through:
+The composed SQLite CI application now exercises:
 
-1. `contribution_input.create_own` — registration and initial audit;
-2. `evidence.attach_own` — attach owner-owned Evidence and audit;
-3. `contribution_input.verify` — independent reviewer creates a positive VerificationRecord;
-4. `acceptance.decide` — independent reviewer creates a positive Acceptance;
-5. `contribution.recognize` — create Contribution and immutable ContributionSource.
+1. `contribution_input.create_own` — immutable fact registration and audit;
+2. `contribution_input.assign_rule` — explicit append-only assignment of a published, effective Project AgreementContributionRule;
+3. `evidence.attach_own` — attach owner-owned Evidence and audit;
+4. `contribution_input.verify` — independent reviewer VerificationRecord;
+5. `acceptance.decide` — independent reviewer positive Acceptance;
+6. `contribution.recognize` — Contribution and immutable ContributionSource.
 
-It also checks that recognition is blocked before positive Acceptance and that
-review record plus audit are atomic on audit failure.
+The E2E no longer performs SQL UPDATE to inject a rule into ContributionInput.
 
-## Explicit uncovered transition
+## Assignment invariants
 
-The current `contribution_input.create_own` command inserts
-`agreement_contribution_rule_id = NULL`. Recognition requires every source
-ContributionInput to reference a valid Project-scoped
-AgreementContributionRule. There is currently no command in this composed
-surface to bind a submitted Input to an Agreement rule.
+- Agreement and Input must belong to the same Project.
+- Rule ContributionType must equal Input ContributionType.
+- Agreement and AgreementVersion must be ACTIVE and the version effective at assignment time.
+- The historical process profile must permit the rule's required measurement/valuation stages.
+- A replacement is an append-only assignment with explicit supersedes ID and reason.
+- Replacement is denied once MeasurementRecord, VerificationRecord, Acceptance, or ContributionSource downstream processing exists.
+- Assignment and its AuditEvent are atomic.
+- The ContributionInput row and its original values remain unchanged.
 
-For that reason, this E2E fixture binds the rule with fixture SQL after
-registration. The test verifies the composed downstream lifecycle, but it
-does **not** claim a fully automated registration-to-recognition workflow.
-A separate domain command and authorization policy are needed to close this
-transition without trusting a client-supplied rule ID.
+## Scope
 
-## Boundaries
-
-SQLite CI/reference only. No production adapter, schema, MySQL or deployment
-changes. The SQLite test is not a production concurrency guarantee.
+SQLite CI/reference only. No production adapter, schema, MySQL or deployment changes. SQLite CI remains a reference environment, not a production concurrency guarantee.
