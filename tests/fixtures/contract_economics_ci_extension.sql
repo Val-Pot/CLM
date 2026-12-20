@@ -1,0 +1,78 @@
+-- CI-only extension for the contract repayment E2E.
+-- Not part of db/sqlite/schema.sql and not a canonical/production schema.
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS ci_project_income_events (
+  income_event_id BLOB PRIMARY KEY CHECK(typeof(income_event_id)='blob' AND length(income_event_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  income_amount TEXT NOT NULL,
+  eligible_expenses TEXT NOT NULL,
+  occurred_at TEXT NOT NULL,
+  source_reference TEXT NOT NULL CHECK(length(trim(source_reference)) BETWEEN 1 AND 200),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  CHECK(CAST(income_amount AS NUMERIC)>=0),
+  CHECK(CAST(eligible_expenses AS NUMERIC)>=0)
+);
+
+CREATE TABLE IF NOT EXISTS ci_compensation_obligations (
+  obligation_id BLOB PRIMARY KEY CHECK(typeof(obligation_id)='blob' AND length(obligation_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  executor_participant_id BLOB NOT NULL CHECK(typeof(executor_participant_id)='blob' AND length(executor_participant_id)=16),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  principal TEXT NOT NULL CHECK(CAST(principal AS NUMERIC)>0),
+  paid TEXT NOT NULL DEFAULT '0.00' CHECK(CAST(paid AS NUMERIC)>=0 AND CAST(paid AS NUMERIC)<=CAST(principal AS NUMERIC))
+);
+
+CREATE TABLE IF NOT EXISTS ci_repayment_allocations (
+  allocation_id BLOB PRIMARY KEY CHECK(typeof(allocation_id)='blob' AND length(allocation_id)=16),
+  income_event_id BLOB NOT NULL REFERENCES ci_project_income_events(income_event_id),
+  obligation_id BLOB NOT NULL REFERENCES ci_compensation_obligations(obligation_id),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  amount TEXT NOT NULL CHECK(CAST(amount AS NUMERIC)>0),
+  UNIQUE(income_event_id, obligation_id)
+);
+
+CREATE TABLE IF NOT EXISTS ci_settlements (
+  settlement_id BLOB PRIMARY KEY CHECK(typeof(settlement_id)='blob' AND length(settlement_id)=16),
+  allocation_id BLOB NOT NULL UNIQUE REFERENCES ci_repayment_allocations(allocation_id),
+  obligation_id BLOB NOT NULL REFERENCES ci_compensation_obligations(obligation_id),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  amount TEXT NOT NULL CHECK(CAST(amount AS NUMERIC)>0),
+  status TEXT NOT NULL CHECK(status IN ('PENDING','PAID'))
+);
+
+CREATE TABLE IF NOT EXISTS ci_settlement_confirmations (
+  settlement_id BLOB NOT NULL REFERENCES ci_settlements(settlement_id),
+  party_role TEXT NOT NULL CHECK(party_role IN ('FOUNDER','EXECUTOR')),
+  confirmed_by_user_id BLOB NOT NULL CHECK(typeof(confirmed_by_user_id)='blob' AND length(confirmed_by_user_id)=16),
+  confirmed_at TEXT NOT NULL,
+  PRIMARY KEY(settlement_id, party_role)
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_ci_income_no_update
+BEFORE UPDATE ON ci_project_income_events BEGIN
+  SELECT RAISE(ABORT, 'CI income events are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_ci_income_no_delete
+BEFORE DELETE ON ci_project_income_events BEGIN
+  SELECT RAISE(ABORT, 'CI income events are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_ci_allocation_no_update
+BEFORE UPDATE ON ci_repayment_allocations BEGIN
+  SELECT RAISE(ABORT, 'CI repayment allocations are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_ci_allocation_no_delete
+BEFORE DELETE ON ci_repayment_allocations BEGIN
+  SELECT RAISE(ABORT, 'CI repayment allocations are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_ci_confirmation_no_update
+BEFORE UPDATE ON ci_settlement_confirmations BEGIN
+  SELECT RAISE(ABORT, 'CI settlement confirmations are append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_ci_confirmation_no_delete
+BEFORE DELETE ON ci_settlement_confirmations BEGIN
+  SELECT RAISE(ABORT, 'CI settlement confirmations are append-only');
+END;
