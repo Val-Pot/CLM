@@ -20,6 +20,7 @@ on:
       - 'tests/command_layer_core_test.py'
       - 'tests/command_layer_persistence_contract_test.py'
       - 'tests/command_layer_repository_contract_test.py'
+      - 'tests/sqlite_lifecycle_repository_adapter_contract_test.py'
       - 'tests/command_layer_query_contract_test.py'
       - 'tests/command_query_boundary_contract_test.py'
       - 'tests/command_layer_adapter_boundary_test.py'
@@ -177,6 +178,8 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.contract_lifecycle_application_e2e_test -v
       - name: Run SQLite domain repository adapter contract tests
         run: PYTHONPATH=. python3 tests/sqlite_domain_repository_adapter_contract_test.py -v
+      - name: Run Review Contribution Valuation and Ledger domain adapter contracts
+        run: PYTHONPATH=. python3 tests/sqlite_lifecycle_repository_adapter_contract_test.py -v
       - name: Run ContributionInput, parent Evidence and rejoin Query contracts
         run: PYTHONPATH=. python3 tests/contribution_input_query_contract_test.py -v
       - name: Run ContributionInput create-own reference contracts
