@@ -22,13 +22,9 @@ from mcp.client.streamable_http import streamable_http_client
 from tools.command_layer.core import ActorContext, CommandError
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.application import create_ci_authenticated_application_app
-from tests.acl.test_mcp_sdk_server_ci import MCPApplicationEndpointIntegrationTests
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PROJECT_ID = "018f0000-0000-7000-8000-000000000011"
-
-
 class AcceptanceVerifier:
     """Deterministic CI verifier; deliberately not a production token verifier."""
 
@@ -72,6 +68,8 @@ class AcceptanceResolver:
 
 class MCPEndToEndAcceptanceTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        from tests.acl.test_mcp_sdk_server_ci import MCPApplicationEndpointIntegrationTests
+
         self.fixture = MCPApplicationEndpointIntegrationTests(
             "test_mcp_tools_are_explicit_ci_only_endpoint_bridges"
         )
