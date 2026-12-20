@@ -165,7 +165,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
 
     def test_full_founder_executor_contract_and_four_repayments(self):
         self.grants[self.founder_user].update({
-            WORK_ITEM_CREATE, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
+            WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
             REPAYMENT_POLICY_CONFIGURE, OBLIGATION_CREATE, INCOME_RECORD,
             REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
         })
