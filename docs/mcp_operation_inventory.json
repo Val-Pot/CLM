@@ -373,6 +373,10 @@
         ],
         "status": "tested"
       }
-    }
+    },
+    "audit_document": "docs/COMMAND_QUERY_CONTRACT_COMPLETENESS_AUDIT.md",
+    "test_guard": "tests/mcp/test_mcp_operation_inventory.py",
+    "exhaustive_branch_coverage_claimed": false,
+    "full_acl_catalogue_implemented": false
   }
 }
