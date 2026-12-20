@@ -257,7 +257,7 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             rules=[
                 LedgerPostingRule(
                     self.rule_id, "SOURCE", "LABOR", "EARNED",
-                    "QUANTITY", "QUANTITY", "UNIT", "KEEP",
+                    "QUANTITY", "QUANTITY", "UNIT", "CARRY_FORWARD",
                 ),
                 LedgerPostingRule(self.rule2_id, "NONE"),
             ],
@@ -276,7 +276,7 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             0,
         )
         self.assertEqual(len(self.ledger_rows(previous.contribution_id)), 1)
-        self.assertEqual(len(self.ledger_rows(successor.contribution_id)), 1)
+        self.assertEqual(self.ledger_rows(successor.contribution_id), [])
 
     def test_correction_full_reversal_and_optional_replacement_are_append_only(self):
         contribution = self.recognize()
