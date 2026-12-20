@@ -276,6 +276,10 @@ class RecognizeContribution:
             ).fetchone()
             if previous is None or previous != (context.project_id, participant_id, contribution_type_id, "ACTIVE"):
                 raise CommandError("STATE_CONFLICT", "only the matching active Contribution can be superseded")
+            if self._posting_service is not None:
+                self._posting_service.reverse_for_supersession(
+                    context, supersedes_id, "Contribution superseded by a successor",
+                )
             uow.execute(
                 "UPDATE contributions SET status='SUPERSEDED' WHERE contribution_id=? AND status='ACTIVE'",
                 (supersedes_id,),
