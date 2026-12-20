@@ -39,6 +39,7 @@ from .contribution_input import ContributionInputCreated, write_contribution_inp
 from .lifecycle_queries import (
     read_project_review_records, read_project_measurements,
     read_project_contributions, read_own_ledger_entries, read_project_ledger_entries,
+    read_own_balances, read_project_balances,
 )
 from .query import QueryDefinition
 from .contribution_input_application import (
@@ -60,6 +61,8 @@ MEASUREMENT_QUERY = "measurement.list_project"
 CONTRIBUTION_QUERY = "contribution.list_project"
 LEDGER_OWN_QUERY = "ledger.list_own"
 LEDGER_PROJECT_QUERY = "ledger.list_project"
+BALANCE_OWN_QUERY = "ledger.balance_own"
+BALANCE_PROJECT_QUERY = "ledger.balance_project"
 
 
 def _required_id(payload, field):
@@ -249,6 +252,14 @@ def build_clm_contribution_lifecycle_ci_application(
             return query_access_resolver(actor, project_id, permission_code)
         return resolve
 
+    entry_type_definitions = ledger_posting_service.config.entry_types
+
+    def own_balances(repo, actor, project_id, filters):
+        return read_own_balances(repo, actor, project_id, filters, entry_type_definitions)
+
+    def project_balances(repo, actor, project_id, filters):
+        return read_project_balances(repo, actor, project_id, filters, entry_type_definitions)
+
     queries = (
         base.query_registry.get(OWN_QUERY),
         base.query_registry.get(PROJECT_QUERY),
@@ -257,6 +268,8 @@ def build_clm_contribution_lifecycle_ci_application(
         QueryDefinition(CONTRIBUTION_QUERY, query_access("contribution.review.view"), read_project_contributions),
         QueryDefinition(LEDGER_OWN_QUERY, query_access("ledger.view_own"), read_own_ledger_entries),
         QueryDefinition(LEDGER_PROJECT_QUERY, query_access("ledger.view_project"), read_project_ledger_entries),
+        QueryDefinition(BALANCE_OWN_QUERY, query_access("ledger.view_own"), own_balances),
+        QueryDefinition(BALANCE_PROJECT_QUERY, query_access("ledger.view_project"), project_balances),
     )
     return build_ci_application(
         command_definitions=all_commands,
