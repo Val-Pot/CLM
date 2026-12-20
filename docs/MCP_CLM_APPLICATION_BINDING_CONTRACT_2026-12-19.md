@@ -719,3 +719,17 @@ This closes the CI test gate for bounded MCP JSON result depth, node count,
 per-string length and serialized-byte size. It does not establish HTTP body-size,
 rate-limit, timeout, production transport, OAuth/JWT, production database, or
 production allow-list readiness. No production MCP tool is approved.
+
+## 26. CI Web/MCP adapter error sanitization
+
+A source audit found that the in-process Web/MCP adapter fixtures returned raw `CommandError.message` text, while the official-SDK MCP bridge already mapped application errors to fixed public descriptions. This could expose infrastructure diagnostics through the fixture adapters and made their error behavior inconsistent.
+
+`tools/command_layer/adapters.py` now maps `FORBIDDEN`, `INVALID_REQUEST`, and `STATE_CONFLICT` to fixed public descriptions. `INTERNAL_ERROR` and every unknown application error code map to the fixed `INTERNAL_ERROR` description. Raw exception messages are not returned. Web and MCP fixture adapters share this mapping.
+
+Tests inject a sensitive-looking internal message and an unknown infrastructure error code, asserting that Web and MCP return identical sanitized results and that the internal detail is absent.
+
+CI evidence:
+- Commit `b60234f4031bf2d2fc099fc364175a7387ffbca8`: implementation; Run #546 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50600236209.
+- Commit `7311284f516568d1741307e5c2a069bc4fdc7ac8`: tests; Run #547 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50600254196.
+
+This is error sanitization in the in-process CI fixtures only. These fixtures are not HTTP serializers and do not establish production Web/MCP transport security. The generic adapter success envelopes still do not define operation-specific public DTO schemas; fixed MCP SDK tools validate their DTOs separately. No production allow-list or runtime behavior is changed.
