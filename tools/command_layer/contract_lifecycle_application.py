@@ -17,6 +17,7 @@ from .agreement_draft_application import (
 from .application import build_ci_application
 from .contract_economics import money
 from .core import CommandDefinition, CommandError, LockPlan
+from .query import QueryAccessFacts, QueryDefinition, ReadModel
 from .sqlite_contract_economics import SQLiteContractEconomicsRepository
 from .contribution_review import CreateVerificationRecord, DecideAcceptance, ReviewRecordCreated, write_review_record_audit
 from .contribution_recognition import RecognizeContribution, ContributionRecognized, write_recognition_audit
@@ -617,6 +618,119 @@ def _version_lock(payload, actor, project_id):
     return LockPlan.build([project_id], resources)
 
 
+def _contract_query_access(read_only_session_factory, actor, project_id, filters):
+    agreement_id = filters.get("agreement_id") if isinstance(filters, Mapping) else None
+    if not isinstance(agreement_id, bytes) or len(agreement_id) != 16:
+        return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+    with read_only_session_factory.open() as session:
+        row = session.fetch_one(
+            """SELECT u.status,pp.status,pp.user_id,pp.project_id,ap.party_role
+               FROM agreement_parties ap
+               JOIN project_participants pp ON pp.project_participant_id=ap.project_participant_id
+               JOIN users u ON u.user_id=pp.user_id
+               WHERE ap.project_id=? AND ap.agreement_id=? AND pp.user_id=?
+                 AND pp.status='ACTIVE' AND pp.left_at IS NULL""",
+            (project_id, agreement_id, actor.actor_user_id),
+        )
+    if row is None:
+        return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+    return QueryAccessFacts(
+        row[0] == "ACTIVE", row[1] == "ACTIVE", row[2], row[3],
+        row[4] in ("FOUNDER", "EXECUTOR"),
+    )
+
+
+def _contract_agreement_summary(repo, actor, project_id, filters):
+    agreement_id = filters["agreement_id"]
+    row = repo.fetch_one(
+        """SELECT a.agreement_id,a.agreement_type,a.status,v.agreement_version_id,
+                  v.version_no,v.status,v.valid_from,v.valid_to
+           FROM agreements a LEFT JOIN agreement_versions v
+             ON v.agreement_id=a.agreement_id
+           WHERE a.project_id=? AND a.agreement_id=?
+           ORDER BY v.version_no DESC LIMIT 1""",
+        (project_id, agreement_id),
+    )
+    if row is None:
+        raise CommandError("NOT_FOUND", "Agreement was not found")
+    return ReadModel({"agreement_id": row[0].hex(), "agreement_type": row[1],
+                      "status": row[2], "current_version_id": row[3].hex() if row[3] else None,
+                      "version_no": row[4], "version_status": row[5],
+                      "valid_from": row[6], "valid_to": row[7]})
+
+
+def _contract_work_list(repo, actor, project_id, filters):
+    rows = repo.fetch_all(
+        """SELECT wi.work_item_id,wi.title,wi.description,wi.status,
+                  COUNT(DISTINCT wl.work_log_id),
+                  COUNT(DISTINCT CASE WHEN ci.status='ACCEPTED' THEN wl.contribution_input_id END)
+           FROM work_items wi
+           JOIN ci_work_item_agreements cia ON cia.work_item_id=wi.work_item_id
+           JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
+           LEFT JOIN work_logs wl ON wl.work_item_id=wi.work_item_id
+           LEFT JOIN contribution_inputs ci ON ci.contribution_input_id=wl.contribution_input_id
+           WHERE wi.project_id=? AND av.agreement_id=?
+           GROUP BY wi.work_item_id,wi.title,wi.description,wi.status
+           ORDER BY wi.created_at,wi.work_item_id LIMIT 100""",
+        (project_id, filters["agreement_id"]),
+    )
+    return ReadModel({"agreement_id": filters["agreement_id"].hex(),
+                      "work_items": [{"work_item_id": row[0].hex(), "title": row[1],
+                                      "description": row[2], "status": row[3],
+                                      "work_log_count": row[4], "accepted_work_count": row[5]}
+                                     for row in rows]})
+
+
+def _contract_compensation_summary(repo, actor, project_id, filters):
+    rows = repo.fetch_all(
+        """SELECT o.obligation_id,o.currency,o.principal,o.paid
+           FROM ci_compensation_obligations o
+           JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+           WHERE o.project_id=? AND v.agreement_id=? ORDER BY o.obligation_id""",
+        (project_id, filters["agreement_id"]),
+    )
+    obligations = []
+    totals = {}
+    for row in rows:
+        principal, paid = money(row[2]), money(row[3])
+        obligations.append({"obligation_id": row[0].hex(), "currency": row[1],
+                            "principal": str(principal), "paid": str(paid),
+                            "outstanding": str(principal - paid)})
+        current = totals.setdefault(row[1], [Decimal("0.00"), Decimal("0.00")])
+        current[0] += principal
+        current[1] += paid
+    return ReadModel({
+        "agreement_id": filters["agreement_id"].hex(),
+        "obligations": obligations,
+        "totals": [{"currency": currency, "principal": str(values[0]),
+                    "paid": str(values[1]), "outstanding": str(values[0] - values[1])}
+                   for currency, values in sorted(totals.items())],
+    })
+
+
+def _contract_settlement_list(repo, actor, project_id, filters):
+    rows = repo.fetch_all(
+        """SELECT s.settlement_id,s.currency,s.amount,s.status,
+                  EXISTS(SELECT 1 FROM ci_settlement_confirmations c
+                         WHERE c.settlement_id=s.settlement_id AND c.party_role='FOUNDER'),
+                  EXISTS(SELECT 1 FROM ci_settlement_confirmations c
+                         WHERE c.settlement_id=s.settlement_id AND c.party_role='EXECUTOR')
+           FROM ci_settlements s
+           JOIN ci_compensation_obligations o ON o.obligation_id=s.obligation_id
+           JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+           WHERE o.project_id=? AND v.agreement_id=?
+           ORDER BY s.settlement_id LIMIT 200""",
+        (project_id, filters["agreement_id"]),
+    )
+    return ReadModel({
+        "agreement_id": filters["agreement_id"].hex(),
+        "settlements": [{"settlement_id": row[0].hex(), "currency": row[1],
+                         "amount": str(money(row[2])), "status": row[3],
+                         "founder_confirmed": bool(row[4]),
+                         "executor_confirmed": bool(row[5])} for row in rows],
+    })
+
+
 def build_contract_lifecycle_ci_application(
     *, unit_of_work_factory, read_only_session_factory, authorization_resolver,
     lock_backend_factory, audit_event_id_factory, id_factory, clock,
@@ -683,9 +797,39 @@ def build_contract_lifecycle_ci_application(
             )
         raise CommandError("INTERNAL_ERROR", "no audit writer for contract command result")
 
+    query_definitions = (
+        QueryDefinition(
+            "contract.agreement.summary",
+            lambda actor, project_id, filters: _contract_query_access(
+                read_only_session_factory, actor, project_id, filters
+            ),
+            _contract_agreement_summary,
+        ),
+        QueryDefinition(
+            "contract.work.list",
+            lambda actor, project_id, filters: _contract_query_access(
+                read_only_session_factory, actor, project_id, filters
+            ),
+            _contract_work_list,
+        ),
+        QueryDefinition(
+            "contract.compensation.summary",
+            lambda actor, project_id, filters: _contract_query_access(
+                read_only_session_factory, actor, project_id, filters
+            ),
+            _contract_compensation_summary,
+        ),
+        QueryDefinition(
+            "contract.settlements.list",
+            lambda actor, project_id, filters: _contract_query_access(
+                read_only_session_factory, actor, project_id, filters
+            ),
+            _contract_settlement_list,
+        ),
+    )
     return build_ci_application(
         command_definitions=tuple(base.command_registry.definitions.values()) + commands,
-        query_definitions=(),
+        query_definitions=query_definitions,
         unit_of_work_factory=unit_of_work_factory,
         read_only_session_factory=read_only_session_factory,
         authorization_resolver=authorization_resolver,
