@@ -4,6 +4,8 @@ This matrix separates evidence that exists from coverage that is still missing. 
 
 ## Executable coverage
 
+The inventory includes three separate CI composition surfaces: Contribution lifecycle, Agreement draft, and ProjectDecision. The ProjectDecision surface adds one command and one query to the earlier 22-operation matrix.
+
 | Registered operation | Project isolation evidence | Status |
 |---|---|---|
 | `contribution_input.create_own` | Actor targeting a Project where they have no active membership is denied before insert/audit | Tested |
@@ -28,6 +30,8 @@ This matrix separates evidence that exists from coverage that is still missing. 
 | `agreement.party.add` | Foreign Agreement identifier rejected; foreign participant rejected | Tested |
 | `agreement.party.remove` | Foreign Agreement and Party identifiers rejected | Tested |
 | `agreement.version.create_draft` | Foreign Agreement identifier rejected | Tested |
+| `project.decision.create` | Foreign ProjectParticipant in the submitted snapshot is rejected and decision/audit rows roll back | Tested |
+| `project.decision.list` | Foreign ProjectDecision and participant snapshot rows are excluded; request Project mismatch is denied | Tested |
 
 ## Test artifacts
 
@@ -39,6 +43,8 @@ This matrix separates evidence that exists from coverage that is still missing. 
 - `tests/measurement_evidence_contract_test.py`
 - `tests/lifecycle_queries_contract_test.py`
 - `tests/agreement_draft_application_contract_test.py`
+- `tests/project_decision_application_contract_test.py`
+- `tests/project_decision_command_query_contract_test.py`
 - `tests/contribution_input_create_own_contract_test.py` (foreign Project request)
 - `tests/contribution_recognition_command_contract_test.py` (foreign Contribution valuation)
 - `tests/evidence_registration_contract_test.py` (foreign Project upload)
@@ -46,6 +52,6 @@ This matrix separates evidence that exists from coverage that is still missing. 
 
 ## Remaining work
 
-All 22 registered CI operations now have explicit isolation evidence or an explicit authorization-gate rationale. The three previously missing command cases have been added. This closes the current SQLite CI operation matrix, but does not prove production MCP transport or deployment isolation.
+All 24 registered CI operations now have explicit isolation evidence or an explicit authorization-gate rationale. The three previously missing command cases have been added. This closes the current SQLite CI operation matrix, but does not prove production MCP transport or deployment isolation.
 
 The SQLite CI reference is the only active test target in this stage. No MySQL/InnoDB conclusion is implied.
