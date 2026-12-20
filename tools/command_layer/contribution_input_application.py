@@ -81,7 +81,7 @@ def build_contribution_input_ci_application(
         lock_plan_resolver=lambda payload, actor, project_id: LockPlan.build([project_id]),
         handler=create_own_handler,
         own_subject_only=True,
-        subject_participant_id_resolver=lambda uow, actor, project_id: (
+        subject_participant_id_resolver=lambda uow, payload, actor, project_id: (
             (row[0] if (row := repository_bundle_factory.for_write(uow).memberships.get_active_participant(
                 project_id, actor.actor_user_id
             )) is not None else None)
