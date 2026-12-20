@@ -191,15 +191,12 @@ class MeasurementEvidenceTests(unittest.TestCase):
     def test_fixed_measurement_rejects_new_evidence(self):
         self.attachable = False
         with self.assertRaises(CommandError) as failure:
-            self.handler(self.context, {"measurement_record_id": self.measurement_id,
-                                        "evidence_id": self.evidence_id})
+            self.dispatch()
         self.assertEqual(failure.exception.code, "STATE_CONFLICT")
     def test_duplicate_link_is_rejected(self):
-        self.handler(self.context, {"measurement_record_id": self.measurement_id,
-                                    "evidence_id": self.evidence_id})
+        self.dispatch()
         with self.assertRaises(CommandError) as failure:
-            self.handler(self.context, {"measurement_record_id": self.measurement_id,
-                                        "evidence_id": self.evidence_id})
+            self.dispatch()
         self.assertEqual(failure.exception.code, "STATE_CONFLICT")
 
     def test_audit_failure_rolls_back_measurement_evidence_link(self):
@@ -239,6 +236,14 @@ class MeasurementEvidenceTests(unittest.TestCase):
             service.issue(context=self.context, parent_kind="MEASUREMENT_RECORD",
                           parent_id=self.measurement_id, evidence_id=self.evidence_id)
         self.assertEqual(provider.calls, [])
+
+
+class _NoopLocks:
+    def lock_project_anchor(self, project_id):
+        pass
+
+    def lock_resource(self, resource_type, resource_id):
+        pass
 
 
 if __name__ == "__main__":
