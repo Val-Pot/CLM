@@ -10,7 +10,7 @@ from tools.command_layer.clm_contribution_lifecycle_application import (
     build_clm_contribution_lifecycle_ci_application,
 )
 from tools.command_layer.contribution_input_application import CREATE_OWN, OWN_QUERY, PROJECT_QUERY
-from tools.command_layer.ledger_posting import LedgerPostingConfig, LedgerPostingService
+from tools.command_layer.ledger_posting import LedgerPostingConfig, LedgerPostingService, EntryTypeDefinition
 from tools.command_layer.query import QueryAccessFacts
 
 
@@ -122,6 +122,25 @@ class CLMContributionLifecycleCompositionTests(unittest.TestCase):
             app.command_registry.get("work_item.create")
         with self.assertRaises(Exception):
             app.command_registry.get("delegation.create")
+
+    def test_ledger_posting_catalog_is_immutable_after_composition(self):
+        earn = EntryTypeDefinition(
+            code="EARN", direction=1, reversal_code="REVERSAL",
+            allowed_balance_type_codes=frozenset({"LABOR"}),
+            allowed_value_kinds=frozenset({"QUANTITY"}),
+        )
+        reversal = EntryTypeDefinition(
+            code="REVERSAL", direction=-1, reversal_code="EARN",
+            allowed_balance_type_codes=frozenset({"LABOR"}),
+            allowed_value_kinds=frozenset({"QUANTITY"}),
+        )
+        config = LedgerPostingConfig(
+            version="immutable-v1", rules=(), entry_types=(earn, reversal),
+        )
+        with self.assertRaises(TypeError):
+            config.entry_types["FAKE"] = earn
+        with self.assertRaises(TypeError):
+            config.rules[uid(1)] = object()
 
 
 if __name__ == "__main__":
