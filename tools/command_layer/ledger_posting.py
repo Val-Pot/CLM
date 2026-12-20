@@ -1,0 +1,369 @@
+"""CI-only Ledger Posting and Correction command contracts.
+
+The module deliberately requires server-owned, versioned configuration. It does not
+invent production EntryType semantics or expose a generic LedgerEntry CRUD command.
+"""
+from collections.abc import Mapping
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from typing import Callable
+
+try:
+    from .core import CommandError, LockPlan, _is_pipeline_authorized_context
+except ImportError:
+    from core import CommandError, LockPlan, _is_pipeline_authorized_context
+
+
+def _id(value, label):
+    if not isinstance(value, bytes) or len(value) != 16:
+        raise CommandError("INVALID_REQUEST", f"{label} must be a 16-byte identifier")
+    return value
+
+
+def _decimal(value, label, *, positive=False):
+    try:
+        result = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise CommandError("INVALID_REQUEST", f"{label} must be a decimal") from exc
+    if not result.is_finite() or (result <= 0 if positive else result < 0):
+        raise CommandError("DOMAIN_INVARIANT", f"{label} must be {'positive' if positive else 'non-negative'}")
+    return result
+
+
+def _text(value, label, limit=255):
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+        raise CommandError("INVALID_REQUEST", f"{label} is required")
+    return value.strip()
+
+
+def _context(context):
+    if not _is_pipeline_authorized_context(context):
+        raise CommandError("FORBIDDEN", "pipeline-authorized context is required")
+    if context.delegation_id is not None:
+        raise CommandError("FORBIDDEN", "delegated ledger operations are not supported")
+
+
+@dataclass(frozen=True)
+class EntryTypeDefinition:
+    code: str
+    direction: int
+    reversal_code: str
+
+    def __post_init__(self):
+        _text(self.code, "EntryType code", 32)
+        _text(self.reversal_code, "reversal EntryType code", 32)
+        if self.direction not in (-1, 1):
+            raise ValueError("EntryType direction must be -1 or +1")
+
+
+@dataclass(frozen=True)
+class LedgerPostingRule:
+    agreement_contribution_rule_id: bytes
+    mode: str
+    balance_type_code: str | None = None
+    entry_type_code: str | None = None
+    value_kind: str | None = None
+    value_role: str | None = None
+    unit_or_currency: str | None = None
+
+    def __post_init__(self):
+        _id(self.agreement_contribution_rule_id, "agreement_contribution_rule_id")
+        if self.mode not in ("NONE", "SOURCE", "VALUATION"):
+            raise ValueError("posting mode must be NONE, SOURCE, or VALUATION")
+        if self.mode != "NONE":
+            for field in ("balance_type_code", "entry_type_code", "value_kind", "unit_or_currency"):
+                _text(getattr(self, field), field)
+            if self.value_kind not in ("QUANTITY", "AMOUNT"):
+                raise ValueError("value_kind must be QUANTITY or AMOUNT")
+            if self.value_kind == "AMOUNT" and (len(self.unit_or_currency) != 3 or not self.unit_or_currency.isalpha() or not self.unit_or_currency.isupper()):
+                raise ValueError("amount posting requires an ISO-like uppercase currency code")
+
+
+class LedgerPostingConfig:
+    """Immutable server-owned catalog/rules snapshot, versioned by its caller."""
+
+    def __init__(self, *, version: str, rules, entry_types):
+        self.version = _text(version, "config version", 64)
+        self.rules = {rule.agreement_contribution_rule_id: rule for rule in rules}
+        if len(self.rules) != len(tuple(rules)):
+            raise ValueError("duplicate posting rule")
+        self.entry_types = {entry.code: entry for entry in entry_types}
+        if len(self.entry_types) != len(tuple(entry_types)):
+            raise ValueError("duplicate EntryType")
+        for entry in self.entry_types.values():
+            if entry.reversal_code not in self.entry_types:
+                raise ValueError("every EntryType requires a configured reversal EntryType")
+            reverse = self.entry_types[entry.reversal_code]
+            if reverse.reversal_code != entry.code or reverse.direction != -entry.direction:
+                raise ValueError("EntryType reversal mapping must be reciprocal and opposite")
+
+
+@dataclass(frozen=True)
+class LedgerPostingResult:
+    contribution_id: bytes
+    entry_ids: tuple[bytes, ...]
+    posting_batch_id: bytes
+
+
+@dataclass(frozen=True)
+class LedgerCorrectionResult:
+    correction_id: bytes
+    source_entry_id: bytes
+    reversal_entry_id: bytes
+    replacement_entry_id: bytes | None
+
+
+def ledger_posting_lock_plan(payload, actor, project_id):
+    if not isinstance(payload, Mapping):
+        raise CommandError("INVALID_REQUEST", "payload must be an object")
+    contribution_id = _id(payload.get("contribution_id"), "contribution_id")
+    return LockPlan.build([project_id], {"Contribution": [contribution_id]})
+
+
+def ledger_correction_lock_plan(payload, actor, project_id):
+    if not isinstance(payload, Mapping):
+        raise CommandError("INVALID_REQUEST", "payload must be an object")
+    source_id = _id(payload.get("source_entry_id"), "source_entry_id")
+    return LockPlan.build([project_id], {"LedgerEntry": [source_id]})
+
+
+class LedgerPostingService:
+    def __init__(self, *, config: LedgerPostingConfig, id_factory: Callable[[], bytes], clock: Callable[[], str]):
+        if not isinstance(config, LedgerPostingConfig) or not callable(id_factory) or not callable(clock):
+            raise ValueError("config, id_factory and clock are required")
+        self.config, self._id, self._clock = config, id_factory, clock
+
+    def _new_id(self):
+        value = self._id()
+        return _id(value, "generated identifier")
+
+    def _balance_id(self, uow, code):
+        row = uow.execute("SELECT balance_type_id,status FROM balance_types WHERE code=?", (code,)).fetchone()
+        if row is None or row[1] != "ACTIVE":
+            raise CommandError("DOMAIN_INVARIANT", "configured BalanceType is missing or inactive")
+        return row[0]
+
+    def _entry_type(self, code):
+        try:
+            return self.config.entry_types[code]
+        except KeyError as exc:
+            raise CommandError("DOMAIN_INVARIANT", "configured EntryType is missing") from exc
+
+    def _insert_entry(self, context, *, participant_id, contribution_id, entry_type_code,
+                      balance_type_id, value_kind, value, unit_or_currency, source_reference,
+                      reason=None, occurred_at=None):
+        entry_type = self._entry_type(entry_type_code)
+        signed = _decimal(value, "ledger magnitude") * entry_type.direction
+        entry_id = self._new_id()
+        now = self._clock()
+        if value_kind == "QUANTITY":
+            context.unit_of_work.execute(
+                """INSERT INTO contribution_ledger_entries
+                   (ledger_entry_id,project_id,project_participant_id,contribution_id,entry_type,
+                    balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,
+                    source_reference,reason,created_by_user_id)
+                   VALUES(?,?,?,?,?,?,?, ?,NULL,NULL,?,?,?, ?,?)""",
+                (entry_id, context.project_id, participant_id, contribution_id, entry_type_code,
+                 balance_type_id, str(signed), unit_or_currency, occurred_at or now, now,
+                 source_reference, reason, context.actor.actor_user_id),
+            )
+        elif value_kind == "AMOUNT":
+            context.unit_of_work.execute(
+                """INSERT INTO contribution_ledger_entries
+                   (ledger_entry_id,project_id,project_participant_id,contribution_id,entry_type,
+                    balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,
+                    source_reference,reason,created_by_user_id)
+                   VALUES(?,?,?,?,?,?,NULL,NULL,?,?, ?,?,?,?,?)""",
+                (entry_id, context.project_id, participant_id, contribution_id, entry_type_code,
+                 balance_type_id, str(signed), unit_or_currency, occurred_at or now, now,
+                 source_reference, reason, context.actor.actor_user_id),
+            )
+        else:
+            raise CommandError("DOMAIN_INVARIANT", "unsupported ledger value kind")
+        return entry_id
+
+    def post_recognized(self, context, contribution_id):
+        _context(context)
+        contribution_id = _id(contribution_id, "contribution_id")
+        uow = context.unit_of_work
+        contribution = uow.execute(
+            """SELECT project_id,project_participant_id,status
+               FROM contributions WHERE contribution_id=?""", (contribution_id,)
+        ).fetchone()
+        if contribution is None or contribution[0] != context.project_id or contribution[2] != "ACTIVE":
+            raise CommandError("DOMAIN_INVARIANT", "posting requires an active Contribution in this Project")
+        sources = uow.execute(
+            """SELECT cs.contribution_source_id,cs.allocated_value,cs.unit,
+                      i.agreement_contribution_rule_id,i.occurred_at
+               FROM contribution_sources cs
+               JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+               WHERE cs.contribution_id=? ORDER BY cs.contribution_source_id""", (contribution_id,)
+        ).fetchall()
+        if not sources:
+            raise CommandError("DOMAIN_INVARIANT", "posting requires ContributionSources")
+        rule_ids = {row[3] for row in sources}
+        if None in rule_ids:
+            raise CommandError("DOMAIN_INVARIANT", "every source requires an AgreementContributionRule")
+        batch_id = self._new_id()
+        groups = {}
+        valuation_cache = None
+        for source_id, allocation, source_unit, rule_id, occurred_at in sources:
+            rule = self.config.rules.get(rule_id)
+            if rule is None:
+                raise CommandError("DOMAIN_INVARIANT", "server posting configuration is missing for an AgreementContributionRule")
+            if rule.mode == "NONE":
+                continue
+            balance_id = self._balance_id(uow, rule.balance_type_code)
+            entry_type = self._entry_type(rule.entry_type_code)
+            if rule.mode == "SOURCE":
+                if allocation is None or source_unit is None:
+                    raise CommandError("DOMAIN_INVARIANT", "SOURCE posting requires a quantitative ContributionSource")
+                if rule.value_kind != "QUANTITY" or source_unit != rule.unit_or_currency:
+                    raise CommandError("DOMAIN_INVARIANT", "ContributionSource unit is incompatible with posting rule")
+                amount = _decimal(allocation, "allocated_value", positive=True)
+                key = (rule_id, balance_id, entry_type.code, rule.value_kind, rule.unit_or_currency)
+                current = groups.setdefault(key, [Decimal("0"), occurred_at])
+                current[0] += amount
+                if occurred_at and (current[1] is None or occurred_at < current[1]):
+                    current[1] = occurred_at
+            elif rule.mode == "VALUATION":
+                if len(rule_ids) != 1:
+                    raise CommandError("DOMAIN_INVARIANT", "VALUATION posting requires a single applicable AgreementContributionRule")
+                if valuation_cache is None:
+                    valuation_cache = uow.execute(
+                        """SELECT amount,currency_or_unit,status FROM contribution_valuations
+                           WHERE contribution_id=? AND status='ACTIVE' ORDER BY valued_at DESC""",
+                        (contribution_id,),
+                    ).fetchall()
+                if len(valuation_cache) != 1:
+                    raise CommandError("DOMAIN_INVARIANT", "VALUATION posting requires exactly one active ContributionValuation")
+                amount, currency, status = valuation_cache[0]
+                if currency != rule.unit_or_currency or rule.value_kind != "AMOUNT":
+                    raise CommandError("DOMAIN_INVARIANT", "ContributionValuation is incompatible with posting rule")
+                key = (rule_id, balance_id, entry_type.code, rule.value_kind, rule.unit_or_currency)
+                groups[key] = [_decimal(amount, "valuation amount"), occurred_at]
+        # Replay protection: one effective posting batch per Contribution/config version.
+        prefix = f"CLMPOST:{contribution_id.hex()}:{self.config.version}:"
+        existing = uow.execute(
+            "SELECT ledger_entry_id FROM contribution_ledger_entries WHERE contribution_id=? AND source_reference LIKE ?",
+            (contribution_id, prefix + "%"),
+        ).fetchall()
+        if existing:
+            raise CommandError("STATE_CONFLICT", "Contribution already has a posting batch for this config version")
+        entry_ids = []
+        for index, ((rule_id, balance_id, entry_type_code, value_kind, unit), (value, occurred_at)) in enumerate(sorted(groups.items(), key=lambda item: item[0][0])):
+            reference = f"{prefix}{rule_id.hex()}:{index}"
+            entry_ids.append(self._insert_entry(
+                context, participant_id=contribution[1], contribution_id=contribution_id,
+                entry_type_code=entry_type_code, balance_type_id=balance_id,
+                value_kind=value_kind, value=value, unit_or_currency=unit,
+                source_reference=reference, occurred_at=occurred_at,
+            ))
+        return LedgerPostingResult(contribution_id, tuple(entry_ids), batch_id)
+
+    def _reverse(self, context, source_entry_id, *, reason, replacement_value=None):
+        uow = context.unit_of_work
+        source = uow.execute(
+            """SELECT project_id,project_participant_id,contribution_id,entry_type,balance_type_id,
+                      quantity,unit,amount,currency,occurred_at
+               FROM contribution_ledger_entries WHERE ledger_entry_id=?""", (source_entry_id,)
+        ).fetchone()
+        if source is None or source[0] != context.project_id:
+            raise CommandError("NOT_FOUND", "LedgerEntry was not found in this Project")
+        prior = uow.execute(
+            "SELECT source_entry_id,replacement_entry_id FROM contribution_ledger_corrections WHERE source_entry_id=?",
+            (source_entry_id,),
+        ).fetchone()
+        if prior is not None:
+            raise CommandError("STATE_CONFLICT", "LedgerEntry has already been corrected")
+        # A reversal leg is never an effective source. An original or current replacement is.
+        is_reversal = uow.execute(
+            "SELECT 1 FROM contribution_ledger_corrections WHERE reversal_entry_id=?",
+            (source_entry_id,),
+        ).fetchone()
+        if is_reversal is not None:
+            raise CommandError("STATE_CONFLICT", "a reversal leg cannot be corrected")
+        entry_type = self._entry_type(source[3])
+        reverse_code = entry_type.reversal_code
+        is_quantity = source[5] is not None
+        value_kind = "QUANTITY" if is_quantity else "AMOUNT"
+        original_value = source[5] if is_quantity else source[7]
+        unit = source[6] if is_quantity else source[8]
+        magnitude = abs(_decimal(original_value, "source ledger value"))
+        if replacement_value is not None:
+            replacement_value = _decimal(replacement_value, "replacement_value", positive=True)
+        balance_id = source[4]
+        reversal_id = self._insert_entry(
+            context, participant_id=source[1], contribution_id=source[2],
+            entry_type_code=reverse_code, balance_type_id=balance_id,
+            value_kind=value_kind, value=magnitude, unit_or_currency=unit,
+            source_reference=f"CLMREV:{source_entry_id.hex()}",
+            reason=reason, occurred_at=source[9],
+        )
+        replacement_id = None
+        if replacement_value is not None:
+            replacement_id = self._insert_entry(
+                context, participant_id=source[1], contribution_id=source[2],
+                entry_type_code=source[3], balance_type_id=balance_id,
+                value_kind=value_kind, value=replacement_value, unit_or_currency=unit,
+                source_reference=f"CLMREPL:{source_entry_id.hex()}",
+                reason=reason, occurred_at=source[9],
+            )
+        correction_id = self._new_id()
+        uow.execute(
+            """INSERT INTO contribution_ledger_corrections
+               (ledger_correction_id,project_id,source_entry_id,reversal_entry_id,
+                replacement_entry_id,reason,created_by_user_id,created_at)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (correction_id, context.project_id, source_entry_id, reversal_id,
+             replacement_id, reason, context.actor.actor_user_id, self._clock()),
+        )
+        return LedgerCorrectionResult(correction_id, source_entry_id, reversal_id, replacement_id)
+
+    def correct(self, context, payload):
+        _context(context)
+        if not isinstance(payload, Mapping) or set(payload) - {"source_entry_id", "reason", "replacement_value"}:
+            raise CommandError("INVALID_REQUEST", "unsupported LedgerCorrection payload")
+        source_id = _id(payload.get("source_entry_id"), "source_entry_id")
+        reason = _text(payload.get("reason"), "reason", 1000)
+        return self._reverse(context, source_id, reason=reason, replacement_value=payload.get("replacement_value"))
+
+    def reverse_for_withdrawal(self, context, contribution_id, reason):
+        _context(context)
+        rows = context.unit_of_work.execute(
+            """SELECT e.ledger_entry_id
+               FROM contribution_ledger_entries e
+               WHERE e.contribution_id=? AND NOT EXISTS (
+                 SELECT 1 FROM contribution_ledger_corrections c
+                 WHERE c.source_entry_id=e.ledger_entry_id OR c.reversal_entry_id=e.ledger_entry_id
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM contribution_ledger_corrections c
+                 WHERE c.replacement_entry_id=e.ledger_entry_id
+               )
+               ORDER BY e.ledger_entry_id""", (contribution_id,)
+        ).fetchall()
+        results = []
+        for (entry_id,) in rows:
+            results.append(self._reverse(context, entry_id, reason=reason))
+        return tuple(results)
+
+
+def write_ledger_correction_audit(context, result, *, audit_event_id_factory, clock):
+    _context(context)
+    if not isinstance(result, LedgerCorrectionResult):
+        raise CommandError("INTERNAL_ERROR", "LedgerCorrection result is invalid")
+    workspace = context.unit_of_work.execute(
+        "SELECT workspace_id FROM projects WHERE project_id=?", (context.project_id,)
+    ).fetchone()
+    if workspace is None:
+        raise CommandError("NOT_FOUND", "Project was not found")
+    context.unit_of_work.execute(
+        """INSERT INTO audit_events
+           (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
+            object_type,object_id,occurred_at,result,delegation_id,context_reference)
+           VALUES(?,?,?,?,?,'LedgerCorrection',?,?,'SUCCESS',NULL,?)""",
+        (audit_event_id_factory(), workspace[0], context.project_id,
+         context.actor.actor_user_id, "LEDGER_CORRECTION_CREATED",
+         result.correction_id, clock(), result.source_entry_id.hex()),
+    )
