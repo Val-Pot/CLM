@@ -377,3 +377,17 @@ The audit also confirms that ContributionInput is not yet a complete vertical sl
 - `ContributionInputCreated` is an internal result with binary UUIDs, not a transport-ready public DTO.
 
 No production DTO, MCP tool, allow-list entry, schema, migration, seed or production runtime behavior was introduced. SQLite remains the CI reference implementation.
+
+## 15. ContributionInputValue CI reference creation
+
+The delegated ContributionInput CI reference now supports optional typed `values` and persists each row in `contribution_input_values` within the same command transaction as ContributionInput, initial ProfileAssignment and success AuditEvent.
+
+The input boundary requires each value item to contain exactly `value`, `value_role`, `unit` and `currency_code`. Decimal input must be a string parseable as finite Python Decimal; floats and non-finite values are rejected. Submitted decimal text is preserved without introducing a precision, scale, sign or range policy that has not been approved. Exactly one of unit/currency is required, and role/dimension compatibility is checked against the approved catalogues. Maximum 100 values per command.
+
+All values are validated before any write. The SQLite schema's FKs and compatibility triggers remain persistence-level guards. Tests cover multiple values, exact text preservation, malformed/unknown/mismatched role and unit combinations, currency shape and unsupported fields.
+
+CI:
+- Run #555 SUCCESS — handler implementation: https://github.com/Val-Pot/CLM/actions/runs/50601775792.
+- Run #556 SUCCESS — command contract tests: https://github.com/Val-Pot/CLM/actions/runs/50601792046.
+
+Remaining gaps remain unchanged: no own-create handler, no ContributionInput read Query, and no public transport DTO/MCP tool. This change does not alter the schema, migrations, seeds or production runtime. SQLite is still only the CI reference.
