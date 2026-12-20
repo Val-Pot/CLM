@@ -145,7 +145,8 @@ class ContributionInputQueryContractTests(unittest.TestCase):
         ).fetchone()
         participant = self.db.execute(
             """SELECT status,left_at FROM project_participants
-               WHERE project_id=? AND user_id=?""",
+               WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL
+               ORDER BY joined_at DESC LIMIT 1""",
             (project_id, actor.actor_user_id),
         ).fetchone()
         return QueryAccessFacts(
@@ -245,6 +246,25 @@ class ContributionInputQueryContractTests(unittest.TestCase):
                 self.actor_a,
             )
         self.assertEqual(failure.exception.code, "FORBIDDEN")
+
+    def test_rejoining_does_not_restore_own_visibility_to_old_participation_inputs(self):
+        self.db.execute(
+            "UPDATE project_participants SET status='LEFT',left_at=? WHERE project_participant_id=?",
+            (NOW, self.pp_a),
+        )
+        new_participant = uid(30)
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            (new_participant, self.project, self.user_a, NOW),
+        )
+        self.db.commit()
+        result = self.dispatcher.dispatch(
+            QueryRequest("contribution_input.list_own", self.project, {}),
+            self.actor_a,
+        )
+        self.assertEqual(result.data["items"], ())
 
     def test_query_is_scoped_to_requested_project(self):
         other_project = uid(20)
