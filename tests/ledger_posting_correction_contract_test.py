@@ -437,6 +437,49 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             (original,),
         ).fetchone()[0], 1)
 
+
+    def test_ledger_adjust_rolls_back_reversal_replacement_correction_and_audit_together(self):
+        contribution = self.recognize()
+        source_id = self.ledger_rows(contribution.contribution_id)[0][0]
+        before_audit = self.db.execute(
+            "SELECT COUNT(*) FROM audit_events"
+        ).fetchone()[0]
+        before_entries = self.db.execute(
+            "SELECT COUNT(*) FROM contribution_ledger_entries"
+        ).fetchone()[0]
+        self.audit_failure = True
+
+        with self.assertRaises(CommandError):
+            self.dispatch("ledger.adjust", {
+                "source_entry_id": source_id,
+                "reason": "Audit failure must roll back all correction legs",
+                "replacement_value": "3.0000",
+            })
+
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM contribution_ledger_entries"
+            ).fetchone()[0],
+            before_entries,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM contribution_ledger_corrections"
+            ).fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0],
+            before_audit,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT quantity FROM contribution_ledger_entries WHERE ledger_entry_id=?",
+                (source_id,),
+            ).fetchone()[0],
+            "2.0000",
+        )
+
     def test_ledger_adjust_rejects_foreign_project_ledger_entry(self):
         other_project = uid(900)
         other_participant = uid(901)
