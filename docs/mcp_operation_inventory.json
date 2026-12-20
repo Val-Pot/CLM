@@ -153,5 +153,12 @@
     "ci_command_operations": 13,
     "ci_query_operations": 9,
     "production_mcp_tools": 0
+  },
+  "adapter_error_contract": {
+    "audit_document": "docs/ADAPTER_ERROR_INFORMATION_LEAKAGE_AUDIT.md",
+    "executable_tests": "tests/command_layer_adapter_boundary_test.py",
+    "not_found_public_mapping": "FORBIDDEN",
+    "internal_error_public_mapping": "INTERNAL_ERROR",
+    "production_transport_coverage": false
   }
 }
