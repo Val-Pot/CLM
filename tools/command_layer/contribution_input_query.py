@@ -29,10 +29,34 @@ def _read_inputs(repo: ReadOnlyQueryRepository, project_id: bytes, *, actor_user
                  ON pp.project_id=ci.project_id
                 AND pp.project_participant_id=ci.project_participant_id
                WHERE ci.project_id=? AND pp.user_id=?
+                 AND pp.status='ACTIVE' AND pp.left_at IS NULL
                ORDER BY ci.submitted_at,ci.contribution_input_id""",
             (project_id, actor_user_id),
         )
     input_ids = [row[0] for row in rows]
+    evidence_by_input = {}
+    if input_ids:
+        placeholders = ",".join("?" for _ in input_ids)
+        evidence_rows = repo.fetch_all(
+            f"""SELECT cie.contribution_input_id,e.evidence_id,e.evidence_type,
+                       e.filename,e.mime_type,e.size_bytes,e.description,e.created_at
+                FROM contribution_input_evidence cie
+                JOIN evidence e
+                  ON e.project_id=cie.project_id AND e.evidence_id=cie.evidence_id
+                WHERE cie.contribution_input_id IN ({placeholders})
+                ORDER BY cie.contribution_input_id,e.created_at,e.evidence_id""",
+            tuple(input_ids),
+        )
+        for evidence_row in evidence_rows:
+            evidence_by_input.setdefault(evidence_row[0], []).append({
+                "id": _uuid_hex(evidence_row[1]),
+                "evidence_type": evidence_row[2],
+                "filename": evidence_row[3],
+                "mime_type": evidence_row[4],
+                "size_bytes": evidence_row[5],
+                "description": evidence_row[6],
+                "created_at": evidence_row[7],
+            })
     values_by_input = {}
     if input_ids:
         placeholders = ",".join("?" for _ in input_ids)
@@ -63,6 +87,7 @@ def _read_inputs(repo: ReadOnlyQueryRepository, project_id: bytes, *, actor_user
         "submitted_by_user_id": _uuid_hex(row[7]),
         "status": row[8],
         "values": tuple(values_by_input.get(row[0], ())),
+        "evidence": tuple(evidence_by_input.get(row[0], ())),
     } for row in rows)})
 
 
