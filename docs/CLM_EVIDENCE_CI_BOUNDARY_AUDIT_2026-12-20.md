@@ -77,21 +77,26 @@ A cleanup failure is surfaced with the staged key for operator handling. **A dur
 The registration callback contract is deliberately narrow: it must own a short atomic metadata + AuditEvent transaction and derive owner_user_id from the trusted Actor. The current CI stage does not yet implement that transactional registration command or binary delivery. No storage I/O belongs inside a retryable DB transaction.
 
 Binary content still requires a separate evidence.view authorization check and parent visibility on every request; short-lived links may be issued only after those checks.
-## 5. Attachment commands remain separate work
+## 5. Attachment and content-access boundaries
+
+Implemented as CI-only references:
+- `evidence.attach_own`: own Input + own Evidence, with atomic link and AuditEvent;
+- `measurement.evidence.attach`: separate permission, parent visibility and MeasurementRecord mutability checks, with atomic link and AuditEvent;
+- binary access policy: separate `evidence.view` authorization and parent visibility checked for each request before provider access.
 
 Not implemented:
-- `measurement.evidence.attach`: separate permission and parent MeasurementRecord visibility;
-- `measurement.evidence.attach`: separate permission and parent MeasurementRecord visibility;
-- binary-content delivery behind `evidence.view`;
-- transactional upload registration and its AuditEvent;\n- durable orphan-cleanup outbox/reconciliation;\n- audit events for any remaining attachment command.
+- production storage provider or real signed-URL delivery;
+- durable orphan-cleanup outbox/reconciliation;
+- production wiring of parent visibility and ACL adapters;
+- production command registration or MCP allow-list entries.
 
-Evidence metadata is immutable after upload (E-01). ContributionInput/Evidence links are immutable after creation (E-02). MeasurementRecord/Evidence link sets are immutable after measurement is fixed (E-03). No detach, metadata update, or destructive delete command is introduced.
+Evidence metadata remains immutable after upload (E-01). ContributionInput/Evidence links are immutable after creation (E-02). MeasurementRecord/Evidence link sets are immutable after measurement is fixed (E-03). No detach, metadata update, or destructive delete command is introduced.
 
 ## 6. Conclusion
 
-The first safe increment is complete: Evidence metadata is exposed only as nested data under an authorized parent ContributionInput read, without exposing storage locators. Relational Project scope and link uniqueness are tested.
+The SQLite CI reference now covers nested metadata visibility, relational Project scope, own Evidence attachment, provider-neutral upload validation/staging, transactional metadata registration, MeasurementRecord attachment and per-request binary-access authorization boundaries.
 
-Transactional upload registration, durable orphan cleanup, measurement-attach and content-delivery paths remain explicit gaps. They must not be simulated by accepting client-supplied URI/key or client-declared MIME/size, and they must not be added to the production MCP allow-list.
+The CI fake is not a production storage adapter. No schema, migration, seed, production endpoint, or MCP allow-list changes were made. Production storage must not be connected until the provider, durable orphan cleanup, real parent visibility/ACL adapters, and short-lived access semantics are implemented and reviewed.
 
 ## 7. Own Evidence attachment CI reference
 
