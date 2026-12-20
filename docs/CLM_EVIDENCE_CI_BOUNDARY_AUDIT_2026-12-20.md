@@ -83,3 +83,16 @@ Evidence metadata is immutable after upload (E-01). ContributionInput/Evidence l
 The first safe increment is complete: Evidence metadata is exposed only as nested data under an authorized parent ContributionInput read, without exposing storage locators. Relational Project scope and link uniqueness are tested.
 
 The upload, own-attach, measurement-attach and content-delivery paths remain explicit gaps. They must not be simulated by accepting client-supplied URI/key or client-declared MIME/size, and they must not be added to the production MCP allow-list.
+
+## 7. Own Evidence attachment CI reference
+
+Added a CI-only `evidence.attach_own` command reference. It requires the exact own-attachment permission, rejects delegated context, and checks within the command UnitOfWork that:
+- the ContributionInput belongs to the trusted Actor's active ProjectParticipant;
+- the Evidence belongs to the same Project and is owned by the trusted Actor;
+- the pair is not already linked.
+
+The link and success AuditEvent are committed atomically. Duplicate attachment returns `STATE_CONFLICT`. Tests cover own attachment, other participant's Input, another user's Evidence, cross-Project Evidence, duplicate link, missing permission, unsupported fields and audit rollback.
+
+CI #566 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602919864.
+
+This is a CI reference command only. It does not upload bytes, validate MIME/size, issue a content link, or authorize attachment to another participant's Input. `measurement.evidence.attach` remains separate and unimplemented.
