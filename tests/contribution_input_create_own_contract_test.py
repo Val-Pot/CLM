@@ -115,6 +115,7 @@ class CreateOwnContributionInputTests(unittest.TestCase):
         def audit_writer(context, result):
             write_contribution_input_audit(
                 context, result,
+                repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
                 audit_event_id_factory=lambda: b"bad" if self.audit_failure else self.audit_id,
                 clock=lambda: NOW,
             )

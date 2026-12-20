@@ -7,11 +7,9 @@ from decimal import Decimal, InvalidOperation
 try:
     from .core import CommandError, _is_pipeline_authorized_context
     from .domain_ports import RepositoryBundleFactory
-    from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 except ImportError:
     from core import CommandError, _is_pipeline_authorized_context
     from domain_ports import RepositoryBundleFactory
-    from sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 @dataclass(frozen=True)
 class ContributionInputCreated:
     contribution_input_id: bytes
@@ -184,13 +182,15 @@ class CreateContributionInputForSelf:
         return self._shared_creator(context, own_payload)
 
 
-def write_contribution_input_audit(context, result, *, audit_event_id_factory, clock):
+def write_contribution_input_audit(context, result, *, repository_bundle_factory, audit_event_id_factory, clock):
     """Append the success AuditEvent in the same command transaction."""
     if not _is_pipeline_authorized_context(context):
         raise CommandError("FORBIDDEN", "pipeline-authorized context is required")
     if not isinstance(result, ContributionInputCreated):
         raise CommandError("INVALID_REQUEST", "ContributionInput result is required")
-    repositories = SQLiteDomainRepositoryBundleFactory().for_write(context.unit_of_work)
+    if not isinstance(repository_bundle_factory, RepositoryBundleFactory):
+        raise CommandError("INVALID_REQUEST", "repository bundle factory is required")
+    repositories = repository_bundle_factory.for_write(context.unit_of_work)
     workspace_id = repositories.projects.get_workspace_id(context.project_id)
     action_code = "CONTRIBUTION_INPUT_CREATED_FOR_OTHER" if context.delegation_id is not None else "CONTRIBUTION_INPUT_CREATED"
     repositories.audit.append_event({

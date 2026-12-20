@@ -160,7 +160,7 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
         def audit_writer(context, result):
             if self.audit_failure:
                 write_contribution_input_audit(
-                    context, result, audit_event_id_factory=lambda: b"bad",
+                    context, result, repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(), audit_event_id_factory=lambda: b"bad",
                     clock=lambda: NOW,
                 )
             else:
