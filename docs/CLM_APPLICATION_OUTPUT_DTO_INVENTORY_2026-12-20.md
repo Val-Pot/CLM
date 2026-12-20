@@ -271,3 +271,11 @@ The own read query is restricted to the Actor's current active ProjectParticipan
 CI #563 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602729083.
 
 Upload, attachment commands and binary-content delivery remain unimplemented. PT-07 size/MIME policy and storage-service contract are unresolved; no client-supplied URI/key or MIME is accepted as a substitute. See `docs/CLM_EVIDENCE_CI_BOUNDARY_AUDIT_2026-12-20.md`.
+
+## 16. Own Evidence attachment CI command
+
+Added `evidence.attach_own` as a CI-only command. It accepts only Input ID, Evidence ID and optional relation description; it rejects client-supplied identity fields and delegated context. Both parent Input and Evidence must be owned by the trusted Actor in the same Project; the Input's ProjectParticipant must be active. Duplicate links are rejected with `STATE_CONFLICT`. Link creation and success AuditEvent are atomic.
+
+Tests cover cross-participant, cross-owner and cross-Project denial, duplicate link, permission denial, unsupported payload and audit rollback. Full CI #566 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602919864.
+
+Upload, MeasurementEvidence attachment and binary-content delivery remain outside this command. No production permission mapping or MCP allow-list entry was added.
