@@ -66,7 +66,7 @@ class ApplicationArchitectureInventoryTests(unittest.TestCase):
         self.assertEqual(runtime["status"], "EXPLICIT_NEUTRAL_CONTRACT_CI_TESTED")
         self.assertIn("migrate remaining SQL-backed", " ".join(ports["gaps"]))
         self.assertNotIn("AuthorizationRepository", " ".join(ports["gaps"]))
-        self.assertIn("AuthorizationRepository", ports["note"])
+        self.assertIn("Authorization resolution", ports["note"])
         self.assertTrue((ROOT / "tools/command_layer/sqlite_domain_repositories.py").is_file())
         self.assertTrue((ROOT / "tests/sqlite_domain_repository_adapter_contract_test.py").is_file())
         self.assertTrue((ROOT / "tests/sqlite_lifecycle_repository_adapter_contract_test.py").is_file())
