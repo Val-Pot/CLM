@@ -58,7 +58,7 @@ def read_project_contributions(repo, actor, project_id, filters):
     _no_filters(filters)
     contributions = repo.contributions.list_project_contributions(project_id, filters)
     ids = tuple(row[0] for row in contributions)
-    source_rows = repo.contributions.list_sources(ids)
+    source_rows = repo.contributions.list_sources(project_id, ids)
     valuation_rows = repo.valuations.list_contribution_valuations(project_id, ids)
     sources_by_contribution, valuations_by_contribution = {}, {}
     for r in source_rows:
