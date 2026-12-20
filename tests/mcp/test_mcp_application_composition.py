@@ -132,10 +132,10 @@ class MCPApplicationCompositionTests(unittest.IsolatedAsyncioTestCase):
                 base_url="http://127.0.0.1:8765",
             ) as http_client:
                 for token in ("alice", "bob", "alice"):
+                    http_client.headers["Authorization"] = f"Bearer {token}"
                     transport = streamable_http_client(
                         "http://127.0.0.1:8765/mcp",
                         http_client=http_client,
-                        headers={"Authorization": f"Bearer {token}"},
                     )
                     async with Client(transport) as client:
                         result = await client.call_tool(
