@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
+import json
 
 from .agreement_draft_application import (
     AgreementMutation, AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT,
@@ -26,6 +27,7 @@ from .contribution_recognition import RecognizeContribution, ContributionRecogni
 AGREEMENT_CONFIRM = "agreement.version.confirm"
 AGREEMENT_PUBLISH = "agreement.version.publish"
 REPAYMENT_POLICY_CONFIGURE = "contract.repayment_policy.configure"
+AGREEMENT_RULE_CREATE = "agreement.contribution_rule.add"
 WORK_ITEM_CREATE = "work_item.create"
 WORK_LOG_RECORD = "work_log.record"
 WORK_VERIFY = "contract.work.verify"
@@ -176,6 +178,75 @@ class PublishAgreementVersion:
         return ContractMutation(AGREEMENT_PUBLISH, "AGREEMENT_VERSION", version_id, agreement_id)
 
 
+class CreateAgreementContributionRule:
+    def __call__(self, context, payload):
+        required = {
+            "agreement_id", "agreement_version_id", "agreement_contribution_rule_id",
+            "contribution_type_id", "method_version_id", "measurement_required",
+            "acceptance_required", "valuation_required", "shared_result_allocation_required",
+            "allocation_unit_or_currency", "allocation_value_role", "full_allocation_required",
+            "rule_parameters",
+        }
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST", "invalid AgreementContributionRule payload")
+        agreement_id = _id(payload, "agreement_id")
+        version_id = _id(payload, "agreement_version_id")
+        rule_id = _id(payload, "agreement_contribution_rule_id")
+        contribution_type_id = _id(payload, "contribution_type_id")
+        method_version_id = payload["method_version_id"]
+        if method_version_id is not None:
+            method_version_id = _id(payload, "method_version_id")
+        flags = ("measurement_required", "acceptance_required", "valuation_required",
+                 "shared_result_allocation_required", "full_allocation_required")
+        if any(type(payload[field]) is not bool for field in flags):
+            raise CommandError("INVALID_REQUEST", "AgreementContributionRule flags must be booleans")
+        version = _agreement_version(context.unit_of_work, context.project_id, agreement_id, version_id)
+        if version[0] != "DRAFT" or version[1] != "DRAFT":
+            raise CommandError("DOMAIN_INVARIANT", "contribution rules can only be added to a draft AgreementVersion")
+        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may configure contribution rules")
+        contribution_type = context.unit_of_work.execute(
+            "SELECT 1 FROM contribution_types WHERE contribution_type_id=? AND status='ACTIVE'",
+            (contribution_type_id,),
+        ).fetchone()
+        if contribution_type is None:
+            raise CommandError("DOMAIN_INVARIANT", "ContributionType must be active")
+        parameters = payload["rule_parameters"]
+        if not isinstance(parameters, Mapping):
+            raise CommandError("INVALID_REQUEST", "rule_parameters must be a JSON object")
+        try:
+            encoded = json.dumps(dict(parameters), ensure_ascii=False, sort_keys=True,
+                                 separators=(",", ":"), allow_nan=False)
+        except (TypeError, ValueError):
+            raise CommandError("INVALID_REQUEST", "rule_parameters must contain JSON values") from None
+        if len(encoded.encode("utf-8")) > 4096:
+            raise CommandError("INVALID_REQUEST", "rule_parameters exceeds the size limit")
+        allocation_unit = payload["allocation_unit_or_currency"]
+        allocation_role = payload["allocation_value_role"]
+        for field, value in (("allocation_unit_or_currency", allocation_unit),
+                             ("allocation_value_role", allocation_role)):
+            if value is not None and (not isinstance(value, str) or not value or len(value) > 64):
+                raise CommandError("INVALID_REQUEST", f"{field} must be bounded text or null")
+        if payload["shared_result_allocation_required"] and (
+            allocation_unit is None or allocation_role is None
+        ):
+            raise CommandError("DOMAIN_INVARIANT", "shared allocation requires unit and value role")
+        context.unit_of_work.execute(
+            """INSERT INTO agreement_contribution_rules
+               (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+                method_version_id,measurement_required,acceptance_required,valuation_required,
+                shared_result_allocation_required,allocation_unit_or_currency,
+                allocation_value_role,full_allocation_required,rule_parameters)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (rule_id, version_id, contribution_type_id, method_version_id,
+             int(payload["measurement_required"]), int(payload["acceptance_required"]),
+             int(payload["valuation_required"]), int(payload["shared_result_allocation_required"]),
+             allocation_unit, allocation_role, int(payload["full_allocation_required"]), encoded),
+        )
+        return ContractMutation(AGREEMENT_RULE_CREATE, "AGREEMENT_CONTRIBUTION_RULE", rule_id, agreement_id)
+
+
 class ConfigureRepaymentPolicy:
     def __init__(self, clock):
         self.clock = clock
@@ -268,14 +339,28 @@ class RecordContractWorkLog:
         if mapping is None or mapping[0] not in ("OPEN", "IN_PROGRESS"):
             raise CommandError("DOMAIN_INVARIANT", "WorkItem is not active under the published Agreement")
         contribution = context.unit_of_work.execute(
-            """SELECT project_participant_id,status FROM contribution_inputs
-               WHERE project_id=? AND contribution_input_id=?""",
+            """SELECT project_participant_id,status,contribution_type_id,agreement_contribution_rule_id
+               FROM contribution_inputs WHERE project_id=? AND contribution_input_id=?""",
             (context.project_id, input_id),
         ).fetchone()
         if contribution is None or contribution[0] != party[2]:
             raise CommandError("FORBIDDEN", "WorkLog contribution input must belong to the Executor")
         if contribution[1] not in ("SUBMITTED", "IN_REVIEW", "ACCEPTED"):
             raise CommandError("DOMAIN_INVARIANT", "ContributionInput is not in a loggable state")
+        rule = context.unit_of_work.execute(
+            """SELECT agreement_contribution_rule_id FROM agreement_contribution_rules
+               WHERE agreement_version_id=? AND contribution_type_id=?""",
+            (mapping[1], contribution[2]),
+        ).fetchone()
+        if rule is None:
+            raise CommandError("DOMAIN_INVARIANT", "published AgreementVersion has no matching ContributionType rule")
+        if contribution[3] is not None and contribution[3] != rule[0]:
+            raise CommandError("DOMAIN_INVARIANT", "ContributionInput is already governed by a different Agreement rule")
+        if contribution[3] is None:
+            context.unit_of_work.execute(
+                "UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+                (rule[0], input_id),
+            )
         started, ended = payload["started_at"], payload["ended_at"]
         if not isinstance(started, str) or (ended is not None and not isinstance(ended, str)):
             raise CommandError("INVALID_REQUEST", "WorkLog timestamps must be text")
@@ -763,6 +848,7 @@ def build_contract_lifecycle_ci_application(
         CommandDefinition(AGREEMENT_CONFIRM, AGREEMENT_CONFIRM, _version_lock, ConfirmAgreementVersion(clock)),
         CommandDefinition(AGREEMENT_PUBLISH, AGREEMENT_PUBLISH, _version_lock, PublishAgreementVersion()),
         CommandDefinition(REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _version_lock, ConfigureRepaymentPolicy(clock)),
+        CommandDefinition(AGREEMENT_RULE_CREATE, AGREEMENT_RULE_CREATE, _version_lock, CreateAgreementContributionRule()),
         CommandDefinition(WORK_ITEM_CREATE, WORK_ITEM_CREATE, _version_lock, CreateContractWorkItem(clock)),
         CommandDefinition(WORK_LOG_RECORD, WORK_LOG_RECORD, _agreement_lock, RecordContractWorkLog(clock)),
         CommandDefinition(WORK_VERIFY, WORK_VERIFY, _agreement_lock, verify),
