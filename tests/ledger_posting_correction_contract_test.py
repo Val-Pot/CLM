@@ -4,7 +4,7 @@ import unittest
 from tests.contribution_recognition_command_contract_test import (
     RecognitionValuationTests, uid,
 )
-from tools.command_layer.core import CommandDefinition, CommandDispatcher, CommandRegistry
+from tools.command_layer.core import CommandDefinition, CommandDispatcher, CommandRegistry, CommandError
 from tools.command_layer.contribution_recognition import RecognizeContribution
 from tools.command_layer.ledger_posting import (
     EntryTypeDefinition, LedgerPostingConfig, LedgerPostingRule, LedgerPostingService,
@@ -15,6 +15,7 @@ from tools.command_layer.ledger_posting import (
 class LedgerPostingCorrectionTests(RecognitionValuationTests):
     def setUp(self):
         super().setUp()
+        base_registry = self.registry
         self.balance_id = uid(360)
         self.db.execute(
             "INSERT INTO balance_types(balance_type_id,code,name,description,status) VALUES(?,?,?,?,?)",
@@ -42,7 +43,7 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
         registry = CommandRegistry()
         registry.register(CommandDefinition(
             name="contribution.recognize", permission_code="contribution.recognize",
-            lock_plan_resolver=super().registry.get("contribution.recognize").lock_plan_resolver,
+            lock_plan_resolver=base_registry.get("contribution.recognize").lock_plan_resolver,
             handler=RecognizeContribution(
                 id_factory=lambda: next(self.ids), clock=lambda: NOW,
                 posting_service=self.posting,
@@ -50,7 +51,7 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
         ))
         registry.register(CommandDefinition(
             name="contribution.withdraw", permission_code="contribution.recognize",
-            lock_plan_resolver=super().registry.get("contribution.withdraw").lock_plan_resolver,
+            lock_plan_resolver=base_registry.get("contribution.withdraw").lock_plan_resolver,
             handler=RecognizeContribution(
                 id_factory=lambda: next(self.ids), clock=lambda: NOW,
                 posting_service=self.posting,
@@ -143,10 +144,11 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             "SELECT quantity FROM contribution_ledger_entries WHERE ledger_entry_id=?",
             (result.replacement_entry_id,),
         ).fetchone()[0], "3.0000")
-        with self.assertRaises(Exception):
+        with self.assertRaises(CommandError) as failure:
             self.dispatch("ledger.adjust", {
                 "source_entry_id": source_id, "reason": "Attempt to correct old leg",
             })
+        self.assertEqual(failure.exception.code, "STATE_CONFLICT")
         second = self.dispatch("ledger.adjust", {
             "source_entry_id": result.replacement_entry_id, "reason": "Second correction",
             "replacement_value": "4.0000",
