@@ -1,6 +1,8 @@
 """Read-only CI reference queries for review, measurement, contribution and ledger."""
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
+
 from .core import CommandError
 from .query import ReadModel
 
@@ -174,3 +176,67 @@ def read_own_ledger_entries(repo, actor, project_id, filters):
 def read_project_ledger_entries(repo, actor, project_id, filters):
     _no_filters(filters)
     return _read_ledger(repo, project_id)
+
+
+
+def _read_balances(repo, project_id, entry_type_definitions, *, actor_user_id=None):
+    """Derive exact balances from immutable entries and trusted EntryType direction."""
+    where = "le.project_id=?"
+    params = [project_id]
+    if actor_user_id is not None:
+        where += """ AND EXISTS (
+            SELECT 1 FROM project_participants pp
+            WHERE pp.project_id=le.project_id
+              AND pp.project_participant_id=le.project_participant_id
+              AND pp.user_id=? AND pp.status='ACTIVE' AND pp.left_at IS NULL
+        )"""
+        params.append(actor_user_id)
+    rows = repo.fetch_all(
+        f"""SELECT le.project_participant_id,bt.code,bt.name,le.entry_type,
+                   le.quantity,le.unit,le.amount,le.currency
+            FROM contribution_ledger_entries le
+            JOIN balance_types bt ON bt.balance_type_id=le.balance_type_id
+            WHERE {where}
+            ORDER BY le.project_participant_id,bt.code,le.ledger_entry_id""",
+        tuple(params),
+    )
+    totals = {}
+    for row in rows:
+        participant_id, balance_code, balance_name, entry_code = row[:4]
+        definition = entry_type_definitions.get(entry_code)
+        if definition is None or getattr(definition, "direction", None) not in (-1, 1):
+            raise CommandError("DOMAIN_INVARIANT", "LedgerEntry has no trusted EntryType direction")
+        quantity, unit, amount, currency = row[4:]
+        if quantity is not None:
+            kind, raw_value, unit_code = "QUANTITY", quantity, unit
+        elif amount is not None:
+            kind, raw_value, unit_code = "AMOUNT", amount, currency
+        else:
+            raise CommandError("DOMAIN_INVARIANT", "LedgerEntry has no value")
+        try:
+            value = Decimal(raw_value)
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise CommandError("DOMAIN_INVARIANT", "LedgerEntry contains an invalid decimal") from exc
+        if not value.is_finite():
+            raise CommandError("DOMAIN_INVARIANT", "LedgerEntry contains a non-finite decimal")
+        key = (participant_id, balance_code, balance_name, kind, unit_code)
+        totals[key] = totals.get(key, Decimal(0)) + value * definition.direction
+
+    return ReadModel({"balances": tuple({
+        "project_participant_id": _hex(key[0]),
+        "balance_type_code": key[1], "balance_type_name": key[2],
+        "value_kind": key[3], "unit_or_currency": key[4],
+        "total": format(total, "f"),
+    } for key, total in sorted(totals.items(), key=lambda item: item[0]))})
+
+
+def read_own_balances(repo, actor, project_id, filters, entry_type_definitions):
+    _no_filters(filters)
+    return _read_balances(
+        repo, project_id, entry_type_definitions, actor_user_id=actor.actor_user_id,
+    )
+
+
+def read_project_balances(repo, actor, project_id, filters, entry_type_definitions):
+    _no_filters(filters)
+    return _read_balances(repo, project_id, entry_type_definitions)
