@@ -129,6 +129,15 @@ class AgreementDraftApplicationTests(unittest.TestCase):
             },
         )
 
+
+    def test_agreement_application_handlers_do_not_execute_sql_directly(self):
+        source = (ROOT / "tools/command_layer/agreement_draft_application.py").read_text(encoding="utf-8")
+        self.assertNotIn("UnitOfWorkRepository", source)
+        self.assertNotIn("repo.execute(", source)
+        self.assertNotIn("SELECT ", source)
+        self.assertNotIn("INSERT INTO ", source)
+        self.assertNotIn("DELETE FROM ", source)
+
     def test_create_agreement_is_draft_and_audited_atomically(self):
         agreement_id = uid(21)
         result = self.call(
