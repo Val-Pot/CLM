@@ -25,7 +25,7 @@ from tools.command_layer.contract_lifecycle_application import (
 
 UUID7 = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
 Uuid7 = Annotated[str, Field(pattern=UUID7)]
-Money = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,2})?$", max_length=16)]
+Money = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$", max_length=16)]
 
 
 class StrictInput(BaseModel):
@@ -47,8 +47,8 @@ class AgreementPartyAddInput(StrictInput):
 class AgreementVersionDraftInput(StrictInput):
     agreement_id: Uuid7
     agreement_version_id: Uuid7
-    valid_from: Annotated[str, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}$")]
-    valid_to: Annotated[str | None, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}$")] = None
+    valid_from: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    valid_to: Annotated[str | None, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] = None
     raw_agreed_text: Annotated[str, Field(min_length=1, max_length=20000)]
     parameterized_agreed_text: Annotated[str, Field(min_length=1, max_length=20000)]
     change_reason: Annotated[str | None, Field(max_length=2000)] = None
@@ -62,7 +62,7 @@ class AgreementConfirmInput(StrictInput):
 class RepaymentPolicyInput(AgreementConfirmInput):
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
     principal: Money
-    allocation_rate: Annotated[str, Field(pattern=r"^(0(\\.[0-9]{1,2})?|1(\\.0{1,2})?)$")]
+    allocation_rate: Annotated[str, Field(pattern=r"^(0(\.[0-9]{1,2})?|1(\.0{1,2})?)$")]
 
 
 class WorkItemInput(AgreementConfirmInput):
