@@ -14,6 +14,10 @@ from tests.acl.test_mcp_sdk_server_ci import MCPApplicationEndpointIntegrationTe
 
 
 EXPECTED_TOOLS = {
+    "clm.agreement.get_summary",
+    "clm.work.list",
+    "clm.compensation.get_summary",
+    "clm.settlement.list",
     "clm.agreement.create",
     "clm.agreement.add_party",
     "clm.agreement.create_draft_version",
@@ -40,6 +44,7 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
         await self.fixture.asyncSetUp()
         self.app = create_ci_authenticated_contract_business_app(
             command_endpoint=self.fixture.command_endpoint,
+            query_endpoint=self.fixture.query_endpoint,
             token_verifier=AcceptanceVerifier(),
             identity_resolver=AcceptanceResolver(),
         )
