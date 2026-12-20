@@ -156,9 +156,20 @@
   },
   "adapter_error_contract": {
     "audit_document": "docs/ADAPTER_ERROR_INFORMATION_LEAKAGE_AUDIT.md",
-    "executable_tests": "tests/command_layer_adapter_boundary_test.py",
+    "executable_tests": [
+      "tests/command_layer_adapter_boundary_test.py",
+      "tests/command_layer_core_test.py"
+    ],
     "not_found_public_mapping": "FORBIDDEN",
     "internal_error_public_mapping": "INTERNAL_ERROR",
-    "production_transport_coverage": false
+    "production_transport_coverage": false,
+    "coverage": [
+      "command_and_query_public_error_mapping",
+      "not_found_collapsed_to_forbidden",
+      "sql_constraint_exception_sanitization",
+      "business_and_partial_audit_rollback",
+      "denied_command_skips_success_audit_callback"
+    ],
+    "durable_rejected_attempt_audit": false
   }
 }
