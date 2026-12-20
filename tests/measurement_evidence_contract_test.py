@@ -109,6 +109,7 @@ class MeasurementEvidenceTests(unittest.TestCase):
         self.visible = True
         self.attachable = True
         self.audit_failure = False
+        self.allowed = True
         self.handler = AttachEvidenceToMeasurement(
             id_factory=lambda: self.link_id,
             parent_visible=lambda ctx, mid: self.visible,
@@ -139,7 +140,7 @@ class MeasurementEvidenceTests(unittest.TestCase):
                 participant_id=participant[0] if participant else uid(16),
                 participant_user_id=actor.actor_user_id,
                 participant_project_id=project_id,
-                direct_grant_valid=True,
+                direct_grant_valid=self.allowed,
                 grant_project_id=project_id,
                 grant_permission_code=permission,
             )
@@ -198,6 +199,13 @@ class MeasurementEvidenceTests(unittest.TestCase):
         with self.assertRaises(CommandError) as failure:
             self.dispatch()
         self.assertEqual(failure.exception.code, "STATE_CONFLICT")
+
+    def test_missing_measurement_attach_permission_is_denied(self):
+        self.allowed = False
+        with self.assertRaises(CommandError) as failure:
+            self.dispatch()
+        self.assertEqual(failure.exception.code, "FORBIDDEN")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM measurement_evidence").fetchone()[0], 0)
 
     def test_audit_failure_rolls_back_measurement_evidence_link(self):
         self.audit_failure = True
