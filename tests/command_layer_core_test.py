@@ -365,6 +365,7 @@ class CommandLayerCoreTests(unittest.TestCase):
     def test_execution_pipeline_rolls_back_business_write_if_audit_fails(self):
         db = sqlite3.connect(":memory:")
         db.execute("CREATE TABLE business_rows (value TEXT NOT NULL)")
+        db.execute("CREATE TABLE audit_rows (value TEXT NOT NULL)")
         actor = ActorContext(self.project_a)
         facts = AuthorizationFacts(
             user_active=True, participant_active=True,
@@ -387,6 +388,9 @@ class CommandLayerCoreTests(unittest.TestCase):
             return "result"
 
         def failing_audit(context, result):
+            context.unit_of_work.execute(
+                "INSERT INTO audit_rows(value) VALUES ('partial audit')"
+            )
             raise RuntimeError("audit unavailable")
 
         with self.assertRaises(CommandError) as failure:
@@ -400,7 +404,57 @@ class CommandLayerCoreTests(unittest.TestCase):
                 handler=handler, audit_writer=failing_audit,
             )
         self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
+        self.assertEqual(failure.exception.message, "command execution failed")
         self.assertEqual(db.execute("SELECT COUNT(*) FROM business_rows").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_rows").fetchone()[0], 0)
+
+
+    def test_sql_constraint_failure_rolls_back_business_and_audit_without_driver_details(self):
+        db = sqlite3.connect(":memory:")
+        db.execute("CREATE TABLE business_rows (value TEXT NOT NULL UNIQUE)")
+        db.execute("CREATE TABLE audit_rows (value TEXT NOT NULL)")
+        db.execute("INSERT INTO business_rows(value) VALUES ('already-present')")
+        actor = ActorContext(self.project_a)
+        facts = AuthorizationFacts(
+            user_active=True, participant_active=True,
+            participant_id=self.project_b, participant_user_id=self.project_a,
+            participant_project_id=self.project_a, direct_grant_valid=True,
+            grant_project_id=self.project_a, grant_permission_code="sample.write",
+        )
+
+        class Recorder(LockBackend):
+            def lock_project_anchor(self, project_id):
+                pass
+            def lock_resource(self, resource_type, resource_id):
+                pass
+
+        def handler(context):
+            context.unit_of_work.execute(
+                "INSERT INTO business_rows(value) VALUES ('already-present')"
+            )
+            return "created"
+
+        def audit(context, result):
+            context.unit_of_work.execute(
+                "INSERT INTO audit_rows(value) VALUES (?)", (result,)
+            )
+
+        with self.assertRaises(CommandError) as failure:
+            CommandExecutionPipeline(SQLiteUnitOfWorkFactory(lambda: db)).execute(
+                actor=actor, project_id=self.project_a,
+                permission_code="sample.write", project_ids=[self.project_a],
+                resources={}, authorization_resolver=lambda *args: facts,
+                lock_backend_factory=lambda uow: Recorder(),
+                handler=handler, audit_writer=audit,
+            )
+        self.assertEqual(failure.exception.code, "INTERNAL_ERROR")
+        self.assertEqual(failure.exception.message, "command execution failed")
+        self.assertNotIn("UNIQUE constraint", failure.exception.message)
+        self.assertEqual(
+            db.execute("SELECT value FROM business_rows ORDER BY value").fetchall(),
+            [("already-present",)],
+        )
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_rows").fetchone()[0], 0)
 
     def test_pipeline_normalizes_unexpected_authorization_resolver_failure(self):
         db = sqlite3.connect(":memory:")
