@@ -637,6 +637,16 @@ def write_recognition_audit(context, result, *, audit_event_id_factory, clock):
          context.actor.actor_user_id, action, "Contribution", object_id, clock(),
          result.reason if isinstance(result, ContributionWithdrawn) else None),
     )
+    if isinstance(result, ContributionRecognized) and result.initial_valuation_id is not None:
+        context.unit_of_work.execute(
+            """INSERT INTO audit_events
+               (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
+                object_type,object_id,occurred_at,result,delegation_id,context_reference)
+               VALUES(?,?,?,?,?,'ContributionValuation',?,?,'SUCCESS',NULL,?)""",
+            (audit_event_id_factory(), workspace[0], context.project_id,
+             context.actor.actor_user_id, "CONTRIBUTION_VALUATION_CREATED",
+             result.initial_valuation_id, clock(), "created atomically by contribution.recognize"),
+        )
 
 
 def write_valuation_audit(context, result, *, audit_event_id_factory, clock):
