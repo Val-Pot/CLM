@@ -1,7 +1,8 @@
 """CI-only Contribution recognition and valuation command references.
 
 These handlers exercise the shared Command Layer against the SQLite reference.
-They are not production adapters and do not post LedgerEntry rows.
+Optional initial valuation and configured Ledger posting execute in the same
+UnitOfWork as Contribution recognition; they are not production adapters.
 """
 from collections.abc import Mapping
 from dataclasses import dataclass
