@@ -24,6 +24,23 @@ from .contribution_review import CreateVerificationRecord, DecideAcceptance, Rev
 from .contribution_recognition import RecognizeContribution, ContributionRecognized, write_recognition_audit
 
 
+class _ContractLifecycleReadRepositoryBundleFactory:
+    """Legacy contract query adapter, scoped to one read-only session."""
+
+    class Bundle:
+        def __init__(self, session):
+            self._session = session
+
+        def fetch_one(self, sql, parameters=()):
+            return self._session.fetch_one(sql, parameters)
+
+        def fetch_all(self, sql, parameters=()):
+            return self._session.fetch_all(sql, parameters)
+
+    def for_read(self, session):
+        return self.Bundle(session)
+
+
 AGREEMENT_CONFIRM = "agreement.version.confirm"
 AGREEMENT_PUBLISH = "agreement.version.publish"
 REPAYMENT_POLICY_CONFIGURE = "contract.repayment_policy.configure"
@@ -1032,4 +1049,5 @@ def build_contract_lifecycle_ci_application(
         authorization_resolver=authorization_resolver,
         lock_backend_factory=lock_backend_factory,
         audit_writer=audit_writer,
+        repository_bundle_factory=_ContractLifecycleReadRepositoryBundleFactory(),
     )
