@@ -1,0 +1,62 @@
+"""Machine-readable inventory guard for the SQLite CI application surfaces."""
+import json
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+INVENTORY = ROOT / "docs" / "mcp_operation_inventory.json"
+
+
+class MCPOperationInventoryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.inventory = json.loads(INVENTORY.read_text(encoding="utf-8"))
+
+    def test_production_mcp_allowlist_remains_empty(self):
+        production = self.inventory["production_mcp"]
+        self.assertFalse(production["implemented"])
+        self.assertEqual(production["allowlist"], [])
+
+    def test_ci_operation_inventory_counts_and_names_are_consistent(self):
+        surfaces = self.inventory["application_surfaces"]
+        commands = [
+            operation["name"]
+            for surface in surfaces
+            for operation in surface["commands"]
+        ]
+        queries = [
+            operation["name"]
+            for surface in surfaces
+            for operation in surface["queries"]
+        ]
+        self.assertEqual(len(commands), 13)
+        self.assertEqual(len(queries), 9)
+        self.assertEqual(len(commands), len(set(commands)))
+        self.assertEqual(len(queries), len(set(queries)))
+        self.assertEqual(
+            self.inventory["counts"],
+            {
+                "ci_command_operations": len(commands),
+                "ci_query_operations": len(queries),
+                "production_mcp_tools": 0,
+            },
+        )
+
+    def test_inventory_does_not_claim_cross_project_matrix_is_complete(self):
+        isolation = self.inventory["isolation_contract"]
+        self.assertEqual(isolation["cross_project_operation_matrix"], "pending")
+        self.assertEqual(isolation["per_operation_negative_tests"], "pending")
+
+    def test_ci_surfaces_are_explicitly_separate(self):
+        surfaces = {surface["id"]: surface for surface in self.inventory["application_surfaces"]}
+        self.assertIn("clm_contribution_lifecycle_ci", surfaces)
+        self.assertIn("agreement_draft_ci", surfaces)
+        self.assertEqual(
+            surfaces["agreement_draft_ci"]["builder"],
+            "tools/command_layer/agreement_draft_application.py:build_agreement_draft_ci_application",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
