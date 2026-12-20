@@ -261,3 +261,13 @@ CI evidence:
 - Test/workflow commit `2ea3fdd98c31c19fb33ce6746d2377af3ca585b8`; Run #560 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602172610.
 
 This remains SQLite CI reference code only. No production runtime or MCP allow-list change was made.
+
+## 15. Evidence metadata under parent ContributionInput visibility
+
+The own and Project ContributionInput CI read models now include nested Evidence metadata for linked Evidence records. Fields are limited to Evidence ID, type, filename, MIME type, size, description and created timestamp. Storage provider, URI/key, checksum and content links are not returned.
+
+The own read query is restricted to the Actor's current active ProjectParticipant row. Rejoining under a new participation row does not restore access to Inputs from the prior participation. Tests also verify same-Project foreign-key enforcement and duplicate link rejection.
+
+CI #563 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602729083.
+
+Upload, attachment commands and binary-content delivery remain unimplemented. PT-07 size/MIME policy and storage-service contract are unresolved; no client-supplied URI/key or MIME is accepted as a substitute. See `docs/CLM_EVIDENCE_CI_BOUNDARY_AUDIT_2026-12-20.md`.
