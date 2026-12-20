@@ -56,6 +56,7 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
     async def client(self):
         app = create_ci_authenticated_contract_business_app(
             command_endpoint=self.fixture.command_endpoint,
+            query_endpoint=self.fixture.query_endpoint,
             token_verifier=AcceptanceVerifier(),
             identity_resolver=AcceptanceResolver(),
         )
