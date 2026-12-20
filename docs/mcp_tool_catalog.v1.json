@@ -1,0 +1,462 @@
+{
+  "schema_version": 1,
+  "repository": "Val-Pot/CLM",
+  "branch": "physical/mysql-design",
+  "scope": "sqlite_ci_reference_catalog_design",
+  "policy": {
+    "default_exposure": "deny",
+    "production_mcp_allowlist": [],
+    "generic_command_or_query_tools_allowed": false,
+    "client_selectable_operation_name_allowed": false,
+    "actor_or_role_fields_allowed": false,
+    "acl_enforcement": "inside CommandEndpoint or QueryEndpoint only",
+    "project_id_source": "validated tool argument; Core verifies membership and project scope",
+    "actor_source": "authenticated request-scoped ActorContext; never tool arguments",
+    "query_policy": "QueryEndpoint authorization before read-only repository access",
+    "command_policy": "CommandEndpoint authorization, lock and transaction pipeline",
+    "output_policy": "strict allowlisted DTO; no generic ReadModel serialization",
+    "error_policy": "FORBIDDEN, INVALID_REQUEST, STATE_CONFLICT; all other failures INTERNAL_ERROR",
+    "approval_gate": "A tool can move to approved only after input schema, output DTO, ACL tests, cross-project tests and actual Core endpoint integration are verified."
+  },
+  "counts": {
+    "operations": 24,
+    "commands": 14,
+    "queries": 10,
+    "approved": 0,
+    "blocked": 24
+  },
+  "operations": [
+    {
+      "tool_name": "clm.contribution_input.create_own",
+      "operation": "contribution_input.create_own",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "contribution_input.create_own",
+      "subject_scope": "own_participant",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.contribution_input.verify",
+      "operation": "contribution_input.verify",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "contribution_input.verify",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.acceptance.decide",
+      "operation": "acceptance.decide",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "acceptance.decide",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.contribution.recognize",
+      "operation": "contribution.recognize",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "contribution.recognize",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.valuation.create",
+      "operation": "valuation.create",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "valuation.create",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.evidence.attach_own",
+      "operation": "evidence.attach_own",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "evidence.attach_own",
+      "subject_scope": "own_participant",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.evidence.upload.register",
+      "operation": "evidence.upload.register",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "evidence.upload",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.measurement.evidence.attach",
+      "operation": "measurement.evidence.attach",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "measurement.evidence.attach",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.ledger.adjust",
+      "operation": "ledger.adjust",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "ledger.adjust",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.contribution_input.list_own",
+      "operation": "contribution_input.list_own",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "contribution_input.view_own",
+      "visibility": "own_participant",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded minimized ReadModel DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.contribution_input.list_project",
+      "operation": "contribution_input.list_project",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "contribution_input.view_project",
+      "visibility": "project",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded minimized ReadModel DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.review.list_project",
+      "operation": "review.list_project",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "contribution.review.view",
+      "visibility": "project",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded minimized ReadModel DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.measurement.list_project",
+      "operation": "measurement.list_project",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "measurement.view",
+      "visibility": "project",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded minimized ReadModel DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.contribution.list_project",
+      "operation": "contribution.list_project",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "contribution.review.view",
+      "visibility": "project",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded minimized ReadModel DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.ledger.list_own",
+      "operation": "ledger.list_own",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "ledger.view_own",
+      "visibility": "own_participant",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded minimized ReadModel DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.ledger.list_project",
+      "operation": "ledger.list_project",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "ledger.view_project",
+      "visibility": "project",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded minimized ReadModel DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.ledger.balance_own",
+      "operation": "ledger.balance_own",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "ledger.view_own",
+      "visibility": "own_participant",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded minimized ReadModel DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.ledger.balance_project",
+      "operation": "ledger.balance_project",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "ledger.view_project",
+      "visibility": "project",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded minimized ReadModel DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.agreement.create",
+      "operation": "agreement.create",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "agreement_draft_ci",
+      "permission": "agreement.create",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.agreement.party.add",
+      "operation": "agreement.party.add",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "agreement_draft_ci",
+      "permission": "agreement.edit_draft",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.agreement.party.remove",
+      "operation": "agreement.party.remove",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "agreement_draft_ci",
+      "permission": "agreement.edit_draft",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.agreement.version.create_draft",
+      "operation": "agreement.version.create_draft",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "agreement_draft_ci",
+      "permission": "agreement.edit_draft",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.project.decision.create",
+      "operation": "project.decision.create",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "project_decision_ci",
+      "permission": "project.decision.create",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded public result DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    },
+    {
+      "tool_name": "clm.project.decision.list",
+      "operation": "project.decision.list",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "project_decision_ci",
+      "permission": "project.decision.view",
+      "visibility": "project",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "not_translated_to_mcp_dto",
+      "output_schema_status": "not_approved_as_public_dto",
+      "exposure": "blocked",
+      "blockers": [
+        "operation-specific strict input schema not approved",
+        "bounded minimized ReadModel DTO not approved",
+        "production application composition and provider-backed identity mapping not implemented"
+      ]
+    }
+  ]
+}
