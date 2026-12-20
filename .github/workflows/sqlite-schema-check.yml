@@ -117,7 +117,7 @@ jobs:
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
               ORDER BY name
           """).fetchall()
-          expected = 60
+          expected = 61  # 60 physical-model tables + 1 SQLite CI-only append-only rule-assignment table
           actual = len(tables)
           if actual != expected:
               raise SystemExit(f"Expected {expected} tables, got {actual}")
