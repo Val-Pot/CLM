@@ -15,7 +15,7 @@ from tools.command_layer.clm_contribution_lifecycle_application import (
     VERIFY, ACCEPT, RECOGNIZE, EVIDENCE_ATTACH,
     build_clm_contribution_lifecycle_ci_application,
 )
-from tools.command_layer.ledger_posting import LedgerPostingConfig, LedgerPostingService
+from tools.command_layer.ledger_posting import LedgerPostingConfig, LedgerPostingRule, LedgerPostingService
 
 from contribution_input_create_own_contract_test import CreateOwnContributionInputTests, uid
 
@@ -103,7 +103,11 @@ class ContributionInputPostSubmissionLifecycleE2E(unittest.TestCase):
             return b"bad" if self.audit_failure else next(self.audit_ids)
 
         posting = LedgerPostingService(
-            config=LedgerPostingConfig(version="ci-lifecycle-v1", rules=(), entry_types=()),
+            config=LedgerPostingConfig(
+                version="ci-lifecycle-v1",
+                rules=(LedgerPostingRule(self.rule_id, "NONE"),),
+                entry_types=(),
+            ),
             id_factory=lambda: next(self.ids), clock=lambda: NOW,
         )
         self.app = build_clm_contribution_lifecycle_ci_application(
