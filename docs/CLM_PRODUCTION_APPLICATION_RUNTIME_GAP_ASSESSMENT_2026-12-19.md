@@ -353,3 +353,27 @@ Evidence:
 - Run #551 SUCCESS — ProjectDecision historical visibility and participant snapshot: https://github.com/Val-Pot/CLM/actions/runs/50601173060.
 
 This is SQLite CI reference verification only. No production DTO, MCP allow-list entry, schema, migration, seed or runtime behavior was added.
+
+## 14. ContributionInput profile assignment and remaining read/Evidence gaps
+
+The CI-only `contribution_input.create_for_other` handler previously inserted a ContributionInput without creating the initial ContributionInputProfileAssignment required by the ACL matrix. This is corrected in the SQLite reference:
+
+- Select the latest ProjectProcessProfileVersion effective at `submitted_at`.
+- Insert the ContributionInput and initial ProfileAssignment in the same command UnitOfWork.
+- Record the trusted submitting Actor and an explicit assignment reason.
+- Fail closed when no effective ProjectProcessProfileVersion exists.
+- Regression tests cover the persisted assignment, atomic failure, latest-effective selection and exclusion of a future version.
+
+CI evidence:
+- Run #553 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601413628.
+- Run #554 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601533613.
+- Intermediate Run #552 failed because its fixture did not yet seed the now-required profile version; fixture correction followed and the subsequent full runs passed.
+
+The audit also confirms that ContributionInput is not yet a complete vertical slice. Remaining gaps are explicit:
+- no separate `contribution_input.create_own` reference handler;
+- no ContributionInput Query reference to test own/project visibility, field minimization and access termination after Project exit;
+- `parameters_json` is stored, but this handler does not create or validate `ContributionInputValue` rows;
+- Evidence upload, Evidence-to-Input attachment, metadata visibility and binary delivery are separate unimplemented CI boundaries; the `create_for_other` Delegation does not authorize attaching Evidence to another participant's Input;
+- `ContributionInputCreated` is an internal result with binary UUIDs, not a transport-ready public DTO.
+
+No production DTO, MCP tool, allow-list entry, schema, migration, seed or production runtime behavior was introduced. SQLite remains the CI reference implementation.
