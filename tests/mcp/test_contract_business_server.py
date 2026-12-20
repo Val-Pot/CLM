@@ -24,6 +24,7 @@ EXPECTED_TOOLS = {
     "clm.agreement.add_contribution_rule",
     "clm.agreement.confirm_version",
     "clm.agreement.publish_version",
+    "clm.agreement.close",
     "clm.contract.configure_repayment_policy",
     "clm.work_item.create",
     "clm.work_log.record",
