@@ -14,6 +14,9 @@ from tests.acl.test_mcp_sdk_server_ci import MCPApplicationEndpointIntegrationTe
 
 
 EXPECTED_TOOLS = {
+    "clm.agreement.create",
+    "clm.agreement.add_party",
+    "clm.agreement.create_draft_version",
     "clm.agreement.confirm_version",
     "clm.agreement.publish_version",
     "clm.contract.configure_repayment_policy",
@@ -96,7 +99,6 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
         for tool in tools.tools:
             self.assertNotIn("command_name", str(tool.inputSchema))
             self.assertNotIn("actor_user_id", str(tool.inputSchema))
-            self.assertNotIn("party_role", str(tool.inputSchema))
             self.assertNotIn("permission_code", str(tool.inputSchema))
 
 
