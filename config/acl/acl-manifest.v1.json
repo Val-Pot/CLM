@@ -487,6 +487,20 @@
       }
     },
     {
+      "code": "contribution_input.assign_rule",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
       "code": "contribution_input.create_own",
       "scope": "PROJECT",
       "role_grants": {
