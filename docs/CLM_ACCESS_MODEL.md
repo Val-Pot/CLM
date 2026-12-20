@@ -91,6 +91,15 @@ Founder/Owner не является единственной ролью и не 
 | Создание Project | Да | Условно | Условно | Нет | Нет | Нет | Нет |
 | Просмотр Project | Условно | Да | Да | Условно | Условно | Условно | Технически ограниченно |
 | Управление участниками Project | Условно | Да | Условно | Нет | Нет | Нет | Нет |
+| Создание/изменение/закрытие WorkItem | Нет | Да (`project.manage`) | Условно (`project.manage`) | Нет | Нет | Нет | Нет |
+| Создание собственного WorkLog | Нет | Своё | Своё | Своё | Нет | Нет | Нет |
+| Исправление собственного WorkLog до блокировки | Нет | Только при отдельном permission | Только при отдельном permission | Своё, при `work_log.edit_own` | Нет | Нет | Нет |
+| Отмена собственного WorkLog до блокировки | Нет | Только при отдельном permission | Только при отдельном permission | Своё, при `work_log.cancel_own` | Нет | Нет | Нет |
+| Коррекция собственного WorkLog после блокировки | Нет | Только при отдельном permission | Только при отдельном permission | Своё, при `work_log.correct_own` | Нет | Нет | Нет |
+| Просмотр WorkLog проекта | Нет | Да | Условно | Только при отдельном назначении | Условно | Условно | Нет |
+| Просмотр downstream review | Нет | Условно | Условно | Нет | Да по назначению | Нет | Нет |
+| Ведение downstream review и фиксация исходов стадий | Нет | Условно | Условно | Нет | Да по назначению | Нет | Нет |
+| Закрытие downstream review | Нет | Условно | Условно | Нет | Да по назначению | Нет | Нет |
 | Назначение ProjectRole | Условно | Да | Условно | Нет | Нет | Нет | Нет |
 | Создание/изменение Agreement до вступления в силу | Нет | Да | Условно | Нет | Нет | Нет | Нет |
 | Подтверждение своей стороны Agreement | Нет | Своё | Своё, если сторона | Своё | Своё, если сторона | Нет | Нет |
@@ -127,6 +136,14 @@ Founder/Owner не является единственной ролью и не 
 - workspace.member.manage
 - project.view
 - project.manage
+- work_log.create_own
+- work_log.edit_own
+- work_log.cancel_own
+- work_log.correct_own
+- work_log.view_project
+- contribution.review.view
+- contribution.review.work
+- contribution.review.close
 - project.process_profile.view
 - project.process_profile.manage
 - project.decision.create
@@ -162,6 +179,19 @@ Founder/Owner не является единственной ролью и не 
 - governance.vote.cast
 - governance.decision.close
 - governance.decision.extend
+
+Правила WorkItem и WorkLog:
+- `project.manage` включает создание, изменение и закрытие WorkItem в пределах Project. Отдельный `work_item.manage` для MVP не вводится.
+- `work_log.create_own` разрешает создавать WorkLog только для собственного ProjectParticipant; регистрация работы за другого участника требует отдельного делегирования и не покрывается этим правом.
+- Автор WorkLog однозначно определяется по `created_by_user_id`, который должен совпадать с User его ProjectParticipant; в MVP делегированное создание WorkLog запрещено.
+- `work_log.edit_own` разрешает автору изменять собственный WorkLog только до начала downstream-обработки связанного ContributionInput; каждое изменение сохраняет прежние значения, причину, автора и время в WorkLogRevision.
+- `work_log.cancel_own` разрешает автору отменять собственный WorkLog до блокировки; физическое удаление запрещено, отмена аудируется в WorkLogRevision.
+- `work_log.correct_own` разрешает автору инициировать WorkLogCorrection после блокировки — отмену или замену собственной записи с обязательной причиной. Право не предоставляется автоматически через `project.manage`; оно назначается отдельно. Замещающая запись относится к тому же ProjectParticipant; само это право не разрешает менять связанные downstream-результаты и автоматически открывает обязательный review, если WorkLog связана с ContributionInput. Автор может просматривать созданную им WorkLogCorrection и её статус review, но это не даёт доступа к другим результатам проекта.
+- `contribution.review.view` разрешает просматривать состояние и состав downstream review, открытого WorkLogCorrection, а также необходимые для решения поля исходных и заменяющих записей внутри зафиксированного dependency closure. Право не даёт возможности изменять эти записи; доступ к бинарному содержимому Evidence по-прежнему проверяется отдельно через `evidence.view`.
+- `contribution.review.work` разрешает переводить review из PENDING в IN_PROGRESS и фиксировать решения/обоснования в WORK_LOG_CORRECTION_REVIEW_ITEM. Оно также разрешает фиксировать NO_CHANGE_REQUIRED, NOT_APPLICABLE и NO_EXISTING_RESULT. Для REVISED дополнительно требуются соответствующие stage-specific permissions; `contribution.review.work` само по себе не создаёт и не изменяет MeasurementRecord, VerificationRecord, Acceptance, Contribution, ContributionValuation или Ledger.
+- `contribution.review.close` разрешает закрывать review только после фиксации исхода каждого review item и полного покрытия применимых стадий. Для создания новых результатов дополнительно требуются обычные stage-specific permissions (`measurement.create`, `contribution_input.verify`, `acceptance.decide`, `contribution.recognize`, `valuation.create`, `ledger.adjust`). Это право не заменяет и не расширяет полномочия на сами операции; автор WorkLogCorrection не получает их автоматически. Пока review открыт, сервер блокирует обычные downstream-операции по всему зафиксированному транзитивному dependency closure: затронутому ContributionInput, его WorkLog, зависимым downstream-записям, общим Contribution/ContributionSource, их Valuation/Ledger и sibling ContributionInput. Блокировка действует независимо от наличия stage-specific permissions; исключение составляют только действия в рамках данного review.
+- `work_log.view_project` разрешает чтение WorkLog в пределах Project, но само по себе не даёт права изменять или удалять записи. Просмотр предоставляется Founder/Owner и Project Manager в пределах их проектных полномочий, а Reviewer/Observer и другие участники — только при явном назначении этого permission.
+- Автор действия должен фиксироваться отдельно от ProjectParticipant, которому принадлежит WorkLog, если модель допускает делегированное создание. В MVP `work_log.create_own` не допускает такого делегирования.
 
 Полномочия для проверки, приёмки, профилей глубины и обычных решений проекта:
 
@@ -298,8 +328,11 @@ AgreementPermissionAssignment не обязательно вводить в MVP,
 | ACL-06 | Отдельные разрешения на Agreement | Решено для MVP: достаточно AgreementParty или явно предоставленного проектного доступа; отдельные Agreement permissions отложены. |
 | ACL-07 | Разная конфиденциальность проектов Workspace | Решено: поддерживается обязательная изоляция на уровне Project. |
 | ACL-08 | Просмотр индивидуальных голосов других участников | Решено: по умолчанию видны только автору; агрегированный результат доступен по `governance.decision.view`; просмотр чужих голосов требует `governance.vote.view_individual`. |
+| ACL-09 | Полномочия на WorkItem и WorkLog | Решено: `project.manage` покрывает управление WorkItem; `work_log.create_own` — создание WorkLog только для собственного ProjectParticipant; `work_log.view_project` — чтение журналов проекта без права их изменения. |
+| ACL-10 | Исправление WorkLog | Решено: `work_log.edit_own` и `work_log.cancel_own` действуют до начала downstream-обработки; после блокировки `work_log.correct_own` разрешает отдельную аудируемую WorkLogCorrection. Физическое удаление запрещено. |
+| ACL-11 | Полномочия на downstream review после WorkLogCorrection | Решено: просмотр review — `contribution.review.view`, ведение и фиксация исходов — `contribution.review.work`, закрытие — `contribution.review.close`; для создания заменяющих результатов сохраняются отдельные stage-specific permissions. `work_log.correct_own` не даёт права самостоятельно переписывать или переутверждать результаты. |
 
-ACL-01…ACL-08 закрыты для текущей редакции модели. Раздел 13 содержит только ссылку на единый реестр решений.
+ACL-01…ACL-11 закрыты для текущей редакции модели. Раздел 13 содержит только ссылку на единый реестр решений.
 
 ## 11. Проверка модели на обязательных сценариях
 
@@ -367,5 +400,5 @@ ACL-01…ACL-08 закрыты для текущей редакции модел
 
 ## 13. Сводка статуса ACL
 
-Единый реестр решений и открытых вопросов находится в разделе 10. Все пункты ACL-01…ACL-08 имеют зафиксированные решения.
+Единый реестр решений и открытых вопросов находится в разделе 10. Все пункты ACL-01…ACL-11 имеют зафиксированные решения.
 
