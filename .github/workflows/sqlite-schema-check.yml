@@ -35,6 +35,7 @@ on:
       - 'docs/clm_application_architecture_inventory.json'
       - 'tests/application_architecture_inventory_contract_test.py'
       - 'tests/domain_ports_runtime_contract_test.py'
+      - 'tests/contract_economics_domain_test.py'
       - 'docs/CLM_DOMAIN_REPOSITORY_PORTS_AND_RUNTIME_COMPOSITION_2026-12-20.md'
       - 'tests/project_decision_mutation_reference_test.py'
       - 'tests/evidence_upload_boundary_contract_test.py'
@@ -68,6 +69,7 @@ on:
     paths:
       - 'db/sqlite/schema.sql'
       - 'tools/command_layer/**'
+      - 'tests/contract_economics_domain_test.py'
       - 'tests/command_layer_core_test.py'
       - 'tests/command_layer_repository_contract_test.py'
       - '.github/workflows/sqlite-schema-check.yml'
@@ -163,6 +165,8 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.application_architecture_inventory_contract_test -v
       - name: Validate domain repository ports and application runtime composition
         run: PYTHONPATH=. python3 -m unittest tests.domain_ports_runtime_contract_test -v
+      - name: Run contract repayment domain invariants
+        run: PYTHONPATH=. python3 -m unittest tests.contract_economics_domain_test -v
       - name: Run SQLite domain repository adapter contract tests
         run: PYTHONPATH=. python3 tests/sqlite_domain_repository_adapter_contract_test.py -v
       - name: Run ContributionInput, parent Evidence and rejoin Query contracts
