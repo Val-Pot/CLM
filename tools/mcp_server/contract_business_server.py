@@ -23,7 +23,7 @@ from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AG
 from tools.command_layer.contract_lifecycle_application import (
     ContractMutation, ReviewRecordCreated, ContributionRecognized,
     AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
-    WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
+    WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
 )
 
@@ -96,6 +96,11 @@ class WorkItemInput(AgreementConfirmInput):
     work_item_id: Uuid7
     title: Annotated[str, Field(min_length=1, max_length=200)]
     description: str | None = Field(default=None, max_length=4000)
+
+
+class WorkItemCompleteInput(StrictInput):
+    agreement_id: Uuid7
+    work_item_id: Uuid7
 
 
 class WorkLogInput(StrictInput):
@@ -424,6 +429,10 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @server.tool(name="clm.work_item.create", description="Create a WorkItem under a published AgreementVersion; Founder only.")
     def work_item_create(project_id: Uuid7, payload: WorkItemInput, ctx: Context) -> MutationResult:
         return invoke(WORK_ITEM_CREATE, project_id, payload, ctx)
+
+    @server.tool(name="clm.work_item.complete", description="Complete a WorkItem after all its logged work has been accepted; Founder only.")
+    def work_item_complete(project_id: Uuid7, payload: WorkItemCompleteInput, ctx: Context) -> MutationResult:
+        return invoke(WORK_ITEM_COMPLETE, project_id, payload, ctx)
 
     @server.tool(name="clm.work_log.record", description="Record Executor work against a WorkItem and the Executor's ContributionInput.")
     def work_log_record(project_id: Uuid7, payload: WorkLogInput, ctx: Context) -> MutationResult:
