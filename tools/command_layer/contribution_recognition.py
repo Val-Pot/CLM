@@ -179,44 +179,14 @@ class RecognizeContribution:
                 unit = _required_text(raw.get("unit"), "unit")
             sources.append((input_id, value_id, allocation, unit, source_role, line_id))
 
-        uow = context.unit_of_work
+        if context.repositories is None:
+            raise CommandError("INTERNAL_ERROR", "Contribution repository bundle is required")
+        contribution_repo = context.repositories.contributions
+        valuation_repo = context.repositories.valuations
         rows = []
         dimensions = set()
         for input_id, value_id, allocation, unit, source_role, line_id in sources:
-            row = uow.execute(
-                """SELECT i.project_id,i.project_participant_id,i.contribution_type_id,
-                          COALESCE(i.agreement_contribution_rule_id,(
-                            SELECT ra.agreement_contribution_rule_id
-                            FROM contribution_input_rule_assignments ra
-                            WHERE ra.project_id=i.project_id
-                              AND ra.contribution_input_id=i.contribution_input_id
-                              AND NOT EXISTS (
-                                SELECT 1 FROM contribution_input_rule_assignments nx
-                                WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
-                              )
-                            LIMIT 1
-                          )),i.status,
-                          r.measurement_required,r.acceptance_required,r.shared_result_allocation_required,
-                          r.agreement_version_id,a.project_id,r.allocation_unit_or_currency,
-                          r.allocation_value_role,r.contribution_type_id
-                   FROM contribution_inputs i
-                   LEFT JOIN agreement_contribution_rules r
-                     ON r.agreement_contribution_rule_id=COALESCE(i.agreement_contribution_rule_id,(
-                            SELECT ra.agreement_contribution_rule_id
-                            FROM contribution_input_rule_assignments ra
-                            WHERE ra.project_id=i.project_id
-                              AND ra.contribution_input_id=i.contribution_input_id
-                              AND NOT EXISTS (
-                                SELECT 1 FROM contribution_input_rule_assignments nx
-                                WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
-                              )
-                            LIMIT 1
-                          ))
-                   LEFT JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
-                   LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
-                   WHERE i.contribution_input_id=?""",
-                (input_id,),
-            ).fetchone()
+            row = contribution_repo.get_recognition_source(input_id)
             if row is None or row[0] != context.project_id:
                 raise CommandError("NOT_FOUND", "source ContributionInput was not found in this Project")
             if row[3] is None or row[5] is None or row[8] is None or row[9] is None:
@@ -230,30 +200,17 @@ class RecognizeContribution:
             if bool(row[7]) != (line_id is not None):
                 raise CommandError("DOMAIN_INVARIANT", "source allocation line must match the Agreement rule")
             if row[5]:
-                measurement = uow.execute(
-                    """SELECT 1 FROM measurement_records
-                       WHERE contribution_input_id=? AND project_id=? AND status='CURRENT' LIMIT 1""",
-                    (input_id, context.project_id),
-                ).fetchone()
-                if measurement is None:
+                measurement = contribution_repo.has_current_measurement(context.project_id, input_id)
+                if not measurement:
                     raise CommandError("DOMAIN_INVARIANT", "required current MeasurementRecord is missing")
             if row[6]:
-                acceptance = uow.execute(
-                    """SELECT decision FROM acceptances
-                       WHERE contribution_input_id=? AND record_status='CURRENT'""",
-                    (input_id,),
-                ).fetchone()
+                acceptance = contribution_repo.get_current_acceptance(input_id)
                 if acceptance is None or acceptance[0] != "ACCEPTED":
                     raise CommandError("DOMAIN_INVARIANT", "required positive current Acceptance is missing")
 
             value = None
             if value_id is not None:
-                value = uow.execute(
-                    """SELECT value,unit,currency_code,value_role
-                       FROM contribution_input_values
-                       WHERE contribution_input_id=? AND contribution_input_value_id=?""",
-                    (input_id, value_id),
-                ).fetchone()
+                value = contribution_repo.get_input_value(input_id, value_id)
                 if value is None:
                     raise CommandError("DOMAIN_INVARIANT", "ContributionInputValue does not belong to its source Input")
                 expected_unit = value[1] if value[1] is not None else value[2]
@@ -267,15 +224,7 @@ class RecognizeContribution:
 
             line = None
             if line_id is not None:
-                line = uow.execute(
-                    """SELECT l.project_id,l.project_participant_id,l.contribution_input_id,
-                              l.contribution_input_value_id,l.allocated_value,l.unit_or_currency,
-                              a.status,a.agreement_contribution_rule_id
-                       FROM shared_result_allocation_lines l
-                       JOIN shared_result_allocations a ON a.shared_result_allocation_id=l.shared_result_allocation_id
-                       WHERE l.shared_result_allocation_line_id=?""",
-                    (line_id,),
-                ).fetchone()
+                line = contribution_repo.get_allocation_line(line_id)
                 if (line is None or line[0] != context.project_id or line[1] != row[1]
                         or line[2] != input_id or line[3] != value_id or line[6] != "CONFIRMED"
                         or line[7] != row[3] or line[5] != unit or allocation > Decimal(line[4])):
@@ -290,21 +239,14 @@ class RecognizeContribution:
         supersedes_id = payload.get("supersedes_contribution_id")
         if supersedes_id is not None:
             _id(supersedes_id, "supersedes_contribution_id")
-            previous = uow.execute(
-                """SELECT project_id,project_participant_id,contribution_type_id,status
-                   FROM contributions WHERE contribution_id=?""", (supersedes_id,)
-            ).fetchone()
+            previous = contribution_repo.get_active_contribution(supersedes_id)
             if previous is None or previous != (context.project_id, participant_id, contribution_type_id, "ACTIVE"):
                 raise CommandError("STATE_CONFLICT", "only the matching active Contribution can be superseded")
             if self._posting_service is not None:
                 self._posting_service.reverse_for_supersession(
                     context, supersedes_id, "Contribution superseded by a successor",
                 )
-            uow.execute(
-                "UPDATE contributions SET status='SUPERSEDED' WHERE contribution_id=? AND status='ACTIVE'",
-                (supersedes_id,),
-            )
-            if uow.execute("SELECT changes()").fetchone()[0] != 1:
+            if contribution_repo.supersede_contribution(supersedes_id) != 1:
                 raise CommandError("STATE_CONFLICT", "Contribution changed before supersession")
 
         contribution_id = self._id_factory()
@@ -324,54 +266,32 @@ class RecognizeContribution:
             if line_id is not None:
                 pending_lines[line_id] = pending_lines.get(line_id, Decimal(0)) + allocation
         for value_id, pending_total in pending_values.items():
-            existing_rows = uow.execute(
-                """SELECT cs.allocated_value
-                   FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
-                   WHERE cs.contribution_input_value_id=? AND c.status='ACTIVE'""",
-                (value_id,),
-            ).fetchall()
+            existing_rows = contribution_repo.active_allocated_value_rows(value_id)
             existing_total = sum((Decimal(item[0]) for item in existing_rows), Decimal(0))
-            source_row = uow.execute(
-                "SELECT value FROM contribution_input_values WHERE contribution_input_value_id=?",
-                (value_id,),
-            ).fetchone()
+            source_row = contribution_repo.get_input_value_amount(value_id)
             if existing_total + pending_total > Decimal(source_row[0]):
                 raise CommandError("DOMAIN_INVARIANT", "active ContributionSource allocations exceed source value")
         for line_id, pending_total in pending_lines.items():
-            line_rows = uow.execute(
-                """SELECT cs.allocated_value
-                   FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
-                   WHERE cs.shared_result_allocation_line_id=? AND c.status='ACTIVE'""",
-                (line_id,),
-            ).fetchall()
+            line_rows = contribution_repo.active_allocation_line_rows(line_id)
             existing_line_total = sum((Decimal(item[0]) for item in line_rows), Decimal(0))
-            line_row = uow.execute(
-                "SELECT allocated_value FROM shared_result_allocation_lines WHERE shared_result_allocation_line_id=?",
-                (line_id,),
-            ).fetchone()
+            line_row = contribution_repo.get_allocation_line_amount(line_id)
             if existing_line_total + pending_total > Decimal(line_row[0]):
                 raise CommandError("DOMAIN_INVARIANT", "active ContributionSource allocations exceed allocation line")
 
         now = self._clock()
-        uow.execute(
-            """INSERT INTO contributions
-               (contribution_id,project_id,project_participant_id,contribution_type_id,
-                recognized_at,status,created_at,supersedes_contribution_id)
-               VALUES(?,?,?,?,?,'ACTIVE',?,?)""",
-            (contribution_id, context.project_id, participant_id, contribution_type_id,
-             now, now, supersedes_id),
-        )
+        contribution_repo.recognize_contribution({
+            "id": contribution_id, "project_id": context.project_id,
+            "participant_id": participant_id, "contribution_type_id": contribution_type_id,
+            "recognized_at": now, "created_at": now, "supersedes_id": supersedes_id,
+        })
         for source_id, source in zip(source_ids, sources):
             input_id, value_id, allocation, unit, source_role, line_id = source
-            uow.execute(
-                """INSERT INTO contribution_sources
-                   (contribution_source_id,contribution_id,contribution_input_id,
-                    contribution_input_value_id,allocated_value,unit,source_role,
-                    shared_result_allocation_line_id)
-                   VALUES(?,?,?,?,?,?,?,?)""",
-                (source_id, contribution_id, input_id, value_id,
-                 None if allocation is None else str(allocation), unit, source_role, line_id),
-            )
+            contribution_repo.add_contribution_source({
+                "id": source_id, "contribution_id": contribution_id, "input_id": input_id,
+                "input_value_id": value_id,
+                "allocated_value": None if allocation is None else str(allocation),
+                "unit": unit, "source_role": source_role, "allocation_line_id": line_id,
+            })
         initial_valuation_id = None
         if raw_initial_valuation is not None:
             initial_valuation_id = self._create_initial_valuation(
