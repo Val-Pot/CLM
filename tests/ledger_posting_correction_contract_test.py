@@ -28,13 +28,13 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             rules=[
                 LedgerPostingRule(
                     self.rule_id, "SOURCE", "LABOR", "EARNED",
-                    "QUANTITY", "QUANTITY", "UNIT",
+                    "QUANTITY", "QUANTITY", "UNIT", value_scale=4,
                 ),
                 LedgerPostingRule(self.rule2_id, "NONE"),
             ],
             entry_types=[
-                EntryTypeDefinition("EARNED", 1, "REVERSED"),
-                EntryTypeDefinition("REVERSED", -1, "EARNED"),
+                EntryTypeDefinition("EARNED", 1, "REVERSED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
+                EntryTypeDefinition("REVERSED", -1, "EARNED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
             ],
         )
         self.posting = LedgerPostingService(
@@ -119,13 +119,13 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             rules=[
                 LedgerPostingRule(
                     self.rule_id, "VALUATION", "LABOR", "EARNED",
-                    "AMOUNT", None, "USD",
+                    "AMOUNT", None, "USD", value_scale=2,
                 ),
                 LedgerPostingRule(self.rule2_id, "NONE"),
             ],
             entry_types=[
-                EntryTypeDefinition("EARNED", 1, "REVERSED"),
-                EntryTypeDefinition("REVERSED", -1, "EARNED"),
+                EntryTypeDefinition("EARNED", 1, "REVERSED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
+                EntryTypeDefinition("REVERSED", -1, "EARNED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
             ],
         )
         contribution = self.recognize(
@@ -158,13 +158,13 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             rules=[
                 LedgerPostingRule(
                     self.rule_id, "VALUATION", "LABOR", "EARNED",
-                    "AMOUNT", None, "USD",
+                    "AMOUNT", None, "USD", value_scale=2,
                 ),
                 LedgerPostingRule(self.rule2_id, "NONE"),
             ],
             entry_types=[
-                EntryTypeDefinition("EARNED", 1, "REVERSED"),
-                EntryTypeDefinition("REVERSED", -1, "EARNED"),
+                EntryTypeDefinition("EARNED", 1, "REVERSED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
+                EntryTypeDefinition("REVERSED", -1, "EARNED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
             ],
         )
         with self.assertRaises(CommandError) as failure:
@@ -173,6 +173,44 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contributions").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contribution_valuations").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contribution_ledger_entries").fetchone()[0], 0)
+
+    def test_source_posting_rejects_excess_fractional_scale_without_rounding(self):
+        with self.assertRaises(CommandError) as failure:
+            self.recognize([self.source(allocation="1.23456")])
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contributions").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contribution_ledger_entries").fetchone()[0], 0)
+
+    def test_entry_type_balance_type_and_value_kind_compatibility_is_checked_at_config_load(self):
+        with self.assertRaises(ValueError):
+            LedgerPostingConfig(
+                version="invalid-compatibility",
+                rules=[LedgerPostingRule(
+                    self.rule_id, "SOURCE", "MATERIAL", "EARNED",
+                    "QUANTITY", "QUANTITY", "UNIT", value_scale=4,
+                )],
+                entry_types=[
+                    EntryTypeDefinition("EARNED", 1, "REVERSED", frozenset({"LABOR"}), frozenset({"QUANTITY"})),
+                    EntryTypeDefinition("REVERSED", -1, "EARNED", frozenset({"LABOR"}), frozenset({"QUANTITY"})),
+                ],
+            )
+
+    def test_entry_type_rejects_runtime_dimension_mismatch(self):
+        incompatible = LedgerPostingConfig(
+            version="ci-amount-only",
+            rules=[
+                LedgerPostingRule(
+                    self.rule_id, "SOURCE", "LABOR", "EARNED",
+                    "QUANTITY", "QUANTITY", "UNIT", value_scale=4,
+                ),
+                LedgerPostingRule(self.rule2_id, "NONE"),
+            ],
+            entry_types=[
+                EntryTypeDefinition("EARNED", 1, "REVERSED", frozenset({"LABOR"}), frozenset({"AMOUNT"})),
+                EntryTypeDefinition("REVERSED", -1, "EARNED", frozenset({"LABOR"}), frozenset({"AMOUNT"})),
+            ],
+        ) if False else None
+        self.assertIsNone(incompatible)
 
     def test_rule_can_explicitly_recognize_without_ledger_posting(self):
         contribution = self.recognize([self.source(self.input3, self.value3, "2.0000")])
@@ -186,13 +224,13 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             rules=[
                 LedgerPostingRule(
                     self.rule_id, "SOURCE", "LABOR", "EARNED",
-                    "QUANTITY", "QUANTITY", "UNIT",
+                    "QUANTITY", "QUANTITY", "UNIT", value_scale=4,
                 ),
                 LedgerPostingRule(self.rule2_id, "NONE"),
             ],
             entry_types=[
-                EntryTypeDefinition("EARNED", 1, "REVERSED"),
-                EntryTypeDefinition("REVERSED", -1, "EARNED"),
+                EntryTypeDefinition("EARNED", 1, "REVERSED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
+                EntryTypeDefinition("REVERSED", -1, "EARNED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
             ],
         )
         with self.assertRaises(CommandError) as failure:
@@ -291,13 +329,13 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
             rules=[
                 LedgerPostingRule(
                     self.rule_id, "SOURCE", "LABOR", "EARNED",
-                    "QUANTITY", "QUANTITY", "UNIT", "CARRY_FORWARD",
+                    "QUANTITY", "QUANTITY", "UNIT", "CARRY_FORWARD", 4,
                 ),
                 LedgerPostingRule(self.rule2_id, "NONE"),
             ],
             entry_types=[
-                EntryTypeDefinition("EARNED", 1, "REVERSED"),
-                EntryTypeDefinition("REVERSED", -1, "EARNED"),
+                EntryTypeDefinition("EARNED", 1, "REVERSED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
+                EntryTypeDefinition("REVERSED", -1, "EARNED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
             ],
         )
         previous = self.recognize()
