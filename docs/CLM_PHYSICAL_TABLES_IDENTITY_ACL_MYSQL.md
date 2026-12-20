@@ -290,6 +290,7 @@
 - agreement.edit_draft
 - agreement.publish_version
 - agreement.confirm_party
+- contribution_input.assign_rule
 - contribution_input.create_own
 - contribution_input.create_for_other
 - contribution_input.view_own
