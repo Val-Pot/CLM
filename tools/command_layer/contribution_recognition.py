@@ -185,13 +185,33 @@ class RecognizeContribution:
         for input_id, value_id, allocation, unit, source_role, line_id in sources:
             row = uow.execute(
                 """SELECT i.project_id,i.project_participant_id,i.contribution_type_id,
-                          i.agreement_contribution_rule_id,i.status,
+                          COALESCE(i.agreement_contribution_rule_id,(
+                            SELECT ra.agreement_contribution_rule_id
+                            FROM contribution_input_rule_assignments ra
+                            WHERE ra.project_id=i.project_id
+                              AND ra.contribution_input_id=i.contribution_input_id
+                              AND NOT EXISTS (
+                                SELECT 1 FROM contribution_input_rule_assignments nx
+                                WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
+                              )
+                            LIMIT 1
+                          )),i.status,
                           r.measurement_required,r.acceptance_required,r.shared_result_allocation_required,
                           r.agreement_version_id,a.project_id,r.allocation_unit_or_currency,
                           r.allocation_value_role,r.contribution_type_id
                    FROM contribution_inputs i
                    LEFT JOIN agreement_contribution_rules r
-                     ON r.agreement_contribution_rule_id=i.agreement_contribution_rule_id
+                     ON r.agreement_contribution_rule_id=COALESCE(i.agreement_contribution_rule_id,(
+                            SELECT ra.agreement_contribution_rule_id
+                            FROM contribution_input_rule_assignments ra
+                            WHERE ra.project_id=i.project_id
+                              AND ra.contribution_input_id=i.contribution_input_id
+                              AND NOT EXISTS (
+                                SELECT 1 FROM contribution_input_rule_assignments nx
+                                WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
+                              )
+                            LIMIT 1
+                          ))
                    LEFT JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
                    LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
                    WHERE i.contribution_input_id=?""",
@@ -511,7 +531,17 @@ class CreateContributionValuation:
         if contribution[3] != "ACTIVE":
             raise CommandError("STATE_CONFLICT", "only an active Contribution can be valued")
         sources = uow.execute(
-            """SELECT i.contribution_input_id,i.submitted_at,i.agreement_contribution_rule_id,
+            """SELECT i.contribution_input_id,i.submitted_at,COALESCE(i.agreement_contribution_rule_id,(
+                            SELECT ra.agreement_contribution_rule_id
+                            FROM contribution_input_rule_assignments ra
+                            WHERE ra.project_id=i.project_id
+                              AND ra.contribution_input_id=i.contribution_input_id
+                              AND NOT EXISTS (
+                                SELECT 1 FROM contribution_input_rule_assignments nx
+                                WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
+                              )
+                            LIMIT 1
+                          )),
                       r.valuation_required,r.agreement_version_id,
                       p.profile_code,pa.valid_from,pa.valid_to
                FROM contribution_sources cs
