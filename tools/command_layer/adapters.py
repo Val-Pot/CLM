@@ -72,14 +72,23 @@ def _envelope(payload: object, expected: set[str], label: str) -> Mapping[str, o
 
 def _application_error(error: CommandError) -> dict[str, object]:
     """Map application failures to stable, non-sensitive adapter responses."""
-    descriptions = {
-        "FORBIDDEN": "Request is not authorized",
-        "INVALID_REQUEST": "Request is invalid",
-        "STATE_CONFLICT": "Request conflicts with the current state",
-        "INTERNAL_ERROR": "Application operation failed",
+    # Collapse NOT_FOUND into FORBIDDEN to prevent object-existence probing.
+    public_codes = {
+        "FORBIDDEN": ("FORBIDDEN", "Request is not authorized"),
+        "NOT_FOUND": ("FORBIDDEN", "Request is not authorized"),
+        "INVALID_REQUEST": ("INVALID_REQUEST", "Request is invalid"),
+        "STATE_CONFLICT": ("STATE_CONFLICT", "Request conflicts with the current state"),
+        "DOMAIN_INVARIANT": ("STATE_CONFLICT", "Request conflicts with the current state"),
+        "REVIEW_LOCKED": ("STATE_CONFLICT", "Request conflicts with the current state"),
+        "CONCURRENCY_RETRY_EXHAUSTED": (
+            "STATE_CONFLICT", "Request conflicts with the current state"
+        ),
+        "INTERNAL_ERROR": ("INTERNAL_ERROR", "Application operation failed"),
     }
-    code = error.code if error.code in descriptions else "INTERNAL_ERROR"
-    return {"ok": False, "error": {"code": code, "message": descriptions[code]}}
+    code, message = public_codes.get(
+        error.code, ("INTERNAL_ERROR", "Application operation failed")
+    )
+    return {"ok": False, "error": {"code": code, "message": message}}
 
 
 class _AdapterBase:
