@@ -440,7 +440,7 @@ class SQLiteReadRepositoryBundle:
         self.contribution_inputs = SQLiteReadContributionInputRepository(session)
         self.evidence = _ReadEvidenceRepository(session)
         self.agreements = SQLiteReadAgreementRepository(session)
-        self.reviews = self.agreements = self.contributions = None
+        self.reviews = self.contributions = None
         self.valuations = self.ledger = self.authorization = None
 
 
