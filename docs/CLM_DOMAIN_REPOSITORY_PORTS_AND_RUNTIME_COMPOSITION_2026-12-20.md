@@ -143,3 +143,12 @@ A port's existence does not make an operation production-ready. For each operati
 - [ ] Production transport deployed.
 
 **Conclusion:** the domain repository and runtime composition contracts are now explicit and testable. The next implementation block is the concrete SQLite domain repository bundle and migration of one complete vertical slice to it. No MySQL work is authorized or implied by this contract.
+
+
+## 8. SQLite adapter implementation tranche — 2026-12-20
+
+Added `tools/command_layer/sqlite_domain_repositories.py` with concrete SQLite implementations for the currently covered Project, Membership, ContributionInput, Evidence and Audit write-side ports, plus Project/Membership/ContributionInput/Evidence read-side adapters. The factory binds write repositories to one active UnitOfWork and read repositories to one read-only session. Adapter contract tests are in `tests/sqlite_domain_repository_adapter_contract_test.py`.
+
+This is intentionally recorded as a **partial adapter tranche**, not a completed full domain bundle. Review, Agreement, Contribution, Valuation, Ledger, Authorization and Lock repositories are not implemented by this adapter yet. The bundle exposes those unavailable slots as `None`; callers must not treat it as a complete `WriteRepositoryBundle` or `ReadRepositoryBundle`. Existing ContributionInput command/query handlers are still SQL-backed and have not yet been migrated to these ports. The next acceptance gate remains completing the missing adapters and then migrating the full ContributionInput vertical slice, including authorization/validation lookups and audit persistence, with unchanged ACL, isolation and rollback behavior.
+
+The SQLite adapter is for executable CI reference only. It does not establish production locking, production error mapping, or MySQL compatibility. No MySQL work was performed.
