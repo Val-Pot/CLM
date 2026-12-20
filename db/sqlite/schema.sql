@@ -355,6 +355,33 @@ INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,descriptio
   ('USD','CURRENCY',1,'US dollar'),
   ('RUB','CURRENCY',1,'Russian ruble');
 
+-- SQLite CI/reference append-only binding between an immutable Input and a rule.
+CREATE TABLE IF NOT EXISTS contribution_input_rule_assignments (
+  contribution_input_rule_assignment_id BLOB NOT NULL CHECK(typeof(contribution_input_rule_assignment_id)='blob' AND length(contribution_input_rule_assignment_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  contribution_input_id BLOB NOT NULL CHECK(typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16),
+  agreement_contribution_rule_id BLOB NOT NULL CHECK(typeof(agreement_contribution_rule_id)='blob' AND length(agreement_contribution_rule_id)=16),
+  supersedes_assignment_id BLOB CHECK(supersedes_assignment_id IS NULL OR (typeof(supersedes_assignment_id)='blob' AND length(supersedes_assignment_id)=16)),
+  assigned_by_user_id BLOB NOT NULL CHECK(typeof(assigned_by_user_id)='blob' AND length(assigned_by_user_id)=16),
+  assigned_at TEXT NOT NULL CHECK(length(assigned_at)=27 AND assigned_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  reason TEXT NOT NULL CHECK(length(trim(reason))>0),
+  PRIMARY KEY(contribution_input_rule_assignment_id),
+  UNIQUE(project_id,contribution_input_id,contribution_input_rule_assignment_id),
+  UNIQUE(supersedes_assignment_id),
+  FOREIGN KEY(project_id,contribution_input_id) REFERENCES contribution_inputs(project_id,contribution_input_id),
+  FOREIGN KEY(agreement_contribution_rule_id) REFERENCES agreement_contribution_rules(agreement_contribution_rule_id),
+  FOREIGN KEY(supersedes_assignment_id) REFERENCES contribution_input_rule_assignments(contribution_input_rule_assignment_id),
+  FOREIGN KEY(assigned_by_user_id) REFERENCES users(user_id)
+);
+CREATE INDEX IF NOT EXISTS ix_input_rule_assignment_current
+  ON contribution_input_rule_assignments(project_id,contribution_input_id,assigned_at);
+CREATE TRIGGER IF NOT EXISTS trg_input_rule_assignment_no_update
+  BEFORE UPDATE ON contribution_input_rule_assignments
+  BEGIN SELECT RAISE(ABORT,'ContributionInput rule assignment history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_input_rule_assignment_no_delete
+  BEFORE DELETE ON contribution_input_rule_assignments
+  BEGIN SELECT RAISE(ABORT,'ContributionInput rule assignment history is immutable'); END;
+
 CREATE TABLE IF NOT EXISTS contribution_input_values (
   contribution_input_value_id BLOB NOT NULL CHECK (contribution_input_value_id IS NULL OR (typeof(contribution_input_value_id)='blob' AND length(contribution_input_value_id)=16)),
   contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16)),

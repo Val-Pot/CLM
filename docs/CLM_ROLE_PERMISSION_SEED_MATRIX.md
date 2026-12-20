@@ -50,6 +50,7 @@
 | `agreement.edit_draft` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Только draft; не подтверждает Agreement за стороны. |
 | `agreement.publish_version` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Публикация версии не заменяет consent сторон. |
 | `agreement.confirm_party` | PROJECT | — | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | — | — | Только собственная сторона Agreement; роль сама по себе не заменяет AgreementParty. |
+| `contribution_input.assign_rule` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | Только назначение/явная замена опубликованного применимого Agreement rule; причина и AuditEvent обязательны. |
 | `contribution_input.create_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Contributor создаёт только собственный Input. |
 | `contribution_input.create_for_other` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | — | — | — | Требуется отдельная Delegation; не grant по роли. |
 | `contribution_input.view_own` | PROJECT | — | EXPLICIT | EXPLICIT | OWN | — | — | — | — | Только собственные Input; активное участие обязательно. |

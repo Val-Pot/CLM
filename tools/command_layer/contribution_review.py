@@ -37,7 +37,18 @@ def _validate_common(context, payload, allowed_fields):
         raise CommandError("INVALID_REQUEST", "ContributionInput ID is required")
     row = context.unit_of_work.execute(
         """SELECT ci.project_id, ci.project_participant_id, pp.user_id,
-                  pp.status, pp.left_at, ci.agreement_contribution_rule_id
+                  pp.status, pp.left_at,
+                  COALESCE(ci.agreement_contribution_rule_id,(
+                    SELECT ra.agreement_contribution_rule_id
+                    FROM contribution_input_rule_assignments ra
+                    WHERE ra.project_id=ci.project_id
+                      AND ra.contribution_input_id=ci.contribution_input_id
+                      AND NOT EXISTS (
+                        SELECT 1 FROM contribution_input_rule_assignments nx
+                        WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
+                      )
+                    LIMIT 1
+                  ))
            FROM contribution_inputs ci
            JOIN project_participants pp
              ON pp.project_id=ci.project_id

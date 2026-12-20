@@ -2,7 +2,7 @@ import unittest
 from contextlib import contextmanager
 
 from tools.command_layer.clm_contribution_lifecycle_application import (
-    VERIFY, ACCEPT, RECOGNIZE, VALUATION, EVIDENCE_ATTACH,
+    RULE_ASSIGN, VERIFY, ACCEPT, RECOGNIZE, VALUATION, EVIDENCE_ATTACH,
     MEASUREMENT_EVIDENCE_ATTACH, LEDGER_ADJUST, EVIDENCE_UPLOAD,
     REVIEW_QUERY, MEASUREMENT_QUERY, CONTRIBUTION_QUERY,
     LEDGER_OWN_QUERY, LEDGER_PROJECT_QUERY,
@@ -84,7 +84,7 @@ class CLMContributionLifecycleCompositionTests(unittest.TestCase):
         self.assertTrue(app.command_registry.frozen)
         self.assertEqual(
             set(app.command_registry.definitions),
-            {CREATE_OWN, VERIFY, ACCEPT, RECOGNIZE, VALUATION,
+            {CREATE_OWN, RULE_ASSIGN, VERIFY, ACCEPT, RECOGNIZE, VALUATION,
              EVIDENCE_ATTACH, EVIDENCE_UPLOAD, MEASUREMENT_EVIDENCE_ATTACH, LEDGER_ADJUST},
         )
         for query_name in (OWN_QUERY, PROJECT_QUERY, REVIEW_QUERY, MEASUREMENT_QUERY,

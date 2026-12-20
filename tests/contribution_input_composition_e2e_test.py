@@ -54,6 +54,8 @@ class ContributionInputCompositionE2ETests(unittest.TestCase):
                 grant_permission_code=permission_code,
             )
 
+        self.project_query_allowed = True
+
         def query_access(actor, project_id, permission_code):
             user = f.db.execute(
                 "SELECT status FROM users WHERE user_id=?", (actor.actor_user_id,)
@@ -67,7 +69,8 @@ class ContributionInputCompositionE2ETests(unittest.TestCase):
             allowed = (
                 permission_code == "contribution_input.view_own"
                 or (permission_code == "contribution_input.view_project"
-                    and actor.actor_user_id == f.actor_id)
+                    and actor.actor_user_id == f.actor_id
+                    and self.project_query_allowed)
             )
             return QueryAccessFacts(
                 user_active=bool(user and user[0] == "ACTIVE"),
@@ -146,6 +149,80 @@ class ContributionInputCompositionE2ETests(unittest.TestCase):
         ):
             count = f.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             self.assertEqual(count, 0, table)
+
+    def test_composed_command_rejects_inactive_user_without_writes(self):
+        f = self.fixture
+        f.db.execute("UPDATE users SET status='INACTIVE' WHERE user_id=?", (f.actor_id,))
+        f.db.commit()
+
+        with self.assertRaises(CommandError) as failure:
+            self.app.command_endpoint.handle(f.request(), f.actor)
+
+        self.assertEqual(failure.exception.code, "FORBIDDEN")
+        for table in (
+            "contribution_inputs", "contribution_input_profile_assignments",
+            "contribution_input_values", "audit_events",
+        ):
+            self.assertEqual(
+                f.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0, table
+            )
+
+    def test_composed_command_rejects_inactive_membership_without_writes(self):
+        f = self.fixture
+        f.db.execute(
+            "UPDATE project_participants SET status='LEFT',left_at=? "
+            "WHERE project_participant_id=?",
+            ("2026-12-20T09:00:00.000000Z", f.actor_pp),
+        )
+        f.db.commit()
+
+        with self.assertRaises(CommandError) as failure:
+            self.app.command_endpoint.handle(f.request(), f.actor)
+
+        self.assertEqual(failure.exception.code, "FORBIDDEN")
+        self.assertEqual(
+            f.db.execute("SELECT COUNT(*) FROM contribution_inputs").fetchone()[0], 0
+        )
+        self.assertEqual(
+            f.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 0
+        )
+
+    def test_composed_command_rejects_foreign_project_without_writes(self):
+        f = self.fixture
+        from tools.command_layer.core import CommandRequest
+
+        foreign_request = CommandRequest(CREATE_OWN, f.other_project, f.request().payload)
+        with self.assertRaises(CommandError) as failure:
+            self.app.command_endpoint.handle(foreign_request, f.actor)
+
+        self.assertEqual(failure.exception.code, "FORBIDDEN")
+        self.assertEqual(
+            f.db.execute("SELECT COUNT(*) FROM contribution_inputs").fetchone()[0], 0
+        )
+        self.assertEqual(
+            f.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 0
+        )
+
+    def test_composed_queries_reject_project_without_active_membership(self):
+        f = self.fixture
+        for query_name in (OWN_QUERY, PROJECT_QUERY):
+            with self.subTest(query=query_name):
+                with self.assertRaises(CommandError) as failure:
+                    self.app.query_endpoint.handle(
+                        QueryRequest(query_name, f.other_project, {}), f.actor
+                    )
+                self.assertEqual(failure.exception.code, "FORBIDDEN")
+
+    def test_composed_project_query_requires_its_exact_permission(self):
+        f = self.fixture
+        self.project_query_allowed = False
+
+        with self.assertRaises(CommandError) as failure:
+            self.app.query_endpoint.handle(
+                QueryRequest(PROJECT_QUERY, f.project, {}), f.actor
+            )
+
+        self.assertEqual(failure.exception.code, "FORBIDDEN")
 
     @staticmethod
     def _authorization_facts(f, uow, actor, project_id, permission_code):

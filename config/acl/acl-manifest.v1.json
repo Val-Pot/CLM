@@ -15,9 +15,9 @@
         "decision": "CON-01"
       }
     ],
-    "pending_mapping_count": 157,
-    "candidate_base_seed_mapping_count": 41,
-    "candidate_explicit_mapping_count": 116
+    "pending_mapping_count": 159,
+    "candidate_base_seed_mapping_count": 42,
+    "candidate_explicit_mapping_count": 117
   },
   "role_codes": {
     "workspace_roles": [
@@ -481,6 +481,20 @@
           "approval_status": "candidate"
         },
         "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contribution_input.assign_rule",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
           "grant_type": "EXPLICIT",
           "approval_status": "candidate"
         }

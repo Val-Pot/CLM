@@ -474,6 +474,28 @@ ProjectParticipant определяет Project для WorkLog. Если work_it
 ContributionInput — первичная регистрация факта/заявления о вкладе. project_participant_id указывает, кому относится факт; submitted_by_user_id — кто фактически выполнил регистрацию. Регистрация без AGREEMENT_CONTRIBUTION_RULE разрешена как фиксация сырого факта и не означает признания вклада. Пока правило не определено, запрещены MeasurementRecord, Acceptance и создание CONTRIBUTION на основании такого факта. После появления применимого правила последующие операции должны явно ссылаться на него; автоматическое ретроактивное признание не выполняется.
 
 
+### 6.3.3. CONTRIBUTION_INPUT_RULE_ASSIGNMENT
+
+- contribution_input_rule_assignment_id — PK;
+- project_id — FK → PROJECT;
+- contribution_input_id — FK → CONTRIBUTION_INPUT, в том же Project;
+- agreement_contribution_rule_id — FK → AGREEMENT_CONTRIBUTION_RULE;
+- supersedes_assignment_id — nullable self-FK → CONTRIBUTION_INPUT_RULE_ASSIGNMENT;
+- assigned_by_user_id — FK → USER;
+- assigned_at;
+- reason — обязательное основание назначения или замены.
+
+Правила:
+- CONTRIBUTION_INPUT остаётся неизменяемым первичным фактом и может существовать без договорного правила.
+- Назначение правила — отдельная Project-scoped операция с permission `contribution_input.assign_rule`; Agreement и Input должны относиться к одному Project, ContributionType должен совпадать.
+- Agreement и AgreementVersion должны быть ACTIVE, а AgreementVersion — действовать на момент назначения. Применимость также проверяется относительно исторического ProjectProcessProfileAssignment.
+- Записи назначения append-only. Первичное назначение имеет NULL supersedes_assignment_id; замена явно ссылается на текущее назначение, сохраняет его и требует новой причины.
+- На одну запись назначения допускается не более одного successor; текущим считается назначение без successor.
+- Замена запрещена после начала downstream-обработки (MeasurementRecord, VerificationRecord, Acceptance или ContributionSource).
+- Любое назначение и AuditEvent фиксируются атомарно. Изменение/удаление исторической записи запрещено.
+- Review, Recognition, Valuation и Ledger Posting используют текущее назначение, не переписывая agreement_contribution_rule_id в исходном CONTRIBUTION_INPUT.
+
+
 ### 6.3.2. CONTRIBUTION_INPUT_PROFILE_ASSIGNMENT
 
 - contribution_input_profile_assignment_id — PK;

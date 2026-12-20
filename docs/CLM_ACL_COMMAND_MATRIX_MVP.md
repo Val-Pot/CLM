@@ -342,7 +342,16 @@
 | Публикация Rule | Системная проверка при agreement.publish_version | System → Rule | Agreement/Project | Проверить применимость к Project profile: BASIC не допускает MeasurementRecord; valuation только FULL; valuation_required конфликт должен блокировать последующую valuation/completion | Audit вместе с публикацией |
 | Изменение Rule после публикации версии | Запрещено | — | — | Новая AgreementVersion и новые Rules; исторические Input сохраняют точную ссылку на правило | — |
 
-## 2.25. MEASUREMENT_METHODS
+## 2.25. CONTRIBUTION_INPUT_RULE_ASSIGNMENTS
+
+| Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
+|---|---|---|---|---|---|
+| Первичное назначение AgreementContributionRule | contribution_input.assign_rule | Уполномоченный Project actor → назначение правила к ContributionInput | Project | AgreementVersion должна быть опубликована и действовать; Agreement и Input принадлежат одному Project; ContributionType совпадает; профиль допускает требуемые стадии; обязательна причина | Обязательный AuditEvent |
+| Замена назначения | contribution_input.assign_rule | Уполномоченный Project actor → новая запись назначения | Project | Только с явным supersedes_assignment_id и причиной; старая запись не изменяется; запрещено после начала Measurement/Verification/Acceptance/Recognition | Обязательный AuditEvent |
+| Просмотр назначения/истории | Наследуется от разрешённого чтения parent ContributionInput и Agreement | Actor → assignment history | Project | Только в пределах доступа к Input и соответствующему Agreement | По политике чтения |
+| Изменение/удаление назначения | Запрещено | — | — | Только новая append-only запись; исторические назначения неизменяемы | — |
+
+## 2.26. MEASUREMENT_METHODS
 
 | Команда | Permission / основание | Actor → Subject | Scope | Self/conflict/delegation | Audit / тип |
 |---|---|---|---|---|---|

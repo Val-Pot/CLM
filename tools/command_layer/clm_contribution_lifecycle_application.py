@@ -36,6 +36,11 @@ from .ledger_posting import (
     ledger_correction_lock_plan, write_ledger_correction_audit,
 )
 from .contribution_input import ContributionInputCreated, write_contribution_input_audit
+from .contribution_input_rule_assignment import (
+    AssignContributionInputRule, ContributionInputRuleAssigned,
+    write_contribution_input_rule_assignment_audit,
+)
+from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from .lifecycle_queries import (
     read_project_review_records, read_project_measurements,
     read_project_contributions, read_own_ledger_entries, read_project_ledger_entries,
@@ -63,6 +68,7 @@ LEDGER_OWN_QUERY = "ledger.list_own"
 LEDGER_PROJECT_QUERY = "ledger.list_project"
 BALANCE_OWN_QUERY = "ledger.balance_own"
 BALANCE_PROJECT_QUERY = "ledger.balance_project"
+RULE_ASSIGN = "contribution_input.assign_rule"
 
 
 def _required_id(payload, field):
@@ -129,6 +135,7 @@ def build_clm_contribution_lifecycle_ci_application(
     if not isinstance(ledger_posting_service, LedgerPostingService):
         raise ValueError("reviewed LedgerPostingService is required")
 
+    assign_rule = AssignContributionInputRule(id_factory=id_factory, clock=clock)
     review_verify = CreateVerificationRecord(
         id_factory=id_factory, clock=clock, parent_visible=parent_visible,
     )
@@ -151,9 +158,17 @@ def build_clm_contribution_lifecycle_ci_application(
         measurement_attachable=measurement_attachable,
     )
 
+    repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
+
     def audit_writer(context, result):
         if isinstance(result, ContributionInputCreated):
             return write_contribution_input_audit(
+                context, result,
+                repository_bundle_factory=repository_bundle_factory,
+                audit_event_id_factory=audit_event_id_factory, clock=clock,
+            )
+        if isinstance(result, ContributionInputRuleAssigned):
+            return write_contribution_input_rule_assignment_audit(
                 context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
             )
         if isinstance(result, ReviewRecordCreated):
@@ -188,6 +203,13 @@ def build_clm_contribution_lifecycle_ci_application(
 
     commands = (
         CommandDefinition(
+            name=RULE_ASSIGN, permission_code=RULE_ASSIGN,
+            lock_plan_resolver=lambda payload, actor, project_id: LockPlan.build(
+                [project_id], {"ContributionInput": [_required_id(payload, "contribution_input_id")]}
+            ),
+            handler=assign_rule,
+        ),
+        CommandDefinition(
             name=VERIFY, permission_code=VERIFY,
             lock_plan_resolver=_input_lock, handler=review_verify,
         ),
@@ -207,7 +229,7 @@ def build_clm_contribution_lifecycle_ci_application(
             name=EVIDENCE_ATTACH, permission_code=EVIDENCE_ATTACH,
             lock_plan_resolver=_evidence_lock, handler=evidence_attach,
             own_subject_only=True,
-            subject_participant_id_resolver=lambda uow, actor, project_id: (
+            subject_participant_id_resolver=lambda uow, payload, actor, project_id: (
                 (row[0] if (row := uow.execute(
                     "SELECT project_participant_id FROM project_participants "
                     "WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL",
