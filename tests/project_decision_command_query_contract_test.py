@@ -380,6 +380,58 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
         self.assertNotIn("permission", item)
 
 
+    def test_query_preserves_superseded_decision_history_and_participant_snapshot(self):
+        predecessor_id = uid(60)
+        successor_id = uid(61)
+        self.command_dispatcher.dispatch(
+            CommandRequest(
+                "project.decision.create",
+                self.project,
+                self.request(predecessor_id),
+            ),
+            self.actor,
+        )
+        self.db.execute(
+            """INSERT INTO project_decisions
+               (project_decision_id,project_id,title,decision_text,rationale,
+                recorded_by_user_id,recorded_at,status,supersedes_decision_id)
+               VALUES(?,?,?,?,?,?,?,'RECORDED',?)""",
+            (
+                successor_id, self.project, "Revised decision", "New text",
+                "New rationale", self.actor_id, NOW, predecessor_id,
+            ),
+        )
+        self.db.execute(
+            "UPDATE project_decisions SET status='SUPERSEDED' WHERE project_decision_id=?",
+            (predecessor_id,),
+        )
+        self.db.execute(
+            """INSERT INTO project_decision_participants
+               (project_decision_participant_id,project_id,project_decision_id,
+                project_participant_id,participation_role,acknowledgement_status,
+                acknowledged_at,comment)
+               VALUES(?,?,?,?,?,'PENDING',NULL,NULL)""",
+            (uid(62), self.project, successor_id, self.actor_participant, "AUTHOR"),
+        )
+        self.db.commit()
+
+        self.query_grants[self.actor_id].add("project.decision.view")
+        result = self.query_dispatcher.dispatch(
+            QueryRequest("project.decision.list", self.project, {}),
+            self.actor,
+        )
+        by_id = {item["id"]: item for item in result.data["items"]}
+        self.assertEqual(set(by_id), {predecessor_id, successor_id})
+        self.assertEqual(by_id[predecessor_id]["status"], "SUPERSEDED")
+        self.assertEqual(by_id[predecessor_id]["supersedes_decision_id"], None)
+        self.assertEqual(len(by_id[predecessor_id]["participants"]), 2)
+        self.assertEqual(by_id[successor_id]["status"], "RECORDED")
+        self.assertEqual(by_id[successor_id]["supersedes_decision_id"], predecessor_id)
+        self.assertEqual(
+            [row["project_participant_id"] for row in by_id[successor_id]["participants"]],
+            [self.actor_participant],
+        )
+
     def test_acknowledgement_authorization_is_limited_to_own_snapshot_row(self):
         facts = AuthorizationFacts(
             user_active=True,
