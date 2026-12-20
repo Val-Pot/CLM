@@ -68,3 +68,19 @@
 6. После утверждения — обновить Access Model, Logical ER (только если меняется семантика), ACL matrix и audit register; затем построить seed mapping и тестовые сценарии.
 
 **Решение пользователя:** весь рекомендуемый пакет принят целиком. Рекомендуемые role codes, permission codes, lifecycle ограничения, catalog ownership и conflict-of-interest guards являются утверждёнными требованиями MVP. Альтернативы в таблицах не приняты. Следующие документы должны быть синхронизированы с этим решением.
+
+
+## 6. Последующее решение: назначение AgreementContributionRule к ContributionInput
+
+**Статус:** принято пользователем 2026-12-20.
+
+- Ввести отдельное Project-scoped permission `contribution_input.assign_rule`.
+- Кандидатные role mappings: Founder — AUTO, Project Manager — EXPLICIT; seed generation остаётся выключенной до общего утверждения mapping.
+- Назначение выполняется отдельной командой и хранится в append-only `ContributionInputRuleAssignment`; первичный ContributionInput и его значения не изменяются.
+- Проверять совпадение Project и ContributionType, ACTIVE Agreement и AgreementVersion, эффективный период версии на момент назначения и совместимость с историческим ProjectProcessProfileVersion.
+- Каждое назначение требует reason и AuditEvent.
+- Повторное назначение требует явного supersedes_assignment_id. Предыдущая запись не обновляется и не удаляется.
+- Замена запрещена после появления MeasurementRecord, VerificationRecord, Acceptance или ContributionSource.
+- Recognition, review и Ledger Posting используют текущую запись назначения; поле ContributionInput.agreement_contribution_rule_id не переписывается.
+
+Это решение дополняет I-01 и не отменяет независимость регистрации первичного факта от наличия AgreementContributionRule.
