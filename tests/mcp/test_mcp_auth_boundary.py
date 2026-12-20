@@ -4,10 +4,17 @@ import unittest
 import httpx2
 
 from tools.command_layer.core import ActorContext, CommandError
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
 from tools.mcp_server.auth import (
     BearerTokenAuthMiddleware,
     VerifiedExternalIdentity,
     VerifiedPrincipal,
+)
+from tools.mcp_server.runtime import (
+    create_authenticated_streamable_http_app,
+    create_local_mcp_server,
 )
 
 
@@ -170,6 +177,27 @@ class BearerBoundaryTests(unittest.IsolatedAsyncioTestCase):
             response = await client.get("/", headers={"Authorization": "Bearer alice"})
         self.assertEqual(response.status_code, 503)
         self.assertNotIn("private mapping diagnostic", response.text)
+
+
+    async def test_authenticated_runtime_factory_protects_real_mcp_http_endpoint(self):
+        app = create_authenticated_streamable_http_app(
+            token_verifier=self.verifier,
+            identity_resolver=self.resolver,
+            server=create_local_mcp_server(),
+        )
+        async with app.router.lifespan_context(app):
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app),
+                base_url="http://127.0.0.1:8765",
+                headers={"Authorization": "Bearer alice"},
+            ) as http_client:
+                transport = streamable_http_client(
+                    "http://127.0.0.1:8765/mcp",
+                    http_client=http_client,
+                )
+                async with Client(transport) as client:
+                    tools = await client.list_tools()
+        self.assertEqual(tools.tools, [])
 
     async def test_verified_identity_preserves_exact_issuer_and_subject(self):
         identity = VerifiedExternalIdentity("HTTPS://Issuer.Example/", "Subject-A")
