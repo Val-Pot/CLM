@@ -259,7 +259,9 @@ class RecognitionValuationTests(unittest.TestCase):
             (uid(34), self.project, uid(32), self.rule_id, self.type_id, NOW, uid(33)))
         self.db.commit()
         with self.assertRaises(CommandError) as failure:
-            self.recognize([self.source(), self.source(uid(34), None)])
+            self.recognize([self.source(), {
+                "contribution_input_id": uid(34), "source_role": "PRIMARY",
+            }])
         self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
 
     def test_recognition_rejects_value_belonging_to_another_input(self):
