@@ -180,7 +180,8 @@ class RecognizeContribution:
                 """SELECT i.project_id,i.project_participant_id,i.contribution_type_id,
                           i.agreement_contribution_rule_id,i.status,
                           r.measurement_required,r.acceptance_required,r.shared_result_allocation_required,
-                          r.agreement_version_id,a.project_id
+                          r.agreement_version_id,a.project_id,r.allocation_unit_or_currency,
+                          r.allocation_value_role
                    FROM contribution_inputs i
                    LEFT JOIN agreement_contribution_rules r
                      ON r.agreement_contribution_rule_id=i.agreement_contribution_rule_id
@@ -231,6 +232,8 @@ class RecognizeContribution:
                 expected_unit = value[1] if value[1] is not None else value[2]
                 if unit != expected_unit:
                     raise CommandError("DOMAIN_INVARIANT", "allocation unit/currency differs from source value")
+                if line_id is not None and (row[10] != expected_unit or row[11] != value[3]):
+                    raise CommandError("DOMAIN_INVARIANT", "source value dimension differs from the Agreement allocation rule")
                 if allocation > Decimal(value[0]):
                     raise CommandError("DOMAIN_INVARIANT", "allocation exceeds source value")
                 dimensions.add((value[3], expected_unit))
@@ -282,9 +285,15 @@ class RecognizeContribution:
             raise CommandError("INTERNAL_ERROR", "ID factory returned an invalid identifier")
 
         # Both aggregate caps are evaluated after the old active version is superseded.
+        pending_values = {}
+        pending_lines = {}
         for input_id, value_id, allocation, unit, source_role, line_id in sources:
             if value_id is None:
                 continue
+            pending_values[value_id] = pending_values.get(value_id, Decimal(0)) + allocation
+            if line_id is not None:
+                pending_lines[line_id] = pending_lines.get(line_id, Decimal(0)) + allocation
+        for value_id, pending_total in pending_values.items():
             existing_rows = uow.execute(
                 """SELECT cs.allocated_value
                    FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
@@ -296,9 +305,9 @@ class RecognizeContribution:
                 "SELECT value FROM contribution_input_values WHERE contribution_input_value_id=?",
                 (value_id,),
             ).fetchone()
-            if existing_total + allocation > Decimal(source_row[0]):
+            if existing_total + pending_total > Decimal(source_row[0]):
                 raise CommandError("DOMAIN_INVARIANT", "active ContributionSource allocations exceed source value")
-            if line_id is not None:
+        for line_id, pending_total in pending_lines.items():
                 line_rows = uow.execute(
                     """SELECT cs.allocated_value
                        FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
@@ -310,7 +319,7 @@ class RecognizeContribution:
                     "SELECT allocated_value FROM shared_result_allocation_lines WHERE shared_result_allocation_line_id=?",
                     (line_id,),
                 ).fetchone()
-                if existing_line_total + allocation > Decimal(line_row[0]):
+                if existing_line_total + pending_total > Decimal(line_row[0]):
                     raise CommandError("DOMAIN_INVARIANT", "active ContributionSource allocations exceed allocation line")
 
         now = self._clock()
