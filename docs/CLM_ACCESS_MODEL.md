@@ -162,6 +162,7 @@ Founder/Owner не является единственной ролью и не 
 - agreement.edit_draft
 - agreement.publish_version
 - agreement.confirm_party
+- contribution_input.assign_rule — назначение или явная замена применимого AgreementContributionRule для зарегистрированного ContributionInput; Project scope, обязательная причина и AuditEvent. Не даёт права изменять сам ContributionInput или AgreementVersion.
 - contribution_input.create_own
 - contribution_input.create_for_other
 - contribution_input.view_own
