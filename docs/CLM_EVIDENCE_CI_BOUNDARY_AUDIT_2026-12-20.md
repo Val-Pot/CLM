@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-20  
 **Scope:** Evidence metadata visibility and relational boundaries in the SQLite CI reference.  
-**Status:** Partial CI coverage complete; upload, attachment commands and binary-content delivery remain unimplemented.  
+**Status:** Metadata visibility, own-attachment and provider-neutral upload validation/staging CI contracts are covered. Transactional Evidence registration and binary-content delivery remain unimplemented.  
 **Boundary:** This audit does not approve production storage, change schema/migrations/seeds, or add MCP tools.
 
 ## 1. Existing data model
@@ -52,29 +52,38 @@ CI:
 - Commit: `32226366c97fb5fb9a93a696b33dc16eb5dce56a`.
 - Run #562 FAILED before the fixture correction because the test checksum literal was accidentally encoded as a multi-byte string rather than a 32-byte BLOB. The fixture now uses `bytes([1]) * 32` / `bytes([2]) * 32`; #563 passed the full workflow.
 
-## 4. Upload and content delivery are not ready for implementation
+## 4. Upload policy and provider-neutral staging boundary
 
-The ACL and physical specification require:
-- external protected object storage; only metadata and URI/key in the database;
-- server-derived `owner_user_id`;
-- MIME sniffing and allowlist enforcement, not trust in client MIME;
-- upload-size enforcement under PT-07;
-- SHA-256 digest as 32 binary bytes;
-- authorization on every metadata/content request;
-- short-lived content links only after `evidence.view` and parent visibility are checked;
-- no network/file-storage I/O inside a retryable database transaction.
+PT-07 is resolved in the physical decision register (USER APPROVED; OPERATIONAL DEFAULT APPROVED):
+- maximum upload size: **25 MiB**;
+- allowed detected formats: **PDF, JPEG, PNG and WebP**;
+- MIME is determined server-side from file content, not accepted from client headers or filename;
+- archives and executable files are prohibited;
+- SHA-256 is mandatory;
+- URI/storage-key normalization is mandatory.
 
-The current repository does not provide a resolved PT-07 byte limit and MIME allowlist, a selected storage provider contract, or an upload-service implementation. Therefore no upload handler is added and no file-size/MIME policy is invented. The eventual flow must stage and validate the binary object outside the command transaction, then pass a server-trusted upload receipt into a short metadata-registration transaction. Failure/cleanup semantics for staged orphan objects still need an explicit contract.
+The storage provider is not selected. The CI reference therefore defines a provider-neutral storage adapter contract and an in-memory fake only; it does not select or deploy an object-storage product.
 
-The ACL manifest currently marks role grants for `evidence.upload` and `evidence.attach_own` as candidate mappings. `evidence.view` has an approved own grant for CONTRIBUTOR; this does not imply broad Project-wide content visibility.
+The new CI upload boundary:
+- validates non-empty bytes and the 25 MiB ceiling before storage I/O;
+- sniffs PDF/JPEG/PNG/WebP signatures and rejects unknown content (including common archive/executable signatures);
+- derives a safe display filename, an opaque server-generated key and SHA-256;
+- calls the exact upload authorization callback before staging;
+- stages bytes outside the DB registration callback and passes a server-sealed receipt containing provider, key, detected MIME, byte count and checksum;
+- invokes registration only after successful staging; on registration failure it attempts staged-object cleanup.
 
+A cleanup failure is surfaced with the staged key for operator handling. **A durable orphan-cleanup outbox/reconciler is not yet implemented**; this remains an operational gap and must be resolved before production storage is connected. The CI fake is not a production adapter.
+
+The registration callback contract is deliberately narrow: it must own a short atomic metadata + AuditEvent transaction and derive owner_user_id from the trusted Actor. The current CI stage does not yet implement that transactional registration command or binary delivery. No storage I/O belongs inside a retryable DB transaction.
+
+Binary content still requires a separate evidence.view authorization check and parent visibility on every request; short-lived links may be issued only after those checks.
 ## 5. Attachment commands remain separate work
 
 Not implemented:
-- `evidence.attach_own`: must prove both the target ContributionInput and Evidence belong to the trusted Actor, and both belong to the same Project; it cannot inherit delegation from `contribution_input.create_for_other`;
+- `measurement.evidence.attach`: separate permission and parent MeasurementRecord visibility;
 - `measurement.evidence.attach`: separate permission and parent MeasurementRecord visibility;
 - binary-content delivery behind `evidence.view`;
-- audit events for upload and attachment commands.
+- transactional upload registration and its AuditEvent;\n- durable orphan-cleanup outbox/reconciliation;\n- audit events for any remaining attachment command.
 
 Evidence metadata is immutable after upload (E-01). ContributionInput/Evidence links are immutable after creation (E-02). MeasurementRecord/Evidence link sets are immutable after measurement is fixed (E-03). No detach, metadata update, or destructive delete command is introduced.
 
@@ -82,7 +91,7 @@ Evidence metadata is immutable after upload (E-01). ContributionInput/Evidence l
 
 The first safe increment is complete: Evidence metadata is exposed only as nested data under an authorized parent ContributionInput read, without exposing storage locators. Relational Project scope and link uniqueness are tested.
 
-The upload, own-attach, measurement-attach and content-delivery paths remain explicit gaps. They must not be simulated by accepting client-supplied URI/key or client-declared MIME/size, and they must not be added to the production MCP allow-list.
+Transactional upload registration, durable orphan cleanup, measurement-attach and content-delivery paths remain explicit gaps. They must not be simulated by accepting client-supplied URI/key or client-declared MIME/size, and they must not be added to the production MCP allow-list.
 
 ## 7. Own Evidence attachment CI reference
 
@@ -95,4 +104,4 @@ The link and success AuditEvent are committed atomically. Duplicate attachment r
 
 CI #566 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602919864.
 
-This is a CI reference command only. It does not upload bytes, validate MIME/size, issue a content link, or authorize attachment to another participant's Input. `measurement.evidence.attach` remains separate and unimplemented.
+This is a CI reference command only. It does not upload bytes, issue a content link, or authorize attachment to another participant's Input. `measurement.evidence.attach` remains separate and unimplemented. The provider-neutral upload validation/staging contracts are covered separately in `tests/evidence_upload_boundary_contract_test.py`.
