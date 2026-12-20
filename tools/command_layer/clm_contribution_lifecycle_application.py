@@ -36,6 +36,11 @@ from .ledger_posting import (
     ledger_correction_lock_plan, write_ledger_correction_audit,
 )
 from .contribution_input import ContributionInputCreated, write_contribution_input_audit
+from .lifecycle_queries import (
+    read_project_review_records, read_project_measurements,
+    read_project_contributions, read_own_ledger_entries, read_project_ledger_entries,
+)
+from .query import QueryDefinition
 from .contribution_input_application import (
     CREATE_OWN, OWN_QUERY, PROJECT_QUERY,
     build_contribution_input_ci_application,
@@ -50,6 +55,11 @@ EVIDENCE_ATTACH = "evidence.attach_own"
 MEASUREMENT_EVIDENCE_ATTACH = "measurement.evidence.attach"
 LEDGER_ADJUST = "ledger.adjust"
 EVIDENCE_UPLOAD = "evidence.upload.register"
+REVIEW_QUERY = "review.list_project"
+MEASUREMENT_QUERY = "measurement.list_project"
+CONTRIBUTION_QUERY = "contribution.list_project"
+LEDGER_OWN_QUERY = "ledger.list_own"
+LEDGER_PROJECT_QUERY = "ledger.list_project"
 
 
 def _required_id(payload, field):
@@ -233,12 +243,24 @@ def build_clm_contribution_lifecycle_ci_application(
         clock=clock,
     )
     all_commands = tuple(base.command_registry.definitions.values()) + commands
+
+    def query_access(permission_code):
+        def resolve(actor, project_id, filters):
+            return query_access_resolver(actor, project_id, permission_code)
+        return resolve
+
+    queries = (
+        base.query_registry.get(OWN_QUERY),
+        base.query_registry.get(PROJECT_QUERY),
+        QueryDefinition(REVIEW_QUERY, query_access("contribution.review.view"), read_project_review_records),
+        QueryDefinition(MEASUREMENT_QUERY, query_access("measurement.view"), read_project_measurements),
+        QueryDefinition(CONTRIBUTION_QUERY, query_access("contribution.review.view"), read_project_contributions),
+        QueryDefinition(LEDGER_OWN_QUERY, query_access("ledger.view_own"), read_own_ledger_entries),
+        QueryDefinition(LEDGER_PROJECT_QUERY, query_access("ledger.view_project"), read_project_ledger_entries),
+    )
     return build_ci_application(
         command_definitions=all_commands,
-        query_definitions=(
-            base.query_registry.get(OWN_QUERY),
-            base.query_registry.get(PROJECT_QUERY),
-        ),
+        query_definitions=queries,
         unit_of_work_factory=unit_of_work_factory,
         read_only_session_factory=read_only_session_factory,
         authorization_resolver=authorization_resolver,
