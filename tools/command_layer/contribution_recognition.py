@@ -412,6 +412,8 @@ class CreateContributionValuation:
                  ON r.agreement_contribution_rule_id=i.agreement_contribution_rule_id
                LEFT JOIN contribution_input_profile_assignments pa
                  ON pa.contribution_input_id=i.contribution_input_id
+                AND pa.valid_from<=i.submitted_at
+                AND (pa.valid_to IS NULL OR pa.valid_to>i.submitted_at)
                LEFT JOIN project_process_profile_versions p
                  ON p.project_process_profile_version_id=pa.project_process_profile_version_id
                WHERE cs.contribution_id=?""", (contribution_id,)
