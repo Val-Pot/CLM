@@ -51,19 +51,19 @@ The production MCP allow-list is empty. These 22 CI operations are not productio
 
 The command/query pipeline requires Project-scoped requests and evaluates membership and permissions from server-resolved authorization facts. Domain handlers also apply Project predicates and same-Project relationship checks at relevant aggregate boundaries.
 
-The inventory records the currently composed operations and their declared permission/visibility scopes. It does **not** claim exhaustive isolation for every operation. The per-operation cross-Project negative matrix is still pending. In particular, each command must be exercised with foreign-Project object identifiers and each query with foreign-Project data, using the composed application rather than isolated handler assumptions.
+The inventory records the currently composed operations and their declared permission/visibility scopes. It does **not** claim exhaustive isolation for every operation. The per-operation SQLite CI matrix is now documented in `docs/PROJECT_ISOLATION_TEST_MATRIX.md`. It covers all 22 registered CI operations with negative tests or an explicit authorization-gate rationale. This closes the current SQLite reference matrix, not the production transport/deployment isolation gates.
 
 ## Isolation matrix status
 
 | Operation family | Inventory | Cross-Project negative matrix |
 |---|---|---|
-| ContributionInput commands/queries | Complete | Pending |
-| Verification and Acceptance | Complete | Pending |
-| Contribution recognition and valuation | Complete | Pending |
-| Evidence registration and attachment | Complete | Pending |
-| Measurement evidence attachment | Complete | Pending |
-| Ledger correction and read models | Complete | Pending |
-| Agreement draft and party/version operations | Complete | Pending |
+| ContributionInput commands/queries | Complete | Covered |
+| Verification and Acceptance | Complete | Covered |
+| Contribution recognition and valuation | Complete | Covered |
+| Evidence registration and attachment | Complete | Covered |
+| Measurement evidence attachment | Complete | Covered |
+| Ledger correction and read models | Complete | Covered |
+| Agreement draft and party/version operations | Complete | Covered |
 
 ## Explicit non-goals / not yet proven
 
@@ -79,5 +79,5 @@ The inventory records the currently composed operations and their declared permi
 1. CI executes adapter contract tests and the complete SQLite reference suite.
 2. All tests pass.
 3. The machine-readable inventory remains consistent with the CI composition and explicitly keeps the production MCP allow-list empty.
-4. Each registered CI operation receives a cross-Project negative test or a documented reason why cross-Project access is valid.
+4. Each registered CI operation is covered by the per-operation SQLite project-isolation matrix.
 5. Production transport/authentication requirements remain separate acceptance items; the fixture must not be described as their implementation.
