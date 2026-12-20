@@ -15,8 +15,8 @@ from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
 from tools.command_layer.core import ActorContext, CommandEndpoint, CommandError, CommandRequest, canonical_uuid_bytes
-from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT
-from tools.command_layer.contract_lifecycle_application import (
+from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AgreementMutation
+from tools.command_layer.contract_lifecycle_application import (\n    ContractMutation,
     AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE,
     WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
@@ -199,12 +199,29 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint) -> 
                 payload=_payload(dto),
             )
             result = command_endpoint.handle(request, actor)
+            if isinstance(result, (AgreementMutation, ContractMutation)):
+                action_code = result.action_code
+                object_type = result.object_type
+                object_id = result.object_id
+                agreement_id = result.agreement_id
+            elif isinstance(result, ReviewRecordCreated):
+                action_code = request.command_name
+                object_type = result.record_kind
+                object_id = result.record_id
+                agreement_id = _bytes(dto.agreement_id)
+            elif isinstance(result, ContributionRecognized):
+                action_code = request.command_name
+                object_type = "CONTRIBUTION"
+                object_id = result.contribution_id
+                agreement_id = _bytes(dto.agreement_id)
+            else:
+                raise CommandError("INTERNAL_ERROR", "Core returned an unapproved mutation result type")
             fields = {
                 "ok": True,
-                "action_code": result.action_code,
-                "object_type": result.object_type,
-                "object_id": result.object_id.hex(),
-                "agreement_id": result.agreement_id.hex(),
+                "action_code": action_code,
+                "object_type": object_type,
+                "object_id": object_id.hex(),
+                "agreement_id": agreement_id.hex(),
             }
             return MutationResult.model_validate(fields)
         except Exception as error:
