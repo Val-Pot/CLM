@@ -97,6 +97,7 @@ class ContributionRecognized:
     contribution_type_id: bytes
     source_count: int
     superseded_contribution_id: bytes | None = None
+    initial_valuation_id: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -137,7 +138,12 @@ class RecognizeContribution:
         operation = payload.get("operation", "recognize") if isinstance(payload, Mapping) else None
         if operation == "withdraw":
             return self._withdraw(context, payload)
-        _allowed_payload(payload, {"sources", "supersedes_contribution_id"})
+        _allowed_payload(payload, {"sources", "supersedes_contribution_id", "initial_valuation"})
+        raw_initial_valuation = payload.get("initial_valuation")
+        if raw_initial_valuation is not None:
+            _allowed_payload(raw_initial_valuation, {
+                "amount", "currency_or_unit", "valuation_basis", "agreement_version_id",
+            })
         raw_sources = payload.get("sources")
         if not isinstance(raw_sources, list) or not raw_sources or len(raw_sources) > 100:
             raise CommandError("INVALID_REQUEST", "sources must contain between 1 and 100 entries")
@@ -341,12 +347,101 @@ class RecognizeContribution:
                 (source_id, contribution_id, input_id, value_id,
                  None if allocation is None else str(allocation), unit, source_role, line_id),
             )
+        initial_valuation_id = None
+        if raw_initial_valuation is not None:
+            initial_valuation_id = self._create_initial_valuation(
+                context, contribution_id, rows, raw_initial_valuation,
+            )
+        elif self._posting_service is not None and self._posting_service.requires_valuation(
+            {row[2] for row in rows}
+        ):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "the applicable Ledger Posting rule requires initial_valuation in contribution.recognize",
+            )
+
         if self._posting_service is not None:
             self._posting_service.post_recognized(context, contribution_id)
         return ContributionRecognized(
             contribution_id, context.project_id, participant_id, contribution_type_id,
-            len(sources), supersedes_id,
+            len(sources), supersedes_id, initial_valuation_id,
         )
+
+    def _create_initial_valuation(self, context, contribution_id, source_rows, raw):
+        _allowed_payload(raw, {
+            "amount", "currency_or_unit", "valuation_basis", "agreement_version_id",
+        })
+        amount = _decimal(raw.get("amount"), "initial_valuation.amount")
+        currency_or_unit = _required_text(
+            raw.get("currency_or_unit"), "initial_valuation.currency_or_unit"
+        )
+        valuation_basis = _required_text(
+            raw.get("valuation_basis"), "initial_valuation.valuation_basis"
+        )
+        unit = context.unit_of_work.execute(
+            "SELECT unit_code FROM unit_codes WHERE unit_code=?", (currency_or_unit,)
+        ).fetchone()
+        if unit is None:
+            raise CommandError("DOMAIN_INVARIANT", "initial valuation currency/unit must exist in the unit catalog")
+
+        rule_ids = {row[2] for row in source_rows}
+        rule_rows = []
+        for rule_id in rule_ids:
+            rule = context.unit_of_work.execute(
+                """SELECT valuation_required,agreement_version_id
+                   FROM agreement_contribution_rules
+                   WHERE agreement_contribution_rule_id=?""", (rule_id,)
+            ).fetchone()
+            if rule is None:
+                raise CommandError("DOMAIN_INVARIANT", "initial valuation source rule was not found")
+            rule_rows.append(rule)
+        if any(not bool(rule[0]) for rule in rule_rows):
+            raise CommandError("DOMAIN_INVARIANT", "initial valuation is not permitted unless every source rule requires valuation")
+        if len({rule[1] for rule in rule_rows}) != 1:
+            raise CommandError("DOMAIN_INVARIANT", "initial valuation requires one common AgreementVersion")
+
+        for input_id, *_ in context.unit_of_work.execute(
+            "SELECT contribution_input_id FROM contribution_sources WHERE contribution_id=?",
+            (contribution_id,),
+        ).fetchall():
+            profile = context.unit_of_work.execute(
+                """SELECT p.profile_code
+                   FROM contribution_inputs i
+                   JOIN contribution_input_profile_assignments pa
+                     ON pa.contribution_input_id=i.contribution_input_id
+                    AND pa.valid_from<=i.submitted_at
+                    AND (pa.valid_to IS NULL OR pa.valid_to>i.submitted_at)
+                   JOIN project_process_profile_versions p
+                     ON p.project_process_profile_version_id=pa.project_process_profile_version_id
+                   WHERE i.contribution_input_id=?""", (input_id,)
+            ).fetchone()
+            if profile is None or profile[0] != "FULL":
+                raise CommandError("DOMAIN_INVARIANT", "initial valuation requires a historical FULL ProfileAssignment for every source Input")
+
+        agreement_version_id = raw.get("agreement_version_id")
+        expected_version = rule_rows[0][1]
+        if agreement_version_id is not None:
+            _id(agreement_version_id, "initial_valuation.agreement_version_id")
+            if agreement_version_id != expected_version:
+                raise CommandError("DOMAIN_INVARIANT", "initial valuation AgreementVersion must match its source Agreement rules")
+        else:
+            agreement_version_id = expected_version
+        if agreement_version_id is None:
+            raise CommandError("DOMAIN_INVARIANT", "initial valuation requires a source AgreementVersion")
+
+        valuation_id = self._id_factory()
+        if not isinstance(valuation_id, bytes) or len(valuation_id) != 16:
+            raise CommandError("INTERNAL_ERROR", "ID factory returned an invalid identifier")
+        context.unit_of_work.execute(
+            """INSERT INTO contribution_valuations
+               (contribution_valuation_id,contribution_id,amount,currency_or_unit,
+                valuation_basis,valued_at,agreement_version_id,created_by_user_id,
+                status,supersedes_valuation_id)
+               VALUES(?,?,?,?,?,?,?,?,'ACTIVE',NULL)""",
+            (valuation_id, contribution_id, str(amount), currency_or_unit,
+             valuation_basis, self._clock(), agreement_version_id, context.actor.actor_user_id),
+        )
+        return valuation_id
 
     def _withdraw(self, context, payload):
         _allowed_payload(payload, {"operation", "contribution_id", "reason"})
