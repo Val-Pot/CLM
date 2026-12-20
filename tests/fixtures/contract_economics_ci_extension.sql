@@ -76,3 +76,33 @@ CREATE TRIGGER IF NOT EXISTS trg_ci_confirmation_no_delete
 BEFORE DELETE ON ci_settlement_confirmations BEGIN
   SELECT RAISE(ABORT, 'CI settlement confirmations are append-only');
 END;
+
+-- Agreement publication requires explicit consent to the exact immutable version.
+CREATE TABLE IF NOT EXISTS ci_agreement_version_confirmations (
+  agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  agreement_party_id BLOB NOT NULL CHECK(typeof(agreement_party_id)='blob' AND length(agreement_party_id)=16),
+  party_role TEXT NOT NULL CHECK(party_role IN ('FOUNDER','EXECUTOR')),
+  raw_text_hash BLOB NOT NULL CHECK(typeof(raw_text_hash)='blob' AND length(raw_text_hash)=32),
+  parameterized_text_hash BLOB NOT NULL CHECK(typeof(parameterized_text_hash)='blob' AND length(parameterized_text_hash)=32),
+  confirmed_by_user_id BLOB NOT NULL CHECK(typeof(confirmed_by_user_id)='blob' AND length(confirmed_by_user_id)=16),
+  confirmed_at TEXT NOT NULL,
+  PRIMARY KEY(agreement_version_id, agreement_party_id)
+);
+CREATE TABLE IF NOT EXISTS ci_work_item_agreements (
+  work_item_id BLOB PRIMARY KEY REFERENCES work_items(work_item_id),
+  agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16)
+);
+CREATE TABLE IF NOT EXISTS ci_obligation_sources (
+  obligation_id BLOB NOT NULL REFERENCES ci_compensation_obligations(obligation_id),
+  contribution_input_id BLOB NOT NULL CHECK(typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16),
+  PRIMARY KEY(obligation_id, contribution_input_id),
+  UNIQUE(contribution_input_id)
+);
+CREATE TRIGGER IF NOT EXISTS trg_ci_agreement_confirmation_no_update
+BEFORE UPDATE ON ci_agreement_version_confirmations BEGIN
+  SELECT RAISE(ABORT, 'CI agreement confirmations are append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_ci_agreement_confirmation_no_delete
+BEFORE DELETE ON ci_agreement_version_confirmations BEGIN
+  SELECT RAISE(ABORT, 'CI agreement confirmations are append-only');
+END;
