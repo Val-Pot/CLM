@@ -32,6 +32,8 @@ on:
       - 'docs/CLM_APPLICATION_ARCHITECTURE_READINESS_AUDIT_2026-12-20.md'
       - 'docs/clm_application_architecture_inventory.json'
       - 'tests/application_architecture_inventory_contract_test.py'
+      - 'tests/domain_ports_runtime_contract_test.py'
+      - 'docs/CLM_DOMAIN_REPOSITORY_PORTS_AND_RUNTIME_COMPOSITION_2026-12-20.md'
       - 'tests/project_decision_mutation_reference_test.py'
       - 'tests/evidence_upload_boundary_contract_test.py'
       - 'tests/evidence_registration_contract_test.py'
@@ -152,6 +154,8 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_operation_inventory -v
       - name: Validate CLM application architecture readiness inventory
         run: PYTHONPATH=. python3 -m unittest tests.application_architecture_inventory_contract_test -v
+      - name: Validate domain repository ports and application runtime composition
+        run: PYTHONPATH=. python3 -m unittest tests.domain_ports_runtime_contract_test -v
       - name: Run ContributionInput, parent Evidence and rejoin Query contracts
         run: PYTHONPATH=. python3 tests/contribution_input_query_contract_test.py -v
       - name: Run ContributionInput create-own reference contracts
