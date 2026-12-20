@@ -170,3 +170,12 @@ Contract tests cover the four write ports, read-only capability separation, hand
 ## 10. SQLite lock adapter — CI reference only
 
 The write bundle now exposes `SQLiteLockRepository`. It validates Project anchors and typed resource targets against the canonical SQLite fixture while the command UnitOfWork is active. The actual SQLite exclusion remains the adapter's existing `BEGIN IMMEDIATE`; the port methods do not claim row-level locks and do not emulate production `SELECT ... FOR UPDATE`. A contract test covers valid targets, missing targets and unknown resource types. Authorization remains deliberately unimplemented: candidate ACL role mappings must not be treated as approved grants.
+
+
+## 11. SQLite authorization adapter — CI reference only
+
+The repository bundle now binds SQLiteAuthorizationRepository to the active write UnitOfWork and to the read-only session for query-side fact resolution. The adapter uses the approved-grant resolver and reads current User, ProjectParticipant, Workspace membership and role-assignment state from the canonical SQLite fixture. Candidate ACL mappings remain denied; only entries in approval_policy.approved_grants can resolve.
+
+The authorization port requires an explicit UTC now value for direct command/query facts. Delegation resolution additionally requires the persisted delegation ID and exact subject/object target. Each use re-reads the persisted delegation and checks the delegator's current direct approved permission in the same active write transaction. The current ACL manifest has no approved contribution_input.create_for_other direct grant, so delegated use correctly remains denied until that grant is explicitly approved. This adapter does not approve or seed ACL policy.
+
+Tests cover approved versus candidate grants, expiry, read-only query resolution and fail-closed delegated use. This remains a SQLite CI adapter, not a production identity or persistence implementation.

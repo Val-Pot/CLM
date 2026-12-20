@@ -868,7 +868,7 @@ class SQLiteReadRepositoryBundle:
         self.contributions = SQLiteReadContributionRepository(session)
         self.valuations = SQLiteReadValuationRepository(session)
         self.ledger = SQLiteReadLedgerRepository(session)
-        self.authorization = None
+        self.authorization = SQLiteAuthorizationRepository(session)
 
 
 class _ReadProjectRepository(_ReadBase):
