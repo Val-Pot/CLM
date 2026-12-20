@@ -11,6 +11,7 @@ from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQ
 from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH,
     REPAYMENT_POLICY_CONFIGURE,
+    REPAYMENT_POLICY_CONFIGURE,
     WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
     INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
     build_contract_lifecycle_ci_application,
@@ -153,6 +154,10 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "agreement_id": self.agreement, "agreement_version_id": self.version,
             "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
         })
+        self.founder(REPAYMENT_POLICY_CONFIGURE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
+        })
         self.founder(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         with self.assertRaises(CommandError):
             self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
@@ -213,13 +218,13 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.founder(SETTLEMENT_CONFIRM, {
                 "agreement_id": self.agreement, "settlement_id": settlement_id,
             })
-            self.assertEqual(self.db.execute(
-                "SELECT paid FROM ci_compensation_obligations WHERE obligation_id=?",
-                (self.obligation,),
-            ).fetchone()[0], str(DecimalExpected(i * 0)))
             self.executor(SETTLEMENT_CONFIRM, {
                 "agreement_id": self.agreement, "settlement_id": settlement_id,
             })
+            self.assertEqual(self.db.execute(
+                "SELECT paid FROM ci_compensation_obligations WHERE obligation_id=?",
+                (self.obligation,),
+            ).fetchone()[0], DecimalExpected((i + 1) * 250))
         obligation = self.db.execute(
             "SELECT principal,paid FROM ci_compensation_obligations WHERE obligation_id=?",
             (self.obligation,),
