@@ -324,3 +324,18 @@ Verification:
 The tests prove that sensitive-looking error messages and unknown infrastructure codes do not appear in Web/MCP fixture responses. The fixture adapters remain in-process CI test doubles, not HTTP serializers or production security boundaries. Operation-specific output DTO validation remains available only where a fixed MCP tool explicitly binds an approved DTO; generic fixture envelopes are not treated as a production response contract.
 
 No schema, migration, seed, physical ER, production allow-list, or production runtime change is included.
+
+## 12. ProjectDecision read-model completeness audit
+
+The ProjectDecision output audit found that the CI `project.decision.list` reference returned only title, decision text and status. The ACL matrix explicitly permits a Project actor with `project.decision.view` to see the participant list and acknowledgement status for the decision. The read model also omitted the decision rationale, recording actor/time and supersession predecessor.
+
+The CI reference query now returns the full ProjectDecision fields needed to identify its content and history, plus each participant snapshot row's ID, ProjectParticipant ID, participation role, acknowledgement status and acknowledgement timestamp. Participant comments remain excluded because the current ACL read rule does not explicitly define comment visibility. No ACL facts, grants, permission data or unrelated Project records are included.
+
+CI test assertions verify the result fields and participant snapshot. Raw UUIDs remain internal binary values in this reference and still require an explicit transport encoding and approved operation-specific DTO before public binding.
+
+Evidence:
+- Commit `1a8cf73c8288d89ded07baa0bd63291efa0f6ae7`.
+- GitHub Actions Run #549 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50600965260.
+- Full workflow completed, including ProjectDecision Command/Query reference contracts, ACL seed design unit tests and official MCP SDK protocol boundary tests.
+
+This is a CI reference read-model completeness correction only. It does not add a production handler, public DTO, MCP tool, schema, migration, seed or production runtime behavior.
