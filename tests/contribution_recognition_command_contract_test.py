@@ -39,6 +39,7 @@ class RecognitionValuationTests(unittest.TestCase):
         self.type_id, self.agreement_id = uid(7), uid(8)
         self.version_id, self.full_profile_id = uid(9), uid(10)
         self.rule_id, self.rule2_id = uid(11), uid(12)
+        self.agreement2_id, self.version2_id = uid(19), uid(20)
         self.input1, self.input2, self.input3 = uid(13), uid(14), uid(15)
         self.value1, self.value2, self.value3 = uid(16), uid(17), uid(18)
         self.db.execute("INSERT INTO workspaces VALUES(?,?,?,?)",
@@ -62,8 +63,18 @@ class RecognitionValuationTests(unittest.TestCase):
              parameterized_agreed_text,created_at,created_by_user_id)
             VALUES(?,?,1,'ACTIVE','2026-01-01','raw','{}',?,?)""",
             (self.version_id, self.agreement_id, NOW, self.actor_user))
+        self.db.execute("""INSERT INTO agreements
+            (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+            VALUES(?,?,'CI2','ACTIVE',?,?)""",
+            (self.agreement2_id, self.project, NOW, self.actor_user))
+        self.db.execute("""INSERT INTO agreement_versions
+            (agreement_version_id,agreement_id,version_no,status,valid_from,raw_agreed_text,
+             parameterized_agreed_text,created_at,created_by_user_id)
+            VALUES(?,?,1,'ACTIVE','2026-01-01','raw','{}',?,?)""",
+            (self.version2_id, self.agreement2_id, NOW, self.actor_user))
         self._insert_rule(self.rule_id, acceptance_required=True, valuation_required=True)
-        self._insert_rule(self.rule2_id, acceptance_required=True, valuation_required=True)
+        self._insert_rule(self.rule2_id, acceptance_required=True, valuation_required=True,
+                          version_id=self.version2_id)
         self.db.execute("""INSERT INTO project_process_profile_versions
             (project_process_profile_version_id,project_id,version_no,profile_code,
              specification_revision,valid_from,created_by_user_id,created_at,reason)
@@ -154,12 +165,12 @@ class RecognitionValuationTests(unittest.TestCase):
             audit_writer=audit,
         )
 
-    def _insert_rule(self, rule_id, *, acceptance_required, valuation_required, measurement_required=False):
+    def _insert_rule(self, rule_id, *, acceptance_required, valuation_required, measurement_required=False, version_id=None):
         self.db.execute("""INSERT INTO agreement_contribution_rules
             (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
              method_version_id,measurement_required,acceptance_required,valuation_required)
             VALUES(?,?,?,NULL,?,?,?)""",
-            (rule_id, self.version_id, self.type_id, int(measurement_required),
+            (rule_id, version_id or self.version_id, self.type_id, int(measurement_required),
              int(acceptance_required), int(valuation_required)))
 
     def tearDown(self):
