@@ -419,6 +419,34 @@ class SQLiteReadContributionInputRepository(_ReadBase):
 
 class SQLiteReviewRepository(_WriteBase, ReviewRepository):
     """Transactional Review adapter."""
+    def get_review_subject(self, project_id: bytes, input_id: bytes) -> Any:
+        return self._one("""SELECT ci.project_id,ci.project_participant_id,pp.user_id,pp.status,pp.left_at,
+            COALESCE(ci.agreement_contribution_rule_id,(
+                SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+                WHERE ra.project_id=ci.project_id AND ra.contribution_input_id=ci.contribution_input_id
+                  AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                    WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                LIMIT 1))
+            FROM contribution_inputs ci JOIN project_participants pp
+              ON pp.project_id=ci.project_id AND pp.project_participant_id=ci.project_participant_id
+            WHERE ci.project_id=? AND ci.contribution_input_id=?""",(project_id,input_id))
+
+    def get_active_reviewer_participant(self, project_id: bytes, user_id: bytes) -> Any:
+        return self._one("""SELECT project_participant_id FROM project_participants
+            WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL
+            ORDER BY joined_at DESC LIMIT 1""",(project_id,user_id))
+
+    def get_acceptance_required(self, rule_id: bytes) -> Any:
+        return self._one("SELECT acceptance_required FROM agreement_contribution_rules WHERE agreement_contribution_rule_id=?",(rule_id,))
+
+    def list_current_review_ids(self, record_type: str, input_id: bytes) -> tuple[Any,...]:
+        mapping={"VERIFICATION":("verification_records","verification_record_id"),
+                 "ACCEPTANCE":("acceptances","acceptance_id")}
+        if record_type not in mapping:
+            raise CommandError("INVALID_REQUEST","unsupported review record type")
+        table,column=mapping[record_type]
+        return tuple(self._all(f"SELECT {column} FROM {table} WHERE contribution_input_id=? AND record_status='CURRENT'",(input_id,)))
+
     def create_verification(self, record: Any) -> None:
         self._write("""INSERT INTO verification_records
             (verification_record_id,contribution_input_id,result,record_status,
