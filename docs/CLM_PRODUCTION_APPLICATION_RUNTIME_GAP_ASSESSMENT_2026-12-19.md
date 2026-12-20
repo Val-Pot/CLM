@@ -339,3 +339,17 @@ Evidence:
 - Full workflow completed, including ProjectDecision Command/Query reference contracts, ACL seed design unit tests and official MCP SDK protocol boundary tests.
 
 This is a CI reference read-model completeness correction only. It does not add a production handler, public DTO, MCP tool, schema, migration, seed or production runtime behavior.
+
+## 13. ProjectDecision mutation output and historical-read verification
+
+The ProjectDecision CI mutation reference was checked for private audit metadata leakage and stable acknowledgement result semantics. The fixture dispatcher strips the internal `_audit` callback field before returning results. Added assertions confirm that acknowledgement and supersession responses contain no audit callback, actor identity or permission metadata.
+
+Same-outcome acknowledgement with a distinct request key now returns `status`, `changed=false` and the original `first_response_at`, matching the initial result shape. Same-key replay remains idempotent and does not duplicate audit writes. Opposite outcomes retain the first-response timestamp and append a separate response-history/audit event.
+
+The ProjectDecision query reference now has a regression test proving that superseded predecessors remain readable alongside their successors, with the predecessor participant snapshot preserved and the successor's fresh snapshot visible. Participant comments remain excluded because their visibility rule is not explicitly approved in the ACL matrix.
+
+Evidence:
+- Run #550 SUCCESS — acknowledgement result consistency and internal-field leakage: https://github.com/Val-Pot/CLM/actions/runs/50601157052.
+- Run #551 SUCCESS — ProjectDecision historical visibility and participant snapshot: https://github.com/Val-Pot/CLM/actions/runs/50601173060.
+
+This is SQLite CI reference verification only. No production DTO, MCP allow-list entry, schema, migration, seed or runtime behavior was added.
