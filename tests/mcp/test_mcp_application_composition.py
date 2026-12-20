@@ -104,8 +104,8 @@ class MCPApplicationCompositionTests(unittest.IsolatedAsyncioTestCase):
             {tool.name for tool in tools.tools},
             {"ci_test.command", "ci_test.query", "ci_test.record_fixed", "ci_test.whoami_fixed"},
         )
-        self.assertFalse(command.isError)
-        self.assertFalse(query.isError)
+        self.assertFalse(command.is_error)
+        self.assertFalse(query.is_error)
         self.assertEqual(command.structuredContent["value"], "integration")
         self.assertEqual(command.structuredContent["actor_user_id"], ALICE_ID.hex())
         self.assertEqual(query.structuredContent["marker"], "read-path")
@@ -142,7 +142,7 @@ class MCPApplicationCompositionTests(unittest.IsolatedAsyncioTestCase):
                             "ci_test.record_fixed",
                             {"project_id": PROJECT_ID, "payload": {"value": token}},
                         )
-                        self.assertFalse(result.isError)
+                        self.assertFalse(result.is_error)
         self.assertEqual([a.actor_user_id for a in actors], [ALICE_ID, BOB_ID, ALICE_ID])
 
     async def test_authentication_failure_stops_before_core_endpoint(self):
