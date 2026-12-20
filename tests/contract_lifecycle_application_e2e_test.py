@@ -10,7 +10,7 @@ from tools.command_layer.core import (
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.command_layer.query import QueryRequest
 from tools.command_layer.contract_lifecycle_application import (
-    AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH,
+    AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
     REPAYMENT_POLICY_CONFIGURE,
     WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
     INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
@@ -249,7 +249,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         ).fetchone()[0], 2)
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM audit_events WHERE result='SUCCESS'",
-        ).fetchone()[0], 33)
+        ).fetchone()[0], 34)
         agreement_summary = self.app.query_endpoint.handle(
             QueryRequest("contract.agreement.summary", self.project, {"agreement_id": self.agreement}),
             ActorContext(self.founder_user),
@@ -276,6 +276,13 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.assertEqual(len(settlements.data["settlements"]), 4)
         self.assertTrue(all(item["founder_confirmed"] and item["executor_confirmed"]
                             for item in settlements.data["settlements"]))
+        self.assertEqual(work_list.data["work_items"][0]["status"], "COMPLETED")
+        self.founder(AGREEMENT_CLOSE, {"agreement_id": self.agreement})
+        closed = self.app.query_endpoint.handle(
+            QueryRequest("contract.agreement.summary", self.project, {"agreement_id": self.agreement}),
+            ActorContext(self.founder_user),
+        )
+        self.assertEqual(closed.data["status"], "CLOSED")
 
     def test_party_role_cannot_be_smuggled_and_non_party_is_denied(self):
         with self.assertRaises(CommandError):
