@@ -27,6 +27,8 @@ on:
       - 'tests/project_decision_application_contract_test.py'
       - 'tests/mcp/**'
       - 'docs/mcp_operation_inventory.json'
+      - 'docs/mcp_tool_catalog.v1.json'
+      - 'tests/mcp/test_mcp_tool_catalog.py'
       - 'docs/PROJECT_ISOLATION_TEST_MATRIX.md'
       - 'docs/COMMAND_QUERY_CONTRACT_COMPLETENESS_AUDIT.md'
       - 'docs/CLM_APPLICATION_ARCHITECTURE_READINESS_AUDIT_2026-12-20.md'
@@ -155,6 +157,8 @@ jobs:
         run: PYTHONPATH=. python3 tests/project_decision_application_contract_test.py -v
       - name: Validate complete CI operation inventory and contract mappings
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_operation_inventory -v
+      - name: Validate deny-by-default MCP tool catalog
+        run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_tool_catalog -v
       - name: Validate CLM application architecture readiness inventory
         run: PYTHONPATH=. python3 -m unittest tests.application_architecture_inventory_contract_test -v
       - name: Validate domain repository ports and application runtime composition
