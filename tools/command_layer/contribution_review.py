@@ -182,23 +182,3 @@ def write_review_record_audit(context, result, *, audit_event_id_factory, clock)
         "object_id": result.record_id, "occurred_at": clock(),
         "result": "SUCCESS", "delegation_id": None,
     })
-
-def write_review_record_audit(context, result, *, audit_event_id_factory, clock):
-    if not isinstance(result, ReviewRecordCreated):
-        raise CommandError("INTERNAL_ERROR", "review result is invalid")
-    workspace = context.unit_of_work.execute(
-        "SELECT workspace_id FROM projects WHERE project_id=?", (result.project_id,)
-    ).fetchone()
-    if workspace is None:
-        raise CommandError("NOT_FOUND", "Project was not found")
-    action = ("CONTRIBUTION_INPUT_VERIFIED" if result.record_kind == "VERIFICATION"
-              else "CONTRIBUTION_INPUT_ACCEPTANCE_DECIDED")
-    context.unit_of_work.execute(
-        """INSERT INTO audit_events
-           (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-            object_type,object_id,occurred_at,result,delegation_id)
-           VALUES(?,?,?,?,?,?,?,?,'SUCCESS',NULL)""",
-        (audit_event_id_factory(), workspace[0], result.project_id,
-         context.actor.actor_user_id, action, result.record_kind,
-         result.record_id, clock()),
-    )
