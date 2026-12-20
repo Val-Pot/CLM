@@ -801,6 +801,43 @@ class SQLiteReadLedgerRepository(_ReadBase):
     list_own_entries = SQLiteLedgerRepository.list_own_entries
     calculate_balances = SQLiteLedgerRepository.calculate_balances
 
+class SQLiteLockRepository(_WriteBase, LockRepository):
+    """SQLite CI lock adapter.
+
+    SQLiteUnitOfWork has already acquired BEGIN IMMEDIATE before this adapter
+    is constructed. That is the actual coarse database-writer exclusion used
+    by this reference adapter. The methods below validate scoped lock targets
+    and preserve the domain lock-plan call order; they do NOT claim row-level
+    locks or model production SELECT FOR UPDATE behavior.
+    """
+
+    _RESOURCE_TABLES = {
+        "ContributionInput": ("contribution_inputs", "contribution_input_id"),
+        "ContributionInputValue": ("contribution_input_values", "contribution_input_value_id"),
+        "WorkLog": ("work_logs", "work_log_id"),
+        "MeasurementRecord": ("measurement_records", "measurement_record_id"),
+        "VerificationRecord": ("verification_records", "verification_record_id"),
+        "Acceptance": ("acceptances", "acceptance_id"),
+        "Contribution": ("contributions", "contribution_id"),
+        "ContributionValuation": ("contribution_valuations", "contribution_valuation_id"),
+        "LedgerEntry": ("contribution_ledger_entries", "ledger_entry_id"),
+    }
+
+    def lock_project_anchor(self, project_id: bytes) -> None:
+        row = self._one("SELECT project_id FROM projects WHERE project_id=?", (project_id,))
+        if row is None:
+            raise CommandError("NOT_FOUND", "Project lock anchor was not found")
+
+    def lock_resource(self, resource_type: str, resource_id: bytes) -> None:
+        target = self._RESOURCE_TABLES.get(resource_type)
+        if target is None:
+            raise CommandError("INVALID_REQUEST", "unsupported lock resource type")
+        table, column = target
+        row = self._one(f"SELECT {column} FROM {table} WHERE {column}=?", (resource_id,))
+        if row is None:
+            raise CommandError("NOT_FOUND", "lock resource was not found")
+
+
 class SQLiteWriteRepositoryBundle:
     def __init__(self, uow: UnitOfWork):
         self.unit_of_work = uow
@@ -814,7 +851,63 @@ class SQLiteWriteRepositoryBundle:
         self.contributions = SQLiteContributionRepository(uow)
         self.valuations = SQLiteValuationRepository(uow)
         self.ledger = SQLiteLedgerRepository(uow)
-        self.authorization = self.locks = None
+        self.authorization = None  # ACL adapter is intentionally not inferred from candidate mappings.
+        self.locks = SQLiteLockRepository(uow)
+
+
+class SQLiteReadRepositoryBundle:
+    def __init__(self, session: ReadOnlySession):
+        self.session = session
+        self.projects = _ReadProjectRepository(session)
+        self.memberships = _ReadMembershipRepository(session)
+        self.contribution_inputs = SQLiteReadContributionInputRepository(session)
+        self.evidence = _ReadEvidenceRepository(session)
+        self.agreements = SQLiteReadAgreementRepository(session)
+        self.reviews = SQLiteReadReviewRepository(session)
+        self.contributions = SQLiteReadContributionRepository(session)
+        self.valuations = SQLiteReadValuationRepository(session)
+        self.ledger = SQLiteReadLedgerRepository(session)
+        self.authorization = None
+
+
+class _ReadProjectRepository(_ReadBase):
+    get_workspace_id = SQLiteProjectRepository.get_workspace_id
+    get_project = SQLiteProjectRepository.get_project
+
+
+class _ReadMembershipRepository(_ReadBase):
+    get_active_participant = SQLiteMembershipRepository.get_active_participant
+    get_participant = SQLiteMembershipRepository.get_participant
+    is_active_member = SQLiteMembershipRepository.is_active_member
+
+
+class _ReadEvidenceRepository(_ReadBase):
+    get_evidence_in_project = SQLiteEvidenceRepository.get_evidence_in_project
+    list_evidence_for_input = SQLiteEvidenceRepository.list_evidence_for_input
+
+
+class SQLiteDomainRepositoryBundleFactory:
+    """Builds only the implemented SQLite domain repositories for each scope."""
+    def for_write(self, unit_of_work: UnitOfWork) -> SQLiteWriteRepositoryBundle:
+        return SQLiteWriteRepositoryBundle(unit_of_work)
+
+    def for_read(self, session: ReadOnlySession) -> SQLiteReadRepositoryBundle:
+        return SQLiteReadRepositoryBundle(session)
+
+    def __init__(self, uow: UnitOfWork):
+        self.unit_of_work = uow
+        self.projects = SQLiteProjectRepository(uow)
+        self.memberships = SQLiteMembershipRepository(uow)
+        self.contribution_inputs = SQLiteContributionInputRepository(uow)
+        self.evidence = SQLiteEvidenceRepository(uow)
+        self.agreements = SQLiteAgreementRepository(uow)
+        self.audit = SQLiteAuditRepository(uow)
+        self.reviews = SQLiteReviewRepository(uow)
+        self.contributions = SQLiteContributionRepository(uow)
+        self.valuations = SQLiteValuationRepository(uow)
+        self.ledger = SQLiteLedgerRepository(uow)
+        self.authorization = None  # ACL adapter is intentionally not inferred from candidate mappings.
+        self.locks = SQLiteLockRepository(uow)
 
 
 class SQLiteReadRepositoryBundle:
