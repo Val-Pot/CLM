@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "repository": "Val-Pot/CLM",
+  "branch": "physical/mysql-design",
+  "scope": "sqlite_ci_reference",
+  "production_mcp": {
+    "implemented": false,
+    "allowlist": [],
+    "reason": "The repository contract explicitly keeps production MCP exposure empty until transport, authentication, application composition, and per-operation security gates are accepted."
+  },
+  "application_surfaces": [
+    {
+      "id": "clm_contribution_lifecycle_ci",
+      "builder": "tools/command_layer/clm_contribution_lifecycle_application.py:build_clm_contribution_lifecycle_ci_application",
+      "commands": [
+        {"name": "contribution_input.create_own", "permission": "contribution_input.create_own", "subject_scope": "own_participant"},
+        {"name": "contribution_input.verify", "permission": "contribution_input.verify", "subject_scope": "project"},
+        {"name": "acceptance.decide", "permission": "acceptance.decide", "subject_scope": "project"},
+        {"name": "contribution.recognize", "permission": "contribution.recognize", "subject_scope": "project"},
+        {"name": "valuation.create", "permission": "valuation.create", "subject_scope": "project"},
+        {"name": "evidence.attach_own", "permission": "evidence.attach_own", "subject_scope": "own_participant"},
+        {"name": "evidence.upload.register", "permission": "evidence.upload", "subject_scope": "project"},
+        {"name": "measurement.evidence.attach", "permission": "measurement.evidence.attach", "subject_scope": "project"},
+        {"name": "ledger.adjust", "permission": "ledger.adjust", "subject_scope": "project"}
+      ],
+      "queries": [
+        {"name": "contribution_input.list_own", "permission": "contribution_input.view_own", "visibility": "own_participant"},
+        {"name": "contribution_input.list_project", "permission": "contribution_input.view_project", "visibility": "project"},
+        {"name": "review.list_project", "permission": "contribution.review.view", "visibility": "project"},
+        {"name": "measurement.list_project", "permission": "measurement.view", "visibility": "project"},
+        {"name": "contribution.list_project", "permission": "contribution.review.view", "visibility": "project"},
+        {"name": "ledger.list_own", "permission": "ledger.view_own", "visibility": "own_participant"},
+        {"name": "ledger.list_project", "permission": "ledger.view_project", "visibility": "project"},
+        {"name": "ledger.balance_own", "permission": "ledger.view_own", "visibility": "own_participant"},
+        {"name": "ledger.balance_project", "permission": "ledger.view_project", "visibility": "project"}
+      ]
+    },
+    {
+      "id": "agreement_draft_ci",
+      "builder": "tools/command_layer/agreement_draft_application.py:build_agreement_draft_ci_application",
+      "commands": [
+        {"name": "agreement.create", "permission": "agreement.create", "subject_scope": "project"},
+        {"name": "agreement.party.add", "permission": "agreement.edit_draft", "subject_scope": "project"},
+        {"name": "agreement.party.remove", "permission": "agreement.edit_draft", "subject_scope": "project"},
+        {"name": "agreement.version.create_draft", "permission": "agreement.edit_draft", "subject_scope": "project"}
+      ],
+      "queries": []
+    }
+  ],
+  "isolation_contract": {
+    "project_anchor_required": true,
+    "actor_identity_source": "trusted_principal_resolver",
+    "command_authorization": "server_resolved_project_membership_and_grants",
+    "query_authorization": "server_resolved_query_access_before_read_only_session",
+    "cross_project_operation_matrix": "pending",
+    "per_operation_negative_tests": "pending",
+    "notes": [
+      "The inventory describes CI composition surfaces, not production MCP tools.",
+      "A registered operation is not considered exhaustively cross-project tested merely because its handler contains a project predicate.",
+      "Agreement draft composition is a separate CI builder and is not implicitly included in the contribution lifecycle builder."
+    ]
+  },
+  "counts": {
+    "ci_command_operations": 13,
+    "ci_query_operations": 9,
+    "production_mcp_tools": 0
+  }
+}
