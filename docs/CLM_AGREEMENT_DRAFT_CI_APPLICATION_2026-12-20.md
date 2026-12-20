@@ -15,7 +15,7 @@ The module `tools/command_layer/agreement_draft_application.py` exposes four com
 | `agreement.party.remove` | `agreement.edit_draft` | Removes a party only while the Agreement remains draft and has no non-draft version |
 | `agreement.version.create_draft` | `agreement.edit_draft` | Creates the next sequential DRAFT AgreementVersion |
 
-All commands receive Project scope and trusted ActorContext through the existing dispatcher. Agreement mutations acquire the Project anchor and Agreement resource lock. The handler checks that the Agreement belongs to the request Project.
+All commands receive Project scope and trusted ActorContext through the existing dispatcher. Agreement mutations acquire the existing Project anchor lock. The current shared lock catalogue has no Agreement resource type, so no unsupported lock type is introduced. The handler checks that the Agreement belongs to the request Project; project-anchor serialization is the CI reference's write-order boundary.
 
 ## Invariants
 
