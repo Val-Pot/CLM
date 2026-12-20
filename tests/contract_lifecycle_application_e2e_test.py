@@ -10,6 +10,7 @@ from tools.command_layer.core import (
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH,
+    REPAYMENT_POLICY_CONFIGURE,
     WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
     INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
     build_contract_lifecycle_ci_application,
@@ -148,6 +149,10 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             ((rule_id, input_id) for input_id in self.inputs),
         )
         self.db.commit()
+        self.founder(REPAYMENT_POLICY_CONFIGURE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
+        })
         self.founder(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         with self.assertRaises(CommandError):
             self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
@@ -157,7 +162,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
     def test_full_founder_executor_contract_and_four_repayments(self):
         self.grants[self.founder_user].update({
             WORK_ITEM_CREATE, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
-            OBLIGATION_CREATE, INCOME_RECORD,
+            REPAYMENT_POLICY_CONFIGURE, OBLIGATION_CREATE, INCOME_RECORD,
             REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
         })
         self.grants[self.executor_user].update({WORK_LOG_RECORD, SETTLEMENT_CONFIRM})
@@ -192,7 +197,6 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "agreement_id": self.agreement, "agreement_version_id": self.version,
             "obligation_id": self.obligation, "executor_participant_id": self.executor_pp,
             "source_contribution_input_ids": list(self.inputs),
-            "currency": "TST", "principal": "1000.00",
         })
         for i in range(4):
             event_id, allocation_id, settlement_id = uid(70+i), uid(80+i), uid(90+i)
@@ -204,7 +208,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.founder(REPAYMENT_ALLOCATE, {
                 "agreement_id": self.agreement, "obligation_id": self.obligation,
                 "income_event_id": event_id, "allocation_id": allocation_id,
-                "settlement_id": settlement_id, "rate": "0.50",
+                "settlement_id": settlement_id,
             })
             self.founder(SETTLEMENT_CONFIRM, {
                 "agreement_id": self.agreement, "settlement_id": settlement_id,
