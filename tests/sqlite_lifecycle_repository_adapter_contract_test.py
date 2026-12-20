@@ -124,6 +124,39 @@ class LifecycleRepositoryAdapterTests(unittest.TestCase):
             "SELECT COUNT(*) FROM contribution_ledger_entries WHERE project_id=?", (self.project,)
         ).fetchone()[0], 1)
 
+    def test_handler_boundary_contains_no_direct_sql(self):
+        root = Path(__file__).resolve().parents[1] / "tools" / "command_layer"
+        for filename in ("contribution_review.py", "contribution_recognition.py", "ledger_posting.py"):
+            source = (root / filename).read_text(encoding="utf-8")
+            self.assertNotIn(".execute(", source, filename)
+            self.assertNotIn("SELECT ", source, filename)
+            self.assertNotIn("INSERT INTO ", source, filename)
+            self.assertNotIn("UPDATE ", source, filename)
+
+    def test_write_bundle_rollback_keeps_business_and_audit_writes_atomic(self):
+        review_id = uid(30)
+        uow = SQLiteUnitOfWork(self.db)
+        with uow:
+            bundle = SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            bundle.reviews.create_verification({
+                "id": review_id, "input_id": self.input_id, "result": "VERIFIED",
+                "reviewer_participant_id": self.participant, "reviewer_user_id": self.user,
+                "recorded_at": NOW, "comment": None, "supersedes_id": None,
+            })
+            bundle.audit.append_event({
+                "id": uid(31), "workspace_id": self.workspace, "project_id": self.project,
+                "actor_user_id": self.user, "action_code": "TEST_REVIEW",
+                "object_type": "VerificationRecord", "object_id": review_id,
+                "occurred_at": NOW, "result": "SUCCESS", "delegation_id": None,
+            })
+            # No commit: UnitOfWork must roll both writes back together.
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM verification_records WHERE verification_record_id=?", (review_id,)
+        ).fetchone()[0], 0)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM audit_events WHERE object_id=?", (review_id,)
+        ).fetchone()[0], 0)
+
     def test_read_ports_expose_no_mutations_and_are_project_scoped(self):
         # Build through the write adapter, then open a separate read-only session.
         uow = SQLiteUnitOfWork(self.db)
