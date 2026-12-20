@@ -87,7 +87,7 @@ class ContributionInputCompositionE2ETests(unittest.TestCase):
             query_access_resolver=query_access,
             lock_backend_factory=lambda uow: _NoopLocks(),
             audit_event_id_factory=lambda: f.audit_id,
-            id_factory=iter((f.input_id, f.assignment_id, f.value_a)).__next__,
+            id_factory=iter((f.input_id, f.assignment_id, bytes.fromhex("0000000000007000800000000000000c"))).__next__,
             clock=lambda: "2026-12-20T09:00:00.000000Z",
         )
 
@@ -135,7 +135,7 @@ class ContributionInputCompositionE2ETests(unittest.TestCase):
             ),
             lock_backend_factory=lambda uow: _NoopLocks(),
             audit_event_id_factory=lambda: b"invalid-id",
-            id_factory=iter((f.input_id, f.assignment_id, f.value_a)).__next__,
+            id_factory=iter((f.input_id, f.assignment_id, bytes.fromhex("0000000000007000800000000000000c"))).__next__,
             clock=lambda: "2026-12-20T09:00:00.000000Z",
         )
         with self.assertRaises(CommandError):
