@@ -22,6 +22,7 @@ from .query import QueryAccessFacts, QueryDefinition, ReadModel
 from .sqlite_contract_economics import SQLiteContractEconomicsRepository
 from .contribution_review import CreateVerificationRecord, DecideAcceptance, ReviewRecordCreated, write_review_record_audit
 from .contribution_recognition import RecognizeContribution, ContributionRecognized, write_recognition_audit
+from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
 
 class _ContractLifecycleReadRepositoryBundleFactory:
@@ -36,6 +37,9 @@ class _ContractLifecycleReadRepositoryBundleFactory:
 
         def fetch_all(self, sql, parameters=()):
             return self._session.fetch_all(sql, parameters)
+
+    def for_write(self, unit_of_work):
+        return SQLiteDomainRepositoryBundleFactory().for_write(unit_of_work)
 
     def for_read(self, session):
         return self.Bundle(session)
@@ -962,7 +966,9 @@ def build_contract_lifecycle_ci_application(
     recognize = RecognizeContractWork(RecognizeContribution(
         id_factory=id_factory, clock=clock,
     ))
+    repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
     base = build_agreement_draft_ci_application(
+        repository_bundle_factory=repository_bundle_factory,
         unit_of_work_factory=unit_of_work_factory,
         read_only_session_factory=read_only_session_factory,
         authorization_resolver=authorization_resolver,
@@ -992,7 +998,8 @@ def build_contract_lifecycle_ci_application(
         if isinstance(result, AgreementMutation):
             from .agreement_draft_application import _write_audit as write_agreement_audit
             return write_agreement_audit(
-                context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
+                context, result, repository_bundle_factory=repository_bundle_factory,
+                audit_event_id_factory=audit_event_id_factory, clock=clock,
             )
         if isinstance(result, ReviewRecordCreated):
             return write_review_record_audit(
@@ -1007,7 +1014,8 @@ def build_contract_lifecycle_ci_application(
                 result.action_code, result.object_type, result.object_id, result.agreement_id,
             )
             return _write_audit(
-                context, mutation, audit_event_id_factory=audit_event_id_factory, clock=clock,
+                context, mutation, repository_bundle_factory=repository_bundle_factory,
+                audit_event_id_factory=audit_event_id_factory, clock=clock,
             )
         raise CommandError("INTERNAL_ERROR", "no audit writer for contract command result")
 

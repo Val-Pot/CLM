@@ -199,8 +199,10 @@ class LedgerPostingService:
             for rule_id in rule_ids
         )
 
-    def _balance_id(self, uow, code):
-        row = uow.execute("SELECT balance_type_id,status FROM balance_types WHERE code=?", (code,)).fetchone()
+    def _balance_id(self, context, code):
+        if context.repositories is None:
+            raise CommandError("INTERNAL_ERROR", "Ledger repository bundle is required")
+        row = context.repositories.ledger.get_balance_type_by_code(code)
         if row is None or row[1] != "ACTIVE":
             raise CommandError("DOMAIN_INVARIANT", "configured BalanceType is missing or inactive")
         return row[0]
@@ -215,9 +217,10 @@ class LedgerPostingService:
                       balance_type_id, value_kind, value, unit_or_currency, source_reference,
                       value_scale, reason=None, occurred_at=None):
         entry_type = self._entry_type(entry_type_code)
-        balance = context.unit_of_work.execute(
-            "SELECT code FROM balance_types WHERE balance_type_id=?", (balance_type_id,)
-        ).fetchone()
+        if context.repositories is None:
+            raise CommandError("INTERNAL_ERROR", "Ledger repository bundle is required")
+        ledger_repo = context.repositories.ledger
+        balance = ledger_repo.get_balance_type_code(balance_type_id)
         if (balance is None or balance[0] not in entry_type.allowed_balance_type_codes
                 or value_kind not in entry_type.allowed_value_kinds):
             raise CommandError("DOMAIN_INVARIANT", "EntryType is incompatible with BalanceType/value kind")
@@ -225,27 +228,23 @@ class LedgerPostingService:
         entry_id = self._new_id()
         now = self._clock()
         if value_kind == "QUANTITY":
-            context.unit_of_work.execute(
-                """INSERT INTO contribution_ledger_entries
-                   (ledger_entry_id,project_id,project_participant_id,contribution_id,entry_type,
-                    balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,
-                    source_reference,reason,created_by_user_id)
-                   VALUES(?,?,?,?,?,?,?, ?,NULL,NULL,?,?,?, ?,?)""",
-                (entry_id, context.project_id, participant_id, contribution_id, entry_type_code,
-                 balance_type_id, str(signed), unit_or_currency, occurred_at or now, now,
-                 source_reference, reason, context.actor.actor_user_id),
-            )
+            ledger_repo.post_entry({
+                "id": entry_id, "project_id": context.project_id, "participant_id": participant_id,
+                "contribution_id": contribution_id, "entry_type": entry_type_code,
+                "balance_type_id": balance_type_id, "quantity": str(signed), "unit": unit_or_currency,
+                "amount": None, "currency": None, "occurred_at": occurred_at or now,
+                "recorded_at": now, "source_reference": source_reference, "reason": reason,
+                "created_by_user_id": context.actor.actor_user_id,
+            })
         elif value_kind == "AMOUNT":
-            context.unit_of_work.execute(
-                """INSERT INTO contribution_ledger_entries
-                   (ledger_entry_id,project_id,project_participant_id,contribution_id,entry_type,
-                    balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,
-                    source_reference,reason,created_by_user_id)
-                   VALUES(?,?,?,?,?,?,NULL,NULL,?,?, ?,?,?,?,?)""",
-                (entry_id, context.project_id, participant_id, contribution_id, entry_type_code,
-                 balance_type_id, str(signed), unit_or_currency, occurred_at or now, now,
-                 source_reference, reason, context.actor.actor_user_id),
-            )
+            ledger_repo.post_entry({
+                "id": entry_id, "project_id": context.project_id, "participant_id": participant_id,
+                "contribution_id": contribution_id, "entry_type": entry_type_code,
+                "balance_type_id": balance_type_id, "quantity": None, "unit": None,
+                "amount": str(signed), "currency": unit_or_currency, "occurred_at": occurred_at or now,
+                "recorded_at": now, "source_reference": source_reference, "reason": reason,
+                "created_by_user_id": context.actor.actor_user_id,
+            })
         else:
             raise CommandError("DOMAIN_INVARIANT", "unsupported ledger value kind")
         return entry_id
@@ -253,33 +252,18 @@ class LedgerPostingService:
     def reverse_for_supersession(self, context, contribution_id, reason):
         """Reverse current postings only where the old source rule says REVERSE."""
         _context(context)
-        uow = context.unit_of_work
-        source_rows = uow.execute(
-            """SELECT DISTINCT COALESCE((
-                          SELECT ra.agreement_contribution_rule_id
-                          FROM contribution_input_rule_assignments ra
-                          WHERE ra.project_id=i.project_id
-                            AND ra.contribution_input_id=i.contribution_input_id
-                            AND NOT EXISTS (
-                              SELECT 1 FROM contribution_input_rule_assignments nx
-                              WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
-                            )
-                          LIMIT 1
-                        ),i.agreement_contribution_rule_id)
-               FROM contribution_sources cs
-               JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
-               WHERE cs.contribution_id=?""", (contribution_id,)
-        ).fetchall()
+        if context.repositories is None:
+            raise CommandError("INTERNAL_ERROR", "Ledger repository bundle is required")
+        ledger_repo = context.repositories.ledger
+        source_rows = ledger_repo.list_contribution_source_rule_ids(contribution_id)
         reverse_rule_ids = set()
         for (rule_id,) in source_rows:
             rule = self.config.rules.get(rule_id)
             if rule is None:
+                if rule_id is None:
+                    continue
                 prefix_check = f"CLMPOST:{contribution_id.hex()}:"
-                posted = uow.execute(
-                    """SELECT source_reference FROM contribution_ledger_entries
-                       WHERE contribution_id=? AND source_reference LIKE ?""",
-                    (contribution_id, prefix_check + "%"),
-                ).fetchall()
+                posted = ledger_repo.list_posted_source_references(contribution_id, prefix_check)
                 if any(
                     len(parts := row[0].split(":")) >= 6
                     and parts[0] == "CLMPOST"
@@ -295,12 +279,7 @@ class LedgerPostingService:
         if not reverse_rule_ids:
             return ()
         prefix = f"CLMPOST:{contribution_id.hex()}:"
-        base_rows = uow.execute(
-            """SELECT ledger_entry_id,source_reference
-               FROM contribution_ledger_entries
-               WHERE contribution_id=? AND source_reference LIKE ?
-               ORDER BY ledger_entry_id""", (contribution_id, prefix + "%")
-        ).fetchall()
+        base_rows = ledger_repo.list_posting_entries(contribution_id, prefix)
         effective_ids = []
         for base_id, source_reference in base_rows:
             parts = source_reference.split(":")
@@ -314,10 +293,7 @@ class LedgerPostingService:
                 continue
             current_id = base_id
             while True:
-                correction = uow.execute(
-                    "SELECT replacement_entry_id FROM contribution_ledger_corrections WHERE source_entry_id=?",
-                    (current_id,),
-                ).fetchone()
+                correction = ledger_repo.get_correction_replacement(current_id)
                 if correction is None or correction[0] is None:
                     break
                 current_id = correction[0]
@@ -336,31 +312,13 @@ class LedgerPostingService:
         _context(context)
         contribution_id = _id(contribution_id, "contribution_id")
         uow = context.unit_of_work
-        contribution = uow.execute(
-            """SELECT project_id,project_participant_id,status,supersedes_contribution_id
-               FROM contributions WHERE contribution_id=?""", (contribution_id,)
-        ).fetchone()
+        if context.repositories is None:
+            raise CommandError("INTERNAL_ERROR", "Ledger repository bundle is required")
+        ledger_repo = context.repositories.ledger
+        contribution = ledger_repo.get_contribution_for_posting(contribution_id)
         if contribution is None or contribution[0] != context.project_id or contribution[2] != "ACTIVE":
             raise CommandError("DOMAIN_INVARIANT", "posting requires an active Contribution in this Project")
-        sources = uow.execute(
-            """SELECT cs.contribution_source_id,cs.allocated_value,cs.unit,
-                      COALESCE((
-                          SELECT ra.agreement_contribution_rule_id
-                          FROM contribution_input_rule_assignments ra
-                          WHERE ra.project_id=i.project_id
-                            AND ra.contribution_input_id=i.contribution_input_id
-                            AND NOT EXISTS (
-                              SELECT 1 FROM contribution_input_rule_assignments nx
-                              WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
-                            )
-                          LIMIT 1
-                        ),i.agreement_contribution_rule_id),i.occurred_at,v.value_role
-               FROM contribution_sources cs
-               JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
-               LEFT JOIN contribution_input_values v
-                 ON v.contribution_input_value_id=cs.contribution_input_value_id
-               WHERE cs.contribution_id=? ORDER BY cs.contribution_source_id""", (contribution_id,)
-        ).fetchall()
+        sources = ledger_repo.list_posting_sources(contribution_id)
         if not sources:
             raise CommandError("DOMAIN_INVARIANT", "posting requires ContributionSources")
         rule_ids = {row[3] for row in sources}
@@ -377,7 +335,7 @@ class LedgerPostingService:
                 continue
             if contribution[3] is not None and rule.supersession_mode == "CARRY_FORWARD":
                 continue
-            balance_id = self._balance_id(uow, rule.balance_type_code)
+            balance_id = self._balance_id(context, rule.balance_type_code)
             entry_type = self._entry_type(rule.entry_type_code)
             if rule.mode == "SOURCE":
                 if allocation is None or source_unit is None:
@@ -394,12 +352,9 @@ class LedgerPostingService:
                 if len(rule_ids) != 1:
                     raise CommandError("DOMAIN_INVARIANT", "VALUATION posting requires a single applicable AgreementContributionRule")
                 if valuation_cache is None:
-                    valuation_cache = uow.execute(
-                        """SELECT amount,currency_or_unit,status FROM contribution_valuations
-                           WHERE contribution_id=? AND status='ACTIVE' AND currency_or_unit=?
-                           ORDER BY valued_at DESC""",
-                        (contribution_id, rule.unit_or_currency),
-                    ).fetchall()
+                    valuation_cache = ledger_repo.list_active_valuations_for_posting(
+                        contribution_id, rule.unit_or_currency,
+                    )
                 if len(valuation_cache) != 1:
                     raise CommandError("DOMAIN_INVARIANT", "VALUATION posting requires exactly one active ContributionValuation")
                 amount, currency, status = valuation_cache[0]
@@ -410,10 +365,9 @@ class LedgerPostingService:
         # Replay protection is independent of config version: a rule may produce
         # only one effective posting identity for a Contribution. Historical
         # corrections use CLMREV/CLMREPL references and do not satisfy this check.
-        existing_refs = uow.execute(
-            "SELECT source_reference FROM contribution_ledger_entries WHERE contribution_id=? AND source_reference LIKE ?",
-            (contribution_id, f"CLMPOST:{contribution_id.hex()}:%"),
-        ).fetchall()
+        existing_refs = ledger_repo.list_posted_source_references(
+            contribution_id, f"CLMPOST:{contribution_id.hex()}:",
+        )
         existing_rule_ids = set()
         for (reference,) in existing_refs:
             parts = reference.split(":")
@@ -443,25 +397,18 @@ class LedgerPostingService:
 
     def _reverse(self, context, source_entry_id, *, reason, replacement_value=None):
         uow = context.unit_of_work
-        source = uow.execute(
-            """SELECT project_id,project_participant_id,contribution_id,entry_type,balance_type_id,
-                      quantity,unit,amount,currency,occurred_at
-               FROM contribution_ledger_entries WHERE ledger_entry_id=?""", (source_entry_id,)
-        ).fetchone()
+        if context.repositories is None:
+            raise CommandError("INTERNAL_ERROR", "Ledger repository bundle is required")
+        ledger_repo = context.repositories.ledger
+        source = ledger_repo.get_entry_for_correction(source_entry_id)
         if source is None or source[0] != context.project_id:
             raise CommandError("NOT_FOUND", "LedgerEntry was not found in this Project")
-        prior = uow.execute(
-            "SELECT source_entry_id,replacement_entry_id FROM contribution_ledger_corrections WHERE source_entry_id=?",
-            (source_entry_id,),
-        ).fetchone()
+        prior = ledger_repo.get_correction_for_source(source_entry_id)
         if prior is not None:
             raise CommandError("STATE_CONFLICT", "LedgerEntry has already been corrected")
         # A reversal leg is never an effective source. An original or current replacement is.
-        is_reversal = uow.execute(
-            "SELECT 1 FROM contribution_ledger_corrections WHERE reversal_entry_id=?",
-            (source_entry_id,),
-        ).fetchone()
-        if is_reversal is not None:
+        is_reversal = ledger_repo.is_reversal_entry(source_entry_id)
+        if is_reversal:
             raise CommandError("STATE_CONFLICT", "a reversal leg cannot be corrected")
         entry_type = self._entry_type(source[3])
         reverse_code = entry_type.reversal_code
@@ -492,14 +439,12 @@ class LedgerPostingService:
                 reason=reason, occurred_at=source[9],
             )
         correction_id = self._new_id()
-        uow.execute(
-            """INSERT INTO contribution_ledger_corrections
-               (ledger_correction_id,project_id,source_entry_id,reversal_entry_id,
-                replacement_entry_id,reason,created_by_user_id,created_at)
-               VALUES(?,?,?,?,?,?,?,?)""",
-            (correction_id, context.project_id, source_entry_id, reversal_id,
-             replacement_id, reason, context.actor.actor_user_id, self._clock()),
-        )
+        ledger_repo.create_correction({
+            "id": correction_id, "project_id": context.project_id,
+            "source_entry_id": source_entry_id, "reversal_entry_id": reversal_id,
+            "replacement_entry_id": replacement_id, "reason": reason,
+            "created_by_user_id": context.actor.actor_user_id, "created_at": self._clock(),
+        })
         return LedgerCorrectionResult(correction_id, source_entry_id, reversal_id, replacement_id)
 
     def correct(self, context, payload):
@@ -512,15 +457,9 @@ class LedgerPostingService:
 
     def reverse_for_withdrawal(self, context, contribution_id, reason):
         _context(context)
-        rows = context.unit_of_work.execute(
-            """SELECT e.ledger_entry_id
-               FROM contribution_ledger_entries e
-               WHERE e.contribution_id=? AND NOT EXISTS (
-                 SELECT 1 FROM contribution_ledger_corrections c
-                 WHERE c.source_entry_id=e.ledger_entry_id OR c.reversal_entry_id=e.ledger_entry_id
-               )
-               ORDER BY e.ledger_entry_id""", (contribution_id,)
-        ).fetchall()
+        if context.repositories is None:
+            raise CommandError("INTERNAL_ERROR", "Ledger repository bundle is required")
+        rows = context.repositories.ledger.list_unreversed_contribution_entries(contribution_id)
         results = []
         for (entry_id,) in rows:
             results.append(self._reverse(context, entry_id, reason=reason))
@@ -531,17 +470,14 @@ def write_ledger_correction_audit(context, result, *, audit_event_id_factory, cl
     _context(context)
     if not isinstance(result, LedgerCorrectionResult):
         raise CommandError("INTERNAL_ERROR", "LedgerCorrection result is invalid")
-    workspace = context.unit_of_work.execute(
-        "SELECT workspace_id FROM projects WHERE project_id=?", (context.project_id,)
-    ).fetchone()
-    if workspace is None:
-        raise CommandError("NOT_FOUND", "Project was not found")
-    context.unit_of_work.execute(
-        """INSERT INTO audit_events
-           (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-            object_type,object_id,occurred_at,result,delegation_id,context_reference)
-           VALUES(?,?,?,?,?,'LedgerCorrection',?,?,'SUCCESS',NULL,?)""",
-        (audit_event_id_factory(), workspace[0], context.project_id,
-         context.actor.actor_user_id, "LEDGER_CORRECTION_CREATED",
-         result.correction_id, clock(), result.source_entry_id.hex()),
-    )
+    if context.repositories is None:
+        raise CommandError("INTERNAL_ERROR", "Audit repository bundle is required")
+    workspace_id = context.repositories.projects.get_workspace_id(context.project_id)
+    context.repositories.audit.append_event({
+        "id": audit_event_id_factory(), "workspace_id": workspace_id,
+        "project_id": context.project_id, "actor_user_id": context.actor.actor_user_id,
+        "action_code": "LEDGER_CORRECTION_CREATED", "object_type": "LedgerCorrection",
+        "object_id": result.correction_id, "occurred_at": clock(),
+        "result": "SUCCESS", "delegation_id": None,
+        "context_reference": result.source_entry_id.hex(),
+    })

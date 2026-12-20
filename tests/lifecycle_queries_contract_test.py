@@ -14,10 +14,79 @@ def uid(n):
 
 
 class Repo:
+    """Port-shaped test double; SQL is confined to these repository fixtures."""
     def __init__(self, connection):
         self.connection = connection
+        self.session = self
+        self.memberships = self
+        self.reviews = self
+        self.contributions = self
+        self.valuations = self
+        self.ledger = self
+
     def fetch_all(self, sql, parameters=()):
         return self.connection.execute(sql, parameters).fetchall()
+
+    def get_active_participant(self, project_id, user_id):
+        return self.connection.execute(
+            "SELECT project_participant_id FROM project_participants WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL",
+            (project_id, user_id)).fetchone()
+
+    def list_project_reviews(self, project_id, filters):
+        return tuple(self.connection.execute(
+            """SELECT 'VERIFICATION',v.verification_record_id,v.contribution_input_id,v.result,
+                      v.record_status,v.verified_by_participant_id,v.verified_by_user_id,v.verified_at,
+                      v.comment,v.supersedes_verification_id,NULL
+               FROM verification_records v JOIN contribution_inputs i ON i.contribution_input_id=v.contribution_input_id
+               WHERE i.project_id=?
+               UNION ALL
+               SELECT 'ACCEPTANCE',a.acceptance_id,a.contribution_input_id,a.decision,a.record_status,
+                      a.decided_by_participant_id,a.decided_by_user_id,a.decided_at,a.comment,
+                      a.supersedes_acceptance_id,a.parameters_json
+               FROM acceptances a JOIN contribution_inputs i ON i.contribution_input_id=a.contribution_input_id
+               WHERE i.project_id=? ORDER BY 8,2""", (project_id, project_id)).fetchall())
+
+    def list_project_contributions(self, project_id, filters):
+        return tuple(self.connection.execute(
+            "SELECT contribution_id,project_participant_id,contribution_type_id,recognized_at,status,created_at,supersedes_contribution_id FROM contributions WHERE project_id=? ORDER BY recognized_at,contribution_id",
+            (project_id,)).fetchall())
+
+    def list_sources(self, project_id, contribution_ids):
+        if not contribution_ids: return ()
+        marks=",".join("?" for _ in contribution_ids)
+        return tuple(self.connection.execute(
+            f"""SELECT cs.contribution_source_id,cs.contribution_id,cs.contribution_input_id,cs.contribution_input_value_id,
+                       cs.allocated_value,cs.unit,cs.source_role,cs.shared_result_allocation_line_id
+                FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
+                WHERE c.project_id=? AND cs.contribution_id IN ({marks}) ORDER BY cs.contribution_id,cs.contribution_source_id""",
+            (project_id,*contribution_ids)).fetchall())
+
+    def list_contribution_valuations(self, project_id, contribution_ids):
+        if not contribution_ids: return ()
+        marks=",".join("?" for _ in contribution_ids)
+        return tuple(self.connection.execute(
+            f"""SELECT v.contribution_valuation_id,v.contribution_id,v.amount,v.currency_or_unit,v.valuation_basis,
+                       v.valued_at,v.agreement_version_id,v.created_by_user_id,v.status,v.supersedes_valuation_id
+                FROM contribution_valuations v JOIN contributions c ON c.contribution_id=v.contribution_id
+                WHERE c.project_id=? AND v.contribution_id IN ({marks}) ORDER BY v.valued_at,v.contribution_valuation_id""",
+            (project_id,*contribution_ids)).fetchall())
+
+    def _ledger_rows(self, project_id, participant_id=None):
+        sql="""SELECT e.ledger_entry_id,e.project_participant_id,e.contribution_id,e.entry_type,e.balance_type_id,
+                      e.quantity,e.unit,e.amount,e.currency,e.occurred_at,e.recorded_at,e.source_reference,e.reason,bt.code,bt.name
+               FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id
+               WHERE e.project_id=?"""
+        params=(project_id,)
+        if participant_id is not None:
+            sql+=" AND e.project_participant_id=?"; params+=(participant_id,)
+        sql+=" ORDER BY e.occurred_at,e.recorded_at,e.ledger_entry_id"
+        return tuple(self.connection.execute(sql,params).fetchall())
+
+    def list_project_entries(self, project_id, filters):
+        return self._ledger_rows(project_id)
+
+    def list_own_entries(self, project_id, participant_id, filters):
+        return self._ledger_rows(project_id, participant_id)
 
 
 class LifecycleReadModelTests(unittest.TestCase):

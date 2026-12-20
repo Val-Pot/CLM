@@ -65,12 +65,13 @@
     },
     {
       "id": "repositories",
-      "status": "CI_GENERIC_SQL_WRAPPERS",
+      "status": "PARTIAL_DOMAIN_PORTS_AND_SQL_WRAPPERS",
       "evidence": [
         "tools/command_layer/repositories.py"
       ],
       "gaps": [
-        "domain-operation repository ports",
+        "remaining domain-operation port adoption for other vertical slices",
+        "Authorization and Lock adapters",
         "production implementations"
       ]
     },
@@ -227,19 +228,26 @@
     },
     {
       "id": "domain_repository_ports",
-      "status": "PARTIAL_SQLITE_ADAPTERS_IMPLEMENTED_NOT_ADOPTED",
+      "status": "PARTIAL_SQLITE_ADAPTERS_AND_FOUR_LIFECYCLE_PORTS_ADOPTED",
       "evidence": [
         "tools/command_layer/domain_ports.py",
         "tools/command_layer/sqlite_domain_repositories.py",
-        "tests/sqlite_domain_repository_adapter_contract_test.py"
+        "tests/sqlite_domain_repository_adapter_contract_test.py",
+        "tests/sqlite_lifecycle_repository_adapter_contract_test.py",
+        "tools/command_layer/agreement_draft_application.py",
+        "tools/command_layer/contribution_review.py",
+        "tools/command_layer/contribution_recognition.py",
+        "tools/command_layer/ledger_posting.py",
+        "tools/command_layer/lifecycle_queries.py",
+        "docs/CLM_AGREEMENT_DRAFT_DOMAIN_PORTS_2026-12-20.md",
+        "docs/CLM_DOMAIN_REPOSITORY_PORTS_AND_RUNTIME_COMPOSITION_2026-12-20.md"
       ],
       "gaps": [
-        "complete implementations for Review, Agreement, Contribution, Valuation, Ledger, Authorization and Lock ports",
-        "migrate ContributionInput command/query handlers and audit writer to domain ports",
-        "adapter contract tests for every implemented port",
+        "AuthorizationRepository and LockRepository SQLite adapters",
+        "migrate remaining SQL-backed command/query vertical slices",
         "production adapter"
       ],
-      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence and Audit subsets. Bundles are intentionally partial and expose unimplemented ports as None; they are not valid complete bundles. Existing handlers remain SQL-backed and are not migrated."
+      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence, Agreement, Review, Contribution, Valuation, Ledger and Audit. Agreement and Review/Contribution/Valuation/Ledger lifecycle command handlers and corresponding read models use domain ports. Read-only lifecycle adapters expose no write methods. Authorization and Lock adapters remain unimplemented; other application slices still include legacy SQL paths. The full SQLite CI validation workflow, including the new lifecycle adapter and command contracts, passed on PR #9. SQLite is a CI reference only."
     },
     {
       "id": "runtime_composition_contract",
@@ -259,7 +267,7 @@
   ],
   "required_order": [
     "complete_sqlite_domain_repository_bundle",
-    "migrate_one_vertical_slice_to_domain_ports",
+    "migrate_remaining_vertical_slices_to_domain_ports",
     "production_neutral_composition_and_identity_adapter",
     "production_persistence_adapter_in_separately_authorized_stage",
     "file_storage_and_outbox_backends",
