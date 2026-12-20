@@ -35,8 +35,14 @@ def _decimal(value, label, *, positive=False, scale=None):
     if scale is not None:
         if not isinstance(scale, int) or isinstance(scale, bool) or not 0 <= scale <= 18:
             raise CommandError("DOMAIN_INVARIANT", "configured decimal scale must be between 0 and 18")
-        normalized = result.normalize() if result else Decimal(0)
-        actual_scale = max(0, -normalized.as_tuple().exponent)
+        parts = result.as_tuple()
+        trailing_zeros = 0
+        if result:
+            for digit in reversed(parts.digits):
+                if digit != 0:
+                    break
+                trailing_zeros += 1
+        actual_scale = max(0, -parts.exponent - trailing_zeros)
         if actual_scale > scale:
             raise CommandError("DOMAIN_INVARIANT", f"{label} exceeds configured scale {scale}")
         return Decimal(format(result, f".{scale}f"))
@@ -67,7 +73,7 @@ class EntryTypeDefinition:
     def __post_init__(self):
         _text(self.code, "EntryType code", 32)
         _text(self.reversal_code, "reversal EntryType code", 32)
-        if self.direction not in (-1, 1):
+        if isinstance(self.direction, bool) or self.direction not in (-1, 1):
             raise ValueError("EntryType direction must be -1 or +1")
         balances = frozenset(self.allowed_balance_type_codes)
         kinds = frozenset(self.allowed_value_kinds)
