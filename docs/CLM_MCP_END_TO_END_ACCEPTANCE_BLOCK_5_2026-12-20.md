@@ -2,7 +2,7 @@
 
 Date: 2026-12-20  
 Branch: `physical/mysql-design`  
-Status: acceptance suite added; CI execution is pending.
+Status: acceptance suite implemented; GitHub Actions acceptance and SQLite reference runs passed.
 
 ## 1. Purpose and boundary
 
@@ -66,7 +66,7 @@ No OAuth provider is selected in this block. No MySQL/DDL/migration work is incl
 
 ## 5. Execution record
 
-The test code and workflow step are committed before the CI result is recorded. The final acceptance status must be updated from the actual GitHub Actions result; a green result is not assumed from the presence of tests.
+The initial run #690 exposed a test-harness lifecycle defect: the SDK Streamable HTTP session manager may only be started once per server instance. The acceptance helper was corrected to create a fresh CI server/application per MCP client while retaining the same Core fixture. The subsequent run passed.
 
 | Check | Status |
 |---|---|
