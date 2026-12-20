@@ -276,6 +276,11 @@ class AcceptContractWork:
         party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may accept contract work")
+        executor_party = context.unit_of_work.execute(
+            """SELECT project_participant_id FROM agreement_parties
+               WHERE project_id=? AND agreement_id=? AND party_role='EXECUTOR'""",
+            (context.project_id, agreement_id),
+        ).fetchone()
         row = context.unit_of_work.execute(
             """SELECT ci.project_participant_id,ci.status,wl.work_log_id
                FROM contribution_inputs ci JOIN work_logs wl
@@ -287,8 +292,8 @@ class AcceptContractWork:
                ORDER BY wl.created_at DESC LIMIT 1""",
             (context.project_id, input_id, agreement_id),
         ).fetchone()
-        if row is None:
-            raise CommandError("DOMAIN_INVARIANT", "work must be logged against this Agreement before acceptance")
+        if row is None or executor_party is None or row[0] != executor_party[0]:
+            raise CommandError("DOMAIN_INVARIANT", "accepted work must be logged by the Agreement Executor")
         if row[1] not in ("SUBMITTED", "IN_REVIEW", "ACCEPTED"):
             raise CommandError("DOMAIN_INVARIANT", "ContributionInput cannot be accepted in its current state")
         if context.unit_of_work.execute(
@@ -443,6 +448,9 @@ class AllocateRepaymentAndCreateSettlement:
 
 
 class ConfirmContractSettlement:
+    def __init__(self, clock):
+        self.clock = clock
+
     def __call__(self, context, payload):
         if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "settlement_id"}:
             raise CommandError("INVALID_REQUEST", "invalid Settlement confirmation payload")
@@ -467,7 +475,7 @@ class ConfirmContractSettlement:
         adapter.confirm_settlement(
             settlement_id=settlement_id, party_role=party[1],
             actor_user_id=context.actor.actor_user_id,
-            confirmed_at=context.unit_of_work.execute("SELECT 1").fetchone() and "CI_CLOCK",
+            confirmed_at=self.clock(),
         )
         return ContractMutation(SETTLEMENT_CONFIRM, "SETTLEMENT", settlement_id, agreement_id)
 
@@ -477,7 +485,16 @@ def _project_lock(payload, actor, project_id):
 
 
 def _agreement_lock(payload, actor, project_id):
-    return LockPlan.build([project_id], {"Agreement": [_id(payload, "agreement_id")]})
+    resources = {"Agreement": [_id(payload, "agreement_id")]}
+    if isinstance(payload, Mapping) and isinstance(payload.get("work_item_id"), bytes):
+        resources["WorkItem"] = [payload["work_item_id"]]
+    if isinstance(payload, Mapping) and isinstance(payload.get("contribution_input_id"), bytes):
+        resources["ContributionInput"] = [payload["contribution_input_id"]]
+    if isinstance(payload, Mapping) and isinstance(payload.get("obligation_id"), bytes):
+        resources["CompensationObligation"] = [payload["obligation_id"]]
+    if isinstance(payload, Mapping) and isinstance(payload.get("settlement_id"), bytes):
+        resources["Settlement"] = [payload["settlement_id"]]
+    return LockPlan.build([project_id], resources)
 
 
 def _version_lock(payload, actor, project_id):
@@ -509,7 +526,7 @@ def build_contract_lifecycle_ci_application(
         CommandDefinition(OBLIGATION_CREATE, OBLIGATION_CREATE, _version_lock, CreateCompensationObligation()),
         CommandDefinition(INCOME_RECORD, INCOME_RECORD, _project_lock, RecordProjectIncome()),
         CommandDefinition(REPAYMENT_ALLOCATE, REPAYMENT_ALLOCATE, _agreement_lock, AllocateRepaymentAndCreateSettlement()),
-        CommandDefinition(SETTLEMENT_CONFIRM, SETTLEMENT_CONFIRM, _agreement_lock, ConfirmContractSettlement()),
+        CommandDefinition(SETTLEMENT_CONFIRM, SETTLEMENT_CONFIRM, _agreement_lock, ConfirmContractSettlement(clock)),
     )
 
     def audit_writer(context, result):
