@@ -74,7 +74,7 @@ The new CI upload boundary:
 
 A cleanup failure is surfaced with the staged key for operator handling. **A durable orphan-cleanup outbox/reconciler is not yet implemented**; this remains an operational gap and must be resolved before production storage is connected. The CI fake is not a production adapter.
 
-The registration callback contract is deliberately narrow: it must own a short atomic metadata + AuditEvent transaction and derive owner_user_id from the trusted Actor. The current CI stage does not yet implement that transactional registration command or binary delivery. No storage I/O belongs inside a retryable DB transaction.
+The registration callback contract is deliberately narrow: it owns a short atomic metadata + AuditEvent transaction and derives owner_user_id from the trusted Actor. That transactional registration command is implemented and covered by CI. Production binary delivery is not implemented. No storage I/O belongs inside a retryable DB transaction.
 
 Binary content still requires a separate evidence.view authorization check and parent visibility on every request; short-lived links may be issued only after those checks.
 ## 5. Attachment and content-access boundaries
