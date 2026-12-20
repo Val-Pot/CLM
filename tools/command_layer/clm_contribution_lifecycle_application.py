@@ -6,6 +6,8 @@ No role grants, production transport, or production MCP tools are inferred.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from .application import CIApplication, build_ci_application
 from .core import CommandDefinition, CommandError, LockPlan
 from .contribution_review import (
@@ -30,6 +32,7 @@ from .ledger_posting import (
     LedgerPostingService, LedgerCorrectionResult,
     ledger_correction_lock_plan, write_ledger_correction_audit,
 )
+from .contribution_input import ContributionInputCreated, write_contribution_input_audit
 from .contribution_input_application import (
     CREATE_OWN, OWN_QUERY, PROJECT_QUERY,
     build_contribution_input_ci_application,
@@ -46,7 +49,7 @@ LEDGER_ADJUST = "ledger.adjust"
 
 
 def _required_id(payload, field):
-    value = payload.get(field) if isinstance(payload, dict) else None
+    value = payload.get(field) if isinstance(payload, Mapping) else None
     if not isinstance(value, bytes) or len(value) != 16:
         raise CommandError("INVALID_REQUEST", f"{field} must be a 16-byte identifier")
     return value
@@ -64,7 +67,6 @@ def _evidence_lock(payload, actor, project_id):
         [project_id],
         {
             "ContributionInput": [_required_id(payload, "contribution_input_id")],
-            "Evidence": [_required_id(payload, "evidence_id")],
         },
     )
 
@@ -74,7 +76,6 @@ def _measurement_evidence_lock(payload, actor, project_id):
         [project_id],
         {
             "MeasurementRecord": [_required_id(payload, "measurement_record_id")],
-            "Evidence": [_required_id(payload, "evidence_id")],
         },
     )
 
@@ -127,6 +128,10 @@ def build_clm_contribution_lifecycle_ci_application(
     )
 
     def audit_writer(context, result):
+        if isinstance(result, ContributionInputCreated):
+            return write_contribution_input_audit(
+                context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
+            )
         if isinstance(result, ReviewRecordCreated):
             return write_review_record_audit(
                 context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
