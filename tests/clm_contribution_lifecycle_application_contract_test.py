@@ -109,6 +109,7 @@ class CLMContributionLifecycleCompositionTests(unittest.TestCase):
             parent_visible=lambda *args: False,
             measurement_attachable=lambda *args: False,
             ledger_posting_service=posting,
+            upload_receipt_validator=lambda receipt: False,
         )
         with self.assertRaises(Exception):
             app.command_registry.get("agreement.create")
