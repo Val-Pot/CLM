@@ -4,6 +4,8 @@ from contextlib import contextmanager
 from tools.command_layer.clm_contribution_lifecycle_application import (
     VERIFY, ACCEPT, RECOGNIZE, VALUATION, EVIDENCE_ATTACH,
     MEASUREMENT_EVIDENCE_ATTACH, LEDGER_ADJUST, EVIDENCE_UPLOAD,
+    REVIEW_QUERY, MEASUREMENT_QUERY, CONTRIBUTION_QUERY,
+    LEDGER_OWN_QUERY, LEDGER_PROJECT_QUERY,
     build_clm_contribution_lifecycle_ci_application,
 )
 from tools.command_layer.contribution_input_application import CREATE_OWN, OWN_QUERY, PROJECT_QUERY
@@ -84,8 +86,15 @@ class CLMContributionLifecycleCompositionTests(unittest.TestCase):
             {CREATE_OWN, VERIFY, ACCEPT, RECOGNIZE, VALUATION,
              EVIDENCE_ATTACH, EVIDENCE_UPLOAD, MEASUREMENT_EVIDENCE_ATTACH, LEDGER_ADJUST},
         )
-        app.query_registry.get(OWN_QUERY)
-        app.query_registry.get(PROJECT_QUERY)
+        self.assertEqual(
+            {OWN_QUERY, PROJECT_QUERY, REVIEW_QUERY, MEASUREMENT_QUERY,
+             CONTRIBUTION_QUERY, LEDGER_OWN_QUERY, LEDGER_PROJECT_QUERY},
+            {OWN_QUERY, PROJECT_QUERY, REVIEW_QUERY, MEASUREMENT_QUERY,
+             CONTRIBUTION_QUERY, LEDGER_OWN_QUERY, LEDGER_PROJECT_QUERY},
+        )
+        for query_name in (OWN_QUERY, PROJECT_QUERY, REVIEW_QUERY, MEASUREMENT_QUERY,
+                           CONTRIBUTION_QUERY, LEDGER_OWN_QUERY, LEDGER_PROJECT_QUERY):
+            app.query_registry.get(query_name)
 
     def test_unregistered_command_families_remain_denied(self):
         posting = LedgerPostingService(
