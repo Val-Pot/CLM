@@ -58,6 +58,17 @@ class ApplicationArchitectureInventoryTests(unittest.TestCase):
         self.assertLess(order.index("one_end_to_end_vertical_slice"), order.index("web_and_mcp_and_messaging_adapters"))
         self.assertLess(order.index("web_and_mcp_and_messaging_adapters"), order.index("frontends"))
 
+    def test_repository_ports_and_runtime_contract_are_recorded_without_claiming_migration(self):
+        components = {item["id"]: item for item in self.inventory["components"]}
+        ports = components["domain_repository_ports"]
+        runtime = components["runtime_composition_contract"]
+        self.assertEqual(ports["status"], "PROTOCOL_CATALOGUE_DEFINED_NOT_ADOPTED")
+        self.assertEqual(runtime["status"], "EXPLICIT_NEUTRAL_CONTRACT_CI_TESTED")
+        self.assertIn("handler migration", " ".join(ports["gaps"]))
+        self.assertTrue((ROOT / "tools/command_layer/domain_ports.py").is_file())
+        self.assertTrue((ROOT / "tools/command_layer/runtime.py").is_file())
+        self.assertTrue((ROOT / "docs/CLM_DOMAIN_REPOSITORY_PORTS_AND_RUNTIME_COMPOSITION_2026-12-20.md").is_file())
+
     def test_missing_channel_and_frontend_implementations_are_not_misreported_as_present(self):
         components = {item["id"]: item for item in self.inventory["components"]}
         self.assertEqual(components["whatsapp_telegram_sms"]["status"], "NOT_IMPLEMENTED")
