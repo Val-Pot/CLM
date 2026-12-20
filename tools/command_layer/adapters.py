@@ -71,7 +71,15 @@ def _envelope(payload: object, expected: set[str], label: str) -> Mapping[str, o
 
 
 def _application_error(error: CommandError) -> dict[str, object]:
-    return {"ok": False, "error": {"code": error.code, "message": error.message}}
+    """Map application failures to stable, non-sensitive adapter responses."""
+    descriptions = {
+        "FORBIDDEN": "Request is not authorized",
+        "INVALID_REQUEST": "Request is invalid",
+        "STATE_CONFLICT": "Request conflicts with the current state",
+        "INTERNAL_ERROR": "Application operation failed",
+    }
+    code = error.code if error.code in descriptions else "INTERNAL_ERROR"
+    return {"ok": False, "error": {"code": code, "message": descriptions[code]}}
 
 
 class _AdapterBase:
