@@ -214,7 +214,7 @@ class CreateAgreementDraftVersion:
 
 
 def _write_audit(context, result, *, audit_event_id_factory, clock):
-    repo = _AgreementRepository(context)
+    repo = _AgreementRepository(context.unit_of_work)
     workspace = repo.fetch_one(
         "SELECT workspace_id FROM projects WHERE project_id=?",
         (context.project_id,),
