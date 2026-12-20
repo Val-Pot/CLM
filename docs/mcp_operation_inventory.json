@@ -171,5 +171,34 @@
       "denied_command_skips_success_audit_callback"
     ],
     "durable_rejected_attempt_audit": false
+  },
+  "transaction_integrity_contract": {
+    "audit_document": "docs/COMMAND_TRANSACTION_INTEGRITY_AUDIT.md",
+    "executable_tests": [
+      "tests/command_layer_core_test.py",
+      "tests/contribution_input_create_own_contract_test.py",
+      "tests/evidence_registration_contract_test.py",
+      "tests/evidence_upload_boundary_contract_test.py",
+      "tests/contribution_recognition_command_contract_test.py",
+      "tests/contribution_review_command_contract_test.py",
+      "tests/project_decision_application_contract_test.py",
+      "tests/project_decision_mutation_reference_test.py",
+      "tests/ledger_posting_correction_contract_test.py"
+    ],
+    "coverage": [
+      "shared_unit_of_work_handler_and_audit_rollback",
+      "deferred_constraint_commit_failure_rollback",
+      "contribution_input_and_audit_atomicity",
+      "evidence_metadata_and_audit_atomicity_with_storage_compensation",
+      "recognition_sources_valuation_and_ledger_atomicity",
+      "review_record_supersession_and_audit_atomicity",
+      "project_decision_snapshot_idempotency_history_and_audit_atomicity",
+      "ledger_reversal_replacement_correction_and_audit_atomicity",
+      "contribution_supersession_and_withdrawal_rollback"
+    ],
+    "sqlite_ci_reference_only": true,
+    "mysql_innodb_concurrency_proven": false,
+    "distributed_storage_acid": false,
+    "durable_rejected_attempt_audit": false
   }
 }
