@@ -13,6 +13,7 @@ from pathlib import Path
 import sqlite3
 import unittest
 import uuid
+from unittest.mock import Mock
 
 import httpx2
 from mcp import Client
@@ -204,9 +205,7 @@ class MCPEndToEndAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_missing_invalid_scope_and_unmapped_identity_fail_before_core(self):
-        self.fixture.command_endpoint.handle = unittest.mock.Mock(
-            wraps=self.fixture.command_endpoint.handle
-        )
+        self.fixture.command_endpoint.handle = Mock(wraps=self.fixture.command_endpoint.handle)
         async with httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=self.app),
             base_url="http://127.0.0.1",
