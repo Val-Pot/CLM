@@ -496,51 +496,42 @@ def write_recognition_audit(context, result, *, audit_event_id_factory, clock):
     _ensure_context(context)
     if not isinstance(result, (ContributionRecognized, ContributionWithdrawn)):
         raise CommandError("INTERNAL_ERROR", "recognition result is invalid")
-    workspace = context.unit_of_work.execute(
-        "SELECT workspace_id FROM projects WHERE project_id=?", (context.project_id,)
-    ).fetchone()
-    if workspace is None:
-        raise CommandError("NOT_FOUND", "Project was not found")
+    if context.repositories is None:
+        raise CommandError("INTERNAL_ERROR", "Audit repository bundle is required")
+    workspace_id = context.repositories.projects.get_workspace_id(context.project_id)
     action = "CONTRIBUTION_RECOGNIZED" if isinstance(result, ContributionRecognized) else "CONTRIBUTION_WITHDRAWN"
-    object_id = result.contribution_id
-    context.unit_of_work.execute(
-        """INSERT INTO audit_events
-           (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-            object_type,object_id,occurred_at,result,delegation_id,context_reference)
-           VALUES(?,?,?,?,?,?,?,?,'SUCCESS',NULL,?)""",
-        (audit_event_id_factory(), workspace[0], context.project_id,
-         context.actor.actor_user_id, action, "Contribution", object_id, clock(),
-         result.reason if isinstance(result, ContributionWithdrawn) else None),
-    )
+    context.repositories.audit.append_event({
+        "id": audit_event_id_factory(), "workspace_id": workspace_id,
+        "project_id": context.project_id, "actor_user_id": context.actor.actor_user_id,
+        "action_code": action, "object_type": "Contribution",
+        "object_id": result.contribution_id, "occurred_at": clock(),
+        "result": "SUCCESS", "delegation_id": None,
+        "context_reference": result.reason if isinstance(result, ContributionWithdrawn) else None,
+    })
     if isinstance(result, ContributionRecognized) and result.initial_valuation_id is not None:
-        context.unit_of_work.execute(
-            """INSERT INTO audit_events
-               (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-                object_type,object_id,occurred_at,result,delegation_id,context_reference)
-               VALUES(?,?,?,?,?,'ContributionValuation',?,?,'SUCCESS',NULL,?)""",
-            (audit_event_id_factory(), workspace[0], context.project_id,
-             context.actor.actor_user_id, "CONTRIBUTION_VALUATION_CREATED",
-             result.initial_valuation_id, clock(), "created atomically by contribution.recognize"),
-        )
+        context.repositories.audit.append_event({
+            "id": audit_event_id_factory(), "workspace_id": workspace_id,
+            "project_id": context.project_id, "actor_user_id": context.actor.actor_user_id,
+            "action_code": "CONTRIBUTION_VALUATION_CREATED",
+            "object_type": "ContributionValuation", "object_id": result.initial_valuation_id,
+            "occurred_at": clock(), "result": "SUCCESS", "delegation_id": None,
+            "context_reference": "created atomically by contribution.recognize",
+        })
 
 
 def write_valuation_audit(context, result, *, audit_event_id_factory, clock):
     _ensure_context(context)
     if not isinstance(result, (ValuationCreated, ValuationWithdrawn)):
         raise CommandError("INTERNAL_ERROR", "valuation result is invalid")
-    workspace = context.unit_of_work.execute(
-        "SELECT workspace_id FROM projects WHERE project_id=?", (context.project_id,)
-    ).fetchone()
-    if workspace is None:
-        raise CommandError("NOT_FOUND", "Project was not found")
+    if context.repositories is None:
+        raise CommandError("INTERNAL_ERROR", "Audit repository bundle is required")
+    workspace_id = context.repositories.projects.get_workspace_id(context.project_id)
     action = "CONTRIBUTION_VALUATION_CREATED" if isinstance(result, ValuationCreated) else "CONTRIBUTION_VALUATION_WITHDRAWN"
-    object_id = result.contribution_valuation_id
-    context.unit_of_work.execute(
-        """INSERT INTO audit_events
-           (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-            object_type,object_id,occurred_at,result,delegation_id,context_reference)
-           VALUES(?,?,?,?,?,?,?,?,'SUCCESS',NULL,?)""",
-        (audit_event_id_factory(), workspace[0], context.project_id,
-         context.actor.actor_user_id, action, "ContributionValuation", object_id, clock(),
-         result.reason if isinstance(result, ValuationWithdrawn) else None),
-    )
+    context.repositories.audit.append_event({
+        "id": audit_event_id_factory(), "workspace_id": workspace_id,
+        "project_id": context.project_id, "actor_user_id": context.actor.actor_user_id,
+        "action_code": action, "object_type": "ContributionValuation",
+        "object_id": result.contribution_valuation_id, "occurred_at": clock(),
+        "result": "SUCCESS", "delegation_id": None,
+        "context_reference": result.reason if isinstance(result, ValuationWithdrawn) else None,
+    })
