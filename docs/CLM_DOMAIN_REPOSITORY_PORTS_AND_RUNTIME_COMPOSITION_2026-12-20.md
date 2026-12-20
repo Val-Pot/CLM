@@ -119,7 +119,7 @@ A port's existence does not make an operation production-ready. For each operati
 | Domain repository protocol catalogue | Defined |
 | Write/read bundle contracts | Defined |
 | RepositoryBundleFactory contract | Defined |
-| Concrete SQLite domain repository bundle | Partial; all listed domain adapters except Authorization are present. SQLite Lock adapter validates Project/resource targets under the already-open SQLite write transaction. |
+| Concrete SQLite domain repository bundle | SQLite CI adapters are present for the listed ports, including Authorization and Lock; remaining unrelated vertical slices are not migrated. |
 | Migration of current handlers to domain ports | Review, Contribution, Valuation and Ledger lifecycle handlers and their read models are migrated; other SQL-backed handlers remain outside this tranche. |
 | Production persistence adapter | Not implemented |
 | Trusted identity resolver interface | Defined |
@@ -139,8 +139,9 @@ A port's existence does not make an operation production-ready. For each operati
 - [x] Ports and runtime have no database-driver dependency.
 - [x] Review, Contribution, Valuation and Ledger lifecycle handlers migrated to repository ports.
 - [x] Concrete SQLite reference adapters and read-only projections implemented for those four lifecycle ports.
-- [ ] Authorization adapter and remaining SQL-backed handlers migrated/implemented.
+- [x] SQLite CI Authorization adapter resolves only explicitly approved ACL grants and rechecks persisted delegation use.
 - [x] SQLite CI Lock adapter validates Project anchors and typed resource targets; SQLite BEGIN IMMEDIATE remains a coarse database-writer lock, not row-level or production locking.
+- [ ] Remaining SQL-backed handlers migrated to domain ports.
 - [ ] Production persistence and identity adapters implemented.
 - [ ] Production transport deployed.
 
@@ -169,7 +170,7 @@ Contract tests cover the four write ports, read-only capability separation, hand
 
 ## 10. SQLite lock adapter — CI reference only
 
-The write bundle now exposes `SQLiteLockRepository`. It validates Project anchors and typed resource targets against the canonical SQLite fixture while the command UnitOfWork is active. The actual SQLite exclusion remains the adapter's existing `BEGIN IMMEDIATE`; the port methods do not claim row-level locks and do not emulate production `SELECT ... FOR UPDATE`. A contract test covers valid targets, missing targets and unknown resource types. Authorization remains deliberately unimplemented: candidate ACL role mappings must not be treated as approved grants.
+The write bundle now exposes `SQLiteLockRepository`. It validates Project anchors and typed resource targets against the canonical SQLite fixture while the command UnitOfWork is active. The actual SQLite exclusion remains the adapter's existing `BEGIN IMMEDIATE`; the port methods do not claim row-level locks and do not emulate production `SELECT ... FOR UPDATE`. A contract test covers valid targets, missing targets and unknown resource types. At that point Authorization was deliberately unimplemented; Section 11 records the subsequent adapter. Candidate ACL role mappings must not be treated as approved grants.
 
 
 ## 11. SQLite authorization adapter — CI reference only
