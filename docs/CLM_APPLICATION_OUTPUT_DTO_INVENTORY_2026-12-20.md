@@ -243,3 +243,21 @@ CI evidence:
 - Workflow integration and end-to-end query tests commit `37e791a353b901ffa01e7ba0c96e0d02e3a8bbe0`; Run #558 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50601969160.
 
 This is still a SQLite CI reference. The fixture's permission resolver is test-only and is not a production ACL adapter. No public DTO, MCP tool, production allow-list entry or production runtime implementation was added.
+
+## 14. Own ContributionInput creation reference
+
+Added the separate `contribution_input.create_own` CI command reference, sharing the validated registration path for initial ProfileAssignment and typed InputValues while deriving the target ProjectParticipant exclusively from the trusted Actor and requested Project.
+
+Boundary checks:
+- client-supplied `project_participant_id` is rejected; the handler resolves the Actor's own active ProjectParticipant inside the command UnitOfWork;
+- the CommandDefinition requires exact `contribution_input.create_own` permission and does not allow Delegation;
+- actual Actor is stored as `submitted_by_user_id`;
+- Input, initial ProfileAssignment, typed InputValues and success AuditEvent commit atomically;
+- self-command audit action is `CONTRIBUTION_INPUT_CREATED`, with no delegation reference;
+- inactive participation, missing permission and audit failure are covered by tests.
+
+CI evidence:
+- Handler commit `8517f271ff62fbc07b2234fc22b124dcc0c49cd1`; Run #559 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602125722.
+- Test/workflow commit `2ea3fdd98c31c19fb33ce6746d2377af3ca585b8`; Run #560 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50602172610.
+
+This remains SQLite CI reference code only. No production runtime or MCP allow-list change was made.
