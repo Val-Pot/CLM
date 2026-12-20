@@ -33,6 +33,7 @@ Scope: SQLite CI reference only. This record does not approve MySQL DDL, product
 8. Correction uses the fixed `ledger.adjust` permission. Founder does not receive it implicitly; Observer has no write permission.
 9. BalanceType catalog governance remains platform-owned. No catalog-management command is introduced in this CI stage.
 10. This stage may extend SQLite CI schema and tests only. It must not create or modify MySQL DDL, migrations, seeds, production API, or MCP allow-lists.
+11. For LP-08, the CI server-owned posting rule uses `REVERSE_AND_REPOST` or `CARRY_FORWARD`. The former reverses current effective predecessor postings and posts the successor; the latter retains the predecessor effect and suppresses duplicate successor posting. Clients cannot select this behavior.
 
 ## Deferred technical details
 
