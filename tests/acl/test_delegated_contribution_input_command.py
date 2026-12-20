@@ -90,7 +90,9 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
              "ACTIVE", NOW, None, "CI-only fixture", self.delegator),
         )
         self.db.commit()
-        self._id_values = iter((self.new_input, self.assignment_id, self.audit_id))
+        self._id_values = iter((
+            self.new_input, self.assignment_id, self.audit_id, uid(16), uid(17),
+        ))
         self.handler = CreateContributionInputForOther(
             id_factory=lambda: next(self._id_values), clock=lambda: NOW,
         )
@@ -280,6 +282,61 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
             self.delegate, "CONTRIBUTION_INPUT_CREATED_FOR_OTHER",
             "ContributionInput", self.new_input, self.delegation, "SUCCESS",
         ))
+
+    def test_command_persists_typed_input_values_with_exact_decimal_text(self):
+        self.dispatch(self.request(values=[
+            {
+                "value": "1.2500", "value_role": "EFFORT",
+                "unit": "HOUR", "currency_code": None,
+            },
+            {
+                "value": "125.75", "value_role": "MONETARY_AMOUNT",
+                "unit": None, "currency_code": "MAD",
+            },
+        ]))
+        rows = self.db.execute(
+            """SELECT value,unit,value_role,currency_code
+               FROM contribution_input_values
+               WHERE contribution_input_id=?
+               ORDER BY value_role""",
+            (self.new_input,),
+        ).fetchall()
+        self.assertEqual(
+            rows,
+            [
+                ("1.2500", "HOUR", "EFFORT", None),
+                ("125.75", None, "MONETARY_AMOUNT", "MAD"),
+            ],
+        )
+
+    def test_invalid_input_value_payloads_are_rejected_before_any_insert(self):
+        invalid_values = [
+            [{"value": 1.25, "value_role": "EFFORT", "unit": "HOUR", "currency_code": None}],
+            [{"value": "NaN", "value_role": "EFFORT", "unit": "HOUR", "currency_code": None}],
+            [{"value": "1", "value_role": "UNKNOWN", "unit": "HOUR", "currency_code": None}],
+            [{"value": "1", "value_role": "EFFORT", "unit": "UNIT", "currency_code": None}],
+            [{"value": "1", "value_role": "MONETARY_AMOUNT", "unit": "MAD", "currency_code": None}],
+            [{"value": "1", "value_role": "EFFORT", "unit": None, "currency_code": None}],
+            [{"value": "1", "value_role": "EFFORT", "unit": "HOUR", "currency_code": "USD"}],
+            [{"value": "1", "value_role": "EFFORT", "unit": "NOPE", "currency_code": None}],
+            [{"value": "1", "value_role": "EFFORT", "unit": "HOUR", "currency_code": None, "extra": True}],
+        ]
+        for values in invalid_values:
+            with self.subTest(values=values):
+                with self.assertRaises(CommandError):
+                    self.dispatch(self.request(values=values))
+                self.assertEqual(
+                    self.db.execute("SELECT COUNT(*) FROM contribution_inputs").fetchone()[0],
+                    0,
+                )
+                self.assertEqual(
+                    self.db.execute("SELECT COUNT(*) FROM contribution_input_values").fetchone()[0],
+                    0,
+                )
+                self.assertEqual(
+                    self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0],
+                    0,
+                )
 
     def test_initial_assignment_uses_latest_effective_profile_not_future_version(self):
         effective_version = uid(14)
