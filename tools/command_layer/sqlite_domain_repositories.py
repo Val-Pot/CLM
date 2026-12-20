@@ -548,12 +548,12 @@ class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
         if filters: raise CommandError("INVALID_REQUEST","unsupported Ledger filters")
         return tuple(self._all("""SELECT ledger_entry_id,project_participant_id,contribution_id,entry_type,
             balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,reason,bt.code,bt.name
-            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id WHERE project_id=? ORDER BY occurred_at,recorded_at,ledger_entry_id""",(project_id,)))
+            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id WHERE e.project_id=? ORDER BY e.occurred_at,e.recorded_at,e.ledger_entry_id""",(project_id,)))
     def list_own_entries(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported Ledger filters")
         return tuple(self._all("""SELECT ledger_entry_id,project_participant_id,contribution_id,entry_type,
-            balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,reason
-            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id WHERE project_id=? AND project_participant_id=?
+            balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,reason,bt.code,bt.name
+            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id WHERE e.project_id=? AND e.project_participant_id=?
             ORDER BY occurred_at,recorded_at,ledger_entry_id""",(project_id,participant_id)))
     def calculate_balances(self, project_id: bytes, participant_id: bytes | None, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported balance filters")
