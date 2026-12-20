@@ -140,6 +140,8 @@ jobs:
         run: PYTHONPATH=. python3 tests/evidence_attach_own_contract_test.py -v
       - name: Run Evidence upload validation and staging boundary contracts
         run: PYTHONPATH=. python3 tests/evidence_upload_boundary_contract_test.py -v
+      - name: Run Evidence registration transaction contracts
+        run: PYTHONPATH=. python3 tests/evidence_registration_contract_test.py -v
       - name: Run ProjectDecision mutation CI reference contracts
         run: PYTHONPATH=. python3 tests/project_decision_mutation_reference_test.py -v
       - name: Run Project lifecycle command tests
