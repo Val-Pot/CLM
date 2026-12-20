@@ -25,6 +25,11 @@ Registered queries:
 
 - `contribution_input.list_own`
 - `contribution_input.list_project`
+- `review.list_project` — Verification and Acceptance history
+- `measurement.list_project`
+- `contribution.list_project` — Contribution sources and valuation history
+- `ledger.list_own`
+- `ledger.list_project`
 
 Each command has a fixed permission code and a server-owned lock-plan
 resolver. The shared dispatcher applies the same project anchor, authorization,
@@ -52,6 +57,11 @@ WorkItem/WorkLog, profile lifecycle, Delegation lifecycle, review-stage reads,
 Ledger/Balance reads, and audit read/export remain outside this composition.
 
 ## Tests
+
+`tests/lifecycle_queries_contract_test.py` executes the review, measurement,
+contribution/source/valuation and own/project ledger read models against SQLite.
+The project ledger query returns immutable entry history and does not invent a
+balance aggregation or direction semantics.
 
 `tests/clm_contribution_lifecycle_application_contract_test.py` verifies
 that all nine implemented commands and both existing queries are registered
