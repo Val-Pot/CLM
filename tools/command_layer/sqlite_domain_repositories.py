@@ -760,15 +760,15 @@ class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
              record.get("replacement_entry_id"),record["reason"],record["created_by_user_id"],record["created_at"]))
     def list_project_entries(self, project_id: bytes, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported Ledger filters")
-        return tuple(self._all("""SELECT ledger_entry_id,project_participant_id,contribution_id,entry_type,
-            balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,reason,bt.code,bt.name
+        return tuple(self._all("""SELECT e.ledger_entry_id,e.project_participant_id,e.contribution_id,e.entry_type,
+            e.balance_type_id,e.quantity,e.unit,e.amount,e.currency,e.occurred_at,e.recorded_at,e.source_reference,e.reason,bt.code,bt.name
             FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id WHERE e.project_id=? ORDER BY e.occurred_at,e.recorded_at,e.ledger_entry_id""",(project_id,)))
     def list_own_entries(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported Ledger filters")
         return tuple(self._all("""SELECT ledger_entry_id,project_participant_id,contribution_id,entry_type,
             balance_type_id,quantity,unit,amount,currency,occurred_at,recorded_at,source_reference,reason,bt.code,bt.name
             FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id WHERE e.project_id=? AND e.project_participant_id=?
-            ORDER BY occurred_at,recorded_at,ledger_entry_id""",(project_id,participant_id)))
+            ORDER BY e.occurred_at,e.recorded_at,e.ledger_entry_id""",(project_id,participant_id)))
     def calculate_balances(self, project_id: bytes, participant_id: bytes | None, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported balance filters")
         sql="""SELECT project_participant_id,balance_type_id,COALESCE(SUM(quantity),0),unit,
