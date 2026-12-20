@@ -27,6 +27,7 @@ EXPECTED_TOOLS = {
     "clm.agreement.close",
     "clm.contract.configure_repayment_policy",
     "clm.work_item.create",
+    "clm.work_item.complete",
     "clm.work_log.record",
     "clm.work.verify",
     "clm.work.accept",
