@@ -4,37 +4,220 @@
   "scope": "SQLite CI reference only; not a production API, not a production MCP allow-list, not a MySQL implementation.",
   "catalogue": "docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md",
   "entries": [
-    {"id":"contribution_input.create_own","kind":"command","status":"implemented_ci_reference","source":"tools/command_layer/contribution_input.py","symbol":"CreateContributionInputForSelf","notes":"Creates Input, initial profile assignment, typed values and audit atomically; now registered in concrete ContributionInput CI application slice."},
-    {"id":"contribution_input.create_for_other","kind":"command","status":"implemented_ci_reference","source":"tools/command_layer/contribution_input.py","symbol":"CreateContributionInputForOther","notes":"Delegated create path; exact delegation checks are separate."},
-    {"id":"contribution_input.list_own","kind":"query","status":"implemented_ci_reference","source":"tools/command_layer/contribution_input_query.py","symbol":"read_own_contribution_inputs","notes":"Own active participation visibility; minimized read model; registered in concrete ContributionInput CI application slice."},
-    {"id":"contribution_input.list_project","kind":"query","status":"implemented_ci_reference","source":"tools/command_layer/contribution_input_query.py","symbol":"read_project_contribution_inputs","notes":"Project-scoped independent query authorization; registered in concrete ContributionInput CI application slice."},
-    {"id":"contribution_input.verify","kind":"command","status":"implemented_ci_reference","source":"tools/command_layer/contribution_review.py","symbol":"CreateVerificationRecord","notes":"Versioned verification record; not acceptance."},
-    {"id":"acceptance.decide","kind":"command","status":"implemented_ci_reference","source":"tools/command_layer/contribution_review.py","symbol":"DecideAcceptance","notes":"Versioned acceptance decision; self-acceptance denied."},
-    {"id":"contribution.recognize","kind":"command","status":"implemented_ci_reference","source":"tools/command_layer/contribution_recognition.py","symbol":"RecognizeContribution","notes":"Accepted basis and applicable rule; can invoke ledger posting atomically."},
-    {"id":"contribution.withdraw","kind":"command","status":"implemented_ci_reference","source":"tools/command_layer/contribution_recognition.py","symbol":"ContributionWithdrawn","notes":"Withdrawal and current effective posting reversal."},
-    {"id":"valuation.create","kind":"command","status":"implemented_ci_reference","source":"tools/command_layer/contribution_recognition.py","symbol":"CreateContributionValuation","notes":"Conditional valuation reference."},
-    {"id":"evidence.attach_own","kind":"command","status":"implemented_ci_reference","source":"tools/command_layer/evidence.py","symbol":"AttachEvidenceToOwnInput","notes":"Own Input and Evidence only; atomic audit."},
-    {"id":"evidence.upload.register","kind":"command","status":"implemented_ci_reference","source":"tools/command_layer/evidence_registration.py","symbol":"RegisterEvidenceUpload","notes":"Trusted sealed UploadReceipt registration."},
-    {"id":"evidence.upload.coordinate","kind":"service","status":"implemented_ci_reference","source":"tools/command_layer/evidence_upload.py","symbol":"EvidenceUploadCoordinator","notes":"Upload boundary and storage provider contract; not a public transport command."},
-    {"id":"measurement.evidence.attach","kind":"command","status":"implemented_ci_reference","source":"tools/command_layer/measurement_evidence.py","symbol":"AttachEvidenceToMeasurement","notes":"Measurement parent access and separate binary access capability."},
-    {"id":"ledger.posting","kind":"service","status":"implemented_ci_reference","source":"tools/command_layer/ledger_posting.py","symbol":"LedgerPostingService","notes":"Server-owned posting config; not raw client LedgerEntry CRUD."},
-    {"id":"ledger.adjust","kind":"command_support","status":"implemented_ci_reference","source":"tools/command_layer/ledger_posting.py","symbol":"LedgerCorrectionResult","notes":"Mandatory reversal and optional replacement correction protocol."},
-    {"id":"delegation.policy","kind":"policy","status":"implemented_ci_reference","source":"tools/command_layer/delegation_policy.py","symbol":"DelegationPolicy","notes":"Policy validation/use support; does not establish complete create/revoke/view/list command surface."},
-    {"id":"acl.role_resolution","kind":"policy","status":"implemented_ci_reference","source":"tools/command_layer/role_permissions.py","symbol":"ApprovedRolePermissionResolver","notes":"Resolver over approved mapping; not proof that all production grants are seeded."},
-    {"id":"project.decision.create_view_supersede_acknowledge","kind":"command_query","status":"implemented_ci_reference_tests","source":"tests/project_decision_command_query_contract_test.py","symbol":"ProjectDecision","notes":"CI reference contracts and mutation tests; no unified application bootstrap registry evidenced."},
-    {"id":"workspace_project_agreement_operations","kind":"command_query","status":"not_implemented_in_inventory","source":"docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md","symbol":"Candidate MVP catalogue","notes":"Catalogued operations lack a verified centralized application registry mapping in this audit."},
-    {"id":"work_item_worklog_operations","kind":"command_query","status":"not_implemented_in_inventory","source":"docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md","symbol":"Candidate MVP catalogue","notes":"Operational work handlers/queries not established by current command_layer module inventory."},
-    {"id":"profile_publish_reassign_operations","kind":"command_query","status":"not_implemented_in_inventory","source":"docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md","symbol":"Candidate MVP catalogue","notes":"Profile read/publish/reassignment application handlers not established by current module inventory."},
-    {"id":"agreement_party_rule_operations","kind":"command_query","status":"not_implemented_in_inventory","source":"docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md","symbol":"Candidate MVP catalogue","notes":"Agreement and AgreementParty lifecycle handlers not established by current module inventory."},
-    {"id":"delegation_lifecycle_queries","kind":"query","status":"policy_only_or_read_gap","source":"tools/command_layer/delegation_policy.py","symbol":"DelegationPolicy","notes":"Create/revoke/list/view lifecycle endpoints are not established by policy module alone."},
-    {"id":"review_stage_read_queries","kind":"query","status":"read_policy_gap","source":"docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md","symbol":"Candidate MVP catalogue","notes":"Measurement, Verification, Acceptance, Contribution and Valuation read visibility remains incomplete."},
-    {"id":"ledger_read_balance_queries","kind":"query","status":"read_policy_gap","source":"docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md","symbol":"Candidate MVP catalogue","notes":"Ledger and derived Balance read policies/handlers not established."},
-    {"id":"audit_read_export","kind":"command_query","status":"not_implemented_in_inventory","source":"docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md","symbol":"Candidate MVP catalogue","notes":"Audit read/export handlers not established by current module inventory."}
+    {
+      "id": "contribution_input.create_own",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/contribution_input.py",
+      "symbol": "CreateContributionInputForSelf",
+      "notes": "Creates Input, initial profile assignment, typed values and audit atomically; now registered in concrete ContributionInput CI application slice. Included in the composed CLM contribution lifecycle CI application."
+    },
+    {
+      "id": "contribution_input.create_for_other",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/contribution_input.py",
+      "symbol": "CreateContributionInputForOther",
+      "notes": "Delegated create path; exact delegation checks are separate."
+    },
+    {
+      "id": "contribution_input.list_own",
+      "kind": "query",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/contribution_input_query.py",
+      "symbol": "read_own_contribution_inputs",
+      "notes": "Own active participation visibility; minimized read model; registered in concrete ContributionInput CI application slice. Included in the composed CLM contribution lifecycle CI application."
+    },
+    {
+      "id": "contribution_input.list_project",
+      "kind": "query",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/contribution_input_query.py",
+      "symbol": "read_project_contribution_inputs",
+      "notes": "Project-scoped independent query authorization; registered in concrete ContributionInput CI application slice. Included in the composed CLM contribution lifecycle CI application."
+    },
+    {
+      "id": "contribution_input.verify",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/contribution_review.py",
+      "symbol": "CreateVerificationRecord",
+      "notes": "Versioned verification record; not acceptance. Included in the composed CLM contribution lifecycle CI application."
+    },
+    {
+      "id": "acceptance.decide",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/contribution_review.py",
+      "symbol": "DecideAcceptance",
+      "notes": "Versioned acceptance decision; self-acceptance denied. Included in the composed CLM contribution lifecycle CI application."
+    },
+    {
+      "id": "contribution.recognize",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/contribution_recognition.py",
+      "symbol": "RecognizeContribution",
+      "notes": "Accepted basis and applicable rule; can invoke ledger posting atomically. Included in the composed CLM contribution lifecycle CI application."
+    },
+    {
+      "id": "contribution.withdraw",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/contribution_recognition.py",
+      "symbol": "ContributionWithdrawn",
+      "notes": "Withdrawal and current effective posting reversal. Included in the composed CLM contribution lifecycle CI application."
+    },
+    {
+      "id": "valuation.create",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/contribution_recognition.py",
+      "symbol": "CreateContributionValuation",
+      "notes": "Conditional valuation reference. Included in the composed CLM contribution lifecycle CI application."
+    },
+    {
+      "id": "evidence.attach_own",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/evidence.py",
+      "symbol": "AttachEvidenceToOwnInput",
+      "notes": "Own Input and Evidence only; atomic audit. Included in the composed CLM contribution lifecycle CI application."
+    },
+    {
+      "id": "evidence.upload.register",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/evidence_registration.py",
+      "symbol": "RegisterEvidenceUpload",
+      "notes": "Trusted sealed UploadReceipt registration. Included in the composed CLM contribution lifecycle CI application."
+    },
+    {
+      "id": "evidence.upload.coordinate",
+      "kind": "service",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/evidence_upload.py",
+      "symbol": "EvidenceUploadCoordinator",
+      "notes": "Upload boundary and storage provider contract; not a public transport command."
+    },
+    {
+      "id": "measurement.evidence.attach",
+      "kind": "command",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/measurement_evidence.py",
+      "symbol": "AttachEvidenceToMeasurement",
+      "notes": "Measurement parent access and separate binary access capability. Included in the composed CLM contribution lifecycle CI application."
+    },
+    {
+      "id": "ledger.posting",
+      "kind": "service",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/ledger_posting.py",
+      "symbol": "LedgerPostingService",
+      "notes": "Server-owned posting config; not raw client LedgerEntry CRUD."
+    },
+    {
+      "id": "ledger.adjust",
+      "kind": "command_support",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/ledger_posting.py",
+      "symbol": "LedgerCorrectionResult",
+      "notes": "Mandatory reversal and optional replacement correction protocol. Included in the composed CLM contribution lifecycle CI application."
+    },
+    {
+      "id": "delegation.policy",
+      "kind": "policy",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/delegation_policy.py",
+      "symbol": "DelegationPolicy",
+      "notes": "Policy validation/use support; does not establish complete create/revoke/view/list command surface."
+    },
+    {
+      "id": "acl.role_resolution",
+      "kind": "policy",
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/role_permissions.py",
+      "symbol": "ApprovedRolePermissionResolver",
+      "notes": "Resolver over approved mapping; not proof that all production grants are seeded."
+    },
+    {
+      "id": "project.decision.create_view_supersede_acknowledge",
+      "kind": "command_query",
+      "status": "implemented_ci_reference_tests",
+      "source": "tests/project_decision_command_query_contract_test.py",
+      "symbol": "ProjectDecision",
+      "notes": "CI reference contracts and mutation tests; no unified application bootstrap registry evidenced."
+    },
+    {
+      "id": "workspace_project_agreement_operations",
+      "kind": "command_query",
+      "status": "not_implemented_in_inventory",
+      "source": "docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md",
+      "symbol": "Candidate MVP catalogue",
+      "notes": "Catalogued operations lack a verified centralized application registry mapping in this audit."
+    },
+    {
+      "id": "work_item_worklog_operations",
+      "kind": "command_query",
+      "status": "not_implemented_in_inventory",
+      "source": "docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md",
+      "symbol": "Candidate MVP catalogue",
+      "notes": "Operational work handlers/queries not established by current command_layer module inventory."
+    },
+    {
+      "id": "profile_publish_reassign_operations",
+      "kind": "command_query",
+      "status": "not_implemented_in_inventory",
+      "source": "docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md",
+      "symbol": "Candidate MVP catalogue",
+      "notes": "Profile read/publish/reassignment application handlers not established by current module inventory."
+    },
+    {
+      "id": "agreement_party_rule_operations",
+      "kind": "command_query",
+      "status": "not_implemented_in_inventory",
+      "source": "docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md",
+      "symbol": "Candidate MVP catalogue",
+      "notes": "Agreement and AgreementParty lifecycle handlers not established by current module inventory."
+    },
+    {
+      "id": "delegation_lifecycle_queries",
+      "kind": "query",
+      "status": "policy_only_or_read_gap",
+      "source": "tools/command_layer/delegation_policy.py",
+      "symbol": "DelegationPolicy",
+      "notes": "Create/revoke/list/view lifecycle endpoints are not established by policy module alone."
+    },
+    {
+      "id": "review_stage_read_queries",
+      "kind": "query",
+      "status": "read_policy_gap",
+      "source": "docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md",
+      "symbol": "Candidate MVP catalogue",
+      "notes": "Measurement, Verification, Acceptance, Contribution and Valuation read visibility remains incomplete."
+    },
+    {
+      "id": "ledger_read_balance_queries",
+      "kind": "query",
+      "status": "read_policy_gap",
+      "source": "docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md",
+      "symbol": "Candidate MVP catalogue",
+      "notes": "Ledger and derived Balance read policies/handlers not established."
+    },
+    {
+      "id": "audit_read_export",
+      "kind": "command_query",
+      "status": "not_implemented_in_inventory",
+      "source": "docs/CLM_MVP_COMMAND_QUERY_CATALOG_CI_2026-12-19.md",
+      "symbol": "Candidate MVP catalogue",
+      "notes": "Audit read/export handlers not established by current module inventory."
+    }
   ],
   "global_findings": [
     "A concrete CI application composition now registers ContributionInput create-own, list-own and list-project with injected authorization, lock, audit and persistence dependencies; there is no single application composition module for the full MVP catalogue yet.",
     "The default CI MCP server is intentionally empty; the explicit CI test server exposes generic ci_test.* probes and is not the production tool allow-list.",
     "A module containing a domain policy/service is not counted as a complete command/query endpoint unless a named endpoint registration and executable contract are evidenced.",
-    "No role-to-permission grants were inferred or generated by this inventory."
+    "No role-to-permission grants were inferred or generated by this inventory.",
+    "The SQLite CI application now composes the implemented ContributionInput, Verification, Acceptance, Recognition, Valuation, Evidence upload registration/attachment, Measurement Evidence attachment, and Ledger adjustment commands with two existing ContributionInput queries; this is a lifecycle slice, not the full MVP catalogue."
   ]
 }
