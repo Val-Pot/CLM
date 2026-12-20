@@ -35,11 +35,18 @@ Scope: SQLite CI reference only. This record does not approve MySQL DDL, product
 10. This stage may extend SQLite CI schema and tests only. It must not create or modify MySQL DDL, migrations, seeds, production API, or MCP allow-lists.
 11. For LP-08, the CI server-owned posting rule uses `REVERSE_AND_REPOST` or `CARRY_FORWARD`. The former reverses current effective predecessor postings and posts the successor; the latter retains the predecessor effect and suppresses duplicate successor posting. Clients cannot select this behavior.
 
+## CI numeric and catalog compatibility contracts
+
+13. Every non-`NONE` Ledger Posting rule declares its own `value_scale` (0–18). This is a server-owned rule attribute, not a client field and not inferred from a generic global currency setting.
+14. Decimal input is exact. Values with meaningful fractional digits beyond the rule scale are rejected; no rounding is performed. Redundant trailing zeroes are accepted. Persisted Ledger magnitudes are normalized to the configured scale.
+15. The same scale is applied to source allocations, valuations and correction replacement values. Corrections inherit the scale of the source LedgerEntry. A correction cannot silently increase precision.
+16. Every CI EntryType declares the BalanceType codes and value kinds it supports. A posting rule is valid only when its EntryType explicitly supports both dimensions. Reciprocal reversal EntryTypes must support the same dimensions.
+17. The CI catalog remains a deliberately small injected fixture. This compatibility contract does not define the final production EntryType/BalanceType inventory or business sign matrix.
+
 ## Deferred technical details
 
-- Exact initial BalanceType and EntryType code inventory and sign matrix.
+- Exact production BalanceType and EntryType code inventory and business sign matrix.
 - Exact posting-rule schema/config representation and version migration strategy.
-- Decimal precision/scale and rounding boundaries.
 - Whether a given AgreementContributionRule requires valuation, source aggregation, or no posting.
 - Physical MySQL mapping and production catalog governance.
 
