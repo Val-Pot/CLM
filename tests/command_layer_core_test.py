@@ -414,6 +414,7 @@ class CommandLayerCoreTests(unittest.TestCase):
         db.execute("CREATE TABLE business_rows (value TEXT NOT NULL UNIQUE)")
         db.execute("CREATE TABLE audit_rows (value TEXT NOT NULL)")
         db.execute("INSERT INTO business_rows(value) VALUES ('already-present')")
+        db.commit()
         actor = ActorContext(self.project_a)
         facts = AuthorizationFacts(
             user_active=True, participant_active=True,
