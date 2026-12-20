@@ -184,7 +184,7 @@ def _write_audit(context, result, *, repository_bundle_factory, audit_event_id_f
         "occurred_at": clock(), "result": "SUCCESS",
         "delegation_id": context.delegation_id,
     })
-}
+
 def _agreement_lock(payload, actor, project_id):
     agreement_id = _id(payload.get("agreement_id"), "agreement_id")
     return LockPlan.build([project_id])
