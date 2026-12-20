@@ -55,18 +55,34 @@ class QueryLayerContractTests(unittest.TestCase):
         registry.freeze()
         return QueryDispatcher(registry, SQLiteReadOnlySessionFactory(self.path))
 
-    def test_query_request_normalizes_project_and_detaches_filters(self):
-        source = {"limit": 5}
+    def test_query_request_deeply_detaches_and_freezes_nested_filters(self):
+        source = {"limit": 5, "nested": {"ids": ["one"]}}
         request = QueryRequest(
             "project.summary",
             str(__import__("uuid").UUID(bytes=self.project)),
             source,
         )
         source["limit"] = 99
+        source["nested"]["ids"].append("two")
         self.assertEqual(request.project_id, self.project)
         self.assertEqual(request.filters["limit"], 5)
+        self.assertEqual(request.filters["nested"]["ids"], ["one"])
         with self.assertRaises(TypeError):
             request.filters["limit"] = 10
+        with self.assertRaises(TypeError):
+            request.filters["nested"]["ids"].append("three")
+
+    def test_read_model_deeply_freezes_nested_output(self):
+        source = {"items": [{"name": "original"}]}
+        model = ReadModel(source)
+        source["items"][0]["name"] = "changed"
+        source["items"].append({"name": "later"})
+        self.assertEqual(model.data["items"][0]["name"], "original")
+        self.assertEqual(len(model.data["items"]), 1)
+        with self.assertRaises(TypeError):
+            model.data["items"][0]["name"] = "mutated"
+        with self.assertRaises(TypeError):
+            model.data["items"].append({"name": "mutated"})
 
     def test_named_query_returns_read_model(self):
         result = self.make_dispatcher().dispatch(
