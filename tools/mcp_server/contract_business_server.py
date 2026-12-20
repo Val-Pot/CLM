@@ -283,6 +283,10 @@ def _public_error(error: Exception) -> ToolError:
             "INTERNAL_ERROR": "Application operation failed",
         }
         description = descriptions.get(error.code, "Application operation failed")
+        if error.code == "INTERNAL_ERROR":
+            # This module is CI-only; surface the stable Core diagnostic message
+            # so integration failures can be fixed without exposing DB internals.
+            description = error.message
         return ToolError(f"{error.code}: {description}")
     import logging
     logging.getLogger(__name__).exception("Unexpected contract MCP application failure", exc_info=error)
