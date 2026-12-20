@@ -9,6 +9,7 @@ from tools.command_layer.core import (
     CommandError, CommandRegistry, CommandRequest, LockPlan,
 )
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.contribution_input import (
     CreateContributionInputForSelf, write_contribution_input_audit,
 )
