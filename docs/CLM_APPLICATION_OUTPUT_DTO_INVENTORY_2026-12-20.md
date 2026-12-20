@@ -1,0 +1,143 @@
+# CLM — Application Output DTO Inventory and Boundary Gaps
+
+**Date:** 2026-12-20  
+**Branch:** `physical/mysql-design`  
+**Status:** CI reference inventory; not a production API specification.
+
+## 1. Purpose
+
+This inventory records result shapes actually present in the current SQLite/CI reference implementation. It separates application handler results, explicit CI MCP DTOs, direct SQLite smoke probes, and candidate operations without implemented DTOs.
+
+It does not authorize production Web/MCP operations, production tool exposure, a universal DTO framework, or changes to domain semantics.
+
+## 2. Boundary rule
+
+The Command/Query application layer has typed request envelopes and a typed Query result envelope (`ReadModel`), but no universal public response DTO registry.
+
+- Command handlers may return domain result objects or other result values. The command pipeline owns transaction and audit lifecycle, not transport serialization.
+- Query handlers must return `ReadModel`; its `data` mapping is top-level read-only, not a field-level public schema.
+- Generic CI MCP probes apply bounded JSON validation but accept any bounded JSON-compatible result.
+- Fixed CI MCP tools validate results against strict Pydantic DTOs.
+- In-process Web/MCP fixtures use generic success envelopes; they are not HTTP serializers or production response boundaries.
+
+Do not infer a universal output DTO framework from these contracts. Each future public operation needs an explicitly approved output shape, visibility and minimization rules before transport binding.
+
+## 3. Implemented application result shapes
+
+### 3.1 ContributionInput reference handler
+
+**Source:** `tools/command_layer/contribution_input.py`  
+**Handler:** `CreateContributionInputForOther`  
+**Result:** `ContributionInputCreated`
+
+Fields:
+- `contribution_input_id: bytes`
+- `project_id: bytes`
+- `project_participant_id: bytes`
+- `submitted_by_user_id: bytes`
+
+This is an internal application result object, not a JSON DTO. Its binary UUID values require explicit transport encoding. No public visibility policy or stable serialized field names are defined.
+
+### 3.2 ProjectDecision create reference
+
+**Source:** `tests/project_decision_command_query_contract_test.py`  
+**Command:** `project.decision.create`
+
+The test handler returns the new `project_decision_id` as a 16-byte value. This is a CI test result, not a public response DTO; binary identifier encoding is undefined.
+
+### 3.3 ProjectDecision list reference
+
+**Source:** `tests/project_decision_command_query_contract_test.py`  
+**Query:** `project.decision.list`
+
+Current `ReadModel.data` shape:
+
+```json
+{
+  "items": [
+    {
+      "id": "<binary UUID in CI fixture>",
+      "title": "…",
+      "decision_text": "…",
+      "status": "RECORDED"
+    }
+  ]
+}
+```
+
+This is a CI query read model only. The `id` value is binary and not directly JSON-serializable without explicit mapping. The selected fields do not constitute an approved public visibility policy. Pagination and public identifier encoding are not defined by this handler.
+
+### 3.4 ProjectDecision acknowledgement and supersession references
+
+**Source:** `tests/project_decision_mutation_reference_test.py`  
+**Commands:** `project.decision.acknowledge`, `project.decision.supersede`
+
+Acknowledgement result variants:
+- changed: `status`, `changed`, `first_response_at`;
+- same-outcome replay: `status`, `changed`.
+
+Supersession result:
+- `successor_id` (hex-encoded UUID string);
+- `participant_count` (integer).
+
+The reference handlers temporarily include private `_audit` metadata for the audit callback. The fixture dispatcher wrapper removes `_audit` before returning results. This field is internal and must never be serialized. These result shapes are CI-only, not approved public DTOs.
+
+## 4. Explicit CI MCP DTOs
+
+**Source:** `tools/mcp_server/ci_server.py`
+
+The default MCP server factory advertises zero tools. The following tools exist only in the explicitly constructed CI endpoint test server:
+
+| Tool | Fixed application operation | Input DTO | Output DTO |
+|---|---|---|---|
+| `ci_test.record_fixed` | `ci_test.record` | `FixedRecordInput(value)` | `FixedRecordResult(actor_user_id, value)` |
+| `ci_test.whoami_fixed` | `ci_test.whoami` | `FixedWhoamiFilters(marker?)` | `FixedWhoamiResult(actor_user_id, label, marker?)` |
+
+Both result models use Pydantic `extra="forbid"`. Results are validated after bounded JSON validation. These prove the fixed-binding mechanism; they are CI fixtures, not CLM business DTOs.
+
+The generic `ci_test.command` and `ci_test.query` tools intentionally accept arbitrary operation names within the CI test server and return bounded generic envelopes. They are not production allow-list entries and do not establish operation-specific response contracts.
+
+## 5. SQLite smoke probes that are not shared Application Layer DTO contracts
+
+The following files contain executable SQLite probes, but their functions directly manipulate the fixture and are not registered as named operations through the shared Command/Query endpoint in the inspected code:
+
+- `tests/contribution_review_commands_smoke.py`: VerificationRecord and Acceptance probes; return binary record identifiers.
+- `tests/governance_policy_command_smoke.py`: GovernancePolicy lifecycle probes; direct database functions.
+- `tests/governance_decision_command_smoke.py`: GovernanceDecision/electorate/vote/round probes; direct database functions and explicitly a test harness.
+- `tests/project_lifecycle_smoke.py` and `tools/project_lifecycle.py`: Project status transition reference function, not a registered shared `CommandDefinition`.
+
+These are useful domain/SQLite evidence, but their Python return values are not approved Command/Query DTOs or transport-ready contracts.
+
+## 6. Internal-field leakage review
+
+| Field / data | Current handling | Required DTO treatment |
+|---|---|---|
+| `_audit` in ProjectDecision mutation reference | Consumed by audit writer; removed by fixture dispatcher wrapper | Internal only; never serialize |
+| `actor_user_id` in fixed `whoami` result | Explicitly present in CI identity probe DTO | CI-only self-identity fixture; not a general business result field |
+| Raw UUID bytes in application results | Present in ContributionInput and ProjectDecision CI handlers | Encode explicitly per operation before transport |
+| ACL facts, role/grant/delegation records | Resolved server-side by authorization path | Exclude from ordinary result DTOs |
+| Repository, session, transaction, storage handles | Not part of inspected result DTOs | Keep internal |
+| SQL/driver diagnostics | Sanitized at generic CI adapter error boundary | Never expose in public errors |
+
+No evidence was found that requires a universal result schema at the application endpoint layer. The current split is deliberate: application operations own domain results; a fixed public transport binding owns its approved DTO and validation.
+
+## 7. Candidate operations without implemented public DTOs
+
+The MVP command/query catalogue includes candidate operations for Workspace/Project, Agreement, ContributionInput, Evidence, WorkLog, Verification, Acceptance, recognition, valuation, Ledger, audit and delegation. A catalogue entry is not proof that an executable handler or result DTO exists.
+
+Before public binding, each operation needs:
+1. exact command/query name and input contract;
+2. result DTO with stable field names and identifier encoding;
+3. Project/Workspace/object/own-subject visibility;
+4. field minimization and omission rules;
+5. empty, missing and historical/superseded result behavior;
+6. stable application error codes and safe public descriptions;
+7. bounded serialization limits and validation tests at the selected transport boundary.
+
+Do not invent DTOs for operations that remain blocked, conditional, deferred, or unimplemented.
+
+## 8. Verification scope
+
+This is a source inventory of the current branch and existing CI fixtures. It does not claim production HTTP behavior, production MCP allow-list readiness, production identity, or database runtime readiness.
+
+No schema, migration, seed, physical model, production allow-list, or production runtime changes are included.
