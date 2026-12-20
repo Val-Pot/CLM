@@ -20,9 +20,10 @@ The authoritative inventory for the current SQLite CI composition is `docs/mcp_o
 |---|---:|---:|
 | Contribution lifecycle | 9 | 9 |
 | Agreement draft | 4 | 0 |
-| **Total** | **13** | **9** |
+| ProjectDecision | 1 | 1 |
+| **Total** | **14** | **10** |
 
-The production MCP allow-list is empty. These 22 CI operations are not production MCP tools and must not be exposed as such by implication. Agreement draft is a separate CI composition builder; it is not implicitly part of the contribution lifecycle application.
+The production MCP allow-list is empty. These 24 CI operations are not production MCP tools and must not be exposed as such by implication. Agreement draft is a separate CI composition builder; it is not implicitly part of the contribution lifecycle application.
 
 ## Contract matrix
 
@@ -51,7 +52,7 @@ The production MCP allow-list is empty. These 22 CI operations are not productio
 
 The command/query pipeline requires Project-scoped requests and evaluates membership and permissions from server-resolved authorization facts. Domain handlers also apply Project predicates and same-Project relationship checks at relevant aggregate boundaries.
 
-The inventory records the currently composed operations and their declared permission/visibility scopes. It does **not** claim exhaustive isolation for every operation. The per-operation SQLite CI matrix is now documented in `docs/PROJECT_ISOLATION_TEST_MATRIX.md`. It covers all 22 registered CI operations with negative tests or an explicit authorization-gate rationale. This closes the current SQLite reference matrix, not the production transport/deployment isolation gates.
+The inventory records the currently composed operations and their declared permission/visibility scopes, including the separate ProjectDecision builder. It does **not** claim exhaustive isolation for every operation. The per-operation SQLite CI matrix is documented in `docs/PROJECT_ISOLATION_TEST_MATRIX.md`. It covers all 24 registered CI operations with negative tests or an explicit authorization-gate rationale. This closes the current SQLite reference matrix, not the production transport/deployment isolation gates.
 
 ## Isolation matrix status
 
@@ -72,7 +73,7 @@ The inventory records the currently composed operations and their declared permi
 - Request byte-size, nesting-depth, rate, and timeout limits.
 - Production deployment isolation and hostile-code sandboxing.
 - MySQL/InnoDB transaction and locking behavior.
-- Exhaustive cross-Project matrix for every registered CI operation.
+- Production deployment isolation; the SQLite matrix covers all 24 registered CI operations.
 
 ## Acceptance gate
 
