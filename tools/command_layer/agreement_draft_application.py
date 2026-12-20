@@ -235,7 +235,7 @@ def _write_audit(context, result, *, audit_event_id_factory, clock):
 
 def _agreement_lock(payload, actor, project_id):
     agreement_id = _id(payload.get("agreement_id"), "agreement_id")
-    return LockPlan.build([project_id], {"Agreement": [agreement_id]})
+    return LockPlan.build([project_id])
 
 
 def build_agreement_draft_ci_application(
