@@ -119,7 +119,7 @@ A port's existence does not make an operation production-ready. For each operati
 | Domain repository protocol catalogue | Defined |
 | Write/read bundle contracts | Defined |
 | RepositoryBundleFactory contract | Defined |
-| Concrete SQLite domain repository bundle | Partial; Project, Membership, ContributionInput, Evidence, Agreement, Review, Contribution, Valuation, Ledger and Audit adapters are present. Authorization and Lock adapters remain unimplemented. |
+| Concrete SQLite domain repository bundle | Partial; all listed domain adapters except Authorization are present. SQLite Lock adapter validates Project/resource targets under the already-open SQLite write transaction. |
 | Migration of current handlers to domain ports | Review, Contribution, Valuation and Ledger lifecycle handlers and their read models are migrated; other SQL-backed handlers remain outside this tranche. |
 | Production persistence adapter | Not implemented |
 | Trusted identity resolver interface | Defined |
@@ -139,7 +139,8 @@ A port's existence does not make an operation production-ready. For each operati
 - [x] Ports and runtime have no database-driver dependency.
 - [x] Review, Contribution, Valuation and Ledger lifecycle handlers migrated to repository ports.
 - [x] Concrete SQLite reference adapters and read-only projections implemented for those four lifecycle ports.
-- [ ] Remaining SQL-backed handlers and Authorization/Lock adapters migrated/implemented.
+- [ ] Authorization adapter and remaining SQL-backed handlers migrated/implemented.
+- [x] SQLite CI Lock adapter validates Project anchors and typed resource targets; SQLite BEGIN IMMEDIATE remains a coarse database-writer lock, not row-level or production locking.
 - [ ] Production persistence and identity adapters implemented.
 - [ ] Production transport deployed.
 
@@ -164,3 +165,8 @@ The Review, Contribution, Valuation and Ledger lifecycle command modules no long
 Contract tests cover the four write ports, read-only capability separation, handler SQL-boundary checks and shared UnitOfWork rollback of business and audit writes. These tests are committed and the full SQLite CI validation workflow passed on the current PR head. The run includes the new lifecycle adapter contracts, Review and Recognition/Valuation command contracts, and Ledger posting/correction contracts.
 
 **Remaining gaps:** AuthorizationRepository and LockRepository are still not implemented as SQLite domain adapters. Other command/query vertical slices may still use the legacy SQL-capable UnitOfWork/read-session path. SQLite remains a CI reference only. No MySQL schema, adapter, transaction or concurrency work is included.
+
+
+## 10. SQLite lock adapter — CI reference only
+
+The write bundle now exposes `SQLiteLockRepository`. It validates Project anchors and typed resource targets against the canonical SQLite fixture while the command UnitOfWork is active. The actual SQLite exclusion remains the adapter's existing `BEGIN IMMEDIATE`; the port methods do not claim row-level locks and do not emulate production `SELECT ... FOR UPDATE`. A contract test covers valid targets, missing targets and unknown resource types. Authorization remains deliberately unimplemented: candidate ACL role mappings must not be treated as approved grants.
