@@ -6,6 +6,7 @@ invent production EntryType semantics or expose a generic LedgerEntry CRUD comma
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from types import MappingProxyType
 from typing import Callable
 
 try:
@@ -123,12 +124,14 @@ class LedgerPostingConfig:
         self.version = _text(version, "config version", 64)
         rules = tuple(rules)
         entry_types = tuple(entry_types)
-        self.rules = {rule.agreement_contribution_rule_id: rule for rule in rules}
-        if len(self.rules) != len(rules):
+        rules_by_id = {rule.agreement_contribution_rule_id: rule for rule in rules}
+        if len(rules_by_id) != len(rules):
             raise ValueError("duplicate posting rule")
-        self.entry_types = {entry.code: entry for entry in entry_types}
-        if len(self.entry_types) != len(entry_types):
+        entry_types_by_code = {entry.code: entry for entry in entry_types}
+        if len(entry_types_by_code) != len(entry_types):
             raise ValueError("duplicate EntryType")
+        self.rules = MappingProxyType(rules_by_id)
+        self.entry_types = MappingProxyType(entry_types_by_code)
         for entry in self.entry_types.values():
             if entry.reversal_code not in self.entry_types:
                 raise ValueError("every EntryType requires a configured reversal EntryType")
