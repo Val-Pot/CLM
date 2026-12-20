@@ -6,7 +6,7 @@ This module is not part of the production MCP registry.
 """
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -15,6 +15,7 @@ from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
 from tools.command_layer.core import ActorContext, CommandEndpoint, CommandError, CommandRequest, canonical_uuid_bytes
+from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT
 from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE,
     WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
@@ -29,6 +30,28 @@ Money = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,2})?$", 
 
 class StrictInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
+
+
+class AgreementCreateInput(StrictInput):
+    agreement_id: Uuid7
+    agreement_type: Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class AgreementPartyAddInput(StrictInput):
+    agreement_id: Uuid7
+    agreement_party_id: Uuid7
+    project_participant_id: Uuid7
+    party_role: Literal["FOUNDER", "EXECUTOR"]
+
+
+class AgreementVersionDraftInput(StrictInput):
+    agreement_id: Uuid7
+    agreement_version_id: Uuid7
+    valid_from: Annotated[str, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}$")]
+    valid_to: Annotated[str | None, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}$")] = None
+    raw_agreed_text: Annotated[str, Field(min_length=1, max_length=20000)]
+    parameterized_agreed_text: Annotated[str, Field(min_length=1, max_length=20000)]
+    change_reason: Annotated[str | None, Field(max_length=2000)] = None
 
 
 class AgreementConfirmInput(StrictInput):
@@ -186,6 +209,18 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint) -> 
             return MutationResult.model_validate(fields)
         except Exception as error:
             raise _public_error(error) from error
+
+    @server.tool(name="clm.agreement.create", description="Create a draft Agreement in the authenticated Project.")
+    def agreement_create(project_id: Uuid7, payload: AgreementCreateInput, ctx: Context) -> MutationResult:
+        return invoke(AGREEMENT_CREATE, project_id, payload, ctx)
+
+    @server.tool(name="clm.agreement.add_party", description="Add an active Project participant as a Founder or Executor party to a draft Agreement.")
+    def agreement_add_party(project_id: Uuid7, payload: AgreementPartyAddInput, ctx: Context) -> MutationResult:
+        return invoke("agreement.party.add", project_id, payload, ctx)
+
+    @server.tool(name="clm.agreement.create_draft_version", description="Create a draft AgreementVersion with the agreed texts and validity period.")
+    def agreement_create_version(project_id: Uuid7, payload: AgreementVersionDraftInput, ctx: Context) -> MutationResult:
+        return invoke("agreement.version.create_draft", project_id, payload, ctx)
 
     @server.tool(name="clm.agreement.confirm_version", description="Confirm the exact current draft AgreementVersion as the authenticated AgreementParty.")
     def agreement_confirm(project_id: Uuid7, payload: AgreementConfirmInput, ctx: Context) -> MutationResult:
