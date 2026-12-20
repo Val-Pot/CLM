@@ -230,6 +230,37 @@ class CreateContributionInputForOther:
         return result
 
 
+class CreateContributionInputForSelf:
+    """Register an immutable ContributionInput for the trusted Actor's own participation."""
+
+    def __init__(self, *, id_factory, clock):
+        self._shared_creator = CreateContributionInputForOther(
+            id_factory=id_factory, clock=clock,
+        )
+
+    def __call__(self, context, payload):
+        if not _is_pipeline_authorized_context(context):
+            raise CommandError("FORBIDDEN", "pipeline-authorized context is required")
+        if not isinstance(payload, Mapping):
+            raise CommandError("INVALID_REQUEST", "payload must be an object")
+        if "project_participant_id" in payload:
+            raise CommandError(
+                "INVALID_REQUEST",
+                "own ContributionInput cannot select another ProjectParticipant",
+            )
+        participant = context.unit_of_work.execute(
+            """SELECT project_participant_id FROM project_participants
+               WHERE project_id=? AND user_id=?
+                 AND status='ACTIVE' AND left_at IS NULL""",
+            (context.project_id, context.actor.actor_user_id),
+        ).fetchone()
+        if participant is None:
+            raise CommandError("FORBIDDEN", "active own ProjectParticipant is required")
+        own_payload = dict(payload)
+        own_payload["project_participant_id"] = participant[0]
+        return self._shared_creator(context, own_payload)
+
+
 def write_contribution_input_audit(context, result, *, audit_event_id_factory, clock):
     """Append the success AuditEvent in the same command transaction."""
     if not _is_pipeline_authorized_context(context):
@@ -242,13 +273,17 @@ def write_contribution_input_audit(context, result, *, audit_event_id_factory, c
     ).fetchone()
     if workspace is None:
         raise CommandError("NOT_FOUND", "Project was not found")
+    action_code = (
+        "CONTRIBUTION_INPUT_CREATED_FOR_OTHER"
+        if context.delegation_id is not None
+        else "CONTRIBUTION_INPUT_CREATED"
+    )
     context.unit_of_work.execute(
         """INSERT INTO audit_events
            (audit_event_id, workspace_id, project_id, actor_user_id, action_code,
             object_type, object_id, occurred_at, result, delegation_id)
-           VALUES (?, ?, ?, ?, 'CONTRIBUTION_INPUT_CREATED_FOR_OTHER',
-                   'ContributionInput', ?, ?, 'SUCCESS', ?)""",
+           VALUES (?, ?, ?, ?, ?, 'ContributionInput', ?, ?, 'SUCCESS', ?)""",
         (audit_event_id_factory(), workspace[0], context.project_id,
-         context.actor.actor_user_id, result.contribution_input_id,
+         context.actor.actor_user_id, action_code, result.contribution_input_id,
          clock(), context.delegation_id),
     )
