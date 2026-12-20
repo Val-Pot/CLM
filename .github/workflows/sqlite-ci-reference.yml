@@ -1,0 +1,27 @@
+name: SQLite CI Reference
+
+on:
+  push:
+    branches:
+      - physical/mysql-design
+  pull_request:
+    branches:
+      - physical/mysql-design
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sqlite-reference-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run SQLite CI contract tests
+        run: python -m unittest discover -s tests -p "*_test.py" -v
