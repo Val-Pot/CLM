@@ -316,5 +316,83 @@ class AgreementDraftApplicationTests(unittest.TestCase):
         )
 
 
+    def test_all_agreement_mutations_reject_foreign_project_object_ids(self):
+        foreign_agreement = uid(70)
+        foreign_party = uid(71)
+        self.db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'DRAFT',?,?)""",
+            (foreign_agreement, self.other_project, "COLLABORATION", NOW, self.other_id),
+        )
+        self.db.execute(
+            """INSERT INTO agreement_parties
+               (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
+               VALUES(?,?,?,?,?)""",
+            (foreign_party, self.other_project, foreign_agreement,
+             self.outsider_pp, "CONTRIBUTOR"),
+        )
+        self.db.commit()
+
+        with self.assertRaises(CommandError) as add_failure:
+            self.call(
+                "agreement.party.add",
+                {
+                    "agreement_id": foreign_agreement,
+                    "agreement_party_id": uid(72),
+                    "project_participant_id": self.actor_pp,
+                    "party_role": "CONTRIBUTOR",
+                },
+            )
+        self.assertEqual(add_failure.exception.code, "DOMAIN_INVARIANT")
+
+        with self.assertRaises(CommandError) as remove_failure:
+            self.call(
+                "agreement.party.remove",
+                {
+                    "agreement_id": foreign_agreement,
+                    "agreement_party_id": foreign_party,
+                },
+            )
+        self.assertEqual(remove_failure.exception.code, "DOMAIN_INVARIANT")
+
+        with self.assertRaises(CommandError) as version_failure:
+            self.call(
+                "agreement.version.create_draft",
+                {
+                    "agreement_id": foreign_agreement,
+                    "agreement_version_id": uid(73),
+                    "valid_from": "2027-01-01",
+                    "valid_to": None,
+                    "raw_agreed_text": "Foreign raw text",
+                    "parameterized_agreed_text": "Foreign parameterized text",
+                    "change_reason": None,
+                },
+            )
+        self.assertEqual(version_failure.exception.code, "DOMAIN_INVARIANT")
+
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM agreement_parties WHERE agreement_id=?",
+                (foreign_agreement,),
+            ).fetchone()[0],
+            1,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM agreement_versions WHERE agreement_id=?",
+                (foreign_agreement,),
+            ).fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM audit_events WHERE object_id IN (?,?)",
+                (foreign_agreement, foreign_party),
+            ).fetchone()[0],
+            0,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
