@@ -1,0 +1,469 @@
+"""CI-only operation-specific MCP tools for the contract lifecycle.
+
+Every tool has a fixed Core command mapping and a strict Pydantic input DTO.
+No client-selected command name, actor, role, grant or permission is accepted.
+This module is not part of the production MCP registry.
+"""
+from __future__ import annotations
+
+from typing import Annotated, Literal
+import logging
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ToolError
+
+from tools.command_layer.core import ActorContext, CommandEndpoint, CommandError, CommandRequest, canonical_uuid_bytes
+from tools.command_layer.query import QueryEndpoint, QueryRequest, ReadModel
+from tools.command_layer.contribution_review import ReviewRecordCreated
+from tools.command_layer.contribution_recognition import ContributionRecognized
+from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AgreementMutation
+from tools.command_layer.contract_lifecycle_application import (
+    ContractMutation, ReviewRecordCreated, ContributionRecognized,
+    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
+    WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
+    OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
+)
+
+
+logger = logging.getLogger(__name__)
+
+UUID7 = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+Uuid7 = Annotated[str, Field(pattern=UUID7)]
+Money = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$", max_length=16)]
+
+
+class StrictInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
+
+
+class AgreementCreateInput(StrictInput):
+    agreement_id: Uuid7
+    agreement_type: Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class AgreementPartyAddInput(StrictInput):
+    agreement_id: Uuid7
+    agreement_party_id: Uuid7
+    project_participant_id: Uuid7
+    party_role: Literal["FOUNDER", "EXECUTOR"]
+
+
+class AgreementVersionDraftInput(StrictInput):
+    agreement_id: Uuid7
+    agreement_version_id: Uuid7
+    valid_from: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    valid_to: Annotated[str | None, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] = None
+    raw_agreed_text: Annotated[str, Field(min_length=1, max_length=20000)]
+    parameterized_agreed_text: Annotated[str, Field(min_length=1, max_length=20000)]
+    change_reason: Annotated[str | None, Field(max_length=2000)] = None
+
+
+class AgreementCloseInput(StrictInput):
+    agreement_id: Uuid7
+
+
+class AgreementConfirmInput(StrictInput):
+    agreement_id: Uuid7
+    agreement_version_id: Uuid7
+
+
+class RepaymentPolicyInput(AgreementConfirmInput):
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    principal: Money
+    allocation_rate: Annotated[str, Field(pattern=r"^(0(\.[0-9]{1,2})?|1(\.0{1,2})?)$")]
+
+
+class ContributionRuleInput(StrictInput):
+    agreement_id: Uuid7
+    agreement_version_id: Uuid7
+    agreement_contribution_rule_id: Uuid7
+    contribution_type_id: Uuid7
+    method_version_id: Uuid7 | None = None
+    measurement_required: bool
+    acceptance_required: bool
+    valuation_required: bool
+    shared_result_allocation_required: bool
+    allocation_unit_or_currency: Annotated[str | None, Field(max_length=64)] = None
+    allocation_value_role: Annotated[str | None, Field(max_length=64)] = None
+    full_allocation_required: bool = False
+    rule_parameters: dict[str, str | int | bool | None] = Field(max_length=64)
+
+
+class WorkItemInput(AgreementConfirmInput):
+    work_item_id: Uuid7
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    description: str | None = Field(default=None, max_length=4000)
+
+
+class WorkItemCompleteInput(StrictInput):
+    agreement_id: Uuid7
+    work_item_id: Uuid7
+
+
+class WorkLogInput(StrictInput):
+    agreement_id: Uuid7
+    work_item_id: Uuid7
+    work_log_id: Uuid7
+    contribution_input_id: Uuid7
+    started_at: Annotated[str, Field(min_length=20, max_length=27)]
+    ended_at: Annotated[str | None, Field(max_length=27)] = None
+    quantity: Money | None = None
+    unit: Annotated[str | None, Field(max_length=40)] = None
+    description: Annotated[str | None, Field(max_length=4000)] = None
+
+
+class WorkReviewInput(StrictInput):
+    agreement_id: Uuid7
+    contribution_input_id: Uuid7
+    comment: Annotated[str, Field(min_length=1, max_length=2000)]
+
+
+class RecognitionSource(StrictInput):
+    contribution_input_id: Uuid7
+    source_role: Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class RecognitionInput(StrictInput):
+    agreement_id: Uuid7
+    sources: Annotated[list[RecognitionSource], Field(min_length=1, max_length=50)]
+
+
+class ObligationInput(StrictInput):
+    agreement_id: Uuid7
+    agreement_version_id: Uuid7
+    obligation_id: Uuid7
+    executor_participant_id: Uuid7
+    source_contribution_input_ids: Annotated[list[Uuid7], Field(min_length=1, max_length=100)]
+
+
+class IncomeInput(StrictInput):
+    income_event_id: Uuid7
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    income_amount: Money
+    eligible_expenses: Money
+    occurred_at: Annotated[str, Field(min_length=20, max_length=27)]
+    source_reference: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class RepaymentInput(StrictInput):
+    agreement_id: Uuid7
+    obligation_id: Uuid7
+    income_event_id: Uuid7
+    allocation_id: Uuid7
+    settlement_id: Uuid7
+
+
+class SettlementConfirmInput(StrictInput):
+    agreement_id: Uuid7
+    settlement_id: Uuid7
+
+
+class AgreementQueryInput(StrictInput):
+    agreement_id: Uuid7
+
+
+class WorkItemReadDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    work_item_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(max_length=4000)
+    status: str = Field(min_length=1, max_length=32)
+    work_log_count: int = Field(ge=0, le=10000)
+    accepted_work_count: int = Field(ge=0, le=10000)
+
+
+class AgreementSummaryDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    agreement_type: str = Field(min_length=1, max_length=64)
+    status: str = Field(min_length=1, max_length=32)
+    current_version_id: str | None = Field(pattern=r"^[0-9a-f]{32}$")
+    version_no: int | None = Field(ge=1)
+    version_status: str | None = Field(max_length=32)
+    valid_from: str | None = Field(max_length=10)
+    valid_to: str | None = Field(max_length=10)
+
+
+class AgreementSummaryResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    data: AgreementSummaryDTO
+
+
+class WorkListResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    work_items: list[WorkItemReadDTO] = Field(max_length=100)
+
+
+class ObligationReadDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    obligation_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    principal: Money
+    paid: Money
+    outstanding: Money
+
+
+class CompensationTotalDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    principal: Money
+    paid: Money
+    outstanding: Money
+
+
+class CompensationSummaryResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    obligations: list[ObligationReadDTO] = Field(max_length=100)
+    totals: list[CompensationTotalDTO] = Field(max_length=10)
+
+
+class SettlementReadDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    settlement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    amount: Money
+    status: str = Field(min_length=1, max_length=32)
+    founder_confirmed: bool
+    executor_confirmed: bool
+
+
+class SettlementListResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    settlements: list[SettlementReadDTO] = Field(max_length=200)
+
+
+class MutationResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    action_code: str = Field(min_length=1, max_length=100)
+    object_type: str = Field(min_length=1, max_length=100)
+    object_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
+def _actor(ctx: Context) -> ActorContext:
+    request_context = getattr(ctx, "request_context", None)
+    request = getattr(request_context, "request", None)
+    scope = getattr(request, "scope", None)
+    state = scope.get("state") if isinstance(scope, dict) else None
+    actor = state.get("clm_actor") if isinstance(state, dict) else None
+    if not isinstance(actor, ActorContext):
+        raise CommandError("FORBIDDEN", "authenticated request actor is unavailable")
+    return actor
+
+
+def _bytes(value: str) -> bytes:
+    try:
+        return canonical_uuid_bytes(UUID(value).bytes)
+    except (ValueError, TypeError, AttributeError):
+        raise CommandError("INVALID_REQUEST", "identifier is invalid") from None
+
+
+def _payload(dto: StrictInput) -> dict:
+    data = dto.model_dump(mode="python")
+    for key, value in tuple(data.items()):
+        if key.endswith("_id") and isinstance(value, str):
+            data[key] = _bytes(value)
+    if "source_contribution_input_ids" in data:
+        data["source_contribution_input_ids"] = [
+            _bytes(value) for value in data["source_contribution_input_ids"]
+        ]
+    if "sources" in data:
+        data["sources"] = [
+            {**source, "contribution_input_id": _bytes(source["contribution_input_id"])}
+            for source in data["sources"]
+        ]
+    return data
+
+
+def _public_error(error: Exception) -> ToolError:
+    if isinstance(error, CommandError):
+        descriptions = {
+            "FORBIDDEN": "Request is not authorized",
+            "INVALID_REQUEST": "Request is invalid",
+            "STATE_CONFLICT": "Request conflicts with the current state",
+            "DOMAIN_INVARIANT": "Request violates a business rule",
+            "NOT_FOUND": "Requested object was not found",
+            "INTERNAL_ERROR": "Application operation failed",
+        }
+        description = descriptions.get(error.code, "Application operation failed")
+        if error.code == "INTERNAL_ERROR":
+            # This module is CI-only; surface the stable Core diagnostic message
+            # so integration failures can be fixed without exposing DB internals.
+            description = error.message
+        return ToolError(f"{error.code}: {description}")
+    import logging
+    logging.getLogger(__name__).exception("Unexpected contract MCP application failure", exc_info=error)
+    return ToolError("INTERNAL_ERROR: Application operation failed")
+
+
+def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, query_endpoint: QueryEndpoint) -> MCPServer:
+    """Register fixed, strict contract tools against a real Core endpoint."""
+    if not isinstance(command_endpoint, CommandEndpoint):
+        raise CommandError("INVALID_REQUEST", "Core CommandEndpoint is required")
+    if not isinstance(query_endpoint, QueryEndpoint):
+        raise CommandError("INVALID_REQUEST", "Core QueryEndpoint is required")
+    server = MCPServer("CLM CI Contract Business Tools")
+
+    def invoke(command_name: str, project_id: str, dto: StrictInput, ctx: Context) -> MutationResult:
+        try:
+            actor = _actor(ctx)
+            request = CommandRequest(
+                command_name=command_name,
+                project_id=_bytes(project_id),
+                payload=_payload(dto),
+            )
+            result = command_endpoint.handle(request, actor)
+            if isinstance(result, (AgreementMutation, ContractMutation)):
+                action_code = result.action_code
+                object_type = result.object_type
+                object_id = result.object_id
+                agreement_id = result.agreement_id
+            elif isinstance(result, ReviewRecordCreated):
+                action_code = request.command_name
+                object_type = result.record_kind
+                object_id = result.record_id
+                agreement_id = _bytes(dto.agreement_id)
+            elif isinstance(result, ContributionRecognized):
+                action_code = request.command_name
+                object_type = "CONTRIBUTION"
+                object_id = result.contribution_id
+                agreement_id = _bytes(dto.agreement_id)
+            else:
+                raise CommandError("INTERNAL_ERROR", "Core returned an unapproved mutation result type")
+            fields = {
+                "ok": True,
+                "action_code": action_code,
+                "object_type": object_type,
+                "object_id": object_id.hex(),
+                "agreement_id": agreement_id.hex(),
+            }
+            return MutationResult.model_validate(fields)
+        except Exception as error:
+            logger.exception("contract MCP command failed")
+            raise _public_error(error) from error
+
+    def invoke_query(query_name: str, project_id: str, dto: AgreementQueryInput, ctx: Context):
+        try:
+            actor = _actor(ctx)
+            request = QueryRequest(
+                query_name=query_name,
+                project_id=_bytes(project_id),
+                filters={"agreement_id": _bytes(dto.agreement_id)},
+            )
+            result = query_endpoint.handle(request, actor)
+            if not isinstance(result, ReadModel):
+                raise CommandError("INTERNAL_ERROR", "Core returned an unapproved query result type")
+            data = dict(result.data)
+            if query_name == "contract.agreement.summary":
+                return AgreementSummaryResult(ok=True, data=AgreementSummaryDTO.model_validate(data))
+            if query_name == "contract.work.list":
+                return WorkListResult(ok=True, **data)
+            if query_name == "contract.compensation.summary":
+                return CompensationSummaryResult(ok=True, **data)
+            if query_name == "contract.settlements.list":
+                return SettlementListResult(ok=True, **data)
+            raise CommandError("INTERNAL_ERROR", "query mapping is not registered")
+        except Exception as error:
+            logger.exception("contract MCP query failed")
+            raise _public_error(error) from error
+
+    @server.tool(name="clm.agreement.get_summary", description="Read the current Agreement and AgreementVersion state as an authorized party.")
+    def agreement_summary(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> AgreementSummaryResult:
+        return invoke_query("contract.agreement.summary", project_id, filters, ctx)
+
+    @server.tool(name="clm.work.list", description="List bounded WorkItem progress and work-log counts for an Agreement.")
+    def work_list(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> WorkListResult:
+        return invoke_query("contract.work.list", project_id, filters, ctx)
+
+    @server.tool(name="clm.compensation.get_summary", description="Read obligation principal, paid amount and outstanding balance for an Agreement.")
+    def compensation_summary(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> CompensationSummaryResult:
+        return invoke_query("contract.compensation.summary", project_id, filters, ctx)
+
+    @server.tool(name="clm.settlement.list", description="List bounded Settlement status and bilateral confirmation state for an Agreement.")
+    def settlement_list(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> SettlementListResult:
+        return invoke_query("contract.settlements.list", project_id, filters, ctx)
+
+    @server.tool(name="clm.agreement.create", description="Create a draft Agreement in the authenticated Project.")
+    def agreement_create(project_id: Uuid7, payload: AgreementCreateInput, ctx: Context) -> MutationResult:
+        return invoke(AGREEMENT_CREATE, project_id, payload, ctx)
+
+    @server.tool(name="clm.agreement.add_party", description="Add an active Project participant as a Founder or Executor party to a draft Agreement.")
+    def agreement_add_party(project_id: Uuid7, payload: AgreementPartyAddInput, ctx: Context) -> MutationResult:
+        return invoke("agreement.party.add", project_id, payload, ctx)
+
+    @server.tool(name="clm.agreement.create_draft_version", description="Create a draft AgreementVersion with the agreed texts and validity period.")
+    def agreement_create_version(project_id: Uuid7, payload: AgreementVersionDraftInput, ctx: Context) -> MutationResult:
+        return invoke("agreement.version.create_draft", project_id, payload, ctx)
+
+    @server.tool(name="clm.agreement.close", description="Close an Agreement only when all work is completed and every compensation obligation is fully settled.")
+    def agreement_close(project_id: Uuid7, payload: AgreementCloseInput, ctx: Context) -> MutationResult:
+        return invoke(AGREEMENT_CLOSE, project_id, payload, ctx)
+
+    @server.tool(name="clm.agreement.confirm_version", description="Confirm the exact current draft AgreementVersion as the authenticated AgreementParty.")
+    def agreement_confirm(project_id: Uuid7, payload: AgreementConfirmInput, ctx: Context) -> MutationResult:
+        return invoke(AGREEMENT_CONFIRM, project_id, payload, ctx)
+
+    @server.tool(name="clm.agreement.publish_version", description="Publish a fully confirmed AgreementVersion; Founder party only.")
+    def agreement_publish(project_id: Uuid7, payload: AgreementConfirmInput, ctx: Context) -> MutationResult:
+        return invoke(AGREEMENT_PUBLISH, project_id, payload, ctx)
+
+    @server.tool(name="clm.contract.configure_repayment_policy", description="Set immutable repayment terms on a draft AgreementVersion; Founder only.")
+    def repayment_policy(project_id: Uuid7, payload: RepaymentPolicyInput, ctx: Context) -> MutationResult:
+        return invoke(REPAYMENT_POLICY_CONFIGURE, project_id, payload, ctx)
+
+    @server.tool(name="clm.agreement.add_contribution_rule", description="Add a typed ContributionType rule to a draft AgreementVersion; Founder only.")
+    def agreement_rule_create(project_id: Uuid7, payload: ContributionRuleInput, ctx: Context) -> MutationResult:
+        return invoke(AGREEMENT_RULE_CREATE, project_id, payload, ctx)
+
+    @server.tool(name="clm.work_item.create", description="Create a WorkItem under a published AgreementVersion; Founder only.")
+    def work_item_create(project_id: Uuid7, payload: WorkItemInput, ctx: Context) -> MutationResult:
+        return invoke(WORK_ITEM_CREATE, project_id, payload, ctx)
+
+    @server.tool(name="clm.work_item.complete", description="Complete a WorkItem after all its logged work has been accepted; Founder only.")
+    def work_item_complete(project_id: Uuid7, payload: WorkItemCompleteInput, ctx: Context) -> MutationResult:
+        return invoke(WORK_ITEM_COMPLETE, project_id, payload, ctx)
+
+    @server.tool(name="clm.work_log.record", description="Record Executor work against a WorkItem and the Executor's ContributionInput.")
+    def work_log_record(project_id: Uuid7, payload: WorkLogInput, ctx: Context) -> MutationResult:
+        return invoke(WORK_LOG_RECORD, project_id, payload, ctx)
+
+    @server.tool(name="clm.work.verify", description="Verify logged contract work; Founder only.")
+    def work_verify(project_id: Uuid7, payload: WorkReviewInput, ctx: Context) -> MutationResult:
+        return invoke(WORK_VERIFY, project_id, payload, ctx)
+
+    @server.tool(name="clm.work.accept", description="Accept verified contract work; Founder only.")
+    def work_accept(project_id: Uuid7, payload: WorkReviewInput, ctx: Context) -> MutationResult:
+        return invoke(WORK_ACCEPT, project_id, payload, ctx)
+
+    @server.tool(name="clm.work.recognize", description="Recognize accepted contract contributions; Founder only.")
+    def work_recognize(project_id: Uuid7, payload: RecognitionInput, ctx: Context) -> MutationResult:
+        return invoke(WORK_RECOGNIZE, project_id, payload, ctx)
+
+    @server.tool(name="clm.compensation.create_obligation", description="Create the Agreement-bound compensation obligation from accepted and recognized Executor work.")
+    def obligation_create(project_id: Uuid7, payload: ObligationInput, ctx: Context) -> MutationResult:
+        return invoke(OBLIGATION_CREATE, project_id, payload, ctx)
+
+    @server.tool(name="clm.project_income.record", description="Record an immutable project income and eligible expense event.")
+    def income_record(project_id: Uuid7, payload: IncomeInput, ctx: Context) -> MutationResult:
+        return invoke(INCOME_RECORD, project_id, payload, ctx)
+
+    @server.tool(name="clm.repayment.allocate_and_settle", description="Allocate the version-bound share of positive net project income and create a pending Settlement.")
+    def repayment_allocate(project_id: Uuid7, payload: RepaymentInput, ctx: Context) -> MutationResult:
+        return invoke(REPAYMENT_ALLOCATE, project_id, payload, ctx)
+
+    @server.tool(name="clm.settlement.confirm", description="Confirm a pending Settlement as the authenticated Founder or Executor party.")
+    def settlement_confirm(project_id: Uuid7, payload: SettlementConfirmInput, ctx: Context) -> MutationResult:
+        return invoke(SETTLEMENT_CONFIRM, project_id, payload, ctx)
+
+    return server

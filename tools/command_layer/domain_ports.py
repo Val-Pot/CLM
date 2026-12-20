@@ -90,6 +90,47 @@ class LedgerRepository(Protocol):
 
 
 @runtime_checkable
+class WorkReadRepository(Protocol):
+    def get_work_item_in_project(self, project_id: bytes, work_item_id: bytes) -> Any: ...
+    def list_work_items(self, project_id: bytes, filters: Any) -> tuple[Any, ...]: ...
+    def list_work_logs(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any, ...]: ...
+
+
+class WorkRepository(WorkReadRepository, Protocol):
+    def create_work_item(self, record: Any) -> None: ...
+    def create_work_log(self, record: Any) -> None: ...
+
+
+class ProjectIncomeReadRepository(Protocol):
+    def get_income_event_in_project(self, project_id: bytes, event_id: bytes) -> Any: ...
+    def list_income_events(self, project_id: bytes, filters: Any) -> tuple[Any, ...]: ...
+
+
+class ProjectIncomeRepository(ProjectIncomeReadRepository, Protocol):
+    def record_income_event(self, record: Any) -> None: ...
+
+
+class CompensationReadRepository(Protocol):
+    def get_obligation_in_project(self, project_id: bytes, obligation_id: bytes) -> Any: ...
+    def calculate_outstanding(self, project_id: bytes, obligation_id: bytes) -> Any: ...
+
+
+class CompensationRepository(CompensationReadRepository, Protocol):
+    def create_obligation(self, record: Any) -> None: ...
+
+
+class SettlementReadRepository(Protocol):
+    def get_allocation_in_project(self, project_id: bytes, allocation_id: bytes) -> Any: ...
+    def get_settlement_in_project(self, project_id: bytes, settlement_id: bytes) -> Any: ...
+    def list_agreement_settlements(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]: ...
+
+
+class SettlementRepository(SettlementReadRepository, Protocol):
+    def create_allocation(self, record: Any) -> None: ...
+    def create_settlement(self, record: Any) -> None: ...
+    def confirm_settlement(self, settlement_id: bytes, party_participant_id: bytes, confirmed_at: str) -> Any: ...
+
+
 class AuditRepository(Protocol):
     def append_event(self, event: Any) -> None: ...
 
@@ -118,6 +159,10 @@ class WriteRepositoryBundle(Protocol):
     evidence: EvidenceRepository
     reviews: ReviewRepository
     agreements: AgreementRepository
+    work: WorkRepository
+    project_income: ProjectIncomeRepository
+    compensation: CompensationRepository
+    settlements: SettlementRepository
     contributions: ContributionRepository
     valuations: ValuationRepository
     ledger: LedgerRepository
@@ -137,6 +182,10 @@ class ReadRepositoryBundle(Protocol):
     evidence: EvidenceRepository
     reviews: ReviewRepository
     agreements: AgreementRepository
+    work: WorkReadRepository
+    project_income: ProjectIncomeReadRepository
+    compensation: CompensationReadRepository
+    settlements: SettlementReadRepository
     contributions: ContributionRepository
     valuations: ValuationRepository
     ledger: LedgerRepository
@@ -156,6 +205,10 @@ PORT_CATALOGUE = {
     "evidence": ("register_evidence", "get_evidence_in_project", "attach_to_contribution_input", "attach_to_measurement", "list_evidence_for_input"),
     "review": ("create_verification", "create_acceptance", "supersede_current_review", "list_project_reviews"),
     "agreement": ("get_agreement_in_project", "create_agreement", "add_party", "remove_party", "get_contribution_rule"),
+    "work": ("create_work_item", "get_work_item_in_project", "list_work_items", "create_work_log", "list_work_logs"),
+    "project_income": ("record_income_event", "get_income_event_in_project", "list_income_events"),
+    "compensation": ("create_obligation", "get_obligation_in_project", "calculate_outstanding"),
+    "settlements": ("create_allocation", "get_allocation_in_project", "create_settlement", "confirm_settlement", "get_settlement_in_project", "list_agreement_settlements"),
     "contribution": ("recognize_contribution", "add_contribution_source", "get_contribution_in_project", "supersede_contribution", "withdraw_contribution", "list_project_contributions"),
     "valuation": ("create_valuation", "get_valuation_in_project", "supersede_valuation", "withdraw_valuation", "list_contribution_valuations"),
     "ledger": ("post_entry", "get_entry_in_project", "create_correction", "list_project_entries", "list_own_entries", "calculate_balances"),
