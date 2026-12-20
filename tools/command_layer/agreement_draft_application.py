@@ -97,7 +97,7 @@ class AddAgreementParty:
         party_id = _id(payload["agreement_party_id"], "agreement_party_id")
         participant_id = _id(payload["project_participant_id"], "project_participant_id")
         party_role = _text(payload["party_role"], "party_role", 64)
-        repo = _AgreementRepository(context)
+        repo = _AgreementRepository(context.unit_of_work)
         agreement = repo.agreement(agreement_id, context.project_id)
         if agreement is None or agreement[0] != "DRAFT" or repo.has_non_draft_version(agreement_id):
             raise CommandError("DOMAIN_INVARIANT", "parties can only be changed on a draft Agreement")
@@ -128,7 +128,7 @@ class RemoveAgreementParty:
             raise CommandError("INVALID_REQUEST", "invalid AgreementParty removal payload")
         agreement_id = _id(payload["agreement_id"], "agreement_id")
         party_id = _id(payload["agreement_party_id"], "agreement_party_id")
-        repo = _AgreementRepository(context)
+        repo = _AgreementRepository(context.unit_of_work)
         agreement = repo.agreement(agreement_id, context.project_id)
         if agreement is None or agreement[0] != "DRAFT" or repo.has_non_draft_version(agreement_id):
             raise CommandError("DOMAIN_INVARIANT", "parties can only be removed from a draft Agreement")
@@ -183,7 +183,7 @@ class CreateAgreementDraftVersion:
         reason = payload["change_reason"]
         if reason is not None:
             reason = _text(reason, "change_reason", 2000)
-        repo = _AgreementRepository(context)
+        repo = _AgreementRepository(context.unit_of_work)
         agreement = repo.agreement(agreement_id, context.project_id)
         if agreement is None or agreement[0] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion requires a draft Agreement")
