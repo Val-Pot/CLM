@@ -195,22 +195,19 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
                 ],
             )
 
-    def test_entry_type_rejects_runtime_dimension_mismatch(self):
-        incompatible = LedgerPostingConfig(
-            version="ci-amount-only",
-            rules=[
-                LedgerPostingRule(
+    def test_entry_type_value_kind_mismatch_is_rejected_at_config_load(self):
+        with self.assertRaises(ValueError):
+            LedgerPostingConfig(
+                version="invalid-value-kind",
+                rules=[LedgerPostingRule(
                     self.rule_id, "SOURCE", "LABOR", "EARNED",
                     "QUANTITY", "QUANTITY", "UNIT", value_scale=4,
-                ),
-                LedgerPostingRule(self.rule2_id, "NONE"),
-            ],
-            entry_types=[
-                EntryTypeDefinition("EARNED", 1, "REVERSED", frozenset({"LABOR"}), frozenset({"AMOUNT"})),
-                EntryTypeDefinition("REVERSED", -1, "EARNED", frozenset({"LABOR"}), frozenset({"AMOUNT"})),
-            ],
-        ) if False else None
-        self.assertIsNone(incompatible)
+                )],
+                entry_types=[
+                    EntryTypeDefinition("EARNED", 1, "REVERSED", frozenset({"LABOR"}), frozenset({"AMOUNT"})),
+                    EntryTypeDefinition("REVERSED", -1, "EARNED", frozenset({"LABOR"}), frozenset({"AMOUNT"})),
+                ],
+            )
 
     def test_rule_can_explicitly_recognize_without_ledger_posting(self):
         contribution = self.recognize([self.source(self.input3, self.value3, "2.0000")])
