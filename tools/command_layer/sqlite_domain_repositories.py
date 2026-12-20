@@ -88,6 +88,19 @@ class SQLiteMembershipRepository(_WriteBase, MembershipRepository):
 
 
 class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository):
+    def get_active_contribution_type(self, contribution_type_id: bytes) -> Any:
+        return self._one("SELECT contribution_type_id FROM contribution_types WHERE contribution_type_id=? AND status='ACTIVE'", (contribution_type_id,))
+
+    def get_effective_process_profile_version(self, project_id: bytes, at: str) -> Any:
+        return self._one("""SELECT project_process_profile_version_id
+            FROM project_process_profile_versions WHERE project_id=? AND valid_from<=?
+            ORDER BY valid_from DESC, version_no DESC LIMIT 1""", (project_id, at))
+
+    def get_value_role_and_unit_code(self, value_role: str, dimension_code: str) -> Any:
+        return self._one("""SELECT vr.dimension_kind,uc.dimension_kind,uc.is_currency
+            FROM value_roles vr CROSS JOIN unit_codes uc
+            WHERE vr.value_role=? AND uc.unit_code=?""", (value_role, dimension_code))
+
     def create_input(self, record: Any) -> None:
         self._write(
             """INSERT INTO contribution_inputs

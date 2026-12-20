@@ -45,6 +45,7 @@ def build_ci_application(
     authorization_resolver,
     lock_backend_factory,
     audit_writer,
+    repository_bundle_factory=None,
 ) -> CIApplication:
     """Build one CI application from complete, server-owned definitions.
 
@@ -79,7 +80,9 @@ def build_ci_application(
         audit_writer=audit_writer,
         unit_of_work_factory=unit_of_work_factory,
     )
-    query_dispatcher = QueryDispatcher(queries, read_only_session_factory)
+    query_dispatcher = QueryDispatcher(
+        queries, read_only_session_factory, repository_bundle_factory
+    )
     return CIApplication(
         command_registry=commands,
         query_registry=queries,

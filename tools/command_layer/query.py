@@ -121,16 +121,26 @@ class QueryRegistry:
         return definition
 
 
+class _LegacyReadRepositoryBundleFactory:
+    """Compatibility adapter for query handlers using the read-only SQL port."""
+
+    def for_read(self, session):
+        return ReadOnlyQueryRepository(session)
+
+
 class QueryDispatcher:
     """Executes named queries only, with trusted actor and read-only repository."""
 
-    def __init__(self, registry: QueryRegistry, session_factory: ReadOnlySessionFactory):
+    def __init__(self, registry: QueryRegistry, session_factory: ReadOnlySessionFactory, repository_bundle_factory=None):
         if not isinstance(registry, QueryRegistry):
             raise CommandError("INVALID_REQUEST", "QueryRegistry is required")
         if not isinstance(session_factory, ReadOnlySessionFactory):
             raise CommandError("INVALID_REQUEST", "ReadOnlySessionFactory is required")
         self.__registry = registry
         self.__session_factory = session_factory
+        if repository_bundle_factory is None:
+            repository_bundle_factory = _LegacyReadRepositoryBundleFactory()
+        self.__repository_bundle_factory = repository_bundle_factory
 
     def dispatch(self, request: QueryRequest, actor: ActorContext) -> ReadModel:
         if not isinstance(request, QueryRequest):
@@ -143,7 +153,7 @@ class QueryDispatcher:
             QueryAccessGuard().require(actor, request.project_id, facts)
             with self.__session_factory.open() as session:
                 result = definition.handler(
-                    ReadOnlyQueryRepository(session), actor, request.project_id, request.filters
+                    self.__repository_bundle_factory.for_read(session), actor, request.project_id, request.filters
                 )
             if not isinstance(result, ReadModel):
                 raise CommandError("INTERNAL_ERROR", "query handler returned an invalid read model")

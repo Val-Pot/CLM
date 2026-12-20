@@ -9,6 +9,7 @@ from tools.command_layer.core import (
     CommandError, CommandRegistry, CommandRequest, LockPlan,
 )
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.contribution_input import (
     CreateContributionInputForSelf, write_contribution_input_audit,
 )
@@ -78,6 +79,7 @@ class CreateOwnContributionInputTests(unittest.TestCase):
         self.handler = CreateContributionInputForSelf(
             id_factory=iter((self.input_id, self.assignment_id, uid(12))).__next__,
             clock=lambda: NOW,
+            repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
         )
         self.registry = CommandRegistry()
         self.registry.register(CommandDefinition(
@@ -113,6 +115,7 @@ class CreateOwnContributionInputTests(unittest.TestCase):
         def audit_writer(context, result):
             write_contribution_input_audit(
                 context, result,
+                repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
                 audit_event_id_factory=lambda: b"bad" if self.audit_failure else self.audit_id,
                 clock=lambda: NOW,
             )

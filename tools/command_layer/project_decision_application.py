@@ -13,6 +13,21 @@ from .query import QueryDefinition, ReadModel
 from .repositories import ReadRepository, WriteRepository
 
 
+class _ProjectDecisionReadRepositoryBundleFactory:
+    """Legacy ProjectDecision SQL read adapter, scoped to one read-only session."""
+
+    class Bundle:
+        def __init__(self, session):
+            self._session = session
+
+        def fetch_all(self, sql, parameters=()):
+            return self._session.fetch_all(sql, parameters)
+
+    def for_read(self, session):
+        return self.Bundle(session)
+
+
+
 CREATE = "project.decision.create"
 LIST = "project.decision.list"
 VIEW_PERMISSION = "project.decision.view"
@@ -205,4 +220,5 @@ def build_project_decision_ci_application(
         authorization_resolver=authorization_resolver,
         lock_backend_factory=lock_backend_factory,
         audit_writer=audit_writer,
+        repository_bundle_factory=_ProjectDecisionReadRepositoryBundleFactory(),
     )

@@ -18,6 +18,7 @@ from .contribution_input_query import (
 )
 from .query import QueryAccessFacts, QueryDefinition
 from .persistence import UnitOfWorkFactory, ReadOnlySessionFactory
+from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
 
 OWN_QUERY = "contribution_input.list_own"
@@ -48,15 +49,18 @@ def build_contribution_input_ci_application(
     if not callable(audit_event_id_factory):
         raise ValueError("audit_event_id_factory is required")
 
+    repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
     create_own_handler = CreateContributionInputForSelf(
         id_factory=id_factory,
         clock=clock,
+        repository_bundle_factory=repository_bundle_factory,
     )
 
     def audit_writer(context, result):
         write_contribution_input_audit(
             context,
             result,
+            repository_bundle_factory=repository_bundle_factory,
             audit_event_id_factory=audit_event_id_factory,
             clock=clock,
         )
@@ -78,11 +82,9 @@ def build_contribution_input_ci_application(
         handler=create_own_handler,
         own_subject_only=True,
         subject_participant_id_resolver=lambda uow, actor, project_id: (
-            (row[0] if (row := uow.execute(
-                "SELECT project_participant_id FROM project_participants "
-                "WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL",
-                (project_id, actor.actor_user_id),
-            ).fetchone()) is not None else None)
+            (row[0] if (row := repository_bundle_factory.for_write(uow).memberships.get_active_participant(
+                project_id, actor.actor_user_id
+            )) is not None else None)
         ),
     )
     queries = (
@@ -105,4 +107,5 @@ def build_contribution_input_ci_application(
         authorization_resolver=authorization_resolver,
         lock_backend_factory=lock_backend_factory,
         audit_writer=audit_writer,
+        repository_bundle_factory=repository_bundle_factory,
     )

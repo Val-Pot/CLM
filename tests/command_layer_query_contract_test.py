@@ -19,11 +19,11 @@ class QueryLayerContractTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "clm-query-test.sqlite"
         db = sqlite3.connect(self.path)
-        db.execute("CREATE TABLE projects (project_id BLOB PRIMARY KEY, title TEXT NOT NULL)")
+        db.execute("CREATE TABLE projects (project_id BLOB PRIMARY KEY, workspace_id BLOB NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL)")
         db.execute("CREATE TABLE secret_records (project_id BLOB, secret TEXT NOT NULL)")
         self.project = bytes.fromhex("01890f3e7c017cc398c4dc0c0c07398f")
         self.actor_id = bytes.fromhex("01890f3e7c007cc398c4dc0c0c07398f")
-        db.execute("INSERT INTO projects VALUES (?, ?)", (self.project, "Pilot"))
+        db.execute("INSERT INTO projects VALUES (?, ?, ?, ?, ?)", (self.project, self.actor_id, "Pilot", "ACTIVE", "2026-01-01T00:00:00Z"))
         db.execute("INSERT INTO secret_records VALUES (?, ?)", (self.project, "hidden"))
         db.commit()
         db.close()
@@ -47,7 +47,7 @@ class QueryLayerContractTests(unittest.TestCase):
             handler=handler or (
                 lambda repo, actor, project, filters: ReadModel({
                     "title": repo.fetch_one(
-                        "SELECT title FROM projects WHERE project_id = ?", (project,)
+                        "SELECT name FROM projects WHERE project_id = ?", (project,)
                     )[0]
                 })
             ),

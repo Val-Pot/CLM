@@ -13,6 +13,7 @@ from tools.command_layer.core import (
     CommandError, CommandRegistry, CommandRequest, DelegationFacts, LockPlan,
 )
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.contribution_input import (
     CreateContributionInputForOther, write_contribution_input_audit,
 )
@@ -95,6 +96,7 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
         ))
         self.handler = CreateContributionInputForOther(
             id_factory=lambda: next(self._id_values), clock=lambda: NOW,
+            repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
         )
         self.reader = SQLiteDelegationUseReader(
             lambda **kwargs: kwargs["uow"].active and
@@ -158,12 +160,14 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
         def audit_writer(context, result):
             if self.audit_failure:
                 write_contribution_input_audit(
-                    context, result, audit_event_id_factory=lambda: b"bad",
+                    context, result, repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(), audit_event_id_factory=lambda: b"bad",
                     clock=lambda: NOW,
                 )
             else:
                 write_contribution_input_audit(
-                    context, result, audit_event_id_factory=lambda: self.audit_id,
+                    context, result,
+                    repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
+                    audit_event_id_factory=lambda: self.audit_id,
                     clock=lambda: NOW,
                 )
 
