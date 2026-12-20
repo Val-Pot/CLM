@@ -29,6 +29,7 @@ AGREEMENT_PUBLISH = "agreement.version.publish"
 REPAYMENT_POLICY_CONFIGURE = "contract.repayment_policy.configure"
 AGREEMENT_RULE_CREATE = "agreement.contribution_rule.add"
 WORK_ITEM_CREATE = "work_item.create"
+WORK_ITEM_COMPLETE = "work_item.complete"
 WORK_LOG_RECORD = "work_log.record"
 WORK_VERIFY = "contract.work.verify"
 WORK_ACCEPT = "contract.work.accept"
@@ -314,6 +315,43 @@ class CreateContractWorkItem:
         return ContractMutation(WORK_ITEM_CREATE, "WORK_ITEM", work_id, agreement_id)
 
 
+class CompleteContractWorkItem:
+    def __call__(self, context, payload):
+        required = {"agreement_id", "work_item_id"}
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST", "invalid WorkItem completion payload")
+        agreement_id = _id(payload, "agreement_id")
+        work_item_id = _id(payload, "work_item_id")
+        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may complete a contract WorkItem")
+        row = context.unit_of_work.execute(
+            """SELECT wi.status FROM work_items wi
+               JOIN ci_work_item_agreements cia ON cia.work_item_id=wi.work_item_id
+               JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
+               WHERE wi.project_id=? AND wi.work_item_id=? AND av.agreement_id=?
+                 AND av.status='PUBLISHED'""",
+            (context.project_id, work_item_id, agreement_id),
+        ).fetchone()
+        if row is None or row[0] not in ("OPEN", "IN_PROGRESS"):
+            raise CommandError("DOMAIN_INVARIANT", "WorkItem is not open under this published Agreement")
+        counts = context.unit_of_work.execute(
+            """SELECT COUNT(*),
+                      SUM(CASE WHEN ci.status<>'ACCEPTED' THEN 1 ELSE 0 END)
+               FROM work_logs wl
+               JOIN contribution_inputs ci ON ci.contribution_input_id=wl.contribution_input_id
+               WHERE wl.project_id=? AND wl.work_item_id=?""",
+            (context.project_id, work_item_id),
+        ).fetchone()
+        if counts[0] == 0 or counts[1] != 0:
+            raise CommandError("DOMAIN_INVARIANT", "WorkItem requires at least one WorkLog and all logged work accepted")
+        context.unit_of_work.execute(
+            "UPDATE work_items SET status='COMPLETED' WHERE work_item_id=? AND project_id=?",
+            (work_item_id, context.project_id),
+        )
+        return ContractMutation(WORK_ITEM_COMPLETE, "WORK_ITEM", work_item_id, agreement_id)
+
+
 class RecordContractWorkLog:
     def __init__(self, clock):
         self.clock = clock
@@ -451,21 +489,6 @@ class AcceptContractWork:
             "UPDATE contribution_inputs SET status='ACCEPTED' WHERE contribution_input_id=?",
             (input_id,),
         )
-        work_item_id = context.unit_of_work.execute(
-            "SELECT work_item_id FROM work_logs WHERE contribution_input_id=?",
-            (input_id,),
-        ).fetchone()[0]
-        pending = context.unit_of_work.execute(
-            """SELECT COUNT(*) FROM work_logs wl
-               JOIN contribution_inputs ci ON ci.contribution_input_id=wl.contribution_input_id
-               WHERE wl.work_item_id=? AND ci.status<>'ACCEPTED'""",
-            (work_item_id,),
-        ).fetchone()[0]
-        if pending == 0:
-            context.unit_of_work.execute(
-                "UPDATE work_items SET status='COMPLETED' WHERE work_item_id=? AND project_id=?",
-                (work_item_id, context.project_id),
-            )
         return result
 
 
@@ -936,6 +959,7 @@ def build_contract_lifecycle_ci_application(
         CommandDefinition(REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _version_lock, ConfigureRepaymentPolicy(clock)),
         CommandDefinition(AGREEMENT_RULE_CREATE, AGREEMENT_RULE_CREATE, _version_lock, CreateAgreementContributionRule()),
         CommandDefinition(WORK_ITEM_CREATE, WORK_ITEM_CREATE, _version_lock, CreateContractWorkItem(clock)),
+        CommandDefinition(WORK_ITEM_COMPLETE, WORK_ITEM_COMPLETE, _agreement_lock, CompleteContractWorkItem()),
         CommandDefinition(WORK_LOG_RECORD, WORK_LOG_RECORD, _agreement_lock, RecordContractWorkLog(clock)),
         CommandDefinition(WORK_VERIFY, WORK_VERIFY, _agreement_lock, verify),
         CommandDefinition(WORK_ACCEPT, WORK_ACCEPT, _agreement_lock, accept),
