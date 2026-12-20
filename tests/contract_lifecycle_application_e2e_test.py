@@ -214,6 +214,10 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.founder(SETTLEMENT_CONFIRM, {
                 "agreement_id": self.agreement, "settlement_id": settlement_id,
             })
+            self.assertEqual(self.db.execute(
+                "SELECT paid FROM ci_compensation_obligations WHERE obligation_id=?",
+                (self.obligation,),
+            ).fetchone()[0], str(DecimalExpected(i * 250)))
             self.executor(SETTLEMENT_CONFIRM, {
                 "agreement_id": self.agreement, "settlement_id": settlement_id,
             })
