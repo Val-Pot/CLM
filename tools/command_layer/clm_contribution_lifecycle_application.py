@@ -24,6 +24,9 @@ from .contribution_recognition import (
 from .evidence import (
     AttachEvidenceToOwnInput, EvidenceAttached, write_evidence_attach_audit,
 )
+from .evidence_registration import (
+    RegisterEvidenceUpload, EvidenceRegistered, write_evidence_upload_audit,
+)
 from .measurement_evidence import (
     AttachEvidenceToMeasurement, MeasurementEvidenceAttached,
     write_measurement_evidence_attach_audit,
@@ -46,6 +49,7 @@ VALUATION = "valuation.create"
 EVIDENCE_ATTACH = "evidence.attach_own"
 MEASUREMENT_EVIDENCE_ATTACH = "measurement.evidence.attach"
 LEDGER_ADJUST = "ledger.adjust"
+EVIDENCE_UPLOAD = "evidence.upload.register"
 
 
 def _required_id(payload, field):
@@ -93,6 +97,7 @@ def build_clm_contribution_lifecycle_ci_application(
     parent_visible,
     measurement_attachable,
     ledger_posting_service: LedgerPostingService,
+    upload_receipt_validator,
 ):
     """Build one frozen application surface for the implemented lifecycle slice.
 
@@ -104,6 +109,7 @@ def build_clm_contribution_lifecycle_ci_application(
         ("parent_visible", parent_visible),
         ("measurement_attachable", measurement_attachable),
         ("audit_event_id_factory", audit_event_id_factory),
+        ("upload_receipt_validator", upload_receipt_validator),
     ):
         if not callable(callback):
             raise ValueError(f"{name} is required")
@@ -121,6 +127,11 @@ def build_clm_contribution_lifecycle_ci_application(
     )
     valuation = CreateContributionValuation(id_factory=id_factory, clock=clock)
     evidence_attach = AttachEvidenceToOwnInput(id_factory=id_factory)
+    evidence_register = RegisterEvidenceUpload(
+        receipt_validator=upload_receipt_validator,
+        id_factory=id_factory,
+        clock=clock,
+    )
     measurement_attach = AttachEvidenceToMeasurement(
         id_factory=id_factory,
         parent_visible=parent_visible,
@@ -142,6 +153,10 @@ def build_clm_contribution_lifecycle_ci_application(
             )
         if isinstance(result, (ValuationCreated, ValuationWithdrawn)):
             return write_valuation_audit(
+                context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
+            )
+        if isinstance(result, EvidenceRegistered):
+            return write_evidence_upload_audit(
                 context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
             )
         if isinstance(result, EvidenceAttached):
@@ -186,6 +201,11 @@ def build_clm_contribution_lifecycle_ci_application(
                     (project_id, actor.actor_user_id),
                 ).fetchone()) is not None else None)
             ),
+        ),
+        CommandDefinition(
+            name=EVIDENCE_UPLOAD, permission_code="evidence.upload",
+            lock_plan_resolver=lambda payload, actor, project_id: LockPlan.build([project_id]),
+            handler=evidence_register,
         ),
         CommandDefinition(
             name=MEASUREMENT_EVIDENCE_ATTACH,
