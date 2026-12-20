@@ -72,7 +72,7 @@ class CreateOwnContributionInputTests(unittest.TestCase):
         self.allowed = True
         self.audit_failure = False
         self.handler = CreateContributionInputForSelf(
-            id_factory=iter((self.input_id, self.assignment_id)).__next__,
+            id_factory=iter((self.input_id, self.assignment_id, uid(12))).__next__,
             clock=lambda: NOW,
         )
         self.registry = CommandRegistry()
