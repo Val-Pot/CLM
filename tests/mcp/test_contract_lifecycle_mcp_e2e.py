@@ -9,7 +9,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT
 from tools.command_layer.contract_lifecycle_application import (
-    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE,
+    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE,
     WORK_ITEM_CREATE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
 )
@@ -48,7 +48,7 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
         self.fixture.setUp()
         self.fixture.grants[self.fixture.founder_user].update({
             AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH,
-            REPAYMENT_POLICY_CONFIGURE, WORK_ITEM_CREATE, WORK_VERIFY, WORK_ACCEPT,
+            REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, WORK_ITEM_CREATE, WORK_VERIFY, WORK_ACCEPT,
             WORK_RECOGNIZE, OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE,
             SETTLEMENT_CONFIRM,
         })
