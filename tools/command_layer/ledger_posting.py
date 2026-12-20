@@ -65,11 +65,14 @@ class LedgerPostingRule:
     value_kind: str | None = None
     value_role: str | None = None
     unit_or_currency: str | None = None
+    supersession_mode: str = "REVERSE"
 
     def __post_init__(self):
         _id(self.agreement_contribution_rule_id, "agreement_contribution_rule_id")
         if self.mode not in ("NONE", "SOURCE", "VALUATION"):
             raise ValueError("posting mode must be NONE, SOURCE, or VALUATION")
+        if self.supersession_mode not in ("REVERSE", "KEEP"):
+            raise ValueError("supersession_mode must be REVERSE or KEEP")
         if self.mode != "NONE":
             for field in ("balance_type_code", "entry_type_code", "value_kind", "unit_or_currency"):
                 _text(getattr(self, field), field)
@@ -190,6 +193,61 @@ class LedgerPostingService:
         else:
             raise CommandError("DOMAIN_INVARIANT", "unsupported ledger value kind")
         return entry_id
+
+    def reverse_for_supersession(self, context, contribution_id, reason):
+        """Reverse current postings only where the old source rule says REVERSE."""
+        _context(context)
+        uow = context.unit_of_work
+        source_rows = uow.execute(
+            """SELECT DISTINCT i.agreement_contribution_rule_id
+               FROM contribution_sources cs
+               JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+               WHERE cs.contribution_id=?""", (contribution_id,)
+        ).fetchall()
+        reverse_rule_ids = set()
+        for (rule_id,) in source_rows:
+            rule = self.config.rules.get(rule_id)
+            if rule is not None and rule.supersession_mode == "REVERSE":
+                reverse_rule_ids.add(rule_id)
+        if not reverse_rule_ids:
+            return ()
+        prefix = f"CLMPOST:{contribution_id.hex()}:"
+        base_rows = uow.execute(
+            """SELECT ledger_entry_id,source_reference
+               FROM contribution_ledger_entries
+               WHERE contribution_id=? AND source_reference LIKE ?
+               ORDER BY ledger_entry_id""", (contribution_id, prefix + "%")
+        ).fetchall()
+        effective_ids = []
+        for base_id, source_reference in base_rows:
+            parts = source_reference.split(":")
+            if len(parts) < 6 or parts[0] != "CLMPOST":
+                continue
+            try:
+                rule_id = bytes.fromhex(parts[-2])
+            except ValueError:
+                continue
+            if rule_id not in reverse_rule_ids:
+                continue
+            current_id = base_id
+            while True:
+                correction = uow.execute(
+                    "SELECT replacement_entry_id FROM contribution_ledger_corrections WHERE source_entry_id=?",
+                    (current_id,),
+                ).fetchone()
+                if correction is None or correction[0] is None:
+                    break
+                current_id = correction[0]
+            if current_id != base_id:
+                effective_ids.append(current_id)
+            else:
+                effective_ids.append(base_id)
+        results = []
+        for entry_id in effective_ids:
+            results.append(self._reverse(
+                context, entry_id, reason=reason or "Contribution superseded",
+            ))
+        return tuple(results)
 
     def post_recognized(self, context, contribution_id):
         _context(context)
