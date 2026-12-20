@@ -250,6 +250,13 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
         row = self._one("SELECT COUNT(*) FROM agreement_parties WHERE agreement_id=?", (agreement_id,))
         return int(row[0])
 
+    def party_exists(self, project_id: bytes, agreement_id: bytes, party_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM agreement_parties
+               WHERE agreement_party_id=? AND agreement_id=? AND project_id=?""",
+            (party_id, agreement_id, project_id),
+        ) is not None
+
     def next_version_number(self, agreement_id: bytes) -> int:
         row = self._one(
             "SELECT COALESCE(MAX(version_no),0)+1 FROM agreement_versions WHERE agreement_id=?",
