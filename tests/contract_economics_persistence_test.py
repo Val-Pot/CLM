@@ -137,6 +137,35 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             self.run_uow(lambda r: r.confirm_settlement(settlement_id=settlement,
                 party_role="ADMIN",actor_user_id=self.founder_user,confirmed_at=self.now))
 
+    def test_pending_allocations_reserve_the_remaining_principal(self):
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=self.obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="1000",
+        ))
+        for i in range(4):
+            event_id, allocation_id = uid(70+i), uid(80+i)
+            self.run_uow(lambda r, e=event_id, a=allocation_id, n=i: (
+                r.record_income_event(event_id=e, project_id=self.project, currency="TST",
+                    income_amount="600", eligible_expenses="100", occurred_at=self.now,
+                    source_reference=f"PENDING-{n}", actor_user_id=self.founder_user),
+                r.allocate_income_event(allocation_id=a, event_id=e,
+                    obligation_id=self.obligation, rate="0.50"),
+            ))
+        fifth_event, fifth_allocation = uid(90), uid(91)
+        self.run_uow(lambda r: r.record_income_event(
+            event_id=fifth_event, project_id=self.project, currency="TST",
+            income_amount="600", eligible_expenses="100", occurred_at=self.now,
+            source_reference="PENDING-5", actor_user_id=self.founder_user,
+        ))
+        with self.assertRaises(CommandError):
+            self.run_uow(lambda r: r.allocate_income_event(
+                allocation_id=fifth_allocation, event_id=fifth_event,
+                obligation_id=self.obligation, rate="0.50",
+            ))
+        self.assertEqual(self.run_uow(lambda r: r.get_balance(self.obligation))["outstanding"],
+                         Decimal("1000.00"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
