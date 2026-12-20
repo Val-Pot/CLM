@@ -29,6 +29,9 @@ on:
       - 'docs/mcp_operation_inventory.json'
       - 'docs/PROJECT_ISOLATION_TEST_MATRIX.md'
       - 'docs/COMMAND_QUERY_CONTRACT_COMPLETENESS_AUDIT.md'
+      - 'docs/CLM_APPLICATION_ARCHITECTURE_READINESS_AUDIT_2026-12-20.md'
+      - 'docs/clm_application_architecture_inventory.json'
+      - 'tests/application_architecture_inventory_contract_test.py'
       - 'tests/project_decision_mutation_reference_test.py'
       - 'tests/evidence_upload_boundary_contract_test.py'
       - 'tests/evidence_registration_contract_test.py'
@@ -147,6 +150,8 @@ jobs:
         run: PYTHONPATH=. python3 tests/project_decision_application_contract_test.py -v
       - name: Validate complete CI operation inventory and contract mappings
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_operation_inventory -v
+      - name: Validate CLM application architecture readiness inventory
+        run: PYTHONPATH=. python3 -m unittest tests.application_architecture_inventory_contract_test -v
       - name: Run ContributionInput, parent Evidence and rejoin Query contracts
         run: PYTHONPATH=. python3 tests/contribution_input_query_contract_test.py -v
       - name: Run ContributionInput create-own reference contracts
