@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-19  
 **Branch:** `physical/mysql-design`  
-**Status:** Persistence-neutral Stage A completed; SQLite CI contract hardening continues with lifecycle and request-boundary tests. Production-runtime stages are deferred and outside the current work scope.  
+**Status:** Persistence-neutral Stage A completed; SQLite CI request/response serialization boundary tests passed through the official MCP SDK. Production-runtime stages are deferred and outside the current work scope.  
 **Basis:** Current repository tree and CI reference implementations
 
 ## 1. Purpose
@@ -289,3 +289,26 @@ The next bounded checks are:
 4. Keep SQLite-specific behavior explicitly labelled as CI/reference behavior; do not treat it as proof of production locking or concurrency semantics.
 
 No DDL, migrations, seeds, physical ER, production MCP allow-list or production runtime changes are included. Any separate production-runtime work requires a new explicit decision and is not implied by this assessment.
+
+## 10. MCP JSON serialization boundary follow-on
+
+The CI-only MCP-to-application bridge uses a bounded JSON normalizer for both inbound payloads/filters and outbound command/query results. This follow-on adds end-to-end tests through the official SDK, rather than relying only on unit tests of the normalizer.
+
+Verified behavior:
+
+1. Inbound command payloads exceeding the string limit or nesting-depth limit are rejected before endpoint dispatch.
+2. Inbound query filters exceeding the node-count limit are rejected before endpoint dispatch.
+3. Outbound command results exceeding the string limit or nesting-depth limit are rejected and surfaced as a sanitized `INTERNAL_ERROR`.
+4. Outbound query results exceeding the node-count limit are rejected and surfaced as a sanitized `INTERNAL_ERROR`.
+5. Outbound command results exceeding the total serialized-byte limit are rejected and surfaced as a sanitized `INTERNAL_ERROR`.
+6. Outbound query results exceeding the node-count limit are rejected and surfaced as a sanitized `INTERNAL_ERROR`.
+7. Existing tests continue to verify unsupported Python values, non-finite floats, non-string keys, DTO schema violations, and unexpected endpoint exceptions.
+
+CI evidence:
+
+- Commit `c15e9d635505f78f24b8accd1052370d1b4da926`: end-to-end result string/depth tests; Run #544 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50555303951.
+- Commit `65eeaac057512f85c81f5b43db4bfe8ae1053ab5`: end-to-end result node/serialized-byte tests; Run #545 SUCCESS: https://github.com/Val-Pot/CLM/actions/runs/50599930144.
+
+This evidence is limited to the CI-only MCP bridge and its bounded JSON contract. It does not claim production transport readiness. The in-process Web/MCP adapter fixtures are not HTTP serializers and are not treated as external trust boundaries. Request DTO mappings remain top-level read-only in the application layer; the MCP boundary makes a bounded recursive detached JSON copy before dispatch.
+
+No schema, migration, seed, physical ER, production allow-list, production identity provider, or production runtime change is included.
