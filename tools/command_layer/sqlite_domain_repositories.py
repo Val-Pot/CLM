@@ -582,7 +582,9 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
         return self._one(
             """SELECT u.status,pp.status,pp.user_id,pp.project_id,ap.party_role
                FROM agreement_parties ap
-               JOIN project_participants pp ON pp.project_participant_id=ap.project_participant_id
+               JOIN project_participants pp
+                 ON pp.project_participant_id=ap.project_participant_id
+                AND pp.project_id=ap.project_id
                JOIN users u ON u.user_id=pp.user_id
                WHERE ap.project_id=? AND ap.agreement_id=? AND pp.user_id=?
                  AND pp.status='ACTIVE' AND pp.left_at IS NULL""",
