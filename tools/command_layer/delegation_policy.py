@@ -170,6 +170,7 @@ class DelegationUseDecision:
     delegation_id: bytes
     actor_user_id: bytes
     delegator_participant_id: bytes
+    delegator_user_id: bytes
     permission_code: str
     project_id: bytes
     object_type: str | None
@@ -232,6 +233,7 @@ def authorize_delegated_use(
         delegation_id=request.delegation_id,
         actor_user_id=request.actor_user_id,
         delegator_participant_id=request.delegator_participant_id,
+        delegator_user_id=request.delegator_user_id,
         permission_code=request.permission_code,
         project_id=request.project_id,
         object_type=request.object_type,
@@ -240,11 +242,17 @@ def authorize_delegated_use(
 
 
 class SQLiteDelegationUseReader:
-    """CI-only reader for persisted Delegation facts inside an active Unit of Work."""
+    """Delegation use policy over an injected domain repository port.
 
-    def __init__(self, direct_permission_resolver):
-        if not callable(direct_permission_resolver):
-            raise ValueError("direct permission resolver is required")
+    Despite the historical class name, this component performs no SQL. The
+    repository factory is bound by the SQLite authorization adapter and returns
+    a transaction-scoped DelegationRepository implementation.
+    """
+
+    def __init__(self, *, delegation_repository_factory, direct_permission_resolver):
+        if not callable(delegation_repository_factory) or not callable(direct_permission_resolver):
+            raise ValueError("Delegation repository and direct permission resolvers are required")
+        self._repository_factory = delegation_repository_factory
         self._direct_permission_resolver = direct_permission_resolver
 
     def resolve(
@@ -254,30 +262,16 @@ class SQLiteDelegationUseReader:
     ) -> DelegationUseDecision:
         if not getattr(uow, "active", False):
             raise CommandError("STATE_CONFLICT", "Delegation reader requires an active Unit of Work")
-        row = uow.execute(
-            """
-            SELECT d.delegation_id, d.project_id, d.delegator_participant_id,
-                   d.delegate_user_id, d.permission_code, d.object_type, d.object_id,
-                   d.valid_from, d.valid_to, d.status, d.revoked_at,
-                   pp.project_id, pp.user_id, pp.status, pp.left_at,
-                   delegate.status
-              FROM delegations d
-              JOIN project_participants pp
-                ON pp.project_id = d.project_id
-               AND pp.project_participant_id = d.delegator_participant_id
-              JOIN users delegate ON delegate.user_id = d.delegate_user_id
-             WHERE d.delegation_id = ?
-            """,
-            (delegation_id,),
-        ).fetchall()
-        if len(row) != 1:
+        repository = self._repository_factory(uow)
+        row = repository.get_delegation_use_facts(delegation_id)
+        if row is None:
             raise CommandError("FORBIDDEN", "Delegation not found or ambiguous")
         (
             stored_id, stored_project, delegator_participant, delegate_user,
             stored_permission, stored_object_type, stored_object_id,
             valid_from, valid_to, status, revoked_at, participant_project,
             delegator_user, participant_status, left_at, delegate_status,
-        ) = row[0]
+        ) = row
         if valid_to is None:
             raise CommandError("FORBIDDEN", "Delegation must have a finite expiry")
         direct = self._direct_permission_resolver(
