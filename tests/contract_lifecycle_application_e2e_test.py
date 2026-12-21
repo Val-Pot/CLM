@@ -354,6 +354,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         manager_user = uid(700)
         self.grants[manager_user] = {
             AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, WORK_ITEM_CREATE, WORK_ITEM_COMPLETE,
+            INCOME_RECORD,
         }
         pm_agreement, pm_version = uid(714), uid(715)
         self.call_as(manager_user, AGREEMENT_CREATE, {
@@ -367,6 +368,11 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.call_as(manager_user, "agreement.party.add", {
                 "agreement_id": pm_agreement, "agreement_party_id": uid(717),
                 "project_participant_id": participant_id, "party_role": "FOUNDER",
+            })
+        with self.assertRaises(CommandError):
+            self.call_as(manager_user, "agreement.party.add", {
+                "agreement_id": pm_agreement, "agreement_party_id": uid(720),
+                "project_participant_id": participant_id, "party_role": "EXECUTOR",
             })
         self.call_as(manager_user, "agreement.version.create_draft", {
             "agreement_id": pm_agreement, "agreement_version_id": pm_version,
@@ -395,6 +401,13 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.call_as(manager_user, WORK_ITEM_COMPLETE, {
                 "agreement_id": self.agreement, "work_item_id": pm_work_item,
             })
+        with self.assertRaises(CommandError) as income_denial:
+            self.call_as(manager_user, INCOME_RECORD, {
+                "income_event_id": uid(721), "currency": "TST",
+                "income_amount": "100.00", "eligible_expenses": "0.00",
+                "occurred_at": NOW, "source_reference": "PM must not register income",
+            })
+        self.assertEqual(income_denial.exception.code, "FORBIDDEN")
         denied_economic_commands = (
             WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
             OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
