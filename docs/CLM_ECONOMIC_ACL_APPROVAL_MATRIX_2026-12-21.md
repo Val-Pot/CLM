@@ -173,17 +173,17 @@ The following repository gaps were confirmed during implementation review and mu
 
 1. **Reviewer assignment for contract verification:** the current contract verifier accepts only the Founder AgreementParty. Existing `WorkLogCorrectionReviewerAssignment` is a different workflow and does not assign a Reviewer to a contract ContributionInput. A new persisted, project-scoped assignment and revocation lifecycle is required before Reviewer verification can be enabled.
 2. **Per-query visibility:** all four contract queries currently share `_contract_query_access`, which admits active Founder/Executor Agreement parties. The compensation and settlement read models return agreement-level financial details. Separate access resolvers and role-appropriate read models are required before Project Manager, Reviewer, Observer, or Consultant query access can be enabled.
-3. **Consultant delegation:** the existing delegation policy permits only `contribution_input.create_for_other` as a transferable permission. Consultant access to economic records must remain denied until a specific, non-widening permission and object scope are implemented and tested.
+3. **Consultant task access:** implemented as a separate persisted Founder-assigned WorkItem grant, not as a transferable economic permission. The grant is project- and Agreement-scoped, bound to one WorkItem and one active Consultant participant, expires at `valid_until`, and can be revoked. The Consultant query requires the exact assignment ID and WorkItem; it returns only that WorkItem and its work logs. It does not expose Agreement-wide work lists, compensation, Settlement, or Ledger. The permission remains candidate-only until the final ACL approval block and CI proof.
 4. **MCP publication:** command, query, and MCP tool allowlists remain empty. Approval of role grants does not itself publish an MCP operation.
 5. **SQLite proof:** every new authorization path must be tested against persisted SQLite membership, role assignments, agreement-party identity, object assignment, revocation, cross-project denial, audit behavior, and idempotency. No MySQL artifacts are part of this stage.
 
 ## 13. Enablement order
 
-1. Implement and test per-query visibility and safe read models.
-2. Implement persisted Reviewer-to-work assignment, revocation, and assigned-object verification.
-3. Implement Consultant's narrow delegation boundary, or explicitly keep Consultant economically read/write-denied.
-4. Record only the approved grants in the canonical approval register and extension, with schema validation.
-5. Run the full Founder/Executor economic lifecycle E2E plus negative-role and cross-project tests.
+1. Per-query visibility and role-appropriate read boundaries are implemented for Founder, Executor, Project Manager, Observer, assigned Reviewer, and specifically delegated Consultant.
+2. Reviewer assignment, revocation, and assigned-object verification are implemented and covered by SQLite E2E tests.
+3. Consultant access is implemented through a separate persisted, expiring, revocable assignment to one WorkItem; no generic Ledger or Settlement delegation is introduced.
+4. Complete the Project Manager command guards, then activate only approved grants after handler and SQLite proof.
+5. Run the final all-role SQLite E2E audit and confirm both CI workflows.
 6. Keep production MCP allowlists empty until a separate publication decision and production identity-provider validation.
 
 No capability listed as blocked above is considered enabled by this approval record.
