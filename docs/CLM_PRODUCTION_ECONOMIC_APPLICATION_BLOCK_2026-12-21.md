@@ -1,0 +1,145 @@
+# CLM Production Economic Application — Block Contract
+
+**Date:** 2026-12-21  
+**Branch:** `sqlite/production-economic-application`  
+**Parent:** `sqlite/canonical-contract-economics`  
+**Persistence target:** canonical SQLite only
+
+## Purpose
+
+Move the existing end-to-end Agreement, Compensation and Settlement lifecycle
+from a CI-only reference composition toward a controlled application surface.
+The scope is the complete economic process, not another isolated command or
+schema exercise.
+
+## Existing baseline
+
+The parent branch supplies the canonical nine-table economic persistence model,
+the shared Core Command/Query dispatchers, Agreement draft and version lifecycle,
+work verification/acceptance/recognition, compensation obligations, project
+income events, repayment allocation, bilateral settlement confirmation and
+Agreement closure. The full Founder/Executor lifecycle already has a SQLite
+MCP E2E fixture.
+
+The remaining gap is not the absence of basic lifecycle handlers. It is the
+lack of a production-facing composition boundary that combines:
+- the canonical economic application;
+- the approved ACL policy and trusted identity mapping;
+- operation-specific commands and read models;
+- a closed MCP publication catalogue;
+- end-to-end proof that denied operations never reach handlers and that
+  cross-Project and output-visibility boundaries hold.
+
+## Architecture decisions
+
+1. **One economic application.** Agreement, Compensation and Settlement are
+   composed over the same Core Unit of Work, repository bundle, audit writer,
+   lock backend and read-only session factory.
+2. **No transport authority.** Founder/Executor party roles are resolved from
+   persisted AgreementParty records. Project and user identity come from the
+   trusted authenticated principal. Neither role nor actor identity is accepted
+   as a caller-controlled MCP field.
+3. **Two authorization layers.** Core ACL permission checks are required before
+   command handlers. Domain rules then enforce AgreementParty-specific powers.
+   Query access is independently checked before read-model handlers.
+4. **Closed publication.** The application delivery surface has separate,
+   immutable command and query allow-lists. Both default to empty. Unknown
+   names, wildcards, prefixes and client-selected operation dispatch are denied.
+5. **MCP is not the ACL.** A registered MCP tool is only a transport binding.
+   Every call must still traverse the allow-listed endpoint, Core ACL, domain
+   invariants and project-scoped repositories.
+6. **SQLite is canonical for this work.** No MySQL DDL, migrations, clients,
+   workflows or concurrency claims are added. SQLite tests prove application
+   and relational logic only.
+
+## Operation families in scope
+
+### Agreement
+- create Agreement and manage draft parties/version;
+- add contribution rules and immutable repayment policy;
+- record exact-version Founder/Executor confirmations;
+- publish only after all required parties confirm the same version hash;
+- close only after work and economic obligations are fully resolved.
+
+### Compensation
+- verify, accept and recognize governed Executor work;
+- create a version-bound obligation from accepted and recognized source inputs;
+- record immutable project income and eligible expenses;
+- allocate positive net income according to the published repayment policy;
+- preserve exact decimal arithmetic and outstanding-principal bounds.
+
+### Settlement
+- create one pending Settlement per allocation;
+- accept confirmations only from the matching persisted Agreement parties;
+- transition to paid only after both Founder and Executor confirmations;
+- reconcile paid and outstanding balances from canonical records.
+
+### Queries
+- Agreement summary;
+- WorkItem list;
+- Compensation summary;
+- Settlement list.
+
+## ACL and publication gates
+
+The existing ACL manifest distinguishes candidate mappings from approved grants.
+Candidate role mappings must not be treated as authorization. This block must
+add explicit permission coverage and tests for every command and query, but no
+new role grant is considered approved merely because it appears in a matrix.
+
+Until the role-to-permission decisions are explicitly approved:
+- the production command allow-list remains empty;
+- the production query allow-list remains empty;
+- the MCP production catalogue publishes no economic tool;
+- CI-only test tools remain separate from production publication.
+
+The role matrix must distinguish at least Founder, Executor, Project Manager,
+Reviewer, Contributor and Observer. Party-derived Founder/Executor authority
+must remain a second domain check and must not be inferred solely from a global
+Project role.
+
+## Delivery sequence and acceptance criteria
+
+### E1 — Application composition and delivery gate
+- expose a single SQLite economic application;
+- verify all registered command/query names against exact immutable allow-lists;
+- prove empty allow-lists deny before Core/read-model handlers;
+- prove only exact named operations can pass the delivery gate.
+
+### E2 — ACL completeness
+- enumerate all Agreement, Compensation, Settlement commands and queries;
+- map each operation to a permission code and candidate role policy;
+- validate approved grants separately from candidate mappings;
+- test active/inactive users, membership, project scope, role validity and
+  denied-before-handler behavior;
+- retain domain Founder/Executor checks independently.
+
+### E3 — MCP tool publication
+- define strict input and bounded output DTOs for each published operation;
+- publish only operations present in the reviewed allow-list;
+- prohibit generic operation-name dispatch and caller-supplied actor/role fields;
+- test authenticated identity mapping, malformed input, denied operations,
+  cross-Project isolation and output field minimization.
+
+### E4 — Full economic E2E and reconciliation
+- run Agreement creation through closure through the same unified Core and MCP
+  boundary;
+- include multiple WorkItems and the four-installment repayment scenario;
+- independently reconcile income, expenses, allocations, settlements,
+  confirmations, paid and outstanding principal from canonical SQLite tables;
+- prove rollback and idempotency boundaries where specified.
+
+### E5 — CI and release review
+- run Python compile, application, ACL, MCP DTO, MCP transport and SQLite schema
+  suites;
+- record exact command output and remaining limitations;
+- open a reviewable PR targeting the parent feature branch;
+- do not merge automatically and do not change `main`.
+
+## Explicit non-goals
+
+- MySQL schema, migrations, adapters, CI services or InnoDB concurrency tests;
+- production database deployment or claims of production readiness;
+- enabling role grants without approval;
+- publishing the MCP economic catalogue by default;
+- automatic merge of PR #36, PR #37 or this block.
