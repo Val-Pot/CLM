@@ -193,3 +193,27 @@ E2 is now structurally registered and fail-closed, but role policy approval,
 query integration with an approved authorization policy, and production
 identity/database adapters remain outside this implementation. No economic
 permission is approved by this change.
+
+## Production-boundary E2E coverage
+
+The existing full contract scenario has been moved behind the new economic
+application and production MCP composition in
+`tests/mcp/test_contract_lifecycle_mcp_e2e.py`. The test uses injected CI
+identity and authorization adapters but exercises the actual operation-specific
+MCP tools, application allow-lists, Core dispatchers, SQLite Unit of Work and
+read-only query path.
+
+The scenario covers:
+- Agreement creation, Founder/Executor parties, draft version, repayment policy,
+  contribution rule, bilateral version confirmation and publication;
+- two WorkItems, Executor work logs, Founder verification and acceptance,
+  recognition and WorkItem completion;
+- one CompensationObligation for 1,000 TST;
+- four project-income events, four allocations of 250 TST and four bilateral
+  Settlements (eight party confirmations);
+- attempted early closure, final closure, post-closure denial and independent
+  reconciliation of income, expenses, allocations, settlements and confirmations.
+
+This is a CI SQLite integration test. Its injected authorization resolver is a
+test fixture; it does not approve candidate production ACL grants or validate a
+real external identity provider.
