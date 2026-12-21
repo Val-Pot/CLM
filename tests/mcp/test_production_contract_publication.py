@@ -13,7 +13,14 @@ from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.production_contract_application import create_authenticated_contract_business_app
 
 
-USER_ID = bytes.fromhex("01" * 16)
+def uid(seed):
+    raw = bytearray(seed.to_bytes(16, "big"))
+    raw[6] = (raw[6] & 0x0F) | 0x70
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return bytes(raw)
+
+
+USER_ID = uid(1)
 
 
 class FakeEndpoint:
