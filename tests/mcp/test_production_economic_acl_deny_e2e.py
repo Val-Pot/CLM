@@ -79,14 +79,22 @@ class ProductionEconomicMCPDenyE2ETests(unittest.IsolatedAsyncioTestCase):
         self.fixture.tearDown()
 
     def _seed_persisted_roles(self):
-        founder_role, contributor_role = uid(8100), uid(8101)
-        self.fixture.db.executemany(
-            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",
-            (
-                (founder_role, "FOUNDER", "Founder"),
-                (contributor_role, "CONTRIBUTOR", "Contributor"),
-            ),
-        )
+        role_rows = {
+            row[0]: row[1] for row in self.fixture.db.execute(
+                "SELECT code,project_role_id FROM project_roles WHERE code IN ('FOUNDER','CONTRIBUTOR')"
+            ).fetchall()
+        }
+        for code, fallback_id, name in (
+            ("FOUNDER", uid(8100), "Founder"),
+            ("CONTRIBUTOR", uid(8101), "Contributor"),
+        ):
+            if code not in role_rows:
+                self.fixture.db.execute(
+                    "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",
+                    (fallback_id, code, name),
+                )
+                role_rows[code] = fallback_id
+        founder_role, contributor_role = role_rows["FOUNDER"], role_rows["CONTRIBUTOR"]
         self.fixture.db.executemany(
             """INSERT INTO project_role_assignments
                (role_assignment_id,project_participant_id,project_role_id,
