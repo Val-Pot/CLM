@@ -18,6 +18,7 @@ on:
       - 'docs/sqlite-audit/CLM_COMMAND_LAYER_CI_HARNESS_2026-12-19.md'
   pull_request:
     paths:
+      - 'tests/contract_economics_persistence_test.py'
       - 'tools/command_layer/**'
       - 'tests/command_layer/**'
       - 'tests/production_economic_application_contract_test.py'
