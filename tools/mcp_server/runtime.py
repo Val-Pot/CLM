@@ -65,18 +65,34 @@ def create_local_streamable_http_app(server: MCPServer | None = None):
     return app
 
 
+class _AuthenticatedMCPWithOnboarding:
+    """Route the exact claim path before ordinary mapped-identity middleware."""
+
+    def __init__(self, mcp_app, claim_app):
+        self._mcp_app = mcp_app
+        self._claim_app = claim_app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and scope.get("path") == "/onboarding/claim":
+            await self._claim_app(scope, receive, send)
+            return
+        await self._mcp_app(scope, receive, send)
+
+
 def create_authenticated_streamable_http_app(
     *,
     token_verifier,
     identity_resolver,
     server: MCPServer | None = None,
     required_scope: str = "clm:mcp",
+    onboarding_service=None,
 ):
-    """Compose the SDK app with injected provider-neutral auth adapters.
+    """Compose authenticated MCP and, optionally, the separate invite-claim route.
 
-    This factory does not select or implement a provider. The caller must inject
-    a verifier that performs full token validation and a trusted CLM identity
-    resolver. The default local runtime deliberately does not call this factory.
+    Ordinary MCP requests always pass through the mapped-identity middleware.
+    Only the exact /onboarding/claim path is routed to the dedicated verifier +
+    one-time invitation boundary, which requires clm:onboarding. The verifier
+    must perform full provider token validation; this factory selects no provider.
     """
     from .auth import BearerTokenAuthMiddleware
 
@@ -87,7 +103,15 @@ def create_authenticated_streamable_http_app(
         identity_resolver=identity_resolver,
         required_scope=required_scope,
     )
-    return app
+    if onboarding_service is None:
+        return app
+    from .onboarding_claim import create_invitation_claim_app
+
+    claim_app = create_invitation_claim_app(
+        token_verifier=token_verifier,
+        onboarding_service=onboarding_service,
+    )
+    return _AuthenticatedMCPWithOnboarding(app, claim_app)
 
 
 def run_local_server(config: MCPRuntimeConfig | None = None) -> None:

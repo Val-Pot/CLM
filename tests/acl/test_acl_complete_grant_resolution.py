@@ -98,12 +98,12 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
     def test_approval_register_and_manifest_status_remain_fail_closed(self):
         self.assertEqual(MANIFEST["manifest_status"], "candidate")
         self.assertIs(MANIFEST["effective_seed_generation"], False)
-        self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 158)
+        self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 152)
         self.assertEqual(
-            MANIFEST["approval_policy"]["candidate_base_seed_mapping_count"], 41,
+            MANIFEST["approval_policy"]["candidate_base_seed_mapping_count"], 37,
         )
         self.assertEqual(
-            MANIFEST["approval_policy"]["candidate_explicit_mapping_count"], 117,
+            MANIFEST["approval_policy"]["candidate_explicit_mapping_count"], 115,
         )
         self.assertEqual(
             self.approved,
@@ -113,6 +113,12 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
                 ("agreement.create", "PROJECT_MANAGER", "EXPLICIT"),
                 ("agreement.edit_draft", "FOUNDER", "AUTO"),
                 ("agreement.edit_draft", "PROJECT_MANAGER", "EXPLICIT"),
+                ("project.participant.manage", "FOUNDER", "AUTO"),
+                ("project.participant.manage", "PROJECT_ADMIN", "AUTO"),
+                ("project.role.assign", "FOUNDER", "AUTO"),
+                ("project.role.assign", "PROJECT_ADMIN", "AUTO"),
+                ("project.view", "FOUNDER", "AUTO"),
+                ("project.view", "PROJECT_ADMIN", "AUTO"),
             },
         )
 

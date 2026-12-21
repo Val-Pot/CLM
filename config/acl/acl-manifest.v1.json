@@ -141,6 +141,42 @@
         "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
       },
       {
+        "permission_code": "project.participant.manage",
+        "role_code": "FOUNDER",
+        "grant_type": "AUTO",
+        "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "project.participant.manage",
+        "role_code": "PROJECT_ADMIN",
+        "grant_type": "AUTO",
+        "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "project.role.assign",
+        "role_code": "FOUNDER",
+        "grant_type": "AUTO",
+        "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "project.role.assign",
+        "role_code": "PROJECT_ADMIN",
+        "grant_type": "AUTO",
+        "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "project.view",
+        "role_code": "FOUNDER",
+        "grant_type": "AUTO",
+        "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "project.view",
+        "role_code": "PROJECT_ADMIN",
+        "grant_type": "AUTO",
+        "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
+      },
+      {
         "permission_code": "repayment.allocate_and_settle",
         "role_code": "FOUNDER",
         "grant_type": "EXPLICIT",
@@ -189,9 +225,9 @@
         "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
       }
     ],
-    "pending_mapping_count": 158,
-    "candidate_base_seed_mapping_count": 41,
-    "candidate_explicit_mapping_count": 117
+    "pending_mapping_count": 152,
+    "candidate_base_seed_mapping_count": 37,
+    "candidate_explicit_mapping_count": 115
   },
   "role_codes": {
     "workspace_roles": [
@@ -281,7 +317,7 @@
       "role_grants": {
         "FOUNDER": {
           "grant_type": "AUTO",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         },
         "PROJECT_MANAGER": {
           "grant_type": "AUTO",
@@ -301,7 +337,7 @@
         },
         "PROJECT_ADMIN": {
           "grant_type": "AUTO",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         }
       }
     },
@@ -579,15 +615,15 @@
       "role_grants": {
         "FOUNDER": {
           "grant_type": "AUTO",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         },
         "PROJECT_MANAGER": {
           "grant_type": "EXPLICIT",
           "approval_status": "candidate"
         },
         "PROJECT_ADMIN": {
-          "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
+          "grant_type": "AUTO",
+          "approval_status": "approved"
         }
       }
     },
@@ -597,15 +633,15 @@
       "role_grants": {
         "FOUNDER": {
           "grant_type": "AUTO",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         },
         "PROJECT_MANAGER": {
           "grant_type": "EXPLICIT",
           "approval_status": "candidate"
         },
         "PROJECT_ADMIN": {
-          "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
+          "grant_type": "AUTO",
+          "approval_status": "approved"
         }
       }
     },
