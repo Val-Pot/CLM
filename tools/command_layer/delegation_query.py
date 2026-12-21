@@ -9,7 +9,6 @@ from collections.abc import Mapping
 
 from .core import CommandError, canonical_uuid_bytes
 from .query import QueryAccessFacts, QueryDefinition, ReadModel
-from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
 MANAGE = "delegation.manage"
 
@@ -37,13 +36,13 @@ def _can_manage(repository_bundle, actor, project_id, clock):
     return facts is not None
 
 
-def _access(read_only_session_factory, actor, project_id, filters, clock, *, detail):
+def _access(read_only_session_factory, read_repository_bundle_factory, actor, project_id, filters, clock, *, detail):
     try:
         delegation_id = _validate_filters(filters, detail=detail)
     except CommandError:
         return _denied(actor, project_id)
     with read_only_session_factory.open() as session:
-        repositories = SQLiteDomainRepositoryBundleFactory().for_read(session)
+        repositories = read_repository_bundle_factory.for_read(session)
         user = repositories.delegations.get_delegation_query_access(
             project_id, actor.actor_user_id,
         )
@@ -108,21 +107,23 @@ def _get_handler(clock):
     return handle
 
 
-def build_delegation_query_definitions(*, read_only_session_factory, clock):
+def build_delegation_query_definitions(*, read_only_session_factory, read_repository_bundle_factory, clock):
     if not callable(clock):
         raise ValueError("clock is required")
+    if not callable(getattr(read_repository_bundle_factory, "for_read", None)):
+        raise ValueError("read repository bundle factory is required")
     return (
         QueryDefinition(
             name="delegation.list",
             access_resolver=lambda actor, project_id, filters: _access(
-                read_only_session_factory, actor, project_id, filters, clock, detail=False,
+                read_only_session_factory, read_repository_bundle_factory, actor, project_id, filters, clock, detail=False,
             ),
             handler=_list_handler(clock),
         ),
         QueryDefinition(
             name="delegation.get",
             access_resolver=lambda actor, project_id, filters: _access(
-                read_only_session_factory, actor, project_id, filters, clock, detail=True,
+                read_only_session_factory, read_repository_bundle_factory, actor, project_id, filters, clock, detail=True,
             ),
             handler=_get_handler(clock),
         ),
