@@ -123,6 +123,17 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                VALUES(?,?,?,'ACTIVE',?,NULL)""",
             (self.contribution_actor_pp, PROJECT_ID, ACTOR_ID, NOW),
         )
+        founder_role_id, founder_assignment_id = uid(60), uid(61)
+        self.contribution_db.execute(
+            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'FOUNDER','Founder')",
+            (founder_role_id,),
+        )
+        self.contribution_db.execute(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+               VALUES(?,?,?,?,NULL,?)""",
+            (founder_assignment_id,self.contribution_actor_pp,founder_role_id,NOW,ACTOR_ID),
+        )
         self.contribution_db.execute(
             "INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,'ACTIVE')",
             (self.contribution_type, "MCP_E2E", "MCP E2E"),
@@ -513,12 +524,15 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "agreement_id": uuid_text(agreement_id), "agreement_type": "COLLABORATION",
             })
             self.assertFalse(result.is_error, result.content)
-            for party_id, participant_id in ((party_one, self.agreement.actor_pp), (party_two, self.agreement.other_pp)):
+            for party_id, participant_id, party_role in (
+                (party_one, self.agreement.actor_pp, "FOUNDER"),
+                (party_two, self.agreement.other_pp, "EXECUTOR"),
+            ):
                 result = await self.call(client, "agreement.party.add", {
                     "agreement_id": uuid_text(agreement_id),
                     "agreement_party_id": uuid_text(party_id),
                     "project_participant_id": uuid_text(participant_id),
-                    "party_role": "CONTRIBUTOR",
+                    "party_role": party_role,
                 })
                 self.assertFalse(result.is_error, result.content)
             result = await self.call(client, "agreement.party.remove", {
