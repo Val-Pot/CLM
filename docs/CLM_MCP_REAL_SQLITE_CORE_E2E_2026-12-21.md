@@ -17,13 +17,13 @@ The test is intentionally separate from production MCP publication. The producti
 | Operation | MCP-to-Core scenario |
 |---|---|
 | contribution_input.create_own | Success; row and audit are written through SQLite |
-| contribution_input.verify | ACL denial; registered handler is asserted not called |
-| acceptance.decide | ACL denial; registered handler is asserted not called |
-| contribution.recognize | ACL denial; registered handler is asserted not called |
-| valuation.create | ACL denial; registered handler is asserted not called |
-| evidence.attach_own | ACL denial; registered handler is asserted not called |
-| measurement.evidence.attach | ACL denial; registered handler is asserted not called |
-| ledger.adjust | ACL denial; registered handler is asserted not called |
+| contribution_input.verify | Success; real verification record and audit created |
+| acceptance.decide | Success; prior acceptance superseded and audited |
+| contribution.recognize | Success; source allocation, Contribution and Ledger posting created |
+| valuation.create | Success; valuation and audit created |
+| evidence.attach_own | Success; Actor-owned Evidence linked to Actor-owned Input |
+| measurement.evidence.attach | Success; same-Project Evidence linked to MeasurementRecord |
+| ledger.adjust | Success; reversal and correction records created |
 | contribution_input.list_own | Successful authorized query |
 | contribution_input.list_project | Successful authorized query |
 | review.list_project | Successful authorized query |
@@ -40,7 +40,7 @@ The test is intentionally separate from production MCP publication. The producti
 | project.decision.create | Successful SQLite mutation |
 | project.decision.list | Successful authorized query |
 
-Thus all 23 operations are invoked through their real MCP-to-Core routes: 16 successful paths and 7 deliberate ACL-denial paths. The seven denied commands retain their separate successful domain-handler coverage in the existing Command Layer contract suite; this integration test proves that an actor without the exact grant cannot reach those handlers.
+Thus all 23 operations are invoked successfully through their real MCP-to-Core routes against file-backed SQLite. The seven sensitive mutation commands are also exercised a second time with their exact grants removed; the authorization tests prove each request is rejected before its registered handler and produces no business or audit writes.
 
 ## Authorization and isolation checks
 
@@ -64,8 +64,8 @@ The client never supplies or serializes an `UploadReceipt`. The capability store
 
 ## CI
 
-- Python Command Layer CI runs the capability tests.
-- SQLite schema validation workflow runs the real 23-operation MCP-to-Core integration test after the pinned MCP SDK is installed.
+- Python Command Layer CI: successful, including the complete upload-capability-to-Evidence-registration test.
+- SQLite schema validation: successful, including all 23 successful MCP-to-Core operation paths, the seven separate denial-before-handler checks, and the existing SQLite/MCP contract sequence.
 - No MySQL schema, migration, artifact or workflow is part of this block.
 
 ## Remaining boundary
