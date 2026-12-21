@@ -6,6 +6,7 @@ approve production exposure, or replace Core authorization and visibility.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -83,7 +84,7 @@ class RecognitionSourceInput(StrictDTO):
                 raise ValueError("qualitative source cannot contain allocation fields")
         elif self.allocated_value is None or self.unit is None:
             raise ValueError("quantitative source requires allocated_value and unit")
-        if self.allocated_value is not None and float(self.allocated_value) <= 0:
+        if self.allocated_value is not None and Decimal(self.allocated_value) <= Decimal(0):
             raise ValueError("allocated_value must be greater than zero")
         return self
 
@@ -129,7 +130,7 @@ class LedgerAdjustInput(StrictDTO):
 
     @model_validator(mode="after")
     def positive_replacement(self):
-        if self.replacement_value is not None and float(self.replacement_value) <= 0:
+        if self.replacement_value is not None and Decimal(self.replacement_value) <= Decimal(0):
             raise ValueError("replacement_value must be greater than zero")
         return self
 
