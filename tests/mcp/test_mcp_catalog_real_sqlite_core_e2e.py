@@ -1,0 +1,477 @@
+"""MCP-to-real-SQLite Core integration for the fixed 23-operation catalogue.
+
+The three application surfaces are composed from their real builders and backed
+by file-backed SQLite databases. No fake CommandEndpoint/QueryEndpoint is used.
+"""
+from contextlib import asynccontextmanager
+import sqlite3
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+from tools.command_layer.agreement_draft_application import AgreementMutation
+from tools.command_layer.clm_contribution_lifecycle_application import (
+    build_clm_contribution_lifecycle_ci_application,
+)
+from tools.command_layer.core import ActorContext, AuthorizationFacts, CommandError, LockBackend
+from tools.command_layer.ledger_posting import EntryTypeDefinition, LedgerPostingConfig, LedgerPostingRule, LedgerPostingService
+from tools.command_layer.project_decision_application import VIEW_PERMISSION
+from tools.command_layer.query import QueryAccessFacts
+from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
+from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
+from tools.mcp_server.catalog_business_server import create_ci_authenticated_catalog_business_app
+
+from tests.agreement_draft_application_contract_test import AgreementDraftApplicationTests
+from tests.project_decision_application_contract_test import ProjectDecisionApplicationTests
+from tools.command_layer.contribution_input_application import CREATE_OWN
+
+
+ROOT = Path(__file__).resolve().parents[2]
+DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
+NOW = "2026-12-21T10:00:00.000000Z"
+def uid(seed):
+    raw = bytearray(seed.to_bytes(16, "big"))
+    raw[6] = (raw[6] & 0x0F) | 0x70
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return bytes(raw)
+
+
+ACTOR_ID = uid(4)
+PROJECT_ID = uid(2)
+
+
+def uuid_text(value):
+    return str(uuid.UUID(bytes=value))
+
+
+class NoopLocks(LockBackend):
+    def lock_project_anchor(self, project_id):
+        pass
+
+    def lock_resource(self, resource_type, resource_id):
+        pass
+
+
+class CatalogVerifier:
+    def verify(self, token):
+        if token != "alice":
+            return None
+        return VerifiedPrincipal(
+            VerifiedExternalIdentity("https://catalog-ci.example", "alice"),
+            frozenset({"clm:mcp"}),
+        )
+
+
+class CatalogResolver:
+    def resolve(self, identity):
+        if (identity.issuer, identity.subject) != ("https://catalog-ci.example", "alice"):
+            raise CommandError("FORBIDDEN", "unknown CI identity")
+        return ActorContext(ACTOR_ID)
+
+
+class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        real_connect = sqlite3.connect
+        self.agreement = AgreementDraftApplicationTests(
+            "test_create_agreement_is_draft_and_audited_atomically"
+        )
+        self.project_decision = ProjectDecisionApplicationTests(
+            "test_composed_create_writes_decision_snapshot_and_audit"
+        )
+        with patch("sqlite3.connect", side_effect=lambda *a, **kw: real_connect(
+            *a, **{**kw, "check_same_thread": False}
+        )):
+            self.agreement.setUp()
+            self.project_decision.setUp()
+
+        self.project_decision.query_grants[ACTOR_ID].add(VIEW_PERMISSION)
+        self.contribution_temp = tempfile.TemporaryDirectory()
+        self.contribution_path = Path(self.contribution_temp.name) / "contribution.sqlite"
+        self.contribution_db = sqlite3.connect(
+            self.contribution_path, check_same_thread=False,
+        )
+        self.contribution_db.execute("PRAGMA foreign_keys=ON")
+        self.contribution_db.executescript(DDL)
+        self.contribution_actor_pp = uid(6)
+        self.contribution_type = uid(40)
+        self.contribution_other_project = uid(41)
+        self.contribution_db.execute(
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+            (ACTOR_ID, "ACTIVE", NOW),
+        )
+        self.contribution_db.execute(
+            "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+            (uid(1), "MCP Core E2E", "ACTIVE", NOW),
+        )
+        self.contribution_db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (PROJECT_ID, uid(1), "Project A", "ACTIVE", NOW),
+        )
+        self.contribution_db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (self.contribution_other_project, uid(1), "Project B", "ACTIVE", NOW),
+        )
+        self.contribution_db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at,left_at)
+               VALUES(?,?,?,'ACTIVE',?,NULL)""",
+            (self.contribution_actor_pp, PROJECT_ID, ACTOR_ID, NOW),
+        )
+        self.contribution_db.execute(
+            "INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,'ACTIVE')",
+            (self.contribution_type, "MCP_E2E", "MCP E2E"),
+        )
+        profile_id = uid(42)
+        self.contribution_db.execute(
+            """INSERT INTO project_process_profile_versions
+               (project_process_profile_version_id,project_id,version_no,profile_code,
+                specification_revision,valid_from,created_by_user_id,created_at,reason)
+               VALUES(?,?,1,'BASIC','CI-1',?,?,?,?)""",
+            (profile_id, PROJECT_ID, NOW, ACTOR_ID, NOW, "MCP E2E fixture"),
+        )
+        self.owner_user = uid(43)
+        self.owner_pp = uid(44)
+        self.owner_input = uid(45)
+        self.owner_input_value = uid(46)
+        self.owner_acceptance = uid(47)
+        self.owner_agreement = uid(48)
+        self.owner_agreement_version = uid(49)
+        self.owner_rule = uid(50)
+        self.owner_profile_assignment = uid(51)
+        self.measurement_method = uid(52)
+        self.measurement_method_version = uid(53)
+        self.measurement_record = uid(54)
+        self.own_evidence = uid(55)
+        self.measurement_evidence = uid(56)
+        self.balance_type = uid(57)
+        self.contribution_db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)", (self.owner_user, "ACTIVE", NOW))
+        self.contribution_db.execute("INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at,left_at) VALUES(?,?,?,'ACTIVE',?,NULL)", (self.owner_pp, PROJECT_ID, self.owner_user, NOW))
+        self.contribution_db.execute("UPDATE project_process_profile_versions SET profile_code='FULL' WHERE project_process_profile_version_id=?", (profile_id,))
+        self.contribution_db.execute("INSERT INTO agreements(agreement_id,project_id,agreement_type,status,created_at,created_by_user_id) VALUES(?,?,'COLLABORATION','ACTIVE',?,?)", (self.owner_agreement, PROJECT_ID, NOW, ACTOR_ID))
+        self.contribution_db.execute("INSERT INTO agreement_versions(agreement_version_id,agreement_id,version_no,status,valid_from,raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id) VALUES(?,?,1,'ACTIVE','2026-01-01','MCP E2E','{}',?,?)", (self.owner_agreement_version, self.owner_agreement, NOW, ACTOR_ID))
+        self.contribution_db.execute("INSERT INTO agreement_contribution_rules(agreement_contribution_rule_id,agreement_version_id,contribution_type_id,method_version_id,measurement_required,acceptance_required,valuation_required) VALUES(?,?,?,NULL,0,1,1)", (self.owner_rule, self.owner_agreement_version, self.contribution_type))
+        self.contribution_db.execute("INSERT INTO contribution_inputs(contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,contribution_type_id,input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status,parameters_json) VALUES(?,?,?,?,?,'WORK','MCP success fixture',NULL,?,?,'SUBMITTED','{}')", (self.owner_input, PROJECT_ID, self.owner_pp, self.owner_rule, self.contribution_type, NOW, self.owner_user))
+        self.contribution_db.execute("INSERT INTO contribution_input_values(contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code) VALUES(?,?,?,'UNIT','QUANTITY',NULL)", (self.owner_input_value, self.owner_input, "10.0000"))
+        self.contribution_db.execute("INSERT INTO contribution_input_profile_assignments(contribution_input_profile_assignment_id,project_id,contribution_input_id,project_process_profile_version_id,valid_from,valid_to,assigned_by_user_id,reason) VALUES(?,?,?,?,?,NULL,?,'MCP success fixture')", (self.owner_profile_assignment, PROJECT_ID, self.owner_input, profile_id, NOW, ACTOR_ID))
+        self.contribution_db.execute("INSERT INTO acceptances(acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json) VALUES(?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')", (self.owner_acceptance, self.owner_input, self.contribution_actor_pp, ACTOR_ID, NOW))
+        self.contribution_db.execute("INSERT INTO balance_types(balance_type_id,code,name,description,status) VALUES(?,?,?,?,?)", (self.balance_type, "LABOR", "Labor", "MCP E2E", "ACTIVE"))
+        self.contribution_db.execute("INSERT INTO measurement_methods(measurement_method_id,code,name,status) VALUES(?,?,?,'ACTIVE')", (self.measurement_method, "MCP_E2E", "MCP E2E"))
+        self.contribution_db.execute("INSERT INTO method_versions(method_version_id,measurement_method_id,version_no,status,definition,valid_from,created_at,created_by_user_id) VALUES(?,?,1,'ACTIVE','{}','2026-01-01',?,?)", (self.measurement_method_version, self.measurement_method, NOW, ACTOR_ID))
+        self.contribution_db.execute("INSERT INTO measurement_records(measurement_record_id,project_id,contribution_input_id,method_version_id,measured_value,unit,measured_at,recorded_at,status,created_by_user_id) VALUES(?,?,?,?,?,'UNIT',?,?,'RECORDED',?)", (self.measurement_record, PROJECT_ID, self.owner_input, self.measurement_method_version, "10.0000", NOW, NOW, ACTOR_ID))
+        for evidence_id, storage_key, filename in (
+            (self.own_evidence, "evidence/" + "d" * 32, "own.pdf"),
+            (self.measurement_evidence, "evidence/" + "e" * 32, "measurement.pdf"),
+        ):
+            self.contribution_db.execute("INSERT INTO evidence(evidence_id,project_id,owner_user_id,evidence_type,storage_provider,uri_or_storage_key,filename,mime_type,size_bytes,created_at,checksum) VALUES(?,?,?,'DOCUMENT','CI_PRIVATE',?,?, 'application/pdf','64',?,?)", (evidence_id, PROJECT_ID, ACTOR_ID, storage_key, filename, NOW, b"x" * 32))
+        self.contribution_db.commit()
+        self.contribution_grants = {CREATE_OWN}
+        counter = iter(uid(1000 + i) for i in range(1000))
+
+        def authorize(uow, actor, project_id, permission):
+            row = uow.execute(
+                """SELECT pp.project_participant_id,pp.project_id,u.status
+                   FROM project_participants pp JOIN users u ON u.user_id=pp.user_id
+                   WHERE pp.user_id=? AND pp.project_id=? AND pp.status='ACTIVE'
+                     AND pp.left_at IS NULL""",
+                (actor.actor_user_id, project_id),
+            ).fetchone()
+            if row is None:
+                return AuthorizationFacts(
+                    False, False, uid(90), actor.actor_user_id, project_id,
+                    False, project_id, permission,
+                )
+            return AuthorizationFacts(
+                row[2] == "ACTIVE", True, row[0], actor.actor_user_id, row[1],
+                permission in self.contribution_grants, project_id, permission,
+            )
+
+        def query_access(actor, project_id, permission):
+            user = self.contribution_db.execute(
+                "SELECT status FROM users WHERE user_id=?", (actor.actor_user_id,)
+            ).fetchone()
+            participant = self.contribution_db.execute(
+                """SELECT 1 FROM project_participants
+                   WHERE user_id=? AND project_id=? AND status='ACTIVE' AND left_at IS NULL""",
+                (actor.actor_user_id, project_id),
+            ).fetchone()
+            return QueryAccessFacts(
+                bool(user and user[0] == "ACTIVE"), participant is not None,
+                actor.actor_user_id, project_id, True,
+            )
+
+        posting = LedgerPostingService(
+            config=LedgerPostingConfig(
+                version="mcp-e2e-v2",
+                rules=[LedgerPostingRule(
+                    self.owner_rule, "SOURCE", "LABOR", "EARNED",
+                    "QUANTITY", "QUANTITY", "UNIT", value_scale=4,
+                )],
+                entry_types=[
+                    EntryTypeDefinition("EARNED", 1, "REVERSED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
+                    EntryTypeDefinition("REVERSED", -1, "EARNED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
+                ],
+            ),
+            id_factory=counter.__next__, clock=lambda: NOW,
+        )
+        self.contribution_app = build_clm_contribution_lifecycle_ci_application(
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.contribution_db),
+            read_only_session_factory=SQLiteReadOnlySessionFactory(self.contribution_path),
+            authorization_resolver=authorize,
+            query_access_resolver=query_access,
+            lock_backend_factory=lambda uow: NoopLocks(),
+            audit_event_id_factory=counter.__next__,
+            id_factory=counter.__next__,
+            clock=lambda: NOW,
+            parent_visible=lambda *args: True,
+            measurement_attachable=lambda *args: True,
+            ledger_posting_service=posting,
+            upload_receipt_validator=lambda receipt: False,
+        )
+        self.applications = {
+            "clm_contribution_lifecycle_ci": self.contribution_app,
+            "agreement_draft_ci": self.agreement.app,
+            "project_decision_ci": self.project_decision.app,
+        }
+
+    async def asyncTearDown(self):
+        self.contribution_db.close()
+        self.contribution_temp.cleanup()
+        self.agreement.tearDown()
+        self.project_decision.tearDown()
+
+    @asynccontextmanager
+    async def client(self):
+        app = create_ci_authenticated_catalog_business_app(
+            applications=self.applications,
+            token_verifier=CatalogVerifier(),
+            identity_resolver=CatalogResolver(),
+        )
+        async with app.router.lifespan_context(app):
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app),
+                base_url="http://127.0.0.1:8765",
+                headers={"Authorization": "Bearer alice"},
+            ) as http_client:
+                async with Client(streamable_http_client(
+                    "http://127.0.0.1:8765/mcp", http_client=http_client,
+                )) as mcp_client:
+                    yield mcp_client
+
+    async def call(self, client, operation, payload=None, *, query=False, project=PROJECT_ID):
+        args = {"project_id": uuid_text(project)}
+        args["filters" if query else "payload"] = {} if query else payload
+        return await client.call_tool("clm." + operation, args)
+
+    async def test_real_core_success_paths_cover_all_query_routes_and_mutation_surfaces(self):
+        async with self.client() as client:
+            listed = await client.list_tools()
+            self.assertEqual(len(listed.tools), 23)
+
+            self.contribution_grants.update({
+                "contribution_input.verify", "acceptance.decide",
+                "contribution.recognize", "valuation.create",
+                "evidence.attach_own", "measurement.evidence.attach", "ledger.adjust",
+            })
+            created_input = await self.call(client, "contribution_input.create_own", {
+                "contribution_type_id": uuid_text(self.contribution_type),
+                "input_kind": "WORK_RESULT",
+                "description": "Created through real SQLite Core",
+            })
+            self.assertFalse(created_input.is_error, created_input.content)
+            own_input_id = created_input.structured_content["contribution_input_id"]
+
+            attached = await self.call(client, "evidence.attach_own", {
+                "contribution_input_id": own_input_id,
+                "evidence_id": uuid_text(self.own_evidence),
+                "relation_description": "MCP-owned evidence attachment",
+            })
+            self.assertFalse(attached.is_error, attached.content)
+
+            measured = await self.call(client, "measurement.evidence.attach", {
+                "measurement_record_id": uuid_text(self.measurement_record),
+                "evidence_id": uuid_text(self.measurement_evidence),
+                "relation_description": "MCP measurement evidence",
+            })
+            self.assertFalse(measured.is_error, measured.content)
+
+            verified = await self.call(client, "contribution_input.verify", {
+                "contribution_input_id": uuid_text(self.owner_input),
+                "result": "VERIFIED",
+                "comment": "MCP E2E verification",
+            })
+            self.assertFalse(verified.is_error, verified.content)
+
+            accepted = await self.call(client, "acceptance.decide", {
+                "contribution_input_id": uuid_text(self.owner_input),
+                "decision": "ACCEPTED",
+                "supersedes_record_id": uuid_text(self.owner_acceptance),
+                "comment": "MCP E2E acceptance",
+            })
+            self.assertFalse(accepted.is_error, accepted.content)
+
+            recognized = await self.call(client, "contribution.recognize", {
+                "sources": [{
+                    "contribution_input_id": uuid_text(self.owner_input),
+                    "contribution_input_value_id": uuid_text(self.owner_input_value),
+                    "allocated_value": "2.0000",
+                    "unit": "UNIT",
+                    "source_role": "PRIMARY",
+                }],
+            })
+            self.assertFalse(recognized.is_error, recognized.content)
+            contribution_id = recognized.structured_content["contribution_id"]
+
+            valuation = await self.call(client, "valuation.create", {
+                "contribution_id": contribution_id,
+                "amount": "125.50",
+                "currency_or_unit": "USD",
+                "valuation_basis": "Agreed fixed value",
+            })
+            self.assertFalse(valuation.is_error, valuation.content)
+
+            source_entry = self.contribution_db.execute(
+                "SELECT ledger_entry_id FROM contribution_ledger_entries WHERE contribution_id=?",
+                (uuid.UUID(contribution_id).bytes,),
+            ).fetchone()
+            self.assertIsNotNone(source_entry)
+            correction = await self.call(client, "ledger.adjust", {
+                "source_entry_id": uuid_text(source_entry[0]),
+                "reason": "MCP E2E correction",
+            })
+            self.assertFalse(correction.is_error, correction.content)
+
+            for operation in (
+                "contribution_input.list_own", "contribution_input.list_project",
+                "review.list_project", "measurement.list_project",
+                "contribution.list_project", "ledger.list_own",
+                "ledger.list_project", "ledger.balance_own", "ledger.balance_project",
+            ):
+                result = await self.call(client, operation, query=True)
+                self.assertFalse(result.is_error, f"{operation}: {result.content}")
+                visible = str(result.structured_content)
+                for private_field in ("actor_user_id", "recorded_by_user_id", "reviewer_user_id",
+                                      "storage_key", "uri_or_storage_key", "checksum",
+                                      "parameters_json", "audit_event_id", "permission_code"):
+                    self.assertNotIn(private_field, visible, operation)
+
+            agreement_id, party_one, party_two, version_id = uid(200), uid(201), uid(202), uid(203)
+            result = await self.call(client, "agreement.create", {
+                "agreement_id": uuid_text(agreement_id), "agreement_type": "COLLABORATION",
+            })
+            self.assertFalse(result.is_error, result.content)
+            for party_id, participant_id in ((party_one, self.agreement.actor_pp), (party_two, self.agreement.other_pp)):
+                result = await self.call(client, "agreement.party.add", {
+                    "agreement_id": uuid_text(agreement_id),
+                    "agreement_party_id": uuid_text(party_id),
+                    "project_participant_id": uuid_text(participant_id),
+                    "party_role": "CONTRIBUTOR",
+                })
+                self.assertFalse(result.is_error, result.content)
+            result = await self.call(client, "agreement.party.remove", {
+                "agreement_id": uuid_text(agreement_id),
+                "agreement_party_id": uuid_text(party_two),
+            })
+            self.assertFalse(result.is_error, result.content)
+            result = await self.call(client, "agreement.version.create_draft", {
+                "agreement_id": uuid_text(agreement_id),
+                "agreement_version_id": uuid_text(version_id),
+                "valid_from": "2026-12-21", "valid_to": None,
+                "raw_agreed_text": "CI real-Core agreement",
+                "parameterized_agreed_text": "mode=CI",
+                "change_reason": None,
+            })
+            self.assertFalse(result.is_error, result.content)
+
+            decision_id = uid(210)
+            result = await self.call(client, "project.decision.create", {
+                "decision_id": uuid_text(decision_id),
+                "title": "Real Core decision",
+                "decision_text": "Recorded through MCP and SQLite Core",
+                "rationale": None,
+                "participants": [
+                    uuid_text(self.project_decision.actor_pp),
+                    uuid_text(self.project_decision.other_pp),
+                ],
+            })
+            self.assertFalse(result.is_error, result.content)
+            listed_decisions = await self.call(client, "project.decision.list", query=True)
+            self.assertFalse(listed_decisions.is_error, listed_decisions.content)
+            decision = listed_decisions.structured_content["items"][0]
+            self.assertNotIn("recorded_by_user_id", decision)
+            self.assertEqual(decision["id"], uuid_text(decision_id))
+
+    async def test_acl_denial_cross_project_and_inactive_membership_are_enforced_by_core(self):
+        denied_payloads = {
+            "contribution_input.verify": {"contribution_input_id": uuid_text(uid(300)), "result": "VERIFIED"},
+            "acceptance.decide": {"contribution_input_id": uuid_text(uid(300)), "decision": "ACCEPTED"},
+            "contribution.recognize": {"sources": [{"contribution_input_id": uuid_text(uid(300)), "source_role": "WORK"}]},
+            "valuation.create": {"contribution_id": uuid_text(uid(301)), "amount": "1.00", "currency_or_unit": "EUR", "valuation_basis": "AGREED"},
+            "evidence.attach_own": {"contribution_input_id": uuid_text(uid(300)), "evidence_id": uuid_text(uid(302))},
+            "measurement.evidence.attach": {"measurement_record_id": uuid_text(uid(303)), "evidence_id": uuid_text(uid(302))},
+            "ledger.adjust": {"source_entry_id": uuid_text(uid(304)), "reason": "ACL denial test"},
+        }
+        handler_spies = {}
+        for operation in denied_payloads:
+            definition = self.contribution_app.command_registry.get(operation)
+            spy = Mock(wraps=definition.handler)
+            object.__setattr__(definition, "handler", spy)
+            handler_spies[operation] = spy
+        project_query = self.contribution_app.query_registry.get("contribution_input.list_project")
+        project_query_spy = Mock(wraps=project_query.handler)
+        object.__setattr__(project_query, "handler", project_query_spy)
+        before_audit = self.contribution_db.execute(
+            "SELECT COUNT(*) FROM audit_events"
+        ).fetchone()[0]
+        async with self.client() as client:
+            for operation, payload in denied_payloads.items():
+                result = await self.call(client, operation, payload)
+                self.assertTrue(result.is_error, operation)
+            cross_project = await self.call(
+                client, "contribution_input.list_project", query=True,
+                project=self.contribution_other_project,
+            )
+            self.assertTrue(cross_project.is_error)
+        for operation, spy in handler_spies.items():
+            spy.assert_not_called()
+        project_query_spy.assert_not_called()
+        after_audit = self.contribution_db.execute(
+            "SELECT COUNT(*) FROM audit_events"
+        ).fetchone()[0]
+        self.assertEqual(after_audit, before_audit)
+
+        own_query = self.contribution_app.query_registry.get("contribution_input.list_own")
+        own_query_spy = Mock(wraps=own_query.handler)
+        object.__setattr__(own_query, "handler", own_query_spy)
+        self.contribution_db.execute(
+            "UPDATE project_participants SET status='INACTIVE',left_at=? WHERE project_participant_id=?",
+            (NOW, self.contribution_actor_pp),
+        )
+        self.contribution_db.commit()
+        async with self.client() as client:
+            inactive = await self.call(client, "contribution_input.list_own", query=True)
+            self.assertTrue(inactive.is_error)
+        own_query_spy.assert_not_called()
+
+    async def test_project_decision_output_allowlist_hides_internal_actor_identity(self):
+        async with self.client() as client:
+            created = await self.call(client, "project.decision.create", {
+                "decision_id": uuid_text(uid(220)), "title": "Visibility",
+                "decision_text": "Only approved fields are visible",
+                "rationale": None,
+                "participants": [uuid_text(self.project_decision.actor_pp)],
+            })
+            self.assertFalse(created.is_error, created.content)
+            result = await self.call(client, "project.decision.list", query=True)
+            self.assertFalse(result.is_error, result.content)
+            self.assertNotIn("recorded_by_user_id", str(result.structured_content))
+            self.assertNotIn("actor_user_id", str(result.structured_content))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

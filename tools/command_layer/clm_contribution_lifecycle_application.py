@@ -135,7 +135,6 @@ def build_clm_contribution_lifecycle_ci_application(
     if not isinstance(ledger_posting_service, LedgerPostingService):
         raise ValueError("reviewed LedgerPostingService is required")
 
-    assign_rule = AssignContributionInputRule(id_factory=id_factory, clock=clock)
     review_verify = CreateVerificationRecord(
         id_factory=id_factory, clock=clock, parent_visible=parent_visible,
     )
@@ -202,13 +201,6 @@ def build_clm_contribution_lifecycle_ci_application(
         raise CommandError("INTERNAL_ERROR", "no audit writer for command result type")
 
     commands = (
-        CommandDefinition(
-            name=RULE_ASSIGN, permission_code=RULE_ASSIGN,
-            lock_plan_resolver=lambda payload, actor, project_id: LockPlan.build(
-                [project_id], {"ContributionInput": [_required_id(payload, "contribution_input_id")]}
-            ),
-            handler=assign_rule,
-        ),
         CommandDefinition(
             name=VERIFY, permission_code=VERIFY,
             lock_plan_resolver=_input_lock, handler=review_verify,
