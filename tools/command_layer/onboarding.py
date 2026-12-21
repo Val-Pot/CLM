@@ -11,14 +11,20 @@ import hashlib
 import secrets
 import time
 import uuid
-from typing import Callable, Mapping
+from typing import Callable, Mapping, Protocol
 
 from .core import (
     ActorContext, CommandError, CommandExecutionPipeline, canonical_uuid_bytes,
 )
 from .persistence import UnitOfWorkAccess, UnitOfWorkFactory
 from .role_permissions import SQLiteRoleAssignmentReader
-from tools.mcp_server.auth import VerifiedPrincipal
+
+
+class OnboardingPrincipal(Protocol):
+    """Trusted principal shape supplied only by the MCP transport verifier."""
+
+    identity: object
+    scopes: frozenset[str]
 
 
 def uuid7_bytes() -> bytes:
@@ -271,15 +277,18 @@ class SQLiteProjectOnboardingService:
             command_name="project.invitation.revoke", handler=handler,
         )
 
-    def claim_invitation(self, *, principal: VerifiedPrincipal, invitation_token: str):
-        if not isinstance(principal, VerifiedPrincipal):
+    def claim_invitation(self, *, principal: OnboardingPrincipal, invitation_token: str):
+        scopes = getattr(principal, "scopes", None)
+        identity = getattr(principal, "identity", None)
+        if not isinstance(scopes, (set, frozenset)) or identity is None:
             raise CommandError("FORBIDDEN", "trusted verified principal is required")
-        if "clm:onboarding" not in principal.scopes:
+        if "clm:onboarding" not in scopes:
             raise CommandError("FORBIDDEN", "onboarding transport scope is required")
         invitation_token = _required_text(invitation_token, "invitation_token", 512)
         token_hash = hashlib.sha256(invitation_token.encode("utf-8")).digest()
         now = self._now()
-        identity = principal.identity
+        issuer = _required_text(getattr(identity, "issuer", None), "verified issuer", 2048)
+        subject = _required_text(getattr(identity, "subject", None), "verified subject", 2048)
 
         with self._uow_factory.begin() as transaction:
             uow = UnitOfWorkAccess(transaction)
@@ -313,7 +322,7 @@ class SQLiteProjectOnboardingService:
                      JOIN users u ON u.user_id=m.user_id
                     WHERE m.issuer=? COLLATE BINARY AND m.subject=? COLLATE BINARY
                     LIMIT 2""",
-                (identity.issuer, identity.subject),
+                (issuer, subject),
             ).fetchall()
             if len(mappings) > 1:
                 raise CommandError("INTERNAL_ERROR", "external identity uniqueness invariant failed")
@@ -334,7 +343,7 @@ class SQLiteProjectOnboardingService:
                     """INSERT INTO external_identity_mappings
                        (identity_mapping_id,issuer,subject,user_id,status,created_at,created_by_user_id)
                        VALUES(?,?,?,?,'ACTIVE',?,?)""",
-                    (mapping_id, identity.issuer, identity.subject, user_id, now, inviter_id),
+                    (mapping_id, issuer, subject, user_id, now, inviter_id),
                 )
 
             existing = uow.execute(
