@@ -46,17 +46,17 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(BASE_DDL)
         self.workspace, self.project = uid(1), uid(2)
-        self.founder_user, self.executor_user = uid(3), uid(4)
-        self.founder_pp, self.executor_pp = uid(5), uid(6)
+        self.founder_user, self.executor_user, self.executor_two_user = uid(3), uid(4), uid(35)
+        self.founder_pp, self.executor_pp, self.executor_two_pp = uid(5), uid(6), uid(36)
         self.contribution_type = uid(7)
         self.db.execute("INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
                         (self.workspace, "Contract E2E", "ACTIVE", NOW))
         self.db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
                         (self.project, self.workspace, "Contract E2E", "ACTIVE", NOW))
-        for user in (self.founder_user, self.executor_user):
+        for user in (self.founder_user, self.executor_user, self.executor_two_user):
             self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
                             (user, "ACTIVE", NOW))
-        for pp, user in ((self.founder_pp, self.founder_user), (self.executor_pp, self.executor_user)):
+        for pp, user in ((self.founder_pp, self.founder_user), (self.executor_pp, self.executor_user), (self.executor_two_pp, self.executor_two_user)):
             self.db.execute("""INSERT INTO project_participants
                 (project_participant_id,project_id,user_id,status,joined_at,left_at)
                 VALUES(?,?,?,'ACTIVE',?,NULL)""", (pp, self.project, user, NOW))
@@ -79,7 +79,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                 (input_id, self.project, self.executor_pp, self.contribution_type,
                  f"Accepted work {i+1}", NOW, self.executor_user))
         self.db.commit()
-        self.grants = {self.founder_user: set(), self.executor_user: set()}
+        self.grants = {self.founder_user: set(), self.executor_user: set(), self.executor_two_user: set()}
         self.app = build_contract_lifecycle_ci_application(
             unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
             read_only_session_factory=SQLiteReadOnlySessionFactory(self.path),
@@ -168,6 +168,64 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         self.executor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
+
+    def test_executor_work_list_isolated_between_multiple_executor_parties(self):
+        self.grants[self.founder_user].add(WORK_ITEM_CREATE)
+        self.grants[self.executor_user].add(WORK_LOG_RECORD)
+        self.grants[self.executor_two_user].add(WORK_LOG_RECORD)
+        second_party_id, second_input_id = uid(760), uid(761)
+        second_work_item_id = uid(762)
+        self.db.execute(
+            """INSERT INTO agreement_parties
+               (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
+               VALUES(?,?,?,?,'EXECUTOR')""",
+            (second_party_id,self.project,self.agreement,self.executor_two_pp),
+        )
+        rule_id = self.db.execute(
+            "SELECT agreement_contribution_rule_id FROM contribution_inputs WHERE contribution_input_id=?",
+            (self.inputs[0],),
+        ).fetchone()[0]
+        self.db.execute(
+            """INSERT INTO contribution_inputs
+               (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+                contribution_type_id,input_kind,description,occurred_at,submitted_at,
+                submitted_by_user_id,status,parameters_json)
+               VALUES(?,?,?,?,?,'WORK_RESULT','Second Executor deliverable',NULL,?,?,'SUBMITTED','{}')""",
+            (second_input_id,self.project,self.executor_two_pp,rule_id,self.contribution_type,
+             NOW,self.executor_two_user),
+        )
+        self.db.commit()
+        first_work_item_id = uid(763)
+        for work_item_id, title in (
+            (first_work_item_id,"First Executor task"),
+            (second_work_item_id,"Second Executor task"),
+        ):
+            self.founder(WORK_ITEM_CREATE,{
+                "agreement_id":self.agreement,"agreement_version_id":self.version,
+                "work_item_id":work_item_id,"title":title,"description":title,
+            })
+        self.executor(WORK_LOG_RECORD,{
+            "agreement_id":self.agreement,"work_item_id":first_work_item_id,
+            "work_log_id":uid(764),"contribution_input_id":self.inputs[0],
+            "started_at":NOW,"ended_at":NOW,"quantity":"1","unit":"ITEM","description":"First Executor work",
+        })
+        self.call_as(self.executor_two_user,WORK_LOG_RECORD,{
+            "agreement_id":self.agreement,"work_item_id":second_work_item_id,
+            "work_log_id":uid(765),"contribution_input_id":second_input_id,
+            "started_at":NOW,"ended_at":NOW,"quantity":"1","unit":"ITEM","description":"Second Executor work",
+        })
+        first_view=self.app.query_endpoint.handle(
+            QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
+            ActorContext(self.executor_user),
+        )
+        second_view=self.app.query_endpoint.handle(
+            QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
+            ActorContext(self.executor_two_user),
+        )
+        self.assertEqual({bytes.fromhex(row["work_item_id"]) for row in first_view.data["work_items"]},
+                         {first_work_item_id})
+        self.assertEqual({bytes.fromhex(row["work_item_id"]) for row in second_view.data["work_items"]},
+                         {second_work_item_id})
 
     def test_full_founder_executor_contract_and_four_repayments(self):
         self.grants[self.founder_user].update({
