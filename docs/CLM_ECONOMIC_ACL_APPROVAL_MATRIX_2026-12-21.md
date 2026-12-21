@@ -167,23 +167,22 @@ The Founder approved the recommended package on 2026-12-21: **1B, 2B, 3B, 4B, 5D
 
 These decisions are binding governance requirements for this implementation. They do not imply that a capability is enabled merely because its role/permission mapping has been recorded.
 
-## 12. Implementation constraints and required proofs
+## 12. Implementation state and remaining proof gates
 
-The following repository gaps were confirmed during implementation review and must be closed before enabling the affected capability:
+1. **Reviewer assignment workflow — implemented, CI verification pending:** persisted assignment/revocation is scoped to a specific contract ContributionInput and active Reviewer participant. Verification is allowed only for the assigned object; Founder-only acceptance and recognition remain unchanged. Reviewer query results contain only assigned review materials. Cross-project assignment, wrong-object verification, revocation, and audit are covered by SQLite E2E tests.
+2. **Per-query visibility — implemented, CI verification pending:** Founder/Executor access remains Agreement-party scoped; Project Manager sees operational summary and WorkItems only; Observer sees general Agreement summary only; Reviewer sees assigned review materials only; Consultant uses the exact delegated WorkItem query. Compensation and Settlement queries remain unavailable to non-parties.
+3. **Consultant delegation — implemented, CI verification pending:** a separate persisted Founder-assigned grant is bound to one project, Agreement, WorkItem, and active Consultant participant. It expires, can be revoked, rejects duplicate active assignment, supports reassignment after expiry, and has audit coverage. It does not grant Ledger, compensation, Settlement, or Agreement-wide WorkItem access.
+4. **Project Manager command guards — implemented, CI verification pending:** PM may create/edit draft Agreements and manage WorkItems without being assigned a Founder AgreementParty. PM cannot assign or remove the Founder AgreementParty. Candidate permissions allow operational WorkItem create/complete, while economic commands, verification/acceptance/recognition, Reviewer/Consultant delegation, Agreement publication/confirmation, income, repayment, and Settlement remain denied.
+5. **ACL grant activation — not yet performed:** role grants remain candidate-only until the complete all-role SQLite E2E audit and both CI workflows succeed. The canonical base ACL manifest remains unchanged.
+6. **MCP publication — intentionally disabled:** production command, query, and MCP tool allowlists remain empty. Production identity-provider validation and a separate publication decision are still required. This work does not create or change MySQL artifacts.
 
-1. **Reviewer assignment for contract verification:** the current contract verifier accepts only the Founder AgreementParty. Existing `WorkLogCorrectionReviewerAssignment` is a different workflow and does not assign a Reviewer to a contract ContributionInput. A new persisted, project-scoped assignment and revocation lifecycle is required before Reviewer verification can be enabled.
-2. **Per-query visibility:** all four contract queries currently share `_contract_query_access`, which admits active Founder/Executor Agreement parties. The compensation and settlement read models return agreement-level financial details. Separate access resolvers and role-appropriate read models are required before Project Manager, Reviewer, Observer, or Consultant query access can be enabled.
-3. **Consultant task access:** implemented as a separate persisted Founder-assigned WorkItem grant, not as a transferable economic permission. The grant is project- and Agreement-scoped, bound to one WorkItem and one active Consultant participant, expires at `valid_until`, and can be revoked. The Consultant query requires the exact assignment ID and WorkItem; it returns only that WorkItem and its work logs. It does not expose Agreement-wide work lists, compensation, Settlement, or Ledger. The permission remains candidate-only until the final ACL approval block and CI proof.
-4. **MCP publication:** command, query, and MCP tool allowlists remain empty. Approval of role grants does not itself publish an MCP operation.
-5. **SQLite proof:** every new authorization path must be tested against persisted SQLite membership, role assignments, agreement-party identity, object assignment, revocation, cross-project denial, audit behavior, and idempotency. No MySQL artifacts are part of this stage.
+## 13. Final enablement order
 
-## 13. Enablement order
-
-1. Per-query visibility and role-appropriate read boundaries are implemented for Founder, Executor, Project Manager, Observer, assigned Reviewer, and specifically delegated Consultant.
-2. Reviewer assignment, revocation, and assigned-object verification are implemented and covered by SQLite E2E tests.
-3. Consultant access is implemented through a separate persisted, expiring, revocable assignment to one WorkItem; no generic Ledger or Settlement delegation is introduced.
-4. Complete the Project Manager command guards, then activate only approved grants after handler and SQLite proof.
-5. Run the final all-role SQLite E2E audit and confirm both CI workflows.
+1. Complete CI proof for Reviewer assignment, scoped review visibility, revocation, and audit.
+2. Complete CI proof for Consultant's expiring, revocable, exact-WorkItem delegation and financial-data denial.
+3. Complete CI proof for Project Manager draft and operational task permissions plus all economic-command denials.
+4. Activate only Founder-approved ACL grants whose handlers, persisted scope checks, and SQLite tests are proven.
+5. Run the final all-role SQLite E2E audit, fix defects within this package, and confirm both CI workflows.
 6. Keep production MCP allowlists empty until a separate publication decision and production identity-provider validation.
 
-No capability listed as blocked above is considered enabled by this approval record.
+No capability is considered enabled merely because its role/permission mapping appears in the candidate extension.
