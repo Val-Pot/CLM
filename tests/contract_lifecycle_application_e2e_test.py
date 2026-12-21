@@ -495,6 +495,22 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             }),ActorContext(consultant_user),
         )
         self.assertEqual(visible.data["work_item"]["work_item_id"],self.work_item.hex())
+        self.db.execute(
+            "UPDATE contract_work_consultant_assignments SET valid_until=? WHERE assignment_id=?",
+            ("2026-12-19T12:00:00.000000Z",bytes.fromhex(assignment_id)),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.consult",self.project,{
+                    "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":assignment_id,
+                }),ActorContext(consultant_user),
+            )
+        self.db.execute(
+            "UPDATE contract_work_consultant_assignments SET valid_until=? WHERE assignment_id=?",
+            ("2026-12-22T12:00:00.000000Z",bytes.fromhex(assignment_id)),
+        )
+        self.db.commit()
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(
                 QueryRequest("contract.work.consult",self.project,{
