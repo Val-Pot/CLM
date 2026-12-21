@@ -143,3 +143,34 @@ Project role.
 - enabling role grants without approval;
 - publishing the MCP economic catalogue by default;
 - automatic merge of PR #36, PR #37 or this block.
+
+## Implementation recorded on the feature branch
+
+- `tools/command_layer/economic_application.py` composes the existing lifecycle
+  over canonical SQLite and wraps the Core endpoints in separate exact-name
+  command/query gates. Both gates default to empty.
+- `tools/mcp_server/contract_business_server.py` now supports fixed-name MCP
+  registration under an explicit immutable tool allow-list. The CI factory
+  retains its legacy full fixture catalogue; the production factory defaults
+  to zero tools.
+- `tools/mcp_server/production_contract_application.py` binds authenticated
+  MCP publication to both application operation allow-lists and the explicit
+  MCP tool allow-list. Authentication verifier and identity resolver are
+  injected; no caller-supplied actor or party role is accepted.
+- `config/acl/economic-application-candidate.v1.json` records proposed command
+  permissions and party-scoped query visibility. These are deliberately
+  candidates, not approved role grants. No permission was silently promoted
+  into the authoritative ACL approval list.
+- Publication tests cover empty default catalogues, exact tool publication,
+  mismatched application/MCP allow-lists, and query-vs-command gate separation.
+  ACL tests check full tool-operation coverage and the empty production policy.
+
+## Current implementation boundary
+
+E1 is implemented as a deny-by-default SQLite application boundary. The MCP
+registration gate is implemented and defaults to no tools. The candidate ACL
+matrix covers every economic MCP operation, but the role mappings remain
+unapproved. Therefore E2's approval decision and any non-empty production
+allow-list are intentionally outstanding. Full E2E execution through the new
+production composition and the complete CI result remain release gates, not
+assumed successes.
