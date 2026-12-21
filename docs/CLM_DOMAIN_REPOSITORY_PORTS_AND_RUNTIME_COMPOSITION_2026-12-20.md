@@ -270,3 +270,17 @@ Creation validates the active delegator ProjectParticipant, active delegate User
 No `delegation.list` or `delegation.get` query was added: query visibility remains unresolved. The manifest's FOUNDER and PROJECT_MANAGER `delegation.manage` mappings remain candidate and were not approved or activated. Consequently the canonical SQLite authorization adapter continues to deny those candidate grants; application contract fixtures may inject an explicitly approved authorization result but do not alter the canonical ACL policy.
 
 The new repository tests cover active/inactive identity lookup, persisted creation, revocation, repeat-revoke conflict and row preservation. Audit atomicity is provided by the existing shared pipeline contract: audit append executes before the same UnitOfWork commits. This is SQLite CI reference work only; no production adapter, transport exposure, role-grant approval or MySQL work is included.
+
+
+## 22. Delegation query visibility and read projection — 2026-12-21
+
+The previously recorded D-01 visibility rule is now implemented in the SQLite CI reference:
+
+- A delegator can list and read only Delegation records created for their own ProjectParticipant.
+- A designated delegate can list and read only Delegation records naming that User as delegate. This remains available for historical/revoked records while the User account is active.
+- A caller with an explicitly approved `delegation.manage` Project grant can list and read all Delegation records in that Project. Founder and Project Manager receive no implicit visibility; candidate grants remain inert.
+- `delegation.list` and `delegation.get` are named Query Layer definitions. The access resolver checks the exact record for detail queries, and cross-Project or non-visible identifiers fail closed without disclosing whether another record exists.
+- The read projection is backed by a dedicated `DelegationReadRepository` capability exposed only through the read-only repository bundle. SQL is confined to the SQLite adapter; the application query module is covered by the SQL-free boundary audit.
+- The returned projection includes lifecycle, scope, validity, reason and actor fields needed to understand the delegation record. It does not expose unrelated Project data.
+
+Contract tests cover delegator/delegate visibility, unrelated-user denial, explicit project-wide visibility, Project isolation, detail lookup and absence of mutation methods on the read repository. No ACL grant was approved or activated by this tranche. This remains SQLite CI reference work only; no production transport allow-list or MySQL work is included.
