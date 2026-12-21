@@ -548,7 +548,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         audit_rows=self.db.execute(
             """SELECT action_code,object_id,result FROM audit_events
                WHERE object_id IN (?,?) ORDER BY occurred_at,action_code""",
-            (bytes.fromhex(assignment_id),replacement),
+            (assignment_id,replacement),
         ).fetchall()
         self.assertEqual({row[0] for row in audit_rows},{CONSULTANT_ASSIGN,CONSULTANT_REVOKE})
         self.assertTrue(all(row[2]=="SUCCESS" for row in audit_rows))
