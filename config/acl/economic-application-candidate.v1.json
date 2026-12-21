@@ -142,6 +142,9 @@
     },
     "contract.settlements.list": {
       "access_rule": "ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY"
+    },
+    "contract.work.consult": {
+      "access_rule": "ACTIVE_CONSULTANT_AND_EXACT_OBJECT_DELEGATION"
     }
   },
   "mcp_tools": {
