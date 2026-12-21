@@ -34,7 +34,7 @@ The separate claim service requires:
 
 Inside one SQLite write transaction it either reuses an existing ACTIVE identity mapping/User or creates a new User and exact issuer/subject mapping, then creates ProjectParticipant and the invitation's initial role assignment, consumes the invitation, and writes the audit event. Any failure rolls back the complete operation. No email-based auto-linking or JIT login provisioning exists.
 
-The claim method is a protected application bootstrap boundary, not a new MCP catalog tool. A deployment adapter must expose it only behind the approved token verifier and the dedicated onboarding scope. The current CI service tests exercise the trusted-principal boundary; they do not prove Clerk/Auth0 validation or production HTTP routing.
+The claim method is exposed through a dedicated ASGI app at POST `/onboarding/claim`, separate from the ordinary MCP app and MCP catalog. It accepts only a verifier-produced principal with the dedicated onboarding scope and a body containing the one-time invitation token; callers cannot supply user IDs or role codes. A deployment must mount this ASGI app behind the approved provider verifier. CI tests cover the isolated HTTP boundary and SQLite transaction; they do not prove Clerk/Auth0 cryptographic validation or production deployment wiring.
 
 ## Participant and role lifecycle
 
