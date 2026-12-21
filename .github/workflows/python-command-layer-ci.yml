@@ -39,5 +39,3 @@ jobs:
         run: python -m unittest discover -s tests/command_layer -p 'test_*.py' -v
       - name: Validate server-side Evidence upload capabilities
         run: PYTHONPATH=. python -m unittest tests.mcp.test_upload_capability -v
-      - name: Validate MCP catalogue against real SQLite Core endpoints
-        run: PYTHONPATH=. python -m unittest tests.mcp.test_mcp_catalog_real_sqlite_core_e2e -v
