@@ -401,6 +401,12 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "reviewer_project_participant_id":reviewer_pp,"reason":"Independent deliverable review",
         })
         assignment_id=result.object_id
+        with self.assertRaises(CommandError):
+            self.executor(CONSULTANT_ASSIGN,{
+                "agreement_id":self.agreement,"work_item_id":other_work_item,
+                "consultant_project_participant_id":consultant_pp,
+                "valid_until":"2026-12-22T12:00:00.000000Z","reason":"Executor cannot delegate",
+            })
         visible=self.app.query_endpoint.handle(
             QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
             ActorContext(reviewer_user),
@@ -483,6 +489,11 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "agreement_id":self.agreement,"agreement_version_id":self.version,
             "work_item_id":self.work_item,"title":"Consultant review item","description":"One assigned item",
         })
+        other_work_item=uid(750)
+        self.founder(WORK_ITEM_CREATE,{
+            "agreement_id":self.agreement,"agreement_version_id":self.version,
+            "work_item_id":other_work_item,"title":"Unassigned item","description":"Outside Consultant scope",
+        })
         result=self.founder(CONSULTANT_ASSIGN,{
             "agreement_id":self.agreement,"work_item_id":self.work_item,
             "consultant_project_participant_id":consultant_pp,
@@ -532,7 +543,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(
                 QueryRequest("contract.work.consult",self.project,{
-                    "agreement_id":self.agreement,"work_item_id":self.inputs[0],"assignment_id":replacement,
+                    "agreement_id":self.agreement,"work_item_id":other_work_item,"assignment_id":replacement,
                 }),ActorContext(consultant_user),
             )
         for query_name,filters in (
