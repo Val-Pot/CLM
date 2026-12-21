@@ -217,13 +217,13 @@ class MCPApplicationCompositionTests(unittest.IsolatedAsyncioTestCase):
                 async with httpx2.AsyncClient(
                     transport=httpx2.ASGITransport(app=app),
                     base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer alice"},
                 ) as http_client:
                     transport = streamable_http_client(
                         "http://127.0.0.1:8765/mcp",
                         http_client=http_client,
                     )
                     async with Client(transport) as client:
-                        http_client.headers["Authorization"] = "Bearer alice"
                         forged_command = await client.call_tool(
                             "ci_test.command",
                             {
@@ -277,13 +277,13 @@ class MCPApplicationCompositionTests(unittest.IsolatedAsyncioTestCase):
                 async with httpx2.AsyncClient(
                     transport=httpx2.ASGITransport(app=app),
                     base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer bob"},
                 ) as http_client:
                     transport = streamable_http_client(
                         "http://127.0.0.1:8765/mcp",
                         http_client=http_client,
                     )
                     async with Client(transport) as client:
-                        http_client.headers["Authorization"] = "Bearer bob"
                         denied_command = await client.call_tool(
                             "ci_test.command",
                             {
