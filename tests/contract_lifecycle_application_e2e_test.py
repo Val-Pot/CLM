@@ -13,7 +13,7 @@ from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
     REPAYMENT_POLICY_CONFIGURE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
-    INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, REVIEWER_ASSIGN, REVIEWER_REVOKE,
+    INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, REVIEWER_ASSIGN, REVIEWER_REVOKE, CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
     build_contract_lifecycle_ci_application,
 )
 
@@ -462,6 +462,57 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         ):
             with self.assertRaises(CommandError):
                 self.app.query_endpoint.handle(QueryRequest(name,self.project,filters),actor)
+
+    def test_consultant_assignment_is_exact_expiring_and_revocable(self):
+        consultant_user, consultant_pp = uid(740), uid(741)
+        role_id, role_assignment_id = uid(742), uid(743)
+        self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+                        (consultant_user,NOW))
+        self.db.execute("""INSERT INTO project_participants
+            (project_participant_id,project_id,user_id,status,joined_at,left_at)
+            VALUES(?,?,?,'ACTIVE',?,NULL)""",(consultant_pp,self.project,consultant_user,NOW))
+        self.db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'CONSULTANT','Consultant')",
+                        (role_id,))
+        self.db.execute("""INSERT INTO project_role_assignments
+            (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+            VALUES(?,?,?,?,NULL,?)""",
+            (role_assignment_id,consultant_pp,role_id,NOW,self.founder_user))
+        self.db.commit()
+        self.grants[self.founder_user].update({CONSULTANT_ASSIGN,CONSULTANT_REVOKE})
+        result=self.founder(CONSULTANT_ASSIGN,{
+            "agreement_id":self.agreement,"work_item_id":self.work_item,
+            "consultant_project_participant_id":consultant_pp,
+            "valid_until":"2026-12-22T12:00:00.000000Z","reason":"Review one deliverable",
+        })
+        assignment_id=result.object_id
+        visible=self.app.query_endpoint.handle(
+            QueryRequest("contract.work.consult",self.project,{
+                "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":assignment_id,
+            }),ActorContext(consultant_user),
+        )
+        self.assertEqual(visible.data["work_item"]["work_item_id"],self.work_item.hex())
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.consult",self.project,{
+                    "agreement_id":self.agreement,"work_item_id":self.inputs[0],"assignment_id":assignment_id,
+                }),ActorContext(consultant_user),
+            )
+        for query_name,filters in (
+            ("contract.work.list",{"agreement_id":self.agreement}),
+            ("contract.compensation.summary",{"agreement_id":self.agreement}),
+            ("contract.settlements.list",{"agreement_id":self.agreement}),
+        ):
+            with self.assertRaises(CommandError):
+                self.app.query_endpoint.handle(QueryRequest(query_name,self.project,filters),ActorContext(consultant_user))
+        self.founder(CONSULTANT_REVOKE,{
+            "agreement_id":self.agreement,"assignment_id":assignment_id,"reason":"Review complete",
+        })
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.consult",self.project,{
+                    "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":assignment_id,
+                }),ActorContext(consultant_user),
+            )
 
     def test_party_role_cannot_be_smuggled_and_non_party_is_denied(self):
         with self.assertRaises(CommandError):
