@@ -44,8 +44,8 @@
 | `project.decision.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | — | Обычные ProjectDecision; коллективные решения не подменять Governance. |
 | `project.decision.view` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Founder baseline; остальные роли — при явном Project read grant. |
 | `project.decision.acknowledge` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Только собственная позиция/acknowledgement; не голос. |
-| `project.participant.manage` | PROJECT | — | AUTO | EXPLICIT | AUTO | — | — | — | — | — | Founder baseline; PM только при отдельном operational grant. |
-| `project.role.assign` | PROJECT | — | AUTO | EXPLICIT | AUTO | — | — | — | — | — | Назначение Project roles; Founder composition только коллективной процедурой. |
+| `project.participant.manage` | PROJECT | — | AUTO | EXPLICIT | AUTO | — | — | — | — | — | Founder и Project Admin approved; PM только при отдельном operational grant. |
+| `project.role.assign` | PROJECT | — | AUTO | EXPLICIT | AUTO | — | — | — | — | — | Назначение Project roles; Founder composition только коллективной процедурой; Project Admin — только lower roles. |
 | `agreement.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | — | Создание draft Agreement; PM — только explicit grant. |
 | `agreement.edit_draft` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | — | Только draft; не подтверждает Agreement за стороны. |
 | `agreement.publish_version` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | — | Публикация версии не заменяет consent сторон. |
