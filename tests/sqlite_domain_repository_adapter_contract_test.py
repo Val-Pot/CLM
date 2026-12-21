@@ -149,6 +149,67 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                 )
             uow._commit()
 
+    def test_contribution_input_rule_assignment_port_reads_and_appends_history(self):
+        input_id, profile_id, profile_assignment_id = uid(70), uid(71), uid(72)
+        agreement_id, version_id, rule_id, assignment_id = uid(73), uid(74), uid(75), uid(76)
+        with SQLiteUnitOfWork(self.db) as uow:
+            bundle = SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            repo = bundle.contribution_inputs
+            repo.create_input({
+                "id":input_id,"project_id":self.project,"participant_id":self.participant,
+                "type_id":self.type_id,"input_kind":"WORK_RESULT","description":"rule port",
+                "occurred_at":None,"submitted_at":NOW,"submitted_by_user_id":self.user,
+                "parameters_json":"{}",
+            })
+            uow.execute(
+                """INSERT INTO project_process_profile_versions
+                   (project_process_profile_version_id,project_id,version_no,profile_code,
+                    specification_revision,valid_from,created_by_user_id,created_at,reason)
+                   VALUES(?,?,1,'BASIC','CI-1',?,?,?,?)""",
+                (profile_id,self.project,NOW,self.user,NOW,"profile fixture"),
+            )
+            uow.execute(
+                """INSERT INTO contribution_input_profile_assignments
+                   (contribution_input_profile_assignment_id,project_id,contribution_input_id,
+                    project_process_profile_version_id,valid_from,valid_to,assigned_by_user_id,reason)
+                   VALUES(?,?,?,?,?,NULL,?,?)""",
+                (profile_assignment_id,self.project,input_id,profile_id,NOW,self.user,"initial profile"),
+            )
+            uow.execute(
+                """INSERT INTO agreements
+                   (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+                   VALUES(?,?, 'CI','ACTIVE',?,?)""",
+                (agreement_id,self.project,NOW,self.user),
+            )
+            uow.execute(
+                """INSERT INTO agreement_versions
+                   (agreement_version_id,agreement_id,version_no,status,valid_from,raw_agreed_text,
+                    parameterized_agreed_text,created_at,created_by_user_id)
+                   VALUES(?,?,1,'ACTIVE','2026-01-01','fixture','{}',?,?)""",
+                (version_id,agreement_id,NOW,self.user),
+            )
+            uow.execute(
+                """INSERT INTO agreement_contribution_rules
+                   (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+                    method_version_id,measurement_required,acceptance_required,valuation_required)
+                   VALUES(?,?,?,NULL,0,1,0)""",
+                (rule_id,version_id,self.type_id),
+            )
+            self.assertEqual(repo.list_current_rule_assignments(self.project,input_id),())
+            context = repo.get_rule_assignment_context(self.project,input_id,rule_id)
+            self.assertEqual(context[:4],(self.project,self.type_id,NOW,"SUBMITTED"))
+            self.assertEqual(repo.get_profile_code_at_submission(self.project,input_id,NOW),("BASIC",))
+            self.assertEqual(repo.get_rule_assignment_flags(rule_id),(0,0))
+            self.assertFalse(repo.has_rule_assignment_downstream(input_id))
+            repo.create_rule_assignment({
+                "id":assignment_id,"project_id":self.project,"input_id":input_id,
+                "rule_id":rule_id,"supersedes_id":None,"assigned_by_user_id":self.user,
+                "assigned_at":NOW,"reason":"fixture assignment",
+            })
+            self.assertEqual(repo.list_current_rule_assignments(self.project,input_id),((assignment_id,),))
+            self.assertIsNone(repo.get_rule_assignment_context(uid(99),input_id,rule_id))
+            uow._commit()
+
     def test_agreement_write_port_persists_draft_aggregate_on_shared_uow(self):
         factory = SQLiteDomainRepositoryBundleFactory()
         agreement_id, party_id, version_id = uid(30), uid(31), uid(32)

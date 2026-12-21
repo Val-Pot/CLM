@@ -107,7 +107,75 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
             (project_id, input_id),
         )
 
-    def get_active_contribution_type(self, contribution_type_id: bytes) -> Any:
+    def list_current_rule_assignments(self, project_id: bytes, input_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT a.contribution_input_rule_assignment_id
+               FROM contribution_input_rule_assignments a
+               WHERE a.project_id=? AND a.contribution_input_id=?
+                 AND NOT EXISTS (
+                   SELECT 1 FROM contribution_input_rule_assignments successor
+                   WHERE successor.supersedes_assignment_id=a.contribution_input_rule_assignment_id
+                 )""",
+            (project_id, input_id),
+        ))
+
+    def get_rule_assignment_context(self, project_id: bytes, input_id: bytes, rule_id: bytes) -> Any:
+        return self._one(
+            """SELECT i.project_id,i.contribution_type_id,i.submitted_at,i.status,
+                      r.contribution_type_id,av.status,av.valid_from,av.valid_to,
+                      a.project_id,a.status
+               FROM contribution_inputs i
+               JOIN agreement_contribution_rules r
+                 ON r.agreement_contribution_rule_id=?
+               JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+               JOIN agreements a ON a.agreement_id=av.agreement_id
+               WHERE i.project_id=? AND i.contribution_input_id=?""",
+            (rule_id, project_id, input_id),
+        )
+
+    def get_profile_code_at_submission(self, project_id: bytes, input_id: bytes, submitted_at: str) -> Any:
+        return self._one(
+            """SELECT ppv.profile_code
+               FROM contribution_input_profile_assignments pia
+               JOIN project_process_profile_versions ppv
+                 ON ppv.project_process_profile_version_id=pia.project_process_profile_version_id
+               WHERE pia.project_id=? AND pia.contribution_input_id=?
+                 AND pia.valid_from<=? AND (pia.valid_to IS NULL OR pia.valid_to>?)
+               ORDER BY pia.valid_from DESC LIMIT 1""",
+            (project_id, input_id, submitted_at, submitted_at),
+        )
+
+    def get_rule_assignment_flags(self, rule_id: bytes) -> Any:
+        return self._one(
+            """SELECT measurement_required,valuation_required
+               FROM agreement_contribution_rules WHERE agreement_contribution_rule_id=?""",
+            (rule_id,),
+        )
+
+    def has_rule_assignment_downstream(self, input_id: bytes) -> bool:
+        row = self._one(
+            """SELECT
+               EXISTS(SELECT 1 FROM measurement_records WHERE contribution_input_id=?)
+               OR EXISTS(SELECT 1 FROM verification_records WHERE contribution_input_id=?)
+               OR EXISTS(SELECT 1 FROM acceptances WHERE contribution_input_id=?)
+               OR EXISTS(SELECT 1 FROM contribution_sources WHERE contribution_input_id=?)""",
+            (input_id, input_id, input_id, input_id),
+        )
+        return bool(row and row[0])
+
+    def create_rule_assignment(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO contribution_input_rule_assignments
+               (contribution_input_rule_assignment_id,project_id,contribution_input_id,
+                agreement_contribution_rule_id,supersedes_assignment_id,assigned_by_user_id,
+                assigned_at,reason)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (record["id"], record["project_id"], record["input_id"], record["rule_id"],
+             record.get("supersedes_id"), record["assigned_by_user_id"],
+             record["assigned_at"], record["reason"]),
+        )
+
+    def get_active_contribution_type(self, contribution_type_id: bytes) Any:
         return self._one("SELECT contribution_type_id FROM contribution_types WHERE contribution_type_id=? AND status='ACTIVE'", (contribution_type_id,))
 
     def get_effective_process_profile_version(self, project_id: bytes, at: str) -> Any:

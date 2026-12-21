@@ -195,4 +195,13 @@ All three command audit writers now append through AuditRepository in the same U
 
 The new Evidence and Measurement methods are part of the canonical PORT_CATALOGUE; SQLite write/read bundles expose the corresponding capabilities. Existing behavior and error codes are retained by the Evidence attachment, upload-registration and Measurement attachment contract suites.
 
-Still outside this tranche: append-only ContributionInput rule assignment, Measurement creation/read projections beyond the parent lookup, and any other legacy SQL-backed handlers. This is a SQLite CI reference migration only; it does not claim production persistence or concurrency behavior.
+Still outside this tranche: Measurement creation/read projections beyond the parent lookup, and any other legacy SQL-backed handlers. This is a SQLite CI reference migration only; it does not claim production persistence or concurrency behavior.
+
+
+## 13. ContributionInput rule assignment tranche — 2026-12-21
+
+The append-only ContributionInput-to-AgreementRule assignment command now uses the ContributionInput domain port for all persistence reads and writes: current assignment lineage, Project-scoped Input/Agreement/Version/Rule context, historical process profile at submission, rule measurement/valuation flags, downstream-processing existence checks and append-only assignment insertion. Its audit event is appended through the shared AuditRepository in the same UnitOfWork.
+
+The handler no longer issues SQL. SQLite adapter contracts exercise the new repository operations; the composed post-submission lifecycle E2E suite retains coverage for initial assignment, duplicate assignment denial, explicit append-only replacement, replacement denial after verification starts, contribution-type mismatch and audit-failure rollback.
+
+This completes the currently identified ContributionInput/Evidence command migration tranche for the SQLite CI reference. It does not claim that every remaining Command Layer handler or Measurement read projection has been migrated, and it does not add MySQL work.
