@@ -153,7 +153,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(names), 23)
         self.assertNotIn("clm.evidence.upload.register", names)
         for tool in listed.tools:
-            self.assertIn("project_id", tool.inputSchema["properties"])
+            self.assertIn("project_id", tool.input_schema["properties"])
             self.assertFalse(tool.inputSchema.get("additionalProperties", True))
             self.assertNotIn("actor_user_id", str(tool.inputSchema))
             self.assertNotIn("permission_code", str(tool.inputSchema))
