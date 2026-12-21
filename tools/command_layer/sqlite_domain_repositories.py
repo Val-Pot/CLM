@@ -77,6 +77,32 @@ class SQLiteProjectRepository(_WriteBase, ProjectRepository):
             (project_id,),
         )
 
+    def get_status(self, project_id: bytes) -> str | None:
+        row = self._one(
+            "SELECT status FROM projects WHERE project_id=?",
+            (project_id,),
+        )
+        return None if row is None else row[0]
+
+    def append_status_transition(self, record: Any) -> None:
+        """Atomically move the Project status and append its immutable history row."""
+        cursor = self._write(
+            """UPDATE projects SET status=?
+               WHERE project_id=? AND status=?""",
+            (record["to_status"], record["project_id"], record["from_status"]),
+        )
+        if cursor.rowcount != 1:
+            raise CommandError("STATE_CONFLICT", "project status changed before lifecycle transition")
+        self._write(
+            """INSERT INTO project_status_transitions
+               (project_status_transition_id,project_id,from_status,to_status,
+                changed_by_user_id,changed_at,reason)
+               VALUES(?,?,?,?,?,?,?)""",
+            (record["id"], record["project_id"], record["from_status"],
+             record["to_status"], record["changed_by_user_id"],
+             record["changed_at"], record["reason"]),
+        )
+
 
 class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
     def get_active_participant(self, project_id: bytes, user_id: bytes) -> Any:
