@@ -175,6 +175,33 @@ class SQLiteProjectOnboardingService:
                 allowed.update(targets)
         return allowed
 
+    def _close_reviewer_assignments(self, uow, *, project_id, reviewer_participant_id,
+                                    actor_user_id, now, reason):
+        actor_row = uow.execute(
+            """SELECT project_participant_id FROM project_participants
+                WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL""",
+            (project_id, actor_user_id),
+        ).fetchone()
+        if actor_row is None:
+            raise CommandError("FORBIDDEN", "active actor Project membership is required")
+        pending = uow.execute(
+            """SELECT work_log_correction_reviewer_assignment_id,assigned_at
+                 FROM work_log_correction_reviewer_assignments
+                WHERE project_id=? AND reviewer_project_participant_id=?
+                  AND revoked_at IS NULL""",
+            (project_id, reviewer_participant_id),
+        ).fetchall()
+        if any(row[1] >= now for row in pending):
+            raise CommandError("STATE_CONFLICT", "clock must advance beyond reviewer assignment time")
+        if pending:
+            uow.execute(
+                """UPDATE work_log_correction_reviewer_assignments
+                      SET revoked_at=?,revoked_by_project_participant_id=?,revocation_reason=?
+                    WHERE project_id=? AND reviewer_project_participant_id=?
+                      AND revoked_at IS NULL""",
+                (now, actor_row[0], reason, project_id, reviewer_participant_id),
+            )
+
     def create_invitation(self, *, actor, project_id, target_role_code, expires_at):
         target_role_code = _required_text(target_role_code, "target_role_code", 64)
         expires_at = _required_text(expires_at, "expires_at", 27)
@@ -428,6 +455,13 @@ class SQLiteProjectOnboardingService:
             )
             if cursor.rowcount != 1:
                 raise CommandError("NOT_FOUND", "active target role assignment was not found")
+            if target_role_code == "REVIEWER":
+                self._close_reviewer_assignments(
+                    context.unit_of_work, project_id=context.project_id,
+                    reviewer_participant_id=participant_id,
+                    actor_user_id=context.actor.actor_user_id, now=self._now(),
+                    reason="PROJECT_REVIEWER_ROLE_REVOKED",
+                )
             return {"action_code":"PROJECT_ROLE_REVOKED","object_type":"PROJECT_ROLE_ASSIGNMENT",
                     "object_id":participant_id}
 
@@ -462,6 +496,12 @@ class SQLiteProjectOnboardingService:
                 """UPDATE project_role_assignments SET valid_to=?
                     WHERE project_participant_id=? AND valid_to IS NULL""",
                 (now, participant_id),
+            )
+            self._close_reviewer_assignments(
+                context.unit_of_work, project_id=context.project_id,
+                reviewer_participant_id=participant_id,
+                actor_user_id=context.actor.actor_user_id, now=now,
+                reason="PROJECT_PARTICIPANT_REMOVED",
             )
             context.unit_of_work.execute(
                 """UPDATE project_participants SET status='LEFT',left_at=?
