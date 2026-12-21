@@ -118,7 +118,8 @@ class DelegationQueryVisibilityTests(unittest.TestCase):
     def test_query_dispatcher_lists_only_own_delegations_for_delegate(self):
         registry = QueryRegistry()
         for definition in build_delegation_query_definitions(
-            read_only_session_factory=self.factory, clock=lambda: NOW,
+            read_only_session_factory=self.factory,
+            read_repository_bundle_factory=self.bundles, clock=lambda: NOW,
         ):
             registry.register(definition)
         registry.freeze()
@@ -144,7 +145,8 @@ class DelegationQueryVisibilityTests(unittest.TestCase):
     def test_unrelated_project_user_is_denied_before_query_handler(self):
         registry = QueryRegistry()
         definitions = build_delegation_query_definitions(
-            read_only_session_factory=self.factory, clock=lambda: NOW,
+            read_only_session_factory=self.factory,
+            read_repository_bundle_factory=self.bundles, clock=lambda: NOW,
         )
         registry.register(definitions[0])
         registry.freeze()
@@ -157,6 +159,42 @@ class DelegationQueryVisibilityTests(unittest.TestCase):
                 ActorContext(uid(99)),
             )
         self.assertEqual(caught.exception.code, "FORBIDDEN")
+
+    def test_query_policy_uses_injected_repository_bundle_factory(self):
+        class RecordingFactory:
+            def __init__(self, delegate):
+                self.delegate = delegate
+                self.calls = 0
+
+            def for_read(self, session):
+                self.calls += 1
+                return self.delegate.for_read(session)
+
+        recording = RecordingFactory(self.bundles)
+        definitions = build_delegation_query_definitions(
+            read_only_session_factory=self.factory,
+            read_repository_bundle_factory=recording,
+            clock=lambda: NOW,
+        )
+        registry = QueryRegistry()
+        registry.register(definitions[0])
+        registry.freeze()
+        dispatcher = QueryDispatcher(
+            registry, self.factory, repository_bundle_factory=self.bundles,
+        )
+        result = dispatcher.dispatch(
+            QueryRequest("delegation.list", self.project, {}),
+            ActorContext(self.delegate_a),
+        )
+        self.assertEqual(len(result.data["items"]), 1)
+        self.assertEqual(recording.calls, 1)
+
+    def test_delegation_query_application_has_no_sqlite_adapter_dependency(self):
+        source = (
+            ROOT / "tools/command_layer/delegation_query.py"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("SQLiteDomainRepositoryBundleFactory", source)
+        self.assertNotIn("sqlite_domain_repositories", source)
 
     def test_read_repository_has_no_mutation_surface(self):
         with self.factory.open() as session:
