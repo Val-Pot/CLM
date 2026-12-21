@@ -18,7 +18,12 @@ def columns(table):
     return {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
 
 required = {
-    "project_invitations": {\n        "invitation_id", "project_id", "token_hash", "target_role_code", "status",\n        "expires_at", "created_at", "created_by_user_id", "claimed_at",\n        "claimed_by_user_id", "revoked_at", "revoked_by_user_id",\n    },\n    "agreement_contribution_rules": {
+    "project_invitations": {
+        "invitation_id", "project_id", "token_hash", "target_role_code", "status",
+        "expires_at", "created_at", "created_by_user_id", "claimed_at",
+        "claimed_by_user_id", "revoked_at", "revoked_by_user_id",
+    },
+    "agreement_contribution_rules": {
         "shared_result_allocation_required", "allocation_unit_or_currency",
         "allocation_value_role", "full_allocation_required",
     },
@@ -125,7 +130,10 @@ trigger_names = {
         "SELECT name FROM sqlite_master WHERE type='trigger'"
     )
 }
-expected_triggers = {\n    "trg_project_invitations_no_delete",\n    "trg_project_invitations_immutable_fields",\n    "trg_project_invitations_one_way_lifecycle",
+expected_triggers = {
+    "trg_project_invitations_no_delete",
+    "trg_project_invitations_immutable_fields",
+    "trg_project_invitations_one_way_lifecycle",
     "trg_shared_result_allocation_rule_insert",
     "trg_shared_result_allocation_rule_update",
     "trg_shared_result_allocation_line_domain_insert",
