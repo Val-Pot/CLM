@@ -96,6 +96,15 @@ All four queries require both active project membership and active Agreement-par
 
 **Decision:** pending; no grant activated.
 
+### PROJECT_MANAGER
+
+The candidate application map proposes these base ACL permissions for Project Manager. They are not part of the 15-permission economic extension table above and remain pending under the parent manifest's approval policy.
+
+- [ ] agreement.create [EXPLICIT]
+- [ ] agreement.edit_draft [EXPLICIT]
+
+**Decision:** pending; no grant activated.
+
 ### CONTRIBUTOR
 
 - [ ] agreement.version.confirm [EXPLICIT]
