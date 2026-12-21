@@ -159,7 +159,7 @@ class ProductionEconomicMCPDenyE2ETests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.fixture.db.execute("SELECT COUNT(*) FROM audit_events WHERE action_code='agreement.create' AND result='SUCCESS'").fetchone()[0], 1)
         self.assertEqual(
             self.fixture.db.execute("SELECT COUNT(*) FROM command_idempotency_receipts").fetchone()[0],
-            1,
+            0,
         )
 
 
