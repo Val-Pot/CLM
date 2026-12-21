@@ -76,7 +76,7 @@ class DomainRepositoryPortTests(unittest.TestCase):
         expected = {
             "project", "project_decisions", "membership", "contribution_input", "evidence", "review",
             "agreement", "measurement", "work", "project_income", "compensation", "settlements",
-            "contribution", "valuation", "ledger", "audit", "authorization", "locks",
+            "contribution", "valuation", "ledger", "audit", "authorization", "delegation", "locks",
         }
         self.assertEqual(set(PORT_CATALOGUE), expected)
         for name, methods in PORT_CATALOGUE.items():
@@ -107,6 +107,9 @@ class DomainRepositoryPortTests(unittest.TestCase):
             "contribution_input_query.py",
             "contribution_input_rule_assignment.py",
             "contribution_recognition.py",
+            "delegation_policy.py",
+            "delegation_lifecycle_application.py",
+            "delegation_query.py",
             "contribution_review.py",
             "evidence.py",
             "evidence_registration.py",
@@ -115,6 +118,7 @@ class DomainRepositoryPortTests(unittest.TestCase):
             "lifecycle_queries.py",
             "measurement_evidence.py",
             "project_decision_application.py",
+            "project_lifecycle_application.py",
         )
         forbidden = (".execute(", ".executemany(", ".fetch_one(", ".fetch_all(")
         for filename in modules:

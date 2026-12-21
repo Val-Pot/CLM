@@ -146,6 +146,30 @@ class SQLiteRoleAssignmentReaderIntegrationTests(unittest.TestCase):
             self._dispatch("project.decision.create")
         self.assertEqual(denied.exception.code, "FORBIDDEN")
 
+    def test_candidate_project_role_mappings_never_authorize_commands(self):
+        manifest = json.loads(
+            (ROOT / "config/acl/acl-manifest.v1.json").read_text(encoding="utf-8")
+        )
+        project_roles = ("FOUNDER", "PROJECT_MANAGER", "CONTRIBUTOR",
+                         "REVIEWER", "OBSERVER", "CONSULTANT")
+        checked = 0
+        for role_code in project_roles:
+            self.db.execute(
+                "UPDATE project_roles SET code=? WHERE project_role_id=?",
+                (role_code, self.role),
+            )
+            self.db.commit()
+            for permission in manifest["permissions"]:
+                grant = permission.get("role_grants", {}).get(role_code)
+                if grant is None or grant["approval_status"] != "candidate":
+                    continue
+                checked += 1
+                with self.subTest(role=role_code, permission=permission["code"]):
+                    with self.assertRaises(CommandError) as denied:
+                        self._dispatch(permission["code"])
+                    self.assertEqual(denied.exception.code, "FORBIDDEN")
+        self.assertGreater(checked, 100)
+
     def test_reader_requires_active_unit_of_work(self):
         from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork
         uow = SQLiteUnitOfWork(self.db)

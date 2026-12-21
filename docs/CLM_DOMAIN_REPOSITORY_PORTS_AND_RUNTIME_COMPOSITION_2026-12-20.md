@@ -249,3 +249,47 @@ The composed ProjectDecision CI application now registers participant acknowledg
 Supersession validates the effective predecessor, single-successor rule, same-Project chain, cycle prevention, and a fresh snapshot of currently active participants. Successor creation, predecessor status transition, participant snapshot and audit event share one UnitOfWork. These are SQLite CI command semantics only.
 
 The canonical SQLite schema currently has no durable response-history or request-idempotency records. The older mutation reference uses TEMP tables for those extra checks; this PR does not promote those fixtures to canonical persistence or claim durable request-key idempotency / response-history retention. Those require a separate domain/schema decision. No MySQL DDL, migrations or production concurrency claim is included.
+
+
+## 20. Delegation-use repository adoption — 2026-12-21
+
+Persisted Delegation use facts now flow through the explicit `DelegationRepository` port. The SQLite adapter owns the joined read of Delegation, delegator ProjectParticipant and delegate User within the active command UnitOfWork; the policy component no longer issues SQL or depends on SQLite cursor behavior.
+
+The authorization adapter composes that repository with the current direct-permission resolver, rechecks the delegator's direct grant in the same transaction, and returns the delegator identity from the same persisted fact record. This removes the second ad hoc Delegation lookup from the authorization adapter.
+
+The write repository bundle exposes the transaction-bound DelegationRepository. Runtime boundary contracts now include `delegation_policy.py` in the SQL-free application/policy audit and require the Delegation port in the port catalogue. Existing policy checks are unchanged: transferable permission allow-list, no self-delegation, no subdelegation, no scope widening, active participant/delegate, direct source permission and validity interval on every use.
+
+This is SQLite CI reference work only. It does not add Delegation create/revoke/list commands, decide the unresolved Delegation query visibility policy, approve ACL role grants, or establish production concurrency behavior. No MySQL work is included.
+
+## 21. Delegation create/revoke command tranche — 2026-12-21
+
+The SQLite CI reference now composes `delegation.create` and `delegation.revoke` through the shared Command Layer and the transaction-scoped `DelegationRepository` port.
+
+Creation validates the active delegator ProjectParticipant, active delegate User, direct current source permission, manifest transferable-permission allow-list, no-self/no-subdelegation rules, exact Project/object scope and finite UTC validity interval. The new Delegation row and its AuditEvent are written inside the same command UnitOfWork. Revocation is a conditional ACTIVE → REVOKED transition that preserves the row; only the original delegator may revoke it. Repeated/stale revocation fails closed. Both commands require the fixed `delegation.manage` permission and the Project anchor lock.
+
+No `delegation.list` or `delegation.get` query was added: query visibility remains unresolved. The manifest's FOUNDER and PROJECT_MANAGER `delegation.manage` mappings remain candidate and were not approved or activated. Consequently the canonical SQLite authorization adapter continues to deny those candidate grants; application contract fixtures may inject an explicitly approved authorization result but do not alter the canonical ACL policy.
+
+The new repository tests cover active/inactive identity lookup, persisted creation, revocation, repeat-revoke conflict and row preservation. Audit atomicity is provided by the existing shared pipeline contract: audit append executes before the same UnitOfWork commits. This is SQLite CI reference work only; no production adapter, transport exposure, role-grant approval or MySQL work is included.
+
+
+## 22. Delegation query visibility and read projection — 2026-12-21
+
+The previously recorded D-01 visibility rule is now implemented in the SQLite CI reference:
+
+- A delegator can list and read only Delegation records created for their own ProjectParticipant.
+- A designated delegate can list and read only Delegation records naming that User as delegate. This remains available for historical/revoked records while the User account is active.
+- A caller with an explicitly approved `delegation.manage` Project grant can list and read all Delegation records in that Project. Founder and Project Manager receive no implicit visibility; candidate grants remain inert.
+- `delegation.list` and `delegation.get` are named Query Layer definitions. The access resolver checks the exact record for detail queries, and cross-Project or non-visible identifiers fail closed without disclosing whether another record exists.
+- The read projection is backed by a dedicated `DelegationReadRepository` capability exposed only through the read-only repository bundle. SQL is confined to the SQLite adapter; the application query module is covered by the SQL-free boundary audit.
+- The returned projection includes lifecycle, scope, validity, reason and actor fields needed to understand the delegation record. It does not expose unrelated Project data.
+
+Contract tests cover delegator/delegate visibility, unrelated-user denial, explicit project-wide visibility, Project isolation, detail lookup and absence of mutation methods on the read repository. No ACL grant was approved or activated by this tranche. This remains SQLite CI reference work only; no production transport allow-list or MySQL work is included.
+
+
+## 23. Delegation Query repository composition — 2026-12-21
+
+The Delegation list/detail access policy no longer constructs the concrete SQLite repository bundle. Its composition root now receives an explicit read repository bundle factory and uses that same port composition for the pre-dispatch access-facts read. Query handlers continue to receive the read bundle through the QueryDispatcher. This keeps the policy module independent of a particular persistence adapter while preserving its separate read-only session boundary.
+
+The contract suite verifies that the injected factory is actually used for access checks and that the application module does not import the SQLite adapter. The SQL-free application boundary audit also includes Project lifecycle orchestration. The read adapter remains the only layer that owns the Delegation SQL and exposes no mutation methods through its read repository.
+
+No visibility rule, ACL approval, seed state, command behavior or transport exposure changes in this tranche. This is SQLite CI reference work only; no MySQL work is included.

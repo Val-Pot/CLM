@@ -314,6 +314,27 @@ class AuditRepository(Protocol):
 
 
 @runtime_checkable
+class DelegationReadRepository(Protocol):
+    """Project-scoped Delegation visibility and read projections."""
+
+    def get_delegation_query_access(self, project_id: bytes, user_id: bytes) -> Any: ...
+    def has_visible_delegation(self, project_id: bytes, user_id: bytes, delegation_id: bytes | None = None) -> bool: ...
+    def list_visible_delegations(self, project_id: bytes, user_id: bytes, *, include_project: bool = False) -> tuple[Any, ...]: ...
+    def get_visible_delegation(self, project_id: bytes, delegation_id: bytes, user_id: bytes, *, include_project: bool = False) -> Any: ...
+
+
+@runtime_checkable
+class DelegationRepository(DelegationReadRepository, Protocol):
+    """Read and mutate Delegation facts within the active command transaction."""
+
+    def get_delegation_use_facts(self, delegation_id: bytes) -> Any: ...
+    def get_delegation_creation_facts(self, project_id: bytes, delegator_participant_id: bytes, delegate_user_id: bytes) -> Any: ...
+    def create_delegation(self, record: Any) -> None: ...
+    def get_delegation_management_facts(self, project_id: bytes, delegation_id: bytes) -> Any: ...
+    def revoke_delegation(self, project_id: bytes, delegation_id: bytes, delegator_participant_id: bytes, revoked_at: str) -> int: ...
+
+
+@runtime_checkable
 class AuthorizationRepository(Protocol):
     """Resolve current authorization facts from trusted persistence state."""
     def resolve_command_facts(
@@ -358,6 +379,7 @@ class WriteRepositoryBundle(Protocol):
     ledger: LedgerRepository
     audit: AuditRepository
     authorization: AuthorizationRepository
+    delegations: DelegationRepository
     locks: LockRepository
 
 
@@ -382,6 +404,7 @@ class ReadRepositoryBundle(Protocol):
     valuations: ValuationReadRepository
     ledger: LedgerReadRepository
     authorization: AuthorizationRepository
+    delegations: DelegationReadRepository
 
 
 @runtime_checkable
@@ -408,5 +431,6 @@ PORT_CATALOGUE = {
     "ledger": ("get_balance_type_by_code", "get_balance_type_code", "list_contribution_source_rule_ids", "list_posted_source_references", "list_posting_entries", "get_correction_replacement", "get_contribution_for_posting", "list_posting_sources", "list_active_valuations_for_posting", "get_entry_for_correction", "get_correction_for_source", "is_reversal_entry", "list_unreversed_contribution_entries", "post_entry", "get_entry_in_project", "create_correction", "list_project_entries", "list_own_entries", "calculate_balances"),
     "audit": ("append_event",),
     "authorization": ("resolve_command_facts", "resolve_query_facts", "resolve_delegation"),
+    "delegation": ("get_delegation_query_access", "has_visible_delegation", "list_visible_delegations", "get_visible_delegation", "get_delegation_use_facts", "get_delegation_creation_facts", "create_delegation", "get_delegation_management_facts", "revoke_delegation"),
     "locks": ("lock_project_anchor", "lock_resource"),
 }

@@ -32,7 +32,7 @@ from .domain_ports import (
 from .persistence import UnitOfWork, ReadOnlySession
 from .sqlite_contract_economics import SQLiteContractEconomicsRepository
 from .core import CommandError
-from .sqlite_authorization_repository import SQLiteAuthorizationRepository
+from .sqlite_authorization_repository import SQLiteAuthorizationRepository, SQLiteDelegationRepository
 
 
 class _WriteBase:
@@ -1783,13 +1783,75 @@ class SQLiteWriteRepositoryBundle:
         self.contributions = SQLiteContributionRepository(uow)
         self.valuations = SQLiteValuationRepository(uow)
         self.ledger = SQLiteLedgerRepository(uow)
-        self.authorization = SQLiteAuthorizationRepository(uow)
+        self.delegations = SQLiteDelegationRepository(uow)
+        self.authorization = SQLiteAuthorizationRepository(uow, delegation_repository=self.delegations)
         self.locks = SQLiteLockRepository(uow)
+
+
+class SQLiteReadDelegationRepository(_ReadBase):
+    """Read-only Delegation projection with the D-01 least-privilege visibility rule."""
+
+    @staticmethod
+    def _select():
+        return """SELECT d.delegation_id,d.delegator_participant_id,pp.user_id,
+                         d.delegate_user_id,d.permission_code,d.object_type,d.object_id,
+                         d.valid_from,d.valid_to,d.status,d.created_at,d.revoked_at,
+                         d.reason,d.created_by_user_id
+                    FROM delegations d
+                    JOIN project_participants pp
+                      ON pp.project_id=d.project_id
+                     AND pp.project_participant_id=d.delegator_participant_id"""
+
+    def get_delegation_query_access(self, project_id: bytes, user_id: bytes):
+        return self._one(
+            """SELECT u.status,
+                      EXISTS(
+                        SELECT 1 FROM delegations d
+                        JOIN project_participants pp
+                          ON pp.project_id=d.project_id
+                         AND pp.project_participant_id=d.delegator_participant_id
+                        WHERE d.project_id=?
+                          AND (d.delegate_user_id=? OR pp.user_id=?)
+                      )
+                 FROM users u WHERE u.user_id=?""",
+            (project_id, user_id, user_id, user_id),
+        )
+
+    def has_visible_delegation(self, project_id: bytes, user_id: bytes, delegation_id: bytes | None = None) -> bool:
+        sql = """SELECT 1 FROM delegations d
+                   JOIN project_participants pp
+                     ON pp.project_id=d.project_id
+                    AND pp.project_participant_id=d.delegator_participant_id
+                  WHERE d.project_id=?
+                    AND (d.delegate_user_id=? OR pp.user_id=?)"""
+        params = [project_id, user_id, user_id]
+        if delegation_id is not None:
+            sql += " AND d.delegation_id=?"
+            params.append(delegation_id)
+        return self._one(sql + " LIMIT 1", tuple(params)) is not None
+
+    def list_visible_delegations(self, project_id: bytes, user_id: bytes, *, include_project: bool = False) -> tuple[Any, ...]:
+        sql = self._select() + " WHERE d.project_id=?"
+        params = [project_id]
+        if not include_project:
+            sql += " AND (d.delegate_user_id=? OR pp.user_id=?)"
+            params.extend((user_id, user_id))
+        sql += " ORDER BY d.created_at,d.delegation_id"
+        return tuple(self._all(sql, tuple(params)))
+
+    def get_visible_delegation(self, project_id: bytes, delegation_id: bytes, user_id: bytes, *, include_project: bool = False):
+        sql = self._select() + " WHERE d.project_id=? AND d.delegation_id=?"
+        params = [project_id, delegation_id]
+        if not include_project:
+            sql += " AND (d.delegate_user_id=? OR pp.user_id=?)"
+            params.extend((user_id, user_id))
+        return self._one(sql, tuple(params))
 
 
 class SQLiteReadRepositoryBundle:
     def __init__(self, session: ReadOnlySession):
         self.session = session
+        self.delegations = SQLiteReadDelegationRepository(session)
         self.projects = _ReadProjectRepository(session)
         self.project_decisions = SQLiteReadProjectDecisionRepository(session)
         self.memberships = _ReadMembershipRepository(session)
