@@ -93,6 +93,18 @@ def _actor_party(repositories, actor, project_id, agreement_id):
 
 
 
+def _is_active_project_manager(repositories, actor, project_id, now):
+    participant = repositories.memberships.get_query_membership_facts(
+        project_id, actor.actor_user_id,
+    )
+    if participant is None or participant[0] != "ACTIVE" or participant[1] != "ACTIVE":
+        return False
+    return any(
+        row[0] == "PROJECT_MANAGER"
+        for row in repositories.memberships.list_active_project_roles(participant[4], now)
+    )
+
+
 def _agreement_version(repositories, project_id, agreement_id, version_id):
     row = repositories.agreements.get_version_for_lifecycle(project_id, agreement_id, version_id)
     if row is None:
@@ -280,9 +292,13 @@ class CreateContractWorkItem:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
             raise CommandError("DOMAIN_INVARIANT", "WorkItem requires a published AgreementVersion")
-        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
-        if party[1] != "FOUNDER":
-            raise CommandError("FORBIDDEN", "only the Founder party may create contract WorkItems")
+        is_project_manager = _is_active_project_manager(
+            repositories, context.actor, context.project_id, self.clock(),
+        )
+        if not is_project_manager:
+            party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+            if party[1] != "FOUNDER":
+                raise CommandError("FORBIDDEN", "only the Founder party or active Project Manager may create contract WorkItems")
         title = _text(payload["title"], "title")
         description = payload["description"]
         if description is not None and not isinstance(description, str):
@@ -299,6 +315,9 @@ class CreateContractWorkItem:
 
 
 class CompleteContractWorkItem:
+    def __init__(self, clock):
+        self.clock = clock
+
     def __call__(self, context, payload):
         required = {"agreement_id", "work_item_id"}
         if not isinstance(payload, Mapping) or set(payload) != required:
@@ -306,9 +325,13 @@ class CompleteContractWorkItem:
         agreement_id = _id(payload, "agreement_id")
         work_item_id = _id(payload, "work_item_id")
         repositories = context.repositories
-        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
-        if party[1] != "FOUNDER":
-            raise CommandError("FORBIDDEN", "only the Founder party may complete a contract WorkItem")
+        is_project_manager = _is_active_project_manager(
+            repositories, context.actor, context.project_id, self.clock(),
+        )
+        if not is_project_manager:
+            party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+            if party[1] != "FOUNDER":
+                raise CommandError("FORBIDDEN", "only the Founder party or active Project Manager may complete a contract WorkItem")
         row = repositories.work.get_work_item_for_agreement(context.project_id, work_item_id, agreement_id)
         if row is None or row[0] not in ("OPEN", "IN_PROGRESS"):
             raise CommandError("DOMAIN_INVARIANT", "WorkItem is not open under this published Agreement")
@@ -1045,7 +1068,7 @@ def build_contract_lifecycle_application(
         CommandDefinition(REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _version_lock, ConfigureRepaymentPolicy(clock)),
         CommandDefinition(AGREEMENT_RULE_CREATE, AGREEMENT_RULE_CREATE, _version_lock, CreateAgreementContributionRule()),
         CommandDefinition(WORK_ITEM_CREATE, WORK_ITEM_CREATE, _version_lock, CreateContractWorkItem(clock)),
-        CommandDefinition(WORK_ITEM_COMPLETE, WORK_ITEM_COMPLETE, _agreement_lock, CompleteContractWorkItem()),
+        CommandDefinition(WORK_ITEM_COMPLETE, WORK_ITEM_COMPLETE, _agreement_lock, CompleteContractWorkItem(clock)),
         CommandDefinition(WORK_LOG_RECORD, WORK_LOG_RECORD, _agreement_lock, RecordContractWorkLog(clock)),
         CommandDefinition(WORK_VERIFY, WORK_VERIFY, _agreement_lock, verify),
         CommandDefinition(REVIEWER_ASSIGN, REVIEWER_ASSIGN, _agreement_lock, AssignContractWorkReviewer(id_factory,clock)),
