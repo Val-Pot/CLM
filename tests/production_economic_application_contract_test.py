@@ -10,6 +10,13 @@ from tools.command_layer.economic_application import (
 )
 
 
+def uid(seed):
+    raw = bytearray(seed.to_bytes(16, "big"))
+    raw[6] = (raw[6] & 0x0F) | 0x70
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return bytes(raw)
+
+
 class RecordingEndpoint:
     def __init__(self):
         self.calls = []
@@ -21,10 +28,10 @@ class RecordingEndpoint:
 
 class EconomicApplicationPublicationTests(unittest.TestCase):
     def setUp(self):
-        self.actor = ActorContext(bytes.fromhex("01" * 16))
-        self.command = CommandRequest("agreement.create", bytes.fromhex("02" * 16), {})
-        self.query = QueryRequest("contract.agreement.summary", bytes.fromhex("02" * 16), {
-            "agreement_id": bytes.fromhex("03" * 16),
+        self.actor = ActorContext(uid(1))
+        self.command = CommandRequest("agreement.create", uid(2), {})
+        self.query = QueryRequest("contract.agreement.summary", uid(2), {
+            "agreement_id": uid(3),
         })
 
     def test_empty_command_allowlist_denies_before_core(self):
