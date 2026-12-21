@@ -806,7 +806,7 @@ CREATE TABLE IF NOT EXISTS contract_work_reviewer_assignments (
   FOREIGN KEY (project_id,revoked_by_project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
   CHECK ((revoked_at IS NULL AND revoked_by_project_participant_id IS NULL AND revocation_reason IS NULL) OR
          (revoked_at IS NOT NULL AND revoked_by_project_participant_id IS NOT NULL AND revocation_reason IS NOT NULL)),
-  CHECK (revoked_at IS NULL OR revoked_at>assigned_at)
+  CHECK (revoked_at IS NULL OR revoked_at>=assigned_at)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_work_reviewer_assignment_active
   ON contract_work_reviewer_assignments(project_id,agreement_id,contribution_input_id)
