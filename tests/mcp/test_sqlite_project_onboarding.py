@@ -265,6 +265,30 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             self.db.execute("SELECT status FROM project_invitations").fetchone()[0], "PENDING"
         )
 
+
+    def test_project_manager_cannot_create_invitation(self):
+        self.db.execute(
+            "UPDATE project_roles SET code='PROJECT_MANAGER' WHERE project_role_id=?",
+            (self.role_ids["CONTRIBUTOR"],),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError) as denied:
+            self.invite(actor=ActorContext(self.existing_user))
+        self.assertEqual(denied.exception.code, "FORBIDDEN")
+
+    def test_founder_can_revoke_project_admin_role(self):
+        self.service.revoke_role(
+            actor=self.founder_actor, project_id=self.project,
+            participant_id=self.admin_participant, target_role_code="PROJECT_ADMIN",
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT valid_to FROM project_role_assignments WHERE role_assignment_id=?",
+                (uid(41),),
+            ).fetchone()[0],
+            NOW,
+        )
+
     def test_project_admin_cannot_assign_project_admin_but_founder_can(self):
         with self.assertRaises(CommandError) as denied:
             self.service.assign_role(
