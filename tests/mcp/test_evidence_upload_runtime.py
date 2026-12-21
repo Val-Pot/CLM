@@ -10,6 +10,9 @@ from pathlib import Path
 
 from starlette.applications import Starlette
 
+from tools.command_layer.evidence_upload import EvidenceUploadCoordinator, FilesystemEvidenceStorage
+from tools.mcp_server.durable_upload_store import EvidenceUploadCleanupWorker, SQLiteUploadCapabilityStore
+from tools.mcp_server.upload_capability import EvidenceUploadCapabilityService
 from tools.mcp_server.evidence_upload_runtime import (
     ManagedEvidenceUploadJanitor,
     SQLiteEvidenceReferenceLookup,
@@ -99,6 +102,42 @@ class EvidenceUploadRuntimeTests(unittest.TestCase):
         )
         self.assertFalse(runtime.janitor.running)
 
+    def test_janitor_retains_core_committed_object_after_registry_crash_window(self):
+        storage = FilesystemEvidenceStorage(self.root / "objects")
+        coordinator = EvidenceUploadCoordinator(storage, key_factory=lambda: "b" * 32)
+        now = [1000.0]
+        store = SQLiteUploadCapabilityStore(
+            database_path=self.root / "private" / "uploads.sqlite",
+            coordinator=coordinator, ttl_seconds=60,
+            registration_lease_seconds=30, clock=lambda: now[0],
+        )
+        service = EvidenceUploadCapabilityService(
+            coordinator=coordinator, capability_store=store,
+        )
+        capability = service.stage_and_issue(
+            actor=type("Actor", (), {"actor_user_id": b"a" * 16})(),
+            project_id=b"p" * 16, filename="proof.pdf",
+            content=b"%PDF-1.7\ncrash-window fixture",
+            authorize=lambda actor, project: None,
+        )
+        self.assertTrue(capability)
+        # Simulate Core's Evidence transaction committing before the upload
+        # registry can persist REGISTERED (process crash window).
+        key = "evidence/" + "b" * 32
+        with sqlite3.connect(self.core_db) as db:
+            db.execute(
+                "INSERT INTO evidence VALUES(?,?,?,?)",
+                (b"e" * 16, b"p" * 16, "LOCAL_FS", key),
+            )
+        now[0] += 61
+        worker = EvidenceUploadCleanupWorker(
+            store=store, coordinator=coordinator,
+            is_referenced=SQLiteEvidenceReferenceLookup(self.core_db),
+        )
+        stats = worker.run_once()
+        self.assertEqual(stats, {"claimed": 1, "deleted": 0, "retained": 1, "retry": 0})
+        self.assertTrue((self.root / "objects" / "evidence" / ("b" * 32)).is_file())
+
     def test_registry_never_reuses_the_canonical_core_database_file(self):
         with self.assertRaisesRegex(ValueError, "must not share"):
             create_durable_evidence_upload_runtime(
@@ -113,11 +152,6 @@ class EvidenceUploadRuntimeTests(unittest.TestCase):
         worker = _Worker()
         janitor = ManagedEvidenceUploadJanitor(worker, interval_seconds=1)
         from tools.mcp_server.evidence_upload_runtime import EvidenceUploadRuntime
-        runtime = EvidenceUploadRuntime(
-            coordinator=object(), capability_store=object(), capability_service=object(),
-            cleanup_worker=worker, janitor=janitor, http_adapter=object(),
-            reference_lookup=object(),
-        )
         app = Starlette()
         # Use the real mount function with a small route adapter contract.
         from tools.mcp_server.evidence_upload_http import EvidenceUploadHTTPAdapter
