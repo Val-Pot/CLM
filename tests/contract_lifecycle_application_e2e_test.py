@@ -371,7 +371,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
 
         self.grants[self.founder_user].update({WORK_ITEM_CREATE,REVIEWER_ASSIGN,REVIEWER_REVOKE})
         self.grants[self.executor_user].add(WORK_LOG_RECORD)
-        self.grants[reviewer_user] = {WORK_VERIFY}
+        self.grants[reviewer_user] = {WORK_VERIFY,WORK_ACCEPT}
         self.founder(WORK_ITEM_CREATE, {
             "agreement_id":self.agreement,"agreement_version_id":self.version,
             "work_item_id":self.work_item,"title":"Reviewable deliverable","description":"Scoped review",
@@ -415,6 +415,10 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.call_as(reviewer_user,WORK_VERIFY,{
             "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],"comment":"Verified by assigned Reviewer",
         })
+        with self.assertRaises(CommandError):
+            self.call_as(reviewer_user,WORK_ACCEPT,{
+                "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],"comment":"Reviewer cannot accept",
+            })
         self.founder(REVIEWER_REVOKE,{
             "agreement_id":self.agreement,"assignment_id":assignment_id,"reason":"Review completed",
         })
