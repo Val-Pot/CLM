@@ -20,7 +20,7 @@ from tools.command_layer.clm_contribution_lifecycle_application import (
     build_clm_contribution_lifecycle_ci_application,
 )
 from tools.command_layer.core import ActorContext, AuthorizationFacts, CommandError, LockBackend
-from tools.command_layer.ledger_posting import LedgerPostingConfig, LedgerPostingService
+from tools.command_layer.ledger_posting import EntryTypeDefinition, LedgerPostingConfig, LedgerPostingRule, LedgerPostingService
 from tools.command_layer.project_decision_application import VIEW_PERMISSION
 from tools.command_layer.query import QueryAccessFacts
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
@@ -135,6 +135,40 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                VALUES(?,?,1,'BASIC','CI-1',?,?,?,?)""",
             (profile_id, PROJECT_ID, NOW, ACTOR_ID, NOW, "MCP E2E fixture"),
         )
+        self.owner_user = uid(43)
+        self.owner_pp = uid(44)
+        self.owner_input = uid(45)
+        self.owner_input_value = uid(46)
+        self.owner_acceptance = uid(47)
+        self.owner_agreement = uid(48)
+        self.owner_agreement_version = uid(49)
+        self.owner_rule = uid(50)
+        self.owner_profile_assignment = uid(51)
+        self.measurement_method = uid(52)
+        self.measurement_method_version = uid(53)
+        self.measurement_record = uid(54)
+        self.own_evidence = uid(55)
+        self.measurement_evidence = uid(56)
+        self.balance_type = uid(57)
+        self.contribution_db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)", (self.owner_user, "ACTIVE", NOW))
+        self.contribution_db.execute("INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at,left_at) VALUES(?,?,?,'ACTIVE',?,NULL)", (self.owner_pp, PROJECT_ID, self.owner_user, NOW))
+        self.contribution_db.execute("UPDATE project_process_profile_versions SET profile_code='FULL' WHERE project_process_profile_version_id=?", (profile_id,))
+        self.contribution_db.execute("INSERT INTO agreements(agreement_id,project_id,agreement_type,status,created_at,created_by_user_id) VALUES(?,?,'COLLABORATION','ACTIVE',?,?)", (self.owner_agreement, PROJECT_ID, NOW, ACTOR_ID))
+        self.contribution_db.execute("INSERT INTO agreement_versions(agreement_version_id,agreement_id,version_no,status,valid_from,raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id) VALUES(?,?,1,'ACTIVE','2026-01-01','MCP E2E','{}',?,?)", (self.owner_agreement_version, self.owner_agreement, NOW, ACTOR_ID))
+        self.contribution_db.execute("INSERT INTO agreement_contribution_rules(agreement_contribution_rule_id,agreement_version_id,contribution_type_id,method_version_id,measurement_required,acceptance_required,valuation_required) VALUES(?,?,?,NULL,0,1,1)", (self.owner_rule, self.owner_agreement_version, self.contribution_type))
+        self.contribution_db.execute("INSERT INTO contribution_inputs(contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,contribution_type_id,input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status,parameters_json) VALUES(?,?,?,?,?,'WORK','MCP success fixture',NULL,?,?,'SUBMITTED','{}')", (self.owner_input, PROJECT_ID, self.owner_pp, self.owner_rule, self.contribution_type, NOW, self.owner_user))
+        self.contribution_db.execute("INSERT INTO contribution_input_values(contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code) VALUES(?,?,?,'UNIT','QUANTITY',NULL)", (self.owner_input_value, self.owner_input, "10.0000"))
+        self.contribution_db.execute("INSERT INTO contribution_input_profile_assignments(contribution_input_profile_assignment_id,project_id,contribution_input_id,project_process_profile_version_id,valid_from,valid_to,assigned_by_user_id,reason) VALUES(?,?,?,?,?,NULL,?,'MCP success fixture')", (self.owner_profile_assignment, PROJECT_ID, self.owner_input, profile_id, NOW, ACTOR_ID))
+        self.contribution_db.execute("INSERT INTO acceptances(acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json) VALUES(?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')", (self.owner_acceptance, self.owner_input, self.contribution_actor_pp, ACTOR_ID, NOW))
+        self.contribution_db.execute("INSERT INTO balance_types(balance_type_id,code,name,description,status) VALUES(?,?,?,?,?)", (self.balance_type, "LABOR", "Labor", "MCP E2E", "ACTIVE"))
+        self.contribution_db.execute("INSERT INTO measurement_methods(measurement_method_id,code,name,status) VALUES(?,?,?,'ACTIVE')", (self.measurement_method, "MCP_E2E", "MCP E2E"))
+        self.contribution_db.execute("INSERT INTO method_versions(method_version_id,measurement_method_id,version_no,status,definition,valid_from,created_at,created_by_user_id) VALUES(?,?,1,'ACTIVE','{}','2026-01-01',?,?)", (self.measurement_method_version, self.measurement_method, NOW, ACTOR_ID))
+        self.contribution_db.execute("INSERT INTO measurement_records(measurement_record_id,project_id,contribution_input_id,method_version_id,measured_value,unit,measured_at,recorded_at,status,created_by_user_id) VALUES(?,?,?,?,?,'UNIT',?,?,'RECORDED',?)", (self.measurement_record, PROJECT_ID, self.owner_input, self.measurement_method_version, "10.0000", NOW, NOW, ACTOR_ID))
+        for evidence_id, storage_key, filename in (
+            (self.own_evidence, "evidence/" + "d" * 32, "own.pdf"),
+            (self.measurement_evidence, "evidence/" + "e" * 32, "measurement.pdf"),
+        ):
+            self.contribution_db.execute("INSERT INTO evidence(evidence_id,project_id,owner_user_id,evidence_type,storage_provider,uri_or_storage_key,filename,mime_type,size_bytes,created_at,checksum) VALUES(?,?,?,'DOCUMENT','CI_PRIVATE',?,?, 'application/pdf','64',?,?)", (evidence_id, PROJECT_ID, ACTOR_ID, storage_key, filename, NOW, b"x" * 32))
         self.contribution_db.commit()
         self.contribution_grants = {CREATE_OWN}
         counter = iter(uid(1000 + i) for i in range(1000))
@@ -172,7 +206,17 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             )
 
         posting = LedgerPostingService(
-            config=LedgerPostingConfig(version="mcp-e2e-v1", rules=(), entry_types=()),
+            config=LedgerPostingConfig(
+                version="mcp-e2e-v2",
+                rules=[LedgerPostingRule(
+                    self.owner_rule, "SOURCE", "LABOR", "EARNED",
+                    "QUANTITY", "QUANTITY", "UNIT", value_scale=4,
+                )],
+                entry_types=[
+                    EntryTypeDefinition("EARNED", 1, "REVERSED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
+                    EntryTypeDefinition("REVERSED", -1, "EARNED", frozenset({"LABOR"}), frozenset({"QUANTITY", "AMOUNT"})),
+                ],
+            ),
             id_factory=counter.__next__, clock=lambda: NOW,
         )
         self.contribution_app = build_clm_contribution_lifecycle_ci_application(
@@ -229,12 +273,78 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             listed = await client.list_tools()
             self.assertEqual(len(listed.tools), 23)
 
+            self.contribution_grants.update({
+                "contribution_input.verify", "acceptance.decide",
+                "contribution.recognize", "valuation.create",
+                "evidence.attach_own", "measurement.evidence.attach", "ledger.adjust",
+            })
             created_input = await self.call(client, "contribution_input.create_own", {
                 "contribution_type_id": uuid_text(self.contribution_type),
                 "input_kind": "WORK_RESULT",
                 "description": "Created through real SQLite Core",
             })
             self.assertFalse(created_input.is_error, created_input.content)
+            own_input_id = created_input.structured_content["contribution_input_id"]
+
+            attached = await self.call(client, "evidence.attach_own", {
+                "contribution_input_id": own_input_id,
+                "evidence_id": uuid_text(self.own_evidence),
+                "relation_description": "MCP-owned evidence attachment",
+            })
+            self.assertFalse(attached.is_error, attached.content)
+
+            measured = await self.call(client, "measurement.evidence.attach", {
+                "measurement_record_id": uuid_text(self.measurement_record),
+                "evidence_id": uuid_text(self.measurement_evidence),
+                "relation_description": "MCP measurement evidence",
+            })
+            self.assertFalse(measured.is_error, measured.content)
+
+            verified = await self.call(client, "contribution_input.verify", {
+                "contribution_input_id": uuid_text(self.owner_input),
+                "result": "VERIFIED",
+                "comment": "MCP E2E verification",
+            })
+            self.assertFalse(verified.is_error, verified.content)
+
+            accepted = await self.call(client, "acceptance.decide", {
+                "contribution_input_id": uuid_text(self.owner_input),
+                "decision": "ACCEPTED",
+                "supersedes_record_id": uuid_text(self.owner_acceptance),
+                "comment": "MCP E2E acceptance",
+            })
+            self.assertFalse(accepted.is_error, accepted.content)
+
+            recognized = await self.call(client, "contribution.recognize", {
+                "sources": [{
+                    "contribution_input_id": uuid_text(self.owner_input),
+                    "contribution_input_value_id": uuid_text(self.owner_input_value),
+                    "allocated_value": "2.0000",
+                    "unit": "UNIT",
+                    "source_role": "PRIMARY",
+                }],
+            })
+            self.assertFalse(recognized.is_error, recognized.content)
+            contribution_id = recognized.structured_content["contribution_id"]
+
+            valuation = await self.call(client, "valuation.create", {
+                "contribution_id": contribution_id,
+                "amount": "125.50",
+                "currency_or_unit": "USD",
+                "valuation_basis": "Agreed fixed value",
+            })
+            self.assertFalse(valuation.is_error, valuation.content)
+
+            source_entry = self.contribution_db.execute(
+                "SELECT ledger_entry_id FROM contribution_ledger_entries WHERE contribution_id=?",
+                (uuid.UUID(contribution_id).bytes,),
+            ).fetchone()
+            self.assertIsNotNone(source_entry)
+            correction = await self.call(client, "ledger.adjust", {
+                "source_entry_id": uuid_text(source_entry[0]),
+                "reason": "MCP E2E correction",
+            })
+            self.assertFalse(correction.is_error, correction.content)
 
             for operation in (
                 "contribution_input.list_own", "contribution_input.list_project",
