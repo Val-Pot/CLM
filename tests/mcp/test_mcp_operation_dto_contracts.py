@@ -8,10 +8,13 @@ from pydantic import ValidationError
 from tools.mcp_server.operation_dto_contracts import (
     OPERATION_DTO_CONTRACTS,
     OPERATION_ENDPOINTS,
+    AcceptanceInput,
     AgreementDraftVersionInput,
     ContributionInputCreateOwnInput,
+    ContributionRecognizeInput,
     EmptyFilters,
     InputValueDTO,
+    LedgerAdjustInput,
     ProjectDecisionCreateInput,
     operation_input_schema,
     operation_output_schema,
@@ -146,6 +149,36 @@ class MCPOperationDTOContractTests(unittest.TestCase):
             EmptyFilters.model_validate({"actor_user_id": "spoof"})
         with self.assertRaises(ValidationError):
             EmptyFilters.model_validate({"status": "ACTIVE"})
+
+    def test_nested_json_and_positive_decimal_boundaries_are_enforced(self):
+        with self.assertRaises(ValidationError):
+            ContributionInputCreateOwnInput.model_validate({
+                "contribution_type_id": "018f0000-0000-7000-8000-000000000001",
+                "input_kind": "WORK",
+                "parameters": {"nested": {"a": {"b": {"c": {"d": {"e": {"f": "too deep"}}}}}}},
+            })
+        with self.assertRaises(ValidationError):
+            AcceptanceInput.model_validate({
+                "contribution_input_id": "018f0000-0000-7000-8000-000000000001",
+                "decision": "ACCEPTED",
+                "parameters": {"not_finite": float("nan")},
+            })
+        with self.assertRaises(ValidationError):
+            ContributionRecognizeInput.model_validate({
+                "sources": [{
+                    "contribution_input_id": "018f0000-0000-7000-8000-000000000001",
+                    "contribution_input_value_id": "018f0000-0000-7000-8000-000000000002",
+                    "allocated_value": "0",
+                    "unit": "HOUR",
+                    "source_role": "LABOUR",
+                }],
+            })
+        with self.assertRaises(ValidationError):
+            LedgerAdjustInput.model_validate({
+                "source_entry_id": "018f0000-0000-7000-8000-000000000001",
+                "reason": "correction",
+                "replacement_value": "0",
+            })
 
 
 if __name__ == "__main__":
