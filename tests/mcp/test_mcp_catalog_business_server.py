@@ -20,7 +20,7 @@ from tools.mcp_server.operation_dto_contracts import (
 PROJECT_ID = "018f0000-0000-7000-8000-000000001111"
 ALICE_ID = uuid.UUID("018f0000-0000-7000-8000-000000000001").bytes
 PARTICIPANT_ID = uuid.UUID("018f0000-0000-7000-8000-000000000002").bytes
-CONTRIBUTION_TYPE_ID = uuid.UUID("018f0000-0000-7000-8000-000000000003").bytes
+CONTRIBUTION_TYPE_ID = uuid.UUID("018f0000-0000-7000-8000-000000000003").bytes\nINPUT_ID = uuid.UUID("018f0000-0000-7000-8000-000000000006").bytes
 DECISION_ID = uuid.UUID("018f0000-0000-7000-8000-000000000004").bytes
 PARTICIPANT_ROW_ID = uuid.UUID("018f0000-0000-7000-8000-000000000005").bytes
 
@@ -52,7 +52,7 @@ class FakeCommandEndpoint:
             raise AssertionError("CommandRequest required")
         if request.command_name == "contribution_input.create_own":
             return SimpleNamespace(
-                contribution_input_id=CONTRIBUTION_TYPE_ID,
+                contribution_input_id=INPUT_ID,
                 project_participant_id=PARTICIPANT_ID,
             )
         raise AssertionError(f"unexpected command {request.command_name}")
