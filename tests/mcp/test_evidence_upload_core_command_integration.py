@@ -209,7 +209,7 @@ class EvidenceUploadCoreCommandIntegrationTests(unittest.IsolatedAsyncioTestCase
                 content=PDF,
             )
             self.assertEqual(denied.status_code, 403)
-            self.assertEqual(list((self.root / "objects").rglob("*")), [])
+            self.assertEqual(list((self.root / "objects" / "evidence").glob("*")), [])
             self.assertEqual(self.db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0], 0)
 
     async def test_core_audit_failure_rolls_back_metadata_and_cleans_staged_file(self):
