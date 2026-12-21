@@ -114,6 +114,80 @@ class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
             (project_id,),
         ))
 
+    def get_decision_in_project(self, project_id: bytes, decision_id: bytes) -> Any:
+        return self._one(
+            """SELECT project_id,status,supersedes_decision_id
+               FROM project_decisions WHERE project_id=? AND project_decision_id=?""",
+            (project_id, decision_id),
+        )
+
+    def decision_id_exists(self, decision_id: bytes) -> bool:
+        return self._one(
+            "SELECT 1 FROM project_decisions WHERE project_decision_id=? LIMIT 1",
+            (decision_id,),
+        ) is not None
+
+    def get_decision_participant_for_response(self, project_id: bytes, participant_row_id: bytes) -> Any:
+        return self._one(
+            """SELECT pdp.project_id,pdp.project_decision_id,pdp.project_participant_id,
+                      pp.user_id,pp.status,pp.left_at,pdp.acknowledgement_status,
+                      pdp.acknowledged_at
+               FROM project_decision_participants pdp
+               JOIN project_participants pp
+                 ON pp.project_id=pdp.project_id
+                AND pp.project_participant_id=pdp.project_participant_id
+               WHERE pdp.project_id=? AND pdp.project_decision_participant_id=?""",
+            (project_id, participant_row_id),
+        )
+
+    def has_successor(self, project_id: bytes, predecessor_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM project_decisions
+               WHERE project_id=? AND supersedes_decision_id=? LIMIT 1""",
+            (project_id, predecessor_id),
+        ) is not None
+
+    def list_active_participant_ids(self, project_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT project_participant_id FROM project_participants
+               WHERE project_id=? AND status='ACTIVE' AND left_at IS NULL
+               ORDER BY project_participant_id""",
+            (project_id,),
+        ))
+
+    def update_acknowledgement(self, project_id: bytes, participant_row_id: bytes,
+                               outcome: str, comment: str | None, occurred_at: str) -> int:
+        cursor = self._write(
+            """UPDATE project_decision_participants
+               SET acknowledgement_status=?,
+                   acknowledged_at=COALESCE(acknowledged_at,?),
+                   comment=?
+               WHERE project_id=? AND project_decision_participant_id=?
+                 AND acknowledgement_status<>'NOT_REQUIRED'""",
+            (outcome, occurred_at, comment, project_id, participant_row_id),
+        )
+        return cursor.rowcount
+
+    def create_successor_decision(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO project_decisions
+               (project_decision_id,project_id,title,decision_text,rationale,
+                recorded_by_user_id,recorded_at,status,supersedes_decision_id)
+               VALUES(?,?,?,?,?,?,?,'RECORDED',?)""",
+            (record["id"], record["project_id"], record["title"],
+             record["decision_text"], record.get("rationale"),
+             record["recorded_by_user_id"], record["recorded_at"],
+             record["supersedes_decision_id"]),
+        )
+
+    def mark_decision_superseded(self, project_id: bytes, decision_id: bytes) -> int:
+        cursor = self._write(
+            """UPDATE project_decisions SET status='SUPERSEDED'
+               WHERE project_id=? AND project_decision_id=? AND status='RECORDED'""",
+            (project_id, decision_id),
+        )
+        return cursor.rowcount
+
     def create_decision(self, record: Any) -> None:
         self._write(
             """INSERT INTO project_decisions
