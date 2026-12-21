@@ -85,7 +85,8 @@
     "contract.work.verify": {
       "permission_code": "contract.work.verify",
       "roles": {
-        "FOUNDER": "EXPLICIT"
+        "FOUNDER": "EXPLICIT",
+        "REVIEWER": "EXPLICIT"
       }
     },
     "contract.work.accept": {
