@@ -264,6 +264,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "review.list_project", "measurement.list_project",
                 "contribution.list_project", "ledger.list_own", "ledger.list_project",
                 "ledger.balance_own", "ledger.balance_project",
+                "project.decision.list",
             ),
         )
 
