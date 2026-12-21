@@ -780,10 +780,14 @@ def _contract_query_access(read_only_session_factory, actor, project_id, filters
         allowed = True
     elif "OBSERVER" in roles and query_name == "contract.agreement.summary":
         allowed = True
+    elif "REVIEWER" in roles and query_name == "contract.work.list":
+        reviewer = repositories.reviews.get_active_reviewer_participant(project_id, actor.actor_user_id)
+        assignments = repositories.reviews.list_active_contract_work_reviewer_assignments(
+            project_id, agreement_id, reviewer[0], now,
+        ) if reviewer is not None else ()
+        allowed = bool(assignments)
     else:
-        # Reviewer access requires an active assignment to the exact WorkItem.
-        # Consultant access requires a narrowly scoped economic delegation.
-        # Neither can be represented by the current four agreement-wide queries.
+        # Consultant access remains fail-closed until object-scoped delegation exists.
         allowed = False
     return QueryAccessFacts(
         participant[0] == "ACTIVE", participant[1] == "ACTIVE",
@@ -806,7 +810,18 @@ def _contract_work_list(repo, actor, project_id, filters):
     party = repo.agreements.get_actor_party_query_access(
         project_id, filters["agreement_id"], actor.actor_user_id,
     )
-    participant_id = party[5] if party is not None and party[4] == "EXECUTOR" else None
+    if party is None:
+        reviewer = repo.reviews.get_active_reviewer_participant(project_id, actor.actor_user_id)
+        assignments = repo.reviews.list_active_contract_work_reviewer_assignments(
+            project_id, filters["agreement_id"], reviewer[0], filters.get("_now", "9999-12-31T23:59:59.999999Z"),
+        ) if reviewer is not None else ()
+        return ReadModel({"agreement_id": filters["agreement_id"].hex(),
+                          "review_materials": [{"contribution_input_id": row[0].hex(),
+                                                "work_item_id": row[1].hex(),
+                                                "description": row[2],
+                                                "assignment_id": row[3].hex()}
+                                               for row in assignments]})
+    participant_id = party[5] if party[4] == "EXECUTOR" else None
     rows = repo.work.list_work_items(project_id, filters, participant_id=participant_id)
     return ReadModel({"agreement_id": filters["agreement_id"].hex(),
                       "work_items": [{"work_item_id": row[0].hex(), "title": row[1],
@@ -946,7 +961,9 @@ def build_contract_lifecycle_application(
             lambda actor, project_id, filters: _contract_query_access(
                 read_only_session_factory, actor, project_id, filters, "contract.work.list", clock()
             ),
-            _contract_work_list,
+            lambda repo, actor, project_id, filters: _contract_work_list(
+                repo, actor, project_id, {**filters, "_now": clock()},
+            ),
         ),
         QueryDefinition(
             "contract.compensation.summary",
