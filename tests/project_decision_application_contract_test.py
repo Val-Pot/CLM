@@ -317,6 +317,24 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
             1,
         )
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], before_audit + 1)
+        same_state = self.app.command_endpoint.handle(
+            CommandRequest(ACKNOWLEDGE, self.project, payload, "decision-ack-69-retry"), self.actor
+        )
+        self.assertEqual(same_state["changed"], False)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM project_decision_participant_responses WHERE project_decision_participant_id=?",
+                (row_id,),
+            ).fetchone()[0],
+            1,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM audit_events WHERE object_id=? AND action_code IN (?,?)",
+                (row_id, "PROJECT_DECISION_ACKNOWLEDGED", "PROJECT_DECISION_DISAGREED"),
+            ).fetchone()[0],
+            1,
+        )
         changed_payload = dict(payload, outcome="DISAGREED", comment="changed request")
         with self.assertRaises(CommandError) as reused:
             self.app.command_endpoint.handle(
