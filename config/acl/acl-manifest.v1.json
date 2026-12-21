@@ -15,9 +15,10 @@
         "decision": "CON-01"
       }
     ],
-    "pending_mapping_count": 159,
+    "pending_mapping_count": 176,
     "candidate_base_seed_mapping_count": 42,
-    "candidate_explicit_mapping_count": 117
+    "candidate_explicit_mapping_count": 117,
+    "candidate_economic_mapping_count": 17
   },
   "role_codes": {
     "workspace_roles": [
@@ -1019,6 +1020,164 @@
           "approval_status": "candidate"
         },
         "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "agreement.version.confirm",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "agreement.version.publish",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.repayment_policy.configure",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "agreement.contribution_rule.add",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "work_item.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "work_item.complete",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "work_log.record",
+      "scope": "PROJECT",
+      "role_grants": {
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.verify",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.accept",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.recognize",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "compensation_obligation.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project_income.record",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "repayment.allocate_and_settle",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "settlement.confirm",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "agreement.close",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
           "grant_type": "EXPLICIT",
           "approval_status": "candidate"
         }
