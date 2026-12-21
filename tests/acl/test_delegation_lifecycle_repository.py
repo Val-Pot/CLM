@@ -30,6 +30,7 @@ class DelegationLifecycleRepositoryTests(unittest.TestCase):
         self.workspace, self.project, self.owner, self.participant, self.delegate = [uid(i) for i in range(1, 6)]
         self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)", (self.owner, "ACTIVE", NOW))
         self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)", (self.delegate, "ACTIVE", NOW))
+        self.db.execute("INSERT INTO permissions(permission_id,code,description,scope_type) VALUES(?,?,?,?)", (uid(7), "contribution_input.create_for_other", "delegated create", "PROJECT"))
         self.db.execute("INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)", (self.workspace, "W", "ACTIVE", NOW))
         self.db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)", (self.project, self.workspace, "P", "ACTIVE", NOW))
         self.db.execute("""INSERT INTO project_participants
