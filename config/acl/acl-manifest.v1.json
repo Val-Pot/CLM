@@ -1023,16 +1023,6 @@
           "approval_status": "candidate"
         }
       }
-    },
-    {
-      "code": "contract.work.consult",
-      "scope": "PROJECT",
-      "role_grants": {
-        "FOUNDER": {
-          "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
-        }
-      }
     }
   ],
   "role_assignment_allowlists": {
