@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import unittest
+import uuid
 from pathlib import Path
 
 from tools.command_layer.core import ActorContext, CommandError
@@ -10,7 +11,7 @@ from tools.command_layer.onboarding_queries import SQLiteProjectOnboardingQuerie
 from tools.command_layer.role_permissions import ApprovedRolePermissionResolver
 from tools.command_layer.query import QueryRequest
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory
-from tests.mcp.test_sqlite_project_onboarding import SQLiteProjectOnboardingTests
+from tests.mcp.test_sqlite_project_onboarding import SQLiteProjectOnboardingTests, uid
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -69,7 +70,7 @@ class SQLiteProjectOnboardingQueryTests(unittest.TestCase):
         detail = self.queries.handle(
             self.request(
                 SQLiteProjectOnboardingQueries.INVITATION_GET,
-                {"invitation_id": str(__import__("uuid").UUID(bytes=invitation["invitation_id"]))},
+                {"invitation_id": str(uuid.UUID(bytes=invitation["invitation_id"]))},
             ),
             self.admin,
         )
@@ -107,7 +108,7 @@ class SQLiteProjectOnboardingQueryTests(unittest.TestCase):
 
     def test_invitation_detail_is_project_scoped(self):
         invitation = self.fixture.invite()
-        other_project_id = self.fixture.uid(12)
+        other_project_id = uid(12)
         with self.assertRaises(CommandError) as missing:
             self.queries.handle(
                 self.request(
