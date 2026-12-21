@@ -918,6 +918,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
                LEFT JOIN work_logs wl ON wl.work_item_id=wi.work_item_id
+                 AND (? IS NULL OR wl.project_participant_id=?)
                LEFT JOIN contribution_inputs ci ON ci.contribution_input_id=wl.contribution_input_id
                WHERE wi.project_id=? AND av.agreement_id=?
                  AND (? IS NULL OR EXISTS(
@@ -928,7 +929,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                  ))
                GROUP BY wi.work_item_id,wi.title,wi.description,wi.status
                ORDER BY wi.created_at,wi.work_item_id LIMIT 100""",
-            (project_id, agreement_id, participant_id, participant_id),
+            (participant_id, participant_id, project_id, agreement_id, participant_id, participant_id),
         ))
 
     def list_work_logs(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any, ...]:
