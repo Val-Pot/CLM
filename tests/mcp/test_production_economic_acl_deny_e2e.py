@@ -1,6 +1,5 @@
 """Production MCP denial E2E with persisted SQLite roles and candidate ACL grants."""
 from contextlib import asynccontextmanager
-import sqlite3
 import unittest
 import uuid
 
@@ -104,46 +103,48 @@ class ProductionEconomicMCPDenyE2ETests(unittest.IsolatedAsyncioTestCase):
 
     @asynccontextmanager
     async def client(self, token):
-        async with self.app.router.lifespan_context(self.app):
-            async with httpx2.AsyncClient(
-                transport=httpx2.ASGITransport(app=self.app),
-                base_url="http://127.0.0.1:8765",
-                headers={"Authorization": f"Bearer {token}"},
-            ) as http_client:
-                async with Client(streamable_http_client(
-                    "http://127.0.0.1:8765/mcp", http_client=http_client,
-                )) as client:
-                    yield client
+        # The app lifespan is owned once by the test; each caller gets its own
+        # HTTP transport and MCP session under the same running server manager.
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=self.app),
+            base_url="http://127.0.0.1:8765",
+            headers={"Authorization": f"Bearer {token}"},
+        ) as http_client:
+            async with Client(streamable_http_client(
+                "http://127.0.0.1:8765/mcp", http_client=http_client,
+            )) as client:
+                yield client
 
     async def test_candidate_founder_and_contributor_grants_are_denied_before_sqlite_writes(self):
-        async with self.client("founder") as founder, self.client("executor") as executor:
-            listed = await founder.list_tools()
-            self.assertEqual(
-                {tool.name for tool in listed.tools},
-                {"clm.agreement.create", "clm.work_log.record"},
-            )
-            founder_result = await founder.call_tool(
-                "clm.agreement.create",
-                {"project_id": str(uuid.UUID(bytes=self.fixture.project)),
-                 "payload": {"agreement_id": uuid7(8200), "agreement_type": "SERVICE"}},
-            )
-            executor_result = await executor.call_tool(
-                "clm.work_log.record",
-                {"project_id": str(uuid.UUID(bytes=self.fixture.project)),
-                 "payload": {
-                     "agreement_id": uuid7(8201),
-                     "work_item_id": uuid7(8202),
-                     "work_log_id": uuid7(8203),
-                     "contribution_input_id": str(uuid.UUID(bytes=self.fixture.inputs[0])),
-                     "started_at": NOW,
-                     "ended_at": None,
-                     "quantity": "1.00",
-                     "unit": "HOUR",
-                     "description": "Candidate grant denial probe",
-                 }},
-            )
-            self.assertTrue(founder_result.is_error, founder_result.content)
-            self.assertTrue(executor_result.is_error, executor_result.content)
+        async with self.app.router.lifespan_context(self.app):
+            async with self.client("founder") as founder, self.client("executor") as executor:
+                listed = await founder.list_tools()
+                self.assertEqual(
+                    {tool.name for tool in listed.tools},
+                    {"clm.agreement.create", "clm.work_log.record"},
+                )
+                founder_result = await founder.call_tool(
+                    "clm.agreement.create",
+                    {"project_id": str(uuid.UUID(bytes=self.fixture.project)),
+                     "payload": {"agreement_id": uuid7(8200), "agreement_type": "SERVICE"}},
+                )
+                executor_result = await executor.call_tool(
+                    "clm.work_log.record",
+                    {"project_id": str(uuid.UUID(bytes=self.fixture.project)),
+                     "payload": {
+                         "agreement_id": uuid7(8201),
+                         "work_item_id": uuid7(8202),
+                         "work_log_id": uuid7(8203),
+                         "contribution_input_id": str(uuid.UUID(bytes=self.fixture.inputs[0])),
+                         "started_at": NOW,
+                         "ended_at": None,
+                         "quantity": "1.00",
+                         "unit": "HOUR",
+                         "description": "Candidate grant denial probe",
+                     }},
+                )
+                self.assertTrue(founder_result.is_error, founder_result.content)
+                self.assertTrue(executor_result.is_error, executor_result.content)
 
         self.assertEqual(self.fixture.db.execute("SELECT COUNT(*) FROM agreements").fetchone()[0], 0)
         self.assertEqual(self.fixture.db.execute("SELECT COUNT(*) FROM work_logs").fetchone()[0], 0)
