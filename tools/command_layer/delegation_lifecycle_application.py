@@ -97,7 +97,7 @@ class CreateDelegation:
             "valid_to": decision.valid_to, "created_at": now,
             "reason": reason.strip(), "created_by_user_id": context.actor.actor_user_id,
         })
-        return {"action": CREATE, "delegation_id": str(uuid.UUID(bytes=delegation_id))}
+        return {"action": CREATE, "delegation_id": str(uuid.UUID(bytes=delegation_id)), "reason": reason.strip()}
 
 
 class RevokeDelegation:
@@ -165,7 +165,7 @@ def build_delegation_ci_application(
             "object_type": "DELEGATION", "object_id": canonical_uuid_bytes(result["delegation_id"]),
             "occurred_at": clock(), "result": "SUCCESS",
             "delegation_id": context.delegation_id,
-            "context_reference": result["action"],
+            "context_reference": f"{result['action']}: {result.get('reason', '')}",
         })
 
     definitions = (
