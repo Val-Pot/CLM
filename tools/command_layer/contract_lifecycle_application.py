@@ -19,7 +19,6 @@ from .application import build_ci_application
 from .contract_economics import CompensationObligation, EconomicRuleError, money, require_agreement_closure
 from .core import CommandDefinition, CommandError, LockPlan
 from .query import QueryAccessFacts, QueryDefinition, ReadModel
-from .sqlite_contract_economics import SQLiteContractEconomicsRepository
 from .contribution_review import CreateVerificationRecord, DecideAcceptance, ReviewRecordCreated, write_review_record_audit
 from .contribution_recognition import RecognizeContribution, ContributionRecognized, write_recognition_audit
 from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
