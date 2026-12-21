@@ -50,6 +50,62 @@ class SQLiteDelegationRepository:
             (delegation_id,),
         ).fetchone()
 
+    def get_delegation_query_access(self, project_id, user_id):
+        return self._uow.execute(
+            """SELECT u.status,
+                      EXISTS(
+                        SELECT 1 FROM delegations d
+                        JOIN project_participants pp
+                          ON pp.project_id=d.project_id
+                         AND pp.project_participant_id=d.delegator_participant_id
+                        WHERE d.project_id=?
+                          AND (d.delegate_user_id=? OR pp.user_id=?)
+                      )
+                 FROM users u WHERE u.user_id=?""",
+            (project_id, user_id, user_id, user_id),
+        ).fetchone()
+
+    def has_visible_delegation(self, project_id, user_id, delegation_id=None):
+        sql = """SELECT 1 FROM delegations d
+                   JOIN project_participants pp
+                     ON pp.project_id=d.project_id
+                    AND pp.project_participant_id=d.delegator_participant_id
+                  WHERE d.project_id=?
+                    AND (d.delegate_user_id=? OR pp.user_id=?)"""
+        params = [project_id, user_id, user_id]
+        if delegation_id is not None:
+            sql += " AND d.delegation_id=?"
+            params.append(delegation_id)
+        return self._uow.execute(sql + " LIMIT 1", tuple(params)).fetchone() is not None
+
+    def list_visible_delegations(self, project_id, user_id, *, include_project=False):
+        sql = self._visible_delegation_select() + " WHERE d.project_id=?"
+        params = [project_id]
+        if not include_project:
+            sql += " AND (d.delegate_user_id=? OR pp.user_id=?)"
+            params.extend((user_id, user_id))
+        sql += " ORDER BY d.created_at,d.delegation_id"
+        return tuple(self._uow.execute(sql, tuple(params)).fetchall())
+
+    def get_visible_delegation(self, project_id, delegation_id, user_id, *, include_project=False):
+        sql = self._visible_delegation_select() + " WHERE d.project_id=? AND d.delegation_id=?"
+        params = [project_id, delegation_id]
+        if not include_project:
+            sql += " AND (d.delegate_user_id=? OR pp.user_id=?)"
+            params.extend((user_id, user_id))
+        return self._uow.execute(sql, tuple(params)).fetchone()
+
+    @staticmethod
+    def _visible_delegation_select():
+        return """SELECT d.delegation_id,d.delegator_participant_id,pp.user_id,
+                         d.delegate_user_id,d.permission_code,d.object_type,d.object_id,
+                         d.valid_from,d.valid_to,d.status,d.created_at,d.revoked_at,
+                         d.reason,d.created_by_user_id
+                    FROM delegations d
+                    JOIN project_participants pp
+                      ON pp.project_id=d.project_id
+                     AND pp.project_participant_id=d.delegator_participant_id"""
+
 
     def get_delegation_creation_facts(self, project_id, delegator_participant_id, delegate_user_id):
         return self._uow.execute(

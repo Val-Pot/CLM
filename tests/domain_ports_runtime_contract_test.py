@@ -109,6 +109,7 @@ class DomainRepositoryPortTests(unittest.TestCase):
             "contribution_recognition.py",
             "delegation_policy.py",
             "delegation_lifecycle_application.py",
+            "delegation_query.py",
             "contribution_review.py",
             "evidence.py",
             "evidence_registration.py",
