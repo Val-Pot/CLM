@@ -64,9 +64,13 @@ Queries:
 - Ledger candidate DTOs expose only Project/own-scope ledger fields and bounded source/reason text.
 - No DTO accepts actor, role, permission, grant or delegation selectors.
 
-## 4. Known adapter work still required
+## 4. CI-only adapter now implemented; production work still required
 
-Defining a DTO does not mean the current Core result can be serialized into it without transformation. Before any operation can be approved, its adapter must:
+A fixed CI-only MCP adapter now registers the 23 externally describable tools against the three existing CI application surfaces. It uses only fixed operation names, selects the endpoint from the server-owned catalogue, validates the Pydantic input model, converts UUIDv7 fields to Core byte identifiers, dispatches through the existing CommandEndpoint/QueryEndpoint, minimizes the ReadModel through the output field allow-list, and validates the result DTO.
+
+The adapter deliberately does not register `evidence.upload.register`; the trusted UploadReceipt cannot be supplied by a client. The official SDK test now dispatches all 23 registered operations through their fixed endpoint surfaces and validates each candidate output DTO using deterministic endpoint fixtures. It also verifies trusted actor propagation, byte/UUID conversion, output minimization, and rejection of nested/top-level actor overrides and arbitrary query filters.
+
+This is still a CI-only reference. Before any operation can be approved for production, its adapter must:
 1. map the exact fixed operation to the correct CommandEndpoint or QueryEndpoint;
 2. convert UUID bytes to canonical UUIDv7 strings and reject malformed internal results;
 3. validate the result against the operation's output model;
@@ -77,8 +81,8 @@ Defining a DTO does not mean the current Core result can be serialized into it w
 
 Specific unresolved points:
 - `evidence.upload.register` needs a server-side staged-upload capability resolver; the raw receipt is not a public input.
-- `project.decision.list` currently has binary UUID values in its CI ReadModel; an explicit byte-to-UUID adapter is required.
-- The contribution lifecycle output DTOs intentionally minimize existing ReadModel fields; tests must prove no required ACL-visible field was accidentally removed and no unapproved field was added.
+- `project.decision.list` binary UUID values are now converted by the CI adapter; production serializer parity still needs provider/runtime acceptance.
+- All 23 adapter routes and output mappings are exercised with deterministic fake endpoints. This is not yet a real SQLite Core MCP E2E for all 23 operations. Each operation still needs combined MCP-to-real-Core success and denial-before-handler, cross-Project, inactive membership, candidate ACL and output-field visibility tests. Existing per-operation Core contract tests remain separate evidence for the business handlers.
 - Provider-backed token verification and external identity mapping remain injected adapters; the deterministic test verifier is not a production identity provider.
 
 ## 5. Exposure decision
@@ -99,3 +103,24 @@ The DTO registry is CI candidate metadata only. No new MCP server tools are regi
 The Python Command Layer CI harness now compiles the MCP server modules and executes both the DTO contract tests and the deny-by-default catalogue tests.
 
 SQLite remains the only persistence/test target in this tranche. No MySQL DDL, migration, adapter, test or engine claim is part of this work.
+
+
+## 7. CI-only fixed adapter tranche — 2026-12-21
+
+Implementation:
+- `tools/mcp_server/catalog_business_server.py` composes the three named CI application surfaces and registers exactly 23 tools from the fixed catalogue.
+- Closed argument enforcement is pinned to the installed MCP SDK tool-manager/argument-model behavior and covered by an SDK-level regression test; an SDK upgrade must rerun this contract.
+- The tool names are server-owned `clm.<operation>` constants; no generic command/query tool or client-selectable operation name exists.
+- `evidence.upload.register` is not registered.
+- All commands dispatch only through their surface's shared CommandEndpoint. All queries dispatch only through their surface's QueryEndpoint.
+- The MCP SDK's generated argument model defaults to ignoring unknown top-level fields. The CI adapter explicitly changes each generated model to `extra=forbid`, rebuilds it and republishes a closed top-level schema; tests cover both nested and top-level actor spoof attempts.
+- ActorContext is read from the authenticated request scope; request payloads cannot set actor identity, roles, permissions, grants or delegation.
+- UUIDv7 input identifiers are converted to Core bytes. Query result identifiers are normalized to canonical UUIDv7 strings.
+- Output mapping applies operation-specific allow-lists before strict DTO validation. Internal actor IDs, review comments, raw parameters JSON and storage keys are not returned.
+
+Tests:
+- `tests/mcp/test_mcp_catalog_business_server.py` uses the official MCP SDK over Streamable HTTP.
+- It verifies exact 23-tool discovery, upload-tool exclusion, dispatch of all 23 operations to the fixed CommandEndpoint/QueryEndpoint surface, candidate output DTO validation for every route, trusted actor propagation, UUID conversion, minimized ProjectDecision output, and rejection of nested/top-level actor overrides and arbitrary query filters.
+- `docs/mcp_operation_inventory.json` records the distinction between adapter-level fixture coverage and real SQLite Core integration; it does not claim production exposure or exhaustive MCP-to-Core security coverage.
+
+The adapter is not a production runtime. The catalogue remains `approved=0`, `blocked=24`, with an empty production allow-list.

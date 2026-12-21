@@ -546,3 +546,24 @@ def operation_input_schema(operation: str) -> dict | None:
 
 def operation_output_schema(operation: str) -> dict:
     return OPERATION_DTO_CONTRACTS[operation][1].model_json_schema()
+
+
+OPERATION_SURFACES = {
+    **{name: "clm_contribution_lifecycle_ci" for name in {
+        "contribution_input.create_own", "contribution_input.verify",
+        "acceptance.decide", "contribution.recognize", "valuation.create",
+        "evidence.attach_own", "evidence.upload.register",
+        "measurement.evidence.attach", "ledger.adjust",
+        "contribution_input.list_own", "contribution_input.list_project",
+        "review.list_project", "measurement.list_project",
+        "contribution.list_project", "ledger.list_own", "ledger.list_project",
+        "ledger.balance_own", "ledger.balance_project",
+    }},
+    **{name: "agreement_draft_ci" for name in {
+        "agreement.create", "agreement.party.add", "agreement.party.remove",
+        "agreement.version.create_draft",
+    }},
+    **{name: "project_decision_ci" for name in {
+        "project.decision.create", "project.decision.list",
+    }},
+}

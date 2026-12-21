@@ -70,6 +70,22 @@ class MCPOperationInventoryTests(unittest.TestCase):
             for relative_path in item["tests"]:
                 self.assertTrue((ROOT / relative_path).is_file(), (name, relative_path))
 
+    def test_ci_adapter_coverage_is_fixed_and_not_real_core_or_production_exposure(self):
+        adapter = self.inventory["mcp_adapter_coverage"]
+        operations = set(self.inventory["contract_coverage"]["operations"])
+        self.assertEqual(adapter["status"], "ci_only_adapter_level_dispatch")
+        self.assertEqual(adapter["registered_tool_count"], 23)
+        self.assertEqual(set(adapter["operations"]), operations - {"evidence.upload.register"})
+        self.assertEqual(
+            adapter["excluded_operations"]["evidence.upload.register"],
+            "Requires server-created UploadReceipt capability; no client input schema or MCP tool is registered.",
+        )
+        self.assertIn("tests/mcp/test_mcp_catalog_business_server.py", adapter["tests"])
+        self.assertFalse(adapter["real_sqlite_mcp_core_e2e_for_all_23"])
+        self.assertFalse(adapter["production_mcp_exposure"])
+        self.assertFalse(self.inventory["production_mcp"]["implemented"])
+        self.assertEqual(self.inventory["production_mcp"]["allowlist"], [])
+
     def test_ci_surfaces_are_explicitly_separate(self):
         surfaces = {surface["id"]: surface for surface in self.inventory["application_surfaces"]}
         self.assertIn("clm_contribution_lifecycle_ci", surfaces)
