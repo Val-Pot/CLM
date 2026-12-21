@@ -29,3 +29,19 @@ Handlers receive only `ReadOnlyQueryRepository` backed by a fresh `SQLiteReadOnl
 These names are registered only in the internal QueryRegistry. They are not added to `OPERATION_DTO_CONTRACTS`, `OPERATION_SURFACES`, `OPERATION_ENDPOINTS`, the fixed MCP business catalog, or any production allow-list. CI exercises the QueryEndpoint directly; no production HTTP/MCP publication is claimed.
 
 SQLite is the only database used here. Its read-only mode and CI tests do not establish production database isolation or concurrency behavior.
+
+## End-to-end lifecycle acceptance
+
+The E2E suite `tests/mcp/test_sqlite_project_onboarding_e2e.py` exercises one complete governed Project onboarding scenario using the real SQLite application service, the composed ASGI claim route, and the read-only QueryEndpoint:
+
+1. Founder issues a one-time Contributor invitation; the test verifies the stored SHA-256 hash, PENDING read model, and audit event.
+2. A previously unmapped external identity claims through `POST /onboarding/claim` with a verifier-produced `VerifiedPrincipal` and the dedicated `clm:onboarding` scope. User, identity mapping, ProjectParticipant, initial role assignment, invitation consumption, and audit are checked in SQLite.
+3. Project Admin reads the newly created participant through `project.onboarding.participants.list`; the response contains neither identity issuer/subject nor invitation secret material.
+4. Project Admin assigns REVIEWER and revokes the initial CONTRIBUTOR role. The read model and audit trail are checked after each command.
+5. Project Admin creates and revokes a separate OBSERVER invitation; invitation detail and list read models expose the resulting REVOKED state without token/hash fields.
+6. Founder revokes Project Admin. The former Admin is denied both QueryEndpoint access and further invitation creation; Founder retains access.
+7. Final assertions reconcile active roles, role-assignment history, invitation states, and audit events.
+
+Business writes are performed through `SQLiteProjectOnboardingService` command methods and the dedicated HTTP claim route. Direct SQL is used only for fixture setup and persisted-state assertions. The test does not publish onboarding operations as MCP business tools and does not modify any MCP allow-list.
+
+This is a SQLite application-boundary E2E acceptance test. It does not claim provider-specific OAuth verification, production deployment, MySQL behavior, or production concurrency guarantees.
