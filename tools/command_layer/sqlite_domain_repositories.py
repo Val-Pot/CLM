@@ -614,14 +614,14 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
     def get_version_confirmation(self, version_id: bytes, party_id: bytes) -> Any:
         return self._one(
             """SELECT raw_text_hash,parameterized_text_hash
-               FROM ci_agreement_version_confirmations
+               FROM agreement_version_confirmations
                WHERE agreement_version_id=? AND agreement_party_id=?""",
             (version_id, party_id),
         )
 
     def has_repayment_policy(self, version_id: bytes) -> bool:
         return self._one(
-            "SELECT 1 FROM ci_repayment_policies WHERE agreement_version_id=?",
+            "SELECT 1 FROM repayment_policies WHERE agreement_version_id=?",
             (version_id,),
         ) is not None
 
@@ -635,14 +635,14 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
     def list_version_confirmations(self, version_id: bytes) -> tuple[Any, ...]:
         return tuple(self._all(
             """SELECT agreement_party_id,party_role,raw_text_hash,parameterized_text_hash
-               FROM ci_agreement_version_confirmations WHERE agreement_version_id=?""",
+               FROM agreement_version_confirmations WHERE agreement_version_id=?""",
             (version_id,),
         ))
 
     def get_repayment_policy(self, version_id: bytes) -> Any:
         return self._one(
             """SELECT currency,principal,allocation_rate
-               FROM ci_repayment_policies WHERE agreement_version_id=?""",
+               FROM repayment_policies WHERE agreement_version_id=?""",
             (version_id,),
         )
 
@@ -723,7 +723,7 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
 
     def create_version_confirmation(self, record: Any) -> None:
         self._write(
-            """INSERT INTO ci_agreement_version_confirmations
+            """INSERT INTO agreement_version_confirmations
                (agreement_version_id,agreement_party_id,party_role,raw_text_hash,
                 parameterized_text_hash,confirmed_by_user_id,confirmed_at)
                VALUES(?,?,?,?,?,?,?)""",
@@ -762,7 +762,7 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
 
     def create_repayment_policy(self, record: Any) -> None:
         self._write(
-            """INSERT INTO ci_repayment_policies
+            """INSERT INTO repayment_policies
                (agreement_version_id,currency,principal,allocation_rate,configured_by_user_id,configured_at)
                VALUES(?,?,?,?,?,?)""",
             (record["version_id"],record["currency"],record["principal"],
@@ -830,7 +830,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
     def get_work_item_for_agreement(self, project_id: bytes, work_item_id: bytes, agreement_id: bytes) -> Any:
         return self._one(
             """SELECT wi.status,cia.agreement_version_id
-               FROM work_items wi JOIN ci_work_item_agreements cia ON cia.work_item_id=wi.work_item_id
+               FROM work_items wi JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
                WHERE wi.project_id=? AND wi.work_item_id=? AND av.agreement_id=?
                  AND av.status='PUBLISHED'""",
@@ -862,7 +862,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
 
     def has_work_log_under_agreement(self, project_id: bytes, input_id: bytes, agreement_id: bytes) -> bool:
         return self._one(
-            """SELECT 1 FROM work_logs wl JOIN ci_work_item_agreements cia
+            """SELECT 1 FROM work_logs wl JOIN work_item_agreements cia
                  ON cia.work_item_id=wl.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
                WHERE wl.project_id=? AND wl.contribution_input_id=?
@@ -876,7 +876,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                       (SELECT COUNT(*) FROM acceptances a
                        WHERE a.contribution_input_id=ci.contribution_input_id
                          AND a.record_status='CURRENT' AND a.decision='ACCEPTED'),
-                      (SELECT COUNT(*) FROM work_logs wl JOIN ci_work_item_agreements cia
+                      (SELECT COUNT(*) FROM work_logs wl JOIN work_item_agreements cia
                          ON cia.work_item_id=wl.work_item_id
                        WHERE wl.project_id=ci.project_id
                          AND wl.contribution_input_id=ci.contribution_input_id
@@ -889,7 +889,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
     def count_open_work_items(self, project_id: bytes, agreement_id: bytes) -> int:
         row = self._one(
             """SELECT COUNT(*) FROM work_items wi
-               JOIN ci_work_item_agreements cia ON cia.work_item_id=wi.work_item_id
+               JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions v ON v.agreement_version_id=cia.agreement_version_id
                WHERE wi.project_id=? AND v.agreement_id=?
                  AND wi.status NOT IN ('COMPLETED','CANCELLED')""",
@@ -912,7 +912,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                       COUNT(DISTINCT wl.work_log_id),
                       COUNT(DISTINCT CASE WHEN ci.status='ACCEPTED' THEN wl.contribution_input_id END)
                FROM work_items wi
-               JOIN ci_work_item_agreements cia ON cia.work_item_id=wi.work_item_id
+               JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
                LEFT JOIN work_logs wl ON wl.work_item_id=wi.work_item_id
                LEFT JOIN contribution_inputs ci ON ci.contribution_input_id=wl.contribution_input_id
@@ -942,7 +942,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
              record["created_at"],record["created_by_user_id"]),
         )
         self._write(
-            "INSERT INTO ci_work_item_agreements(work_item_id,agreement_version_id) VALUES(?,?)",
+            "INSERT INTO work_item_agreements(work_item_id,agreement_version_id) VALUES(?,?)",
             (record["id"],record["agreement_version_id"]),
         )
 
@@ -987,7 +987,7 @@ class SQLiteProjectIncomeRepository(_WriteBase, ProjectIncomeRepository):
         return self._one(
             """SELECT income_event_id,project_id,currency,income_amount,eligible_expenses,
                       occurred_at,source_reference,created_by_user_id
-               FROM ci_project_income_events WHERE project_id=? AND income_event_id=?""",
+               FROM project_income_events WHERE project_id=? AND income_event_id=?""",
             (project_id, event_id),
         )
 
@@ -997,7 +997,7 @@ class SQLiteProjectIncomeRepository(_WriteBase, ProjectIncomeRepository):
         return tuple(self._all(
             """SELECT income_event_id,currency,income_amount,eligible_expenses,occurred_at,
                       source_reference,created_by_user_id
-               FROM ci_project_income_events WHERE project_id=?
+               FROM project_income_events WHERE project_id=?
                ORDER BY occurred_at,income_event_id LIMIT 200""",
             (project_id,),
         ))
@@ -1018,14 +1018,14 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
 
     def add_obligation_source(self, record: Any) -> None:
         self._write(
-            "INSERT INTO ci_obligation_sources(obligation_id,contribution_input_id) VALUES(?,?)",
+            "INSERT INTO obligation_sources(obligation_id,contribution_input_id) VALUES(?,?)",
             (record["obligation_id"], record["input_id"]),
         )
 
     def get_obligation_in_project(self, project_id: bytes, obligation_id: bytes) -> Any:
         return self._one(
             """SELECT agreement_version_id,currency,principal,paid,executor_participant_id
-               FROM ci_compensation_obligations
+               FROM compensation_obligations
                WHERE project_id=? AND obligation_id=?""",
             (project_id, obligation_id),
         )
@@ -1033,7 +1033,7 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
     def list_agreement_obligations(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]:
         return tuple(self._all(
             """SELECT o.obligation_id,o.currency,o.principal,o.paid
-               FROM ci_compensation_obligations o
+               FROM compensation_obligations o
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
                WHERE o.project_id=? AND v.agreement_id=? ORDER BY o.obligation_id""",
             (project_id, agreement_id),
@@ -1043,7 +1043,7 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
         return tuple(self._all(
             """SELECT o.obligation_id,o.agreement_version_id,o.project_id,
                       o.executor_participant_id,o.currency,o.principal,o.paid
-               FROM ci_compensation_obligations o
+               FROM compensation_obligations o
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
                WHERE o.project_id=? AND v.agreement_id=?""",
             (project_id, agreement_id),
@@ -1074,8 +1074,8 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
     def confirm_settlement(self, settlement_id: bytes, party_participant_id: bytes,
                            actor_user_id: bytes, confirmed_at: str) -> Any:
         row = self._one(
-            """SELECT ap.party_role FROM ci_settlements s
-               JOIN ci_compensation_obligations o ON o.obligation_id=s.obligation_id
+            """SELECT ap.party_role FROM settlements s
+               JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
                JOIN agreement_parties ap ON ap.agreement_id=v.agreement_id
                  AND ap.project_participant_id=?
@@ -1092,7 +1092,7 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
     def get_allocation_in_project(self, project_id: bytes, allocation_id: bytes) -> Any:
         return self._one(
             """SELECT allocation_id,income_event_id,obligation_id,currency,amount
-               FROM ci_repayment_allocations WHERE project_id=? AND allocation_id=?""",
+               FROM repayment_allocations WHERE project_id=? AND allocation_id=?""",
             (project_id, allocation_id),
         )
 
@@ -1100,7 +1100,7 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
         return self._one(
             """SELECT s.settlement_id,s.obligation_id,s.currency,s.amount,s.status,
                       o.agreement_version_id
-               FROM ci_settlements s JOIN ci_compensation_obligations o
+               FROM settlements s JOIN compensation_obligations o
                  ON o.obligation_id=s.obligation_id
                WHERE o.project_id=? AND s.settlement_id=?""",
             (project_id, settlement_id),
@@ -1109,12 +1109,12 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
     def list_agreement_settlements(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]:
         return tuple(self._all(
             """SELECT s.settlement_id,s.currency,s.amount,s.status,
-                      EXISTS(SELECT 1 FROM ci_settlement_confirmations c
+                      EXISTS(SELECT 1 FROM settlement_confirmations c
                              WHERE c.settlement_id=s.settlement_id AND c.party_role='FOUNDER'),
-                      EXISTS(SELECT 1 FROM ci_settlement_confirmations c
+                      EXISTS(SELECT 1 FROM settlement_confirmations c
                              WHERE c.settlement_id=s.settlement_id AND c.party_role='EXECUTOR')
-               FROM ci_settlements s
-               JOIN ci_compensation_obligations o ON o.obligation_id=s.obligation_id
+               FROM settlements s
+               JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
                WHERE o.project_id=? AND v.agreement_id=?
                ORDER BY s.settlement_id LIMIT 200""",
@@ -1123,8 +1123,8 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
 
     def count_unpaid_agreement_settlements(self, project_id: bytes, agreement_id: bytes) -> int:
         row = self._one(
-            """SELECT COUNT(*) FROM ci_settlements s
-               JOIN ci_compensation_obligations o ON o.obligation_id=s.obligation_id
+            """SELECT COUNT(*) FROM settlements s
+               JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
                WHERE o.project_id=? AND v.agreement_id=? AND s.status<>'PAID'""",
             (project_id, agreement_id),
@@ -1133,10 +1133,10 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
 
     def count_unresolved_agreement_allocations(self, project_id: bytes, agreement_id: bytes) -> int:
         row = self._one(
-            """SELECT COUNT(*) FROM ci_repayment_allocations a
-               JOIN ci_compensation_obligations o ON o.obligation_id=a.obligation_id
+            """SELECT COUNT(*) FROM repayment_allocations a
+               JOIN compensation_obligations o ON o.obligation_id=a.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
-               LEFT JOIN ci_settlements s ON s.allocation_id=a.allocation_id
+               LEFT JOIN settlements s ON s.allocation_id=a.allocation_id
                WHERE o.project_id=? AND v.agreement_id=?
                  AND (s.settlement_id IS NULL OR s.status<>'PAID')""",
             (project_id, agreement_id),
@@ -1156,7 +1156,7 @@ class SQLiteReadCompensationRepository(_ReadBase, CompensationReadRepository):
 
     def calculate_outstanding(self, project_id: bytes, obligation_id: bytes) -> Any:
         row = self._one(
-            """SELECT principal,paid FROM ci_compensation_obligations
+            """SELECT principal,paid FROM compensation_obligations
                WHERE project_id=? AND obligation_id=?""",
             (project_id, obligation_id),
         )

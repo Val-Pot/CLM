@@ -2,7 +2,7 @@
 
 This is a CI/reference composition. Trusted actor identity is resolved by the
 Command Layer; party roles are derived from AgreementParty, never accepted
-from transport. The SQLite extension remains non-canonical.
+from transport. Contract economics persist in the canonical SQLite schema.
 """
 from __future__ import annotations
 
