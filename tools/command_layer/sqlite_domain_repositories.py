@@ -1686,11 +1686,33 @@ class SQLiteReadWorkRepository(_ReadBase, WorkReadRepository):
     list_work_logs = SQLiteWorkRepository.list_work_logs
 
 
+class SQLiteCommandIdempotencyRepository(_WriteBase):
+    def find_receipt(self, project_id: bytes, actor_user_id: bytes,
+                     command_name: str, idempotency_key: str) -> Any:
+        return self._one(
+            """SELECT request_hash,response_json FROM command_idempotency_receipts
+               WHERE project_id=? AND actor_user_id=? AND command_name=? AND idempotency_key=?""",
+            (project_id, actor_user_id, command_name, idempotency_key),
+        )
+
+    def append_completed_receipt(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO command_idempotency_receipts
+               (receipt_id,project_id,actor_user_id,command_name,idempotency_key,
+                request_hash,state,response_json,created_at,completed_at)
+               VALUES(?,?,?,?,?,?,'COMPLETED',?,?,?)""",
+            (record["receipt_id"], record["project_id"], record["actor_user_id"],
+             record["command_name"], record["idempotency_key"], record["request_hash"],
+             record["response_json"], record["created_at"], record["completed_at"]),
+        )
+
+
 class SQLiteWriteRepositoryBundle:
     def __init__(self, uow: UnitOfWork):
         self.unit_of_work = uow
         self.projects = SQLiteProjectRepository(uow)
         self.project_decisions = SQLiteProjectDecisionRepository(uow)
+        self.idempotency = SQLiteCommandIdempotencyRepository(uow)
         self.memberships = SQLiteMembershipRepository(uow)
         self.contribution_inputs = SQLiteContributionInputRepository(uow)
         self.evidence = SQLiteEvidenceRepository(uow)
