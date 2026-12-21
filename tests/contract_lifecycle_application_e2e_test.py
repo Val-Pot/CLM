@@ -87,6 +87,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.agreement = uid(30)
         self.version = uid(31)
         self.work_item = uid(32)
+        self.work_item_two = uid(34)
         self.obligation = uid(33)
         if getattr(self, 'prepare_agreement', True):
             self._prepare_published_agreement()
@@ -170,14 +171,16 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, AGREEMENT_CLOSE, AGREEMENT_CLOSE,
         })
         self.grants[self.executor_user].update({WORK_LOG_RECORD, SETTLEMENT_CONFIRM})
-        self.founder(WORK_ITEM_CREATE, {
-            "agreement_id": self.agreement, "agreement_version_id": self.version,
-            "work_item_id": self.work_item, "title": "Deliver two work products",
-            "description": "Two distinct accepted deliverables",
-        })
+        work_item_ids = (self.work_item, self.work_item_two)
+        for i, work_item_id in enumerate(work_item_ids):
+            self.founder(WORK_ITEM_CREATE, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+                "work_item_id": work_item_id, "title": f"Deliverable {i + 1}",
+                "description": f"Separate accepted work item {i + 1}",
+            })
         for i, input_id in enumerate(self.inputs):
             self.executor(WORK_LOG_RECORD, {
-                "agreement_id": self.agreement, "work_item_id": self.work_item,
+                "agreement_id": self.agreement, "work_item_id": work_item_ids[i],
                 "work_log_id": uid(50+i), "contribution_input_id": input_id,
                 "started_at": NOW, "ended_at": NOW, "quantity": "1.00",
                 "unit": "DELIVERABLE", "description": f"Work product {i+1}",
@@ -197,9 +200,10 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                 for input_id in self.inputs
             ],
         })
-        self.founder(WORK_ITEM_COMPLETE, {
-            "agreement_id": self.agreement, "work_item_id": self.work_item,
-        })
+        for work_item_id in work_item_ids:
+            self.founder(WORK_ITEM_COMPLETE, {
+                "agreement_id": self.agreement, "work_item_id": work_item_id,
+            })
         self.founder(OBLIGATION_CREATE, {
             "agreement_id": self.agreement, "agreement_version_id": self.version,
             "obligation_id": self.obligation, "executor_participant_id": self.executor_pp,
@@ -263,8 +267,11 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             QueryRequest("contract.work.list", self.project, {"agreement_id": self.agreement}),
             ActorContext(self.executor_user),
         )
-        self.assertEqual(len(work_list.data["work_items"]), 1)
-        self.assertEqual(work_list.data["work_items"][0]["work_log_count"], 2)
+        self.assertEqual(len(work_list.data["work_items"]), 2)
+        self.assertEqual(
+            [item["work_log_count"] for item in work_list.data["work_items"]],
+            [1, 1],
+        )
         compensation = self.app.query_endpoint.handle(
             QueryRequest("contract.compensation.summary", self.project, {"agreement_id": self.agreement}),
             ActorContext(self.founder_user),
@@ -279,7 +286,8 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.assertEqual(len(settlements.data["settlements"]), 4)
         self.assertTrue(all(item["founder_confirmed"] and item["executor_confirmed"]
                             for item in settlements.data["settlements"]))
-        self.assertEqual(work_list.data["work_items"][0]["status"], "COMPLETED")
+        self.assertTrue(all(item["status"] == "COMPLETED"
+                            for item in work_list.data["work_items"]))
         self.founder(AGREEMENT_CLOSE, {"agreement_id": self.agreement})
         closed = self.app.query_endpoint.handle(
             QueryRequest("contract.agreement.summary", self.project, {"agreement_id": self.agreement}),
