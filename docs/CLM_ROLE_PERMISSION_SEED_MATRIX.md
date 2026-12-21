@@ -119,12 +119,12 @@
 ### 6.1. Role assignment allowlists
 
 | Assigning role | Allowed target ProjectRole codes |
-|---|---||----------------
+|---|---|
 | FOUNDER | PROJECT_MANAGER, PROJECT_ADMIN, CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT |
 | PROJECT_MANAGER | CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT |
 | REVIEWER / CONTRIBUTOR / OBSERVER / CONSULTANT | none |
 
-FOUNDER и PROJECT_ADMIN нельзя назначить/отозвать обычной role assignment command; изменение состава Founder — только collective ProjectDecision. Self-assignment запрещён. Target должен быть active ProjectParticipant того же Project.
+FOUNDER нельзя назначить/отозвать обычной role assignment command; изменение состава Founder — только collective ProjectDecision. Founder может назначить/отозвать PROJECT_ADMIN; сам PROJECT_ADMIN не может назначить/отозвать другого PROJECT_ADMIN. Self-assignment запрещён. Target должен быть active ProjectParticipant того же Project.
 
 ### 6.2. Reviewer assignment
 Reviewer назначается на конкретную WorkLogCorrection, не на весь Project. Хранится отдельная assignment history entity; максимум одно active assignment. Назначение выполняется Founder/PM через contribution.review.work + ASSIGN_REVIEWER guard. Reviewer должен иметь active ProjectRole REVIEWER и active ProjectParticipant. CO-02 проверяется при назначении и каждом item decision. Reassignment атомарно закрывает прежнее назначение и создаёт новое.
