@@ -296,6 +296,56 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "SELECT COUNT(*) FROM audit_events WHERE result='SUCCESS'",
         ).fetchone()[0], 37)
 
+    def test_project_manager_and_observer_receive_only_approved_query_surfaces(self):
+        users = ((uid(700), uid(701), "PROJECT_MANAGER"),
+                 (uid(702), uid(703), "OBSERVER"))
+        for user_id, participant_id, role_code in users:
+            self.db.execute(
+                "INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+                (user_id, NOW),
+            )
+            self.db.execute(
+                """INSERT INTO project_participants
+                   (project_participant_id,project_id,user_id,status,joined_at,left_at)
+                   VALUES(?,?,?,'ACTIVE',?,NULL)""",
+                (participant_id, self.project, user_id, NOW),
+            )
+            role_id = uid(710 if role_code == "PROJECT_MANAGER" else 712)
+            assignment_id = uid(711 if role_code == "PROJECT_MANAGER" else 713)
+            self.db.execute(
+                "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",
+                (role_id, role_code, role_code.replace("_", " ").title()),
+            )
+            self.db.execute(
+                """INSERT INTO project_role_assignments
+                   (role_assignment_id,project_participant_id,project_role_id,
+                    valid_from,valid_to,assigned_by_user_id)
+                   VALUES(?,?,?,?,NULL,?)""",
+                (assignment_id, participant_id, role_id, "2026-01-01T00:00:00.000000Z",
+                 self.founder_user),
+            )
+        self.db.commit()
+
+        manager = ActorContext(uid(700))
+        observer = ActorContext(uid(702))
+        summary = QueryRequest("contract.agreement.summary", self.project,
+                               {"agreement_id": self.agreement})
+        work = QueryRequest("contract.work.list", self.project,
+                            {"agreement_id": self.agreement})
+        finance = QueryRequest("contract.compensation.summary", self.project,
+                               {"agreement_id": self.agreement})
+
+        self.assertEqual(self.app.query_endpoint.handle(summary, manager).data["status"], "ACTIVE")
+        self.assertEqual(len(self.app.query_endpoint.handle(work, manager).data["work_items"]), 0)
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(finance, manager)
+
+        self.assertEqual(self.app.query_endpoint.handle(summary, observer).data["status"], "ACTIVE")
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(work, observer)
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(finance, observer)
+
     def test_party_role_cannot_be_smuggled_and_non_party_is_denied(self):
         with self.assertRaises(CommandError):
             self.executor(AGREEMENT_CONFIRM, {
