@@ -162,6 +162,16 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
                 with self.assertRaises(CommandError):
                     guard.require(actor, project_id, facts)
 
+    def test_candidate_role_types_match_combined_manifest_for_each_command(self):
+        registered = {item["code"]: item for item in self.combined["permissions"]}
+        for operation, policy in self.policy["command_permissions"].items():
+            entry = registered[policy["permission_code"]]
+            self.assertEqual(entry["scope"], "PROJECT", operation)
+            for role, grant_type in policy["roles"].items():
+                grant = entry["role_grants"][role]
+                self.assertEqual(grant["approval_status"], "candidate", operation)
+                self.assertEqual(grant["grant_type"], grant_type, operation)
+
 
 if __name__ == "__main__":
     unittest.main()
