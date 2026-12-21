@@ -676,20 +676,55 @@ def _version_lock(payload, actor, project_id):
     return LockPlan.build([project_id], resources)
 
 
-def _contract_query_access(read_only_session_factory, actor, project_id, filters):
+def _contract_query_access(read_only_session_factory, actor, project_id, filters, query_name, now):
     agreement_id = filters.get("agreement_id") if isinstance(filters, Mapping) else None
     if not isinstance(agreement_id, bytes) or len(agreement_id) != 16:
         return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
     with read_only_session_factory.open() as session:
-        repositories = SQLiteDomainRepositoryBundleFactory().for_read(session)
-        row = repositories.agreements.get_actor_party_query_access(
-            project_id, agreement_id, actor.actor_user_id,
+        participant = session.fetch_one(
+            """SELECT u.status,pp.status,pp.user_id,pp.project_id,pp.project_participant_id
+                 FROM project_participants pp JOIN users u ON u.user_id=pp.user_id
+                WHERE pp.project_id=? AND pp.user_id=? AND pp.status='ACTIVE'
+                  AND pp.left_at IS NULL""",
+            (project_id, actor.actor_user_id),
         )
-    if row is None:
-        return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+        if participant is None:
+            return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+        party = session.fetch_one(
+            """SELECT ap.party_role FROM agreement_parties ap
+                 JOIN project_participants pp
+                   ON pp.project_id=ap.project_id
+                  AND pp.project_participant_id=ap.project_participant_id
+                WHERE ap.project_id=? AND ap.agreement_id=? AND pp.user_id=?
+                  AND pp.status='ACTIVE' AND pp.left_at IS NULL""",
+            (project_id, agreement_id, actor.actor_user_id),
+        )
+        roles = {
+            row[0] for row in session.fetch_all(
+                """SELECT pr.code FROM project_role_assignments pra
+                     JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
+                    WHERE pra.project_participant_id=?
+                      AND pra.valid_from<=? AND (pra.valid_to IS NULL OR pra.valid_to>?)""",
+                (participant[4], now, now),
+            )
+        }
+    party_role = party[0] if party is not None else None
+    if party_role in ("FOUNDER", "EXECUTOR"):
+        allowed = True
+    elif "PROJECT_MANAGER" in roles and query_name in {
+        "contract.agreement.summary", "contract.work.list",
+    }:
+        allowed = True
+    elif "OBSERVER" in roles and query_name == "contract.agreement.summary":
+        allowed = True
+    else:
+        # Reviewer access requires an active assignment to the exact WorkItem.
+        # Consultant access requires a narrowly scoped economic delegation.
+        # Neither can be represented by the current four agreement-wide queries.
+        allowed = False
     return QueryAccessFacts(
-        row[0] == "ACTIVE", row[1] == "ACTIVE", row[2], row[3],
-        row[4] in ("FOUNDER", "EXECUTOR"),
+        participant[0] == "ACTIVE", participant[1] == "ACTIVE",
+        participant[2], participant[3], allowed,
     )
 
 
@@ -705,7 +740,11 @@ def _contract_agreement_summary(repo, actor, project_id, filters):
 
 
 def _contract_work_list(repo, actor, project_id, filters):
-    rows = repo.work.list_work_items(project_id, filters)
+    party = repo.agreements.get_actor_party_query_access(
+        project_id, filters["agreement_id"], actor.actor_user_id,
+    )
+    participant_id = party[5] if party is not None and party[4] == "EXECUTOR" else None
+    rows = repo.work.list_work_items(project_id, filters, participant_id=participant_id)
     return ReadModel({"agreement_id": filters["agreement_id"].hex(),
                       "work_items": [{"work_item_id": row[0].hex(), "title": row[1],
                                       "description": row[2], "status": row[3],
@@ -714,7 +753,13 @@ def _contract_work_list(repo, actor, project_id, filters):
 
 
 def _contract_compensation_summary(repo, actor, project_id, filters):
-    rows = repo.compensation.list_agreement_obligations(project_id, filters["agreement_id"])
+    party = repo.agreements.get_actor_party_query_access(
+        project_id, filters["agreement_id"], actor.actor_user_id,
+    )
+    participant_id = party[5] if party is not None and party[4] == "EXECUTOR" else None
+    rows = repo.compensation.list_agreement_obligations(
+        project_id, filters["agreement_id"], executor_participant_id=participant_id,
+    )
     obligations = []
     totals = {}
     for row in rows:
@@ -735,7 +780,13 @@ def _contract_compensation_summary(repo, actor, project_id, filters):
 
 
 def _contract_settlement_list(repo, actor, project_id, filters):
-    rows = repo.settlements.list_agreement_settlements(project_id, filters["agreement_id"])
+    party = repo.agreements.get_actor_party_query_access(
+        project_id, filters["agreement_id"], actor.actor_user_id,
+    )
+    participant_id = party[5] if party is not None and party[4] == "EXECUTOR" else None
+    rows = repo.settlements.list_agreement_settlements(
+        project_id, filters["agreement_id"], executor_participant_id=participant_id,
+    )
     return ReadModel({
         "agreement_id": filters["agreement_id"].hex(),
         "settlements": [{"settlement_id": row[0].hex(), "currency": row[1],
@@ -821,28 +872,28 @@ def build_contract_lifecycle_application(
         QueryDefinition(
             "contract.agreement.summary",
             lambda actor, project_id, filters: _contract_query_access(
-                read_only_session_factory, actor, project_id, filters
+                read_only_session_factory, actor, project_id, filters, "contract.agreement.summary", clock()
             ),
             _contract_agreement_summary,
         ),
         QueryDefinition(
             "contract.work.list",
             lambda actor, project_id, filters: _contract_query_access(
-                read_only_session_factory, actor, project_id, filters
+                read_only_session_factory, actor, project_id, filters, "contract.work.list", clock()
             ),
             _contract_work_list,
         ),
         QueryDefinition(
             "contract.compensation.summary",
             lambda actor, project_id, filters: _contract_query_access(
-                read_only_session_factory, actor, project_id, filters
+                read_only_session_factory, actor, project_id, filters, "contract.compensation.summary", clock()
             ),
             _contract_compensation_summary,
         ),
         QueryDefinition(
             "contract.settlements.list",
             lambda actor, project_id, filters: _contract_query_access(
-                read_only_session_factory, actor, project_id, filters
+                read_only_session_factory, actor, project_id, filters, "contract.settlements.list", clock()
             ),
             _contract_settlement_list,
         ),
