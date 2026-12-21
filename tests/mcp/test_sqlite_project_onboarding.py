@@ -374,5 +374,152 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         )
 
 
+
+    def test_revoked_invitation_cannot_be_claimed(self):
+        invitation = self.invite()
+        self.service.revoke_invitation(
+            actor=self.founder_actor, project_id=self.project,
+            invitation_id=invitation["invitation_id"],
+        )
+        with self.assertRaises(CommandError) as denied:
+            self.service.claim_invitation(
+                principal=self.principal("revoked-sub"),
+                invitation_token=invitation["token"],
+            )
+        self.assertEqual(denied.exception.code, "STATE_CONFLICT")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM project_invitations WHERE invitation_id=?",
+                (invitation["invitation_id"],),
+            ).fetchone()[0], "REVOKED",
+        )
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 4)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM external_identity_mappings WHERE subject='revoked-sub'"
+            ).fetchone()[0], 0,
+        )
+
+    def test_claim_failure_during_audit_rolls_back_every_onboarding_write(self):
+        invitation = self.invite()
+        self.db.execute(
+            """CREATE TRIGGER reject_onboarding_claim_audit
+               BEFORE INSERT ON audit_events
+               WHEN NEW.action_code='PROJECT_INVITATION_CLAIMED'
+               BEGIN SELECT RAISE(ABORT, 'injected onboarding audit failure'); END"""
+        )
+        self.db.commit()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.service.claim_invitation(
+                principal=self.principal("rollback-sub"),
+                invitation_token=invitation["token"],
+            )
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 4)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM external_identity_mappings WHERE subject='rollback-sub'"
+            ).fetchone()[0], 0,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM project_participants WHERE project_id=?",
+                            (self.project,)).fetchone()[0], 3,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM project_role_assignments").fetchone()[0], 3
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status,claimed_by_user_id FROM project_invitations WHERE invitation_id=?",
+                (invitation["invitation_id"],),
+            ).fetchone(), ("PENDING", None),
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM audit_events WHERE action_code='PROJECT_INVITATION_CLAIMED'"
+            ).fetchone()[0], 0,
+        )
+
+    def test_two_independent_sqlite_connections_racing_one_invitation_have_one_winner(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+
+        invitation = self.invite()
+        database_path = Path(self.temp.name) / "onboarding.sqlite"
+        counter_lock = threading.Lock()
+        counter = [1000]
+        opened_connections = []
+        opened_lock = threading.Lock()
+
+        def next_id():
+            with counter_lock:
+                counter[0] += 1
+                return uid(counter[0])
+
+        def claim_racer(subject, gate):
+            connection = sqlite3.connect(database_path, timeout=10)
+            with opened_lock:
+                opened_connections.append(connection)
+            service = SQLiteProjectOnboardingService(
+                unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: connection),
+                role_assignment_reader=self.service._role_reader,
+                acl_manifest=self.service._manifest,
+                clock=lambda: self.current_time,
+                id_factory=next_id,
+                token_factory=lambda: "unused",
+            )
+            gate.wait(timeout=5)
+            try:
+                result = service.claim_invitation(
+                    principal=self.principal(subject), invitation_token=invitation["token"],
+                )
+                return ("SUCCESS", result)
+            except CommandError as error:
+                return (error.code, None)
+
+        gate = threading.Barrier(2)
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures = [
+                    pool.submit(claim_racer, "race-subject-a", gate),
+                    pool.submit(claim_racer, "race-subject-b", gate),
+                ]
+                outcomes = [future.result(timeout=15) for future in futures]
+        finally:
+            for connection in opened_connections:
+                connection.close()
+
+        self.assertEqual(sum(status == "SUCCESS" for status, _ in outcomes), 1, outcomes)
+        self.assertEqual(sum(result is not None for _, result in outcomes), 1)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM project_invitations WHERE invitation_id=?",
+                (invitation["invitation_id"],),
+            ).fetchone()[0], "CLAIMED",
+        )
+        self.assertEqual(
+            self.db.execute(
+                """SELECT COUNT(*) FROM external_identity_mappings
+                   WHERE subject IN ('race-subject-a','race-subject-b')"""
+            ).fetchone()[0], 1,
+        )
+        self.assertEqual(
+            self.db.execute(
+                """SELECT COUNT(*) FROM project_participants
+                   WHERE project_id=? AND user_id IN
+                     (SELECT user_id FROM external_identity_mappings
+                      WHERE subject IN ('race-subject-a','race-subject-b'))""",
+                (self.project,),
+            ).fetchone()[0], 1,
+        )
+        self.assertEqual(
+            self.db.execute(
+                """SELECT COUNT(*) FROM audit_events
+                   WHERE action_code='PROJECT_INVITATION_CLAIMED' AND project_id=?""",
+                (self.project,),
+            ).fetchone()[0], 1,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
