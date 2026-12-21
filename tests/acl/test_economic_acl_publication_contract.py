@@ -100,17 +100,24 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         self.assertEqual(self.base_manifest["manifest_version"], "1.0.0")
         self.assertEqual(len(self.base_manifest["permissions"]), 58)
         approval = self.base_manifest["approval_policy"]
-        self.assertEqual(approval["pending_mapping_count"], 155)
-        self.assertEqual(len(approval["approved_grants"]), 30)
+        self.assertEqual(approval["pending_mapping_count"], 152)
+        self.assertEqual(len(approval["approved_grants"]), 36)
         self.assertIn({
             "permission_code": "evidence.view",
             "role_code": "CONTRIBUTOR",
             "grant_type": "OWN",
             "decision": "CON-01",
         }, approval["approved_grants"])
-        self.assertTrue(all(row["decision"] == "FOUNDER-ACL-APPROVAL-2026-12-21"
-                            for row in approval["approved_grants"]
-                            if row["permission_code"] != "evidence.view"))
+        onboarding_codes = {"project.view", "project.participant.manage", "project.role.assign"}
+        self.assertTrue(all(
+            row["decision"] == (
+                "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
+                if row["permission_code"] in onboarding_codes
+                else "FOUNDER-ACL-APPROVAL-2026-12-21"
+            )
+            for row in approval["approved_grants"]
+            if row["permission_code"] != "evidence.view"
+        ))
 
     def test_extension_contains_only_candidate_rows_and_no_effective_grants(self):
         self.assertEqual(self.extension["status"], "CANDIDATE_NOT_APPROVED")
