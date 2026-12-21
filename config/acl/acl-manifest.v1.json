@@ -189,9 +189,9 @@
         "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
       }
     ],
-    "pending_mapping_count": 155,
-    "candidate_base_seed_mapping_count": 40,
-    "candidate_explicit_mapping_count": 115
+    "pending_mapping_count": 158,
+    "candidate_base_seed_mapping_count": 41,
+    "candidate_explicit_mapping_count": 117
   },
   "role_codes": {
     "workspace_roles": [
@@ -200,6 +200,7 @@
     "project_roles": [
       "FOUNDER",
       "PROJECT_MANAGER",
+      "PROJECT_ADMIN",
       "CONTRIBUTOR",
       "REVIEWER",
       "OBSERVER",
@@ -295,6 +296,10 @@
           "approval_status": "candidate"
         },
         "OBSERVER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_ADMIN": {
           "grant_type": "AUTO",
           "approval_status": "candidate"
         }
@@ -579,6 +584,10 @@
         "PROJECT_MANAGER": {
           "grant_type": "EXPLICIT",
           "approval_status": "candidate"
+        },
+        "PROJECT_ADMIN": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
         }
       }
     },
@@ -591,6 +600,10 @@
           "approval_status": "candidate"
         },
         "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_ADMIN": {
           "grant_type": "EXPLICIT",
           "approval_status": "candidate"
         }
@@ -1202,12 +1215,20 @@
   "role_assignment_allowlists": {
     "FOUNDER": [
       "PROJECT_MANAGER",
+      "PROJECT_ADMIN",
       "CONTRIBUTOR",
       "REVIEWER",
       "OBSERVER",
       "CONSULTANT"
     ],
     "PROJECT_MANAGER": [
+      "CONTRIBUTOR",
+      "REVIEWER",
+      "OBSERVER",
+      "CONSULTANT"
+    ],
+    "PROJECT_ADMIN": [
+      "PROJECT_MANAGER",
       "CONTRIBUTOR",
       "REVIEWER",
       "OBSERVER",

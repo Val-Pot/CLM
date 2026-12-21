@@ -117,6 +117,7 @@
           "const": [
             "FOUNDER",
             "PROJECT_MANAGER",
+            "PROJECT_ADMIN",
             "CONTRIBUTOR",
             "REVIEWER",
             "OBSERVER",
@@ -132,8 +133,8 @@
     },
     "permissions": {
       "type": "array",
-      "minItems": 57,
-      "maxItems": 57,
+      "minItems": 58,
+      "maxItems": 58,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -161,6 +162,7 @@
                 "WORKSPACE_ADMINISTRATOR",
                 "FOUNDER",
                 "PROJECT_MANAGER",
+                "PROJECT_ADMIN",
                 "CONTRIBUTOR",
                 "REVIEWER",
                 "OBSERVER",
@@ -202,6 +204,7 @@
       "required": [
         "FOUNDER",
         "PROJECT_MANAGER",
+        "PROJECT_ADMIN",
         "REVIEWER",
         "CONTRIBUTOR",
         "OBSERVER",
@@ -211,6 +214,7 @@
         "FOUNDER": {
           "const": [
             "PROJECT_MANAGER",
+            "PROJECT_ADMIN",
             "CONTRIBUTOR",
             "REVIEWER",
             "OBSERVER",
@@ -236,6 +240,15 @@
         },
         "CONSULTANT": {
           "const": []
+        },
+        "PROJECT_ADMIN": {
+          "const": [
+            "PROJECT_MANAGER",
+            "CONTRIBUTOR",
+            "REVIEWER",
+            "OBSERVER",
+            "CONSULTANT"
+          ]
         }
       }
     },
