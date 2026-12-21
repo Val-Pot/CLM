@@ -121,7 +121,7 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                           self.economic_application.core_application.command_registry.definitions)
             self.assertEqual(
                 set(self.economic_application.core_application.query_registry.definitions),
-                {"contract.agreement.summary", "contract.work.list",
+                {"contract.agreement.summary", "contract.work.list", "contract.work.consult",
                  "contract.compensation.summary", "contract.settlements.list"},
             )
 
