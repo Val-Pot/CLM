@@ -65,13 +65,15 @@
     "work_item.create": {
       "permission_code": "work_item.create",
       "roles": {
-        "FOUNDER": "EXPLICIT"
+        "FOUNDER": "EXPLICIT",
+        "PROJECT_MANAGER": "EXPLICIT"
       }
     },
     "work_item.complete": {
       "permission_code": "work_item.complete",
       "roles": {
-        "FOUNDER": "EXPLICIT"
+        "FOUNDER": "EXPLICIT",
+        "PROJECT_MANAGER": "EXPLICIT"
       }
     },
     "work_log.record": {
