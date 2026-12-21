@@ -159,26 +159,26 @@ class ACLSeedMatrixTests(unittest.TestCase):
     def test_validator_rejects_manifest_promotion_without_approval(self):
         manifest = copy.deepcopy(self.manifest)
         manifest["manifest_status"] = "approved"
-        errors = validate_manifest(manifest, self.rows, self.catalog_codes)
+        errors = validate_manifest(manifest, self.rows, self.catalog_codes, self.extension)
         self.assertIn("Manifest must remain candidate until all role grants are approved", errors)
 
     def test_validator_rejects_permission_scope_drift(self):
         manifest = copy.deepcopy(self.manifest)
         permission = next(x for x in manifest["permissions"] if x["code"] == "project.view")
         permission["scope"] = "WORKSPACE"
-        errors = validate_manifest(manifest, self.rows, self.catalog_codes)
+        errors = validate_manifest(manifest, self.rows, self.catalog_codes, self.extension)
         self.assertIn("project.view: manifest scope differs from role matrix", errors)
 
     def test_validator_rejects_delegation_allowlist_expansion(self):
         manifest = copy.deepcopy(self.manifest)
         manifest["delegation"]["transferable_permission_codes"].append("ledger.adjust")
-        errors = validate_manifest(manifest, self.rows, self.catalog_codes)
+        errors = validate_manifest(manifest, self.rows, self.catalog_codes, self.extension)
         self.assertTrue(any("Delegation constraints differ" in error for error in errors))
 
     def test_validator_rejects_role_assignment_allowlist_expansion(self):
         manifest = copy.deepcopy(self.manifest)
         manifest["role_assignment_allowlists"]["FOUNDER"].append("FOUNDER")
-        errors = validate_manifest(manifest, self.rows, self.catalog_codes)
+        errors = validate_manifest(manifest, self.rows, self.catalog_codes, self.extension)
         self.assertIn("Role assignment allowlists differ from approved FND-01 decision", errors)
 
 
