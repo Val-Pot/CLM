@@ -72,7 +72,7 @@ def parse_matrix(source: str) -> list[dict[str, str]]:
             raise ValueError(f"Malformed permission row: {line}")
         role_values = tail[:9]
         if len(role_values) != 9:
-            raise ValueError(f"Expected 8 role/principal cells: {line}")
+            raise ValueError(f"Expected 9 role/principal cells: {line}")
         rows.append({
             "code": match.group("code"),
             "scope": match.group("scope"),
@@ -353,10 +353,10 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
             if any(row[f"role_{i}"] in {"AUTO", "OWN"} for i in range(8)):
                 errors.append("audit.view/BOTH must never be a base AUTO/OWN grant")
 
-    # Platform Operator is column 7; it is a technical principal, not a role.
+    # Platform Operator is column 8; it is a technical principal, not a role.
     if any(row["role_8"] != "—" for row in rows):
         errors.append("Platform Operator has a business grant in the matrix")
-    # Consultant is column 6 and receives no base grants.
+    # Consultant is column 7 and receives no base grants.
     if any(row["role_7"] in {"AUTO", "OWN"} for row in rows):
         errors.append("Consultant has an AUTO/OWN base grant")
     # PM is column 2: project.view is the only base grant.
@@ -399,7 +399,7 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
             errors.append(f"{code} must not have AUTO/OWN base grants")
 
     if not ROLE_CODES.issubset(set(re.findall(r"\b[A-Z][A-Z_]{2,}\b", matrix_text))):
-        errors.append("Matrix does not state all seven normative role codes")
+        errors.append("Matrix does not state all eight normative role codes")
     test_ids = sorted(set(TEST_ID.findall(tests_text)))
     if test_ids != [f"{i:03d}" for i in range(1, 94)]:
         errors.append(f"Expected ACL-SEED-001..093; found {test_ids}")
