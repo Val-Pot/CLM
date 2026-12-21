@@ -17,6 +17,18 @@ from .immutable import freeze_value
 import uuid
 
 
+def _canonical_json_value(value):
+    if isinstance(value, Mapping):
+        return {str(key): _canonical_json_value(value[key]) for key in sorted(value, key=str)}
+    if isinstance(value, (tuple, list)):
+        return [_canonical_json_value(item) for item in value]
+    if isinstance(value, bytes):
+        return {"$bytes": value.hex()}
+    if isinstance(value, float):
+        raise CommandError("INVALID_REQUEST", "floating-point values are not valid in idempotency payloads")
+    return value
+
+
 ERROR_CODES = frozenset({
     "INVALID_REQUEST",
     "NOT_FOUND",
@@ -606,10 +618,12 @@ class CommandDispatcher:
         )
 
         canonical_request = json.dumps(
-            {"project_id": request.project_id.hex(), "command_name": request.command_name,
-             "payload": request.payload},
-            sort_keys=True, separators=(",", ":"),
-            default=lambda value: {"$bytes": value.hex()} if isinstance(value, bytes) else str(value),
+            _canonical_json_value({
+                "project_id": request.project_id.hex(),
+                "command_name": request.command_name,
+                "payload": request.payload,
+            }),
+            sort_keys=True, separators=(",", ":"), ensure_ascii=False,
         )
         request_hash = hashlib.sha256(canonical_request.encode("utf-8")).hexdigest() if request.idempotency_key else None
         return self.pipeline.execute(
