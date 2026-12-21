@@ -5,6 +5,7 @@ from tools.command_layer.core import CommandError
 from tools.command_layer.economic_application import SQLiteEconomicApplication
 from tools.mcp_server.contract_business_server import (
     CONTRACT_TOOL_OPERATIONS,
+    CONTRACT_QUERY_OPERATIONS,
     create_production_contract_business_server,
 )
 from tools.mcp_server.runtime import create_authenticated_streamable_http_app
@@ -33,9 +34,10 @@ def create_authenticated_contract_business_app(
 
     for tool_name in tool_allowlist:
         operation = CONTRACT_TOOL_OPERATIONS[tool_name]
-        if operation.startswith("contract.") and operation in economic_application.query_allowlist:
-            continue
-        if operation in economic_application.command_allowlist:
+        if operation in CONTRACT_QUERY_OPERATIONS:
+            if operation in economic_application.query_allowlist:
+                continue
+        elif operation in economic_application.command_allowlist:
             continue
         raise CommandError(
             "FORBIDDEN",
