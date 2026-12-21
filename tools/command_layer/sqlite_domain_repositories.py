@@ -1394,6 +1394,8 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
             JOIN contribution_inputs ci ON ci.project_id=a.project_id AND ci.contribution_input_id=a.contribution_input_id
             JOIN work_logs wl ON wl.project_id=ci.project_id AND wl.contribution_input_id=ci.contribution_input_id
             JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
+            JOIN work_item_agreements wia ON wia.work_item_id=wi.work_item_id
+            JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id AND av.agreement_id=a.agreement_id AND av.status='PUBLISHED'
             WHERE a.project_id=? AND a.agreement_id=? AND a.reviewer_project_participant_id=?
               AND a.revoked_at IS NULL AND a.assigned_at<=?
             GROUP BY a.contribution_input_id,wi.work_item_id,ci.description,a.contract_work_reviewer_assignment_id
