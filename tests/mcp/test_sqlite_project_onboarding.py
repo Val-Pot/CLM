@@ -85,9 +85,9 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
                (role_assignment_id,project_participant_id,project_role_id,valid_from,assigned_by_user_id)
                VALUES(?,?,?,?,?)""",
             [
-                (uid(40), self.founder_participant, self.role_ids["FOUNDER"], NOW, self.founder),
-                (uid(41), self.admin_participant, self.role_ids["PROJECT_ADMIN"], NOW, self.founder),
-                (uid(42), self.existing_participant, self.role_ids["CONTRIBUTOR"], NOW, self.founder),
+                (uid(40), self.founder_participant, self.role_ids["FOUNDER"], "2026-12-20T12:00:00.000000Z", self.founder),
+                (uid(41), self.admin_participant, self.role_ids["PROJECT_ADMIN"], "2026-12-20T12:00:00.000000Z", self.founder),
+                (uid(42), self.existing_participant, self.role_ids["CONTRIBUTOR"], "2026-12-20T12:00:00.000000Z", self.founder),
             ],
         )
         self.db.execute(
