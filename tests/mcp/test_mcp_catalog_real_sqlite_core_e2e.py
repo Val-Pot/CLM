@@ -20,6 +20,14 @@ from tools.command_layer.clm_contribution_lifecycle_application import (
     build_clm_contribution_lifecycle_ci_application,
 )
 from tools.command_layer.core import ActorContext, AuthorizationFacts, CommandError, LockBackend
+from tools.command_layer.core import CommandRequest
+from tools.command_layer.evidence_registration import EvidenceUploadAuthorizer
+from tools.command_layer.evidence_upload import EvidenceUploadCoordinator
+from tools.mcp_server.evidence_upload_runtime import (
+    FilesystemEvidenceStorage,
+    create_durable_evidence_upload_runtime,
+    mount_durable_evidence_upload_runtime,
+)
 from tools.command_layer.ledger_posting import EntryTypeDefinition, LedgerPostingConfig, LedgerPostingRule, LedgerPostingService
 from tools.command_layer.project_decision_application import VIEW_PERMISSION
 from tools.command_layer.query import QueryAccessFacts
@@ -172,6 +180,11 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         self.contribution_db.commit()
         self.contribution_grants = {CREATE_OWN}
         counter = iter(uid(1000 + i) for i in range(1000))
+        self.evidence_storage_root = Path(self.contribution_temp.name) / "evidence-objects"
+        self.upload_coordinator = EvidenceUploadCoordinator(
+            FilesystemEvidenceStorage(self.evidence_storage_root)
+        )
+        self.contribution_uow_factory = SQLiteUnitOfWorkFactory(lambda: self.contribution_db)
 
         def authorize(uow, actor, project_id, permission):
             row = uow.execute(
@@ -220,7 +233,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             id_factory=counter.__next__, clock=lambda: NOW,
         )
         self.contribution_app = build_clm_contribution_lifecycle_ci_application(
-            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.contribution_db),
+            unit_of_work_factory=self.contribution_uow_factory,
             read_only_session_factory=SQLiteReadOnlySessionFactory(self.contribution_path),
             authorization_resolver=authorize,
             query_access_resolver=query_access,
@@ -231,7 +244,12 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             parent_visible=lambda *args: True,
             measurement_attachable=lambda *args: True,
             ledger_posting_service=posting,
-            upload_receipt_validator=lambda receipt: False,
+            upload_receipt_validator=self.upload_coordinator.receipt_is_trusted,
+        )
+        self.upload_authorizer = EvidenceUploadAuthorizer(
+            unit_of_work_factory=self.contribution_uow_factory,
+            authorization_resolver=authorize,
+            lock_backend_factory=lambda uow: NoopLocks(),
         )
         self.applications = {
             "clm_contribution_lifecycle_ci": self.contribution_app,
@@ -252,12 +270,26 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             token_verifier=CatalogVerifier(),
             identity_resolver=CatalogResolver(),
         )
+        upload_runtime = create_durable_evidence_upload_runtime(
+            core_database_path=self.contribution_path,
+            registry_database_path=Path(self.contribution_temp.name) / "upload-registry.sqlite",
+            storage_root=self.evidence_storage_root,
+            authorize=self.upload_authorizer,
+            register=lambda actor, project_id, receipt: self.contribution_app.command_endpoint.handle(
+                CommandRequest("evidence.upload.register", project_id, {"upload_receipt": receipt}),
+                actor,
+            ),
+            coordinator=self.upload_coordinator,
+            janitor_interval_seconds=1,
+        )
+        mount_durable_evidence_upload_runtime(app, upload_runtime)
         async with app.router.lifespan_context(app):
             async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=app),
                 base_url="http://127.0.0.1:8765",
                 headers={"Authorization": "Bearer alice"},
             ) as http_client:
+                self.http_client = http_client
                 async with Client(streamable_http_client(
                     "http://127.0.0.1:8765/mcp", http_client=http_client,
                 )) as mcp_client:
@@ -267,6 +299,64 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         args = {"project_id": uuid_text(project)}
         args["filters" if query else "payload"] = {} if query else payload
         return await client.call_tool("clm." + operation, args)
+
+    async def test_upload_register_and_attach_share_the_catalog_core_endpoint(self):
+        self.contribution_grants.update({CREATE_OWN, "evidence.upload", "evidence.attach_own"})
+        async with self.client() as client:
+            created = await self.call(client, "contribution_input.create_own", {
+                "contribution_type_id": uuid_text(self.contribution_type),
+                "input_kind": "WORK_RESULT",
+                "description": "Evidence uploaded through the shared authenticated application",
+            })
+            self.assertFalse(created.is_error, created.content)
+            input_id = created.structured_content["contribution_input_id"]
+
+            staged = await self.http_client.post(
+                f"/evidence/uploads/{uuid_text(PROJECT_ID)}",
+                headers={
+                    "Content-Type": "application/octet-stream",
+                    "X-Evidence-Filename": "shared-runtime-proof.pdf",
+                },
+                content=b"%PDF-1.7\\nshared MCP runtime evidence",
+            )
+            self.assertEqual(staged.status_code, 201, staged.text)
+            self.assertNotIn("evidence/", staged.text)
+            capability = staged.json()["capability"]
+
+            registered = await self.http_client.post(
+                f"/evidence/uploads/{uuid_text(PROJECT_ID)}/register",
+                json={"capability": capability},
+            )
+            self.assertEqual(registered.status_code, 201, registered.text)
+            evidence_id = registered.json()["evidence_id"]
+
+            attached = await self.call(client, "evidence.attach_own", {
+                "contribution_input_id": input_id,
+                "evidence_id": evidence_id,
+                "relation_description": "Uploaded and registered in the same Core application",
+            })
+            self.assertFalse(attached.is_error, attached.content)
+
+            row = self.contribution_db.execute(
+                "SELECT project_id,owner_user_id,filename,storage_provider,uri_or_storage_key "
+                "FROM evidence WHERE evidence_id=?",
+                (uuid.UUID(evidence_id).bytes,),
+            ).fetchone()
+            self.assertEqual(row[:3], (PROJECT_ID, ACTOR_ID, "shared-runtime-proof.pdf"))
+            self.assertEqual(row[3], "LOCAL_FS")
+            self.assertTrue(row[4].startswith("evidence/"))
+            self.assertEqual(
+                self.contribution_db.execute(
+                    "SELECT COUNT(*) FROM contribution_input_evidence WHERE contribution_input_id=? AND evidence_id=?",
+                    (uuid.UUID(input_id).bytes, uuid.UUID(evidence_id).bytes),
+                ).fetchone()[0],
+                1,
+            )
+            replay = await self.http_client.post(
+                f"/evidence/uploads/{uuid_text(PROJECT_ID)}/register",
+                json={"capability": capability},
+            )
+            self.assertEqual(replay.status_code, 403)
 
     async def test_real_core_success_paths_cover_all_query_routes_and_mutation_surfaces(self):
         async with self.client() as client:

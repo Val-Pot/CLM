@@ -144,6 +144,7 @@ def create_durable_evidence_upload_runtime(
     janitor_interval_seconds: float = 30.0,
     capability_ttl_seconds: int = 600,
     registration_lease_seconds: int = 300,
+    coordinator: EvidenceUploadCoordinator | None = None,
 ) -> EvidenceUploadRuntime:
     """Compose the durable upload stack around explicit Core callbacks.
 
@@ -160,8 +161,11 @@ def create_durable_evidence_upload_runtime(
     if not callable(authorize) or not callable(register):
         raise TypeError("trusted Core authorization and Evidence registration callbacks are required")
 
-    storage = FilesystemEvidenceStorage(storage_path)
-    coordinator = EvidenceUploadCoordinator(storage)
+    if coordinator is None:
+        storage = FilesystemEvidenceStorage(storage_path)
+        coordinator = EvidenceUploadCoordinator(storage)
+    elif not isinstance(coordinator, EvidenceUploadCoordinator):
+        raise TypeError("coordinator must be an EvidenceUploadCoordinator")
     capability_store = SQLiteUploadCapabilityStore(
         database_path=registry_path,
         coordinator=coordinator,
