@@ -55,8 +55,15 @@ def load_economic_acl_manifest(
         codes.add(code)
         combined.append(dict(item))
 
+    scoped = extension.get("object_scoped_delegation_permissions", {})
+    if not isinstance(scoped, Mapping):
+        raise ValueError("object-scoped Delegation permission map is invalid")
+    for code, object_type in scoped.items():
+        if code not in codes or object_type != "WORK_ITEM":
+            raise ValueError("object-scoped Delegation permission must reference a known WorkItem permission")
     merged = dict(base)
     merged["permissions"] = combined
+    merged["object_scoped_delegation_permissions"] = dict(scoped)
     return merged
 
 
