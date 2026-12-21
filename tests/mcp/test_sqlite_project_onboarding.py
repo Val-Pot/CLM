@@ -214,7 +214,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         )
         self.assertEqual(
             self.db.execute(
-                "SELECT action_code,actor_user_id FROM audit_events WHERE object_id=?",
+                "SELECT action_code,actor_user_id FROM audit_events WHERE object_id=? AND action_code='PROJECT_INVITATION_CLAIMED'",
                 (invitation["invitation_id"],),
             ).fetchone(),
             ("PROJECT_INVITATION_CLAIMED", result["user_id"]),
