@@ -244,6 +244,7 @@ class SQLiteReadProjectDecisionRepository(_ReadBase, ProjectDecisionReadReposito
     get_active_participant_in_project = SQLiteProjectDecisionRepository.get_active_participant_in_project
     list_project_decisions = SQLiteProjectDecisionRepository.list_project_decisions
     list_decision_participants = SQLiteProjectDecisionRepository.list_decision_participants
+    list_response_history = SQLiteProjectDecisionRepository.list_response_history
 
 
 class SQLiteMembershipRepository(_WriteBase, MembershipRepository):
