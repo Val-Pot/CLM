@@ -497,7 +497,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.assertEqual(visible.data["work_item"]["work_item_id"],self.work_item.hex())
         self.db.execute(
             "UPDATE contract_work_consultant_assignments SET valid_until=? WHERE assignment_id=?",
-            ("2026-12-19T12:00:00.000000Z",bytes.fromhex(assignment_id)),
+            ("2026-12-19T12:00:00.000000Z",assignment_id),
         )
         self.db.commit()
         with self.assertRaises(CommandError):
@@ -508,7 +508,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             )
         self.db.execute(
             "UPDATE contract_work_consultant_assignments SET valid_until=? WHERE assignment_id=?",
-            ("2026-12-22T12:00:00.000000Z",bytes.fromhex(assignment_id)),
+            ("2026-12-22T12:00:00.000000Z",assignment_id),
         )
         self.db.commit()
         with self.assertRaises(CommandError):
