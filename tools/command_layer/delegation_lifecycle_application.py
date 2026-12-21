@@ -79,6 +79,8 @@ class CreateDelegation:
         if permission == "contract.work.consult":
             if object_type != "WORK_ITEM" or object_id is None:
                 raise CommandError("FORBIDDEN", "Consultant delegation must target exactly one WorkItem")
+            if context.repositories.work.get_work_item_in_project(context.project_id, object_id) is None:
+                raise CommandError("NOT_FOUND", "Consultant delegation target WorkItem was not found in this Project")
             delegate_participant = context.repositories.memberships.get_active_participant(
                 context.project_id, delegate_id,
             )
