@@ -144,37 +144,37 @@
         "permission_code": "project.participant.manage",
         "role_code": "FOUNDER",
         "grant_type": "AUTO",
-        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+        "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
       },
       {
         "permission_code": "project.participant.manage",
         "role_code": "PROJECT_ADMIN",
         "grant_type": "AUTO",
-        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+        "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
       },
       {
         "permission_code": "project.role.assign",
         "role_code": "FOUNDER",
         "grant_type": "AUTO",
-        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+        "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
       },
       {
         "permission_code": "project.role.assign",
         "role_code": "PROJECT_ADMIN",
         "grant_type": "AUTO",
-        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+        "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
       },
       {
         "permission_code": "project.view",
         "role_code": "FOUNDER",
         "grant_type": "AUTO",
-        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+        "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
       },
       {
         "permission_code": "project.view",
         "role_code": "PROJECT_ADMIN",
         "grant_type": "AUTO",
-        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+        "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
       },
       {
         "permission_code": "repayment.allocate_and_settle",
@@ -226,8 +226,8 @@
       }
     ],
     "pending_mapping_count": 152,
-    "candidate_base_seed_mapping_count": 35,
-    "candidate_explicit_mapping_count": 117
+    "candidate_base_seed_mapping_count": 37,
+    "candidate_explicit_mapping_count": 115
   },
   "role_codes": {
     "workspace_roles": [
