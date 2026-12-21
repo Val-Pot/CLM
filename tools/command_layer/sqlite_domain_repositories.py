@@ -1362,6 +1362,39 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
             WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL
             ORDER BY joined_at DESC LIMIT 1""",(project_id,user_id))
 
+    def create_contract_work_consultant_assignment(self, record: Any) -> None:
+        self._write("""INSERT INTO contract_work_consultant_assignments
+          (assignment_id,project_id,agreement_id,work_item_id,consultant_project_participant_id,
+           assigned_by_project_participant_id,assigned_at,valid_until,reason)
+          VALUES(?,?,?,?,?,?,?,?,?)""",
+          (record["id"],record["project_id"],record["agreement_id"],record["work_item_id"],
+           record["consultant_id"],record["assigned_by_id"],record["assigned_at"],
+           record["valid_until"],record["reason"]))
+
+    def get_active_contract_work_consultant_assignment(self, project_id: bytes, agreement_id: bytes,
+                                                       work_item_id: bytes, consultant_id: bytes,
+                                                       now: str) -> Any:
+        return self._one("""SELECT assignment_id FROM contract_work_consultant_assignments
+          WHERE project_id=? AND agreement_id=? AND work_item_id=?
+            AND consultant_project_participant_id=? AND revoked_at IS NULL
+            AND assigned_at<=? AND valid_until>?""",
+          (project_id,agreement_id,work_item_id,consultant_id,now,now))
+
+    def get_contract_work_consultant_assignment(self, project_id: bytes, agreement_id: bytes,
+                                                assignment_id: bytes) -> Any:
+        return self._one("""SELECT work_item_id,consultant_project_participant_id,revoked_at
+          FROM contract_work_consultant_assignments
+          WHERE project_id=? AND agreement_id=? AND assignment_id=?""",
+          (project_id,agreement_id,assignment_id))
+
+    def revoke_contract_work_consultant_assignment(self, project_id: bytes, assignment_id: bytes,
+                                                   revoked_by_id: bytes, revoked_at: str,
+                                                   reason: str) -> int:
+        return self._write("""UPDATE contract_work_consultant_assignments
+          SET revoked_at=?,revoked_by_project_participant_id=?,revocation_reason=?
+          WHERE project_id=? AND assignment_id=? AND revoked_at IS NULL""",
+          (revoked_at,revoked_by_id,reason,project_id,assignment_id)).rowcount
+
     def get_contract_work_review_subject(self, project_id: bytes, agreement_id: bytes, input_id: bytes) -> Any:
         return self._one("""SELECT wi.work_item_id,ci.project_participant_id
             FROM contribution_inputs ci
