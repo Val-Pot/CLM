@@ -34,6 +34,7 @@ class ContributionInputReadRepository(Protocol):
 
 @runtime_checkable
 class ContributionInputRepository(ContributionInputReadRepository, Protocol):
+    def get_own_input_owner(self, project_id: bytes, input_id: bytes) -> Any: ...
     def get_active_contribution_type(self, contribution_type_id: bytes) -> Any: ...
     def get_effective_process_profile_version(self, project_id: bytes, at: str) -> Any: ...
     def get_value_role_and_unit_code(self, value_role: str, dimension_code: str) -> Any: ...
@@ -45,14 +46,28 @@ class ContributionInputRepository(ContributionInputReadRepository, Protocol):
 @runtime_checkable
 class EvidenceReadRepository(Protocol):
     def get_evidence_in_project(self, project_id: bytes, evidence_id: bytes) -> Any: ...
+    def get_attached_storage_locator(self, project_id: bytes, parent_kind: str, parent_id: bytes, evidence_id: bytes) -> Any: ...
     def list_evidence_for_input(self, project_id: bytes, input_ids: tuple[bytes, ...]) -> tuple[Any, ...]: ...
 
 
 @runtime_checkable
 class EvidenceRepository(EvidenceReadRepository, Protocol):
+    def find_registered_storage_object(self, project_id: bytes, storage_provider: str, storage_key: str) -> Any: ...
+    def has_input_attachment(self, input_id: bytes, evidence_id: bytes) -> bool: ...
+    def has_measurement_attachment(self, measurement_id: bytes, evidence_id: bytes) -> bool: ...
     def register_evidence(self, record: Any) -> None: ...
     def attach_to_contribution_input(self, link: Any) -> None: ...
     def attach_to_measurement(self, link: Any) -> None: ...
+
+
+@runtime_checkable
+class MeasurementReadRepository(Protocol):
+    def get_measurement_in_project(self, project_id: bytes, measurement_id: bytes) -> Any: ...
+
+
+@runtime_checkable
+class MeasurementRepository(MeasurementReadRepository, Protocol):
+    pass
 
 
 @runtime_checkable
@@ -245,6 +260,7 @@ class WriteRepositoryBundle(Protocol):
     memberships: MembershipRepository
     contribution_inputs: ContributionInputRepository
     evidence: EvidenceRepository
+    measurements: MeasurementRepository
     reviews: ReviewRepository
     agreements: AgreementRepository
     work: WorkRepository
@@ -268,6 +284,7 @@ class ReadRepositoryBundle(Protocol):
     memberships: MembershipRepository
     contribution_inputs: ContributionInputReadRepository
     evidence: EvidenceReadRepository
+    measurements: MeasurementReadRepository
     reviews: ReviewReadRepository
     agreements: AgreementReadRepository
     work: WorkReadRepository
@@ -289,8 +306,9 @@ class RepositoryBundleFactory(Protocol):
 PORT_CATALOGUE = {
     "project": ("get_workspace_id", "get_project"),
     "membership": ("get_active_participant", "get_participant", "is_active_member"),
-    "contribution_input": ("create_input", "add_input_values", "assign_process_profile", "get_input_in_project", "list_own_inputs", "list_project_inputs"),
-    "evidence": ("register_evidence", "get_evidence_in_project", "attach_to_contribution_input", "attach_to_measurement", "list_evidence_for_input"),
+    "contribution_input": ("get_own_input_owner", "create_input", "add_input_values", "assign_process_profile", "get_input_in_project", "list_own_inputs", "list_project_inputs"),
+    "evidence": ("register_evidence", "find_registered_storage_object", "get_evidence_in_project", "get_attached_storage_locator", "has_input_attachment", "has_measurement_attachment", "attach_to_contribution_input", "attach_to_measurement", "list_evidence_for_input"),
+    "measurement": ("get_measurement_in_project",),
     "review": ("get_review_subject", "get_active_reviewer_participant", "get_acceptance_required", "list_current_review_ids", "create_verification", "create_acceptance", "supersede_current_review", "list_project_reviews"),
     "agreement": ("get_agreement_in_project", "has_non_draft_version", "count_parties", "party_exists", "next_version_number", "create_agreement", "add_party", "remove_party", "create_draft_version", "get_contribution_rule"),
     "work": ("create_work_item", "get_work_item_in_project", "list_work_items", "create_work_log", "list_work_logs"),

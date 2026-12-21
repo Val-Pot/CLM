@@ -180,3 +180,19 @@ The repository bundle now binds SQLiteAuthorizationRepository to the active writ
 The authorization port requires an explicit UTC now value for direct command/query facts. Delegation resolution additionally requires the persisted delegation ID and exact subject/object target. Each use re-reads the persisted delegation and checks the delegator's current direct approved permission in the same active write transaction. The current ACL manifest has no approved contribution_input.create_for_other direct grant, so delegated use correctly remains denied until that grant is explicitly approved. This adapter does not approve or seed ACL policy.
 
 Tests cover approved versus candidate grants, expiry, read-only query resolution and fail-closed delegated use. This remains a SQLite CI adapter, not a production identity or persistence implementation.
+
+
+## 12. Evidence and Measurement attachment tranche — 2026-12-21
+
+The SQLite CI reference now routes the following Evidence operations through transaction-scoped domain repositories:
+
+- AttachEvidenceToOwnInput: scoped Input owner lookup, Evidence owner lookup, duplicate-link check and attachment insert.
+- RegisterEvidenceUpload: duplicate staged-storage locator lookup and immutable Evidence metadata insert.
+- AttachEvidenceToMeasurement: Measurement parent lookup, same-Project Evidence lookup, duplicate-link check and attachment insert.
+- EvidenceContentAccess: linked storage locator lookup through the Evidence read port; parent visibility, fresh evidence.view authorization and provider-issued short-lived access remain separate checks.
+
+All three command audit writers now append through AuditRepository in the same UnitOfWork. The SQLite bundle adds a narrow MeasurementRepository / MeasurementReadRepository for scoped MeasurementRecord lookup. The external object-storage operation remains outside the database transaction: upload staging occurs before metadata registration, and the content provider is called only after authorization and parent-visibility checks.
+
+The new Evidence and Measurement methods are part of the canonical PORT_CATALOGUE; SQLite write/read bundles expose the corresponding capabilities. Existing behavior and error codes are retained by the Evidence attachment, upload-registration and Measurement attachment contract suites.
+
+Still outside this tranche: append-only ContributionInput rule assignment, Measurement creation/read projections beyond the parent lookup, and any other legacy SQL-backed handlers. This is a SQLite CI reference migration only; it does not claim production persistence or concurrency behavior.
