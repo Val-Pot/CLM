@@ -1359,12 +1359,12 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
             WHERE av.agreement_id=? AND ci.project_id=? AND ci.contribution_input_id=? AND av.status='PUBLISHED'
             LIMIT 1""",(agreement_id,project_id,input_id))
 
-    def get_active_contract_work_reviewer_assignment(self, project_id: bytes, agreement_id: bytes, input_id: bytes, reviewer_participant_id: bytes) -> Any:
+    def get_active_contract_work_reviewer_assignment(self, project_id: bytes, agreement_id: bytes, input_id: bytes, reviewer_participant_id: bytes | None) -> Any:
         return self._one("""SELECT contract_work_reviewer_assignment_id
             FROM contract_work_reviewer_assignments
             WHERE project_id=? AND agreement_id=? AND contribution_input_id=?
-              AND reviewer_project_participant_id=? AND revoked_at IS NULL""",
-            (project_id,agreement_id,input_id,reviewer_participant_id))
+              AND (? IS NULL OR reviewer_project_participant_id=?) AND revoked_at IS NULL""",
+            (project_id,agreement_id,input_id,reviewer_participant_id,reviewer_participant_id))
 
     def create_contract_work_reviewer_assignment(self, record: Any) -> None:
         self._write("""INSERT INTO contract_work_reviewer_assignments
@@ -1388,8 +1388,9 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
             (revoked_at,revoked_by_participant_id,reason,project_id,assignment_id)).rowcount
 
     def list_active_contract_work_reviewer_assignments(self, project_id: bytes, agreement_id: bytes, reviewer_participant_id: bytes, now: str) -> tuple[Any, ...]:
-        return tuple(self._all("""SELECT a.contribution_input_id,wi.work_item_id,ci.description,
-                a.contract_work_reviewer_assignment_id
+        return tuple(self._all("""SELECT DISTINCT a.contribution_input_id,wi.work_item_id,ci.description,
+                a.contract_work_reviewer_assignment_id,wl.started_at,wl.ended_at,
+                wl.quantity,wl.unit,wl.description
             FROM contract_work_reviewer_assignments a
             JOIN contribution_inputs ci ON ci.project_id=a.project_id AND ci.contribution_input_id=a.contribution_input_id
             JOIN work_logs wl ON wl.project_id=ci.project_id AND wl.contribution_input_id=ci.contribution_input_id
@@ -1398,8 +1399,7 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
             JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id AND av.agreement_id=a.agreement_id AND av.status='PUBLISHED'
             WHERE a.project_id=? AND a.agreement_id=? AND a.reviewer_project_participant_id=?
               AND a.revoked_at IS NULL AND a.assigned_at<=?
-            GROUP BY a.contribution_input_id,wi.work_item_id,ci.description,a.contract_work_reviewer_assignment_id
-            ORDER BY wi.work_item_id,a.contribution_input_id""",
+            ORDER BY wi.work_item_id,a.contribution_input_id,wl.started_at""",
             (project_id,agreement_id,reviewer_participant_id,now)))
 
     def get_acceptance_required(self, rule_id: bytes) -> Any:
