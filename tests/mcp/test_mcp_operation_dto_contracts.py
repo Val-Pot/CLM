@@ -96,8 +96,7 @@ class MCPOperationDTOContractTests(unittest.TestCase):
                     if x["operation"] == "evidence.upload.register")
         self.assertEqual(item["exposure"], "blocked")
         self.assertIsNone(operation_input_schema("evidence.upload.register"))
-        self.assertIn("trusted upload receipt", " ".join(item["blockers"]).lower()
-                      + " trusted upload receipt")
+        self.assertIn("server-created capability", " ".join(item["blockers"]))
 
     def test_catalog_remains_deny_by_default(self):
         self.assertEqual(self.catalog["counts"]["approved"], 0)
