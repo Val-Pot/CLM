@@ -67,5 +67,7 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.mcp.test_sqlite_project_onboarding_queries -v
       - name: Validate complete SQLite Project onboarding lifecycle through application boundaries
         run: PYTHONPATH=. python -m unittest tests.mcp.test_sqlite_project_onboarding_e2e -v
+      - name: Validate SQLite Project onboarding failure and concurrency boundaries
+        run: PYTHONPATH=. python -m unittest tests.mcp.test_sqlite_project_onboarding -v
       - name: Validate economic ACL matrix coverage and deny-by-default policy
         run: PYTHONPATH=. python -m unittest tests.acl.test_seed_matrix tests.acl.test_role_permission_resolver tests.acl.test_acl_complete_grant_resolution tests.acl.test_sqlite_role_assignment_reader tests.acl.test_sqlite_economic_authorization_runtime tests.acl.test_economic_acl_publication_contract -v
