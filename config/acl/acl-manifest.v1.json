@@ -1,7 +1,7 @@
 {
   "$schema": "./acl-manifest.schema.json",
   "manifest_id": "clm-acl",
-  "manifest_version": "1.0.0",
+  "manifest_version": "1.1.0",
   "manifest_status": "candidate",
   "effective_seed_generation": false,
   "source_of_truth": "config/acl/acl-manifest.v1.json",
