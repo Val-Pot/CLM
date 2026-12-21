@@ -14,7 +14,7 @@ from tools.command_layer.contract_lifecycle_application import (
     REPAYMENT_POLICY_CONFIGURE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
     INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
-    build_contract_lifecycle_application,
+    build_contract_lifecycle_ci_application,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,7 +73,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                  f"Accepted work {i+1}", NOW, self.executor_user))
         self.db.commit()
         self.grants = {self.founder_user: set(), self.executor_user: set()}
-        self.app = build_contract_lifecycle_application(
+        self.app = build_contract_lifecycle_ci_application(
             unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
             read_only_session_factory=SQLiteReadOnlySessionFactory(self.path),
             authorization_resolver=self.authorize,

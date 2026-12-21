@@ -15,7 +15,7 @@ from tools.command_layer.contract_lifecycle_application import (
 )
 from tools.command_layer.core import ActorContext
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
-from tools.mcp_server.contract_business_application import create_authenticated_contract_business_app
+from tools.mcp_server.contract_business_application import create_ci_authenticated_contract_business_app
 from tests.contract_lifecycle_application_e2e_test import ContractLifecycleE2ETests, uid
 from tools.command_layer.unified_application import compose_unified_core_application
 
@@ -65,7 +65,7 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
 
     @asynccontextmanager
     async def client(self, token):
-        app = create_authenticated_contract_business_app(
+        app = create_ci_authenticated_contract_business_app(
             command_endpoint=self.unified_application.command_endpoint,
             query_endpoint=self.unified_application.query_endpoint,
             token_verifier=ContractVerifier(),
