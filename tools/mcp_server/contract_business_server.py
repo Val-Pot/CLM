@@ -55,6 +55,10 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.settlement.confirm": "settlement.confirm"
 }
 CONTRACT_TOOL_NAMES = frozenset(CONTRACT_TOOL_OPERATIONS)
+CONTRACT_QUERY_OPERATIONS = frozenset({
+    "contract.agreement.summary", "contract.work.list",
+    "contract.compensation.summary", "contract.settlements.list",
+})
 
 logger = logging.getLogger(__name__)
 
