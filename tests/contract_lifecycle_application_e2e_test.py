@@ -346,6 +346,69 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(finance, observer)
 
+    def test_reviewer_assignment_is_object_scoped_revocable_and_audited(self):
+        reviewer_user, reviewer_pp = uid(720), uid(721)
+        reviewer_role, reviewer_role_assignment = uid(722), uid(723)
+        self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+                        (reviewer_user,NOW))
+        self.db.execute("""INSERT INTO project_participants
+            (project_participant_id,project_id,user_id,status,joined_at,left_at)
+            VALUES(?,?,?,'ACTIVE',?,NULL)""",(reviewer_pp,self.project,reviewer_user,NOW))
+        self.db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'REVIEWER','Reviewer')",
+                        (reviewer_role,))
+        self.db.execute("""INSERT INTO project_role_assignments
+            (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+            VALUES(?,?,?,?,NULL,?)""",
+            (reviewer_role_assignment,reviewer_pp,reviewer_role,NOW,self.founder_user))
+        self.db.commit()
+
+        self.grants[self.founder_user].update({WORK_ITEM_CREATE,REVIEWER_ASSIGN,REVIEWER_REVOKE})
+        self.grants[reviewer_user] = {WORK_VERIFY}
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id":self.agreement,"agreement_version_id":self.version,
+            "work_item_id":self.work_item,"title":"Reviewable deliverable","description":"Scoped review",
+        })
+        self.executor(WORK_LOG_RECORD, {
+            "agreement_id":self.agreement,"work_item_id":self.work_item,
+            "work_log_id":uid(724),"contribution_input_id":self.inputs[0],
+            "started_at":NOW,"ended_at":NOW,"quantity":"1","unit":"ITEM","description":"First item",
+        })
+        with self.assertRaises(CommandError):
+            self.call_as(reviewer_user,WORK_VERIFY,{
+                "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],"comment":"Before assignment",
+            })
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
+                ActorContext(reviewer_user),
+            )
+        assignment_id=uid(725)
+        result=self.founder(REVIEWER_ASSIGN,{
+            "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],
+            "reviewer_project_participant_id":reviewer_pp,"reason":"Independent deliverable review",
+        })
+        assignment_id=result.object_id
+        visible=self.app.query_endpoint.handle(
+            QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
+            ActorContext(reviewer_user),
+        )
+        self.assertEqual(len(visible.data["review_materials"]),1)
+        self.assertEqual(visible.data["review_materials"][0]["contribution_input_id"],self.inputs[0].hex())
+        self.call_as(reviewer_user,WORK_VERIFY,{
+            "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],"comment":"Verified by assigned Reviewer",
+        })
+        self.founder(REVIEWER_REVOKE,{
+            "agreement_id":self.agreement,"assignment_id":assignment_id,"reason":"Review completed",
+        })
+        with self.assertRaises(CommandError):
+            self.call_as(reviewer_user,WORK_VERIFY,{
+                "agreement_id":self.agreement,"contribution_input_id":self.inputs[1],"comment":"Unassigned item",
+            })
+        self.assertEqual(self.db.execute(
+            "SELECT revoked_at,revocation_reason FROM contract_work_reviewer_assignments WHERE contract_work_reviewer_assignment_id=?",
+            (assignment_id,),
+        ).fetchone()[1],"Review completed")
+
     def test_party_role_cannot_be_smuggled_and_non_party_is_denied(self):
         with self.assertRaises(CommandError):
             self.executor(AGREEMENT_CONFIRM, {
