@@ -98,6 +98,10 @@
         "FOUNDER": {
           "grant_type": "EXPLICIT",
           "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
         }
       }
     },
