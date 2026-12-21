@@ -617,15 +617,17 @@ class CommandDispatcher:
             if definition.object_id_resolver is not None else None
         )
 
-        canonical_request = json.dumps(
-            _canonical_json_value({
-                "project_id": request.project_id.hex(),
-                "command_name": request.command_name,
-                "payload": request.payload,
-            }),
-            sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-        )
-        request_hash = hashlib.sha256(canonical_request.encode("utf-8")).hexdigest() if request.idempotency_key else None
+        request_hash = None
+        if request.idempotency_key is not None:
+            canonical_request = json.dumps(
+                _canonical_json_value({
+                    "project_id": request.project_id.hex(),
+                    "command_name": request.command_name,
+                    "payload": request.payload,
+                }),
+                sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            )
+            request_hash = hashlib.sha256(canonical_request.encode("utf-8")).hexdigest()
         return self.pipeline.execute(
             actor=actor,
             project_id=request.project_id,
