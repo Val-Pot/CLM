@@ -196,9 +196,12 @@ class SQLiteProjectLifecycleRepositoryTests(unittest.TestCase):
                 FOREIGN KEY(project_id) REFERENCES projects(project_id),
                 FOREIGN KEY(changed_by_user_id) REFERENCES users(user_id)
             );
-            INSERT INTO projects VALUES(?, ?, 'Demo', 'COMPLETED', '2026-01-01T00:00:00.000000Z');
-            INSERT INTO users VALUES(?);
-        """, (PROJECT, ACTOR))
+        """)
+        self.connection.execute(
+            "INSERT INTO projects VALUES(?, ?, 'Demo', 'COMPLETED', '2026-01-01T00:00:00.000000Z')",
+            (PROJECT, ACTOR),
+        )
+        self.connection.execute("INSERT INTO users VALUES(?)", (ACTOR,))
         class Uow:
             active = True
             def execute(inner, statement, parameters=()):
