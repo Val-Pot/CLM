@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT / "tools/command_layer"))
 from tools.command_layer.core import CommandError
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork
 from tools.command_layer.delegation_policy import SQLiteDelegationUseReader
+from tools.command_layer.sqlite_authorization_repository import SQLiteDelegationRepository
 
 DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
 NOW = "2026-12-19T12:00:00.000000Z"
@@ -85,7 +86,10 @@ class SQLiteDelegationUseReaderTests(unittest.TestCase):
                 observed.append((kwargs["uow"].active, kwargs["delegator_user_id"],
                                  kwargs["permission_code"]))
             return direct
-        return SQLiteDelegationUseReader(resolve)
+        return SQLiteDelegationUseReader(
+            delegation_repository_factory=lambda uow: SQLiteDelegationRepository(uow),
+            direct_permission_resolver=resolve,
+        )
 
     def _run(self, reader, actor=None, project=None, subject=None, object_id=None):
         with SQLiteUnitOfWork(self.db) as uow:

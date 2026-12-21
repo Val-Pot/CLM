@@ -314,6 +314,13 @@ class AuditRepository(Protocol):
 
 
 @runtime_checkable
+class DelegationRepository(Protocol):
+    """Read persisted Delegation facts within the active command transaction."""
+
+    def get_delegation_use_facts(self, delegation_id: bytes) -> Any: ...
+
+
+@runtime_checkable
 class AuthorizationRepository(Protocol):
     """Resolve current authorization facts from trusted persistence state."""
     def resolve_command_facts(
@@ -358,6 +365,7 @@ class WriteRepositoryBundle(Protocol):
     ledger: LedgerRepository
     audit: AuditRepository
     authorization: AuthorizationRepository
+    delegations: DelegationRepository
     locks: LockRepository
 
 
@@ -408,5 +416,6 @@ PORT_CATALOGUE = {
     "ledger": ("get_balance_type_by_code", "get_balance_type_code", "list_contribution_source_rule_ids", "list_posted_source_references", "list_posting_entries", "get_correction_replacement", "get_contribution_for_posting", "list_posting_sources", "list_active_valuations_for_posting", "get_entry_for_correction", "get_correction_for_source", "is_reversal_entry", "list_unreversed_contribution_entries", "post_entry", "get_entry_in_project", "create_correction", "list_project_entries", "list_own_entries", "calculate_balances"),
     "audit": ("append_event",),
     "authorization": ("resolve_command_facts", "resolve_query_facts", "resolve_delegation"),
+    "delegation": ("get_delegation_use_facts",),
     "locks": ("lock_project_anchor", "lock_resource"),
 }

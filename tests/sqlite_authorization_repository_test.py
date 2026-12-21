@@ -3,7 +3,7 @@ import sqlite3, tempfile, unittest
 from pathlib import Path
 from tools.command_layer.core import CommandError
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteReadOnlySession
-from tools.command_layer.sqlite_authorization_repository import SQLiteAuthorizationRepository
+from tools.command_layer.sqlite_authorization_repository import SQLiteAuthorizationRepository, SQLiteDelegationRepository
 from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 ROOT=Path(__file__).resolve().parents[1]
 DDL=(ROOT/"db/sqlite/schema.sql").read_text(encoding="utf-8")
@@ -54,4 +54,20 @@ class SQLiteAuthorizationRepositoryTests(unittest.TestCase):
             with self.assertRaises(CommandError) as denied:
                 SQLiteAuthorizationRepository(uow).resolve_delegation(delegate,self.project,"contribution_input.create_for_other",delegation,self.participant,None,None,now=NOW)
             self.assertEqual(denied.exception.code,"FORBIDDEN")
+    def test_write_bundle_exposes_transaction_bound_delegation_repository(self):
+        delegate,delegation=uid(7),uid(8)
+        self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",(delegate,"ACTIVE",NOW))
+        self.db.execute("INSERT INTO permissions(permission_id,code,description,scope_type) VALUES(?,?,?,?)",(uid(9),"contribution_input.create_for_other","test","PROJECT"))
+        self.db.execute("""INSERT INTO delegations(delegation_id,project_id,delegator_participant_id,delegate_user_id,permission_code,object_type,object_id,valid_from,valid_to,status,created_at,revoked_at,reason,created_by_user_id)
+                           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",(delegation,self.project,self.participant,delegate,"contribution_input.create_for_other",None,None,START,"2027-01-01T00:00:00.000000Z","ACTIVE",NOW,None,"test",self.user))
+        self.db.commit()
+        with SQLiteUnitOfWork(self.db) as uow:
+            bundle=SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            self.assertIsInstance(bundle.delegations,SQLiteDelegationRepository)
+            row=bundle.delegations.get_delegation_use_facts(delegation)
+            self.assertEqual(row[0],delegation)
+            self.assertEqual(row[3],delegate)
+            self.assertEqual(row[12],self.user)
+            self.assertTrue(uow.active)
+
 if __name__=="__main__": unittest.main()

@@ -99,8 +99,10 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
             repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
         )
         self.reader = SQLiteDelegationUseReader(
-            lambda **kwargs: kwargs["uow"].active and
-            kwargs["delegator_user_id"] == self.delegator
+            delegation_repository_factory=lambda uow: SQLiteDomainRepositoryBundleFactory().for_write(uow).delegations,
+            direct_permission_resolver=lambda **kwargs: (
+                kwargs["uow"].active and kwargs["delegator_user_id"] == self.delegator
+            ),
         )
         self.audit_failure = False
 

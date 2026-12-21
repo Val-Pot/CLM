@@ -32,7 +32,7 @@ from .domain_ports import (
 from .persistence import UnitOfWork, ReadOnlySession
 from .sqlite_contract_economics import SQLiteContractEconomicsRepository
 from .core import CommandError
-from .sqlite_authorization_repository import SQLiteAuthorizationRepository
+from .sqlite_authorization_repository import SQLiteAuthorizationRepository, SQLiteDelegationRepository
 
 
 class _WriteBase:
@@ -1783,7 +1783,8 @@ class SQLiteWriteRepositoryBundle:
         self.contributions = SQLiteContributionRepository(uow)
         self.valuations = SQLiteValuationRepository(uow)
         self.ledger = SQLiteLedgerRepository(uow)
-        self.authorization = SQLiteAuthorizationRepository(uow)
+        self.delegations = SQLiteDelegationRepository(uow)
+        self.authorization = SQLiteAuthorizationRepository(uow, delegation_repository=self.delegations)
         self.locks = SQLiteLockRepository(uow)
 
 

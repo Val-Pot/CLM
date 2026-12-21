@@ -24,9 +24,35 @@ class _SessionUowView:
         return _Rows(self._session.fetch_all(sql, params))
 
 
+class SQLiteDelegationRepository:
+    """SQLite CI adapter for persisted Delegation use facts."""
+
+    def __init__(self, unit_of_work):
+        if not getattr(unit_of_work, "active", False) or not hasattr(unit_of_work, "execute"):
+            raise CommandError("STATE_CONFLICT", "Delegation repository requires an active write Unit of Work")
+        self._uow = unit_of_work
+
+    def get_delegation_use_facts(self, delegation_id):
+        return self._uow.execute(
+            """
+            SELECT d.delegation_id, d.project_id, d.delegator_participant_id,
+                   d.delegate_user_id, d.permission_code, d.object_type, d.object_id,
+                   d.valid_from, d.valid_to, d.status, d.revoked_at,
+                   pp.project_id, pp.user_id, pp.status, pp.left_at,
+                   delegate.status
+              FROM delegations d
+              JOIN project_participants pp
+                ON pp.project_id = d.project_id
+               AND pp.project_participant_id = d.delegator_participant_id
+              JOIN users delegate ON delegate.user_id = d.delegate_user_id
+             WHERE d.delegation_id = ?
+            """,
+            (delegation_id,),
+        ).fetchone()
+
 class SQLiteAuthorizationRepository:
     """Resolve ACL facts using one active UnitOfWork or read-only session."""
-    def __init__(self, persistence_scope):
+    def __init__(self, persistence_scope, *, delegation_repository=None):
         if not getattr(persistence_scope, "active", False):
             raise CommandError("STATE_CONFLICT", "active authorization scope is required")
         self._scope = persistence_scope
@@ -43,7 +69,16 @@ class SQLiteAuthorizationRepository:
             )
             return result is not None
 
-        self._delegation_reader = SQLiteDelegationUseReader(direct_permission)
+        self._delegations = delegation_repository or (
+            SQLiteDelegationRepository(persistence_scope)
+            if hasattr(persistence_scope, "execute") else None
+        )
+        self._delegation_reader = SQLiteDelegationUseReader(
+            delegation_repository_factory=lambda uow: (
+                self._delegations if self._delegations is not None else SQLiteDelegationRepository(uow)
+            ),
+            direct_permission_resolver=direct_permission,
+        )
 
     def _resolve_direct(self, actor_user_id, project_id, permission_code, now):
         if not getattr(self._scope, "active", False):
@@ -77,17 +112,8 @@ class SQLiteAuthorizationRepository:
             )
         finally:
             self._now_for_delegation = None
-        row = self._scope.execute(
-            """SELECT pp.user_id FROM delegations d
-                 JOIN project_participants pp
-                   ON pp.project_id=d.project_id
-                  AND pp.project_participant_id=d.delegator_participant_id
-                WHERE d.delegation_id=?""", (decision.delegation_id,)
-        ).fetchone()
-        if row is None:
-            raise CommandError("FORBIDDEN", "Delegation not found or ambiguous")
         return DelegationFacts(
-            delegation_id=decision.delegation_id, delegator_user_id=row[0],
+            delegation_id=decision.delegation_id, delegator_user_id=decision.delegator_user_id,
             delegate_user_id=decision.actor_user_id, project_id=decision.project_id,
             permission_code=decision.permission_code, object_id=decision.object_id,
             active=True, source_grant_valid=True,

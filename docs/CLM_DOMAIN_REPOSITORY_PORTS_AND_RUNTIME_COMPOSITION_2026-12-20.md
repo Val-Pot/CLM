@@ -249,3 +249,14 @@ The composed ProjectDecision CI application now registers participant acknowledg
 Supersession validates the effective predecessor, single-successor rule, same-Project chain, cycle prevention, and a fresh snapshot of currently active participants. Successor creation, predecessor status transition, participant snapshot and audit event share one UnitOfWork. These are SQLite CI command semantics only.
 
 The canonical SQLite schema currently has no durable response-history or request-idempotency records. The older mutation reference uses TEMP tables for those extra checks; this PR does not promote those fixtures to canonical persistence or claim durable request-key idempotency / response-history retention. Those require a separate domain/schema decision. No MySQL DDL, migrations or production concurrency claim is included.
+
+
+## 20. Delegation-use repository adoption — 2026-12-21
+
+Persisted Delegation use facts now flow through the explicit `DelegationRepository` port. The SQLite adapter owns the joined read of Delegation, delegator ProjectParticipant and delegate User within the active command UnitOfWork; the policy component no longer issues SQL or depends on SQLite cursor behavior.
+
+The authorization adapter composes that repository with the current direct-permission resolver, rechecks the delegator's direct grant in the same transaction, and returns the delegator identity from the same persisted fact record. This removes the second ad hoc Delegation lookup from the authorization adapter.
+
+The write repository bundle exposes the transaction-bound DelegationRepository. Runtime boundary contracts now include `delegation_policy.py` in the SQL-free application/policy audit and require the Delegation port in the port catalogue. Existing policy checks are unchanged: transferable permission allow-list, no self-delegation, no subdelegation, no scope widening, active participant/delegate, direct source permission and validity interval on every use.
+
+This is SQLite CI reference work only. It does not add Delegation create/revoke/list commands, decide the unresolved Delegation query visibility policy, approve ACL role grants, or establish production concurrency behavior. No MySQL work is included.
