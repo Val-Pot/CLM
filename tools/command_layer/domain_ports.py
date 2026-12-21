@@ -94,6 +94,20 @@ class ReviewRepository(Protocol):
 
 
 @runtime_checkable
+class ProjectDecisionReadRepository(Protocol):
+    def get_active_participant(self, project_id: bytes, user_id: bytes) -> Any: ...
+    def get_active_participant_in_project(self, participant_id: bytes) -> Any: ...
+    def list_project_decisions(self, project_id: bytes) -> tuple[Any, ...]: ...
+    def list_decision_participants(self, project_id: bytes) -> tuple[Any, ...]: ...
+
+
+@runtime_checkable
+class ProjectDecisionRepository(ProjectDecisionReadRepository, Protocol):
+    def create_decision(self, record: Any) -> None: ...
+    def create_decision_participant(self, record: Any) -> None: ...
+
+
+@runtime_checkable
 class AgreementReadRepository(Protocol):
     def get_actor_party_query_access(self, project_id: bytes, agreement_id: bytes, user_id: bytes) -> Any: ...
     def get_actor_party(self, project_id: bytes, agreement_id: bytes, user_id: bytes) -> Any: ...
@@ -307,6 +321,7 @@ class WriteRepositoryBundle(Protocol):
 
     unit_of_work: UnitOfWork
     projects: ProjectRepository
+    project_decisions: ProjectDecisionRepository
     memberships: MembershipRepository
     contribution_inputs: ContributionInputRepository
     evidence: EvidenceRepository
@@ -331,6 +346,7 @@ class ReadRepositoryBundle(Protocol):
 
     session: ReadOnlySession
     projects: ProjectRepository
+    project_decisions: ProjectDecisionReadRepository
     memberships: MembershipRepository
     contribution_inputs: ContributionInputReadRepository
     evidence: EvidenceReadRepository
@@ -355,6 +371,7 @@ class RepositoryBundleFactory(Protocol):
 
 PORT_CATALOGUE = {
     "project": ("get_workspace_id", "get_project"),
+    "project_decisions": ("get_active_participant", "get_active_participant_in_project", "list_project_decisions", "list_decision_participants", "create_decision", "create_decision_participant"),
     "membership": ("get_active_participant", "get_participant", "is_active_member"),
     "contribution_input": ("get_contract_input", "set_contract_input_rule", "set_contract_input_status", "get_own_input_owner", "list_current_rule_assignments", "get_rule_assignment_context", "get_profile_code_at_submission", "get_rule_assignment_flags", "has_rule_assignment_downstream", "create_rule_assignment", "create_input", "add_input_values", "assign_process_profile", "get_input_in_project", "list_own_inputs", "list_project_inputs"),
     "evidence": ("register_evidence", "find_registered_storage_object", "get_evidence_in_project", "get_attached_storage_locator", "has_input_attachment", "has_measurement_attachment", "attach_to_contribution_input", "attach_to_measurement", "list_evidence_for_input"),

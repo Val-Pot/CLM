@@ -18,7 +18,8 @@ from .core import ActorContext, AuthorizationFacts, DelegationFacts
 from .role_permissions import ApprovedRolePermissionResolver, RoleAssignment
 
 from .domain_ports import (
-    ProjectRepository, MembershipRepository, ContributionInputRepository,
+    ProjectRepository, ProjectDecisionRepository, ProjectDecisionReadRepository,
+    MembershipRepository, ContributionInputRepository,
     EvidenceRepository, MeasurementRepository, MeasurementReadRepository,
     ReviewRepository, AgreementRepository, WorkRepository, WorkReadRepository,
     ContributionRepository, ValuationRepository, LedgerRepository,
@@ -75,6 +76,71 @@ class SQLiteProjectRepository(_WriteBase, ProjectRepository):
             "SELECT project_id,workspace_id,name,status,created_at FROM projects WHERE project_id=?",
             (project_id,),
         )
+
+
+class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
+    def get_active_participant(self, project_id: bytes, user_id: bytes) -> Any:
+        return self._one(
+            """SELECT project_participant_id FROM project_participants
+               WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL""",
+            (project_id, user_id),
+        )
+
+    def get_active_participant_in_project(self, participant_id: bytes) -> Any:
+        return self._one(
+            """SELECT project_id FROM project_participants
+               WHERE project_participant_id=? AND status='ACTIVE' AND left_at IS NULL""",
+            (participant_id,),
+        )
+
+    def list_project_decisions(self, project_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT project_decision_id,title,decision_text,rationale,
+                      recorded_by_user_id,recorded_at,status,supersedes_decision_id
+               FROM project_decisions WHERE project_id=?
+               ORDER BY recorded_at,project_decision_id""",
+            (project_id,),
+        ))
+
+    def list_decision_participants(self, project_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT pdp.project_decision_id,pdp.project_decision_participant_id,
+                      pdp.project_participant_id,pdp.participation_role,
+                      pdp.acknowledgement_status,pdp.acknowledged_at
+               FROM project_decision_participants pdp
+               JOIN project_decisions pd ON pd.project_decision_id=pdp.project_decision_id
+               WHERE pd.project_id=?
+               ORDER BY pdp.project_decision_id,pdp.project_decision_participant_id""",
+            (project_id,),
+        ))
+
+    def create_decision(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO project_decisions
+               (project_decision_id,project_id,title,decision_text,rationale,
+                recorded_by_user_id,recorded_at,status,supersedes_decision_id)
+               VALUES(?,?,?,?,?,?,?,'RECORDED',NULL)""",
+            (record["id"],record["project_id"],record["title"],record["decision_text"],
+             record.get("rationale"),record["recorded_by_user_id"],record["recorded_at"]),
+        )
+
+    def create_decision_participant(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO project_decision_participants
+               (project_decision_participant_id,project_id,project_decision_id,
+                project_participant_id,participation_role,acknowledgement_status,
+                acknowledged_at,comment)
+               VALUES(?,?,?,?,?,'PENDING',NULL,NULL)""",
+            (record["id"],record["project_id"],record["decision_id"],
+             record["participant_id"],record["participation_role"]),
+        )
+
+
+class SQLiteReadProjectDecisionRepository(_ReadBase, ProjectDecisionReadRepository):
+    get_active_participant = SQLiteProjectDecisionRepository.get_active_participant
+    get_active_participant_in_project = SQLiteProjectDecisionRepository.get_active_participant_in_project
+    list_project_decisions = SQLiteProjectDecisionRepository.list_project_decisions
+    list_decision_participants = SQLiteProjectDecisionRepository.list_decision_participants
 
 
 class SQLiteMembershipRepository(_WriteBase, MembershipRepository):
@@ -1550,6 +1616,7 @@ class SQLiteWriteRepositoryBundle:
     def __init__(self, uow: UnitOfWork):
         self.unit_of_work = uow
         self.projects = SQLiteProjectRepository(uow)
+        self.project_decisions = SQLiteProjectDecisionRepository(uow)
         self.memberships = SQLiteMembershipRepository(uow)
         self.contribution_inputs = SQLiteContributionInputRepository(uow)
         self.evidence = SQLiteEvidenceRepository(uow)
@@ -1572,6 +1639,7 @@ class SQLiteReadRepositoryBundle:
     def __init__(self, session: ReadOnlySession):
         self.session = session
         self.projects = _ReadProjectRepository(session)
+        self.project_decisions = SQLiteReadProjectDecisionRepository(session)
         self.memberships = _ReadMembershipRepository(session)
         self.contribution_inputs = SQLiteReadContributionInputRepository(session)
         self.evidence = _ReadEvidenceRepository(session)

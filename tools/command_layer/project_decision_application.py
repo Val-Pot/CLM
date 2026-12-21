@@ -10,21 +10,10 @@ from collections.abc import Mapping
 from .application import build_ci_application
 from .core import CommandDefinition, CommandError, LockPlan, canonical_uuid_bytes
 from .query import QueryDefinition, ReadModel
-from .repositories import ReadRepository, WriteRepository
+from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
 
-class _ProjectDecisionReadRepositoryBundleFactory:
-    """Legacy ProjectDecision SQL read adapter, scoped to one read-only session."""
 
-    class Bundle:
-        def __init__(self, session):
-            self._session = session
-
-        def fetch_all(self, sql, parameters=()):
-            return self._session.fetch_all(sql, parameters)
-
-    def for_read(self, session):
-        return self.Bundle(session)
 
 
 
@@ -69,21 +58,13 @@ class CreateProjectDecision:
         if len(set(participants)) != len(participants):
             raise CommandError("INVALID_REQUEST", "duplicate participant in snapshot")
 
-        repo = WriteRepository(context)
-        actor_participant = repo.fetch_one(
-            """SELECT project_participant_id FROM project_participants
-               WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL""",
-            (context.project_id, context.actor.actor_user_id),
-        )
+        repo = context.repositories.project_decisions
+        actor_participant = repo.get_active_participant(context.project_id, context.actor.actor_user_id)
         if actor_participant is None or actor_participant[0] not in participants:
             raise CommandError("DOMAIN_INVARIANT", "active author must be included in participant snapshot")
 
         for participant_id in participants:
-            row = repo.fetch_one(
-                """SELECT project_id FROM project_participants
-                   WHERE project_participant_id=? AND status='ACTIVE' AND left_at IS NULL""",
-                (participant_id,),
-            )
+            row = repo.get_active_participant_in_project(participant_id)
             if row is None or row[0] != context.project_id:
                 raise CommandError(
                     "DOMAIN_INVARIANT",
@@ -91,67 +72,42 @@ class CreateProjectDecision:
                 )
 
         recorded_at = self._clock()
-        repo.execute_write(
-            """INSERT INTO project_decisions
-               (project_decision_id,project_id,title,decision_text,rationale,
-                recorded_by_user_id,recorded_at,status,supersedes_decision_id)
-               VALUES(?,?,?,?,?,?,?,'RECORDED',NULL)""",
-            (decision_id, context.project_id, title, decision_text, rationale,
-             context.actor.actor_user_id, recorded_at),
-        )
+        repo.create_decision({
+            "id": decision_id, "project_id": context.project_id, "title": title,
+            "decision_text": decision_text, "rationale": rationale,
+            "recorded_by_user_id": context.actor.actor_user_id, "recorded_at": recorded_at,
+        })
         for participant_id in participants:
-            repo.execute_write(
-                """INSERT INTO project_decision_participants
-                   (project_decision_participant_id,project_id,project_decision_id,
-                    project_participant_id,participation_role,acknowledgement_status,
-                    acknowledged_at,comment)
-                   VALUES(?,?,?,?,?,'PENDING',NULL,NULL)""",
-                (canonical_uuid_bytes(self._id_factory()), context.project_id,
-                 decision_id, participant_id,
-                 "AUTHOR" if participant_id == actor_participant[0] else "INFORMED"),
-            )
+            repo.create_decision_participant({
+                "id": canonical_uuid_bytes(self._id_factory()),
+                "project_id": context.project_id, "decision_id": decision_id,
+                "participant_id": participant_id,
+                "participation_role": "AUTHOR" if participant_id == actor_participant[0] else "INFORMED",
+            })
         return decision_id
 
 
+
+
 def write_project_decision_audit(context, decision_id, *, audit_event_id_factory, clock):
-    repo = WriteRepository(context)
-    project = repo.fetch_one(
-        "SELECT workspace_id FROM projects WHERE project_id=?",
-        (context.project_id,),
-    )
-    if project is None:
-        raise CommandError("DOMAIN_INVARIANT", "Project scope does not exist")
-    repo.execute_write(
-        """INSERT INTO audit_events
-           (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-            object_type,object_id,occurred_at,result,denial_reason,delegation_id,context_reference)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (canonical_uuid_bytes(audit_event_id_factory()), project[0], context.project_id,
-         context.actor.actor_user_id, CREATE, "PROJECT_DECISION", decision_id,
-         clock(), "SUCCESS", None, context.delegation_id, "CI_REFERENCE"),
-    )
+    repositories = context.repositories
+    workspace_id = repositories.projects.get_workspace_id(context.project_id)
+    repositories.audit.append_event({
+        "id": canonical_uuid_bytes(audit_event_id_factory()),
+        "workspace_id": workspace_id, "project_id": context.project_id,
+        "actor_user_id": context.actor.actor_user_id, "action_code": CREATE,
+        "object_type": "PROJECT_DECISION", "object_id": decision_id,
+        "occurred_at": clock(), "result": "SUCCESS",
+        "denial_reason": None, "delegation_id": context.delegation_id,
+        "context_reference": "CI_REFERENCE",
+    })
 
 
 def read_project_decisions(repo, actor, project_id, filters):
     if filters:
         raise CommandError("INVALID_REQUEST", "ProjectDecision list does not accept filters")
-    rows = repo.fetch_all(
-        """SELECT project_decision_id,title,decision_text,rationale,
-                  recorded_by_user_id,recorded_at,status,supersedes_decision_id
-           FROM project_decisions WHERE project_id=?
-           ORDER BY recorded_at,project_decision_id""",
-        (project_id,),
-    )
-    participant_rows = repo.fetch_all(
-        """SELECT pdp.project_decision_id,pdp.project_decision_participant_id,
-                  pdp.project_participant_id,pdp.participation_role,
-                  pdp.acknowledgement_status,pdp.acknowledged_at
-           FROM project_decision_participants pdp
-           JOIN project_decisions pd ON pd.project_decision_id=pdp.project_decision_id
-           WHERE pd.project_id=?
-           ORDER BY pdp.project_decision_id,pdp.project_decision_participant_id""",
-        (project_id,),
-    )
+    rows = repo.project_decisions.list_project_decisions(project_id)
+    participant_rows = repo.project_decisions.list_decision_participants(project_id)
     by_decision = {}
     for row in participant_rows:
         by_decision.setdefault(row[0], []).append({
@@ -220,5 +176,5 @@ def build_project_decision_ci_application(
         authorization_resolver=authorization_resolver,
         lock_backend_factory=lock_backend_factory,
         audit_writer=audit_writer,
-        repository_bundle_factory=_ProjectDecisionReadRepositoryBundleFactory(),
+        repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
     )
