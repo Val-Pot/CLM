@@ -90,16 +90,23 @@ class SQLiteEconomicAuthorizationRuntimeTests(unittest.TestCase):
     def test_persisted_role_assignment_resolves_only_canonical_approved_grant(self):
         self.assertEqual(self.dispatch("evidence.view"), "AUTHORIZED")
 
-    def test_economic_candidate_command_matrix_is_denied_for_every_project_role(self):
+    def test_economic_command_matrix_resolves_only_exact_approved_role_grants(self):
         candidate = json.loads(
             (ROOT / "config/acl/economic-application-candidate.v1.json").read_text(encoding="utf-8")
         )
         extension = json.loads(
             (ROOT / "config/acl/economic-application-acl-extension.v1.json").read_text(encoding="utf-8")
         )
+        manifest = json.loads(
+            (ROOT / "config/acl/acl-manifest.v1.json").read_text(encoding="utf-8")
+        )
         permission_codes = {
             item["permission_code"] for item in candidate["command_permissions"].values()
         } | {item["code"] for item in extension["permissions"]}
+        approved = {
+            (row["permission_code"], row["role_code"])
+            for row in manifest["approval_policy"]["approved_grants"]
+        }
         role_codes = ("FOUNDER", "PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT")
         checked = 0
         for role_code in role_codes:
@@ -110,9 +117,12 @@ class SQLiteEconomicAuthorizationRuntimeTests(unittest.TestCase):
             self.db.commit()
             for permission_code in sorted(permission_codes):
                 with self.subTest(role=role_code, permission=permission_code):
-                    with self.assertRaises(CommandError) as denied:
-                        self.dispatch(permission_code)
-                    self.assertEqual(denied.exception.code, "FORBIDDEN")
+                    if (permission_code, role_code) in approved:
+                        self.assertEqual(self.dispatch(permission_code), "AUTHORIZED")
+                    else:
+                        with self.assertRaises(CommandError) as denied:
+                            self.dispatch(permission_code)
+                        self.assertEqual(denied.exception.code, "FORBIDDEN")
                     checked += 1
         self.assertGreaterEqual(checked, 100)
 
