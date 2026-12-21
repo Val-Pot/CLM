@@ -48,7 +48,7 @@ class InvitationClaimASGI:
         path = scope.get("path")
         method = scope.get("method", "GET").upper()
         if path != "/onboarding/claim":
-            await _response(send, 404, {"error": "not_found"})()
+            await _response(send, 404, {"error": "not_found"})
             return
         if method != "POST":
             await _response(send, 405, {"error": "method_not_allowed"})
@@ -67,14 +67,14 @@ class InvitationClaimASGI:
             scheme.lower() != "bearer" or not separator or not token
             or token.strip() != token or any(char.isspace() for char in token)
         ):
-            await _response(send, 401, {"error": "invalid_token"})()
+            await _response(send, 401, {"error": "invalid_token"})
             return
         try:
             principal = self._verifier.verify(token)
         except Exception:
             principal = None
         if not isinstance(principal, VerifiedPrincipal):
-            await _response(send, 401, {"error": "invalid_token"})()
+            await _response(send, 401, {"error": "invalid_token"})
             return
         if "clm:onboarding" not in principal.scopes:
             await _response(send, 403, {"error": "insufficient_scope"})
@@ -106,7 +106,7 @@ class InvitationClaimASGI:
             or set(payload) != {"invitation_token"}
             or not isinstance(payload.get("invitation_token"), str)
         ):
-            await _response(send, 400, {"error": "invalid_request"})()
+            await _response(send, 400, {"error": "invalid_request"})
             return
         try:
             result = self._service.claim_invitation(
