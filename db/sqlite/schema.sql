@@ -171,10 +171,13 @@ CREATE TABLE IF NOT EXISTS project_invitations (
   PRIMARY KEY(invitation_id),
   UNIQUE(token_hash),
   FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(target_role_code) REFERENCES project_roles(code),
   FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
   FOREIGN KEY(claimed_by_user_id) REFERENCES users(user_id),
   FOREIGN KEY(revoked_by_user_id) REFERENCES users(user_id),
   CHECK(expires_at>created_at),
+  CHECK(claimed_at IS NULL OR claimed_at>=created_at),
+  CHECK(revoked_at IS NULL OR revoked_at>=created_at),
   CHECK(
     (status='PENDING' AND claimed_at IS NULL AND claimed_by_user_id IS NULL AND revoked_at IS NULL AND revoked_by_user_id IS NULL)
     OR
