@@ -5,6 +5,7 @@ from pathlib import Path
 
 from tools.command_layer.core import ActorContext
 from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, RoleAssignment
+from tools.command_layer.query import QueryAccessFacts, QueryAccessGuard
 from tools.mcp_server.contract_business_server import (
     CONTRACT_QUERY_OPERATIONS,
     CONTRACT_TOOL_OPERATIONS,
@@ -120,6 +121,31 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         }])
         self.assertEqual(approval["candidate_economic_mapping_count"], 17)
         self.assertEqual(approval["pending_mapping_count"], 176)
+
+    def test_query_access_guard_rejects_inactive_or_cross_project_membership(self):
+        actor_id = bytes.fromhex("01" * 16)
+        project_id = bytes.fromhex("02" * 16)
+        actor = ActorContext(actor_id)
+        guard = QueryAccessGuard()
+        valid = QueryAccessFacts(
+            user_active=True,
+            participant_active=True,
+            participant_user_id=actor_id,
+            participant_project_id=project_id,
+            query_allowed=True,
+        )
+        guard.require(actor, project_id, valid)
+        denied_facts = [
+            QueryAccessFacts(False, True, actor_id, project_id, True),
+            QueryAccessFacts(True, False, actor_id, project_id, True),
+            QueryAccessFacts(True, True, bytes.fromhex("03" * 16), project_id, True),
+            QueryAccessFacts(True, True, actor_id, bytes.fromhex("04" * 16), True),
+            QueryAccessFacts(True, True, actor_id, project_id, False),
+        ]
+        for facts in denied_facts:
+            with self.subTest(facts=facts):
+                with self.assertRaises(Exception):
+                    guard.require(actor, project_id, facts)
 
 
 if __name__ == "__main__":
