@@ -267,6 +267,7 @@ class WorkReadRepository(Protocol):
     def get_work_item_in_project(self, project_id: bytes, work_item_id: bytes) -> Any: ...
     def list_work_items(self, project_id: bytes, filters: Any, *, participant_id: bytes | None = None) -> tuple[Any, ...]: ...
     def list_work_logs(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any, ...]: ...
+    def list_work_logs_for_work_item(self, project_id: bytes, work_item_id: bytes) -> tuple[Any, ...]: ...
 
 
 class WorkRepository(WorkReadRepository, Protocol):
@@ -430,7 +431,7 @@ PORT_CATALOGUE = {
     "measurement": ("get_measurement_in_project", "list_project_measurements"),
     "review": ("get_current_verification_result", "get_review_subject", "get_active_reviewer_participant", "get_acceptance_required", "list_current_review_ids", "create_verification", "create_acceptance", "supersede_current_review", "list_project_reviews", "get_contract_work_review_subject", "get_active_contract_work_reviewer_assignment", "create_contract_work_reviewer_assignment", "revoke_contract_work_reviewer_assignment", "get_contract_work_reviewer_assignment", "list_active_contract_work_reviewer_assignments"),
     "agreement": ("get_actor_party_query_access", "get_actor_party", "get_version_for_lifecycle", "get_version_confirmation", "has_repayment_policy", "list_agreement_parties", "list_version_confirmations", "get_repayment_policy", "get_agreement_status", "get_agreement_version_parent", "get_recognition_source_context", "is_executor_party", "get_latest_version_summary", "create_version_confirmation", "publish_version", "create_contribution_rule", "create_repayment_policy", "close_agreement", "get_agreement_in_project", "has_non_draft_version", "count_parties", "party_exists", "next_version_number", "create_agreement", "add_party", "remove_party", "create_draft_version", "get_contribution_rule"),
-    "work": ("count_open_work_items", "get_work_item_for_agreement", "get_work_item_completion_counts", "get_input_for_work_log", "get_rule_for_work_item", "has_work_log_under_agreement", "get_obligation_source_facts", "create_work_item", "get_work_item_in_project", "list_work_items", "complete_work_item", "set_work_item_in_progress", "create_work_log", "list_work_logs"),
+    "work": ("count_open_work_items", "get_work_item_for_agreement", "get_work_item_completion_counts", "get_input_for_work_log", "get_rule_for_work_item", "has_work_log_under_agreement", "get_obligation_source_facts", "create_work_item", "get_work_item_in_project", "list_work_items", "complete_work_item", "set_work_item_in_progress", "create_work_log", "list_work_logs", "list_work_logs_for_work_item"),
     "project_income": ("record_income_event", "get_income_event_in_project", "list_income_events"),
     "compensation": ("create_obligation", "add_obligation_source", "get_obligation_in_project", "list_agreement_obligations", "list_obligation_closure_facts", "calculate_outstanding"),
     "settlements": ("create_allocation", "count_unpaid_agreement_settlements", "count_unresolved_agreement_allocations", "get_allocation_in_project", "create_settlement", "confirm_settlement", "get_settlement_in_project", "list_agreement_settlements"),
