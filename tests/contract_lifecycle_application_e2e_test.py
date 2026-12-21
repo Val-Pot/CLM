@@ -367,12 +367,12 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         with self.assertRaises(CommandError):
             self.call_as(manager_user, "agreement.party.add", {
                 "agreement_id": pm_agreement, "agreement_party_id": uid(717),
-                "project_participant_id": participant_id, "party_role": "FOUNDER",
+                "project_participant_id": uid(701), "party_role": "FOUNDER",
             })
         with self.assertRaises(CommandError):
             self.call_as(manager_user, "agreement.party.add", {
                 "agreement_id": pm_agreement, "agreement_party_id": uid(720),
-                "project_participant_id": participant_id, "party_role": "EXECUTOR",
+                "project_participant_id": uid(701), "party_role": "EXECUTOR",
             })
         self.call_as(manager_user, "agreement.version.create_draft", {
             "agreement_id": pm_agreement, "agreement_version_id": pm_version,
