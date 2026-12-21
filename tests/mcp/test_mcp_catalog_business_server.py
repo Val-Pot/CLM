@@ -12,6 +12,7 @@ from tools.command_layer.query import QueryRequest, ReadModel
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.catalog_business_server import create_ci_authenticated_catalog_business_app
 from tools.mcp_server.operation_dto_contracts import (
+    OPERATION_DTO_CONTRACTS,
     OPERATION_ENDPOINTS,
     OPERATION_SURFACES,
 )
