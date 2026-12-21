@@ -172,7 +172,7 @@ class SQLiteProjectOnboardingQueries:
             "claimed_by_user_id": bytes(row[7]) if row[7] is not None else None,
             "revoked_at": row[8],
             "revoked_by_user_id": bytes(row[9]) if row[9] is not None else None,
-            "is_expired": row[3] <= now,
+            "is_expired": row[2] == "PENDING" and row[3] <= now,
         }
 
     def _list_invitations(self, repo, actor, project_id, filters):
