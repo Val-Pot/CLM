@@ -38,6 +38,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         self.founder = uid(1)
         self.admin = uid(2)
         self.existing_user = uid(3)
+        self.mapped_user = uid(4)
         self.workspace = uid(10)
         self.project = uid(11)
         self.founder_participant = uid(20)
@@ -46,7 +47,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
 
         self.db.executemany(
             "INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
-            [(self.founder, NOW), (self.admin, NOW), (self.existing_user, NOW)],
+            [(self.founder, NOW), (self.admin, NOW), (self.existing_user, NOW), (self.mapped_user, NOW)],
         )
         self.db.execute(
             "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
@@ -94,7 +95,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             """INSERT INTO external_identity_mappings
                (identity_mapping_id,issuer,subject,user_id,status,created_at,created_by_user_id)
                VALUES(?,?,?,?,'ACTIVE',?,?)""",
-            (uid(50), "https://issuer.example", "existing-sub", self.existing_user, NOW, self.founder),
+            (uid(50), "https://issuer.example", "existing-sub", self.mapped_user, NOW, self.founder),
         )
         self.db.commit()
 
@@ -226,7 +227,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             invitation_token=invitation["token"],
         )
         self.assertFalse(result["created_user"])
-        self.assertEqual(result["user_id"], self.existing_user)
+        self.assertEqual(result["user_id"], self.mapped_user)
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 3
         )
