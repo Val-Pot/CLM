@@ -1,6 +1,6 @@
 # CLM Economic ACL Approval Matrix
 
-> Status: `REVIEW_REQUIRED` — this document is a governance review artifact only. It does not approve or activate any permission.
+> Status: `FOUNDER_APPROVED_REQUIREMENTS / RUNTIME_ENABLEMENT_PENDING` — this document records the Founder's approved role boundaries. It does not by itself activate permissions or publish MCP tools.
 
 ## 1. Source of truth and safety boundary
 
@@ -10,7 +10,7 @@
 - Existing approved grant in the parent manifest: `evidence.view/CONTRIBUTOR/OWN (CON-01)`.
 - Parent manifest pending mappings: 159 (candidate base: 42; candidate explicit: 117).
 
-**No permission in this matrix is effective merely because it appears here.** Do not edit `approved_grants`, role assignments, runtime allowlists, or seed data as part of review. Production publication remains deny-by-default.
+**The role boundaries in Section 11 are approved requirements. Runtime grants remain disabled until each corresponding handler, object-scope guard, persisted assignment/delegation lifecycle, and SQLite proof is complete.** Do not infer runtime enablement from this approval record. Production publication remains deny-by-default.
 
 ## 2. Decision semantics
 
@@ -22,9 +22,9 @@
 
 ## 3. Economic permission matrix
 
-| Permission | Scope | Candidate role grants | Decision |
+| Permission | Scope | Candidate role grants | Implementation status |
 |---|---|---|---|
-| `agreement.close` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `agreement.close` | PROJECT | FOUNDER (EXPLICIT) | APPROVED REQUIREMENT; IMPLEMENTATION GATED |
 | `agreement.contribution_rule.add` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
 | `agreement.version.confirm` | PROJECT | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | PENDING |
 | `agreement.version.publish` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
@@ -94,7 +94,7 @@ All four queries require both active project membership and active Agreement-par
 - [ ] work_item.complete [EXPLICIT]
 - [ ] work_item.create [EXPLICIT]
 
-**Decision:** pending; no grant activated.
+**Decision:** approved role requirement; runtime grant remains gated by implementation and SQLite proof.
 
 ### PROJECT_MANAGER
 
@@ -138,18 +138,18 @@ Current candidate file specifies empty command, query, and MCP tool allowlists a
 
 | Decision item | Proposed disposition | Approval status |
 |---|---|---|
-| Economic extension permissions listed above | Review individually by permission and role | NOT APPROVED |
-| Query access rules | Approve only after data exposure review | NOT APPROVED |
-| MCP tool publication | Keep empty until command/query grants are approved | NOT APPROVED |
-| Project Manager grants | Review separately from Founder grants; no implicit inheritance | NOT APPROVED |
-| Contributor grants | Limit to own work and bilateral Agreement-party actions where applicable | NOT APPROVED |
-| Reviewer / Observer / Consultant access | No economic authority by default; review only explicit read/review needs | NOT APPROVED |
+| Economic extension permissions listed above | Implement only the Founder-approved role boundaries in Section 11 | APPROVED REQUIREMENT; RUNTIME GATED |
+| Query access rules | Implement the query visibility rules in Section 11 with object-level isolation | APPROVED REQUIREMENT; RUNTIME GATED |
+| MCP tool publication | Keep empty until separate publication decision and production identity validation | APPROVED GATE; ALLOWLISTS REMAIN EMPTY |
+| Project Manager grants | Implement draft/operational rights only; deny all economic actions | APPROVED REQUIREMENT; RUNTIME GATED |
+| Contributor grants | Implement own-work and bilateral Agreement-party actions only | APPROVED REQUIREMENT; RUNTIME GATED |
+| Reviewer / Observer / Consultant access | Reviewer assigned-object review only; Observer general information only; Consultant narrow task delegation only | APPROVED REQUIREMENT; RUNTIME GATED |
 
 ## 10. Approval procedure
 
-For each row, record: decision ID, permission code, role code, scope, grant type, ownership/domain predicate, approver, approval date, rationale, and any expiry/review date. A row is effective only after the canonical approval mechanism records an approved grant and the corresponding runtime publication gates are separately enabled in a later reviewed change.
+For each runtime grant, record: decision ID, permission code, role code, scope, grant type, ownership/domain predicate, approver, approval date, rationale, and any expiry/review date. Founder approval is already recorded in Section 11. A grant becomes effective only after the canonical approval mechanism records it and the corresponding handler, persisted scope checks, SQLite tests, and separate runtime publication gates are complete.
 
-**This PR intentionally makes no authorization changes.** It only records the review matrix.
+**This PR does not publish MCP operations or bypass runtime authorization.** It records approved requirements and the implementation gates that must be met before any corresponding capability is enabled.
 
 ## 11. Founder approval record — exact selected options
 
