@@ -808,8 +808,8 @@ CREATE TABLE IF NOT EXISTS contract_work_consultant_assignments (
   CHECK((revoked_at IS NULL AND revoked_by_project_participant_id IS NULL AND revocation_reason IS NULL) OR
         (revoked_at IS NOT NULL AND revoked_by_project_participant_id IS NOT NULL AND revocation_reason IS NOT NULL))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_work_consultant_assignment_active
- ON contract_work_consultant_assignments(project_id,agreement_id,work_item_id,consultant_project_participant_id)
+CREATE INDEX IF NOT EXISTS ix_contract_work_consultant_assignment_lookup
+ ON contract_work_consultant_assignments(project_id,agreement_id,work_item_id,consultant_project_participant_id,valid_until)
  WHERE revoked_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS contract_work_reviewer_assignments (
