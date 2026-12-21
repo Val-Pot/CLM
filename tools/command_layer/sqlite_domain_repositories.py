@@ -175,7 +175,7 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
              record["assigned_at"], record["reason"]),
         )
 
-    def get_active_contribution_type(self, contribution_type_id: bytes) Any:
+    def get_active_contribution_type(self, contribution_type_id: bytes) -> Any:
         return self._one("SELECT contribution_type_id FROM contribution_types WHERE contribution_type_id=? AND status='ACTIVE'", (contribution_type_id,))
 
     def get_effective_process_profile_version(self, project_id: bytes, at: str) -> Any:
