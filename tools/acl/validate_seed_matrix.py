@@ -308,7 +308,8 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
     rows = parse_matrix(matrix_text)
     catalog_codes = parse_catalog(catalog_text)
     manifest = read_manifest(root)
-    errors.extend(validate_manifest(manifest, rows, catalog_codes))
+    extension = read_acl_extension(root)
+    errors.extend(validate_manifest(manifest, rows, catalog_codes, extension))
     codes = [row["code"] for row in rows]
     by_code = {row["code"]: row for row in rows}
 
