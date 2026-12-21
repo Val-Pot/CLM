@@ -106,8 +106,13 @@ class ACLSeedMatrixTests(unittest.TestCase):
             "grant_type": "OWN",
             "decision": "CON-01",
         }, approved)
+        onboarding_codes = {"project.view", "project.participant.manage", "project.role.assign"}
         self.assertTrue(all(
-            row["decision"] == "FOUNDER-ACL-APPROVAL-2026-12-21"
+            row["decision"] == (
+                "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
+                if row["permission_code"] in onboarding_codes
+                else "FOUNDER-ACL-APPROVAL-2026-12-21"
+            )
             for row in approved if row["permission_code"] != "evidence.view"
         ))
 
