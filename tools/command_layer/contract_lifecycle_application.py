@@ -687,13 +687,17 @@ class CreateCompensationObligation:
 
 
 class RecordProjectIncome:
-    def __init__(self):
-        pass
+    def __init__(self, clock):
+        self.clock = clock
 
     def __call__(self, context, payload):
         required = {"income_event_id", "currency", "income_amount", "eligible_expenses", "occurred_at", "source_reference"}
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid ProjectIncomeEvent payload")
+        if _is_active_project_manager(
+            context.repositories, context.actor, context.project_id, self.clock(),
+        ):
+            raise CommandError("FORBIDDEN", "Project Manager cannot register ProjectIncomeEvent")
         event_id = _id(payload, "income_event_id")
         context.repositories.project_income.record_income_event({
             "id": event_id, "project_id": context.project_id,
@@ -1078,7 +1082,7 @@ def build_contract_lifecycle_application(
         CommandDefinition(WORK_ACCEPT, WORK_ACCEPT, _agreement_lock, accept),
         CommandDefinition(WORK_RECOGNIZE, WORK_RECOGNIZE, _agreement_lock, recognize),
         CommandDefinition(OBLIGATION_CREATE, OBLIGATION_CREATE, _version_lock, CreateCompensationObligation()),
-        CommandDefinition(INCOME_RECORD, INCOME_RECORD, _project_lock, RecordProjectIncome()),
+        CommandDefinition(INCOME_RECORD, INCOME_RECORD, _project_lock, RecordProjectIncome(clock)),
         CommandDefinition(REPAYMENT_ALLOCATE, REPAYMENT_ALLOCATE, _agreement_lock, AllocateRepaymentAndCreateSettlement()),
         CommandDefinition(SETTLEMENT_CONFIRM, SETTLEMENT_CONFIRM, _agreement_lock, ConfirmContractSettlement(clock)),
         CommandDefinition(AGREEMENT_CLOSE, AGREEMENT_CLOSE, _agreement_lock, CloseContractAgreement()),
