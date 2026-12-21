@@ -3,6 +3,7 @@ import json
 import unittest
 from pathlib import Path
 
+from tools.command_layer.acl_manifest import ManifestPermissionCatalog
 from tools.command_layer.core import ActorContext, CommandError
 from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, RoleAssignment
 from tools.command_layer.query import QueryAccessFacts, QueryAccessGuard
@@ -150,6 +151,12 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
             with self.subTest(facts=facts):
                 with self.assertRaises(CommandError):
                     guard.require(actor, project_id, facts)
+
+    def test_manifest_permission_catalog_accepts_every_economic_command_code(self):
+        catalog = ManifestPermissionCatalog.from_path(ACL_MANIFEST)
+        for operation, policy in self.policy["command_permissions"].items():
+            with self.subTest(operation=operation):
+                catalog.require(policy["permission_code"], "PROJECT")
 
 
 if __name__ == "__main__":
