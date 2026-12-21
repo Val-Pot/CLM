@@ -1,9 +1,10 @@
 # CLM Contract E2E — Block 9 Final Acceptance
 
-Date: 2026-12-20  
-Branch: `mcp/contract-e2e`  
-PR: https://github.com/Val-Pot/CLM/pull/3  
-Status: PASS in CI reference environment.
+Date: 2026-12-21  
+Current verification branch: `sqlite/command-layer-runtime-port-composition`  
+Current stacked PR: https://github.com/Val-Pot/CLM/pull/24  
+Historical implementation PR #3: merged.  
+Status: PASS in the current SQLite CI reference branch.
 
 ## 1. Accepted deterministic agreement
 
@@ -31,10 +32,10 @@ The complete scenario is driven through the official MCP Python SDK over Streama
 1. Founder creates the Agreement and assigns Founder/Executor parties.
 2. Founder creates an AgreementVersion, a typed AgreementContributionRule and immutable version-bound repayment policy.
 3. Founder and Executor confirm the same AgreementVersion; Founder publishes it.
-4. Founder creates a WorkItem.
-5. Executor records two WorkLogs against the WorkItem and the Executor's existing ContributionInputs.
+4. Founder creates two distinct WorkItems, one for each agreed deliverable.
+5. Executor records one WorkLog against each WorkItem and the Executor's existing ContributionInputs.
 6. Founder verifies and accepts each ContributionInput, then recognizes both sources.
-7. Founder explicitly completes the WorkItem. Completion is not inferred from an individual Acceptance; all logged work must be accepted.
+7. Founder explicitly completes both WorkItems. Completion is not inferred from an individual Acceptance; all logged work must be accepted.
 8. Founder creates a 1,000 TST CompensationObligation from the recognized work.
 9. Four income events are recorded. Each produces a 250 TST allocation and a pending Settlement.
 10. Founder confirms each Settlement. Readback verifies that principal has not decreased after the first party's confirmation.
@@ -49,7 +50,7 @@ The complete scenario is driven through the official MCP Python SDK over Streama
 | Measure | Expected | Verified |
 |---|---:|---:|
 | Accepted work products | 2 | 2 |
-| Completed WorkItems | 1 | 1 |
+| Completed WorkItems | 2 | 2 |
 | Compensation principal | 1,000 TST | 1,000 TST |
 | Positive net income per event | 500 TST | 500 TST |
 | Repayment per Settlement | 250 TST | 250 TST |
@@ -102,3 +103,12 @@ This acceptance is for the CI/reference implementation only:
 - No production MySQL persistence adapter, DDL/migrations, bank integration, deployment hardening, revocation, rate limiting or operational security review is claimed.
 
 PR #3 remains open and unmerged. This report records a passing end-to-end CI/reference contract scenario, not production launch approval.
+
+
+## 7. Current SQLite-branch regression evidence — 2026-12-21
+
+The current SQLite branch keeps the agreed two-WorkItem scenario explicit: two distinct WorkItems are created, one Executor WorkLog is recorded for each, both work items are completed independently, and the obligation is derived from the two accepted/recognized ContributionInputs.
+
+The current MCP E2E asserts two returned WorkItems, a work-log count of one for each, and COMPLETED status for both. The Core E2E separately reconciles two accepted work products, two WorkLogs, four paid Settlements, eight bilateral confirmation records, 1,000 TST paid against 1,000 TST principal, and the resulting audit count.
+
+This regression evidence belongs to the SQLite CI/reference stack. It does not authorize production MCP exposure, change the canonical SQLite schema, or imply any MySQL work.
