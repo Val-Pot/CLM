@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 from hashlib import sha256
 
-from .application import build_ci_application
+from .application import build_application
 from .core import CommandDefinition, CommandError, LockPlan
 from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
@@ -246,7 +246,7 @@ def build_agreement_draft_application(
             handler=CreateAgreementDraftVersion(id_factory=id_factory, clock=clock, repository_bundle_factory=repository_bundle_factory),
         ),
     )
-    return build_ci_application(
+    return build_application(
         command_definitions=commands,
         query_definitions=(),
         unit_of_work_factory=unit_of_work_factory,
