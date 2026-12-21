@@ -7,6 +7,8 @@ on:
       - 'tools/command_layer/**'
       - 'tests/command_layer/**'
       - 'tests/production_economic_application_contract_test.py'
+      - 'config/acl/**'
+      - 'tests/acl/**'
       - 'tools/mcp_server/**'
       - 'tests/mcp/**'
       - 'docs/mcp_tool_catalog.v1.json'
@@ -42,3 +44,5 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.mcp.test_upload_capability -v
       - name: Validate SQLite economic application publication gates
         run: PYTHONPATH=. python -m unittest tests.production_economic_application_contract_test tests.mcp.test_production_contract_publication -v
+      - name: Validate economic ACL matrix coverage and deny-by-default policy
+        run: PYTHONPATH=. python -m unittest tests.acl.test_economic_acl_publication_contract -v
