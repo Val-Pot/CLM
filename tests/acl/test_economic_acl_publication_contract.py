@@ -145,8 +145,8 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
                 self.assertIsNone(result, operation + ":" + role)
 
     def test_query_access_guard_rejects_inactive_or_cross_project_membership(self):
-        actor_id = bytes.fromhex("01" * 16)
-        project_id = bytes.fromhex("02" * 16)
+        actor_id = uid(1)
+        project_id = uid(2)
         actor = ActorContext(actor_id)
         guard = QueryAccessGuard()
         valid = QueryAccessFacts(
@@ -160,8 +160,8 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         denied_facts = [
             QueryAccessFacts(False, True, actor_id, project_id, True),
             QueryAccessFacts(True, False, actor_id, project_id, True),
-            QueryAccessFacts(True, True, bytes.fromhex("03" * 16), project_id, True),
-            QueryAccessFacts(True, True, actor_id, bytes.fromhex("04" * 16), True),
+            QueryAccessFacts(True, True, uid(3), project_id, True),
+            QueryAccessFacts(True, True, actor_id, uid(4), True),
             QueryAccessFacts(True, True, actor_id, project_id, False),
         ]
         for facts in denied_facts:
