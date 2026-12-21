@@ -786,6 +786,32 @@ CREATE TABLE IF NOT EXISTS work_log_correction_review_items (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_review_item_stage_level ON work_log_correction_review_items (work_log_correction_id, CASE WHEN source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL THEN stage_code ELSE NULL END);
 
+CREATE TABLE IF NOT EXISTS contract_work_reviewer_assignments (
+  contract_work_reviewer_assignment_id BLOB NOT NULL CHECK (typeof(contract_work_reviewer_assignment_id)='blob' AND length(contract_work_reviewer_assignment_id)=16),
+  project_id BLOB NOT NULL CHECK (typeof(project_id)='blob' AND length(project_id)=16),
+  agreement_id BLOB NOT NULL CHECK (typeof(agreement_id)='blob' AND length(agreement_id)=16),
+  contribution_input_id BLOB NOT NULL CHECK (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16),
+  reviewer_project_participant_id BLOB NOT NULL CHECK (typeof(reviewer_project_participant_id)='blob' AND length(reviewer_project_participant_id)=16),
+  assigned_by_project_participant_id BLOB NOT NULL CHECK (typeof(assigned_by_project_participant_id)='blob' AND length(assigned_by_project_participant_id)=16),
+  assigned_at TEXT NOT NULL CHECK (length(assigned_at)=27),
+  assignment_reason TEXT NOT NULL CHECK (length(trim(assignment_reason))>0 AND length(assignment_reason)<=1000),
+  revoked_at TEXT CHECK (revoked_at IS NULL OR length(revoked_at)=27),
+  revoked_by_project_participant_id BLOB CHECK (revoked_by_project_participant_id IS NULL OR (typeof(revoked_by_project_participant_id)='blob' AND length(revoked_by_project_participant_id)=16)),
+  revocation_reason TEXT,
+  PRIMARY KEY (contract_work_reviewer_assignment_id),
+  FOREIGN KEY (project_id,agreement_id) REFERENCES agreements(project_id,agreement_id),
+  FOREIGN KEY (project_id,contribution_input_id) REFERENCES contribution_inputs(project_id,contribution_input_id),
+  FOREIGN KEY (project_id,reviewer_project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
+  FOREIGN KEY (project_id,assigned_by_project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
+  FOREIGN KEY (project_id,revoked_by_project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
+  CHECK ((revoked_at IS NULL AND revoked_by_project_participant_id IS NULL AND revocation_reason IS NULL) OR
+         (revoked_at IS NOT NULL AND revoked_by_project_participant_id IS NOT NULL AND revocation_reason IS NOT NULL)),
+  CHECK (revoked_at IS NULL OR revoked_at>assigned_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_work_reviewer_assignment_active
+  ON contract_work_reviewer_assignments(project_id,agreement_id,contribution_input_id)
+  WHERE revoked_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS work_log_correction_reviewer_assignments (
   work_log_correction_reviewer_assignment_id BLOB NOT NULL CHECK (work_log_correction_reviewer_assignment_id IS NULL OR (typeof(work_log_correction_reviewer_assignment_id)='blob' AND length(work_log_correction_reviewer_assignment_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
