@@ -150,3 +150,40 @@ Current candidate file specifies empty command, query, and MCP tool allowlists a
 For each row, record: decision ID, permission code, role code, scope, grant type, ownership/domain predicate, approver, approval date, rationale, and any expiry/review date. A row is effective only after the canonical approval mechanism records an approved grant and the corresponding runtime publication gates are separately enabled in a later reviewed change.
 
 **This PR intentionally makes no authorization changes.** It only records the review matrix.
+
+## 11. Founder approval record
+
+The Founder approved the recommended economic ACL package in the project conversation on 2026-12-21:
+
+| Decision | Approved model |
+|---|---|
+| Founder | Full economic lifecycle authority, without impersonating Executor confirmations |
+| Executor / CONTRIBUTOR | Own work registration, own Agreement-version confirmation, own Settlement confirmation |
+| Project Manager | Agreement creation and draft editing only; no automatic economic authority |
+| Verification / acceptance / recognition | Reviewer may verify only an assigned work item; Founder retains acceptance and recognition |
+| Query access | Separate policy per query and role; no blanket project-member financial visibility |
+| Reviewer / Observer / Consultant | Reviewer: assigned reviews only; Observer: no economic access; Consultant: only narrow, explicitly delegated authority |
+| Settlement | Independent Founder and Executor confirmations are both mandatory |
+
+Approval is a governance decision, not a claim that all corresponding runtime capabilities have already been implemented.
+
+## 12. Implementation constraints and required proofs
+
+The following repository gaps were confirmed during implementation review and must be closed before enabling the affected capability:
+
+1. **Reviewer assignment for contract verification:** the current contract verifier accepts only the Founder AgreementParty. Existing `WorkLogCorrectionReviewerAssignment` is a different workflow and does not assign a Reviewer to a contract ContributionInput. A new persisted, project-scoped assignment and revocation lifecycle is required before Reviewer verification can be enabled.
+2. **Per-query visibility:** all four contract queries currently share `_contract_query_access`, which admits active Founder/Executor Agreement parties. The compensation and settlement read models return agreement-level financial details. Separate access resolvers and role-appropriate read models are required before Project Manager, Reviewer, Observer, or Consultant query access can be enabled.
+3. **Consultant delegation:** the existing delegation policy permits only `contribution_input.create_for_other` as a transferable permission. Consultant access to economic records must remain denied until a specific, non-widening permission and object scope are implemented and tested.
+4. **MCP publication:** command, query, and MCP tool allowlists remain empty. Approval of role grants does not itself publish an MCP operation.
+5. **SQLite proof:** every new authorization path must be tested against persisted SQLite membership, role assignments, agreement-party identity, object assignment, revocation, cross-project denial, audit behavior, and idempotency. No MySQL artifacts are part of this stage.
+
+## 13. Enablement order
+
+1. Implement and test per-query visibility and safe read models.
+2. Implement persisted Reviewer-to-work assignment, revocation, and assigned-object verification.
+3. Implement Consultant's narrow delegation boundary, or explicitly keep Consultant economically read/write-denied.
+4. Record only the approved grants in the canonical approval register and extension, with schema validation.
+5. Run the full Founder/Executor economic lifecycle E2E plus negative-role and cross-project tests.
+6. Keep production MCP allowlists empty until a separate publication decision and production identity-provider validation.
+
+No capability listed as blocked above is considered enabled by this approval record.
