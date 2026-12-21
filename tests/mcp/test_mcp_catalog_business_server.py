@@ -154,9 +154,9 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("clm.evidence.upload.register", names)
         for tool in listed.tools:
             self.assertIn("project_id", tool.input_schema["properties"])
-            self.assertFalse(tool.inputSchema.get("additionalProperties", True))
-            self.assertNotIn("actor_user_id", str(tool.inputSchema))
-            self.assertNotIn("permission_code", str(tool.inputSchema))
+            self.assertFalse(tool.input_schema.get("additionalProperties", True))
+            self.assertNotIn("actor_user_id", str(tool.input_schema))
+            self.assertNotIn("permission_code", str(tool.input_schema))
 
     async def test_fixed_command_and_query_dispatch_with_trusted_actor_and_minimized_dto(self):
         async with self.app.router.lifespan_context(self.app):
@@ -187,7 +187,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(command.is_error)
         self.assertEqual(
             command.structured_content["contribution_input_id"],
-            str(uuid.UUID(bytes=CONTRIBUTION_TYPE_ID)),
+            str(uuid.UUID(bytes=INPUT_ID)),
         )
         self.assertFalse(query.is_error)
         decision = query.structured_content["items"][0]
