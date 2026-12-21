@@ -92,7 +92,11 @@ class MCPOperationDTOContractTests(unittest.TestCase):
                         self.assertIn("maxItems", node)
                         self.assertLessEqual(node["maxItems"], 1000)
                     if node.get("type") == "string" and "pattern" not in node:
-                        self.assertIn("maxLength", node)
+                        if "enum" in node:
+                            self.assertLessEqual(len(node["enum"]), 100)
+                            self.assertTrue(all(len(value) <= 128 for value in node["enum"]))
+                        else:
+                            self.assertIn("maxLength", node)
 
     def test_upload_receipt_is_not_a_client_constructible_tool_input(self):
         item = next(x for x in self.catalog["operations"]
