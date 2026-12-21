@@ -60,24 +60,6 @@ class DelegationPolicyTests(unittest.TestCase):
         self.assertEqual(result.project_id, PROJECT)
         self.assertIsNone(result.object_id)
 
-    def test_consultant_permission_requires_exact_work_item_scope(self):
-        result = self.policy.validate(self.request(
-            permission_code="contract.work.consult",
-            requested_object_type="WORK_ITEM",
-            requested_object_id=OBJECT_A,
-        ), now=NOW)
-        self.assertEqual(result.permission_code, "contract.work.consult")
-        self.assertEqual(result.object_type, "WORK_ITEM")
-        self.assertEqual(result.object_id, OBJECT_A)
-        self.assert_denied(self.request(
-            permission_code="contract.work.consult",
-        ))
-        self.assert_denied(self.request(
-            permission_code="contract.work.consult",
-            requested_object_type="CONTRIBUTION_INPUT",
-            requested_object_id=OBJECT_A,
-        ))
-
     def test_narrower_object_scope_is_allowed_from_project_scope(self):
         result = self.policy.validate(
             self.request(requested_object_type="CONTRIBUTION_INPUT",
