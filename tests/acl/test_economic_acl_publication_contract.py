@@ -80,6 +80,10 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
                     registered[code]["role_grants"][role]["approval_status"],
                     "candidate",
                 )
+                self.assertEqual(
+                    registered[code]["role_grants"][role]["grant_type"],
+                    permission["roles"][role],
+                )
 
     def test_new_candidate_grants_do_not_authorize_any_economic_command(self):
         resolver = ApprovedRolePermissionResolver(self.manifest)
