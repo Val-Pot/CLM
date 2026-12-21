@@ -1808,7 +1808,7 @@ class SQLiteReadReviewRepository(_ReadBase):
     list_project_reviews = SQLiteReviewRepository.list_project_reviews
     get_active_reviewer_participant = SQLiteReviewRepository.get_active_reviewer_participant
     list_active_contract_work_reviewer_assignments = SQLiteReviewRepository.list_active_contract_work_reviewer_assignments
-    list_active_contract_work_reviewer_assignments = SQLiteReviewRepository.list_active_contract_work_reviewer_assignments
+    get_active_contract_work_consultant_assignment = SQLiteReviewRepository.get_active_contract_work_consultant_assignment
 
 
 class SQLiteReadContributionRepository(_ReadBase):
