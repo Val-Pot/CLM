@@ -26,7 +26,6 @@ from tools.command_layer.query import QueryAccessFacts
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.catalog_business_server import create_ci_authenticated_catalog_business_app
-from tools.command_layer.agreement_draft_application import AgreementDraftApplicationTests as _Unused  # noqa: F401
 
 from tests.agreement_draft_application_contract_test import AgreementDraftApplicationTests
 from tests.project_decision_application_contract_test import ProjectDecisionApplicationTests
@@ -248,11 +247,11 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "agreement_id": uuid_text(agreement_id), "agreement_type": "COLLABORATION",
             })
             self.assertFalse(result.is_error, result.content)
-            for party_id in (party_one, party_two):
+            for party_id, participant_id in ((party_one, self.agreement.actor_pp), (party_two, self.agreement.other_pp)):
                 result = await self.call(client, "agreement.party.add", {
                     "agreement_id": uuid_text(agreement_id),
                     "agreement_party_id": uuid_text(party_id),
-                    "project_participant_id": uuid_text(self.agreement.actor_pp),
+                    "project_participant_id": uuid_text(participant_id),
                     "party_role": "CONTRIBUTOR",
                 })
                 self.assertFalse(result.is_error, result.content)
