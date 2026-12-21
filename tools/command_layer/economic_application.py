@@ -11,7 +11,7 @@ from typing import Any, FrozenSet
 
 from .core import ActorContext, CommandError, CommandRequest, CommandEndpoint
 from .query import QueryRequest, QueryEndpoint
-from .contract_lifecycle_application import build_contract_lifecycle_ci_application
+from .contract_lifecycle_application import build_contract_lifecycle_application
 
 
 class AllowlistedCommandEndpoint(CommandEndpoint):
@@ -85,7 +85,7 @@ def build_sqlite_economic_application(
     commands = _closed_allowlist(command_allowlist, "command_allowlist")
     queries = _closed_allowlist(query_allowlist, "query_allowlist")
 
-    core = build_contract_lifecycle_ci_application(
+    core = build_contract_lifecycle_application(
         unit_of_work_factory=unit_of_work_factory,
         read_only_session_factory=read_only_session_factory,
         authorization_resolver=authorization_resolver,
