@@ -21,6 +21,7 @@ from tools.command_layer.clm_contribution_lifecycle_application import (
 )
 from tools.command_layer.core import ActorContext, AuthorizationFacts, CommandError, LockBackend
 from tools.command_layer.core import CommandRequest
+from tools.command_layer.unified_application import compose_ci_application_surfaces
 from tools.command_layer.evidence_registration import EvidenceUploadAuthorizer
 from tools.command_layer.evidence_upload import EvidenceUploadCoordinator
 from tools.mcp_server.evidence_upload_runtime import (
@@ -256,6 +257,16 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             "agreement_draft_ci": self.agreement.app,
             "project_decision_ci": self.project_decision.app,
         }
+        self.unified_application = compose_ci_application_surfaces(
+            applications=self.applications,
+            query_names=(
+                "contribution_input.list_own", "contribution_input.list_project",
+                "review.list_project", "measurement.list_project",
+                "contribution.list_project", "ledger.list_own", "ledger.list_project",
+                "ledger.balance_own", "ledger.balance_project",
+                "project.decision.list",
+            ),
+        )
 
     async def asyncTearDown(self):
         self.contribution_db.close()
@@ -266,7 +277,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
     async def client(self):
         app = create_ci_authenticated_catalog_business_app(
-            applications=self.applications,
+            application=self.unified_application,
             token_verifier=CatalogVerifier(),
             identity_resolver=CatalogResolver(),
         )
@@ -275,7 +286,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             registry_database_path=Path(self.contribution_temp.name) / "upload-registry.sqlite",
             storage_root=self.evidence_storage_root,
             authorize=self.upload_authorizer,
-            register=lambda actor, project_id, receipt: self.contribution_app.command_endpoint.handle(
+            register=lambda actor, project_id, receipt: self.unified_application.command_endpoint.handle(
                 CommandRequest("evidence.upload.register", project_id, {"upload_receipt": receipt}),
                 actor,
             ),
@@ -299,6 +310,19 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         args = {"project_id": uuid_text(project)}
         args["filters" if query else "payload"] = {} if query else payload
         return await client.call_tool("clm." + operation, args)
+
+    async def test_unified_core_surface_exposes_each_component_command_once(self):
+        command_names = set(self.unified_application.command_registry.definitions)
+        expected = set()
+        for application in self.applications.values():
+            expected.update(application.command_registry.definitions)
+        self.assertEqual(command_names, expected)
+        self.assertEqual(len(command_names), len(expected))
+        self.assertTrue(self.unified_application.command_registry.frozen)
+        with self.assertRaises(CommandError):
+            self.unified_application.command_registry.get("not.registered")
+        with self.assertRaises(CommandError):
+            self.unified_application.query_registry.get("not.registered")
 
     async def test_upload_register_and_attach_share_the_catalog_core_endpoint(self):
         self.contribution_grants.update({CREATE_OWN, "evidence.upload", "evidence.attach_own"})

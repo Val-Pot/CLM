@@ -325,13 +325,25 @@ def _register_closed_tool(server: MCPServer, *, handler, name: str, description:
     tool.parameters = schema
 
 
-def create_ci_catalog_business_server(*, applications: Mapping[str, object]) -> MCPServer:
-    """Register the 23 externally describable operations against three CI surfaces."""
-    if not isinstance(applications, Mapping) or set(applications) != SURFACES:
-        raise CommandError("INVALID_REQUEST", "all three named CI application surfaces are required")
+def create_ci_catalog_business_server(*, application=None, applications: Mapping[str, object] | None = None) -> MCPServer:
+    """Register the fixed 23-tool catalogue against one unified or legacy CI surface."""
+    if (application is None) == (applications is None):
+        raise CommandError("INVALID_REQUEST", "provide exactly one unified application or component mapping")
+    if application is not None:
+        if not callable(getattr(getattr(application, "command_endpoint", None), "handle", None)) or not callable(getattr(getattr(application, "query_endpoint", None), "handle", None)):
+            raise CommandError("INVALID_REQUEST", "unified Core Command and Query endpoints are required")
+        if not getattr(getattr(application, "command_registry", None), "frozen", False):
+            raise CommandError("INVALID_REQUEST", "unified Core command registry must be frozen")
+        if not isinstance(getattr(application, "command_registry", None).definitions, Mapping):
+            raise CommandError("INVALID_REQUEST", "unified Core command registry is invalid")
+        selected_applications = None
+    else:
+        if not isinstance(applications, Mapping) or set(applications) != SURFACES:
+            raise CommandError("INVALID_REQUEST", "all three named CI application surfaces are required")
+        selected_applications = applications
 
     for operation, surface in OPERATION_SURFACES.items():
-        app = applications[surface]
+        app = application if application is not None else selected_applications[surface]
         if not callable(getattr(app.command_endpoint, "handle", None)):
             raise CommandError("INVALID_REQUEST", f"{surface} has no CommandEndpoint")
         if not callable(getattr(app.query_endpoint, "handle", None)):
@@ -395,21 +407,21 @@ def create_ci_catalog_business_server(*, applications: Mapping[str, object]) -> 
     for operation, (input_model, output_model) in OPERATION_DTO_CONTRACTS.items():
         if input_model is None:
             continue
-        application = applications[OPERATION_SURFACES[operation]]
+        operation_application = application if application is not None else selected_applications[OPERATION_SURFACES[operation]]
         tool_name = "clm." + operation
         if OPERATION_ENDPOINTS[operation] == "CommandEndpoint":
             _register_closed_tool(
                 server,
                 name=tool_name,
                 description=f"CI-only fixed command candidate for {operation}; Core authorization remains authoritative.",
-                handler=make_command_handler(operation, application, input_model, output_model),
+                handler=make_command_handler(operation, operation_application, input_model, output_model),
             )
         else:
             _register_closed_tool(
                 server,
                 name=tool_name,
                 description=f"CI-only fixed query candidate for {operation}; QueryEndpoint authorization remains authoritative.",
-                handler=make_query_handler(operation, application, input_model, output_model),
+                handler=make_query_handler(operation, operation_application, input_model, output_model),
             )
 
     return server
@@ -417,13 +429,14 @@ def create_ci_catalog_business_server(*, applications: Mapping[str, object]) -> 
 
 def create_ci_authenticated_catalog_business_app(
     *,
-    applications: Mapping[str, object],
     token_verifier,
     identity_resolver,
+    application=None,
+    applications: Mapping[str, object] | None = None,
     required_scope: str = "clm:mcp",
 ):
-    """Compose the CI-only catalog registry with injected auth adapters."""
-    server = create_ci_catalog_business_server(applications=applications)
+    """Compose the CI-only catalog with one unified Core surface or legacy slices."""
+    server = create_ci_catalog_business_server(application=application, applications=applications)
     return create_authenticated_streamable_http_app(
         token_verifier=token_verifier,
         identity_resolver=identity_resolver,
