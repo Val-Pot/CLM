@@ -27,6 +27,14 @@ class _CapabilityRecord:
     expires_at: float
 
 
+class _ExpiredUploadCapability(CommandError):
+    """Internal signal carrying a receipt that must be cleaned after expiry."""
+
+    def __init__(self, receipt: UploadReceipt):
+        super().__init__("FORBIDDEN", "upload capability has expired")
+        self.receipt = receipt
+
+
 class StagedUploadCapabilityStore:
     """Opaque, short-lived, one-use capability registry; never serializes receipts."""
 
@@ -81,7 +89,7 @@ class StagedUploadCapabilityStore:
                 raise CommandError("FORBIDDEN", "upload capability is invalid or already used")
             if record.expires_at <= self._clock():
                 del self._records[key]
-                raise CommandError("FORBIDDEN", "upload capability has expired")
+                raise _ExpiredUploadCapability(record.receipt)
             if record.actor_user_id != actor_id or record.project_id != project_id:
                 raise CommandError("FORBIDDEN", "upload capability is not valid for this actor and Project")
             del self._records[key]
@@ -117,7 +125,15 @@ class EvidenceUploadCapabilityService:
         )
 
     def resolve_for_registration(self, *, capability: str, actor, project_id: bytes) -> UploadReceipt:
-        return self._store.consume(capability=capability, actor=actor, project_id=project_id)
+        try:
+            return self._store.consume(capability=capability, actor=actor, project_id=project_id)
+        except _ExpiredUploadCapability as expired:
+            try:
+                self._coordinator.delete_staged(expired.receipt)
+            except Exception as cleanup_error:
+                from tools.command_layer.evidence_upload import UploadCleanupError
+                raise UploadCleanupError(expired.receipt.uri_or_storage_key) from cleanup_error
+            raise
 
     def consume_and_register(self, *, capability: str, actor, project_id: bytes, register):
         """Consume once, register in Core, and remove the staged object on failure."""

@@ -24,6 +24,7 @@ The project identifier is UUIDv7 and is bound into the capability together with 
 - Authentication, scope, malformed request, and upload-size failures are rejected before staging.
 - Wrong actor, wrong Project, expired capability, and replay are rejected.
 - If Core registration or its AuditEvent transaction fails after capability consumption, the service removes the staged object.
+- When an expired capability is presented, the store removes it and the service attempts to delete its staged object; cleanup failure is surfaced only as an operator reconciliation error.
 - If object cleanup also fails, the HTTP response is generic and the server emits an operator reconciliation error; the storage key is not returned to the client.
 - The capability is consumed even when registration fails, so retry requires a new upload.
 

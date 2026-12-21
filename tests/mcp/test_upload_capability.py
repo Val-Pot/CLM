@@ -93,6 +93,8 @@ class UploadCapabilityTests(unittest.TestCase):
                 capability=capability, actor=self.actor, project_id=self.project,
             )
         self.assertEqual(failure.exception.code, "FORBIDDEN")
+        self.assertEqual(self.storage.objects, {})
+        self.assertEqual(self.storage.delete_calls, ["evidence/" + "a" * 32])
 
     def test_failed_authorization_does_not_stage_or_issue(self):
         def deny(actor, project_id):
