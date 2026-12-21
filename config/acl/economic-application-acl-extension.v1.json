@@ -82,7 +82,57 @@
       }
     },
     {
+      "code": "contract.work.consult",
+      "scope": "PROJECT",
+      "role_grants": {
+        "CONSULTANT": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.consultant.assign",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.consultant.revoke",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
       "code": "contract.work.recognize",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.reviewer.assign",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.reviewer.revoke",
       "scope": "PROJECT",
       "role_grants": {
         "FOUNDER": {
@@ -172,36 +222,6 @@
       "scope": "PROJECT",
       "role_grants": {
         "CONTRIBUTOR": {
-          "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
-        }
-      }
-    },
-    {
-      "code": "contract.work.consult",
-      "scope": "PROJECT",
-      "role_grants": {
-        "CONSULTANT": {
-          "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
-        }
-      }
-    },
-    {
-      "code": "contract.work.consultant.assign",
-      "scope": "PROJECT",
-      "role_grants": {
-        "FOUNDER": {
-          "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
-        }
-      }
-    },
-    {
-      "code": "contract.work.consultant.revoke",
-      "scope": "PROJECT",
-      "role_grants": {
-        "FOUNDER": {
           "grant_type": "EXPLICIT",
           "approval_status": "candidate"
         }
