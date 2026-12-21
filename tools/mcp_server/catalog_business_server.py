@@ -14,7 +14,7 @@ import uuid
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
-from pydantic import ValidationError
+from pydantic import ConfigDict, ValidationError
 
 from tools.command_layer.core import (
     ActorContext,
@@ -299,6 +299,32 @@ def _public_error(error: Exception) -> ToolError:
     return ToolError("INTERNAL_ERROR: Application operation failed")
 
 
+
+def _register_closed_tool(server: MCPServer, *, handler, name: str, description: str) -> None:
+    """Register a fixed tool and close the SDK-generated top-level argument model.
+
+    MCP SDK 2.4.0 builds function argument models on ArgModelBase, whose default
+    extra policy is ignore. This CI adapter changes that generated model to
+    extra=forbid and refreshes the published schema so top-level spoof fields
+    are rejected as well as nested DTO extras.
+    """
+    server.add_tool(handler, name=name, description=description, structured_output=True)
+    manager = getattr(server, "_tool_manager", None)
+    tool = manager.get_tool(name) if manager is not None else None
+    if tool is None:
+        raise CommandError("INTERNAL_ERROR", "MCP SDK did not register the fixed tool")
+    argument_model = tool.fn_metadata.arg_model
+    config = dict(argument_model.model_config)
+    config["extra"] = "forbid"
+    argument_model.model_config = ConfigDict(**config)
+    argument_model.model_rebuild(force=True)
+    schema = argument_model.model_json_schema(by_alias=True)
+    schema.pop("title", None)
+    if schema.get("additionalProperties") is not False:
+        raise CommandError("INTERNAL_ERROR", "MCP SDK argument schema is not closed")
+    tool.parameters = schema
+
+
 def create_ci_catalog_business_server(*, applications: Mapping[str, object]) -> MCPServer:
     """Register the 23 externally describable operations against three CI surfaces."""
     if not isinstance(applications, Mapping) or set(applications) != SURFACES:
@@ -372,15 +398,19 @@ def create_ci_catalog_business_server(*, applications: Mapping[str, object]) -> 
         application = applications[OPERATION_SURFACES[operation]]
         tool_name = "clm." + operation
         if OPERATION_ENDPOINTS[operation] == "CommandEndpoint":
-            server.tool(
+            _register_closed_tool(
+                server,
                 name=tool_name,
                 description=f"CI-only fixed command candidate for {operation}; Core authorization remains authoritative.",
-            )(make_command_handler(operation, application, input_model, output_model))
+                handler=make_command_handler(operation, application, input_model, output_model),
+            )
         else:
-            server.tool(
+            _register_closed_tool(
+                server,
                 name=tool_name,
                 description=f"CI-only fixed query candidate for {operation}; QueryEndpoint authorization remains authoritative.",
-            )(make_query_handler(operation, application, input_model, output_model))
+                handler=make_query_handler(operation, application, input_model, output_model),
+            )
 
     return server
 
