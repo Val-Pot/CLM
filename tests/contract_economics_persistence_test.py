@@ -108,8 +108,8 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.assertEqual([b["outstanding"] for b in balances],
                          [Decimal("750.00"), Decimal("500.00"), Decimal("250.00"), Decimal("0.00")])
         self.assertEqual(balances[-1]["paid"], Decimal("1000.00"))
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM ci_settlements WHERE status='PAID'").fetchone()[0], 4)
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM ci_settlement_confirmations").fetchone()[0], 8)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM settlements WHERE status='PAID'").fetchone()[0], 4)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM settlement_confirmations").fetchone()[0], 8)
 
     def test_income_events_and_allocations_are_immutable(self):
         event_id = uid(50)
@@ -119,7 +119,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             source_reference="IMMUTABLE", actor_user_id=self.founder_user,
         ))
         with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute("UPDATE ci_project_income_events SET income_amount='900' WHERE income_event_id=?", (event_id,))
+            self.db.execute("UPDATE project_income_events SET income_amount='900' WHERE income_event_id=?", (event_id,))
         self.db.rollback()
 
     def test_settlement_cannot_exceed_allocation_or_be_created_twice(self):
