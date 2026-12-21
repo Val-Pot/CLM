@@ -183,10 +183,10 @@
     {
       "id": "delegation_lifecycle_queries",
       "kind": "query",
-      "status": "policy_only_or_read_gap",
-      "source": "tools/command_layer/delegation_policy.py",
-      "symbol": "DelegationPolicy",
-      "notes": "Create/revoke/list/view lifecycle endpoints are not established by policy module alone."
+      "status": "implemented_ci_reference",
+      "source": "tools/command_layer/delegation_query.py",
+      "symbol": "build_delegation_query_definitions",
+      "notes": "Named delegation.list and delegation.get Query Layer definitions; D-01 visibility is enforced by the read repository and approved delegation.manage grants. SQLite CI only; not a production transport allow-list."
     },
     {
       "id": "review_stage_read_queries",
