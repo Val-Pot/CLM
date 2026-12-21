@@ -126,6 +126,26 @@ class SQLiteEconomicAuthorizationRuntimeTests(unittest.TestCase):
                     checked += 1
         self.assertGreaterEqual(checked, 100)
 
+    def test_project_manager_assignment_overrides_contributor_economic_grants(self):
+        manager_role, manager_assignment = uid(108), uid(109)
+        self.db.execute(
+            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'PROJECT_MANAGER','Project Manager')",
+            (manager_role,),
+        )
+        self.db.execute(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+               VALUES(?,?,?,?,NULL,?)""",
+            (manager_assignment,self.participant,manager_role,"2026-12-01T00:00:00.000000Z",self.user),
+        )
+        self.db.commit()
+        for permission in ("work_log.record","settlement.confirm"):
+            with self.subTest(permission=permission):
+                with self.assertRaises(CommandError) as denied:
+                    self.dispatch(permission)
+                self.assertEqual(denied.exception.code,"FORBIDDEN")
+        self.assertEqual(self.dispatch("work_item.create"),"AUTHORIZED")
+
     def test_expired_persisted_role_assignment_is_denied(self):
         self.db.execute(
             "UPDATE project_role_assignments SET valid_to=? WHERE role_assignment_id=?",
