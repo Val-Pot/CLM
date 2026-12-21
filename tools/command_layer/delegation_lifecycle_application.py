@@ -79,7 +79,9 @@ class CreateDelegation:
             permission_code=permission, project_id=context.project_id,
             valid_from=valid_from, valid_to=valid_to,
             delegator_project_id=participant_project,
-            delegator_object_type=object_type, delegator_object_id=object_id,
+            # The transferable source permission is Project-scoped; an object
+            # target is a narrowing of that trusted Project grant.
+            delegator_object_type=None, delegator_object_id=None,
             requested_object_type=object_type, requested_object_id=object_id,
             delegator_has_direct_permission=(direct is not None),
             authority_is_delegated=(context.delegation_id is not None),
