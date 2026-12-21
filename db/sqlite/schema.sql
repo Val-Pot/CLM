@@ -845,6 +845,61 @@ CREATE TABLE IF NOT EXISTS project_decision_participants (
   CHECK ((acknowledgement_status IN ('ACKNOWLEDGED','DISAGREED') AND acknowledged_at IS NOT NULL) OR (acknowledgement_status IN ('NOT_REQUIRED','PENDING') AND acknowledged_at IS NULL))
 );
 
+CREATE TABLE IF NOT EXISTS project_decision_participant_responses (
+  response_id BLOB NOT NULL CHECK(typeof(response_id)='blob' AND length(response_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  project_decision_id BLOB NOT NULL CHECK(typeof(project_decision_id)='blob' AND length(project_decision_id)=16),
+  project_decision_participant_id BLOB NOT NULL CHECK(typeof(project_decision_participant_id)='blob' AND length(project_decision_participant_id)=16),
+  outcome TEXT COLLATE BINARY NOT NULL CHECK(outcome IN ('ACKNOWLEDGED','DISAGREED')),
+  comment TEXT,
+  responded_by_user_id BLOB NOT NULL CHECK(typeof(responded_by_user_id)='blob' AND length(responded_by_user_id)=16),
+  occurred_at TEXT NOT NULL CHECK(length(occurred_at)=27 AND occurred_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  supersedes_response_id BLOB CHECK(supersedes_response_id IS NULL OR (typeof(supersedes_response_id)='blob' AND length(supersedes_response_id)=16)),
+  PRIMARY KEY(response_id),
+  UNIQUE(project_id,response_id),
+  FOREIGN KEY(project_id,project_decision_id) REFERENCES project_decisions(project_id,project_decision_id),
+  FOREIGN KEY(project_id,project_decision_participant_id) REFERENCES project_decision_participants(project_id,project_decision_participant_id),
+  FOREIGN KEY(responded_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(project_id,supersedes_response_id) REFERENCES project_decision_participant_responses(project_id,response_id),
+  CHECK(outcome<>'DISAGREED' OR (comment IS NOT NULL AND length(trim(comment))>0))
+);
+CREATE INDEX IF NOT EXISTS ix_project_decision_response_history
+  ON project_decision_participant_responses(project_decision_participant_id,occurred_at,response_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_project_decision_response_successor
+  ON project_decision_participant_responses(project_id,supersedes_response_id)
+  WHERE supersedes_response_id IS NOT NULL;
+CREATE TRIGGER IF NOT EXISTS trg_project_decision_response_no_update
+  BEFORE UPDATE ON project_decision_participant_responses
+  BEGIN SELECT RAISE(ABORT,'ProjectDecision response history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_project_decision_response_no_delete
+  BEFORE DELETE ON project_decision_participant_responses
+  BEGIN SELECT RAISE(ABORT,'ProjectDecision response history is immutable'); END;
+
+CREATE TABLE IF NOT EXISTS command_idempotency_receipts (
+  receipt_id BLOB NOT NULL CHECK(typeof(receipt_id)='blob' AND length(receipt_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  actor_user_id BLOB NOT NULL CHECK(typeof(actor_user_id)='blob' AND length(actor_user_id)=16),
+  command_name TEXT COLLATE BINARY NOT NULL CHECK(length(command_name) BETWEEN 1 AND 96),
+  idempotency_key TEXT COLLATE BINARY NOT NULL CHECK(length(idempotency_key) BETWEEN 1 AND 128),
+  request_hash TEXT COLLATE BINARY NOT NULL CHECK(length(request_hash)=64 AND request_hash NOT GLOB '*[^0-9a-f]*'),
+  state TEXT COLLATE BINARY NOT NULL CHECK(state='COMPLETED'),
+  response_json TEXT NOT NULL CHECK(json_valid(response_json)),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  completed_at TEXT NOT NULL CHECK(length(completed_at)=27 AND completed_at>=created_at),
+  PRIMARY KEY(receipt_id),
+  UNIQUE(project_id,actor_user_id,command_name,idempotency_key),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(actor_user_id) REFERENCES users(user_id)
+);
+CREATE INDEX IF NOT EXISTS ix_command_idempotency_receipt_lookup
+  ON command_idempotency_receipts(project_id,actor_user_id,command_name,idempotency_key);
+CREATE TRIGGER IF NOT EXISTS trg_command_idempotency_receipt_no_update
+  BEFORE UPDATE ON command_idempotency_receipts
+  BEGIN SELECT RAISE(ABORT,'Command idempotency receipts are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_command_idempotency_receipt_no_delete
+  BEFORE DELETE ON command_idempotency_receipts
+  BEGIN SELECT RAISE(ABORT,'Command idempotency receipts are immutable'); END;
+
 CREATE TABLE IF NOT EXISTS project_process_profile_versions (
   project_process_profile_version_id BLOB NOT NULL CHECK (project_process_profile_version_id IS NULL OR (typeof(project_process_profile_version_id)='blob' AND length(project_process_profile_version_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
