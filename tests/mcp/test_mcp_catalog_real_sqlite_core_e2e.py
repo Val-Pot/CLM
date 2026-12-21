@@ -244,6 +244,11 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             ):
                 result = await self.call(client, operation, query=True)
                 self.assertFalse(result.is_error, f"{operation}: {result.content}")
+                visible = str(result.structured_content)
+                for private_field in ("actor_user_id", "recorded_by_user_id", "reviewer_user_id",
+                                      "storage_key", "uri_or_storage_key", "checksum",
+                                      "parameters_json", "audit_event_id", "permission_code"):
+                    self.assertNotIn(private_field, visible, operation)
 
             agreement_id, party_one, party_two, version_id = uid(200), uid(201), uid(202), uid(203)
             result = await self.call(client, "agreement.create", {
