@@ -6,6 +6,8 @@ SQLite CI behavior is not presented as a MySQL/InnoDB lock proof.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import hashlib
+import json
 from functools import wraps
 from types import MappingProxyType
 from typing import Iterable, Mapping
@@ -24,6 +26,7 @@ ERROR_CODES = frozenset({
     "REVIEW_LOCKED",
     "CONCURRENCY_RETRY_EXHAUSTED",
     "INTERNAL_ERROR",
+    "IDEMPOTENCY_KEY_REUSED",
 })
 
 LOCK_ORDER = (
@@ -290,6 +293,9 @@ class CommandExecutionContext:
     delegation_id: bytes | None
     unit_of_work: UnitOfWork
     repositories: object | None = field(default=None, repr=False, compare=False)
+    command_name: str | None = None
+    idempotency_key: str | None = None
+    request_hash: str | None = None
     _pipeline_capability: object | None = field(default=None, repr=False, compare=False)
 
 
@@ -353,6 +359,9 @@ class CommandExecutionPipeline:
         object_id_resolver=None,
         own_subject_only: bool = False,
         delegation_allowed: bool = False,
+        command_name: str | None = None,
+        idempotency_key: str | None = None,
+        request_hash: str | None = None,
     ):
         canonical_uuid_bytes(project_id)
         if not isinstance(actor, ActorContext):
@@ -401,6 +410,9 @@ class CommandExecutionPipeline:
                                   if self.repository_bundle_factory is not None
                                   and callable(getattr(self.repository_bundle_factory, "for_write", None))
                                   else None),
+                    command_name=command_name,
+                    idempotency_key=idempotency_key,
+                    request_hash=request_hash,
                     _pipeline_capability=_PIPELINE_CONTEXT_CAPABILITY,
                 )
                 result = handler(context)
@@ -419,6 +431,7 @@ class CommandRequest:
     command_name: str
     project_id: bytes
     payload: Mapping[str, object]
+    idempotency_key: str | None = None
 
     def __post_init__(self):
         if not isinstance(self.command_name, str) or not self.command_name.strip():
@@ -427,6 +440,10 @@ class CommandRequest:
         if not isinstance(self.payload, Mapping):
             raise CommandError("INVALID_REQUEST", "command payload must be a mapping")
         object.__setattr__(self, "payload", freeze_value(dict(self.payload)))
+        if self.idempotency_key is not None:
+            if not isinstance(self.idempotency_key, str) or not self.idempotency_key.strip() or len(self.idempotency_key) > 128:
+                raise CommandError("INVALID_REQUEST", "idempotency_key must contain 1..128 characters")
+            object.__setattr__(self, "idempotency_key", self.idempotency_key.strip())
 
 
 @dataclass(frozen=True)
@@ -563,6 +580,13 @@ class CommandDispatcher:
             if definition.object_id_resolver is not None else None
         )
 
+        canonical_request = json.dumps(
+            {"project_id": request.project_id.hex(), "command_name": request.command_name,
+             "payload": request.payload},
+            sort_keys=True, separators=(",", ":"),
+            default=lambda value: {"$bytes": value.hex()} if isinstance(value, bytes) else str(value),
+        )
+        request_hash = hashlib.sha256(canonical_request.encode("utf-8")).hexdigest() if request.idempotency_key else None
         return self.pipeline.execute(
             actor=actor,
             project_id=request.project_id,
@@ -577,6 +601,9 @@ class CommandDispatcher:
             object_id_resolver=object_resolver,
             own_subject_only=definition.own_subject_only,
             delegation_allowed=definition.delegation_allowed,
+            command_name=request.command_name,
+            idempotency_key=request.idempotency_key,
+            request_hash=request_hash,
         )
 
 
