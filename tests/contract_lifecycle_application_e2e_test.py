@@ -402,6 +402,11 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "agreement_id":self.agreement,"assignment_id":assignment_id,"reason":"Review completed",
         })
         with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
+                ActorContext(reviewer_user),
+            )
+        with self.assertRaises(CommandError):
             self.call_as(reviewer_user,WORK_VERIFY,{
                 "agreement_id":self.agreement,"contribution_input_id":self.inputs[1],"comment":"Unassigned item",
             })
