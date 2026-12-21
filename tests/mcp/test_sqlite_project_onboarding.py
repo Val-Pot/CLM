@@ -448,9 +448,6 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         database_path = Path(self.temp.name) / "onboarding.sqlite"
         counter_lock = threading.Lock()
         counter = [1000]
-        opened_connections = []
-        opened_lock = threading.Lock()
-
         def next_id():
             with counter_lock:
                 counter[0] += 1
@@ -458,36 +455,33 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
 
         def claim_racer(subject, gate):
             connection = sqlite3.connect(database_path, timeout=10)
-            with opened_lock:
-                opened_connections.append(connection)
-            service = SQLiteProjectOnboardingService(
-                unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: connection),
-                role_assignment_reader=self.service._role_reader,
-                acl_manifest=self.service._manifest,
-                clock=lambda: self.current_time,
-                id_factory=next_id,
-                token_factory=lambda: "unused",
-            )
-            gate.wait(timeout=5)
             try:
-                result = service.claim_invitation(
-                    principal=self.principal(subject), invitation_token=invitation["token"],
+                service = SQLiteProjectOnboardingService(
+                    unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: connection),
+                    role_assignment_reader=self.service._role_reader,
+                    acl_manifest=self.service._manifest,
+                    clock=lambda: self.current_time,
+                    id_factory=next_id,
+                    token_factory=lambda: "unused",
                 )
-                return ("SUCCESS", result)
-            except CommandError as error:
-                return (error.code, None)
+                gate.wait(timeout=5)
+                try:
+                    result = service.claim_invitation(
+                        principal=self.principal(subject), invitation_token=invitation["token"],
+                    )
+                    return ("SUCCESS", result)
+                except CommandError as error:
+                    return (error.code, None)
+            finally:
+                connection.close()
 
         gate = threading.Barrier(2)
-        try:
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                futures = [
-                    pool.submit(claim_racer, "race-subject-a", gate),
-                    pool.submit(claim_racer, "race-subject-b", gate),
-                ]
-                outcomes = [future.result(timeout=15) for future in futures]
-        finally:
-            for connection in opened_connections:
-                connection.close()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [
+                pool.submit(claim_racer, "race-subject-a", gate),
+                pool.submit(claim_racer, "race-subject-b", gate),
+            ]
+            outcomes = [future.result(timeout=15) for future in futures]
 
         self.assertEqual(sum(status == "SUCCESS" for status, _ in outcomes), 1, outcomes)
         self.assertEqual(sum(result is not None for _, result in outcomes), 1)
