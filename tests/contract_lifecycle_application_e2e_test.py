@@ -436,6 +436,33 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             (assignment_id,),
         ).fetchone()[1],"Review completed")
 
+    def test_consultant_has_no_implicit_work_or_economic_access(self):
+        user_id, participant_id = uid(730), uid(731)
+        role_id, assignment_id = uid(732), uid(733)
+        self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",(user_id,NOW))
+        self.db.execute("""INSERT INTO project_participants
+            (project_participant_id,project_id,user_id,status,joined_at,left_at)
+            VALUES(?,?,?,'ACTIVE',?,NULL)""",(participant_id,self.project,user_id,NOW))
+        self.db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'CONSULTANT','Consultant')",
+                        (role_id,))
+        self.db.execute("""INSERT INTO project_role_assignments
+            (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+            VALUES(?,?,?,?,NULL,?)""",
+            (assignment_id,participant_id,role_id,"2026-01-01T00:00:00.000000Z",self.founder_user))
+        self.db.commit()
+        actor=ActorContext(user_id)
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),actor,
+            )
+        for name,filters in (
+            ("contract.compensation.summary",{"agreement_id":self.agreement}),
+            ("contract.settlements.list",{"agreement_id":self.agreement}),
+            ("contract.work.consult",{"agreement_id":self.agreement,"work_item_id":self.work_item,"delegation_id":uid(734)}),
+        ):
+            with self.assertRaises(CommandError):
+                self.app.query_endpoint.handle(QueryRequest(name,self.project,filters),actor)
+
     def test_party_role_cannot_be_smuggled_and_non_party_is_denied(self):
         with self.assertRaises(CommandError):
             self.executor(AGREEMENT_CONFIRM, {
