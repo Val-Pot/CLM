@@ -19,6 +19,9 @@ on:
     paths:
       - 'tools/command_layer/**'
       - 'tests/command_layer/**'
+      - 'tests/production_economic_application_contract_test.py'
+      - 'config/acl/**'
+      - 'tests/acl/**'
       - 'tools/mcp_server/**'
       - 'tests/mcp/**'
       - 'docs/mcp_tool_catalog.v1.json'
