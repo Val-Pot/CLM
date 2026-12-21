@@ -408,6 +408,14 @@ class SQLiteProjectOnboardingService:
             ).fetchone()
             if role is None:
                 raise CommandError("INVALID_REQUEST", "target Project role is not in the canonical role catalog")
+            target = context.unit_of_work.execute(
+                """SELECT 1 FROM project_participants
+                    WHERE project_participant_id=? AND project_id=?
+                      AND status='ACTIVE' AND left_at IS NULL""",
+                (participant_id, context.project_id),
+            ).fetchone()
+            if target is None:
+                raise CommandError("NOT_FOUND", "active target Project participant was not found")
             cursor = context.unit_of_work.execute(
                 """UPDATE project_role_assignments SET valid_to=?
                     WHERE project_participant_id=? AND project_role_id=? AND valid_to IS NULL""",
