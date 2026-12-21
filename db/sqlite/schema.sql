@@ -1,0 +1,1708 @@
+-- CLM SQLite schema derived from current MySQL Physical Model specifications.
+-- DRAFT / MODEL_DERIVED. SQLite is a test copy, not a MySQL compatibility proof.
+-- UUID BINARY(16) -> 16-byte BLOB; DATETIME(6)/DATE -> canonical TEXT.
+-- DECIMAL -> canonical decimal TEXT to avoid IEEE-754 loss; no arithmetic via SQLite REAL.
+-- JSON -> TEXT with JSON1 checks; SQLite JSON1 must be available.
+-- Candidate-key parity: scoped association keys and WorkLog→ContributionInput same-participant FK.
+-- All declared FK targets are PK/UNIQUE tuples; FK actions intentionally remain NO ACTION.
+PRAGMA foreign_keys = ON;
+PRAGMA recursive_triggers = ON;
+
+CREATE TABLE IF NOT EXISTS users (
+  user_id BLOB NOT NULL CHECK (user_id IS NULL OR (typeof(user_id)='blob' AND length(user_id)=16)),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  PRIMARY KEY (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS workspaces (
+  workspace_id BLOB NOT NULL CHECK (workspace_id IS NULL OR (typeof(workspace_id)='blob' AND length(workspace_id)=16)),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name)<=200),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  PRIMARY KEY (workspace_id)
+);
+
+CREATE TABLE IF NOT EXISTS workspace_members (
+  workspace_member_id BLOB NOT NULL CHECK (workspace_member_id IS NULL OR (typeof(workspace_member_id)='blob' AND length(workspace_member_id)=16)),
+  workspace_id BLOB NOT NULL CHECK (workspace_id IS NULL OR (typeof(workspace_id)='blob' AND length(workspace_id)=16)),
+  user_id BLOB NOT NULL CHECK (user_id IS NULL OR (typeof(user_id)='blob' AND length(user_id)=16)),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  joined_at TEXT NOT NULL CHECK (joined_at IS NULL OR (length(joined_at)=27 AND joined_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(joined_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(joined_at,1,19))=substr(joined_at,1,19))),
+  left_at TEXT CHECK (left_at IS NULL OR (length(left_at)=27 AND left_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(left_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(left_at,1,19))=substr(left_at,1,19))),
+  PRIMARY KEY (workspace_member_id),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces (workspace_id),
+  FOREIGN KEY (user_id) REFERENCES users (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS workspace_roles (
+  workspace_role_id BLOB NOT NULL CHECK (workspace_role_id IS NULL OR (typeof(workspace_role_id)='blob' AND length(workspace_role_id)=16)),
+  code TEXT COLLATE BINARY NOT NULL CHECK (code IS NULL OR length(code)<=64) CHECK (code IS NULL OR code NOT GLOB '*[^ -~]*'),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name)<=200),
+  description TEXT,
+  PRIMARY KEY (workspace_role_id),
+  UNIQUE (code)
+);
+
+CREATE TABLE IF NOT EXISTS workspace_role_assignments (
+  workspace_role_assignment_id BLOB NOT NULL CHECK (workspace_role_assignment_id IS NULL OR (typeof(workspace_role_assignment_id)='blob' AND length(workspace_role_assignment_id)=16)),
+  workspace_member_id BLOB NOT NULL CHECK (workspace_member_id IS NULL OR (typeof(workspace_member_id)='blob' AND length(workspace_member_id)=16)),
+  workspace_role_id BLOB NOT NULL CHECK (workspace_role_id IS NULL OR (typeof(workspace_role_id)='blob' AND length(workspace_role_id)=16)),
+  valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
+  valid_to TEXT CHECK (valid_to IS NULL OR (length(valid_to)=27 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_to,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_to,1,19))=substr(valid_to,1,19))),
+  assigned_by_user_id BLOB NOT NULL CHECK (assigned_by_user_id IS NULL OR (typeof(assigned_by_user_id)='blob' AND length(assigned_by_user_id)=16)),
+  PRIMARY KEY (workspace_role_assignment_id),
+  FOREIGN KEY (workspace_member_id) REFERENCES workspace_members (workspace_member_id),
+  FOREIGN KEY (workspace_role_id) REFERENCES workspace_roles (workspace_role_id),
+  FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id),
+  CHECK (valid_to IS NULL OR valid_to > valid_from)
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  workspace_id BLOB NOT NULL CHECK (workspace_id IS NULL OR (typeof(workspace_id)='blob' AND length(workspace_id)=16)),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name)<=200),
+  description TEXT,
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  PRIMARY KEY (project_id),
+  UNIQUE (workspace_id, project_id),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces (workspace_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_status_transitions (
+ project_status_transition_id BLOB NOT NULL CHECK(typeof(project_status_transition_id)='blob' AND length(project_status_transition_id)=16),
+ project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+ from_status TEXT COLLATE BINARY CHECK(from_status IS NULL OR from_status IN ('DRAFT','FORMING','ACTIVE','PAUSED','COMPLETED','CANCELLED','ARCHIVED')),
+ to_status TEXT COLLATE BINARY NOT NULL CHECK(to_status IN ('DRAFT','FORMING','ACTIVE','PAUSED','COMPLETED','CANCELLED','ARCHIVED')),
+ changed_by_user_id BLOB NOT NULL CHECK(typeof(changed_by_user_id)='blob' AND length(changed_by_user_id)=16),
+ changed_at TEXT NOT NULL CHECK(length(changed_at)=27 AND changed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+ reason TEXT NOT NULL CHECK(length(trim(reason))>0),
+ project_decision_id BLOB CHECK(project_decision_id IS NULL OR (typeof(project_decision_id)='blob' AND length(project_decision_id)=16)),
+ governance_decision_id BLOB CHECK(governance_decision_id IS NULL OR (typeof(governance_decision_id)='blob' AND length(governance_decision_id)=16)),
+ transition_request_id TEXT COLLATE BINARY,
+ PRIMARY KEY(project_status_transition_id),
+ FOREIGN KEY(project_id) REFERENCES projects(project_id),
+ FOREIGN KEY(changed_by_user_id) REFERENCES users(user_id),
+ UNIQUE(project_id,project_status_transition_id),
+ FOREIGN KEY(project_id,project_decision_id) REFERENCES project_decisions(project_id,project_decision_id),
+ FOREIGN KEY(project_id,governance_decision_id) REFERENCES governance_decisions(project_id,governance_decision_id),
+ CHECK(from_status IS NULL OR from_status<>to_status),
+ CHECK(NOT(project_decision_id IS NOT NULL AND governance_decision_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_project_status_transition_request ON project_status_transitions(project_id,transition_request_id) WHERE transition_request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_project_status_transition_history ON project_status_transitions(project_id,changed_at,project_status_transition_id);
+CREATE TRIGGER IF NOT EXISTS trg_project_status_transitions_no_update BEFORE UPDATE ON project_status_transitions BEGIN SELECT RAISE(ABORT,'project status transition history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_project_status_transitions_no_delete BEFORE DELETE ON project_status_transitions BEGIN SELECT RAISE(ABORT,'project status transition history is immutable'); END;
+
+CREATE TABLE IF NOT EXISTS project_participants (
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  user_id BLOB NOT NULL CHECK (user_id IS NULL OR (typeof(user_id)='blob' AND length(user_id)=16)),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  joined_at TEXT NOT NULL CHECK (joined_at IS NULL OR (length(joined_at)=27 AND joined_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(joined_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(joined_at,1,19))=substr(joined_at,1,19))),
+  left_at TEXT CHECK (left_at IS NULL OR (length(left_at)=27 AND left_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(left_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(left_at,1,19))=substr(left_at,1,19))),
+  PRIMARY KEY (project_participant_id),
+  UNIQUE (project_id, project_participant_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (user_id) REFERENCES users (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_roles (
+  project_role_id BLOB NOT NULL CHECK (project_role_id IS NULL OR (typeof(project_role_id)='blob' AND length(project_role_id)=16)),
+  code TEXT COLLATE BINARY NOT NULL CHECK (code IS NULL OR length(code)<=64) CHECK (code IS NULL OR code NOT GLOB '*[^ -~]*'),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name)<=200),
+  description TEXT,
+  PRIMARY KEY (project_role_id),
+  UNIQUE (code)
+);
+
+CREATE TABLE IF NOT EXISTS project_role_assignments (
+  role_assignment_id BLOB NOT NULL CHECK (role_assignment_id IS NULL OR (typeof(role_assignment_id)='blob' AND length(role_assignment_id)=16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
+  project_role_id BLOB NOT NULL CHECK (project_role_id IS NULL OR (typeof(project_role_id)='blob' AND length(project_role_id)=16)),
+  valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
+  valid_to TEXT CHECK (valid_to IS NULL OR (length(valid_to)=27 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_to,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_to,1,19))=substr(valid_to,1,19))),
+  assigned_by_user_id BLOB CHECK (assigned_by_user_id IS NULL OR (typeof(assigned_by_user_id)='blob' AND length(assigned_by_user_id)=16)),
+  PRIMARY KEY (role_assignment_id),
+  FOREIGN KEY (project_participant_id) REFERENCES project_participants (project_participant_id),
+  FOREIGN KEY (project_role_id) REFERENCES project_roles (project_role_id),
+  FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id),
+  CHECK (valid_to IS NULL OR valid_to > valid_from)
+);
+
+CREATE TABLE IF NOT EXISTS permissions (
+  permission_id BLOB NOT NULL CHECK (permission_id IS NULL OR (typeof(permission_id)='blob' AND length(permission_id)=16)),
+  code TEXT COLLATE BINARY NOT NULL CHECK (code IS NULL OR length(code)<=96) CHECK (code IS NULL OR code NOT GLOB '*[^ -~]*'),
+  description TEXT,
+  scope_type TEXT COLLATE BINARY NOT NULL CHECK (scope_type IN ('WORKSPACE','PROJECT','BOTH')) CHECK (scope_type IS NULL OR scope_type NOT GLOB '*[^ -~]*') CHECK (scope_type IS NULL OR length(scope_type)<=16),
+  PRIMARY KEY (permission_id),
+  UNIQUE (code)
+);
+
+CREATE TABLE IF NOT EXISTS project_role_permissions (
+  project_role_id BLOB NOT NULL CHECK (project_role_id IS NULL OR (typeof(project_role_id)='blob' AND length(project_role_id)=16)),
+  permission_id BLOB NOT NULL CHECK (permission_id IS NULL OR (typeof(permission_id)='blob' AND length(permission_id)=16)),
+  PRIMARY KEY (project_role_id, permission_id),
+  FOREIGN KEY (project_role_id) REFERENCES project_roles (project_role_id),
+  FOREIGN KEY (permission_id) REFERENCES permissions (permission_id)
+);
+
+CREATE TABLE IF NOT EXISTS workspace_role_permissions (
+  workspace_role_id BLOB NOT NULL CHECK (workspace_role_id IS NULL OR (typeof(workspace_role_id)='blob' AND length(workspace_role_id)=16)),
+  permission_id BLOB NOT NULL CHECK (permission_id IS NULL OR (typeof(permission_id)='blob' AND length(permission_id)=16)),
+  PRIMARY KEY (workspace_role_id, permission_id),
+  FOREIGN KEY (workspace_role_id) REFERENCES workspace_roles (workspace_role_id),
+  FOREIGN KEY (permission_id) REFERENCES permissions (permission_id)
+);
+
+CREATE TABLE IF NOT EXISTS delegations (
+  delegation_id BLOB NOT NULL CHECK (delegation_id IS NULL OR (typeof(delegation_id)='blob' AND length(delegation_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  delegator_participant_id BLOB NOT NULL CHECK (delegator_participant_id IS NULL OR (typeof(delegator_participant_id)='blob' AND length(delegator_participant_id)=16)),
+  delegate_user_id BLOB NOT NULL CHECK (delegate_user_id IS NULL OR (typeof(delegate_user_id)='blob' AND length(delegate_user_id)=16)),
+  permission_code TEXT COLLATE BINARY NOT NULL CHECK (permission_code IS NULL OR length(permission_code)<=96) CHECK (permission_code IS NULL OR permission_code NOT GLOB '*[^ -~]*'),
+  object_type TEXT COLLATE BINARY CHECK (object_type IS NULL OR length(object_type)<=64) CHECK (object_type IS NULL OR object_type NOT GLOB '*[^ -~]*'),
+  object_id BLOB CHECK (object_id IS NULL OR (typeof(object_id)='blob' AND length(object_id)=16)),
+  valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
+  valid_to TEXT CHECK (valid_to IS NULL OR (length(valid_to)=27 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_to,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_to,1,19))=substr(valid_to,1,19))),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  revoked_at TEXT CHECK (revoked_at IS NULL OR (length(revoked_at)=27 AND revoked_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(revoked_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(revoked_at,1,19))=substr(revoked_at,1,19))),
+  reason TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  PRIMARY KEY (delegation_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, delegator_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (delegate_user_id) REFERENCES users (user_id),
+  FOREIGN KEY (permission_code) REFERENCES permissions (code),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  CHECK ((object_type IS NULL AND object_id IS NULL) OR (object_type IS NOT NULL AND object_id IS NOT NULL)),
+  CHECK (valid_to IS NULL OR valid_to > valid_from),
+  CHECK (revoked_at IS NULL OR revoked_at >= created_at)
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+  audit_event_id BLOB NOT NULL CHECK (audit_event_id IS NULL OR (typeof(audit_event_id)='blob' AND length(audit_event_id)=16)),
+  workspace_id BLOB CHECK (workspace_id IS NULL OR (typeof(workspace_id)='blob' AND length(workspace_id)=16)),
+  project_id BLOB CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  actor_user_id BLOB NOT NULL CHECK (actor_user_id IS NULL OR (typeof(actor_user_id)='blob' AND length(actor_user_id)=16)),
+  action_code TEXT COLLATE BINARY NOT NULL CHECK (action_code IS NULL OR length(action_code)<=96) CHECK (action_code IS NULL OR action_code NOT GLOB '*[^ -~]*'),
+  object_type TEXT COLLATE BINARY NOT NULL CHECK (object_type IS NULL OR length(object_type)<=64) CHECK (object_type IS NULL OR object_type NOT GLOB '*[^ -~]*'),
+  object_id BLOB NOT NULL CHECK (object_id IS NULL OR (typeof(object_id)='blob' AND length(object_id)=16)),
+  occurred_at TEXT NOT NULL CHECK (occurred_at IS NULL OR (length(occurred_at)=27 AND occurred_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(occurred_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(occurred_at,1,19))=substr(occurred_at,1,19))),
+  result TEXT COLLATE BINARY NOT NULL CHECK (result IS NULL OR length(result)<=24) CHECK (result IS NULL OR result NOT GLOB '*[^ -~]*'),
+  denial_reason TEXT,
+  delegation_id BLOB CHECK (delegation_id IS NULL OR (typeof(delegation_id)='blob' AND length(delegation_id)=16)),
+  context_reference TEXT CHECK (context_reference IS NULL OR length(context_reference)<=255),
+  PRIMARY KEY (audit_event_id),
+  FOREIGN KEY (workspace_id) REFERENCES workspaces (workspace_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (workspace_id, project_id) REFERENCES projects (workspace_id, project_id),
+  FOREIGN KEY (actor_user_id) REFERENCES users (user_id),
+  FOREIGN KEY (delegation_id) REFERENCES delegations (delegation_id),
+  CHECK (delegation_id IS NULL OR project_id IS NOT NULL)
+);
+
+CREATE TABLE IF NOT EXISTS agreements (
+  agreement_id BLOB NOT NULL CHECK (agreement_id IS NULL OR (typeof(agreement_id)='blob' AND length(agreement_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  agreement_type TEXT COLLATE BINARY NOT NULL CHECK (agreement_type IS NULL OR length(agreement_type)<=64) CHECK (agreement_type IS NULL OR agreement_type NOT GLOB '*[^ -~]*'),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  PRIMARY KEY (agreement_id),
+  UNIQUE (project_id, agreement_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS agreement_parties (
+  agreement_party_id BLOB NOT NULL CHECK (agreement_party_id IS NULL OR (typeof(agreement_party_id)='blob' AND length(agreement_party_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  agreement_id BLOB NOT NULL CHECK (agreement_id IS NULL OR (typeof(agreement_id)='blob' AND length(agreement_id)=16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
+  party_role TEXT COLLATE BINARY NOT NULL CHECK (party_role IS NULL OR length(party_role)<=64) CHECK (party_role IS NULL OR party_role NOT GLOB '*[^ -~]*'),
+  PRIMARY KEY (agreement_party_id),
+  FOREIGN KEY (project_id, agreement_id) REFERENCES agreements (project_id, agreement_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  UNIQUE (agreement_id, project_participant_id, party_role)
+);
+
+CREATE TABLE IF NOT EXISTS agreement_versions (
+  agreement_version_id BLOB NOT NULL CHECK (agreement_version_id IS NULL OR (typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16)),
+  agreement_id BLOB NOT NULL CHECK (agreement_id IS NULL OR (typeof(agreement_id)='blob' AND length(agreement_id)=16)),
+  version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=10 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND substr(valid_from,1,4)>='1000' AND date(valid_from,'+0 days')=valid_from)),
+  valid_to TEXT CHECK (valid_to IS NULL OR valid_to>=valid_from) CHECK (valid_to IS NULL OR (length(valid_to)=10 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND substr(valid_to,1,4)>='1000' AND date(valid_to,'+0 days')=valid_to)),
+  raw_agreed_text TEXT NOT NULL,
+  parameterized_agreed_text TEXT NOT NULL,
+  raw_text_hash BLOB CHECK (raw_text_hash IS NULL OR (typeof(raw_text_hash)='blob' AND length(raw_text_hash)<=64)),
+  parameterized_text_hash BLOB CHECK (parameterized_text_hash IS NULL OR (typeof(parameterized_text_hash)='blob' AND length(parameterized_text_hash)<=64)),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  change_reason TEXT,
+  PRIMARY KEY (agreement_version_id),
+  UNIQUE (agreement_id, version_no),
+  UNIQUE (agreement_id, agreement_version_id),
+  FOREIGN KEY (agreement_id) REFERENCES agreements (agreement_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS agreement_terms (
+  agreement_term_id BLOB NOT NULL CHECK (agreement_term_id IS NULL OR (typeof(agreement_term_id)='blob' AND length(agreement_term_id)=16)),
+  agreement_version_id BLOB NOT NULL CHECK (agreement_version_id IS NULL OR (typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16)),
+  term_type TEXT COLLATE BINARY NOT NULL CHECK (term_type IS NULL OR length(term_type)<=64) CHECK (term_type IS NULL OR term_type NOT GLOB '*[^ -~]*'),
+  rate_amount TEXT,
+  currency_code TEXT COLLATE BINARY CHECK (currency_code IS NULL OR (length(currency_code)=3 AND currency_code GLOB '[A-Z][A-Z][A-Z]')) CHECK (currency_code IS NULL OR currency_code NOT GLOB '*[^ -~]*') CHECK (currency_code IS NULL OR length(currency_code)<=3),
+  risk_coefficient TEXT,
+  unit TEXT COLLATE BINARY CHECK (unit IS NULL OR length(unit)<=64) CHECK (unit IS NULL OR unit NOT GLOB '*[^ -~]*'),
+  parameters TEXT CHECK (parameters IS NULL OR (json_valid(parameters) AND json_type(parameters)='object')),
+  description TEXT,
+  PRIMARY KEY (agreement_term_id),
+  FOREIGN KEY (agreement_version_id) REFERENCES agreement_versions (agreement_version_id),
+  CHECK ((term_type='HOURLY_RATE' AND rate_amount IS NOT NULL AND currency_code IS NOT NULL AND risk_coefficient IS NULL) OR (term_type='RISK_COEFFICIENT' AND risk_coefficient IS NOT NULL AND rate_amount IS NULL AND currency_code IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS contribution_types (
+  contribution_type_id BLOB NOT NULL CHECK (contribution_type_id IS NULL OR (typeof(contribution_type_id)='blob' AND length(contribution_type_id)=16)),
+  code TEXT COLLATE BINARY NOT NULL CHECK (code IS NULL OR length(code)<=64) CHECK (code IS NULL OR code NOT GLOB '*[^ -~]*'),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name)<=200),
+  description TEXT,
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  PRIMARY KEY (contribution_type_id),
+  UNIQUE (code)
+);
+
+CREATE TABLE IF NOT EXISTS agreement_contribution_rules (
+  agreement_contribution_rule_id BLOB NOT NULL CHECK (agreement_contribution_rule_id IS NULL OR (typeof(agreement_contribution_rule_id)='blob' AND length(agreement_contribution_rule_id)=16)),
+  agreement_version_id BLOB NOT NULL CHECK (agreement_version_id IS NULL OR (typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16)),
+  contribution_type_id BLOB NOT NULL CHECK (contribution_type_id IS NULL OR (typeof(contribution_type_id)='blob' AND length(contribution_type_id)=16)),
+  method_version_id BLOB CHECK (method_version_id IS NULL OR (typeof(method_version_id)='blob' AND length(method_version_id)=16)),
+  measurement_required INTEGER NOT NULL CHECK (measurement_required IN (0,1)),
+  acceptance_required INTEGER NOT NULL CHECK (acceptance_required IN (0,1)),
+  valuation_required INTEGER NOT NULL CHECK (valuation_required IN (0,1)),
+  shared_result_allocation_required INTEGER NOT NULL DEFAULT 0 CHECK (shared_result_allocation_required IN (0,1)),
+  allocation_unit_or_currency TEXT COLLATE BINARY CHECK (allocation_unit_or_currency IS NULL OR (length(allocation_unit_or_currency)<=64 AND allocation_unit_or_currency NOT GLOB '*[^ -~]*')),
+  allocation_value_role TEXT COLLATE BINARY CHECK (allocation_value_role IS NULL OR (length(allocation_value_role)<=64 AND allocation_value_role NOT GLOB '*[^ -~]*')),
+  full_allocation_required INTEGER NOT NULL DEFAULT 0 CHECK (full_allocation_required IN (0,1)),
+  rule_parameters TEXT CHECK (rule_parameters IS NULL OR (json_valid(rule_parameters) AND json_type(rule_parameters)='object')),
+  PRIMARY KEY (agreement_contribution_rule_id),
+  FOREIGN KEY (agreement_version_id) REFERENCES agreement_versions (agreement_version_id),
+  FOREIGN KEY (contribution_type_id) REFERENCES contribution_types (contribution_type_id),
+  FOREIGN KEY (method_version_id) REFERENCES method_versions (method_version_id),
+  UNIQUE (agreement_version_id, contribution_type_id),
+  UNIQUE (agreement_version_id, agreement_contribution_rule_id),
+  CHECK (measurement_required=0 OR method_version_id IS NOT NULL),
+  CHECK ((shared_result_allocation_required=0 AND allocation_unit_or_currency IS NULL AND allocation_value_role IS NULL AND full_allocation_required=0)
+      OR (shared_result_allocation_required=1 AND allocation_unit_or_currency IS NOT NULL AND allocation_value_role IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS contribution_inputs (
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
+  agreement_contribution_rule_id BLOB CHECK (agreement_contribution_rule_id IS NULL OR (typeof(agreement_contribution_rule_id)='blob' AND length(agreement_contribution_rule_id)=16)),
+  contribution_type_id BLOB NOT NULL CHECK (contribution_type_id IS NULL OR (typeof(contribution_type_id)='blob' AND length(contribution_type_id)=16)),
+  input_kind TEXT COLLATE BINARY NOT NULL CHECK (input_kind IS NULL OR length(input_kind)<=64) CHECK (input_kind IS NULL OR input_kind NOT GLOB '*[^ -~]*'),
+  description TEXT,
+  occurred_at TEXT CHECK (occurred_at IS NULL OR (length(occurred_at)=27 AND occurred_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(occurred_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(occurred_at,1,19))=substr(occurred_at,1,19))),
+  submitted_at TEXT NOT NULL CHECK (submitted_at IS NULL OR (length(submitted_at)=27 AND submitted_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(submitted_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(submitted_at,1,19))=substr(submitted_at,1,19))),
+  submitted_by_user_id BLOB NOT NULL CHECK (submitted_by_user_id IS NULL OR (typeof(submitted_by_user_id)='blob' AND length(submitted_by_user_id)=16)),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  parameters_json TEXT NOT NULL CHECK (parameters_json IS NULL OR (json_valid(parameters_json) AND json_type(parameters_json)='object')),
+  PRIMARY KEY (contribution_input_id),
+  UNIQUE (project_id, contribution_input_id),
+  UNIQUE (project_participant_id, contribution_input_id),
+  UNIQUE (project_id, contribution_input_id, project_participant_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (agreement_contribution_rule_id) REFERENCES agreement_contribution_rules (agreement_contribution_rule_id),
+  FOREIGN KEY (contribution_type_id) REFERENCES contribution_types (contribution_type_id),
+  FOREIGN KEY (submitted_by_user_id) REFERENCES users (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS value_roles (
+  value_role TEXT COLLATE BINARY NOT NULL,
+  dimension_kind TEXT COLLATE BINARY NOT NULL CHECK (dimension_kind IN ('TIME','QUANTITY','CURRENCY')),
+  description TEXT NOT NULL,
+  PRIMARY KEY (value_role)
+);
+
+INSERT OR IGNORE INTO value_roles(value_role,dimension_kind,description) VALUES
+  ('EFFORT','TIME','Elapsed working time'),
+  ('QUANTITY','QUANTITY','Count of output objects or units'),
+  ('CONTRACTUAL_VALUE','CURRENCY','Agreed contractual value of a result'),
+  ('MONETARY_AMOUNT','CURRENCY','Actual monetary amount, expense or charge');
+
+CREATE TABLE IF NOT EXISTS unit_codes (
+  unit_code TEXT COLLATE BINARY NOT NULL,
+  dimension_kind TEXT COLLATE BINARY NOT NULL CHECK (dimension_kind IN ('TIME','QUANTITY','CURRENCY')),
+  is_currency INTEGER NOT NULL CHECK (is_currency IN (0,1)),
+  description TEXT NOT NULL,
+  PRIMARY KEY (unit_code),
+  CHECK ((dimension_kind='CURRENCY' AND is_currency=1) OR
+         (dimension_kind<>'CURRENCY' AND is_currency=0))
+);
+
+INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES
+  ('MIN','TIME',0,'Minute'),
+  ('HOUR','TIME',0,'Hour'),
+  ('UNIT','QUANTITY',0,'Counted unit'),
+  ('MAD','CURRENCY',1,'Moroccan dirham'),
+  ('EUR','CURRENCY',1,'Euro'),
+  ('USD','CURRENCY',1,'US dollar'),
+  ('RUB','CURRENCY',1,'Russian ruble');
+
+-- SQLite CI/reference append-only binding between an immutable Input and a rule.
+CREATE TABLE IF NOT EXISTS contribution_input_rule_assignments (
+  contribution_input_rule_assignment_id BLOB NOT NULL CHECK(typeof(contribution_input_rule_assignment_id)='blob' AND length(contribution_input_rule_assignment_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  contribution_input_id BLOB NOT NULL CHECK(typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16),
+  agreement_contribution_rule_id BLOB NOT NULL CHECK(typeof(agreement_contribution_rule_id)='blob' AND length(agreement_contribution_rule_id)=16),
+  supersedes_assignment_id BLOB CHECK(supersedes_assignment_id IS NULL OR (typeof(supersedes_assignment_id)='blob' AND length(supersedes_assignment_id)=16)),
+  assigned_by_user_id BLOB NOT NULL CHECK(typeof(assigned_by_user_id)='blob' AND length(assigned_by_user_id)=16),
+  assigned_at TEXT NOT NULL CHECK(length(assigned_at)=27 AND assigned_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  reason TEXT NOT NULL CHECK(length(trim(reason))>0),
+  PRIMARY KEY(contribution_input_rule_assignment_id),
+  UNIQUE(project_id,contribution_input_id,contribution_input_rule_assignment_id),
+  UNIQUE(supersedes_assignment_id),
+  FOREIGN KEY(project_id,contribution_input_id) REFERENCES contribution_inputs(project_id,contribution_input_id),
+  FOREIGN KEY(agreement_contribution_rule_id) REFERENCES agreement_contribution_rules(agreement_contribution_rule_id),
+  FOREIGN KEY(supersedes_assignment_id) REFERENCES contribution_input_rule_assignments(contribution_input_rule_assignment_id),
+  FOREIGN KEY(assigned_by_user_id) REFERENCES users(user_id)
+);
+CREATE INDEX IF NOT EXISTS ix_input_rule_assignment_current
+  ON contribution_input_rule_assignments(project_id,contribution_input_id,assigned_at);
+CREATE TRIGGER IF NOT EXISTS trg_input_rule_assignment_no_update
+  BEFORE UPDATE ON contribution_input_rule_assignments
+  BEGIN SELECT RAISE(ABORT,'ContributionInput rule assignment history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_input_rule_assignment_no_delete
+  BEFORE DELETE ON contribution_input_rule_assignments
+  BEGIN SELECT RAISE(ABORT,'ContributionInput rule assignment history is immutable'); END;
+
+CREATE TABLE IF NOT EXISTS contribution_input_values (
+  contribution_input_value_id BLOB NOT NULL CHECK (contribution_input_value_id IS NULL OR (typeof(contribution_input_value_id)='blob' AND length(contribution_input_value_id)=16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16)),
+  value TEXT NOT NULL,
+  unit TEXT COLLATE BINARY CHECK (unit IS NULL OR (length(unit)<=64 AND unit NOT GLOB '*[^ -~]*')),
+  value_role TEXT COLLATE BINARY NOT NULL CHECK (value_role IS NULL OR length(value_role)<=64) CHECK (value_role IS NULL OR value_role NOT GLOB '*[^ -~]*'),
+  currency_code TEXT COLLATE BINARY CHECK (currency_code IS NULL OR (length(currency_code)=3 AND currency_code GLOB '[A-Z][A-Z][A-Z]')) CHECK (currency_code IS NULL OR currency_code NOT GLOB '*[^ -~]*') CHECK (currency_code IS NULL OR length(currency_code)<=3),
+  PRIMARY KEY (contribution_input_value_id),
+  UNIQUE (contribution_input_id, contribution_input_value_id),
+  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
+  FOREIGN KEY (value_role) REFERENCES value_roles (value_role),
+  FOREIGN KEY (unit) REFERENCES unit_codes (unit_code),
+  FOREIGN KEY (currency_code) REFERENCES unit_codes (unit_code),
+  CHECK ((unit IS NULL AND currency_code IS NOT NULL) OR
+         (unit IS NOT NULL AND currency_code IS NULL))
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_contribution_input_values_domain_insert
+BEFORE INSERT ON contribution_input_values
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM value_roles vr
+  JOIN unit_codes uc ON uc.unit_code=COALESCE(NEW.unit,NEW.currency_code)
+  WHERE vr.value_role=NEW.value_role
+    AND vr.dimension_kind=uc.dimension_kind
+    AND ((vr.dimension_kind='CURRENCY' AND NEW.unit IS NULL AND NEW.currency_code IS NOT NULL AND uc.is_currency=1)
+      OR (vr.dimension_kind<>'CURRENCY' AND NEW.unit IS NOT NULL AND NEW.currency_code IS NULL AND uc.is_currency=0))
+)
+BEGIN
+  SELECT RAISE(ABORT,'invalid ContributionInputValue role/unit/currency domain');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_contribution_input_values_domain_update
+BEFORE UPDATE OF value_role,unit,currency_code ON contribution_input_values
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM value_roles vr
+  JOIN unit_codes uc ON uc.unit_code=COALESCE(NEW.unit,NEW.currency_code)
+  WHERE vr.value_role=NEW.value_role
+    AND vr.dimension_kind=uc.dimension_kind
+    AND ((vr.dimension_kind='CURRENCY' AND NEW.unit IS NULL AND NEW.currency_code IS NOT NULL AND uc.is_currency=1)
+      OR (vr.dimension_kind<>'CURRENCY' AND NEW.unit IS NOT NULL AND NEW.currency_code IS NULL AND uc.is_currency=0))
+)
+BEGIN
+  SELECT RAISE(ABORT,'invalid ContributionInputValue role/unit/currency domain');
+END;
+
+CREATE TABLE IF NOT EXISTS measurement_methods (
+  measurement_method_id BLOB NOT NULL CHECK (measurement_method_id IS NULL OR (typeof(measurement_method_id)='blob' AND length(measurement_method_id)=16)),
+  code TEXT COLLATE BINARY NOT NULL CHECK (code IS NULL OR length(code)<=64) CHECK (code IS NULL OR code NOT GLOB '*[^ -~]*'),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name)<=200),
+  description TEXT,
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  PRIMARY KEY (measurement_method_id),
+  UNIQUE (code)
+);
+
+CREATE TABLE IF NOT EXISTS method_versions (
+  method_version_id BLOB NOT NULL CHECK (method_version_id IS NULL OR (typeof(method_version_id)='blob' AND length(method_version_id)=16)),
+  measurement_method_id BLOB NOT NULL CHECK (measurement_method_id IS NULL OR (typeof(measurement_method_id)='blob' AND length(measurement_method_id)=16)),
+  version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  definition TEXT NOT NULL,
+  valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=10 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND substr(valid_from,1,4)>='1000' AND date(valid_from,'+0 days')=valid_from)),
+  valid_to TEXT CHECK (valid_to IS NULL OR valid_to>valid_from) CHECK (valid_to IS NULL OR (length(valid_to)=10 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND substr(valid_to,1,4)>='1000' AND date(valid_to,'+0 days')=valid_to)),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  PRIMARY KEY (method_version_id),
+  UNIQUE (measurement_method_id, version_no),
+  FOREIGN KEY (measurement_method_id) REFERENCES measurement_methods (measurement_method_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS measurement_records (
+  measurement_record_id BLOB NOT NULL CHECK (measurement_record_id IS NULL OR (typeof(measurement_record_id)='blob' AND length(measurement_record_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16)),
+  method_version_id BLOB NOT NULL CHECK (method_version_id IS NULL OR (typeof(method_version_id)='blob' AND length(method_version_id)=16)),
+  measured_value TEXT NOT NULL,
+  unit TEXT COLLATE BINARY NOT NULL CHECK (unit IS NULL OR length(unit)<=64) CHECK (unit IS NULL OR unit NOT GLOB '*[^ -~]*'),
+  measured_at TEXT NOT NULL CHECK (measured_at IS NULL OR (length(measured_at)=27 AND measured_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(measured_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(measured_at,1,19))=substr(measured_at,1,19))),
+  recorded_at TEXT NOT NULL CHECK (recorded_at IS NULL OR (length(recorded_at)=27 AND recorded_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(recorded_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(recorded_at,1,19))=substr(recorded_at,1,19))),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  supersedes_measurement_record_id BLOB CHECK (supersedes_measurement_record_id IS NULL OR (typeof(supersedes_measurement_record_id)='blob' AND length(supersedes_measurement_record_id)=16)),
+  PRIMARY KEY (measurement_record_id),
+  UNIQUE (project_id, measurement_record_id),
+  UNIQUE (contribution_input_id, measurement_record_id),
+  UNIQUE (supersedes_measurement_record_id),
+  CHECK (supersedes_measurement_record_id IS NULL OR supersedes_measurement_record_id<>measurement_record_id),
+  FOREIGN KEY (project_id, contribution_input_id) REFERENCES contribution_inputs (project_id, contribution_input_id),
+  FOREIGN KEY (contribution_input_id, supersedes_measurement_record_id) REFERENCES measurement_records (contribution_input_id, measurement_record_id),
+  FOREIGN KEY (method_version_id) REFERENCES method_versions (method_version_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS work_items (
+  work_item_id BLOB NOT NULL CHECK (work_item_id IS NULL OR (typeof(work_item_id)='blob' AND length(work_item_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  title TEXT NOT NULL CHECK (title IS NULL OR length(title)<=200),
+  description TEXT,
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=32) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  PRIMARY KEY (work_item_id),
+  UNIQUE (project_id, work_item_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS shared_result_allocations (
+  shared_result_allocation_id BLOB NOT NULL CHECK (typeof(shared_result_allocation_id)='blob' AND length(shared_result_allocation_id)=16),
+  project_id BLOB NOT NULL CHECK (typeof(project_id)='blob' AND length(project_id)=16),
+  work_item_id BLOB NOT NULL CHECK (typeof(work_item_id)='blob' AND length(work_item_id)=16),
+  agreement_version_id BLOB NOT NULL CHECK (typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  agreement_contribution_rule_id BLOB NOT NULL CHECK (typeof(agreement_contribution_rule_id)='blob' AND length(agreement_contribution_rule_id)=16),
+  allocation_version_no INTEGER NOT NULL CHECK (allocation_version_no>0 AND allocation_version_no<=4294967295),
+  total_value TEXT NOT NULL CHECK (length(total_value)>0),
+  unit_or_currency TEXT COLLATE BINARY NOT NULL CHECK (length(unit_or_currency)>0 AND length(unit_or_currency)<=64 AND unit_or_currency NOT GLOB '*[^ -~]*'),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IN ('DRAFT','CONFIRMED','SUPERSEDED','WITHDRAWN')),
+  created_by_user_id BLOB NOT NULL CHECK (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  confirmed_at TEXT CHECK (confirmed_at IS NULL OR (length(confirmed_at)=27 AND confirmed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z')),
+  reason TEXT NOT NULL CHECK (length(trim(reason))>0),
+  supersedes_allocation_id BLOB CHECK (supersedes_allocation_id IS NULL OR (typeof(supersedes_allocation_id)='blob' AND length(supersedes_allocation_id)=16)),
+  PRIMARY KEY (shared_result_allocation_id),
+  UNIQUE (project_id, shared_result_allocation_id),
+  UNIQUE (project_id, work_item_id, allocation_version_no),
+  UNIQUE (supersedes_allocation_id),
+  FOREIGN KEY (project_id, work_item_id) REFERENCES work_items (project_id, work_item_id),
+  FOREIGN KEY (agreement_version_id, agreement_contribution_rule_id) REFERENCES agreement_contribution_rules (agreement_version_id, agreement_contribution_rule_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  FOREIGN KEY (project_id, supersedes_allocation_id) REFERENCES shared_result_allocations (project_id, shared_result_allocation_id),
+  CHECK (supersedes_allocation_id IS NULL OR supersedes_allocation_id<>shared_result_allocation_id),
+  CHECK ((status='CONFIRMED' AND confirmed_at IS NOT NULL) OR (status<>'CONFIRMED' AND confirmed_at IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_shared_result_allocation_one_confirmed
+  ON shared_result_allocations(project_id,work_item_id) WHERE status='CONFIRMED';
+
+CREATE TABLE IF NOT EXISTS shared_result_allocation_lines (
+  shared_result_allocation_line_id BLOB NOT NULL CHECK (typeof(shared_result_allocation_line_id)='blob' AND length(shared_result_allocation_line_id)=16),
+  project_id BLOB NOT NULL CHECK (typeof(project_id)='blob' AND length(project_id)=16),
+  shared_result_allocation_id BLOB NOT NULL CHECK (typeof(shared_result_allocation_id)='blob' AND length(shared_result_allocation_id)=16),
+  project_participant_id BLOB NOT NULL CHECK (typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  contribution_input_id BLOB NOT NULL CHECK (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16),
+  contribution_input_value_id BLOB NOT NULL CHECK (typeof(contribution_input_value_id)='blob' AND length(contribution_input_value_id)=16),
+  allocated_value TEXT NOT NULL CHECK (length(allocated_value)>0),
+  unit_or_currency TEXT COLLATE BINARY NOT NULL CHECK (length(unit_or_currency)>0 AND length(unit_or_currency)<=64 AND unit_or_currency NOT GLOB '*[^ -~]*'),
+  rationale TEXT NOT NULL CHECK (length(trim(rationale))>0),
+  PRIMARY KEY (shared_result_allocation_line_id),
+  UNIQUE (shared_result_allocation_id,contribution_input_id),
+  UNIQUE (contribution_input_id,shared_result_allocation_line_id),
+  FOREIGN KEY (project_id,shared_result_allocation_id) REFERENCES shared_result_allocations(project_id,shared_result_allocation_id),
+  FOREIGN KEY (project_id,project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
+  FOREIGN KEY (project_id,contribution_input_id,project_participant_id) REFERENCES contribution_inputs(project_id,contribution_input_id,project_participant_id),
+  FOREIGN KEY (contribution_input_id,contribution_input_value_id) REFERENCES contribution_input_values(contribution_input_id,contribution_input_value_id)
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_rule_insert
+BEFORE INSERT ON shared_result_allocations
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1 FROM agreement_contribution_rules r
+  WHERE r.agreement_version_id=NEW.agreement_version_id
+    AND r.agreement_contribution_rule_id=NEW.agreement_contribution_rule_id
+    AND r.shared_result_allocation_required=1
+    AND r.allocation_unit_or_currency=NEW.unit_or_currency
+)
+BEGIN SELECT RAISE(ABORT,'allocation must use an enabled matching agreement rule and dimension'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_rule_update
+BEFORE UPDATE OF agreement_version_id,agreement_contribution_rule_id,unit_or_currency,project_id,work_item_id ON shared_result_allocations
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1 FROM agreement_contribution_rules r
+  WHERE r.agreement_version_id=NEW.agreement_version_id
+    AND r.agreement_contribution_rule_id=NEW.agreement_contribution_rule_id
+    AND r.shared_result_allocation_required=1
+    AND r.allocation_unit_or_currency=NEW.unit_or_currency
+)
+BEGIN SELECT RAISE(ABORT,'allocation must use an enabled matching agreement rule and dimension'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_line_domain_insert
+BEFORE INSERT ON shared_result_allocation_lines
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM shared_result_allocations a
+  JOIN agreement_contribution_rules r ON r.agreement_version_id=a.agreement_version_id
+    AND r.agreement_contribution_rule_id=a.agreement_contribution_rule_id
+  JOIN contribution_inputs ci ON ci.contribution_input_id=NEW.contribution_input_id
+  JOIN contribution_input_values iv ON iv.contribution_input_id=ci.contribution_input_id
+    AND iv.contribution_input_value_id=NEW.contribution_input_value_id
+  WHERE a.shared_result_allocation_id=NEW.shared_result_allocation_id
+    AND a.project_id=NEW.project_id
+    AND a.status='DRAFT'
+    AND ci.project_id=NEW.project_id
+    AND ci.project_participant_id=NEW.project_participant_id
+    AND ci.agreement_contribution_rule_id=a.agreement_contribution_rule_id
+    AND iv.value_role=r.allocation_value_role
+    AND COALESCE(iv.unit,iv.currency_code)=NEW.unit_or_currency
+    AND a.unit_or_currency=NEW.unit_or_currency
+)
+BEGIN SELECT RAISE(ABORT,'allocation line source, participant, rule or dimension mismatch'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_line_domain_update
+BEFORE UPDATE ON shared_result_allocation_lines
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM shared_result_allocations a
+  JOIN agreement_contribution_rules r ON r.agreement_version_id=a.agreement_version_id
+    AND r.agreement_contribution_rule_id=a.agreement_contribution_rule_id
+  JOIN contribution_inputs ci ON ci.contribution_input_id=NEW.contribution_input_id
+  JOIN contribution_input_values iv ON iv.contribution_input_id=ci.contribution_input_id
+    AND iv.contribution_input_value_id=NEW.contribution_input_value_id
+  WHERE a.shared_result_allocation_id=NEW.shared_result_allocation_id
+    AND a.project_id=NEW.project_id
+    AND a.status='DRAFT'
+    AND ci.project_id=NEW.project_id
+    AND ci.project_participant_id=NEW.project_participant_id
+    AND ci.agreement_contribution_rule_id=a.agreement_contribution_rule_id
+    AND iv.value_role=r.allocation_value_role
+    AND COALESCE(iv.unit,iv.currency_code)=NEW.unit_or_currency
+    AND a.unit_or_currency=NEW.unit_or_currency
+)
+BEGIN SELECT RAISE(ABORT,'allocation line source, participant, rule or dimension mismatch'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_status_transition
+BEFORE UPDATE OF status ON shared_result_allocations
+FOR EACH ROW
+WHEN NOT (
+  (OLD.status='DRAFT' AND NEW.status IN ('DRAFT','CONFIRMED','WITHDRAWN'))
+  OR (OLD.status='CONFIRMED' AND NEW.status IN ('SUPERSEDED','WITHDRAWN'))
+  OR (OLD.status IN ('SUPERSEDED','WITHDRAWN') AND NEW.status=OLD.status)
+)
+BEGIN SELECT RAISE(ABORT,'invalid Allocation lifecycle transition'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_confirmed_immutable
+BEFORE UPDATE ON shared_result_allocations
+FOR EACH ROW
+WHEN OLD.status IN ('CONFIRMED','SUPERSEDED','WITHDRAWN')
+ AND NOT (OLD.status='CONFIRMED' AND NEW.status IN ('SUPERSEDED','WITHDRAWN')
+   AND NEW.shared_result_allocation_id=OLD.shared_result_allocation_id
+   AND NEW.project_id=OLD.project_id AND NEW.work_item_id=OLD.work_item_id
+   AND NEW.agreement_version_id=OLD.agreement_version_id
+   AND NEW.agreement_contribution_rule_id=OLD.agreement_contribution_rule_id
+   AND NEW.allocation_version_no=OLD.allocation_version_no
+   AND NEW.total_value=OLD.total_value AND NEW.unit_or_currency=OLD.unit_or_currency
+   AND NEW.created_by_user_id=OLD.created_by_user_id AND NEW.created_at=OLD.created_at
+   AND NEW.reason=OLD.reason AND NEW.supersedes_allocation_id IS OLD.supersedes_allocation_id
+   AND NEW.confirmed_at=OLD.confirmed_at)
+BEGIN SELECT RAISE(ABORT,'confirmed allocation history is immutable except lifecycle status'); END;
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_no_delete
+BEFORE DELETE ON shared_result_allocations
+FOR EACH ROW WHEN OLD.status<>'DRAFT'
+BEGIN SELECT RAISE(ABORT,'effective allocation history cannot be deleted'); END;
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_line_confirmed_immutable
+BEFORE UPDATE ON shared_result_allocation_lines
+FOR EACH ROW WHEN EXISTS (SELECT 1 FROM shared_result_allocations a WHERE a.shared_result_allocation_id=OLD.shared_result_allocation_id AND a.status<>'DRAFT')
+BEGIN SELECT RAISE(ABORT,'confirmed allocation lines are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_shared_result_allocation_line_no_delete
+BEFORE DELETE ON shared_result_allocation_lines
+FOR EACH ROW WHEN EXISTS (SELECT 1 FROM shared_result_allocations a WHERE a.shared_result_allocation_id=OLD.shared_result_allocation_id AND a.status<>'DRAFT')
+BEGIN SELECT RAISE(ABORT,'confirmed allocation lines cannot be deleted'); END;
+
+CREATE TABLE IF NOT EXISTS work_logs (
+  work_log_id BLOB NOT NULL CHECK (work_log_id IS NULL OR (typeof(work_log_id)='blob' AND length(work_log_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  work_item_id BLOB CHECK (work_item_id IS NULL OR (typeof(work_item_id)='blob' AND length(work_item_id)=16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
+  contribution_input_id BLOB CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16)),
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  started_at TEXT NOT NULL CHECK (started_at IS NULL OR (length(started_at)=27 AND started_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(started_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(started_at,1,19))=substr(started_at,1,19))),
+  ended_at TEXT CHECK (ended_at IS NULL OR (length(ended_at)=27 AND ended_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(ended_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(ended_at,1,19))=substr(ended_at,1,19))),
+  quantity TEXT,
+  unit TEXT COLLATE BINARY CHECK (unit IS NULL OR length(unit)<=64) CHECK (unit IS NULL OR unit NOT GLOB '*[^ -~]*'),
+  description TEXT,
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IN ('ACTIVE','CANCELLED','SUPERSEDED')) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*') CHECK (status IS NULL OR length(status)<=32),
+  PRIMARY KEY (work_log_id),
+  UNIQUE (project_id, work_log_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, work_item_id) REFERENCES work_items (project_id, work_item_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (project_participant_id, contribution_input_id) REFERENCES contribution_inputs (project_participant_id, contribution_input_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  CHECK (ended_at IS NULL OR ended_at >= started_at),
+  CHECK (quantity IS NULL OR unit IS NOT NULL)
+);
+
+CREATE TABLE IF NOT EXISTS work_log_measurements (
+  work_log_measurement_id BLOB NOT NULL CHECK (work_log_measurement_id IS NULL OR (typeof(work_log_measurement_id)='blob' AND length(work_log_measurement_id)=16)),
+  work_log_id BLOB NOT NULL CHECK (work_log_id IS NULL OR (typeof(work_log_id)='blob' AND length(work_log_id)=16)),
+  measurement_record_id BLOB NOT NULL CHECK (measurement_record_id IS NULL OR (typeof(measurement_record_id)='blob' AND length(measurement_record_id)=16)),
+  included_quantity TEXT,
+  PRIMARY KEY (work_log_measurement_id),
+  UNIQUE (work_log_id, measurement_record_id),
+  FOREIGN KEY (work_log_id) REFERENCES work_logs (work_log_id),
+  FOREIGN KEY (measurement_record_id) REFERENCES measurement_records (measurement_record_id),
+  CHECK (included_quantity IS NULL OR CAST(included_quantity AS NUMERIC) > 0)
+);
+
+CREATE TABLE IF NOT EXISTS work_log_revisions (
+  work_log_revision_id BLOB NOT NULL CHECK (work_log_revision_id IS NULL OR (typeof(work_log_revision_id)='blob' AND length(work_log_revision_id)=16)),
+  work_log_id BLOB NOT NULL CHECK (work_log_id IS NULL OR (typeof(work_log_id)='blob' AND length(work_log_id)=16)),
+  previous_values TEXT NOT NULL CHECK (previous_values IS NULL OR (json_valid(previous_values) AND json_type(previous_values)='object')),
+  changed_by_user_id BLOB NOT NULL CHECK (changed_by_user_id IS NULL OR (typeof(changed_by_user_id)='blob' AND length(changed_by_user_id)=16)),
+  changed_at TEXT NOT NULL CHECK (changed_at IS NULL OR (length(changed_at)=27 AND changed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(changed_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(changed_at,1,19))=substr(changed_at,1,19))),
+  reason TEXT NOT NULL,
+  change_type TEXT COLLATE BINARY NOT NULL CHECK (change_type IN ('UPDATE','CANCEL')) CHECK (change_type IS NULL OR change_type NOT GLOB '*[^ -~]*') CHECK (change_type IS NULL OR length(change_type)<=16),
+  PRIMARY KEY (work_log_revision_id),
+  FOREIGN KEY (work_log_id) REFERENCES work_logs (work_log_id),
+  FOREIGN KEY (changed_by_user_id) REFERENCES users (user_id)
+);
+
+CREATE TABLE IF NOT EXISTS work_log_corrections (
+  work_log_correction_id BLOB NOT NULL CHECK (work_log_correction_id IS NULL OR (typeof(work_log_correction_id)='blob' AND length(work_log_correction_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  source_work_log_id BLOB NOT NULL CHECK (source_work_log_id IS NULL OR (typeof(source_work_log_id)='blob' AND length(source_work_log_id)=16)),
+  replacement_work_log_id BLOB CHECK (replacement_work_log_id IS NULL OR (typeof(replacement_work_log_id)='blob' AND length(replacement_work_log_id)=16)),
+  correction_type TEXT COLLATE BINARY NOT NULL CHECK (correction_type IS NULL OR length(correction_type)<=16) CHECK (correction_type IS NULL OR correction_type NOT GLOB '*[^ -~]*'),
+  reason TEXT NOT NULL,
+  corrected_by_user_id BLOB NOT NULL CHECK (corrected_by_user_id IS NULL OR (typeof(corrected_by_user_id)='blob' AND length(corrected_by_user_id)=16)),
+  corrected_at TEXT NOT NULL CHECK (corrected_at IS NULL OR (length(corrected_at)=27 AND corrected_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(corrected_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(corrected_at,1,19))=substr(corrected_at,1,19))),
+  downstream_review_status TEXT COLLATE BINARY NOT NULL CHECK (downstream_review_status IS NULL OR length(downstream_review_status)<=32) CHECK (downstream_review_status IS NULL OR downstream_review_status NOT GLOB '*[^ -~]*'),
+  reviewed_by_user_id BLOB CHECK (reviewed_by_user_id IS NULL OR (typeof(reviewed_by_user_id)='blob' AND length(reviewed_by_user_id)=16)),
+  reviewed_at TEXT CHECK (reviewed_at IS NULL OR (length(reviewed_at)=27 AND reviewed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(reviewed_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(reviewed_at,1,19))=substr(reviewed_at,1,19))),
+  PRIMARY KEY (work_log_correction_id),
+  UNIQUE (project_id, work_log_correction_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, source_work_log_id) REFERENCES work_logs (project_id, work_log_id),
+  FOREIGN KEY (project_id, replacement_work_log_id) REFERENCES work_logs (project_id, work_log_id),
+  FOREIGN KEY (corrected_by_user_id) REFERENCES users (user_id),
+  FOREIGN KEY (reviewed_by_user_id) REFERENCES users (user_id),
+  UNIQUE (source_work_log_id),
+  UNIQUE (replacement_work_log_id),
+  CHECK ((correction_type='REPLACE' AND replacement_work_log_id IS NOT NULL) OR
+         (correction_type='CANCEL' AND replacement_work_log_id IS NULL)),
+  CHECK (downstream_review_status IN
+         ('NOT_APPLICABLE','PENDING','IN_PROGRESS','COMPLETED','NO_CHANGE_REQUIRED')),
+  CHECK ((reviewed_by_user_id IS NULL AND reviewed_at IS NULL) OR
+         (reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL)),
+  CHECK (downstream_review_status NOT IN ('COMPLETED','NO_CHANGE_REQUIRED') OR
+         (reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL)),
+  CHECK (downstream_review_status <> 'NOT_APPLICABLE' OR
+         (reviewed_by_user_id IS NULL AND reviewed_at IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS work_log_correction_review_items (
+  work_log_correction_review_item_id BLOB NOT NULL CHECK (work_log_correction_review_item_id IS NULL OR (typeof(work_log_correction_review_item_id)='blob' AND length(work_log_correction_review_item_id)=16)),
+  work_log_correction_id BLOB NOT NULL CHECK (work_log_correction_id IS NULL OR (typeof(work_log_correction_id)='blob' AND length(work_log_correction_id)=16)),
+  stage_code TEXT COLLATE BINARY NOT NULL CHECK (stage_code IS NULL OR length(stage_code)<=24) CHECK (stage_code IS NULL OR stage_code NOT GLOB '*[^ -~]*'),
+  source_measurement_record_id BLOB CHECK (source_measurement_record_id IS NULL OR (typeof(source_measurement_record_id)='blob' AND length(source_measurement_record_id)=16)),
+  replacement_measurement_record_id BLOB CHECK (replacement_measurement_record_id IS NULL OR (typeof(replacement_measurement_record_id)='blob' AND length(replacement_measurement_record_id)=16)),
+  source_verification_record_id BLOB CHECK (source_verification_record_id IS NULL OR (typeof(source_verification_record_id)='blob' AND length(source_verification_record_id)=16)),
+  replacement_verification_record_id BLOB CHECK (replacement_verification_record_id IS NULL OR (typeof(replacement_verification_record_id)='blob' AND length(replacement_verification_record_id)=16)),
+  source_acceptance_id BLOB CHECK (source_acceptance_id IS NULL OR (typeof(source_acceptance_id)='blob' AND length(source_acceptance_id)=16)),
+  replacement_acceptance_id BLOB CHECK (replacement_acceptance_id IS NULL OR (typeof(replacement_acceptance_id)='blob' AND length(replacement_acceptance_id)=16)),
+  source_contribution_id BLOB CHECK (source_contribution_id IS NULL OR (typeof(source_contribution_id)='blob' AND length(source_contribution_id)=16)),
+  replacement_contribution_id BLOB CHECK (replacement_contribution_id IS NULL OR (typeof(replacement_contribution_id)='blob' AND length(replacement_contribution_id)=16)),
+  source_contribution_valuation_id BLOB CHECK (source_contribution_valuation_id IS NULL OR (typeof(source_contribution_valuation_id)='blob' AND length(source_contribution_valuation_id)=16)),
+  replacement_contribution_valuation_id BLOB CHECK (replacement_contribution_valuation_id IS NULL OR (typeof(replacement_contribution_valuation_id)='blob' AND length(replacement_contribution_valuation_id)=16)),
+  source_ledger_entry_id BLOB CHECK (source_ledger_entry_id IS NULL OR (typeof(source_ledger_entry_id)='blob' AND length(source_ledger_entry_id)=16)),
+  ledger_correction_id BLOB CHECK (ledger_correction_id IS NULL OR (typeof(ledger_correction_id)='blob' AND length(ledger_correction_id)=16)),
+  decision TEXT COLLATE BINARY CHECK (decision IS NULL OR length(decision)<=24) CHECK (decision IS NULL OR decision NOT GLOB '*[^ -~]*'),
+  rationale TEXT,
+  reviewed_by_user_id BLOB CHECK (reviewed_by_user_id IS NULL OR (typeof(reviewed_by_user_id)='blob' AND length(reviewed_by_user_id)=16)),
+  reviewed_at TEXT CHECK (reviewed_at IS NULL OR (length(reviewed_at)=27 AND reviewed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(reviewed_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(reviewed_at,1,19))=substr(reviewed_at,1,19))),
+  PRIMARY KEY (work_log_correction_review_item_id),
+  FOREIGN KEY (work_log_correction_id) REFERENCES work_log_corrections (work_log_correction_id),
+  FOREIGN KEY (source_measurement_record_id) REFERENCES measurement_records (measurement_record_id),
+  FOREIGN KEY (replacement_measurement_record_id) REFERENCES measurement_records (measurement_record_id),
+  FOREIGN KEY (source_verification_record_id) REFERENCES verification_records (verification_record_id),
+  FOREIGN KEY (replacement_verification_record_id) REFERENCES verification_records (verification_record_id),
+  FOREIGN KEY (source_acceptance_id) REFERENCES acceptances (acceptance_id),
+  FOREIGN KEY (replacement_acceptance_id) REFERENCES acceptances (acceptance_id),
+  FOREIGN KEY (source_contribution_id) REFERENCES contributions (contribution_id),
+  FOREIGN KEY (replacement_contribution_id) REFERENCES contributions (contribution_id),
+  FOREIGN KEY (source_contribution_valuation_id) REFERENCES contribution_valuations (contribution_valuation_id),
+  FOREIGN KEY (replacement_contribution_valuation_id) REFERENCES contribution_valuations (contribution_valuation_id),
+  FOREIGN KEY (source_ledger_entry_id) REFERENCES contribution_ledger_entries (ledger_entry_id),
+  FOREIGN KEY (ledger_correction_id) REFERENCES contribution_ledger_corrections (ledger_correction_id),
+  FOREIGN KEY (reviewed_by_user_id) REFERENCES users (user_id),
+  UNIQUE (work_log_correction_id, source_measurement_record_id),
+  UNIQUE (work_log_correction_id, source_verification_record_id),
+  UNIQUE (work_log_correction_id, source_acceptance_id),
+  UNIQUE (work_log_correction_id, source_contribution_id),
+  UNIQUE (work_log_correction_id, source_contribution_valuation_id),
+  UNIQUE (work_log_correction_id, source_ledger_entry_id),
+  CHECK ((stage_code='MEASUREMENT' AND ((source_measurement_record_id IS NOT NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL) OR (source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL))) OR (stage_code='VERIFICATION' AND ((source_measurement_record_id IS NULL AND source_verification_record_id IS NOT NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL) OR (source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL))) OR (stage_code='ACCEPTANCE' AND ((source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NOT NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL) OR (source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL))) OR (stage_code='CONTRIBUTION' AND ((source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NOT NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL) OR (source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL))) OR (stage_code='VALUATION' AND ((source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NOT NULL AND source_ledger_entry_id IS NULL) OR (source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL))) OR (stage_code='LEDGER' AND ((source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NOT NULL) OR (source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL))))
+  CHECK ((stage_code='MEASUREMENT' OR replacement_measurement_record_id IS NULL) AND (stage_code='VERIFICATION' OR replacement_verification_record_id IS NULL) AND (stage_code='ACCEPTANCE' OR replacement_acceptance_id IS NULL) AND (stage_code='CONTRIBUTION' OR replacement_contribution_id IS NULL) AND (stage_code='VALUATION' OR replacement_contribution_valuation_id IS NULL) AND (stage_code='LEDGER' OR ledger_correction_id IS NULL)),
+  CHECK (decision IS NULL OR decision IN ('REVISED','NO_CHANGE_REQUIRED','NOT_APPLICABLE','NO_EXISTING_RESULT')),
+  CHECK ((decision IS NULL AND reviewed_by_user_id IS NULL AND reviewed_at IS NULL) OR (decision IS NOT NULL AND reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL)),
+  CHECK (decision <> 'REVISED' OR ((source_measurement_record_id IS NOT NULL OR source_verification_record_id IS NOT NULL OR source_acceptance_id IS NOT NULL OR source_contribution_id IS NOT NULL OR source_contribution_valuation_id IS NOT NULL OR source_ledger_entry_id IS NOT NULL) AND (replacement_measurement_record_id IS NOT NULL OR replacement_verification_record_id IS NOT NULL OR replacement_acceptance_id IS NOT NULL OR replacement_contribution_id IS NOT NULL OR replacement_contribution_valuation_id IS NOT NULL OR ledger_correction_id IS NOT NULL))),
+  CHECK (decision <> 'NO_CHANGE_REQUIRED' OR ((source_measurement_record_id IS NOT NULL OR source_verification_record_id IS NOT NULL OR source_acceptance_id IS NOT NULL OR source_contribution_id IS NOT NULL OR source_contribution_valuation_id IS NOT NULL OR source_ledger_entry_id IS NOT NULL) AND (replacement_measurement_record_id IS NULL AND replacement_verification_record_id IS NULL AND replacement_acceptance_id IS NULL AND replacement_contribution_id IS NULL AND replacement_contribution_valuation_id IS NULL AND ledger_correction_id IS NULL) AND rationale IS NOT NULL)),
+  CHECK (decision NOT IN ('NOT_APPLICABLE','NO_EXISTING_RESULT') OR (source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL AND replacement_measurement_record_id IS NULL AND replacement_verification_record_id IS NULL AND replacement_acceptance_id IS NULL AND replacement_contribution_id IS NULL AND replacement_contribution_valuation_id IS NULL AND ledger_correction_id IS NULL)),
+  CHECK (decision NOT IN ('NO_CHANGE_REQUIRED','NOT_APPLICABLE') OR rationale IS NOT NULL),
+  CHECK (decision IS NOT NULL OR (replacement_measurement_record_id IS NULL AND replacement_verification_record_id IS NULL AND replacement_acceptance_id IS NULL AND replacement_contribution_id IS NULL AND replacement_contribution_valuation_id IS NULL AND ledger_correction_id IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_review_item_stage_level ON work_log_correction_review_items (work_log_correction_id, CASE WHEN source_measurement_record_id IS NULL AND source_verification_record_id IS NULL AND source_acceptance_id IS NULL AND source_contribution_id IS NULL AND source_contribution_valuation_id IS NULL AND source_ledger_entry_id IS NULL THEN stage_code ELSE NULL END);
+
+CREATE TABLE IF NOT EXISTS work_log_correction_reviewer_assignments (
+  work_log_correction_reviewer_assignment_id BLOB NOT NULL CHECK (work_log_correction_reviewer_assignment_id IS NULL OR (typeof(work_log_correction_reviewer_assignment_id)='blob' AND length(work_log_correction_reviewer_assignment_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  work_log_correction_id BLOB NOT NULL CHECK (work_log_correction_id IS NULL OR (typeof(work_log_correction_id)='blob' AND length(work_log_correction_id)=16)),
+  reviewer_project_participant_id BLOB NOT NULL CHECK (reviewer_project_participant_id IS NULL OR (typeof(reviewer_project_participant_id)='blob' AND length(reviewer_project_participant_id)=16)),
+  assigned_by_project_participant_id BLOB NOT NULL CHECK (assigned_by_project_participant_id IS NULL OR (typeof(assigned_by_project_participant_id)='blob' AND length(assigned_by_project_participant_id)=16)),
+  assigned_at TEXT NOT NULL CHECK (assigned_at IS NULL OR (length(assigned_at)=27 AND assigned_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(assigned_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(assigned_at,1,19))=substr(assigned_at,1,19))),
+  assignment_reason TEXT NOT NULL,
+  revoked_at TEXT CHECK (revoked_at IS NULL OR (length(revoked_at)=27 AND revoked_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(revoked_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(revoked_at,1,19))=substr(revoked_at,1,19))),
+  revoked_by_project_participant_id BLOB CHECK (revoked_by_project_participant_id IS NULL OR (typeof(revoked_by_project_participant_id)='blob' AND length(revoked_by_project_participant_id)=16)),
+  revocation_reason TEXT,
+  PRIMARY KEY (work_log_correction_reviewer_assignment_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, work_log_correction_id) REFERENCES work_log_corrections (project_id, work_log_correction_id),
+  FOREIGN KEY (project_id, reviewer_project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (project_id, assigned_by_project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (project_id, revoked_by_project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  CHECK ((revoked_at IS NULL AND revoked_by_project_participant_id IS NULL AND revocation_reason IS NULL) OR (revoked_at IS NOT NULL AND revoked_by_project_participant_id IS NOT NULL AND revocation_reason IS NOT NULL)),
+  CHECK (revoked_at IS NULL OR revoked_at > assigned_at)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_reviewer_assignment_active_correction ON work_log_correction_reviewer_assignments (work_log_correction_id) WHERE revoked_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS project_decisions (
+  project_decision_id BLOB NOT NULL CHECK (project_decision_id IS NULL OR (typeof(project_decision_id)='blob' AND length(project_decision_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  title TEXT NOT NULL CHECK (title IS NULL OR length(title)<=200),
+  decision_text TEXT NOT NULL,
+  rationale TEXT,
+  recorded_by_user_id BLOB NOT NULL CHECK (recorded_by_user_id IS NULL OR (typeof(recorded_by_user_id)='blob' AND length(recorded_by_user_id)=16)),
+  recorded_at TEXT NOT NULL CHECK (recorded_at IS NULL OR (length(recorded_at)=27 AND recorded_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(recorded_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(recorded_at,1,19))=substr(recorded_at,1,19))),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IN ('RECORDED','SUPERSEDED')) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*') CHECK (status IS NULL OR length(status)<=16),
+  supersedes_decision_id BLOB CHECK (supersedes_decision_id IS NULL OR (typeof(supersedes_decision_id)='blob' AND length(supersedes_decision_id)=16)),
+  PRIMARY KEY (project_decision_id),
+  UNIQUE (project_id, project_decision_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, supersedes_decision_id) REFERENCES project_decisions (project_id, project_decision_id),
+  FOREIGN KEY (recorded_by_user_id) REFERENCES users (user_id),
+  CHECK (supersedes_decision_id IS NULL OR supersedes_decision_id <> project_decision_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_decision_participants (
+  project_decision_participant_id BLOB NOT NULL CHECK (project_decision_participant_id IS NULL OR (typeof(project_decision_participant_id)='blob' AND length(project_decision_participant_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  project_decision_id BLOB NOT NULL CHECK (project_decision_id IS NULL OR (typeof(project_decision_id)='blob' AND length(project_decision_id)=16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
+  participation_role TEXT COLLATE BINARY NOT NULL CHECK (participation_role IS NULL OR length(participation_role)<=32) CHECK (participation_role IS NULL OR participation_role NOT GLOB '*[^ -~]*'),
+  acknowledgement_status TEXT COLLATE BINARY NOT NULL CHECK (acknowledgement_status IS NULL OR length(acknowledgement_status)<=24) CHECK (acknowledgement_status IS NULL OR acknowledgement_status NOT GLOB '*[^ -~]*'),
+  acknowledged_at TEXT CHECK (acknowledged_at IS NULL OR (length(acknowledged_at)=27 AND acknowledged_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(acknowledged_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(acknowledged_at,1,19))=substr(acknowledged_at,1,19))),
+  comment TEXT,
+  PRIMARY KEY (project_decision_participant_id),
+  UNIQUE (project_id, project_decision_participant_id),
+  FOREIGN KEY (project_id, project_decision_id) REFERENCES project_decisions (project_id, project_decision_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  UNIQUE (project_decision_id, project_participant_id),
+  CHECK (acknowledgement_status IN ('NOT_REQUIRED','PENDING','ACKNOWLEDGED','DISAGREED')),
+  CHECK ((acknowledgement_status IN ('ACKNOWLEDGED','DISAGREED') AND acknowledged_at IS NOT NULL) OR (acknowledgement_status IN ('NOT_REQUIRED','PENDING') AND acknowledged_at IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS project_decision_participant_responses (
+  response_id BLOB NOT NULL CHECK(typeof(response_id)='blob' AND length(response_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  project_decision_id BLOB NOT NULL CHECK(typeof(project_decision_id)='blob' AND length(project_decision_id)=16),
+  project_decision_participant_id BLOB NOT NULL CHECK(typeof(project_decision_participant_id)='blob' AND length(project_decision_participant_id)=16),
+  outcome TEXT COLLATE BINARY NOT NULL CHECK(outcome IN ('ACKNOWLEDGED','DISAGREED')),
+  comment TEXT,
+  responded_by_user_id BLOB NOT NULL CHECK(typeof(responded_by_user_id)='blob' AND length(responded_by_user_id)=16),
+  occurred_at TEXT NOT NULL CHECK(length(occurred_at)=27 AND occurred_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  supersedes_response_id BLOB CHECK(supersedes_response_id IS NULL OR (typeof(supersedes_response_id)='blob' AND length(supersedes_response_id)=16)),
+  PRIMARY KEY(response_id),
+  UNIQUE(project_id,response_id),
+  FOREIGN KEY(project_id,project_decision_id) REFERENCES project_decisions(project_id,project_decision_id),
+  FOREIGN KEY(project_id,project_decision_participant_id) REFERENCES project_decision_participants(project_id,project_decision_participant_id),
+  FOREIGN KEY(responded_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(project_id,supersedes_response_id) REFERENCES project_decision_participant_responses(project_id,response_id),
+  CHECK(outcome<>'DISAGREED' OR (comment IS NOT NULL AND length(trim(comment))>0))
+);
+CREATE INDEX IF NOT EXISTS ix_project_decision_response_history
+  ON project_decision_participant_responses(project_decision_participant_id,occurred_at,response_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_project_decision_response_successor
+  ON project_decision_participant_responses(project_id,supersedes_response_id)
+  WHERE supersedes_response_id IS NOT NULL;
+CREATE TRIGGER IF NOT EXISTS trg_project_decision_response_no_update
+  BEFORE UPDATE ON project_decision_participant_responses
+  BEGIN SELECT RAISE(ABORT,'ProjectDecision response history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_project_decision_response_no_delete
+  BEFORE DELETE ON project_decision_participant_responses
+  BEGIN SELECT RAISE(ABORT,'ProjectDecision response history is immutable'); END;
+
+CREATE TABLE IF NOT EXISTS command_idempotency_receipts (
+  receipt_id BLOB NOT NULL CHECK(typeof(receipt_id)='blob' AND length(receipt_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  actor_user_id BLOB NOT NULL CHECK(typeof(actor_user_id)='blob' AND length(actor_user_id)=16),
+  command_name TEXT COLLATE BINARY NOT NULL CHECK(length(command_name) BETWEEN 1 AND 96),
+  idempotency_key TEXT COLLATE BINARY NOT NULL CHECK(length(idempotency_key) BETWEEN 1 AND 128),
+  request_hash TEXT COLLATE BINARY NOT NULL CHECK(length(request_hash)=64 AND request_hash NOT GLOB '*[^0-9a-f]*'),
+  state TEXT COLLATE BINARY NOT NULL CHECK(state='COMPLETED'),
+  response_json TEXT NOT NULL CHECK(json_valid(response_json)),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  completed_at TEXT NOT NULL CHECK(length(completed_at)=27 AND completed_at>=created_at),
+  PRIMARY KEY(receipt_id),
+  UNIQUE(project_id,actor_user_id,command_name,idempotency_key),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(actor_user_id) REFERENCES users(user_id)
+);
+CREATE INDEX IF NOT EXISTS ix_command_idempotency_receipt_lookup
+  ON command_idempotency_receipts(project_id,actor_user_id,command_name,idempotency_key);
+CREATE TRIGGER IF NOT EXISTS trg_command_idempotency_receipt_no_update
+  BEFORE UPDATE ON command_idempotency_receipts
+  BEGIN SELECT RAISE(ABORT,'Command idempotency receipts are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_command_idempotency_receipt_no_delete
+  BEFORE DELETE ON command_idempotency_receipts
+  BEGIN SELECT RAISE(ABORT,'Command idempotency receipts are immutable'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_project_decision_response_scope_insert
+  BEFORE INSERT ON project_decision_participant_responses
+  BEGIN
+    SELECT CASE WHEN NOT EXISTS (
+      SELECT 1 FROM project_decision_participants pdp
+      WHERE pdp.project_id=NEW.project_id
+        AND pdp.project_decision_id=NEW.project_decision_id
+        AND pdp.project_decision_participant_id=NEW.project_decision_participant_id
+        AND pdp.acknowledgement_status<>'NOT_REQUIRED'
+    ) THEN RAISE(ABORT,'response participant/decision scope mismatch or terminal participant') END;
+    SELECT CASE WHEN NEW.supersedes_response_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM project_decision_participant_responses prior
+      WHERE prior.project_id=NEW.project_id
+        AND prior.response_id=NEW.supersedes_response_id
+        AND prior.project_decision_participant_id=NEW.project_decision_participant_id
+    ) THEN RAISE(ABORT,'response predecessor belongs to another participant row') END;
+  END;
+
+CREATE TABLE IF NOT EXISTS project_process_profile_versions (
+  project_process_profile_version_id BLOB NOT NULL CHECK (project_process_profile_version_id IS NULL OR (typeof(project_process_profile_version_id)='blob' AND length(project_process_profile_version_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
+  profile_code TEXT COLLATE BINARY NOT NULL CHECK (profile_code IS NULL OR length(profile_code)<=16) CHECK (profile_code IS NULL OR profile_code NOT GLOB '*[^ -~]*'),
+  specification_revision TEXT COLLATE BINARY NOT NULL CHECK (specification_revision IS NULL OR length(specification_revision)<=32) CHECK (specification_revision IS NULL OR specification_revision NOT GLOB '*[^ -~]*'),
+  valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  reason TEXT NOT NULL,
+  PRIMARY KEY (project_process_profile_version_id),
+  UNIQUE (project_id, project_process_profile_version_id),
+  UNIQUE (project_id, version_no),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  CHECK (profile_code IN ('BASIC','EXTENDED','FULL'))
+);
+
+CREATE TABLE IF NOT EXISTS contribution_input_profile_assignments (
+  contribution_input_profile_assignment_id BLOB NOT NULL CHECK (contribution_input_profile_assignment_id IS NULL OR (typeof(contribution_input_profile_assignment_id)='blob' AND length(contribution_input_profile_assignment_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16)),
+  project_process_profile_version_id BLOB NOT NULL CHECK (project_process_profile_version_id IS NULL OR (typeof(project_process_profile_version_id)='blob' AND length(project_process_profile_version_id)=16)),
+  valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
+  valid_to TEXT CHECK (valid_to IS NULL OR (length(valid_to)=27 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_to,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_to,1,19))=substr(valid_to,1,19))),
+  assigned_by_user_id BLOB NOT NULL CHECK (assigned_by_user_id IS NULL OR (typeof(assigned_by_user_id)='blob' AND length(assigned_by_user_id)=16)),
+  reason TEXT NOT NULL,
+  PRIMARY KEY (contribution_input_profile_assignment_id),
+  UNIQUE (project_id, contribution_input_profile_assignment_id),
+  FOREIGN KEY (project_id, contribution_input_id) REFERENCES contribution_inputs (project_id, contribution_input_id),
+  FOREIGN KEY (project_id, project_process_profile_version_id) REFERENCES project_process_profile_versions (project_id, project_process_profile_version_id),
+  FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id),
+  CHECK (valid_to IS NULL OR valid_to > valid_from)
+);
+
+CREATE TABLE IF NOT EXISTS evidence (
+  evidence_id BLOB NOT NULL CHECK (evidence_id IS NULL OR (typeof(evidence_id)='blob' AND length(evidence_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  owner_user_id BLOB NOT NULL CHECK (owner_user_id IS NULL OR (typeof(owner_user_id)='blob' AND length(owner_user_id)=16)),
+  evidence_type TEXT COLLATE BINARY NOT NULL CHECK (evidence_type IS NULL OR length(evidence_type)<=64) CHECK (evidence_type IS NULL OR evidence_type NOT GLOB '*[^ -~]*'),
+  storage_provider TEXT COLLATE BINARY NOT NULL CHECK (storage_provider IS NULL OR length(storage_provider)<=64) CHECK (storage_provider IS NULL OR storage_provider NOT GLOB '*[^ -~]*'),
+  uri_or_storage_key TEXT NOT NULL,
+  filename TEXT CHECK (filename IS NULL OR length(filename)<=255),
+  mime_type TEXT COLLATE BINARY CHECK (mime_type IS NULL OR length(mime_type)<=127) CHECK (mime_type IS NULL OR mime_type NOT GLOB '*[^ -~]*'),
+  size_bytes TEXT CHECK (size_bytes IS NULL OR (typeof(size_bytes)='text' AND length(size_bytes) BETWEEN 1 AND 20 AND size_bytes NOT GLOB '*[^0-9]*' AND (size_bytes='0' OR substr(size_bytes,1,1) BETWEEN '1' AND '9') AND (length(size_bytes)<20 OR size_bytes<='18446744073709551615'))),
+  description TEXT,
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  checksum BLOB CHECK (checksum IS NULL OR (typeof(checksum)='blob' AND length(checksum)=32)),
+  PRIMARY KEY (evidence_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (owner_user_id) REFERENCES users (user_id),
+  UNIQUE (project_id, evidence_id)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_input_evidence (
+  contribution_input_evidence_id BLOB NOT NULL CHECK (contribution_input_evidence_id IS NULL OR (typeof(contribution_input_evidence_id)='blob' AND length(contribution_input_evidence_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16)),
+  evidence_id BLOB NOT NULL CHECK (evidence_id IS NULL OR (typeof(evidence_id)='blob' AND length(evidence_id)=16)),
+  relation_description TEXT,
+  PRIMARY KEY (contribution_input_evidence_id),
+  UNIQUE (project_id, contribution_input_evidence_id),
+  FOREIGN KEY (project_id, contribution_input_id) REFERENCES contribution_inputs (project_id, contribution_input_id),
+  FOREIGN KEY (project_id, evidence_id) REFERENCES evidence (project_id, evidence_id),
+  UNIQUE (contribution_input_id, evidence_id)
+);
+
+CREATE TABLE IF NOT EXISTS measurement_evidence (
+  measurement_evidence_id BLOB NOT NULL CHECK (measurement_evidence_id IS NULL OR (typeof(measurement_evidence_id)='blob' AND length(measurement_evidence_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  measurement_record_id BLOB NOT NULL CHECK (measurement_record_id IS NULL OR (typeof(measurement_record_id)='blob' AND length(measurement_record_id)=16)),
+  evidence_id BLOB NOT NULL CHECK (evidence_id IS NULL OR (typeof(evidence_id)='blob' AND length(evidence_id)=16)),
+  relation_description TEXT,
+  PRIMARY KEY (measurement_evidence_id),
+  UNIQUE (project_id, measurement_evidence_id),
+  FOREIGN KEY (project_id, measurement_record_id) REFERENCES measurement_records (project_id, measurement_record_id),
+  FOREIGN KEY (project_id, evidence_id) REFERENCES evidence (project_id, evidence_id),
+  UNIQUE (measurement_record_id, evidence_id)
+);
+
+CREATE TABLE IF NOT EXISTS governance_policies (
+  governance_policy_id BLOB NOT NULL CHECK (governance_policy_id IS NULL OR (typeof(governance_policy_id)='blob' AND length(governance_policy_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
+  status TEXT COLLATE BINARY NOT NULL CHECK (length(status)<=24) CHECK (status NOT GLOB '*[^ -~]*') CHECK (status IN ('DRAFT','APPROVED','PUBLISHED','REJECTED','WITHDRAWN')),
+  valid_from TEXT CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
+  valid_to TEXT CHECK (valid_to IS NULL OR (length(valid_to)=27 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_to,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_to,1,19))=substr(valid_to,1,19))),
+  decision_rules TEXT NOT NULL CHECK (decision_rules IS NULL OR (json_valid(decision_rules) AND json_type(decision_rules)='object')),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  approved_by_decision_id BLOB CHECK (approved_by_decision_id IS NULL OR (typeof(approved_by_decision_id)='blob' AND length(approved_by_decision_id)=16)),
+  PRIMARY KEY (governance_policy_id),
+  UNIQUE (project_id, version_no),
+  UNIQUE (project_id, governance_policy_id),
+  UNIQUE (project_id, approved_by_decision_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  FOREIGN KEY (project_id, approved_by_decision_id) REFERENCES governance_decisions (project_id, governance_decision_id),
+  CHECK (valid_from IS NOT NULL OR status='DRAFT'),
+  CHECK (valid_to IS NULL OR (valid_from IS NOT NULL AND valid_to > valid_from))
+);
+
+CREATE TABLE IF NOT EXISTS voting_weight_assignments (
+  voting_weight_assignment_id BLOB NOT NULL CHECK (voting_weight_assignment_id IS NULL OR (typeof(voting_weight_assignment_id)='blob' AND length(voting_weight_assignment_id)=16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
+  weight TEXT NOT NULL,
+  valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
+  valid_to TEXT CHECK (valid_to IS NULL OR (length(valid_to)=27 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_to,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_to,1,19))=substr(valid_to,1,19))),
+  assigned_by_user_id BLOB NOT NULL CHECK (assigned_by_user_id IS NULL OR (typeof(assigned_by_user_id)='blob' AND length(assigned_by_user_id)=16)),
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  PRIMARY KEY (voting_weight_assignment_id),
+  FOREIGN KEY (project_participant_id) REFERENCES project_participants (project_participant_id),
+  FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id),
+  CHECK (valid_to IS NULL OR valid_to > valid_from)
+);
+
+CREATE TABLE IF NOT EXISTS governance_decisions (
+  governance_decision_id BLOB NOT NULL CHECK (governance_decision_id IS NULL OR (typeof(governance_decision_id)='blob' AND length(governance_decision_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  governance_policy_id BLOB NOT NULL CHECK (governance_policy_id IS NULL OR (typeof(governance_policy_id)='blob' AND length(governance_policy_id)=16)),
+  decision_type TEXT COLLATE BINARY NOT NULL CHECK (decision_type IS NULL OR length(decision_type)<=64) CHECK (decision_type IS NULL OR decision_type NOT GLOB '*[^ -~]*'),
+  subject TEXT NOT NULL CHECK (subject IS NULL OR length(subject)<=200),
+  description TEXT,
+  options TEXT NOT NULL CHECK (json_valid(options) AND CASE WHEN json_valid(options) THEN
+      json_type(options)='object'
+      AND json_type(options,'$.schema_version') IS 'integer'
+      AND json_extract(options,'$.schema_version') IS 1
+      AND json_type(options,'$.options') IS 'array'
+      AND json_array_length(options,'$.options')>0
+    ELSE 0 END
+  ),
+  current_round_no INTEGER NOT NULL DEFAULT 1 CHECK (current_round_no>=1 AND current_round_no<=10),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IN ('DRAFT','OPEN','CLOSED')) CHECK (length(status)<=32) CHECK (status NOT GLOB '*[^ -~]*'),
+  opened_at TEXT CHECK (opened_at IS NULL OR (length(opened_at)=27 AND opened_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(opened_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(opened_at,1,19))=substr(opened_at,1,19))),
+  voting_deadline TEXT CHECK (voting_deadline IS NULL OR (length(voting_deadline)=27 AND voting_deadline GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(voting_deadline,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(voting_deadline,1,19))=substr(voting_deadline,1,19))),
+  overall_voting_deadline TEXT CHECK (overall_voting_deadline IS NULL OR (length(overall_voting_deadline)=27 AND overall_voting_deadline GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(overall_voting_deadline,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(overall_voting_deadline,1,19))=substr(overall_voting_deadline,1,19))),
+  closed_at TEXT CHECK (closed_at IS NULL OR (length(closed_at)=27 AND closed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(closed_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(closed_at,1,19))=substr(closed_at,1,19))),
+  result TEXT CHECK (result IS NULL OR (json_valid(result) AND CASE WHEN json_valid(result) THEN
+      json_type(result)='object'
+      AND json_type(result,'$.schema_version') IS 'integer'
+      AND json_extract(result,'$.schema_version') IS 1
+      AND (json_extract(result,'$.outcome') IS 'WINNER' OR json_extract(result,'$.outcome') IS 'NO_WINNER')
+      AND (
+        (json_extract(result,'$.outcome') IS 'WINNER'
+          AND json_type(result,'$.option_key') IS 'text'
+          AND length(json_extract(result,'$.option_key'))>0)
+        OR
+        (json_extract(result,'$.outcome') IS 'NO_WINNER'
+          AND (json_type(result,'$.option_key') IS NULL OR json_type(result,'$.option_key')='null'))
+      )
+    ELSE 0 END)),
+  close_reason TEXT,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  closed_by_user_id BLOB CHECK (closed_by_user_id IS NULL OR (typeof(closed_by_user_id)='blob' AND length(closed_by_user_id)=16)),
+  PRIMARY KEY (governance_decision_id),
+  UNIQUE (project_id, governance_decision_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, governance_policy_id) REFERENCES governance_policies (project_id, governance_policy_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  FOREIGN KEY (closed_by_user_id) REFERENCES users (user_id),
+  CHECK (opened_at IS NULL OR voting_deadline IS NULL OR voting_deadline > opened_at),
+  CHECK (overall_voting_deadline IS NULL OR (opened_at IS NOT NULL AND overall_voting_deadline > opened_at)),
+  CHECK (overall_voting_deadline IS NULL OR voting_deadline IS NULL OR voting_deadline <= overall_voting_deadline),
+  CHECK (
+    (status='DRAFT' AND opened_at IS NULL AND voting_deadline IS NULL
+      AND overall_voting_deadline IS NULL AND closed_at IS NULL AND result IS NULL)
+    OR
+    (status='OPEN' AND opened_at IS NOT NULL AND voting_deadline IS NOT NULL
+      AND overall_voting_deadline IS NOT NULL AND closed_at IS NULL AND result IS NULL)
+    OR
+    (status='CLOSED' AND opened_at IS NOT NULL AND voting_deadline IS NOT NULL
+      AND overall_voting_deadline IS NOT NULL AND closed_at IS NOT NULL AND result IS NOT NULL)
+  )
+);
+
+CREATE TABLE IF NOT EXISTS governance_decision_rounds (
+  governance_decision_id BLOB NOT NULL CHECK (typeof(governance_decision_id)='blob' AND length(governance_decision_id)=16),
+  round_no INTEGER NOT NULL CHECK (round_no>=1 AND round_no<=10),
+  opened_at TEXT NOT NULL CHECK (opened_at IS NULL OR (length(opened_at)=27 AND opened_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(opened_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(opened_at,1,19))=substr(opened_at,1,19))),
+  voting_deadline TEXT NOT NULL CHECK (voting_deadline IS NULL OR (length(voting_deadline)=27 AND voting_deadline GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(voting_deadline,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(voting_deadline,1,19))=substr(voting_deadline,1,19)) AND voting_deadline>opened_at),
+  closed_at TEXT CHECK (closed_at IS NULL OR (length(closed_at)=27 AND closed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(closed_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(closed_at,1,19))=substr(closed_at,1,19)) AND closed_at>=opened_at),
+  round_status TEXT COLLATE BINARY NOT NULL CHECK (round_status IN ('OPEN','CLOSED')) CHECK (length(round_status)<=16) CHECK (round_status NOT GLOB '*[^ -~]*'),
+  PRIMARY KEY (governance_decision_id,round_no),
+  FOREIGN KEY (governance_decision_id) REFERENCES governance_decisions (governance_decision_id),
+  CHECK ((round_status='OPEN' AND closed_at IS NULL) OR (round_status='CLOSED' AND closed_at IS NOT NULL))
+);
+
+CREATE TRIGGER IF NOT EXISTS governance_decision_round_deadline_immutable
+BEFORE UPDATE OF opened_at,voting_deadline ON governance_decision_rounds
+BEGIN
+  SELECT RAISE(ABORT,'decision round dates are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS governance_decision_round_lifecycle_guard
+BEFORE UPDATE ON governance_decision_rounds
+WHEN NOT (
+  OLD.round_status='OPEN' AND NEW.round_status='CLOSED'
+  AND NEW.governance_decision_id=OLD.governance_decision_id
+  AND NEW.round_no=OLD.round_no
+  AND NEW.opened_at=OLD.opened_at
+  AND NEW.voting_deadline=OLD.voting_deadline
+  AND OLD.closed_at IS NULL
+  AND NEW.closed_at IS NOT NULL
+  AND NEW.closed_at>=OLD.opened_at
+)
+BEGIN
+  SELECT RAISE(ABORT,'decision round may only close once');
+END;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_governance_decision_round_open
+ON governance_decision_rounds (governance_decision_id)
+WHERE round_status='OPEN';
+
+CREATE TRIGGER IF NOT EXISTS governance_decision_round_no_delete
+BEFORE DELETE ON governance_decision_rounds
+BEGIN
+  SELECT RAISE(ABORT,'decision round history is immutable');
+END;
+
+CREATE TABLE IF NOT EXISTS governance_electorate_entries (
+  governance_electorate_entry_id BLOB NOT NULL CHECK (governance_electorate_entry_id IS NULL OR (typeof(governance_electorate_entry_id)='blob' AND length(governance_electorate_entry_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  governance_decision_id BLOB NOT NULL CHECK (governance_decision_id IS NULL OR (typeof(governance_decision_id)='blob' AND length(governance_decision_id)=16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
+  applied_weight TEXT NOT NULL,
+  eligibility_status TEXT COLLATE BINARY NOT NULL CHECK (eligibility_status IN ('ELIGIBLE','NOT_ELIGIBLE')) CHECK (length(eligibility_status)<=24) CHECK (eligibility_status NOT GLOB '*[^ -~]*'),
+  eligibility_reason TEXT NOT NULL,
+  captured_at TEXT NOT NULL CHECK (captured_at IS NULL OR (length(captured_at)=27 AND captured_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(captured_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(captured_at,1,19))=substr(captured_at,1,19))),
+  PRIMARY KEY (governance_electorate_entry_id),
+  UNIQUE (project_id, governance_electorate_entry_id),
+  UNIQUE (governance_decision_id, project_participant_id),
+  FOREIGN KEY (project_id, governance_decision_id) REFERENCES governance_decisions (project_id, governance_decision_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id)
+);
+
+CREATE TABLE IF NOT EXISTS governance_votes (
+  governance_vote_id BLOB NOT NULL CHECK (governance_vote_id IS NULL OR (typeof(governance_vote_id)='blob' AND length(governance_vote_id)=16)),
+  governance_decision_id BLOB NOT NULL CHECK (governance_decision_id IS NULL OR (typeof(governance_decision_id)='blob' AND length(governance_decision_id)=16)),
+  round_no INTEGER NOT NULL CHECK (round_no>=1 AND round_no<=4294967295),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
+  version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
+  valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
+  valid_to TEXT CHECK (valid_to IS NULL OR (length(valid_to)=27 AND valid_to GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_to,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_to,1,19))=substr(valid_to,1,19))),
+  vote_status TEXT COLLATE BINARY NOT NULL CHECK (vote_status IS NULL OR length(vote_status)<=16) CHECK (vote_status IS NULL OR vote_status NOT GLOB '*[^ -~]*'),
+  vote_value TEXT COLLATE BINARY CHECK (vote_value IS NULL OR length(vote_value)<=128) CHECK (vote_value IS NULL OR vote_value NOT GLOB '*[^ -~]*'),
+  applied_weight TEXT NOT NULL,
+  comment TEXT,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  PRIMARY KEY (governance_vote_id),
+  UNIQUE (governance_decision_id, round_no, project_participant_id, version_no),
+  FOREIGN KEY (governance_decision_id) REFERENCES governance_decisions (governance_decision_id),
+  FOREIGN KEY (project_participant_id) REFERENCES project_participants (project_participant_id),
+  FOREIGN KEY (governance_decision_id, project_participant_id) REFERENCES governance_electorate_entries (governance_decision_id, project_participant_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  CHECK (valid_to IS NULL OR valid_to > valid_from),
+  CHECK (vote_status IN ('ACTIVE','WITHDRAWN')),
+  CHECK ((vote_status='ACTIVE' AND vote_value IS NOT NULL) OR (vote_status='WITHDRAWN' AND vote_value IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS governance_random_draws (
+  governance_random_draw_id BLOB NOT NULL CHECK (governance_random_draw_id IS NULL OR (typeof(governance_random_draw_id)='blob' AND length(governance_random_draw_id)=16)),
+  governance_decision_id BLOB NOT NULL CHECK (governance_decision_id IS NULL OR (typeof(governance_decision_id)='blob' AND length(governance_decision_id)=16)),
+  round_no INTEGER NOT NULL CHECK (round_no>=1 AND round_no<=4294967295),
+  draw_purpose TEXT COLLATE BINARY NOT NULL CHECK (draw_purpose IN ('TIE_WINNER','ELIMINATE_OPTION')) CHECK (draw_purpose IS NULL OR draw_purpose NOT GLOB '*[^ -~]*') CHECK (draw_purpose IS NULL OR length(draw_purpose)<=32),
+  candidates TEXT NOT NULL CHECK (json_valid(candidates) AND json_type(candidates)='array'),
+  algorithm_id TEXT COLLATE BINARY NOT NULL CHECK (algorithm_id IS NULL OR length(algorithm_id)<=64) CHECK (algorithm_id IS NULL OR algorithm_id NOT GLOB '*[^ -~]*'),
+  algorithm_version TEXT COLLATE BINARY NOT NULL CHECK (algorithm_version IS NULL OR length(algorithm_version)<=32) CHECK (algorithm_version IS NULL OR algorithm_version NOT GLOB '*[^ -~]*'),
+  seed_commitment BLOB NOT NULL CHECK (typeof(seed_commitment)='blob' AND length(seed_commitment)=32),
+  revealed_seed BLOB CHECK (revealed_seed IS NULL OR (typeof(revealed_seed)='blob' AND length(revealed_seed)<=128)),
+  selected_candidate TEXT COLLATE BINARY NOT NULL CHECK (selected_candidate IS NULL OR length(selected_candidate)<=128) CHECK (selected_candidate IS NULL OR selected_candidate NOT GLOB '*[^ -~]*'),
+  drawn_at TEXT NOT NULL CHECK (drawn_at IS NULL OR (length(drawn_at)=27 AND drawn_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(drawn_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(drawn_at,1,19))=substr(drawn_at,1,19))),
+  PRIMARY KEY (governance_random_draw_id),
+  UNIQUE (governance_decision_id, round_no),
+  FOREIGN KEY (governance_decision_id) REFERENCES governance_decisions (governance_decision_id),
+  CHECK (draw_purpose IN ('TIE_WINNER','ELIMINATE_OPTION')),
+  CHECK (json_valid(candidates) AND json_type(candidates)='array')
+);
+
+CREATE TABLE IF NOT EXISTS verification_records (
+  verification_record_id BLOB NOT NULL CHECK (verification_record_id IS NULL OR (typeof(verification_record_id)='blob' AND length(verification_record_id)=16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16)),
+  result TEXT COLLATE BINARY NOT NULL CHECK (result IS NULL OR length(result)<=32) CHECK (result IS NULL OR result NOT GLOB '*[^ -~]*'),
+  record_status TEXT COLLATE BINARY NOT NULL CHECK (record_status IS NULL OR length(record_status)<=16) CHECK (record_status IS NULL OR record_status NOT GLOB '*[^ -~]*'),
+  verified_by_participant_id BLOB NOT NULL CHECK (verified_by_participant_id IS NULL OR (typeof(verified_by_participant_id)='blob' AND length(verified_by_participant_id)=16)),
+  verified_by_user_id BLOB NOT NULL CHECK (verified_by_user_id IS NULL OR (typeof(verified_by_user_id)='blob' AND length(verified_by_user_id)=16)),
+  verified_at TEXT NOT NULL CHECK (verified_at IS NULL OR (length(verified_at)=27 AND verified_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(verified_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(verified_at,1,19))=substr(verified_at,1,19))),
+  comment TEXT,
+  supersedes_verification_id BLOB CHECK (supersedes_verification_id IS NULL OR (typeof(supersedes_verification_id)='blob' AND length(supersedes_verification_id)=16)),
+  PRIMARY KEY (verification_record_id),
+  UNIQUE (contribution_input_id, verification_record_id),
+  UNIQUE (supersedes_verification_id),
+  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
+  FOREIGN KEY (contribution_input_id, supersedes_verification_id) REFERENCES verification_records (contribution_input_id, verification_record_id),
+  FOREIGN KEY (verified_by_participant_id) REFERENCES project_participants (project_participant_id),
+  FOREIGN KEY (verified_by_user_id) REFERENCES users (user_id),
+  CHECK (result IN ('VERIFIED','NOT_VERIFIED','NEEDS_CLARIFICATION')),
+  CHECK (record_status IN ('CURRENT','SUPERSEDED')),
+  CHECK (supersedes_verification_id IS NULL OR supersedes_verification_id <> verification_record_id)
+);
+
+CREATE TABLE IF NOT EXISTS acceptances (
+  acceptance_id BLOB NOT NULL CHECK (acceptance_id IS NULL OR (typeof(acceptance_id)='blob' AND length(acceptance_id)=16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16)),
+  decision TEXT COLLATE BINARY NOT NULL CHECK (decision IS NULL OR length(decision)<=24) CHECK (decision IS NULL OR decision NOT GLOB '*[^ -~]*'),
+  record_status TEXT COLLATE BINARY NOT NULL CHECK (record_status IS NULL OR length(record_status)<=16) CHECK (record_status IS NULL OR record_status NOT GLOB '*[^ -~]*'),
+  decided_by_participant_id BLOB NOT NULL CHECK (decided_by_participant_id IS NULL OR (typeof(decided_by_participant_id)='blob' AND length(decided_by_participant_id)=16)),
+  decided_by_user_id BLOB NOT NULL CHECK (decided_by_user_id IS NULL OR (typeof(decided_by_user_id)='blob' AND length(decided_by_user_id)=16)),
+  decided_at TEXT NOT NULL CHECK (decided_at IS NULL OR (length(decided_at)=27 AND decided_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(decided_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(decided_at,1,19))=substr(decided_at,1,19))),
+  comment TEXT,
+  supersedes_acceptance_id BLOB CHECK (supersedes_acceptance_id IS NULL OR (typeof(supersedes_acceptance_id)='blob' AND length(supersedes_acceptance_id)=16)),
+  parameters_json TEXT NOT NULL CHECK (parameters_json IS NULL OR (json_valid(parameters_json) AND json_type(parameters_json)='object')),
+  PRIMARY KEY (acceptance_id),
+  UNIQUE (contribution_input_id, acceptance_id),
+  UNIQUE (supersedes_acceptance_id),
+  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
+  FOREIGN KEY (contribution_input_id, supersedes_acceptance_id) REFERENCES acceptances (contribution_input_id, acceptance_id),
+  FOREIGN KEY (decided_by_participant_id) REFERENCES project_participants (project_participant_id),
+  FOREIGN KEY (decided_by_user_id) REFERENCES users (user_id),
+  CHECK (record_status IN ('CURRENT','SUPERSEDED')),
+  CHECK (supersedes_acceptance_id IS NULL OR supersedes_acceptance_id <> acceptance_id)
+);
+
+CREATE TABLE IF NOT EXISTS contributions (
+  contribution_id BLOB NOT NULL CHECK (contribution_id IS NULL OR (typeof(contribution_id)='blob' AND length(contribution_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
+  contribution_type_id BLOB NOT NULL CHECK (contribution_type_id IS NULL OR (typeof(contribution_type_id)='blob' AND length(contribution_type_id)=16)),
+  recognized_at TEXT NOT NULL CHECK (recognized_at IS NULL OR (length(recognized_at)=27 AND recognized_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(recognized_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(recognized_at,1,19))=substr(recognized_at,1,19))),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=16) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  supersedes_contribution_id BLOB CHECK (supersedes_contribution_id IS NULL OR (typeof(supersedes_contribution_id)='blob' AND length(supersedes_contribution_id)=16)),
+  PRIMARY KEY (contribution_id),
+  UNIQUE (project_id, contribution_id),
+  UNIQUE (project_id, project_participant_id, contribution_type_id, contribution_id),
+  UNIQUE (supersedes_contribution_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (contribution_type_id) REFERENCES contribution_types (contribution_type_id),
+  FOREIGN KEY (project_id, project_participant_id, contribution_type_id, supersedes_contribution_id) REFERENCES contributions (project_id, project_participant_id, contribution_type_id, contribution_id),
+  CHECK (status IN ('ACTIVE','SUPERSEDED','WITHDRAWN')),
+  CHECK (supersedes_contribution_id IS NULL OR supersedes_contribution_id <> contribution_id)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_sources (
+  contribution_source_id BLOB NOT NULL CHECK (contribution_source_id IS NULL OR (typeof(contribution_source_id)='blob' AND length(contribution_source_id)=16)),
+  contribution_id BLOB NOT NULL CHECK (contribution_id IS NULL OR (typeof(contribution_id)='blob' AND length(contribution_id)=16)),
+  contribution_input_id BLOB NOT NULL CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16)),
+  contribution_input_value_id BLOB CHECK (contribution_input_value_id IS NULL OR (typeof(contribution_input_value_id)='blob' AND length(contribution_input_value_id)=16)),
+  allocated_value TEXT,
+  unit TEXT COLLATE BINARY CHECK (unit IS NULL OR length(unit)<=64) CHECK (unit IS NULL OR unit NOT GLOB '*[^ -~]*'),
+  source_role TEXT COLLATE BINARY NOT NULL CHECK (source_role IS NULL OR length(source_role)<=64) CHECK (source_role IS NULL OR source_role NOT GLOB '*[^ -~]*'),
+  shared_result_allocation_line_id BLOB CHECK (shared_result_allocation_line_id IS NULL OR (typeof(shared_result_allocation_line_id)='blob' AND length(shared_result_allocation_line_id)=16)),
+  PRIMARY KEY (contribution_source_id),
+  FOREIGN KEY (contribution_id) REFERENCES contributions (contribution_id),
+  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
+  FOREIGN KEY (contribution_input_id, contribution_input_value_id) REFERENCES contribution_input_values (contribution_input_id, contribution_input_value_id),
+  FOREIGN KEY (contribution_input_id, shared_result_allocation_line_id) REFERENCES shared_result_allocation_lines (contribution_input_id, shared_result_allocation_line_id),
+  CHECK ((contribution_input_value_id IS NULL AND allocated_value IS NULL AND unit IS NULL) OR (contribution_input_value_id IS NOT NULL AND allocated_value IS NOT NULL AND unit IS NOT NULL)),
+  CHECK (shared_result_allocation_line_id IS NULL OR contribution_input_value_id IS NOT NULL)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_valuations (
+  contribution_valuation_id BLOB NOT NULL CHECK (contribution_valuation_id IS NULL OR (typeof(contribution_valuation_id)='blob' AND length(contribution_valuation_id)=16)),
+  contribution_id BLOB NOT NULL CHECK (contribution_id IS NULL OR (typeof(contribution_id)='blob' AND length(contribution_id)=16)),
+  amount TEXT NOT NULL,
+  currency_or_unit TEXT COLLATE BINARY NOT NULL CHECK (currency_or_unit IS NULL OR length(currency_or_unit)<=64) CHECK (currency_or_unit IS NULL OR currency_or_unit NOT GLOB '*[^ -~]*'),
+  valuation_basis TEXT NOT NULL CHECK (valuation_basis IS NULL OR length(valuation_basis)<=64),
+  valued_at TEXT NOT NULL CHECK (valued_at IS NULL OR (length(valued_at)=27 AND valued_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valued_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valued_at,1,19))=substr(valued_at,1,19))),
+  agreement_version_id BLOB CHECK (agreement_version_id IS NULL OR (typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16)),
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=16) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  supersedes_valuation_id BLOB CHECK (supersedes_valuation_id IS NULL OR (typeof(supersedes_valuation_id)='blob' AND length(supersedes_valuation_id)=16)),
+  PRIMARY KEY (contribution_valuation_id),
+  UNIQUE (supersedes_valuation_id),
+  FOREIGN KEY (contribution_id) REFERENCES contributions (contribution_id),
+  FOREIGN KEY (agreement_version_id) REFERENCES agreement_versions (agreement_version_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  FOREIGN KEY (supersedes_valuation_id) REFERENCES contribution_valuations (contribution_valuation_id),
+  CHECK (status IN ('ACTIVE','SUPERSEDED','WITHDRAWN')),
+  CHECK (supersedes_valuation_id IS NULL OR supersedes_valuation_id <> contribution_valuation_id)
+);
+
+CREATE TABLE IF NOT EXISTS balance_types (
+  balance_type_id BLOB NOT NULL CHECK (balance_type_id IS NULL OR (typeof(balance_type_id)='blob' AND length(balance_type_id)=16)),
+  code TEXT COLLATE BINARY NOT NULL CHECK (code IS NULL OR length(code)<=64) CHECK (code IS NULL OR code NOT GLOB '*[^ -~]*'),
+  name TEXT NOT NULL CHECK (name IS NULL OR length(name)<=200),
+  description TEXT,
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IS NULL OR length(status)<=16) CHECK (status IS NULL OR status NOT GLOB '*[^ -~]*'),
+  PRIMARY KEY (balance_type_id),
+  UNIQUE (code)
+);
+
+CREATE TABLE IF NOT EXISTS contribution_ledger_entries (
+  ledger_entry_id BLOB NOT NULL CHECK (ledger_entry_id IS NULL OR (typeof(ledger_entry_id)='blob' AND length(ledger_entry_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  project_participant_id BLOB NOT NULL CHECK (project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
+  contribution_id BLOB CHECK (contribution_id IS NULL OR (typeof(contribution_id)='blob' AND length(contribution_id)=16)),
+  entry_type TEXT COLLATE BINARY NOT NULL CHECK (entry_type IS NULL OR length(entry_type)<=32) CHECK (entry_type IS NULL OR entry_type NOT GLOB '*[^ -~]*'),
+  balance_type_id BLOB NOT NULL CHECK (balance_type_id IS NULL OR (typeof(balance_type_id)='blob' AND length(balance_type_id)=16)),
+  quantity TEXT,
+  unit TEXT COLLATE BINARY CHECK (unit IS NULL OR length(unit)<=64) CHECK (unit IS NULL OR unit NOT GLOB '*[^ -~]*'),
+  amount TEXT,
+  currency TEXT COLLATE BINARY CHECK (currency IS NULL OR (length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]')) CHECK (currency IS NULL OR currency NOT GLOB '*[^ -~]*') CHECK (currency IS NULL OR length(currency)<=3),
+  occurred_at TEXT NOT NULL CHECK (occurred_at IS NULL OR (length(occurred_at)=27 AND occurred_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(occurred_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(occurred_at,1,19))=substr(occurred_at,1,19))),
+  recorded_at TEXT NOT NULL CHECK (recorded_at IS NULL OR (length(recorded_at)=27 AND recorded_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(recorded_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(recorded_at,1,19))=substr(recorded_at,1,19))),
+  source_reference TEXT NOT NULL CHECK (source_reference IS NULL OR length(source_reference)<=255),
+  reason TEXT,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  PRIMARY KEY (ledger_entry_id),
+  UNIQUE (project_id, ledger_entry_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, project_participant_id) REFERENCES project_participants (project_id, project_participant_id),
+  FOREIGN KEY (project_id, contribution_id) REFERENCES contributions (project_id, contribution_id),
+  FOREIGN KEY (balance_type_id) REFERENCES balance_types (balance_type_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  CHECK ((quantity IS NOT NULL AND unit IS NOT NULL AND amount IS NULL AND currency IS NULL) OR (quantity IS NULL AND unit IS NULL AND amount IS NOT NULL AND currency IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS contribution_ledger_corrections (
+  ledger_correction_id BLOB NOT NULL CHECK (ledger_correction_id IS NULL OR (typeof(ledger_correction_id)='blob' AND length(ledger_correction_id)=16)),
+  project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
+  source_entry_id BLOB NOT NULL CHECK (source_entry_id IS NULL OR (typeof(source_entry_id)='blob' AND length(source_entry_id)=16)),
+  reversal_entry_id BLOB NOT NULL CHECK (reversal_entry_id IS NULL OR (typeof(reversal_entry_id)='blob' AND length(reversal_entry_id)=16)),
+  replacement_entry_id BLOB CHECK (replacement_entry_id IS NULL OR (typeof(replacement_entry_id)='blob' AND length(replacement_entry_id)=16)),
+  reason TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
+  PRIMARY KEY (ledger_correction_id),
+  FOREIGN KEY (project_id) REFERENCES projects (project_id),
+  FOREIGN KEY (project_id, source_entry_id) REFERENCES contribution_ledger_entries (project_id, ledger_entry_id),
+  FOREIGN KEY (project_id, reversal_entry_id) REFERENCES contribution_ledger_entries (project_id, ledger_entry_id),
+  FOREIGN KEY (project_id, replacement_entry_id) REFERENCES contribution_ledger_entries (project_id, ledger_entry_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users (user_id),
+  UNIQUE (source_entry_id),
+  UNIQUE (reversal_entry_id),
+  UNIQUE (replacement_entry_id),
+  CHECK (source_entry_id <> reversal_entry_id),
+  CHECK (replacement_entry_id IS NULL OR (replacement_entry_id <> source_entry_id AND replacement_entry_id <> reversal_entry_id))
+);
+
+CREATE TABLE IF NOT EXISTS review_lock_registry (
+  review_lock_id BLOB NOT NULL CHECK (typeof(review_lock_id)='blob' AND length(review_lock_id)=16),
+  work_log_correction_id BLOB NOT NULL CHECK (typeof(work_log_correction_id)='blob' AND length(work_log_correction_id)=16),
+  resource_type TEXT COLLATE BINARY NOT NULL CHECK (resource_type IN ('CONTRIBUTION_INPUT','WORK_LOG','MEASUREMENT_RECORD','VERIFICATION_RECORD','ACCEPTANCE','CONTRIBUTION','CONTRIBUTION_VALUATION','LEDGER_ENTRY')) CHECK (resource_type IS NULL OR resource_type NOT GLOB '*[^ -~]*') CHECK (resource_type IS NULL OR length(resource_type)<=48),
+  resource_id BLOB NOT NULL CHECK (typeof(resource_id)='blob' AND length(resource_id)=16),
+  contribution_input_id BLOB CHECK (contribution_input_id IS NULL OR (typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16)),
+  work_log_id BLOB CHECK (work_log_id IS NULL OR (typeof(work_log_id)='blob' AND length(work_log_id)=16)),
+  measurement_record_id BLOB CHECK (measurement_record_id IS NULL OR (typeof(measurement_record_id)='blob' AND length(measurement_record_id)=16)),
+  verification_record_id BLOB CHECK (verification_record_id IS NULL OR (typeof(verification_record_id)='blob' AND length(verification_record_id)=16)),
+  acceptance_id BLOB CHECK (acceptance_id IS NULL OR (typeof(acceptance_id)='blob' AND length(acceptance_id)=16)),
+  contribution_id BLOB CHECK (contribution_id IS NULL OR (typeof(contribution_id)='blob' AND length(contribution_id)=16)),
+  contribution_valuation_id BLOB CHECK (contribution_valuation_id IS NULL OR (typeof(contribution_valuation_id)='blob' AND length(contribution_valuation_id)=16)),
+  ledger_entry_id BLOB CHECK (ledger_entry_id IS NULL OR (typeof(ledger_entry_id)='blob' AND length(ledger_entry_id)=16)),
+  acquired_at TEXT NOT NULL CHECK (acquired_at IS NULL OR (length(acquired_at)=27 AND acquired_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(acquired_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(acquired_at,1,19))=substr(acquired_at,1,19))),
+  released_at TEXT CHECK (released_at IS NULL OR (length(released_at)=27 AND released_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(released_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(released_at,1,19))=substr(released_at,1,19))),
+  PRIMARY KEY (review_lock_id),
+  CHECK (
+    (resource_type='CONTRIBUTION_INPUT' AND contribution_input_id=resource_id AND work_log_id IS NULL AND measurement_record_id IS NULL AND verification_record_id IS NULL AND acceptance_id IS NULL AND contribution_id IS NULL AND contribution_valuation_id IS NULL AND ledger_entry_id IS NULL) OR
+    (resource_type='WORK_LOG' AND work_log_id=resource_id AND contribution_input_id IS NULL AND measurement_record_id IS NULL AND verification_record_id IS NULL AND acceptance_id IS NULL AND contribution_id IS NULL AND contribution_valuation_id IS NULL AND ledger_entry_id IS NULL) OR
+    (resource_type='MEASUREMENT_RECORD' AND measurement_record_id=resource_id AND contribution_input_id IS NULL AND work_log_id IS NULL AND verification_record_id IS NULL AND acceptance_id IS NULL AND contribution_id IS NULL AND contribution_valuation_id IS NULL AND ledger_entry_id IS NULL) OR
+    (resource_type='VERIFICATION_RECORD' AND verification_record_id=resource_id AND contribution_input_id IS NULL AND work_log_id IS NULL AND measurement_record_id IS NULL AND acceptance_id IS NULL AND contribution_id IS NULL AND contribution_valuation_id IS NULL AND ledger_entry_id IS NULL) OR
+    (resource_type='ACCEPTANCE' AND acceptance_id=resource_id AND contribution_input_id IS NULL AND work_log_id IS NULL AND measurement_record_id IS NULL AND verification_record_id IS NULL AND contribution_id IS NULL AND contribution_valuation_id IS NULL AND ledger_entry_id IS NULL) OR
+    (resource_type='CONTRIBUTION' AND contribution_id=resource_id AND contribution_input_id IS NULL AND work_log_id IS NULL AND measurement_record_id IS NULL AND verification_record_id IS NULL AND acceptance_id IS NULL AND contribution_valuation_id IS NULL AND ledger_entry_id IS NULL) OR
+    (resource_type='CONTRIBUTION_VALUATION' AND contribution_valuation_id=resource_id AND contribution_input_id IS NULL AND work_log_id IS NULL AND measurement_record_id IS NULL AND verification_record_id IS NULL AND acceptance_id IS NULL AND contribution_id IS NULL AND ledger_entry_id IS NULL) OR
+    (resource_type='LEDGER_ENTRY' AND ledger_entry_id=resource_id AND contribution_input_id IS NULL AND work_log_id IS NULL AND measurement_record_id IS NULL AND verification_record_id IS NULL AND acceptance_id IS NULL AND contribution_id IS NULL AND contribution_valuation_id IS NULL)
+  ),
+  FOREIGN KEY (work_log_correction_id) REFERENCES work_log_corrections (work_log_correction_id),
+  FOREIGN KEY (contribution_input_id) REFERENCES contribution_inputs (contribution_input_id),
+  FOREIGN KEY (work_log_id) REFERENCES work_logs (work_log_id),
+  FOREIGN KEY (measurement_record_id) REFERENCES measurement_records (measurement_record_id),
+  FOREIGN KEY (verification_record_id) REFERENCES verification_records (verification_record_id),
+  FOREIGN KEY (acceptance_id) REFERENCES acceptances (acceptance_id),
+  FOREIGN KEY (contribution_id) REFERENCES contributions (contribution_id),
+  FOREIGN KEY (contribution_valuation_id) REFERENCES contribution_valuations (contribution_valuation_id),
+  FOREIGN KEY (ledger_entry_id) REFERENCES contribution_ledger_entries (ledger_entry_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_review_lock_active_resource ON review_lock_registry (resource_type, resource_id) WHERE released_at IS NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_governance_vote_current ON governance_votes (governance_decision_id, round_no, project_participant_id) WHERE valid_to IS NULL;
+
+
+-- Historical result payloads are immutable. Only the documented lifecycle
+-- status transition is permitted; new content is represented by a successor row.
+CREATE TRIGGER IF NOT EXISTS trg_verification_records_status_only
+BEFORE UPDATE ON verification_records
+WHEN NOT (
+  OLD.record_status='CURRENT' AND NEW.record_status='SUPERSEDED'
+  AND NEW.verification_record_id IS OLD.verification_record_id
+  AND NEW.contribution_input_id IS OLD.contribution_input_id
+  AND NEW.result IS OLD.result
+  AND NEW.verified_by_participant_id IS OLD.verified_by_participant_id
+  AND NEW.verified_by_user_id IS OLD.verified_by_user_id
+  AND NEW.verified_at IS OLD.verified_at
+  AND NEW.comment IS OLD.comment
+  AND NEW.supersedes_verification_id IS OLD.supersedes_verification_id
+)
+BEGIN
+  SELECT RAISE(ABORT,'VerificationRecord payload is immutable; only CURRENT to SUPERSEDED is allowed');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_verification_records_no_delete
+BEFORE DELETE ON verification_records
+BEGIN
+  SELECT RAISE(ABORT,'VerificationRecord history cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_acceptances_status_only
+BEFORE UPDATE ON acceptances
+WHEN NOT (
+  OLD.record_status='CURRENT' AND NEW.record_status='SUPERSEDED'
+  AND NEW.acceptance_id IS OLD.acceptance_id
+  AND NEW.contribution_input_id IS OLD.contribution_input_id
+  AND NEW.decision IS OLD.decision
+  AND NEW.decided_by_participant_id IS OLD.decided_by_participant_id
+  AND NEW.decided_by_user_id IS OLD.decided_by_user_id
+  AND NEW.decided_at IS OLD.decided_at
+  AND NEW.comment IS OLD.comment
+  AND NEW.supersedes_acceptance_id IS OLD.supersedes_acceptance_id
+  AND NEW.parameters_json IS OLD.parameters_json
+)
+BEGIN
+  SELECT RAISE(ABORT,'Acceptance payload is immutable; only CURRENT to SUPERSEDED is allowed');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_acceptances_no_delete
+BEFORE DELETE ON acceptances
+BEGIN
+  SELECT RAISE(ABORT,'Acceptance history cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_contributions_status_only
+BEFORE UPDATE ON contributions
+WHEN NOT (
+  OLD.status='ACTIVE' AND NEW.status IN ('SUPERSEDED','WITHDRAWN')
+  AND NEW.contribution_id IS OLD.contribution_id
+  AND NEW.project_id IS OLD.project_id
+  AND NEW.project_participant_id IS OLD.project_participant_id
+  AND NEW.contribution_type_id IS OLD.contribution_type_id
+  AND NEW.recognized_at IS OLD.recognized_at
+  AND NEW.created_at IS OLD.created_at
+  AND NEW.supersedes_contribution_id IS OLD.supersedes_contribution_id
+)
+BEGIN
+  SELECT RAISE(ABORT,'Contribution payload is immutable; only ACTIVE to SUPERSEDED/WITHDRAWN is allowed');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_contributions_no_delete
+BEFORE DELETE ON contributions
+BEGIN
+  SELECT RAISE(ABORT,'Contribution history cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_contribution_valuations_status_only
+BEFORE UPDATE ON contribution_valuations
+WHEN NOT (
+  OLD.status='ACTIVE' AND NEW.status IN ('SUPERSEDED','WITHDRAWN')
+  AND NEW.contribution_valuation_id IS OLD.contribution_valuation_id
+  AND NEW.contribution_id IS OLD.contribution_id
+  AND NEW.amount IS OLD.amount
+  AND NEW.currency_or_unit IS OLD.currency_or_unit
+  AND NEW.valuation_basis IS OLD.valuation_basis
+  AND NEW.valued_at IS OLD.valued_at
+  AND NEW.agreement_version_id IS OLD.agreement_version_id
+  AND NEW.created_by_user_id IS OLD.created_by_user_id
+  AND NEW.supersedes_valuation_id IS OLD.supersedes_valuation_id
+)
+BEGIN
+  SELECT RAISE(ABORT,'ContributionValuation payload is immutable; only ACTIVE to SUPERSEDED/WITHDRAWN is allowed');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_contribution_valuations_no_delete
+BEFORE DELETE ON contribution_valuations
+BEGIN
+  SELECT RAISE(ABORT,'ContributionValuation history cannot be deleted');
+END;
+
+-- Secondary access-path indexes transcribed from current MySQL Physical Table specifications.
+-- These improve representative lookups; they do not prove MySQL query-plan quality.
+CREATE INDEX IF NOT EXISTS ix_workspace_members_user_id_workspace_id ON workspace_members (user_id, workspace_id);
+CREATE INDEX IF NOT EXISTS ix_workspace_role_assignments_workspace_member_id_valid_from ON workspace_role_assignments (workspace_member_id, valid_from);
+CREATE INDEX IF NOT EXISTS ix_workspace_role_assignments_workspace_role_id_valid_from ON workspace_role_assignments (workspace_role_id, valid_from);
+CREATE INDEX IF NOT EXISTS ix_workspace_role_assignments_assigned_by_user_id ON workspace_role_assignments (assigned_by_user_id);
+CREATE INDEX IF NOT EXISTS ix_project_participants_user_id_project_id ON project_participants (user_id, project_id);
+CREATE INDEX IF NOT EXISTS ix_contribution_inputs_project_id_submitted_at ON contribution_inputs (project_id, submitted_at);
+CREATE INDEX IF NOT EXISTS ix_contribution_inputs_project_participant_id_occurred_at ON contribution_inputs (project_participant_id, occurred_at);
+CREATE INDEX IF NOT EXISTS ix_contribution_inputs_agreement_contribution_rule_id ON contribution_inputs (agreement_contribution_rule_id);
+CREATE INDEX IF NOT EXISTS ix_contribution_inputs_contribution_type_id_status ON contribution_inputs (contribution_type_id, status);
+CREATE INDEX IF NOT EXISTS ix_evidence_project_id_created_at ON evidence (project_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_evidence_owner_user_id_created_at ON evidence (owner_user_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_evidence_evidence_type_created_at ON evidence (evidence_type, created_at);
+CREATE INDEX IF NOT EXISTS ix_work_logs_project_participant_id_started_at ON work_logs (project_participant_id, started_at);
+CREATE INDEX IF NOT EXISTS ix_work_logs_contribution_input_id ON work_logs (contribution_input_id);
+CREATE INDEX IF NOT EXISTS ix_work_logs_work_item_id ON work_logs (work_item_id);
+CREATE INDEX IF NOT EXISTS ix_work_logs_created_by_user_id_created_at ON work_logs (created_by_user_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_work_logs_status_created_at ON work_logs (status, created_at);
+CREATE INDEX IF NOT EXISTS ix_work_log_revisions_work_log_id_changed_at ON work_log_revisions (work_log_id, changed_at);
+CREATE INDEX IF NOT EXISTS ix_work_log_revisions_changed_by_user_id_changed_at ON work_log_revisions (changed_by_user_id, changed_at);
+CREATE INDEX IF NOT EXISTS ix_work_log_measurements_measurement_record_id_work_log_id ON work_log_measurements (measurement_record_id, work_log_id);
+CREATE INDEX IF NOT EXISTS ix_work_log_corrections_downstream_review_status_corrected_at ON work_log_corrections (downstream_review_status, corrected_at);
+CREATE INDEX IF NOT EXISTS ix_work_log_correction_review_items_work_log_correction_id_stage_code_decision ON work_log_correction_review_items (work_log_correction_id, stage_code, decision);
+CREATE INDEX IF NOT EXISTS ix_verification_records_contribution_input_id_verified_at ON verification_records (contribution_input_id, verified_at);
+CREATE INDEX IF NOT EXISTS ix_verification_records_verified_by_participant_id_verified_at ON verification_records (verified_by_participant_id, verified_at);
+CREATE INDEX IF NOT EXISTS ix_contributions_project_id_project_participant_id_recognized_at ON contributions (project_id, project_participant_id, recognized_at);
+CREATE INDEX IF NOT EXISTS ix_contributions_project_id_contribution_type_id_status ON contributions (project_id, contribution_type_id, status);
+CREATE INDEX IF NOT EXISTS ix_contribution_sources_contribution_id ON contribution_sources (contribution_id);
+CREATE INDEX IF NOT EXISTS ix_contribution_sources_contribution_input_id ON contribution_sources (contribution_input_id);
+CREATE INDEX IF NOT EXISTS ix_contribution_valuations_contribution_id_status_valued_at ON contribution_valuations (contribution_id, status, valued_at);
+CREATE INDEX IF NOT EXISTS ix_contribution_valuations_agreement_version_id ON contribution_valuations (agreement_version_id);
+CREATE INDEX IF NOT EXISTS ix_contribution_ledger_entries_project_id_project_participant_id_occurred_at ON contribution_ledger_entries (project_id, project_participant_id, occurred_at);
+CREATE INDEX IF NOT EXISTS ix_contribution_ledger_entries_contribution_id_occurred_at ON contribution_ledger_entries (contribution_id, occurred_at);
+CREATE INDEX IF NOT EXISTS ix_contribution_ledger_entries_project_id_entry_type_occurred_at ON contribution_ledger_entries (project_id, entry_type, occurred_at);
+CREATE INDEX IF NOT EXISTS ix_contribution_ledger_entries_source_reference ON contribution_ledger_entries (source_reference);
+CREATE INDEX IF NOT EXISTS ix_contribution_ledger_corrections_project_id_created_at ON contribution_ledger_corrections (project_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_governance_policies_project_id_status_valid_from ON governance_policies (project_id, status, valid_from);
+CREATE INDEX IF NOT EXISTS ix_governance_decisions_project_id_status_voting_deadline ON governance_decisions (project_id, status, voting_deadline);
+CREATE INDEX IF NOT EXISTS ix_governance_decisions_governance_policy_id ON governance_decisions (governance_policy_id);
+CREATE INDEX IF NOT EXISTS ix_governance_decisions_created_by_user_id_opened_at ON governance_decisions (created_by_user_id, opened_at);
+CREATE INDEX IF NOT EXISTS ix_governance_electorate_entries_governance_decision_id_eligibility_status ON governance_electorate_entries (governance_decision_id, eligibility_status);
+CREATE INDEX IF NOT EXISTS ix_governance_electorate_entries_project_participant_id ON governance_electorate_entries (project_participant_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contribution_input_profile_assignment_current ON contribution_input_profile_assignments (contribution_input_id) WHERE valid_to IS NULL;
+
+
+-- Append-only / immutable records explicitly required by the physical model.
+-- State-bearing entities with permitted lifecycle transitions are intentionally
+-- excluded (for example GovernanceVote, MeasurementRecord and WorkLogCorrection).
+CREATE TRIGGER IF NOT EXISTS trg_governance_policy_transition_guard
+BEFORE UPDATE ON governance_policies
+WHEN
+  (OLD.status='DRAFT' AND NEW.status NOT IN ('DRAFT','APPROVED','REJECTED','WITHDRAWN'))
+  OR (OLD.status='DRAFT' AND NEW.status='APPROVED'
+      AND (NEW.valid_from IS NULL OR NEW.approved_by_decision_id IS NULL))
+  OR (OLD.status='APPROVED' AND NEW.status='PUBLISHED'
+      AND (OLD.valid_from IS NULL OR OLD.approved_by_decision_id IS NULL))
+  OR (OLD.status='APPROVED' AND NEW.status NOT IN ('APPROVED','PUBLISHED'))
+  OR (OLD.status IN ('PUBLISHED','REJECTED','WITHDRAWN') AND NEW.status<>OLD.status)
+BEGIN
+  SELECT RAISE(ABORT, 'invalid governance policy status transition');
+END;
+
+-- GovernancePolicy lifecycle: draft can be prepared freely; approval and publication are
+-- explicit command transitions. Published policy content is immutable; valid_to may
+-- be set once to close the prior interval when a successor is published.
+CREATE TRIGGER IF NOT EXISTS trg_governance_decision_lifecycle_guard
+BEFORE UPDATE ON governance_decisions
+WHEN
+  (NEW.status<>OLD.status AND NOT (
+    (OLD.status='DRAFT' AND NEW.status='OPEN')
+    OR (OLD.status='OPEN' AND NEW.status='CLOSED')
+  ))
+  OR (OLD.opened_at IS NOT NULL AND NEW.opened_at IS NOT OLD.opened_at)
+  OR (OLD.overall_voting_deadline IS NOT NULL AND NEW.overall_voting_deadline IS NOT OLD.overall_voting_deadline)
+  OR (OLD.voting_deadline IS NOT NULL AND NEW.voting_deadline IS NOT OLD.voting_deadline
+      AND NOT (OLD.status='OPEN' AND NEW.status='OPEN'
+        AND NEW.current_round_no=OLD.current_round_no+1
+        AND NEW.voting_deadline>OLD.voting_deadline
+        AND NEW.voting_deadline<=OLD.overall_voting_deadline))
+  OR (NEW.current_round_no<>OLD.current_round_no
+      AND NOT (OLD.status='OPEN' AND NEW.status='OPEN'
+        AND NEW.current_round_no=OLD.current_round_no+1
+        AND NEW.voting_deadline>OLD.voting_deadline
+        AND NEW.voting_deadline<=OLD.overall_voting_deadline))
+  OR (OLD.status='CLOSED' AND (
+    NEW.closed_at IS NOT OLD.closed_at OR NEW.result IS NOT OLD.result
+    OR NEW.close_reason IS NOT OLD.close_reason
+    OR NEW.closed_by_user_id IS NOT OLD.closed_by_user_id
+  ))
+BEGIN
+  SELECT RAISE(ABORT, 'governance decision lifecycle fields are immutable or transition is invalid');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_decision_options_guard_insert
+BEFORE INSERT ON governance_decisions
+BEGIN
+  SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM json_each(NEW.options,'$.options') AS item
+    WHERE CASE WHEN item.type='object' THEN
+      json_type(item.value,'$.key') IS NOT 'text'
+      OR length(json_extract(item.value,'$.key'))=0
+      OR json_type(item.value,'$.label') IS NOT 'text'
+      OR length(json_extract(item.value,'$.label'))=0
+    ELSE 1 END
+  ) THEN RAISE(ABORT, 'governance decision options require non-empty key and label') END;
+  SELECT CASE WHEN (
+    SELECT COUNT(*) FROM json_each(NEW.options,'$.options')
+  ) <> (
+    SELECT COUNT(DISTINCT json_extract(value,'$.key'))
+    FROM json_each(NEW.options,'$.options')
+  ) THEN RAISE(ABORT, 'governance decision option keys must be unique') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_decision_options_guard_update
+BEFORE UPDATE OF options ON governance_decisions
+BEGIN
+  SELECT RAISE(ABORT, 'governance decision original options are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_policy_approved_immutable
+BEFORE UPDATE ON governance_policies
+WHEN OLD.status IN ('APPROVED','PUBLISHED','REJECTED','WITHDRAWN')
+ AND NOT (
+   OLD.status='APPROVED' AND NEW.status='PUBLISHED'
+   AND NEW.governance_policy_id=OLD.governance_policy_id
+   AND NEW.project_id=OLD.project_id AND NEW.version_no=OLD.version_no
+   AND NEW.valid_from=OLD.valid_from AND NEW.valid_to IS OLD.valid_to
+   AND NEW.decision_rules=OLD.decision_rules AND NEW.created_at=OLD.created_at
+   AND NEW.created_by_user_id=OLD.created_by_user_id
+   AND NEW.approved_by_decision_id=OLD.approved_by_decision_id
+ )
+ AND NOT (
+   OLD.status='PUBLISHED' AND NEW.status='PUBLISHED'
+   AND NEW.governance_policy_id=OLD.governance_policy_id
+   AND NEW.project_id=OLD.project_id AND NEW.version_no=OLD.version_no
+   AND NEW.valid_from=OLD.valid_from
+   AND NEW.valid_to IS NOT NULL AND OLD.valid_to IS NULL
+   AND NEW.valid_to>OLD.valid_from
+   AND NEW.decision_rules=OLD.decision_rules AND NEW.created_at=OLD.created_at
+   AND NEW.created_by_user_id=OLD.created_by_user_id
+   AND NEW.approved_by_decision_id=OLD.approved_by_decision_id
+ )
+BEGIN
+  SELECT RAISE(ABORT, 'governance policy approved/published content is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_policy_terminal_delete
+BEFORE DELETE ON governance_policies
+WHEN OLD.status<>'DRAFT'
+BEGIN
+  SELECT RAISE(ABORT, 'governance policy cannot be deleted after draft');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_audit_events_no_update
+BEFORE UPDATE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'audit_events is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_audit_events_no_delete
+BEFORE DELETE ON audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'audit_events is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ledger_entries_no_update
+BEFORE UPDATE ON contribution_ledger_entries
+BEGIN
+  SELECT RAISE(ABORT, 'contribution_ledger_entries is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_ledger_entries_no_delete
+BEFORE DELETE ON contribution_ledger_entries
+BEGIN
+  SELECT RAISE(ABORT, 'contribution_ledger_entries is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_work_log_revisions_no_update
+BEFORE UPDATE ON work_log_revisions
+BEGIN
+  SELECT RAISE(ABORT, 'work_log_revisions is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_work_log_revisions_no_delete
+BEFORE DELETE ON work_log_revisions
+BEGIN
+  SELECT RAISE(ABORT, 'work_log_revisions is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_random_draws_no_update
+BEFORE UPDATE ON governance_random_draws
+BEGIN
+  SELECT RAISE(ABORT, 'governance_random_draws is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_random_draws_no_delete
+BEFORE DELETE ON governance_random_draws
+BEGIN
+  SELECT RAISE(ABORT, 'governance_random_draws is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_electorate_entries_no_update
+BEFORE UPDATE ON governance_electorate_entries
+BEGIN
+  SELECT RAISE(ABORT, 'governance_electorate_entries snapshot is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_governance_electorate_entries_no_delete
+BEFORE DELETE ON governance_electorate_entries
+BEGIN
+  SELECT RAISE(ABORT, 'governance_electorate_entries snapshot is immutable');
+END;

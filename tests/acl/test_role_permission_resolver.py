@@ -1,0 +1,126 @@
+import json
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+from tools.command_layer.core import ActorContext, AuthorizationGuard, CommandError
+from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, RoleAssignment
+
+
+NOW = "2026-12-19T12:00:00.000000Z"
+USER = bytes.fromhex("01890f3e7c047cc398c4dc0c0c07398f")
+PARTICIPANT = bytes.fromhex("01890f3e7c057cc398c4dc0c0c07398f")
+PROJECT = bytes.fromhex("01890f3e7c067cc398c4dc0c0c07398f")
+WORKSPACE = bytes.fromhex("01890f3e7c077cc398c4dc0c0c07398f")
+
+
+class ApprovedRolePermissionResolverTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.manifest = json.loads((ROOT / "config/acl/acl-manifest.v1.json").read_text())
+        cls.resolver = ApprovedRolePermissionResolver(cls.manifest)
+
+    def resolve(self, assignments, permission="evidence.view", **overrides):
+        values = dict(
+            actor=ActorContext(USER),
+            project_id=PROJECT,
+            workspace_id=WORKSPACE,
+            participant_id=PARTICIPANT,
+            participant_user_id=USER,
+            participant_project_id=PROJECT,
+            user_active=True,
+            participant_active=True,
+            workspace_member_active=True,
+            permission_code=permission,
+            assignments=assignments,
+            now=NOW,
+        )
+        values.update(overrides)
+        return self.resolver.resolve(**values)
+
+    def test_approved_contributor_own_grant_resolves_to_authorization_facts(self):
+        result = self.resolve([
+            RoleAssignment("CONTRIBUTOR", "PROJECT", PROJECT,
+                           "2026-12-01T00:00:00.000000Z")
+        ])
+        self.assertIsNotNone(result)
+        self.assertEqual(result.grant_type, "OWN")
+        self.assertTrue(result.own_only)
+        self.assertEqual(result.source_role_codes, ("CONTRIBUTOR",))
+        self.assertTrue(result.facts.direct_grant_valid)
+        self.assertEqual(result.facts.grant_permission_code, "evidence.view")
+        self.assertEqual(result.facts.grant_project_id, PROJECT)
+        # The generic guard still requires the command's own-subject/object resolver.
+        with self.assertRaises(CommandError) as denied:
+            AuthorizationGuard().require(
+                ActorContext(USER), PROJECT, "evidence.view", result.facts,
+                own_subject_only=True,
+            )
+        self.assertEqual(denied.exception.code, "INVALID_REQUEST")
+
+    def test_candidate_mapping_is_never_activated(self):
+        assignment = RoleAssignment("FOUNDER", "PROJECT", PROJECT,
+                                    "2026-12-01T00:00:00.000000Z")
+        self.assertIsNone(self.resolve([assignment], "project.decision.create"))
+
+    def test_workspace_candidate_mapping_is_not_activated(self):
+        assignment = RoleAssignment("WORKSPACE_ADMINISTRATOR", "WORKSPACE", WORKSPACE,
+                                    "2026-12-01T00:00:00.000000Z")
+        self.assertIsNone(self.resolve([assignment], "workspace.view"))
+
+    def test_wrong_project_assignment_is_ignored(self):
+        assignment = RoleAssignment("CONTRIBUTOR", "PROJECT", b"x" * 16,
+                                    "2026-12-01T00:00:00.000000Z")
+        self.assertIsNone(self.resolve([assignment]))
+
+    def test_wrong_workspace_assignment_is_ignored(self):
+        assignment = RoleAssignment("CONTRIBUTOR", "WORKSPACE", b"x" * 16,
+                                    "2026-12-01T00:00:00.000000Z")
+        self.assertIsNone(self.resolve([assignment]))
+
+    def test_assignment_not_yet_valid_is_ignored(self):
+        assignment = RoleAssignment("CONTRIBUTOR", "PROJECT", PROJECT,
+                                    "2026-12-20T00:00:00.000000Z")
+        self.assertIsNone(self.resolve([assignment]))
+
+    def test_assignment_at_valid_to_is_expired(self):
+        assignment = RoleAssignment("CONTRIBUTOR", "PROJECT", PROJECT,
+                                    "2026-12-01T00:00:00.000000Z",
+                                    "2026-12-19T12:00:00.000000Z")
+        self.assertIsNone(self.resolve([assignment]))
+
+    def test_inactive_user_or_project_participant_denies(self):
+        assignment = RoleAssignment("CONTRIBUTOR", "PROJECT", PROJECT,
+                                    "2026-12-01T00:00:00.000000Z")
+        for field in ("user_active", "participant_active"):
+            with self.subTest(field=field):
+                self.assertIsNone(self.resolve([assignment], **{field: False}))
+
+    def test_project_role_does_not_require_workspace_membership(self):
+        assignment = RoleAssignment("CONTRIBUTOR", "PROJECT", PROJECT,
+                                    "2026-12-01T00:00:00.000000Z")
+        self.assertIsNotNone(self.resolve([assignment], workspace_member_active=False))
+
+    def test_actor_or_participant_project_mismatch_denies(self):
+        assignment = RoleAssignment("CONTRIBUTOR", "PROJECT", PROJECT,
+                                    "2026-12-01T00:00:00.000000Z")
+        self.assertIsNone(self.resolve([assignment], participant_user_id=b"x" * 16))
+        self.assertIsNone(self.resolve([assignment], participant_project_id=b"x" * 16))
+
+    def test_unknown_or_unapproved_permission_denies(self):
+        assignment = RoleAssignment("CONTRIBUTOR", "PROJECT", PROJECT,
+                                    "2026-12-01T00:00:00.000000Z")
+        self.assertIsNone(self.resolve([assignment], "permission.not.in.catalog"))
+        self.assertIsNone(self.resolve([assignment], "project.view"))
+
+    def test_unknown_scope_type_denies(self):
+        assignment = RoleAssignment("CONTRIBUTOR", "OBJECT", PROJECT,
+                                    "2026-12-01T00:00:00.000000Z")
+        self.assertIsNone(self.resolve([assignment]))
+
+    def test_no_assignment_denies(self):
+        self.assertIsNone(self.resolve([]))
+
+
+if __name__ == "__main__":
+    unittest.main()

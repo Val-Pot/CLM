@@ -86,6 +86,63 @@ Project может быть создан без версии профиля гл
 
 ProjectDecision предназначена для протоколирования обычного решения: что решено, кем зафиксировано, на каком основании и когда. ProjectDecisionParticipant фиксирует участников и факт ознакомления/подтверждения, если он требуется. Эта функция не является голосованием, не рассчитывает кворум и не выводит результат из весов участников. Запись после фиксации не переписывается; исправление или отмена оформляется новой связанной записью. Если решение изменяет договорные условия, соответствующая новая AgreementVersion всё равно оформляется отдельно.
 
+
+## 3.2.3. Жизненный цикл Project
+
+Жизненный цикл Project независим от жизненного цикла ProjectParticipant, Agreement и ContributionInput. Переход Project не переписывает историю этих объектов и сам по себе не закрывает договорённости или учётные записи.
+
+### Состояния Project
+
+Поле `Project.status` использует закрытый набор значений:
+
+| Код | Семантика |
+|---|---|
+| DRAFT | Проект создан, штатная совместная работа не открыта |
+| FORMING | Формируются команда, роли, правила и договорённости |
+| ACTIVE | Обычная деятельность разрешена |
+| PAUSED | Обычная деятельность приостановлена; отдельные операции могут быть разрешены явно |
+| COMPLETED | Проект завершён; допускаются только разрешённые завершающие операции |
+| CANCELLED | Проект прекращён до достижения запланированного результата |
+| ARCHIVED | Проект переведён в долговременное хранение; обычные изменения запрещены |
+
+### Разрешённые переходы
+
+| Из | В | Условие |
+|---|---|---|
+| DRAFT | FORMING | Начато формирование проекта |
+| DRAFT | ACTIVE | Проект уже сформирован и выполнены минимальные условия начала работы |
+| DRAFT | CANCELLED | Проект прекращён до начала формирования |
+| FORMING | ACTIVE | Выполнены минимальные условия начала обычной деятельности |
+| FORMING | PAUSED | Формирование временно остановлено |
+| FORMING | CANCELLED | Принято решение прекратить проект |
+| ACTIVE | PAUSED | Уполномоченное решение о приостановке |
+| PAUSED | ACTIVE | Уполномоченное решение о возобновлении |
+| ACTIVE | COMPLETED | Уполномоченное решение о завершении |
+| PAUSED | COMPLETED | Уполномоченное решение о завершении без возобновления |
+| ACTIVE / PAUSED / FORMING | CANCELLED | Уполномоченное решение о прекращении |
+| COMPLETED | ARCHIVED | Завершены обязательные завершающие процедуры и наступил срок архивирования |
+| CANCELLED | ARCHIVED | Завершены обязательные процедуры прекращения и наступил срок архивирования |
+
+Переходы из COMPLETED, CANCELLED и ARCHIVED обратно в ACTIVE не допускаются. Продолжение деятельности после COMPLETED оформляется новым Project со ссылкой на предыдущий. Поле/сущность связи predecessor-successor и её ограничения требуют отдельной детализации.
+
+### Инварианты
+
+1. Project.status не является заменой ProjectParticipant.status, Agreement.status, AgreementVersion.status или состояния обработки ContributionInput.
+2. При PAUSED обычная регистрация новых вкладов приостановлена. Исключения и разрешённые операции требуют явного полномочия и аудируемого основания.
+3. При COMPLETED и CANCELLED новые обычные ContributionInput не создаются. Ранее зарегистрированные процессы не удаляются, не отклоняются и не признаются автоматически.
+4. Незавершённый ContributionInput после завершения/отмены требует отдельного решения; допустимые варианты и команды уточняются в процессной спецификации.
+5. Существующие Agreement, AgreementVersion, ProjectParticipant, Evidence metadata, Contribution, ContributionLedgerEntry и AuditEvent сохраняются. Статус Project не меняет их автоматически.
+6. Новые ProjectParticipant могут подключаться в ACTIVE и PAUSED по установленной процедуре. Подключение не изменяет задним числом договорённости других участников.
+7. ARCHIVED не означает физического удаления данных. Политика retention/deletion определяется отдельно.
+
+### Полномочия и история переходов
+
+Переход разрешается только серверной командой, проверяющей роль и полномочие актора, допустимость пары состояний, guard conditions и необходимые связанные условия. Завершение и отмена требуют полномочия Founder либо предусмотренной GovernancePolicy процедуры. Часть операционных переходов может быть делегирована в явно ограниченном объёме.
+
+Каждый переход должен оставлять неизменяемую запись PROJECT_STATUS_TRANSITION: Project, предыдущее и новое состояние, актор, время, основание/причина и ссылку на ProjectDecision или GovernanceDecision, если применимо. Логическая сущность выбрана в ER Model; точные ACL, guard conditions и физические ключи остаются предметом дальнейшей детализации. Это описание не разрешает создавать DDL.
+
+**Происхождение:** USER_CONFIRMED — принятое продуктовое направление; технические ограничения и ACL требуют детализации.
+
 ### 3.3. Договорённости
 
 | Сущность | Ответственность | Основные атрибуты |
@@ -113,13 +170,14 @@ ProjectDecision предназначена для протоколировани
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
 | ContributionType | Классификация вкладов | id, code, name, description |
-| AgreementContributionRule | Правила обработки типа вклада в версии Agreement | id, agreement_version_id, contribution_type_id, method_version_id, measurement_required, acceptance_required, valuation_required |
-| ContributionInput | Зарегистрированный факт/заявление о вкладе | id, project_id, project_participant_id, agreement_contribution_rule_id (nullable), contribution_type_id, input_kind, description, occurred_at, submitted_at, submitted_by_user_id, status |
+| AgreementContributionRule | Правила обработки типа вклада в версии Agreement, включая PD-12 scalar allocation | id, agreement_version_id, contribution_type_id, method_version_id, measurement_required, acceptance_required, valuation_required, shared_result_allocation_required, allocation_unit_or_currency, full_allocation_required |
+| ContributionInput | Зарегистрированный факт/заявление о вкладе | id, project_id, project_participant_id, agreement_contribution_rule_id (legacy nullable), contribution_type_id, input_kind, description, occurred_at, submitted_at, submitted_by_user_id, status |
+| ContributionInputRuleAssignment | Неизменяемая история явного назначения договорного правила к Input | id, project_id, contribution_input_id, agreement_contribution_rule_id, supersedes_assignment_id, assigned_by_user_id, assigned_at, reason |
 | ContributionInputValue | Исходная величина факта | id, contribution_input_id, value, unit, value_role, currency_code |
 | MeasurementMethod / MethodVersion | Методика и её версия | id, code, version_no, definition, valid_from, valid_to |
 | MeasurementRecord | Результат применения методики | id, contribution_input_id, method_version_id, measured_value, unit, measured_at, recorded_at, created_by_user_id, supersedes_measurement_record_id (nullable), status |
 
-ContributionInput является первичной регистрацией факта и существует независимо от измерения и наличия AgreementContributionRule. Исходный факт разрешено зарегистрировать без применимого правила; в этом случае он остаётся только зарегистрированным фактом. До появления применимого AgreementContributionRule запрещены измерение по правилам проекта, приёмка и признание Contribution. Отсутствие правила не означает автоматического разрешения на признание. Если правило появляется позднее, последующие операции выполняются по явно выбранной применимой версии AgreementContributionRule; задним числом факт автоматически не признаётся. MeasurementRecord создаётся только при необходимости применения методики и доступен в профилях EXTENDED/FULL; один ContributionInput может иметь 0..N результатов измерения. Исходные величины и результаты измерения не подменяют друг друга. Профиль BASIC не допускает отдельное измерение; FULL дополнительно допускает ContributionValuation. Договорное правило не может требовать этап, недоступный выбранному профилю.
+ContributionInput является первичной регистрацией факта и существует независимо от измерения и наличия AgreementContributionRule. Исходный факт разрешено зарегистрировать без применимого правила; в этом случае он остаётся только зарегистрированным фактом. До появления применимого AgreementContributionRule запрещены измерение по правилам проекта, приёмка и признание Contribution. Отсутствие правила не означает автоматического разрешения на признание. Если правило появляется позднее, последующие операции выполняются по явно выбранной применимой версии AgreementContributionRule. Назначение фиксируется отдельной append-only сущностью ContributionInputRuleAssignment и не изменяет первичный ContributionInput. Замена требует явной ссылки на предыдущее назначение и причины; после начала downstream-обработки замена запрещена. Задним числом факт автоматически не признаётся. MeasurementRecord создаётся только при необходимости применения методики и доступен в профилях EXTENDED/FULL; один ContributionInput может иметь 0..N результатов измерения. Исходные величины и результаты измерения не подменяют друг друга. Профиль BASIC не допускает отдельное измерение; FULL дополнительно допускает ContributionValuation. Договорное правило не может требовать этап, недоступный выбранному профилю.
 
 ### 3.5. Работы, типизированные сведения и подтверждения
 
@@ -141,6 +199,14 @@ WorkItem может иметь несколько WorkLog, но WorkLog може
 
 WorkLog хранит created_by_user_id — фактического пользователя, создавшего запись; он должен соответствовать пользователю указанного ProjectParticipant, поскольку делегированное создание WorkLog не входит в MVP. Это поле определяет автора для прав edit_own, cancel_own и correct_own. WorkLog нельзя физически удалять. Пока не началась последующая обработка связанного ContributionInput, автор может исправлять собственную запись; каждое изменение сохраняет предыдущие значения в WorkLogRevision с автором, временем и причиной. Отмена до блокировки также сохраняется как аудируемое изменение статуса, а не удаление. WorkLog блокируется от обычного редактирования с момента появления первой последующей записи обработки для связанного ContributionInput: VerificationRecord, MeasurementRecord, Acceptance, Contribution, ContributionValuation или ContributionLedgerEntry. Блокировка проверяется и при попытке привязать WorkLog к уже обрабатываемому ContributionInput; в этом случае запись сразу считается заблокированной. Само создание ContributionInput и прямая связь с ним не блокируют WorkLog. Для WorkLog без ContributionInput блокировка не наступает, пока запись не будет связана с обрабатываемым ContributionInput. После блокировки исправление возможно только через WorkLogCorrection: исходная запись сохраняется, получает статус SUPERSEDED или CANCELLED, а при замене создаётся новая WorkLog с тем же Project, ProjectParticipant и contribution_input_id; новая запись может быть исправлена отдельной последующей операцией. WorkLogCorrection содержит обязательную причину, автора и время. Если correction относится к WorkLog с contribution_input_id, она одновременно открывает обязательный downstream review этого ContributionInput со статусом PENDING и создаёт начальные WorkLogCorrectionReviewItem: по одному на каждую текущую эффективную downstream-запись и по одному stage-level item для каждой стадии без текущего эффективного результата; завершить correction без закрытия review нельзя. Для WorkLog без ContributionInput downstream review имеет статус NOT_APPLICABLE; review items не создаются, reviewed_by_user_id и reviewed_at остаются NULL. Review фиксирует исход каждой стадии отдельными неизменяемыми по смыслу WorkLogCorrectionReviewItem. Для каждой текущей эффективной downstream-записи создаётся отдельный item с типизированной ссылкой на исходную запись; исторические superseded/withdrawn версии и уже сторнированные LedgerEntry не создают повторных items. При REVISED создание новой версии/корректирующей операции и фиксация replacement-ссылки вместе с решением item выполняются одной транзакцией; если операция не завершилась, item остаётся без принятого решения. Для стадии без текущего эффективного результата создаётся один stage-level item: NOT_APPLICABLE, если стадия не предусмотрена профилем или AgreementContributionRule; NO_EXISTING_RESULT, если стадия применима, но на момент открытия review не имеет текущего эффективного результата. Для существующей записи допустимы решения REVISED или NO_CHANGE_REQUIRED; последнее требует обязательного rationale. Сводка review формируется из items и не хранится отдельным свободным полем. Статусы review: PENDING, IN_PROGRESS, COMPLETED, NO_CHANGE_REQUIRED; автор и время закрытия фиксируются в reviewed_by_user_id/reviewed_at. NO_CHANGE_REQUIRED — итоговый статус, если ни один item не получил REVISED. Если исходная запись участвовала в WorkLogMeasurement, её распределения не переписываются и не дополняются новыми строками для старого MeasurementRecord. При необходимости пересчёта создаётся новый MeasurementRecord с supersedes_measurement_record_id, указывающим на заменяемый результат. Для новой MeasurementRecord заново создаётся полный набор WorkLogMeasurement: замещающая WorkLog и все неизменённые WorkLog, продолжающие участвовать в измерении, получают новые связи; прежние связи не переносятся и не изменяются. Старый результат и его распределения сохраняются. Проверки, приёмки, признанные вклады и оценки пересматриваются новыми неизменяемыми записями с явными ссылками на заменяемые версии. Учётное влияние исправляется только через LedgerCorrection с обязательным сторно и необязательной заменяющей записью. Ни один downstream-результат не переписывается автоматически. Замещающая WorkLog сохраняет contribution_input_id исходной записи (включая NULL); перенос WorkLog в другой ContributionInput не входит в WorkLogCorrection.
 
+### 3.5.1. Общий результат и ручное распределение ценности (PD-12)
+
+Один WorkItem/общий результат может включать персональные вклады нескольких ProjectParticipant. Каждый участник регистрирует собственный ContributionInput; Contribution остаётся персональным. Если AgreementVersion предусматривает одну общую распределяемую величину, стороны согласуют её ручное распределение через SHARED_RESULT_ALLOCATION и SHARED_RESULT_ALLOCATION_LINE. Allocation не объединяет авторство и не создаёт Contribution автоматически. Сумма распределённых величин не должна превышать общую величину; неполное распределение допускается только при прямом договорном разрешении. ContributionSource для распределённого основания может ссылаться на AllocationLine. Автоматический вывод долей из WorkLog, применения ИИ или иных косвенных признаков не входит в MVP.
+
+Структура Allocation является предложением логической ER-модели; физические ключи, ограничения, команды и точное размещение договорного правила остаются открытыми. Подробности — в CLM_PD12_MANUAL_ALLOCATION_SPEC.md.
+
+
+Для MVP договорное правило распределения хранится в существующем AgreementContributionRule, а не в отдельной сущности. Нормализованные атрибуты правила: shared_result_allocation_required, allocation_unit_or_currency и full_allocation_required. При включённом распределении правило задаёт один допустимый код единицы/валюты для scalar pool; каждая AllocationVersion и все её AllocationLine должны ему соответствовать. Если полное распределение не требуется, остаток фиксируется явно, но его перенос и дальнейшее использование пока не определены. Изменение правила оформляется новой версией Agreement, без переписывания использованного правила.
 ### 3.6. Проверка и приёмка
 
 | Сущность | Ответственность | Основные атрибуты |
@@ -149,6 +215,10 @@ WorkLog хранит created_by_user_id — фактического польз�
 | Acceptance | Решение о признании ContributionInput | id, contribution_input_id, decision, record_status, decided_by_participant_id, decided_by_user_id, decided_at, comment, supersedes_acceptance_id |
 
 VerificationRecord и Acceptance относятся к ContributionInput, а не к MeasurementRecord. Проверка фиксирует достоверность/соответствие факта и Evidence, а Acceptance — отдельное решение о принятии. История обеих операций сохраняется. Повторная проверка или пересмотр при WorkLogCorrection создаёт новую запись с supersedes_verification_id; пересмотр Acceptance создаёт новую запись с supersedes_acceptance_id. Ссылка ведёт к предыдущей записи того же ContributionInput; предыдущая запись не редактируется и получает статус SUPERSEDED. Самоприёмка запрещена: принимающий ProjectParticipant не может совпадать с участником, которому принадлежит ContributionInput. Совмещение Contributor и Reviewer допустимо для приёмки вкладов других участников.
+
+### 3.6.1. Предварительное самоудостоверение в самопилоте
+
+Для ограниченного самопилота допускается предварительная запись SELF_ATTESTED_PENDING_AUDIT, фиксирующая заявление участника о собственном факте и Evidence. Она не является VerificationRecord или Acceptance, не создаёт Contribution и ContributionLedgerEntry и не заменяет независимую проверку. После назначения независимого Reviewer факт проходит обычные стадии по AgreementContributionRule. Запрет self-verification CO-01 и запрет самоприёмки сохраняются. Точная сущность/статус, команда, permission и runtime-поведение требуют отдельной спецификации; до её реализации это не считается реализованной функцией.
 
 ### 3.7. Признанный вклад и оценка
 
@@ -172,7 +242,7 @@ WorkLogCorrectionReviewItem — нормализованная запись ре
 
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
-| ContributionLedgerEntry | Неизменяемая по смыслу учётная запись | id, project_id, project_participant_id, contribution_id (nullable), entry_type, quantity, unit, amount, currency, occurred_at, recorded_at, source_reference, reason |
+| BalanceType | Справочник допустимых типов остатка Ledger | id, code, name, description, status |\n| ContributionLedgerEntry | Неизменяемая по смыслу учётная запись | id, project_id, project_participant_id, contribution_id (nullable), entry_type, balance_type_id, quantity, unit, amount, currency, occurred_at, recorded_at, source_reference, reason |
 | LedgerCorrection | Отдельная операция исправления записи реестра | id, project_id, source_entry_id, reversal_entry_id, replacement_entry_id (nullable), reason, created_by_user_id, created_at |
 | Balance | Производное представление накопленного состояния | project_id, project_participant_id, balance_type, unit_or_currency, calculated_value, calculated_at |
 
@@ -185,7 +255,7 @@ WorkLogCorrectionReviewItem — нормализованная запись ре
 - Разные единицы измерения нельзя без отдельного правила суммировать в один баланс.
 - LedgerEntry должен иметь ссылку на допустимое основание: Contribution либо иной явно разрешённый источник; для корректирующих записей contribution_id может быть NULL.
 - LedgerCorrection является единственным механизмом связи исходной записи со сторнирующей и необязательной заменяющей записью; отдельный reverses_entry_id в LedgerEntry не используется.
-- Balance разделяется по balance_type, участнику, проекту и единице измерения/валюте. balance_type является измерением представления остатка; конкретный закрытый перечень типов в концептуальной модели не фиксируется.
+- Balance разделяется по balance_type, участнику, проекту и единице измерения/валюте. balance_type_id ссылается на справочник BalanceType; тип остатка не выводится из entry_type. Конкретные коды справочника фиксируются отдельно.
 - Изменения реестра должны быть аудируемыми.
 
 ### 3.9. Будущие расчёты
@@ -196,7 +266,7 @@ SettlementPolicy, Settlement, Conversion и ProjectValuation остаются о
 
 | Сущность | Ответственность | Основные атрибуты |
 |---|---|---|
-| GovernancePolicy | Версионируемые правила коллективных решений в Project | id, project_id, version_no, status, valid_from, valid_to, decision_rules |
+| GovernancePolicy | Версионируемые правила коллективных решений в Project | id, project_id, version_no, status, valid_from, valid_to, decision_rules, approved_by_decision_id (nullable до одобрения) |
 | VotingWeightAssignment | Назначение участнику веса голоса на период | id, project_participant_id, weight, valid_from, valid_to, assigned_by_user_id, reason |
 | GovernanceDecision | Вопрос, вынесенный на коллективное решение | id, project_id, governance_policy_id, decision_type, subject, description, options, current_round_no, status, opened_at, voting_deadline, closed_at, result, close_reason, created_by_user_id, closed_by_user_id |
 | GovernanceElectorateEntry | Неизменяемый снимок допуска и веса участника для одного решения | id, governance_decision_id, project_participant_id, applied_weight, eligibility_status, eligibility_reason, captured_at |

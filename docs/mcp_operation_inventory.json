@@ -1,0 +1,438 @@
+{
+  "schema_version": 1,
+  "repository": "Val-Pot/CLM",
+  "branch": "physical/mysql-design",
+  "scope": "sqlite_ci_reference",
+  "production_mcp": {
+    "implemented": false,
+    "allowlist": [],
+    "reason": "The repository contract explicitly keeps production MCP exposure empty until transport, authentication, application composition, and per-operation security gates are accepted."
+  },
+  "application_surfaces": [
+    {
+      "id": "clm_contribution_lifecycle_ci",
+      "builder": "tools/command_layer/clm_contribution_lifecycle_application.py:build_clm_contribution_lifecycle_ci_application",
+      "commands": [
+        {
+          "name": "contribution_input.create_own",
+          "permission": "contribution_input.create_own",
+          "subject_scope": "own_participant"
+        },
+        {
+          "name": "contribution_input.verify",
+          "permission": "contribution_input.verify",
+          "subject_scope": "project"
+        },
+        {
+          "name": "acceptance.decide",
+          "permission": "acceptance.decide",
+          "subject_scope": "project"
+        },
+        {
+          "name": "contribution.recognize",
+          "permission": "contribution.recognize",
+          "subject_scope": "project"
+        },
+        {
+          "name": "valuation.create",
+          "permission": "valuation.create",
+          "subject_scope": "project"
+        },
+        {
+          "name": "evidence.attach_own",
+          "permission": "evidence.attach_own",
+          "subject_scope": "own_participant"
+        },
+        {
+          "name": "evidence.upload.register",
+          "permission": "evidence.upload",
+          "subject_scope": "project"
+        },
+        {
+          "name": "measurement.evidence.attach",
+          "permission": "measurement.evidence.attach",
+          "subject_scope": "project"
+        },
+        {
+          "name": "ledger.adjust",
+          "permission": "ledger.adjust",
+          "subject_scope": "project"
+        }
+      ],
+      "queries": [
+        {
+          "name": "contribution_input.list_own",
+          "permission": "contribution_input.view_own",
+          "visibility": "own_participant"
+        },
+        {
+          "name": "contribution_input.list_project",
+          "permission": "contribution_input.view_project",
+          "visibility": "project"
+        },
+        {
+          "name": "review.list_project",
+          "permission": "contribution.review.view",
+          "visibility": "project"
+        },
+        {
+          "name": "measurement.list_project",
+          "permission": "measurement.view",
+          "visibility": "project"
+        },
+        {
+          "name": "contribution.list_project",
+          "permission": "contribution.review.view",
+          "visibility": "project"
+        },
+        {
+          "name": "ledger.list_own",
+          "permission": "ledger.view_own",
+          "visibility": "own_participant"
+        },
+        {
+          "name": "ledger.list_project",
+          "permission": "ledger.view_project",
+          "visibility": "project"
+        },
+        {
+          "name": "ledger.balance_own",
+          "permission": "ledger.view_own",
+          "visibility": "own_participant"
+        },
+        {
+          "name": "ledger.balance_project",
+          "permission": "ledger.view_project",
+          "visibility": "project"
+        }
+      ]
+    },
+    {
+      "id": "agreement_draft_ci",
+      "builder": "tools/command_layer/agreement_draft_application.py:build_agreement_draft_ci_application",
+      "commands": [
+        {
+          "name": "agreement.create",
+          "permission": "agreement.create",
+          "subject_scope": "project"
+        },
+        {
+          "name": "agreement.party.add",
+          "permission": "agreement.edit_draft",
+          "subject_scope": "project"
+        },
+        {
+          "name": "agreement.party.remove",
+          "permission": "agreement.edit_draft",
+          "subject_scope": "project"
+        },
+        {
+          "name": "agreement.version.create_draft",
+          "permission": "agreement.edit_draft",
+          "subject_scope": "project"
+        }
+      ],
+      "queries": []
+    },
+    {
+      "id": "project_decision_ci",
+      "builder": "tools/command_layer/project_decision_application.py:build_project_decision_ci_application",
+      "commands": [
+        {
+          "name": "project.decision.create",
+          "permission": "project.decision.create",
+          "subject_scope": "project"
+        }
+      ],
+      "queries": [
+        {
+          "name": "project.decision.list",
+          "permission": "project.decision.view",
+          "visibility": "project"
+        }
+      ]
+    }
+  ],
+  "isolation_contract": {
+    "project_anchor_required": true,
+    "actor_identity_source": "trusted_principal_resolver",
+    "command_authorization": "server_resolved_project_membership_and_grants",
+    "query_authorization": "server_resolved_query_access_before_read_only_session",
+    "cross_project_operation_matrix": "covered_by_docs/PROJECT_ISOLATION_TEST_MATRIX.md",
+    "per_operation_negative_tests": "covered_for_all_24_ci_operations_or_explicitly_not_applicable",
+    "notes": [
+      "The inventory describes CI composition surfaces, not production MCP tools.",
+      "A registered operation is not considered exhaustively cross-project tested merely because its handler contains a project predicate.",
+      "Agreement draft composition is a separate CI builder and is not implicitly included in the contribution lifecycle builder.",
+      "The SQLite CI project-isolation matrix is documented in docs/PROJECT_ISOLATION_TEST_MATRIX.md; this is not evidence of production transport or deployment isolation.",
+      "ProjectDecision create/list is a third independent CI composition surface; its reusable builder and contracts are included in the inventory, not production MCP."
+    ]
+  },
+  "counts": {
+    "ci_command_operations": 14,
+    "ci_query_operations": 10,
+    "production_mcp_tools": 0
+  },
+  "adapter_error_contract": {
+    "audit_document": "docs/ADAPTER_ERROR_INFORMATION_LEAKAGE_AUDIT.md",
+    "executable_tests": [
+      "tests/command_layer_adapter_boundary_test.py",
+      "tests/command_layer_core_test.py"
+    ],
+    "not_found_public_mapping": "FORBIDDEN",
+    "internal_error_public_mapping": "INTERNAL_ERROR",
+    "production_transport_coverage": false,
+    "coverage": [
+      "command_and_query_public_error_mapping",
+      "not_found_collapsed_to_forbidden",
+      "sql_constraint_exception_sanitization",
+      "business_and_partial_audit_rollback",
+      "denied_command_skips_success_audit_callback"
+    ],
+    "durable_rejected_attempt_audit": false
+  },
+  "transaction_integrity_contract": {
+    "audit_document": "docs/COMMAND_TRANSACTION_INTEGRITY_AUDIT.md",
+    "executable_tests": [
+      "tests/command_layer_core_test.py",
+      "tests/contribution_input_create_own_contract_test.py",
+      "tests/evidence_registration_contract_test.py",
+      "tests/evidence_upload_boundary_contract_test.py",
+      "tests/contribution_recognition_command_contract_test.py",
+      "tests/contribution_review_command_contract_test.py",
+      "tests/project_decision_application_contract_test.py",
+      "tests/project_decision_mutation_reference_test.py",
+      "tests/ledger_posting_correction_contract_test.py"
+    ],
+    "coverage": [
+      "shared_unit_of_work_handler_and_audit_rollback",
+      "deferred_constraint_commit_failure_rollback",
+      "contribution_input_and_audit_atomicity",
+      "evidence_metadata_and_audit_atomicity_with_storage_compensation",
+      "recognition_sources_valuation_and_ledger_atomicity",
+      "review_record_supersession_and_audit_atomicity",
+      "project_decision_snapshot_idempotency_history_and_audit_atomicity",
+      "ledger_reversal_replacement_correction_and_audit_atomicity",
+      "contribution_supersession_and_withdrawal_rollback"
+    ],
+    "sqlite_ci_reference_only": true,
+    "mysql_innodb_concurrency_proven": false,
+    "distributed_storage_acid": false,
+    "durable_rejected_attempt_audit": false
+  },
+  "contract_coverage": {
+    "scope": "registered_sqlite_ci_operations_only",
+    "status": "documented_executable_contracts",
+    "operations": {
+      "contribution_input.create_own": {
+        "tests": [
+          "tests/contribution_input_create_own_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "contribution_input.verify": {
+        "tests": [
+          "tests/contribution_review_command_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "acceptance.decide": {
+        "tests": [
+          "tests/contribution_review_command_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "contribution.recognize": {
+        "tests": [
+          "tests/contribution_recognition_command_contract_test.py",
+          "tests/ledger_posting_correction_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "valuation.create": {
+        "tests": [
+          "tests/contribution_recognition_command_contract_test.py",
+          "tests/ledger_posting_correction_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "evidence.upload.register": {
+        "tests": [
+          "tests/evidence_registration_contract_test.py",
+          "tests/evidence_upload_boundary_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "evidence.attach_own": {
+        "tests": [
+          "tests/evidence_attach_own_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "measurement.evidence.attach": {
+        "tests": [
+          "tests/measurement_evidence_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "ledger.adjust": {
+        "tests": [
+          "tests/ledger_posting_correction_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "contribution_input.list_own": {
+        "tests": [
+          "tests/contribution_input_query_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "contribution_input.list_project": {
+        "tests": [
+          "tests/contribution_input_query_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "review.list_project": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "measurement.list_project": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "contribution.list_project": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "ledger.list_own": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "ledger.list_project": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "ledger.balance_own": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "ledger.balance_project": {
+        "tests": [
+          "tests/lifecycle_queries_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "agreement.create": {
+        "tests": [
+          "tests/agreement_draft_application_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "agreement.party.add": {
+        "tests": [
+          "tests/agreement_draft_application_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "agreement.party.remove": {
+        "tests": [
+          "tests/agreement_draft_application_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "agreement.version.create_draft": {
+        "tests": [
+          "tests/agreement_draft_application_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "project.decision.create": {
+        "tests": [
+          "tests/project_decision_application_contract_test.py",
+          "tests/project_decision_command_query_contract_test.py"
+        ],
+        "status": "tested"
+      },
+      "project.decision.list": {
+        "tests": [
+          "tests/project_decision_application_contract_test.py",
+          "tests/project_decision_command_query_contract_test.py"
+        ],
+        "status": "tested"
+      }
+    },
+    "audit_document": "docs/COMMAND_QUERY_CONTRACT_COMPLETENESS_AUDIT.md",
+    "test_guard": "tests/mcp/test_mcp_operation_inventory.py",
+    "exhaustive_branch_coverage_claimed": false,
+    "full_acl_catalogue_implemented": false
+  },
+  "mcp_adapter_coverage": {
+    "status": "ci_only_adapter_level_dispatch",
+    "server": "tools/mcp_server/catalog_business_server.py",
+    "dto_registry": "tools/mcp_server/operation_dto_contracts.py",
+    "tests": [
+      "tests/mcp/test_mcp_operation_dto_contracts.py",
+      "tests/mcp/test_mcp_catalog_business_server.py"
+    ],
+    "operations": [
+      "contribution_input.create_own",
+      "contribution_input.verify",
+      "acceptance.decide",
+      "contribution.recognize",
+      "valuation.create",
+      "evidence.attach_own",
+      "measurement.evidence.attach",
+      "ledger.adjust",
+      "contribution_input.list_own",
+      "contribution_input.list_project",
+      "review.list_project",
+      "measurement.list_project",
+      "contribution.list_project",
+      "ledger.list_own",
+      "ledger.list_project",
+      "ledger.balance_own",
+      "ledger.balance_project",
+      "agreement.create",
+      "agreement.party.add",
+      "agreement.party.remove",
+      "agreement.version.create_draft",
+      "project.decision.create",
+      "project.decision.list"
+    ],
+    "registered_tool_count": 23,
+    "excluded_operations": {
+      "evidence.upload.register": "Requires server-created UploadReceipt capability; no client input schema or MCP tool is registered."
+    },
+    "coverage": [
+      "exact fixed tool discovery through official MCP SDK",
+      "all 23 operations route to their fixed CommandEndpoint or QueryEndpoint surface",
+      "all 23 candidate output DTO mappings validate against deterministic endpoint fixtures",
+      "trusted request-scope ActorContext propagation",
+      "UUIDv7 string to Core byte conversion and ReadModel byte/hex to UUIDv7 serialization",
+      "nested and top-level unknown-field rejection",
+      "actor override rejection and arbitrary query-filter rejection",
+      "field allow-list output minimization"
+    ],
+    "limitations": [
+      "Adapter-level dispatch tests use deterministic fake endpoint fixtures; they are not real SQLite Core end-to-end tests for all 23 operations.",
+      "Existing per-operation Core contract tests remain the evidence for business-handler behavior.",
+      "Per-operation MCP-to-real-Core denial-before-handler, cross-Project, inactive membership and output-visibility integration tests remain incomplete.",
+      "Production token verifier, identity resolver, runtime and allow-list remain unapproved."
+    ],
+    "real_sqlite_mcp_core_e2e_for_all_23": false,
+    "production_mcp_exposure": false
+  }
+}

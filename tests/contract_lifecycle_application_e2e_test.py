@@ -1,0 +1,344 @@
+"""Unified Founder/Executor contract lifecycle through Core CommandEndpoint."""
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools.command_layer.core import (
+    ActorContext, AuthorizationFacts, CommandError, CommandRequest, LockBackend,
+)
+from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
+from tools.command_layer.query import QueryRequest
+from tools.command_layer.contract_lifecycle_application import (
+    AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
+    REPAYMENT_POLICY_CONFIGURE,
+    WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
+    INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
+    build_contract_lifecycle_ci_application,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE_DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
+EXT_DDL = (ROOT / "tests/fixtures/contract_economics_ci_extension.sql").read_text(encoding="utf-8")
+NOW = "2026-12-20T12:00:00.000000Z"
+
+
+def uid(n):
+    raw = bytearray(n.to_bytes(16, "big"))
+    raw[6] = (raw[6] & 0x0F) | 0x70
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return bytes(raw)
+
+
+class NoopLocks(LockBackend):
+    def lock_project_anchor(self, project_id):
+        pass
+    def lock_resource(self, resource_type, resource_id):
+        pass
+
+
+class ContractLifecycleE2ETests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp.name) / "contract.sqlite"
+        # MCP Streamable HTTP executes synchronous tools in a worker thread.
+        # This CI fixture is shared across the setup thread and that worker.
+        self.db = sqlite3.connect(self.path, check_same_thread=False)
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.executescript(BASE_DDL)
+        self.db.executescript(EXT_DDL)
+        self.workspace, self.project = uid(1), uid(2)
+        self.founder_user, self.executor_user = uid(3), uid(4)
+        self.founder_pp, self.executor_pp = uid(5), uid(6)
+        self.contribution_type = uid(7)
+        self.db.execute("INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+                        (self.workspace, "Contract E2E", "ACTIVE", NOW))
+        self.db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+                        (self.project, self.workspace, "Contract E2E", "ACTIVE", NOW))
+        for user in (self.founder_user, self.executor_user):
+            self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+                            (user, "ACTIVE", NOW))
+        for pp, user in ((self.founder_pp, self.founder_user), (self.executor_pp, self.executor_user)):
+            self.db.execute("""INSERT INTO project_participants
+                (project_participant_id,project_id,user_id,status,joined_at,left_at)
+                VALUES(?,?,?,'ACTIVE',?,NULL)""", (pp, self.project, user, NOW))
+        self.db.execute("INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,'ACTIVE')",
+                        (self.contribution_type, "CONTRACT_WORK", "Contract work"))
+        self.inputs = (uid(20), uid(21))
+        for i, input_id in enumerate(self.inputs):
+            self.db.execute("""INSERT INTO contribution_inputs
+                (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+                 contribution_type_id,input_kind,description,occurred_at,submitted_at,
+                 submitted_by_user_id,status,parameters_json)
+                VALUES(?,?,?,NULL,?,'WORK_RESULT',?,NULL,?,?,'SUBMITTED','{}')""",
+                (input_id, self.project, self.executor_pp, self.contribution_type,
+                 f"Accepted work {i+1}", NOW, self.executor_user))
+        self.db.commit()
+        self.grants = {self.founder_user: set(), self.executor_user: set()}
+        self.app = build_contract_lifecycle_ci_application(
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
+            read_only_session_factory=SQLiteReadOnlySessionFactory(self.path),
+            authorization_resolver=self.authorize,
+            lock_backend_factory=lambda uow: NoopLocks(),
+            audit_event_id_factory=iter(uid(1000+i) for i in range(500)).__next__,
+            id_factory=iter(uid(2000+i) for i in range(500)).__next__,
+            clock=lambda: NOW,
+        )
+        self.agreement = uid(30)
+        self.version = uid(31)
+        self.work_item = uid(32)
+        self.work_item_two = uid(34)
+        self.obligation = uid(33)
+        if getattr(self, 'prepare_agreement', True):
+            self._prepare_published_agreement()
+
+    def tearDown(self):
+        self.db.close()
+        self.temp.cleanup()
+
+    def authorize(self, uow, actor, project_id, permission):
+        row = uow.execute(
+            """SELECT pp.project_participant_id,pp.project_id,u.status
+               FROM project_participants pp JOIN users u ON u.user_id=pp.user_id
+               WHERE pp.user_id=? AND pp.project_id=? AND pp.status='ACTIVE' AND pp.left_at IS NULL""",
+            (actor.actor_user_id, project_id),
+        ).fetchone()
+        if row is None:
+            return AuthorizationFacts(False, False, uid(99), actor.actor_user_id,
+                project_id, False, project_id, permission)
+        return AuthorizationFacts(row[2] == "ACTIVE", True, row[0], actor.actor_user_id,
+            row[1], permission in self.grants.get(actor.actor_user_id, set()),
+            project_id, permission)
+
+    def call_as(self, user, name, payload):
+        return self.app.command_endpoint.handle(
+            CommandRequest(name, self.project, payload), ActorContext(user)
+        )
+
+    def founder(self, name, payload):
+        return self.call_as(self.founder_user, name, payload)
+
+    def executor(self, name, payload):
+        return self.call_as(self.executor_user, name, payload)
+
+    def _prepare_published_agreement(self):
+        self.grants[self.founder_user].update({AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE})
+        self.grants[self.executor_user].update({AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH})
+        self.founder(AGREEMENT_CREATE, {"agreement_id": self.agreement, "agreement_type": "SERVICE"})
+        self.founder("agreement.party.add", {
+            "agreement_id": self.agreement, "agreement_party_id": uid(40),
+            "project_participant_id": self.founder_pp, "party_role": "FOUNDER",
+        })
+        self.founder("agreement.party.add", {
+            "agreement_id": self.agreement, "agreement_party_id": uid(41),
+            "project_participant_id": self.executor_pp, "party_role": "EXECUTOR",
+        })
+        self.founder("agreement.version.create_draft", {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "valid_from": "2026-12-20", "valid_to": None,
+            "raw_agreed_text": "Two accepted work products for 1000 TST, repaid from project income.",
+            "parameterized_agreed_text": "Principal=1000 TST; repayment=50% of positive net project income.",
+            "change_reason": None,
+        })
+        rule_id = uid(42)
+        self.db.execute(
+            """INSERT INTO agreement_contribution_rules
+               (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+                method_version_id,measurement_required,acceptance_required,valuation_required,
+                shared_result_allocation_required,rule_parameters)
+               VALUES(?,?,?,NULL,0,1,0,0,'{}')""",
+            (rule_id, self.version, self.contribution_type),
+        )
+        self.db.executemany(
+            "UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+            ((rule_id, input_id) for input_id in self.inputs),
+        )
+        self.db.commit()
+        self.founder(REPAYMENT_POLICY_CONFIGURE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
+        })
+        self.founder(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
+        with self.assertRaises(CommandError):
+            self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
+        self.executor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
+        self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
+
+    def test_full_founder_executor_contract_and_four_repayments(self):
+        self.grants[self.founder_user].update({
+            WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
+            REPAYMENT_POLICY_CONFIGURE, OBLIGATION_CREATE, INCOME_RECORD,
+            REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, AGREEMENT_CLOSE, AGREEMENT_CLOSE,
+        })
+        self.grants[self.executor_user].update({WORK_LOG_RECORD, SETTLEMENT_CONFIRM})
+        work_item_ids = (self.work_item, self.work_item_two)
+        for i, work_item_id in enumerate(work_item_ids):
+            self.founder(WORK_ITEM_CREATE, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+                "work_item_id": work_item_id, "title": f"Deliverable {i + 1}",
+                "description": f"Separate accepted work item {i + 1}",
+            })
+        for i, input_id in enumerate(self.inputs):
+            self.executor(WORK_LOG_RECORD, {
+                "agreement_id": self.agreement, "work_item_id": work_item_ids[i],
+                "work_log_id": uid(50+i), "contribution_input_id": input_id,
+                "started_at": NOW, "ended_at": NOW, "quantity": "1.00",
+                "unit": "DELIVERABLE", "description": f"Work product {i+1}",
+            })
+            self.founder(WORK_VERIFY, {
+                "agreement_id": self.agreement, "contribution_input_id": input_id,
+                "comment": "Verified against the agreed deliverable",
+            })
+            self.founder(WORK_ACCEPT, {
+                "agreement_id": self.agreement, "contribution_input_id": input_id,
+                "comment": "Accepted",
+            })
+        self.founder(WORK_RECOGNIZE, {
+            "agreement_id": self.agreement,
+            "sources": [
+                {"contribution_input_id": input_id, "source_role": "DELIVERABLE"}
+                for input_id in self.inputs
+            ],
+        })
+        for work_item_id in work_item_ids:
+            self.founder(WORK_ITEM_COMPLETE, {
+                "agreement_id": self.agreement, "work_item_id": work_item_id,
+            })
+        self.founder(OBLIGATION_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "obligation_id": self.obligation, "executor_participant_id": self.executor_pp,
+            "source_contribution_input_ids": list(self.inputs),
+        })
+        for i in range(4):
+            event_id, allocation_id, settlement_id = uid(70+i), uid(80+i), uid(90+i)
+            self.founder(INCOME_RECORD, {
+                "income_event_id": event_id, "currency": "TST",
+                "income_amount": "600.00", "eligible_expenses": "100.00",
+                "occurred_at": NOW, "source_reference": f"PROJECT-INCOME-{i+1}",
+            })
+            self.founder(REPAYMENT_ALLOCATE, {
+                "agreement_id": self.agreement, "obligation_id": self.obligation,
+                "income_event_id": event_id, "allocation_id": allocation_id,
+                "settlement_id": settlement_id,
+            })
+            self.founder(SETTLEMENT_CONFIRM, {
+                "agreement_id": self.agreement, "settlement_id": settlement_id,
+            })
+            self.assertEqual(self.db.execute(
+                "SELECT paid FROM ci_compensation_obligations WHERE obligation_id=?",
+                (self.obligation,),
+            ).fetchone()[0], str(DecimalExpected(i * 250)))
+            self.executor(SETTLEMENT_CONFIRM, {
+                "agreement_id": self.agreement, "settlement_id": settlement_id,
+            })
+            self.assertEqual(self.db.execute(
+                "SELECT paid FROM ci_compensation_obligations WHERE obligation_id=?",
+                (self.obligation,),
+            ).fetchone()[0], DecimalExpected((i + 1) * 250))
+        obligation = self.db.execute(
+            "SELECT principal,paid FROM ci_compensation_obligations WHERE obligation_id=?",
+            (self.obligation,),
+        ).fetchone()
+        self.assertEqual(obligation, ("1000.00", "1000.00"))
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM ci_settlements WHERE status='PAID' AND obligation_id=?",
+            (self.obligation,),
+        ).fetchone()[0], 4)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM ci_settlement_confirmations",
+        ).fetchone()[0], 8)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM acceptances WHERE decision='ACCEPTED' AND record_status='CURRENT'",
+        ).fetchone()[0], 2)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM work_logs WHERE project_id=?",
+            (self.project,),
+        ).fetchone()[0], 2)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM audit_events WHERE result='SUCCESS'",
+        ).fetchone()[0], 36)
+        agreement_summary = self.app.query_endpoint.handle(
+            QueryRequest("contract.agreement.summary", self.project, {"agreement_id": self.agreement}),
+            ActorContext(self.founder_user),
+        )
+        self.assertEqual(agreement_summary.data["status"], "ACTIVE")
+        self.assertEqual(agreement_summary.data["version_status"], "PUBLISHED")
+        work_list = self.app.query_endpoint.handle(
+            QueryRequest("contract.work.list", self.project, {"agreement_id": self.agreement}),
+            ActorContext(self.executor_user),
+        )
+        self.assertEqual(len(work_list.data["work_items"]), 2)
+        self.assertEqual(
+            [item["work_log_count"] for item in work_list.data["work_items"]],
+            [1, 1],
+        )
+        compensation = self.app.query_endpoint.handle(
+            QueryRequest("contract.compensation.summary", self.project, {"agreement_id": self.agreement}),
+            ActorContext(self.founder_user),
+        )
+        self.assertEqual(compensation.data["totals"], [
+            {"currency": "TST", "principal": "1000.00", "paid": "1000.00", "outstanding": "0.00"}
+        ])
+        settlements = self.app.query_endpoint.handle(
+            QueryRequest("contract.settlements.list", self.project, {"agreement_id": self.agreement}),
+            ActorContext(self.executor_user),
+        )
+        self.assertEqual(len(settlements.data["settlements"]), 4)
+        self.assertTrue(all(item["founder_confirmed"] and item["executor_confirmed"]
+                            for item in settlements.data["settlements"]))
+        self.assertTrue(all(item["status"] == "COMPLETED"
+                            for item in work_list.data["work_items"]))
+        self.founder(AGREEMENT_CLOSE, {"agreement_id": self.agreement})
+        closed = self.app.query_endpoint.handle(
+            QueryRequest("contract.agreement.summary", self.project, {"agreement_id": self.agreement}),
+            ActorContext(self.founder_user),
+        )
+        self.assertEqual(closed.data["status"], "CLOSED")
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM audit_events WHERE result='SUCCESS'",
+        ).fetchone()[0], 37)
+
+    def test_party_role_cannot_be_smuggled_and_non_party_is_denied(self):
+        with self.assertRaises(CommandError):
+            self.executor(AGREEMENT_CONFIRM, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+                "party_role": "FOUNDER",
+            })
+        outsider = uid(500)
+        self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)", (outsider, NOW))
+        self.db.execute("""INSERT INTO project_participants
+            (project_participant_id,project_id,user_id,status,joined_at,left_at)
+            VALUES(?,?,?,'ACTIVE',?,NULL)""", (uid(501), self.project, outsider, NOW))
+        self.db.commit()
+        with self.assertRaises(CommandError):
+            self.call_as(outsider, AGREEMENT_CONFIRM, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+            })
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.compensation.summary", self.project, {"agreement_id": self.agreement}),
+                ActorContext(outsider),
+            )
+
+    def test_executor_cannot_publish_or_create_obligation_and_founder_cannot_log_work(self):
+        self.grants[self.founder_user].update({WORK_ITEM_CREATE, WORK_LOG_RECORD, OBLIGATION_CREATE})
+        self.grants[self.executor_user].update({WORK_ITEM_CREATE, WORK_LOG_RECORD, OBLIGATION_CREATE})
+        with self.assertRaises(CommandError):
+            self.executor(AGREEMENT_PUBLISH, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+            })
+        with self.assertRaises(CommandError):
+            self.founder(WORK_LOG_RECORD, {
+                "agreement_id": self.agreement, "work_item_id": uid(32),
+                "work_log_id": uid(600), "contribution_input_id": self.inputs[0],
+                "started_at": NOW, "ended_at": NOW, "quantity": None,
+                "unit": None, "description": None,
+            })
+
+
+def DecimalExpected(value):
+    return f"{value:.2f}"
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,228 @@
+"""Contracts for domain repository ports and explicit application runtime assembly."""
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+
+from tools.command_layer.domain_ports import PORT_CATALOGUE, RepositoryBundleFactory
+from tools.command_layer.runtime import (
+    RuntimeConfig, TrustedIdentityResolver, build_application_runtime,
+)
+from tools.command_layer.core import CommandDefinition, CommandError, CommandRequest, LockPlan
+from tools.command_layer.query import QueryDefinition, QueryRequest, ReadModel
+from tools.command_layer.persistence import UnitOfWorkFactory, ReadOnlySessionFactory
+
+
+class _Transaction:
+    active = True
+    def execute(self, statement, parameters=()):
+        raise AssertionError("not reached")
+    def executemany(self, statement, parameters):
+        raise AssertionError("not reached")
+    def _commit(self):
+        self.active = False
+    def _rollback(self):
+        self.active = False
+
+
+class _UowFactory:
+    @contextmanager
+    def begin(self):
+        tx = _Transaction()
+        try:
+            yield tx
+        finally:
+            if tx.active:
+                tx._rollback()
+
+
+class _ReadSession:
+    active = True
+    def fetch_one(self, statement, parameters=()):
+        raise AssertionError("not reached")
+    def fetch_all(self, statement, parameters=()):
+        raise AssertionError("not reached")
+    def close(self):
+        self.active = False
+
+
+class _ReadFactory:
+    @contextmanager
+    def open(self):
+        session = _ReadSession()
+        try:
+            yield session
+        finally:
+            session.close()
+
+
+class _IdentityResolver:
+    def __init__(self, actor=None):
+        self.actor = actor
+        self.calls = 0
+    def resolve(self, principal):
+        self.calls += 1
+        return self.actor
+
+
+class _PortsFactory:
+    def for_write(self, unit_of_work):
+        return None
+    def for_read(self, session):
+        return None
+
+
+class DomainRepositoryPortTests(unittest.TestCase):
+    def test_port_catalogue_is_complete_and_uses_named_domain_capabilities(self):
+        expected = {
+            "project", "project_decisions", "membership", "contribution_input", "evidence", "review",
+            "agreement", "measurement", "work", "project_income", "compensation", "settlements",
+            "contribution", "valuation", "ledger", "audit", "authorization", "delegation", "locks",
+        }
+        self.assertEqual(set(PORT_CATALOGUE), expected)
+        for name, methods in PORT_CATALOGUE.items():
+            self.assertTrue(methods, name)
+            self.assertEqual(len(methods), len(set(methods)), name)
+            self.assertTrue(all(method.isidentifier() for method in methods), name)
+
+    def test_repository_bundle_factory_is_a_runtime_checkable_port(self):
+        self.assertIsInstance(_PortsFactory(), RepositoryBundleFactory)
+
+    def test_ports_do_not_import_database_drivers_or_expose_raw_sql(self):
+        import inspect
+        from tools.command_layer import domain_ports
+        source = inspect.getsource(domain_ports)
+        self.assertNotIn("sqlite3", source)
+        self.assertNotIn("mysql.connector", source)
+        self.assertNotIn("def execute(", source)
+        self.assertNotIn("def executemany(", source)
+
+    def test_application_handlers_and_queries_do_not_issue_sql_directly(self):
+        root = Path(__file__).resolve().parents[1]
+        modules = (
+            "agreement_draft_application.py",
+            "clm_contribution_lifecycle_application.py",
+            "contract_lifecycle_application.py",
+            "contribution_input.py",
+            "contribution_input_application.py",
+            "contribution_input_query.py",
+            "contribution_input_rule_assignment.py",
+            "contribution_recognition.py",
+            "delegation_policy.py",
+            "delegation_lifecycle_application.py",
+            "delegation_query.py",
+            "contribution_review.py",
+            "evidence.py",
+            "evidence_registration.py",
+            "evidence_upload.py",
+            "ledger_posting.py",
+            "lifecycle_queries.py",
+            "measurement_evidence.py",
+            "project_decision_application.py",
+            "project_lifecycle_application.py",
+        )
+        forbidden = (".execute(", ".executemany(", ".fetch_one(", ".fetch_all(")
+        for filename in modules:
+            source = (root / "tools" / "command_layer" / filename).read_text(encoding="utf-8")
+            for marker in forbidden:
+                self.assertNotIn(marker, source, f"{filename} must use domain repository ports instead of {marker}")
+
+
+class ApplicationRuntimeContractTests(unittest.TestCase):
+    def setUp(self):
+        self.uow = _UowFactory()
+        self.read = _ReadFactory()
+        self.identity = _IdentityResolver()
+
+    def config(self, commands=(), queries=(), command_allowlist=None, query_allowlist=None):
+        return RuntimeConfig(
+            command_definitions=tuple(commands),
+            query_definitions=tuple(queries),
+            command_allowlist=frozenset(command_allowlist if command_allowlist is not None else ()),
+            query_allowlist=frozenset(query_allowlist if query_allowlist is not None else ()),
+            unit_of_work_factory=self.uow,
+            read_only_session_factory=self.read,
+            identity_resolver=self.identity,
+            authorization_resolver=lambda *args: None,
+            lock_backend_factory=lambda *args: None,
+            audit_writer=lambda *args: None,
+        )
+
+    def test_empty_allowlists_build_a_closed_runtime(self):
+        runtime = build_application_runtime(self.config())
+        self.assertEqual(runtime.command_allowlist, frozenset())
+        self.assertEqual(runtime.query_allowlist, frozenset())
+        self.assertEqual(dict(runtime.application.command_registry.definitions), {})
+
+    def test_definitions_must_exactly_match_immutable_allowlists(self):
+        command = CommandDefinition(
+            name="demo.command", permission_code="demo.permission",
+            lock_plan_resolver=lambda payload, actor, project: LockPlan.build([project]),
+            handler=lambda context, payload: {"ok": True},
+        )
+        with self.assertRaises(CommandError):
+            build_application_runtime(self.config([command]))
+        runtime = build_application_runtime(
+            self.config([command], command_allowlist={"demo.command"})
+        )
+        self.assertEqual(runtime.command_allowlist, frozenset({"demo.command"}))
+        with self.assertRaises(CommandError):
+            runtime.application.command_registry.get("not.enabled")
+
+    def test_query_definitions_must_exactly_match_allowlist(self):
+        query = QueryDefinition(
+            name="demo.query",
+            access_resolver=lambda actor, project, filters: None,
+            handler=lambda repo, actor, project, filters: ReadModel({"ok": True}),
+        )
+        with self.assertRaises(CommandError):
+            build_application_runtime(self.config(queries=[query]))
+        runtime = build_application_runtime(
+            self.config(queries=[query], query_allowlist={"demo.query"})
+        )
+        self.assertEqual(runtime.query_allowlist, frozenset({"demo.query"}))
+
+    def test_duplicate_definitions_fail_before_runtime_is_exposed(self):
+        command = CommandDefinition(
+            name="duplicate", permission_code="demo.permission",
+            lock_plan_resolver=lambda payload, actor, project: LockPlan.build([project]),
+            handler=lambda context, payload: None,
+        )
+        with self.assertRaises(CommandError):
+            build_application_runtime(
+                self.config([command, command], command_allowlist={"duplicate"})
+            )
+
+    def test_unlisted_request_is_denied_before_identity_resolution(self):
+        runtime = build_application_runtime(self.config())
+        request = CommandRequest("not.enabled", bytes.fromhex("01890f3e7c017cc398c4dc0c0c07398f"), {})
+        with self.assertRaises(CommandError) as failure:
+            runtime.handle_command(request, object())
+        self.assertEqual(failure.exception.code, "FORBIDDEN")
+        self.assertEqual(self.identity.calls, 0)
+
+        query = QueryRequest("not.enabled", bytes.fromhex("01890f3e7c017cc398c4dc0c0c07398f"), {})
+        with self.assertRaises(CommandError) as failure:
+            runtime.handle_query(query, object())
+        self.assertEqual(failure.exception.code, "FORBIDDEN")
+        self.assertEqual(self.identity.calls, 0)
+
+    def test_untrusted_or_invalid_identity_resolver_is_rejected(self):
+        config = self.config()
+        bad = RuntimeConfig(
+            command_definitions=config.command_definitions,
+            query_definitions=config.query_definitions,
+            command_allowlist=config.command_allowlist,
+            query_allowlist=config.query_allowlist,
+            unit_of_work_factory=config.unit_of_work_factory,
+            read_only_session_factory=config.read_only_session_factory,
+            identity_resolver=object(),
+            authorization_resolver=config.authorization_resolver,
+            lock_backend_factory=config.lock_backend_factory,
+            audit_writer=config.audit_writer,
+        )
+        with self.assertRaises(CommandError):
+            build_application_runtime(bad)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

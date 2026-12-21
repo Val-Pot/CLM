@@ -1,0 +1,335 @@
+"""Full Founder/Executor contract scenario through operation-specific MCP tools."""
+from contextlib import AsyncExitStack, asynccontextmanager
+import unittest
+import uuid
+
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT
+from tools.command_layer.contract_lifecycle_application import (
+    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
+    WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
+    OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
+)
+from tools.command_layer.core import ActorContext
+from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
+from tools.mcp_server.contract_business_application import create_ci_authenticated_contract_business_app
+from tests.contract_lifecycle_application_e2e_test import ContractLifecycleE2ETests, uid
+from tools.command_layer.unified_application import compose_unified_core_application
+
+
+class ContractVerifier:
+    def verify(self, token):
+        if token not in {"founder", "executor"}:
+            return None
+        return VerifiedPrincipal(
+            VerifiedExternalIdentity("https://contract-ci.example", token),
+            frozenset({"clm:mcp"}),
+        )
+
+
+class ContractResolver:
+    def __init__(self, founder_user, executor_user):
+        self.users = {"founder": founder_user, "executor": executor_user}
+
+    def resolve(self, identity):
+        user_id = self.users.get(identity.subject)
+        if user_id is None:
+            from tools.command_layer.core import CommandError
+            raise CommandError("FORBIDDEN", "unmapped CI identity")
+        return ActorContext(user_id)
+
+
+class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.fixture = ContractLifecycleE2ETests()
+        self.fixture.prepare_agreement = False
+        self.fixture.setUp()
+        self.unified_application = compose_unified_core_application(
+            applications={"contract_lifecycle": self.fixture.app},
+        )
+        self.fixture.grants[self.fixture.founder_user].update({
+            AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH,
+            REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_VERIFY, WORK_ACCEPT,
+            WORK_RECOGNIZE, OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, AGREEMENT_CLOSE,
+            SETTLEMENT_CONFIRM,
+        })
+        self.fixture.grants[self.fixture.executor_user].update({
+            AGREEMENT_CONFIRM, WORK_LOG_RECORD, SETTLEMENT_CONFIRM,
+        })
+
+    async def asyncTearDown(self):
+        self.fixture.tearDown()
+
+    @asynccontextmanager
+    async def client(self, token):
+        app = create_ci_authenticated_contract_business_app(
+            command_endpoint=self.unified_application.command_endpoint,
+            query_endpoint=self.unified_application.query_endpoint,
+            token_verifier=ContractVerifier(),
+            identity_resolver=ContractResolver(
+                self.fixture.founder_user, self.fixture.executor_user,
+            ),
+        )
+        async with app.router.lifespan_context(app):
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app),
+                base_url="http://127.0.0.1:8765",
+                headers={"Authorization": f"Bearer {token}"},
+            ) as http_client:
+                async with Client(streamable_http_client(
+                    "http://127.0.0.1:8765/mcp", http_client=http_client,
+                )) as mcp_client:
+                    yield mcp_client
+
+    async def test_full_contract_two_work_items_four_bilateral_repayments(self):
+        project = str(uuid.UUID(bytes=self.fixture.project))
+        agreement = str(uuid.UUID(bytes=self.fixture.agreement))
+        version = str(uuid.UUID(bytes=self.fixture.version))
+        work_item = str(uuid.UUID(bytes=self.fixture.work_item))
+        work_item_two = str(uuid.UUID(bytes=self.fixture.work_item_two))
+        obligation = str(uuid.UUID(bytes=self.fixture.obligation))
+        async with AsyncExitStack() as stack:
+            founder = await stack.enter_async_context(self.client("founder"))
+            executor = await stack.enter_async_context(self.client("executor"))
+
+            # The MCP adapter must use the newly composed Core dispatcher, not
+            # the component endpoint directly. The complete business scenario
+            # below therefore traverses MCP -> unified dispatcher -> Core UoW
+            # -> the same file-backed SQLite database.
+            self.assertIsNot(self.unified_application.command_endpoint,
+                             self.fixture.app.command_endpoint)
+            self.assertIsNot(self.unified_application.query_endpoint,
+                             self.fixture.app.query_endpoint)
+            self.assertIs(self.unified_application.unit_of_work_factory,
+                          self.fixture.app.unit_of_work_factory)
+            self.assertIn(AGREEMENT_CONFIRM,
+                          self.unified_application.command_registry.definitions)
+            self.assertIn(REPAYMENT_ALLOCATE,
+                          self.unified_application.command_registry.definitions)
+            self.assertEqual(
+                set(self.unified_application.query_registry.definitions),
+                {"contract.agreement.summary", "contract.work.list",
+                 "contract.compensation.summary", "contract.settlements.list"},
+            )
+
+            async def call(client, name, payload, *, query=False):
+                args = {"project_id": project, "filters" if query else "payload": payload}
+                result = await client.call_tool(name, args)
+                self.assertFalse(result.is_error, f"{name}: {result.content}")
+                return result.structured_content
+
+            await call(founder, "clm.agreement.create", {
+                "agreement_id": agreement, "agreement_type": "SERVICE",
+            })
+            await call(founder, "clm.agreement.add_party", {
+                "agreement_id": agreement, "agreement_party_id": str(uuid.UUID(bytes=uid(40))),
+                "project_participant_id": str(uuid.UUID(bytes=self.fixture.founder_pp)),
+                "party_role": "FOUNDER",
+            })
+            await call(founder, "clm.agreement.add_party", {
+                "agreement_id": agreement, "agreement_party_id": str(uuid.UUID(bytes=uid(41))),
+                "project_participant_id": str(uuid.UUID(bytes=self.fixture.executor_pp)),
+                "party_role": "EXECUTOR",
+            })
+            await call(founder, "clm.agreement.create_draft_version", {
+                "agreement_id": agreement, "agreement_version_id": version,
+                "valid_from": "2026-12-20", "valid_to": None,
+                "raw_agreed_text": "Two accepted work products for 1000 TST, repaid from project income.",
+                "parameterized_agreed_text": "Principal=1000 TST; allocation=50% of positive net operating income.",
+                "change_reason": None,
+            })
+            await call(founder, "clm.contract.configure_repayment_policy", {
+                "agreement_id": agreement, "agreement_version_id": version,
+                "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
+            })
+            await call(founder, "clm.agreement.add_contribution_rule", {
+                "agreement_id": agreement, "agreement_version_id": version,
+                "agreement_contribution_rule_id": str(uuid.UUID(bytes=uid(42))),
+                "contribution_type_id": str(uuid.UUID(bytes=self.fixture.contribution_type)),
+                "method_version_id": None, "measurement_required": False,
+                "acceptance_required": True, "valuation_required": False,
+                "shared_result_allocation_required": False,
+                "allocation_unit_or_currency": None, "allocation_value_role": None,
+                "full_allocation_required": False, "rule_parameters": {},
+            })
+            await call(founder, "clm.agreement.confirm_version", {
+                "agreement_id": agreement, "agreement_version_id": version,
+            })
+            await call(executor, "clm.agreement.confirm_version", {
+                "agreement_id": agreement, "agreement_version_id": version,
+            })
+            await call(founder, "clm.agreement.publish_version", {
+                "agreement_id": agreement, "agreement_version_id": version,
+            })
+            summary = await call(founder, "clm.agreement.get_summary", {"agreement_id": agreement}, query=True)
+            self.assertEqual(summary["data"]["status"], "ACTIVE")
+            self.assertEqual(summary["data"]["version_status"], "PUBLISHED")
+
+            work_item_ids = (work_item, work_item_two)
+            for index, work_item_id in enumerate(work_item_ids):
+                await call(founder, "clm.work_item.create", {
+                    "agreement_id": agreement, "agreement_version_id": version,
+                    "work_item_id": work_item_id, "title": f"Work item {index + 1}",
+                    "description": f"Separate accepted deliverable {index + 1}",
+                })
+            for index, input_id in enumerate(self.fixture.inputs):
+                await call(executor, "clm.work_log.record", {
+                    "agreement_id": agreement, "work_item_id": work_item_ids[index],
+                    "work_log_id": str(uuid.UUID(bytes=uid(50 + index))),
+                    "contribution_input_id": str(uuid.UUID(bytes=input_id)),
+                    "started_at": "2026-12-20T10:00:00.000000Z",
+                    "ended_at": "2026-12-20T11:00:00.000000Z",
+                    "quantity": "1.00", "unit": "DELIVERABLE",
+                    "description": f"Work product {index + 1}",
+                })
+                await call(founder, "clm.work.verify", {
+                    "agreement_id": agreement,
+                    "contribution_input_id": str(uuid.UUID(bytes=input_id)),
+                    "comment": "Verified against the agreed deliverable",
+                })
+                await call(founder, "clm.work.accept", {
+                    "agreement_id": agreement,
+                    "contribution_input_id": str(uuid.UUID(bytes=input_id)),
+                    "comment": "Accepted",
+                })
+            await call(founder, "clm.work.recognize", {
+                "agreement_id": agreement,
+                "sources": [
+                    {"contribution_input_id": str(uuid.UUID(bytes=input_id)),
+                     "source_role": "DELIVERABLE"}
+                    for input_id in self.fixture.inputs
+                ],
+            })
+            for work_item_id in work_item_ids:
+                await call(founder, "clm.work_item.complete", {
+                    "agreement_id": agreement, "work_item_id": work_item_id,
+                })
+            work = await call(executor, "clm.work.list", {"agreement_id": agreement}, query=True)
+            self.assertEqual(len(work["work_items"]), 2)
+            self.assertEqual(
+                [item["work_log_count"] for item in work["work_items"]],
+                [1, 1],
+            )
+            self.assertTrue(all(item["status"] == "COMPLETED"
+                                for item in work["work_items"]))
+            await call(founder, "clm.compensation.create_obligation", {
+                "agreement_id": agreement, "agreement_version_id": version,
+                "obligation_id": obligation,
+                "executor_participant_id": str(uuid.UUID(bytes=self.fixture.executor_pp)),
+                "source_contribution_input_ids": [
+                    str(uuid.UUID(bytes=input_id)) for input_id in self.fixture.inputs
+                ],
+            })
+
+            blocked_close = await founder.call_tool("clm.agreement.close", {
+                "project_id": project, "payload": {"agreement_id": agreement},
+            })
+            self.assertTrue(blocked_close.is_error, "Agreement cannot close with unpaid principal")
+
+            for index in range(4):
+                event, allocation, settlement = (str(uuid.UUID(bytes=uid(70 + index))),
+                                                  str(uuid.UUID(bytes=uid(80 + index))),
+                                                  str(uuid.UUID(bytes=uid(90 + index))))
+                await call(founder, "clm.project_income.record", {
+                    "income_event_id": event, "currency": "TST",
+                    "income_amount": "600.00", "eligible_expenses": "100.00",
+                    "occurred_at": "2026-12-20T12:00:00.000000Z",
+                    "source_reference": f"PROJECT-INCOME-{index + 1}",
+                })
+                await call(founder, "clm.repayment.allocate_and_settle", {
+                    "agreement_id": agreement, "obligation_id": obligation,
+                    "income_event_id": event, "allocation_id": allocation,
+                    "settlement_id": settlement,
+                })
+                await call(founder, "clm.settlement.confirm", {
+                    "agreement_id": agreement, "settlement_id": settlement,
+                })
+                pending = await call(founder, "clm.compensation.get_summary", {
+                    "agreement_id": agreement,
+                }, query=True)
+                self.assertEqual(pending["totals"][0]["paid"], f"{index * 250:.2f}")
+                await call(executor, "clm.settlement.confirm", {
+                    "agreement_id": agreement, "settlement_id": settlement,
+                })
+                paid = await call(executor, "clm.compensation.get_summary", {
+                    "agreement_id": agreement,
+                }, query=True)
+                self.assertEqual(paid["totals"][0]["paid"], f"{(index + 1) * 250:.2f}")
+                self.assertEqual(paid["totals"][0]["outstanding"],
+                                 f"{1000 - (index + 1) * 250:.2f}")
+
+            final = await call(executor, "clm.compensation.get_summary", {
+                "agreement_id": agreement,
+            }, query=True)
+            self.assertEqual(final["totals"], [{
+                "currency": "TST", "principal": "1000.00",
+                "paid": "1000.00", "outstanding": "0.00",
+            }])
+            settlements = await call(founder, "clm.settlement.list", {
+                "agreement_id": agreement,
+            }, query=True)
+            self.assertEqual(len(settlements["settlements"]), 4)
+            self.assertTrue(all(item["status"] == "PAID"
+                                and item["founder_confirmed"] and item["executor_confirmed"]
+                                for item in settlements["settlements"]))
+            await call(founder, "clm.agreement.close", {"agreement_id": agreement})
+            closed = await call(founder, "clm.agreement.get_summary", {"agreement_id": agreement}, query=True)
+            self.assertEqual(closed["data"]["status"], "CLOSED")
+
+            # Independent reconciliation against persisted source records,
+            # not only the public compensation read model.
+            obligation_row = self.fixture.db.execute(
+                "SELECT principal,paid FROM ci_compensation_obligations WHERE obligation_id=?",
+                (self.fixture.obligation,),
+            ).fetchone()
+            self.assertEqual(obligation_row, ("1000.00", "1000.00"))
+            income_totals = self.fixture.db.execute(
+                """SELECT COUNT(*),SUM(CAST(income_amount AS NUMERIC)),
+                          SUM(CAST(eligible_expenses AS NUMERIC))
+                   FROM ci_project_income_events WHERE project_id=?""",
+                (self.fixture.project,),
+            ).fetchone()
+            self.assertEqual(income_totals, (4, 2400, 400))
+            allocation_totals = self.fixture.db.execute(
+                """SELECT COUNT(*),SUM(CAST(amount AS NUMERIC))
+                   FROM ci_repayment_allocations WHERE obligation_id=?""",
+                (self.fixture.obligation,),
+            ).fetchone()
+            self.assertEqual(allocation_totals, (4, 1000))
+            settlement_totals = self.fixture.db.execute(
+                """SELECT COUNT(*),SUM(CAST(amount AS NUMERIC)),
+                          SUM(CASE WHEN status='PAID' THEN 1 ELSE 0 END)
+                   FROM ci_settlements WHERE obligation_id=?""",
+                (self.fixture.obligation,),
+            ).fetchone()
+            self.assertEqual(settlement_totals, (4, 1000, 4))
+            confirmation_count = self.fixture.db.execute(
+                """SELECT COUNT(*) FROM ci_settlement_confirmations sc
+                   JOIN ci_settlements s ON s.settlement_id=sc.settlement_id
+                   WHERE s.obligation_id=?""",
+                (self.fixture.obligation,),
+            ).fetchone()[0]
+            self.assertEqual(confirmation_count, 8)
+
+            # Closed Agreements are terminal: no second close and no new work.
+            repeated_close = await founder.call_tool("clm.agreement.close", {
+                "project_id": project, "payload": {"agreement_id": agreement},
+            })
+            self.assertTrue(repeated_close.is_error, "closed Agreement cannot be closed twice")
+            new_work = await founder.call_tool("clm.work_item.create", {
+                "project_id": project,
+                "payload": {
+                    "agreement_id": agreement, "agreement_version_id": version,
+                    "work_item_id": str(uuid.UUID(bytes=uid(199))),
+                    "title": "Post-closure work must be rejected",
+                    "description": None,
+                },
+            })
+            self.assertTrue(new_work.is_error, "closed Agreement cannot accept new WorkItems")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

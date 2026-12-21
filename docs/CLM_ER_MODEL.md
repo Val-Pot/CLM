@@ -67,6 +67,30 @@
 
 Каждый Project относится ровно к одному Workspace.
 
+
+#### 3.1.4. PROJECT_STATUS_TRANSITION
+
+- project_status_transition_id — PK;
+- project_id — FK → PROJECT;
+- from_status — nullable только для начального перехода/инициализации;
+- to_status — DRAFT, FORMING, ACTIVE, PAUSED, COMPLETED, CANCELLED или ARCHIVED;
+- changed_by_user_id — FK → USER;
+- changed_at;
+- reason — обязательное основание перехода;
+- project_decision_id — nullable FK → PROJECT_DECISION;
+- governance_decision_id — nullable FK → GOVERNANCE_DECISION;
+- transition_request_id — идентификатор идемпотентности команды, если используется.
+
+Ограничения и правила:
+- Запись неизменяема; Project.status отражает текущее состояние, а PROJECT_STATUS_TRANSITION — историю переходов.
+- Допустимы только переходы, перечисленные в Domain Model; переходы из COMPLETED, CANCELLED и ARCHIVED обратно в ACTIVE запрещены.
+- Для перехода в ARCHIVED применяется существующая команда/permission `project.archive`; restore — отдельная команда `project.restore` с проверкой целостности. Restore не переписывает исторические переходы.
+- Для переходов в COMPLETED/CANCELLED требуется Founder authority либо предусмотренная GovernancePolicy процедура и ссылка на основание. Точная авторизация переходов ACTIVE/PAUSED/FORMING и соответствие остальных переходов permission codes требуют отдельного ACL решения.
+- ProjectDecision/GovernanceDecision, если применимы, должны относиться к тому же Project. Причина обязательна и при наличии ссылки на решение.
+- Смена Project.status и вставка PROJECT_STATUS_TRANSITION выполняются атомарно с проверкой ожидаемого from_status; конкурентный устаревший переход отклоняется.
+- Отдельный business status CLOSED и команда project.close не вводятся. COMPLETED и CANCELLED — предметные состояния, ARCHIVED — состояние архивирования.
+
+
 ### 3.1.1. PROJECT_DECISION
 
 - project_decision_id — PK;
@@ -217,7 +241,11 @@ AGREEMENT_TERM хранит структурированные условия р
 - measurement_required — признак необходимости измерения;
 - acceptance_required — признак необходимости приёмки;
 - valuation_required — признак необходимости оценки;
-- rule_parameters — дополнительные параметры правила.
+- shared_result_allocation_required — признак того, что общий результат данного типа вклада подлежит распределению через PD-12;
+- allocation_unit_or_currency — согласованный код единственной допустимой единицы/валюты scalar allocation pool; NULL, если распределение не требуется;
+- allocation_value_role — единственная допустимая семантическая роль из ContributionInputValue.value_role; NULL, если распределение не требуется;
+- full_allocation_required — признак обязательного полного распределения общей величины; при FALSE допускается явно зафиксированный остаток;
+- rule_parameters — дополнительные параметры правила, не дублирующие нормализованные поля.
 
 Ограничения:
 - Правило принадлежит одной версии Agreement.
@@ -226,6 +254,8 @@ AGREEMENT_TERM хранит структурированные условия р
 - Неоднозначность нескольких правил для одной пары «версия договорённости + тип вклада» должна быть устранена ограничением уникальности либо явным механизмом выбора правила.
 
 Это не универсальная формула расчёта. Сущность фиксирует, какие правила применяются к конкретной договорённости.
+
+**PD-12 MVP:** правило распределения не выносится в отдельную сущность. Для соответствующей пары AgreementVersion + ContributionType оно задаёт, требуется ли scalar allocation, единственный допустимый код единицы/валюты и требуется ли распределить всю общую величину. Если shared_result_allocation_required=FALSE, Allocation для данного правила создавать нельзя. Если TRUE, allocation_unit_or_currency обязателен и должен совпадать с Allocation.unit_or_currency; full_allocation_required определяет, должна ли сумма AllocationLine равняться total_value; при FALSE остаток вычисляется как total_value минус сумма AllocationLine, не хранится и не переносится. Эти поля являются частью неизменяемой версии правила; изменение оформляется новой AgreementVersion/AgreementContributionRule, а не UPDATE действующего правила. Точная семантическая категория величины (quantity, contractual value или monetary accrual), каталог кодов и числовая точность остаются отдельными решениями PT-02.
 
 ## 5. Типы и методики
 
@@ -272,6 +302,56 @@ AGREEMENT_TERM хранит структурированные условия р
 - status;
 - created_at;
 - created_by_user_id — FK → USER.
+
+
+### 6.1.1. SHARED_RESULT_ALLOCATION
+
+- shared_result_allocation_id — PK;
+- project_id — FK → PROJECT;
+- work_item_id — FK → WORK_ITEM;
+- agreement_version_id — FK → AGREEMENT_VERSION;
+- agreement_contribution_rule_id — FK → AGREEMENT_CONTRIBUTION_RULE; правило должно принадлежать указанной AgreementVersion;
+- allocation_version_no — номер версии распределения в рамках общего результата;
+- total_value — общая распределяемая величина;
+- unit_or_currency — единица измерения или валюта;
+- status — DRAFT, CONFIRMED, SUPERSEDED или WITHDRAWN;
+- created_by_user_id — FK → USER;
+- created_at;
+- confirmed_at — nullable;
+- reason — обязательное основание;
+- supersedes_allocation_id — nullable FK → SHARED_RESULT_ALLOCATION.
+
+Правила:
+- Allocation относится к одному WorkItem, Project и AgreementVersion одного Project.
+- Allocation ссылается на конкретное AgreementContributionRule этой AgreementVersion; все ContributionInput в его AllocationLine должны иметь тип вклада, совпадающий с ContributionType правила. Все строки одной Allocation используют одно правило и один ContributionType.
+- Если shared_result_allocation_required=FALSE, Allocation по правилу запрещена; если TRUE, Allocation.unit_or_currency совпадает с allocation_unit_or_currency правила.
+- Общая величина и единица фиксируются явно; CLM не вычисляет их из WorkLog или участия ИИ.
+- CONFIRMED означает, что распределение согласовано по правилам указанной AgreementVersion; оно не означает выплату.
+- Новая версия создаётся отдельной записью; предыдущая получает SUPERSEDED. WITHDRAWN — отзыв без замены.
+- Для одного WorkItem и одной действующей серии общей величины не допускается несколько параллельных CONFIRMED allocation sets, перекрывающих один и тот же результат.
+- Уникальность версии и линейность supersedes-цепочки обеспечиваются ограничениями/транзакционной командой.
+- Изменение общего результата или договорного правила требует новой версии распределения; история не переписывается.
+
+### 6.1.2. SHARED_RESULT_ALLOCATION_LINE
+
+- shared_result_allocation_line_id — PK;
+- shared_result_allocation_id — FK → SHARED_RESULT_ALLOCATION;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- contribution_input_value_id — обязательный FK → CONTRIBUTION_INPUT_VALUE того же ContributionInput; точное числовое основание распределения;
+- allocated_value — согласованная абсолютная величина;
+- unit_or_currency — единица/валюта, совпадающая с общей величиной;
+- rationale — основание индивидуального распределения.
+
+Ограничения:
+- ContributionInput и ProjectParticipant относятся к тому же Project, что и Allocation/WorkItem; ContributionInput принадлежит указанному ProjectParticipant.
+- Для одной Allocation одна строка соответствует одному ContributionInput; уникальность пары Allocation + ContributionInput обязательна.
+- Сумма allocated_value по строкам не превышает total_value. Если правило требует полного распределения, сумма должна быть равна total_value; иначе остаток явно допустим по Agreement.
+- Доля для отображения вычисляется из allocated_value / total_value точной Decimal-арифметикой; отдельное значение allocation_ratio не хранится.
+- Смешение единиц и валют в одном Allocation запрещено.
+- Строки подтверждённого Allocation неизменяемы; исправление — новая версия Allocation.
+- Персональные ContributionInput остаются отдельными. Allocation не объединяет авторство и не создаёт Contribution автоматически.
+
 
 ### 6.2. WORK_LOG
 
@@ -349,6 +429,33 @@ ProjectParticipant определяет Project для WorkLog. Если work_it
 
 При decision=NULL item ссылается либо ровно на одну исходную запись соответствующего stage_code без replacement FK, либо является stage-level item без source/replacement FK. Для REVISED и NO_CHANGE_REQUIRED item ссылается ровно на одну текущую эффективную исходную запись соответствующего stage_code; для REVISED дополнительно обязателен ровно один соответствующий replacement FK (для LEDGER — ledger_correction_id). Replacement MeasurementRecord, VerificationRecord, Acceptance, Contribution и ContributionValuation обязаны иметь supersedes-FK на исходную запись; LedgerCorrection.source_entry_id обязан совпадать с source_ledger_entry_id. Для NO_CHANGE_REQUIRED replacement FK отсутствует и rationale обязателен. Для NOT_APPLICABLE и NO_EXISTING_RESULT все source/replacement FK отсутствуют; rationale обязателен для NOT_APPLICABLE. Для каждой стадии создаётся item на каждую текущую эффективную исходную запись; исторические superseded/withdrawn версии и уже сторнированные LedgerEntry не включаются повторно. Если текущих эффективных записей нет, создаётся ровно один stage-level item, который ожидает решения NOT_APPLICABLE или NO_EXISTING_RESULT. reviewed_by_user_id и reviewed_at обязательны при decision != NULL. Решение item неизменяемо после фиксации.
 
+
+#### 6.2.4. WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT
+
+История назначения независимого Reviewer на конкретную WorkLogCorrection. Это отдельная сущность назначения, а не отдельная сущность review lifecycle: статус review и ReviewItem остаются в WorkLogCorrection и WORK_LOG_CORRECTION_REVIEW_ITEM.
+
+- work_log_correction_reviewer_assignment_id — PK;
+- work_log_correction_id — FK → WORK_LOG_CORRECTION;
+- reviewer_project_participant_id — FK → PROJECT_PARTICIPANT, назначенный Reviewer;
+- assigned_by_project_participant_id — FK → PROJECT_PARTICIPANT, назначивший Founder/PM;
+- assigned_at — время назначения;
+- assignment_reason — обязательное основание назначения;
+- revoked_at — nullable; время отзыва/замены;
+- revoked_by_project_participant_id — FK → PROJECT_PARTICIPANT, nullable до отзыва;
+- revocation_reason — nullable; обязательно при отзыве/замене.
+
+Ограничения:
+1. На одну WorkLogCorrection допускается не более одного активного назначения; исторические закрытые назначения сохраняются.
+2. Reviewer должен быть active ProjectParticipant того же Project и иметь действующий ProjectRole REVIEWER на момент назначения и при каждом действии в review.
+3. Назначающий должен быть active ProjectParticipant с ролью FOUNDER или PROJECT_MANAGER, иметь contribution.review.work и пройти command action guard ASSIGN_REVIEWER. Allowlist target role не заменяет permission check.
+4. Reviewer не может быть автором WorkLogCorrection или владельцем исходной WorkLog (CO-02).
+5. Каждый ReviewItem decision выполняется только назначенным reviewer_project_participant_id; reviewed_by_user_id должен соответствовать его User. CO-02 проверяется повторно при каждом решении, а не только при назначении.
+6. При отзыве назначения, потере Reviewer role или завершении ProjectParticipant доступ прекращается. Закрытие assignment и изменение role/membership выполняются атомарно, чтобы не оставлять блокирующее active назначение.
+7. Замена Reviewer атомарно закрывает прежнее назначение и создаёт новое. Назначение Reviewer вне Founder/PM assigner allowlist запрещено.
+8. WorkLogCorrection с downstream_review_status=NOT_APPLICABLE не может иметь Reviewer assignment.
+9. При закрытии review reviewed_by_user_id должен соответствовать User назначенного Reviewer, который выполнил закрытие; assignment должен быть активен в момент решения/закрытия.
+10. Каждое назначение, отзыв и замена создают AuditEvent. Исторические assignment rows не удаляются и не переписываются, кроме закрытия active interval; после отзыва изменяются только revoked_at, revoked_by_project_participant_id и revocation_reason. Ранее принятые ReviewItem decisions сохраняются при замене Reviewer.
+
 ## 6.3. CONTRIBUTION_INPUT
 
 - contribution_input_id — PK;
@@ -365,6 +472,28 @@ ProjectParticipant определяет Project для WorkLog. Если work_it
 - parameters_json — JSON object, дополнительные параметры факта/вклада.
 
 ContributionInput — первичная регистрация факта/заявления о вкладе. project_participant_id указывает, кому относится факт; submitted_by_user_id — кто фактически выполнил регистрацию. Регистрация без AGREEMENT_CONTRIBUTION_RULE разрешена как фиксация сырого факта и не означает признания вклада. Пока правило не определено, запрещены MeasurementRecord, Acceptance и создание CONTRIBUTION на основании такого факта. После появления применимого правила последующие операции должны явно ссылаться на него; автоматическое ретроактивное признание не выполняется.
+
+
+### 6.3.3. CONTRIBUTION_INPUT_RULE_ASSIGNMENT
+
+- contribution_input_rule_assignment_id — PK;
+- project_id — FK → PROJECT;
+- contribution_input_id — FK → CONTRIBUTION_INPUT, в том же Project;
+- agreement_contribution_rule_id — FK → AGREEMENT_CONTRIBUTION_RULE;
+- supersedes_assignment_id — nullable self-FK → CONTRIBUTION_INPUT_RULE_ASSIGNMENT;
+- assigned_by_user_id — FK → USER;
+- assigned_at;
+- reason — обязательное основание назначения или замены.
+
+Правила:
+- CONTRIBUTION_INPUT остаётся неизменяемым первичным фактом и может существовать без договорного правила.
+- Назначение правила — отдельная Project-scoped операция с permission `contribution_input.assign_rule`; Agreement и Input должны относиться к одному Project, ContributionType должен совпадать.
+- Agreement и AgreementVersion должны быть ACTIVE, а AgreementVersion — действовать на момент назначения. Применимость также проверяется относительно исторического ProjectProcessProfileAssignment.
+- Записи назначения append-only. Первичное назначение имеет NULL supersedes_assignment_id; замена явно ссылается на текущее назначение, сохраняет его и требует новой причины.
+- На одну запись назначения допускается не более одного successor; текущим считается назначение без successor.
+- Замена запрещена после начала downstream-обработки (MeasurementRecord, VerificationRecord, Acceptance или ContributionSource).
+- Любое назначение и AuditEvent фиксируются атомарно. Изменение/удаление исторической записи запрещено.
+- Review, Recognition, Valuation и Ledger Posting используют текущее назначение, не переписывая agreement_contribution_rule_id в исходном CONTRIBUTION_INPUT.
 
 
 ### 6.3.2. CONTRIBUTION_INPUT_PROFILE_ASSIGNMENT
@@ -406,11 +535,19 @@ JSON не заменяет PK/FK, проектные связи, статус, �
 - contribution_input_value_id — PK;
 - contribution_input_id — FK → CONTRIBUTION_INPUT;
 - value;
-- unit;
-- value_role;
+- unit — nullable for currency-denominated roles;
+- value_role — FK/domain code from the closed ValueRole catalogue;
 - currency_code — nullable.
 
-Один факт может иметь несколько величин. Значения с разными unit или value_role не агрегируются.
+The approved MVP ValueRole catalogue and canonical shape are specified in `docs/sqlite-audit/PD12_VALUE_ROLE_UNIT_CATALOG_SPEC.md`:
+- EFFORT → TIME: unit MIN/HOUR required; currency_code NULL.
+- QUANTITY → QUANTITY: unit UNIT required; currency_code NULL.
+- CONTRACTUAL_VALUE → CURRENCY: unit NULL; currency_code MAD/EUR/USD/RUB required.
+- MONETARY_AMOUNT → CURRENCY: unit NULL; currency_code MAD/EUR/USD/RUB required.
+
+The initial UnitCode catalogue is MIN, HOUR, UNIT, MAD, EUR, USD and RUB. Unit and currency_code are mutually exclusive. The canonical dimension is unit for TIME/QUANTITY and currency_code for CURRENCY. Exact code matching only; no conversion or aliases. ValueRole and UnitCode reference tables plus compatibility enforcement are part of the SQLite admission design.
+
+One ContributionInput may have several values with different roles/dimensions. Unlike values are never aggregated. Decimal values remain canonical decimal text in SQLite; arithmetic uses Python Decimal. Numeric precision, scale, magnitude and rounding remain PT-02 decisions.
 
 ### 6.5. MEASUREMENT_RECORD
 
@@ -488,9 +625,33 @@ MeasurementRecord — необязательный результат приме
 - comment;
 - supersedes_verification_id — FK → VERIFICATION_RECORD, nullable.
 
-VerificationRecord фиксирует результат проверки исходного факта и представленных Evidence. Он не является решением о принятии, не создаёт Contribution и не заменяет Acceptance. История проверок неизменяема; повторная проверка или пересмотр после WorkLogCorrection оформляется новой записью с supersedes_verification_id. Обе записи относятся к одному ContributionInput; предыдущая получает статус SUPERSEDED. UNIQUE(supersedes_verification_id) исключает разветвление последовательной истории. verified_by_participant_id должен относиться к тому же Project, что и ContributionInput. Правило самопроверки не задаётся универсально этой моделью и при необходимости определяется политикой/договорённостью проекта.
+VerificationRecord фиксирует результат проверки исходного факта и представленных Evidence. Он не является решением о принятии, не создаёт Contribution и не заменяет Acceptance. История проверок неизменяема; повторная проверка или пересмотр после WorkLogCorrection оформляется новой записью с supersedes_verification_id. Обе записи относятся к одному ContributionInput; предыдущая получает статус SUPERSEDED. UNIQUE(supersedes_verification_id) исключает разветвление последовательной истории. verified_by_participant_id должен относиться к тому же Project, что и ContributionInput. Самопроверка запрещена: verified_by_participant_id не может совпадать с project_participant_id исходного ContributionInput. Проверка выполняется сервером по ProjectParticipant identity независимо от совмещения ролей.
 
 ### 7.2. ACCEPTANCE
+
+### 7.3. SELF_ATTESTATION (предварительное самоудостоверение самопилота)
+
+- self_attestation_id — PK;
+- project_id — FK → PROJECT;
+- contribution_input_id — FK → CONTRIBUTION_INPUT;
+- project_participant_id — FK → PROJECT_PARTICIPANT;
+- attested_by_user_id — FK → USER;
+- status — PENDING_AUDIT, AUDIT_CONFIRMED или AUDIT_REJECTED;
+- statement — обязательное заявление участника;
+- created_at;
+- audited_by_user_id — nullable FK → USER;
+- audited_at — nullable;
+- audit_reason — nullable, обязателен при AUDIT_CONFIRMED/AUDIT_REJECTED.
+
+Ограничения:
+- ContributionInput и ProjectParticipant должны относиться к одному Project; attested_by_user_id должен соответствовать участнику, чьё участие удостоверяется.
+- SELF_ATTESTATION — отдельная предварительная запись, не VerificationRecord и не Acceptance. Она не создаёт Contribution или LedgerEntry.
+- Evidence прикрепляется к ContributionInput обычными связями ContributionInputEvidence; самоудостоверение не вводит отдельного обходного доступа к Evidence.
+- AUDIT_CONFIRMED/AUDIT_REJECTED устанавливает только независимый Reviewer, не являющийся тем же ProjectParticipant; CO-01 и CO-02 продолжают действовать.
+- Включение режима самопилота и точные команды/permissions должны быть определены отдельной ACL-командной спецификацией. До её реализации запись является проектным требованием, не действующей функцией приложения.
+- История аудита неизменяема; изменение результата аудита оформляется новой записью/событием, а не перезаписью исходного самоудостоверения.
+
+
 
 - acceptance_id — PK;
 - contribution_input_id — FK → CONTRIBUTION_INPUT;
@@ -525,11 +686,15 @@ Contribution представляет признанный вклад. Связ�
 - contribution_source_id — PK;
 - contribution_id — FK → CONTRIBUTION;
 - contribution_input_id — FK → CONTRIBUTION_INPUT;
+- contribution_input_value_id — nullable FK → CONTRIBUTION_INPUT_VALUE;
 - allocated_value — nullable;
 - unit — nullable;
-- source_role.
+- source_role;
+- shared_result_allocation_line_id — nullable FK → SHARED_RESULT_ALLOCATION_LINE.
 
-Один ContributionInput может быть основанием нескольких Contribution при частичном признании; один Contribution может иметь несколько ContributionInput как основания. allocated_value отражает признанную долю/величину исходного факта, а не повторяет само исходное значение.
+Если ContributionSource возникает из распределённого общего результата, он ссылается на соответствующую SHARED_RESULT_ALLOCATION_LINE; ссылка обязательна для такого основания и NULL для обычного самостоятельного основания. AllocationLine и ContributionSource должны относиться к одному ContributionInput и одному ProjectParticipant. Один ContributionInput может быть основанием нескольких Contribution при частичном признании; один Contribution может иметь несколько ContributionInput как основания. Если основанием распределения является конкретная количественная/денежная величина, contribution_input_value_id обязателен и указывает именно на неё. Для качественного/нечислового основания он равен NULL. allocated_value отражает признанную долю выбранной исходной величины, а не повторяет само исходное значение. При наличии contribution_input_value_id единица и валюта распределения должны соответствовать выбранному ContributionInputValue; суммарное распределение по всем ContributionSource не может превышать исходное значение. Проверка суммарного распределения выполняется транзакционной командой с блокировкой исходной ContributionInputValue.
+
+Физическая реализация сохраняет contribution_input_id как явную связь с фактом и использует составной FK (contribution_input_id, contribution_input_value_id) → CONTRIBUTION_INPUT_VALUE(contribution_input_id, contribution_input_value_id), чтобы выбранная величина обязательно принадлежала тому же ContributionInput. Для этого в ContributionInputValue требуется candidate key UNIQUE(contribution_input_id, contribution_input_value_id).
 
 ### 8.3. CONTRIBUTION_VALUATION
 
@@ -545,6 +710,7 @@ Contribution представляет признанный вклад. Связ�
 - supersedes_valuation_id — FK → CONTRIBUTION_VALUATION, nullable.
 
 Оценки исторические и неизменяемые по содержанию. status имеет значения ACTIVE, SUPERSEDED, WITHDRAWN: новая запись создаётся ACTIVE; при пересмотре новая оценка и перевод предыдущей в SUPERSEDED выполняются атомарно; WITHDRAWN означает отзыв без замены. Смена статуса аудируется, а причина отзыва фиксируется в AuditEvent. ACTIVE означает текущую зафиксированную оценку, но не её утверждение или приёмку. Универсальный workflow утверждения оценки в MVP отсутствует; если AgreementContributionRule требует отдельного утверждения, его порядок должен быть прямо задан договорённостью и не выводится из статуса ContributionValuation. При supersedes_valuation_id обе оценки должны относиться к одному Contribution либо к непосредственно связанным версиям Contribution (новая Contribution supersedes прежнюю), иметь одинаковую currency_or_unit и одинаковый valuation_basis. Изменение valuation_basis или currency_or_unit создаёт отдельную серию оценки без supersedes-связи. UNIQUE(supersedes_valuation_id) исключает разветвление одной серии оценки.
+Для Contribution с несколькими ContributionSource оценка допускается только если каждый исходный ContributionInput имеет историческую ProfileAssignment со значением FULL. Обязательность оценки определяется по AgreementContributionRule каждого source input: все правила должны согласованно задавать одно значение valuation_required. Если значения конфликтуют, создание ContributionValuation и завершение соответствующей операции блокируются до устранения конфликта. Проверяется ProfileAssignment каждого источника, действовавший для соответствующего процесса; текущий Project profile не используется для ретроспективной оценки.
 
 ## 9. Исторический реестр
 
@@ -555,6 +721,7 @@ Contribution представляет признанный вклад. Связ�
 - project_participant_id — FK → PROJECT_PARTICIPANT;
 - contribution_id — FK → CONTRIBUTION, nullable для корректирующих записей, не привязанных напрямую к одному Contribution;
 - entry_type;
+- balance_type_id — обязательный FK → BALANCE_TYPE; не выводится автоматически из entry_type;
 - quantity;
 - unit;
 - amount;
@@ -572,8 +739,18 @@ Contribution представляет признанный вклад. Связ�
 - Сторнирующая запись компенсирует исходную. Если правильный результат отличается от исходного, создаётся отдельная заменяющая запись.
 - Все записи операции неизменяемы; исходная запись не перезаписывается. Произвольные ручные проводки без допустимого основания в MVP запрещены.
 - Для каждой записи известны автор, дата регистрации, основание и тип операции.
-- Количественные и денежные значения не смешиваются.
+- Количественная форма `(quantity, unit)` и денежная форма `(amount, currency)` взаимоисключающие; ровно одна пара заполнена в каждой LedgerEntry.
 - Нельзя суммировать разные единицы измерения или валюты без отдельного правила пересчёта.
+
+### 9.1.1. BALANCE_TYPE — справочник
+
+- balance_type_id — PK;
+- code — уникальный стабильный код типа остатка;
+- name;
+- description — nullable;
+- status.
+
+Справочник является нормализованным источником допустимых типов остатка для LedgerEntry. Код не выводится из entry_type. Добавление и вывод из обращения кодов не меняет смысл уже записанных LedgerEntry; исторические записи сохраняют ссылку на тот же BalanceType.
 
 ### 9.2. BALANCE
 
@@ -607,9 +784,10 @@ Balance — производное представление, не обязат
 - valid_to — nullable;
 - decision_rules — правила категорий решений, допуска участников, вариантов голосования, кворума/порогов и определения результата;
 - created_at;
-- created_by_user_id — FK → USER.
+- created_by_user_id — FK → USER;
+- approved_by_decision_id — nullable FK → GOVERNANCE_DECISION; обязательна для публикации одобренной версии.
 
-UNIQUE(project_id, version_no). Политика относится к одному Project. Использованная версия сохраняется; изменение правил оформляется новой версией. Проект новой версии подготавливает уполномоченный участник с permission `governance.policy.manage`. Новая версия подлежит одобрению участниками Project в рамках общей модели голосования; решение об одобрении проводится по действующей версии политики. После одобрения при публикации назначается отдельная дата `valid_from`, не совпадающая автоматически с датой одобрения. Кворум не обязателен для каждого решения и задаётся отдельно по правилам конкретной категории. Независимо от применения кворума победителем считается вариант с наибольшей суммой базового веса среди предложенных вариантов (относительное большинство); требование более 50% всего веса электората не устанавливается. При равенстве максимальных сумм у двух вариантов победитель выбирается случайно. Если вариантов более двух и максимальную сумму делят несколько вариантов, один из этих вариантов случайно снимается с голосования, после чего проводится переголосование. Случайный выбор выполняется протоколируемым способом внутри CLM; сохраняются список кандидатов, алгоритм, seed, выбранный результат и timestamp, достаточные для независимого повторного вычисления.
+UNIQUE(project_id, version_no). Политика относится к одному Project. Статусы: DRAFT, APPROVED, PUBLISHED, REJECTED, WITHDRAWN. DRAFT допускает NULL valid_from; для APPROVED и PUBLISHED valid_from обязателен. Проект новой версии подготавливает уполномоченный участник с permission `governance.policy.manage`. Новая версия подлежит одобрению участниками Project в рамках общей модели голосования; решение об одобрении проводится по действующей версии политики. Одобрение фиксируется ссылкой approved_by_decision_id на закрытое GovernanceDecision с положительным результатом; решение и Policy принадлежат одному Project, а само решение должно использовать ранее действовавшую Policy, не ту версию, которую утверждает. До одобрения ссылка NULL; публикация без подтверждённого одобрения запрещена. Переходы: DRAFT → APPROVED → PUBLISHED; DRAFT → REJECTED или WITHDRAWN. APPROVED/PUBLISHED/REJECTED/WITHDRAWN — терминальные по содержанию; единственное разрешённое изменение PUBLISHED — однократное закрытие valid_to при публикации следующей версии. Для APPROVED/PUBLISHED содержание неизменяемо. Дата valid_from — дата вступления в силу, не timestamp одобрения/публикации; фактические время и автор одобрения/публикации фиксируются в AuditEvent, отдельные approved_at/published_at/published_by поля не дублируются. Интервалы действующих и запланированных опубликованных версий полуоткрытые `[valid_from, valid_to)` и не пересекаются. Кворум не обязателен для каждого решения и задаётся отдельно по правилам конкретной категории. Независимо от применения кворума победителем считается вариант с наибольшей суммой базового веса среди предложенных вариантов (относительное большинство); требование более 50% всего веса электората не устанавливается. При равенстве максимальных сумм у двух вариантов победитель выбирается случайно. Если вариантов более двух и максимальную сумму делят несколько вариантов, один из этих вариантов случайно снимается с голосования, после чего проводится переголосование. Случайный выбор выполняется протоколируемым способом внутри CLM; сохраняются список кандидатов, алгоритм, seed, выбранный результат и timestamp, достаточные для независимого повторного вычисления.
 
 ### 10.2. VOTING_WEIGHT_ASSIGNMENT
 - voting_weight_assignment_id — PK;
@@ -630,29 +808,41 @@ UNIQUE(project_id, version_no). Политика относится к одно�
 - decision_type;
 - subject;
 - description;
-- options — исходный полный набор вариантов решения;
-- current_round_no — текущий номер раунда, начиная с 1;
-- status;
+- options — исходный полный набор вариантов решения; JSON object `schema_version=1`, `options` — непустой массив объектов с уникальными стабильными `key` и непустым `label`;
+- current_round_no — текущий номер раунда, начиная с 1; максимум 10;
+- status — `DRAFT` / `OPEN` / `CLOSED`;
 - opened_at;
-- voting_deadline — обязательный для открытого голосования;
+- voting_deadline — deadline текущего раунда, обязателен для открытого голосования;
+- overall_voting_deadline — общий предельный срок всей процедуры, фиксируется при открытии;
 - closed_at — nullable;
-- result — nullable;
+- result — nullable до закрытия; при `CLOSED` обязателен versioned object `schema_version=1` с `outcome=WINNER` и `option_key`, либо `outcome=NO_WINNER` без `option_key`;
 - close_reason — nullable;
 - created_by_user_id — FK → USER;
 - closed_by_user_id — FK → USER, nullable (NULL для автоматического закрытия системой).
 
-Решение фиксирует тип вопроса и версию политики, по которой проводится голосование. Допуск участников определяется типом решения и зафиксированной версией политики; наличие участия или веса само по себе не даёт права голосовать по любому вопросу.
+Жизненный цикл: `DRAFT → OPEN → CLOSED`; отмена отдельным статусом в MVP не предусмотрена. `DRAFT` не имеет `opened_at`/`closed_at`; `OPEN` требует `opened_at` и `voting_deadline > opened_at`, но не имеет `closed_at`/`result`; `CLOSED` требует `closed_at` и структурированный `result`. `opened_at` и `voting_deadline` фиксируются при открытии; закрытое решение терминально. Жизненный цикл: `DRAFT → OPEN → CLOSED`; отмена отдельным статусом в MVP не предусмотрена. `DRAFT` не имеет `opened_at`/`closed_at`; `OPEN` требует `opened_at` и `voting_deadline > opened_at`, но не имеет `closed_at`/`result`; `CLOSED` требует `closed_at` и структурированный `result`. `opened_at` и `voting_deadline` фиксируются при открытии; закрытое решение терминально. Решение фиксирует тип вопроса и версию политики, по которой проводится голосование. Допуск участников определяется типом решения и зафиксированной версией политики; наличие участия или веса само по себе не даёт права голосовать по любому вопросу.
+
+### 10.3.1. GOVERNANCE_DECISION_ROUND
+
+- governance_decision_id — FK → GOVERNANCE_DECISION;
+- round_no — номер раунда, 1–10;
+- opened_at — начало окна раунда;
+- voting_deadline — конец окна раунда;
+- closed_at — timestamp завершения раунда;
+- round_status — OPEN или CLOSED.
+
+PK: (governance_decision_id, round_no). Даты раунда неизменяемы; закрытие меняет только round_status и closed_at. У открытого GovernanceDecision ровно один OPEN round, номер которого совпадает с current_round_no. У CLOSED Decision все созданные раунды CLOSED. История не удаляется.
 
 ### 10.4. GOVERNANCE_ELECTORATE_ENTRY
 - governance_electorate_entry_id — PK;
 - governance_decision_id — FK → GOVERNANCE_DECISION;
 - project_participant_id — FK → PROJECT_PARTICIPANT;
 - applied_weight — вес участника, зафиксированный при открытии решения;
-- eligibility_status — результат допуска к данному решению;
+- eligibility_status — `ELIGIBLE` или `NOT_ELIGIBLE`;
 - eligibility_reason — основание включения или исключения;
 - captured_at.
 
-Снимок создаётся при открытии решения и после открытия не изменяется. Он фиксирует состав электората и базовые веса для воспроизводимого подсчёта по вариантам и, если применимо, кворума. Для кворума знаменатель — сумма applied_weight всех записей со статусом ELIGIBLE; числитель — сумма applied_weight участников со статусом ELIGIBLE, чья последняя действующая версия в текущем раунде непосредственно перед закрытием решения имеет статус ACTIVE и значение голоса ACTIVE или ABSTAIN. Отсутствие голоса оставляет вес в знаменателе, но не добавляет его в числитель. ABSTAIN добавляет вес в числитель участия, но не в сумму веса вариантов. Записи со статусом не ELIGIBLE не входят ни в числитель, ни в знаменатель. Уникальность: один участник на одно решение.
+Снимок создаётся при открытии решения и после открытия не изменяется. Он фиксирует состав электората и базовые веса для воспроизводимого подсчёта по вариантам и, если применимо, кворума. Для кворума знаменатель — сумма applied_weight всех записей со статусом ELIGIBLE; числитель — сумма applied_weight участников со статусом ELIGIBLE, чья последняя действующая версия в текущем раунде непосредственно перед закрытием решения имеет `vote_status = ACTIVE` и `vote_value` равен option_id/key либо `ABSTAIN`. Отсутствие голоса оставляет вес в знаменателе, но не добавляет его в числитель. ABSTAIN добавляет вес в числитель участия, но не в сумму веса вариантов. Записи со статусом не ELIGIBLE не входят ни в числитель, ни в знаменатель. Если участник включён в snapshot со статусом NOT_ELIGIBLE и на момент открытия у него нет действующего VotingWeightAssignment, applied_weight сохраняется как 0; запись остаётся в snapshot и не участвует в подсчёте. Уникальность: один участник на одно решение.
 
 ### 10.5. GOVERNANCE_VOTE
 - governance_vote_id — PK;
@@ -663,13 +853,13 @@ UNIQUE(project_id, version_no). Политика относится к одно�
 - valid_from — начало действия версии;
 - valid_to — конец действия версии, nullable для текущей версии;
 - vote_status — ACTIVE или WITHDRAWN;
-- vote_value — значение голоса, nullable для WITHDRAWN;
+- vote_value — стабильный option_id/key из сохранённого GovernanceDecision.options либо ABSTAIN; nullable только для WITHDRAWN;
 - applied_weight — вес, зафиксированный в этой версии;
 - comment — nullable;
 - created_by_user_id — FK → USER;
 - created_at.
 
-Каждая строка — отдельная неизменяемая версия; `governance_vote_id` является PK версии. Отдельный ID логического голоса не вводится: логическая запись определяется сочетанием `governance_decision_id + round_no + project_participant_id`. Ограничение: UNIQUE(governance_decision_id, round_no, project_participant_id, version_no). Для одной логической записи допускается не более одной версии с `valid_to IS NULL`. Интервалы полуоткрытые `[valid_from, valid_to)`, не пересекаются и образуют непрерывную последовательность: `valid_to > valid_from`, а `valid_from` каждой следующей версии равен `valid_to` предыдущей. Предыдущая версия закрывается, новая создаётся в одной серверной транзакции с общей временной границей; время задаёт сервер. Содержимое прежних версий не изменяется. `ACTIVE` требует `vote_value`; `WITHDRAWN` требует `vote_value IS NULL`. `applied_weight` каждой версии должен совпадать с весом соответствующей GovernanceElectorateEntry; вес из текущего VotingWeightAssignment повторно не берётся. Голосующий должен иметь `eligibility_status = ELIGIBLE` в неизменяемом снимке. Создание версии допускается только до voting_deadline и закрытия решения. Ограничения отсутствия пересечений и непрерывности должны обеспечиваться серверной транзакционной логикой; одной обычной UNIQUE-ограниченности недостаточно.
+Каждая строка — отдельная неизменяемая версия; `governance_vote_id` является PK версии. Отдельный ID логического голоса не вводится: логическая запись определяется сочетанием `governance_decision_id + round_no + project_participant_id`. Ограничение: UNIQUE(governance_decision_id, round_no, project_participant_id, version_no). Для одной логической записи допускается не более одной версии с `valid_to IS NULL`. Интервалы полуоткрытые `[valid_from, valid_to)`, не пересекаются и образуют непрерывную последовательность: `valid_to > valid_from`, а `valid_from` каждой следующей версии равен `valid_to` предыдущей. Предыдущая версия закрывается, новая создаётся в одной серверной транзакции с общей временной границей; время задаёт сервер. Содержимое прежних версий не изменяется. `ACTIVE` требует `vote_value`, содержащий option_id/key из сохранённого набора options либо `ABSTAIN`; `WITHDRAWN` требует `vote_value IS NULL`. `ACTIVE` не является значением `vote_value`. Option key должен быть доступен в текущем раунде с учётом завершённых GovernanceRandomDraw. `applied_weight` каждой версии должен совпадать с весом соответствующей GovernanceElectorateEntry; вес из текущего VotingWeightAssignment повторно не берётся. Голосующий должен иметь `eligibility_status = ELIGIBLE` в неизменяемом снимке. Создание версии допускается только до voting_deadline и закрытия решения. Ограничения отсутствия пересечений и непрерывности должны обеспечиваться серверной транзакционной логикой; одной обычной UNIQUE-ограниченности недостаточно.
 
 ### 10.6. GOVERNANCE_RANDOM_DRAW
 
@@ -680,19 +870,21 @@ UNIQUE(project_id, version_no). Политика относится к одно�
 - candidates — канонический упорядоченный список кандидатов, участвующих в конкретной жеребьёвке;
 - algorithm_id;
 - algorithm_version;
-- seed — исходное значение генератора, достаточное для повторного вычисления;
+- seed_commitment — криптографическое обязательство, вычисленное по seed и контексту жеребьёвки до раскрытия;
+- revealed_seed — исходное значение генератора, раскрываемое только после завершения жеребьёвки, если это безопасно;
 - selected_candidate — выбранный победитель или снимаемый вариант;
 - drawn_at — timestamp UTC.
 
-Каждая жеребьёвка создаёт отдельную неизменяемую запись. Порядок кандидатов, алгоритм и его версия фиксируются так, чтобы повторное вычисление с сохранённым seed давало тот же результат. Запись связана с GovernanceDecision и доступна для аудиторской проверки.
+Каждая жеребьёвка создаёт отдельную неизменяемую запись. Порядок кандидатов, алгоритм и его версия фиксируются для воспроизводимости. До завершения жеребьёвки хранится seed_commitment; revealed_seed заполняется после завершения в соответствии с PT-08, если раскрытие безопасно. После раскрытия повторное вычисление должно давать тот же результат и подтверждать seed_commitment с учётом зафиксированного контекста. Сам seed не раскрывается участникам до завершения жеребьёвки. Запись связана с GovernanceDecision и доступна для аудиторской проверки с учётом ACL.
 
-**Правило раундов переголосования (G16).** Первый раунд имеет `round_no = 1`. Если более двух вариантов делят максимальную сумму веса, GovernanceRandomDraw фиксирует случайно снятый вариант и номер завершённого раунда. GovernanceDecision увеличивает `current_round_no` на 1; новый раунд начинается немедленно в рамках того же решения и с тем же `voting_deadline`. Исходный набор `options` не переписывается: доступные варианты следующего раунда определяются как исходный набор за вычетом вариантов, снятых в предыдущих GovernanceRandomDraw. Каждый ELIGIBLE участник может подать новый голос в новом раунде. Голоса предыдущих раундов остаются неизменяемой историей, но не учитываются при подсчёте нового раунда. Снимок GovernanceElectorateEntry и знаменатель кворума остаются прежними; числитель кворума и веса вариантов рассчитываются только по голосам текущего раунда. Если к общему voting_deadline кворум текущего раунда не достигнут, решение закрывается без победившего варианта. Если два варианта делят максимальный вес, жеребьёвка выбирает победителя; если после снятия варианта снова остаётся более двух вариантов с равным максимумом, процедура повторяется в следующем раунде.
+**Правило раундов переголосования (G16, GD-05).** Первый раунд имеет `round_no = 1`. Для каждого раунда существует отдельная запись GovernanceDecisionRound с неизменяемыми `opened_at` и `voting_deadline`; история сроков не перезаписывается. `GovernanceDecision.voting_deadline` зеркалирует срок текущего раунда, а `overall_voting_deadline` ограничивает всю процедуру. MVP допускает максимум 10 раундов. Общий предельный срок рассчитывается при открытии как `opened_at + 10 × duration(first round)`; каждый следующий раунд получает длительность первого раунда, но не выходит за общий предел. Если более двух вариантов делят максимальную сумму веса, GovernanceRandomDraw снимает один вариант, текущий раунд закрывается, а следующий открывается атомарно. На 10-м раунде многовариантная ничья разрешается финальным TIE_WINNER draw без создания 11-го раунда. Исходный набор `options` не переписывается; доступные варианты определяются вычитанием снятых вариантов. Каждый ELIGIBLE участник может подать новый голос в пределах срока текущего раунда. Голоса прошлых раундов остаются историей и не учитываются в новом. Снимок GovernanceElectorateEntry и знаменатель кворума остаются прежними; числитель и суммы вариантов рассчитываются только по голосам текущего раунда. При недостижении кворума к deadline текущего раунда Decision закрывается без победителя.
 
 ### 10.7. Временной контур и закрытие решения
-- opened_at фиксируется при публикации решения для голосования;
-- voting_deadline обязателен и должен быть позже opened_at, а также соответствовать GovernancePolicy;
+- opened_at фиксируется при открытии первого раунда;
+- voting_deadline относится к текущему раунду; overall_voting_deadline ограничивает всю процедуру;
+- каждый раунд имеет собственное окно, сроки истории неизменяемы;
 - временные значения хранятся как абсолютные timestamps UTC;
-- при now >= voting_deadline сервер запрещает голосование, изменение и отзыв голоса;
+- при now >= deadline текущего раунда сервер запрещает голосование, изменение и отзыв голоса;
 - автоматическое закрытие выполняется системным действием; closed_at фиксируется один раз;
 - досрочное закрытие требует permission governance.decision.close и причины;
 - продление до дедлайна требует governance.decision.extend, нового срока и причины; продление после истечения или закрытия запрещено;
@@ -711,6 +903,10 @@ erDiagram
     WORKSPACE ||--o{ WORKSPACE_MEMBER : contains
     WORKSPACE ||--o{ PROJECT : owns
     PROJECT ||--o{ PROJECT_PARTICIPANT : has
+    PROJECT ||--o{ PROJECT_STATUS_TRANSITION : transitions
+    USER ||--o{ PROJECT_STATUS_TRANSITION : changes
+    PROJECT_DECISION o|--o{ PROJECT_STATUS_TRANSITION : grounds
+    GOVERNANCE_DECISION o|--o{ PROJECT_STATUS_TRANSITION : authorizes
     PROJECT ||--o{ PROJECT_DECISION : records
     PROJECT_DECISION ||--o{ PROJECT_DECISION_PARTICIPANT : includes
     PROJECT_PARTICIPANT ||--o{ PROJECT_DECISION_PARTICIPANT : acknowledges
@@ -728,12 +924,20 @@ erDiagram
     METHOD_VERSION o|--o{ AGREEMENT_CONTRIBUTION_RULE : selects
     MEASUREMENT_METHOD ||--|{ METHOD_VERSION : versions
     PROJECT ||--o{ WORK_ITEM : contains
+    WORK_ITEM ||--o{ SHARED_RESULT_ALLOCATION : allocates
+    AGREEMENT_VERSION ||--o{ SHARED_RESULT_ALLOCATION : governs
+    SHARED_RESULT_ALLOCATION ||--|{ SHARED_RESULT_ALLOCATION_LINE : distributes
+    PROJECT_PARTICIPANT ||--o{ SHARED_RESULT_ALLOCATION_LINE : receives
+    CONTRIBUTION_INPUT ||--o{ SHARED_RESULT_ALLOCATION_LINE : basis
     WORK_ITEM o|--o{ WORK_LOG : records
     PROJECT_PARTICIPANT ||--o{ WORK_LOG : performs
     USER ||--o{ WORK_LOG : creates
     WORK_LOG ||--o{ WORK_LOG_REVISION : revision_history
     WORK_LOG ||--o| WORK_LOG_CORRECTION : source
     WORK_LOG_CORRECTION ||--o{ WORK_LOG_CORRECTION_REVIEW_ITEM : reviews
+    WORK_LOG_CORRECTION ||--o{ WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT : reviewer_history
+    PROJECT_PARTICIPANT ||--o{ WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT : assigned_reviewer
+    PROJECT_PARTICIPANT ||--o{ WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT : assigned_by
     WORK_LOG o|--o| WORK_LOG_CORRECTION : replacement
     MEASUREMENT_RECORD o|--o| MEASUREMENT_RECORD : supersedes
     PROJECT ||--o{ CONTRIBUTION_INPUT : records
@@ -750,6 +954,9 @@ erDiagram
     EVIDENCE ||--o{ CONTRIBUTION_INPUT_EVIDENCE : attached
     MEASUREMENT_RECORD ||--o{ MEASUREMENT_EVIDENCE : supported
     EVIDENCE ||--o{ MEASUREMENT_EVIDENCE : attached
+    CONTRIBUTION_INPUT ||--o{ SELF_ATTESTATION : self_attested
+    PROJECT_PARTICIPANT ||--o{ SELF_ATTESTATION : attests
+    USER ||--o{ SELF_ATTESTATION : submits
     CONTRIBUTION_INPUT ||--o{ VERIFICATION_RECORD : verified
     CONTRIBUTION_INPUT ||--o{ ACCEPTANCE : accepted
     PROJECT ||--o{ GOVERNANCE_POLICY : configures
@@ -765,6 +972,8 @@ erDiagram
     PROJECT_PARTICIPANT ||--o{ CONTRIBUTION : receives
     CONTRIBUTION ||--o{ CONTRIBUTION_SOURCE : based_on
     CONTRIBUTION_INPUT ||--o{ CONTRIBUTION_SOURCE : source
+    SHARED_RESULT_ALLOCATION_LINE o|--o{ CONTRIBUTION_SOURCE : allocation_basis
+    CONTRIBUTION_INPUT_VALUE o|--o{ CONTRIBUTION_SOURCE : allocated_from
     CONTRIBUTION_TYPE ||--o{ CONTRIBUTION : classifies
     CONTRIBUTION ||--o{ CONTRIBUTION_VALUATION : valued
     CONTRIBUTION o|--o{ CONTRIBUTION_LEDGER_ENTRY : posted
@@ -815,6 +1024,10 @@ erDiagram
 18. MEASUREMENT_EVIDENCE → MeasurementRecord и Evidence одного Project; Project определяется через ContributionInput измерения. supersedes_measurement_record_id, если указан, ведёт к MeasurementRecord того же ContributionInput; UNIQUE(supersedes_measurement_record_id) исключает разветвление истории измерений.
 19. WORK_LOG.created_by_user_id должен совпадать с User его ProjectParticipant; в MVP делегированное создание WorkLog не допускается. WORK_LOG_REVISION → WorkLog и фактический USER-автор изменения; changed_by_user_id для UPDATE/CANCEL до блокировки совпадает с created_by_user_id; снимок previous_values должен позволять восстановить прежние значения до изменения.
 20. WORK_LOG_CORRECTION → исходная WorkLog и, для REPLACE, новая WorkLog того же Project и ProjectParticipant. replacement_work_log_id допускает NULL только для CANCEL; исходная запись не удаляется. corrected_by_user_id совпадает с created_by_user_id исходной WorkLog; source_work_log_id должен ссылаться на заблокированную ACTIVE запись. UNIQUE(source_work_log_id) и UNIQUE(replacement_work_log_id) исключают разветвление цепочки.
+21. PROJECT_STATUS_TRANSITION → Project, actor и optional ProjectDecision/GovernanceDecision одного Project; from_status/to_status должны соответствовать разрешённому переходу.
+22. SELF_ATTESTATION → ContributionInput и ProjectParticipant одного Project; attested_by_user_id должен соответствовать пользователю ProjectParticipant; audited_by_user_id не должен соответствовать тому же ProjectParticipant.
+23. SHARED_RESULT_ALLOCATION → WorkItem, AgreementVersion и Project одного Project; allocation lines → ContributionInput/ProjectParticipant того же Project.
+24. CONTRIBUTION_SOURCE с allocation_line_id → AllocationLine и Contribution одного Project и того же ProjectParticipant/ContributionInput.
 
 Изоляция Workspace должна обеспечиваться не только фильтрами интерфейса, но и обязательной проверкой контекста при чтении и изменении данных.
 
@@ -856,7 +1069,7 @@ erDiagram
 5. MEASUREMENT_RECORD: всегда относится к одному CONTRIBUTION_INPUT и одной METHOD_VERSION. При пересмотре создаётся новая запись с nullable supersedes_measurement_record_id; обе записи относятся к одному CONTRIBUTION_INPUT, прежняя получает статус SUPERSEDED, а UNIQUE(supersedes_measurement_record_id) запрещает разветвление цепочки.
 6. VERIFICATION_RECORD: verified_by_participant_id относится к тому же Project, что и ContributionInput.
 7. ACCEPTANCE: decided_by_participant_id относится к тому же Project; участник не может принимать собственный ContributionInput.
-8. CONTRIBUTION_SOURCE: Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. Для одного ContributionInput допускаются несколько строк распределения, но их суммарное признание контролируется.
+8. CONTRIBUTION_SOURCE: Contribution и ContributionInput должны иметь одинаковые Project, ProjectParticipant и ContributionType. Для количественного/денежного распределения contribution_input_value_id указывает на конкретный ContributionInputValue того же ContributionInput; для качественного основания он NULL. Unit/currency должны совпадать с выбранным исходным значением; суммарное распределение не превышает исходное значение. Контроль выполняется транзакционно с блокировкой ContributionInputValue. Для одного ContributionInput допускаются несколько строк распределения.
 9. WORK_LOG: nullable contribution_input_id, если указан, должен ссылаться на ContributionInput того же Project и ProjectParticipant. Если существует WORK_LOG_MEASUREMENT, contribution_input_id обязателен и равен contribution_input_id связанного MeasurementRecord; иначе связь с измерением запрещена. created_by_user_id совпадает с User его ProjectParticipant; делегированное создание в MVP запрещено. Физическое удаление запрещено. До блокировки UPDATE/CANCEL разрешён только автору с записью WORK_LOG_REVISION; после блокировки требуется WORK_LOG_CORRECTION.
 10. WORK_LOG_REVISION: changed_by_user_id совпадает с created_by_user_id исходной WORK_LOG; previous_values позволяет восстановить значения до изменения. Каждое изменение выполняется атомарно с записью ревизии.
 11. WORK_LOG_CORRECTION: source_work_log_id ссылается на заблокированную ACTIVE WORK_LOG; corrected_by_user_id совпадает с created_by_user_id исходной записи. Для REPLACE replacement_work_log_id обязателен и указывает на новую WORK_LOG того же Project, ProjectParticipant и contribution_input_id; created_by_user_id новой записи совпадает с автором исходной. Для CANCEL replacement_work_log_id равен NULL. UNIQUE(source_work_log_id) и UNIQUE(replacement_work_log_id) исключают разветвление цепочки. CANCELLED и SUPERSEDED терминальны; блокировка — вычисляемое условие, не отдельный статус. Downstream-сущности и WORK_LOG_MEASUREMENT не изменяются автоматически.
@@ -870,6 +1083,14 @@ erDiagram
 19. WORK_LOG_CORRECTION_REVIEW_ITEM: source FK должен указывать на текущую эффективную запись стадии; superseded/withdrawn источники и уже сторнированные LedgerEntry недопустимы. Для Ledger текущими эффективными считаются исходные или заменяющие LedgerEntry, чьё влияние остаётся в текущем net balance; исходная запись, компенсированная LedgerCorrection, и её reversal leg не рассматриваются повторно, replacement leg остаётся текущим до следующей коррекции. stage_code соответствует ровно одной typed source/replacement паре. При decision=NULL item либо ссылается на одну исходную запись без replacement FK, либо является stage-level item без source/replacement FK. Для REVISED обязателен source и replacement соответствующего типа; replacement должен ссылаться на source через supersedes-FK, а для LEDGER — LedgerCorrection.source_entry_id должен совпадать с source_ledger_entry_id. Для NO_CHANGE_REQUIRED обязателен source, replacement отсутствует, rationale обязателен. Для NOT_APPLICABLE и NO_EXISTING_RESULT все source/replacement FK отсутствуют; rationale обязателен для NOT_APPLICABLE. Каждая текущая эффективная downstream source record включается в один item review; исторические superseded/withdrawn версии и уже сторнированные LedgerEntry не включаются повторно. Если текущих эффективных записей по стадии нет, создаётся один stage-level item. reviewed_by_user_id и reviewed_at обязательны при decision != NULL. Решение item после фиксации неизменно.
 20. Открытие review атомарно фиксирует полный транзитивный dependency closure: исходный ContributionInput и его WorkLog, все downstream-записи, затронутые Contribution/ContributionSource, их ContributionValuation и LedgerEntry, а также все sibling ContributionInput, входящие в затронутые Contribution. Обычные downstream-записи и операции блокируются по всему closure, включая действия через sibling ContributionInput и изменения общих Contribution/Valuation/Ledger. Один ContributionInput и любой зависимый source downstream-объект могут входить не более чем в один открытый review. Создание WorkLogCorrection с пересекающейся областью блокируется до закрытия существующего review; проверка пересечения, фиксация closure и создание review выполняются в одной сериализуемой транзакции.
 21. Для WORK_LOG_CORRECTION_REVIEW_ITEM ровно одна source-FK пары stage_code должна быть заполнена для решений REVISED/NO_CHANGE_REQUIRED; соответствие stage_code и FK: MEASUREMENT → measurement_record, VERIFICATION → verification_record, ACCEPTANCE → acceptance, CONTRIBUTION → contribution, VALUATION → contribution_valuation, LEDGER → ledger_entry. Все source-FK других стадий NULL. Для REVISED заполнена ровно одна replacement-FK той же стадии (для LEDGER — ledger_correction_id), остальные replacement-FK NULL. Для decision=NULL допустим либо один source-FK и нулевые replacement-FK, либо нулевые source/replacement FK для stage-level item. Для NOT_APPLICABLE/NO_EXISTING_RESULT все source/replacement FK NULL. Логический source_record_identity — пара (stage_code, PK исходной записи), а не отдельное хранимое поле; он уникален в пределах WorkLogCorrection. Для каждой стадии допускается не более одного stage-level item без source FK. Глобальная блокировка source_record_identity и dependency closure между открытыми review обеспечивается сериализуемой серверной транзакцией.
+### 13.2. Дополнительные проектные уточнения ER-23—ER-25
+
+| Код | Уточнение | Статус |
+|---|---|---|
+| ER-23 | История статусов Project выделяется в PROJECT_STATUS_TRANSITION; текущий Project.status остаётся оперативным состоянием. | Проектное решение логического уровня; ACL для переходов ACTIVE/PAUSED/FORMING и полный набор guard conditions открыты. |
+| ER-24 | Предварительное самоудостоверение самопилота хранится отдельно от VerificationRecord и Acceptance и не создаёт Contribution/Ledger. | Проектное решение логического уровня; точная команда, permission и runtime-реализация не утверждены. |
+| ER-25 | Ручное распределение общей ценности результата моделируется через SHARED_RESULT_ALLOCATION и SHARED_RESULT_ALLOCATION_LINE; ContributionSource может ссылаться на строку распределения. | Предложение логической структуры; физические ограничения, транзакционная команда и окончательное место договорного правила остаются открытыми. |
+
 ## 14. Минимальный ACL — сущности и ограничения
 
 ### 14.1. Независимые отношения участия
@@ -922,7 +1143,7 @@ PERMISSION:
 - permission_id — PK;
 - code — уникальный код;
 - description;
-- scope_type — WORKSPACE или PROJECT.
+- scope_type — WORKSPACE, PROJECT или BOTH; BOTH допустим только для явно cross-scope permissions, в текущем MVP — audit.view.
 
 PROJECT_ROLE_PERMISSION связывает PROJECT_ROLE и PERMISSION; WORKSPACE_ROLE_PERMISSION связывает WORKSPACE_ROLE и PERMISSION. Обе таблицы имеют составной PK из двух FK. Для MVP допустим централизованный, версионируемый конфигурационный mapping role code → permission code; произвольный policy engine не требуется.
 
@@ -968,9 +1189,11 @@ Workspace Administrator не получает автоматического д�
 3. Исторические назначения одного ContributionInput не пересекаются; одновременно действует не более одного назначения.
 4. Перевод процесса на новую версию — явная аудируемая операция; изменение текущей версии Project не меняет начатые процессы.
 5. BASIC запрещает MEASUREMENT_RECORD; EXTENDED и FULL допускают его только при требовании применимого правила и наличии MethodVersion.
-6. CONTRIBUTION_VALUATION допускается только в FULL и при наличии договорного основания.
-7. AGREEMENT_CONTRIBUTION_RULE не может требовать этап, недоступный текущему профилю.
-8. Профиль не заменяет AgreementContributionRule и не создаёт прав доступа.
+6. CONTRIBUTION_VALUATION допускается только если все source ContributionInput имеют историческую ProfileAssignment FULL и есть договорное основание.
+7. Для Contribution с несколькими источниками valuation_required должен совпадать во всех применимых AgreementContributionRule; конфликт блокирует оценку и завершение операции.
+8. Для каждого источника проверяется его историческая ProfileAssignment, а не текущий Project profile.
+9. AGREEMENT_CONTRIBUTION_RULE не может требовать этап, недоступный текущему профилю.
+10. Профиль не заменяет AgreementContributionRule и не создаёт прав доступа.
 
 ## 14.11. Ограничения Governance
 
@@ -1002,3 +1225,113 @@ Workspace Administrator не получает автоматического д�
 Сквозная проверка Domain Model, ER Model, Scenario Validation, Access Model, MVP Scope и Process Depth Spec завершена. Известных противоречий, блокирующих логическое закрытие текущего MVP, не осталось. Намеренно открытыми остаются перечень balance_type, будущий экономический контур, возможное отдельное утверждение оценки по договорённости и расширение на юридические лица. Эти вопросы не блокируют текущую логическую модель и не считаются решениями о физической реализации.
 
 Физическая модель, DDL и миграции не входят в эту редакцию. Переход к ним требует отдельного решения.
+
+
+### 14.12. Утверждённые дополнения к логической ACL-модели
+
+Пользователь принял ACL-AUD-01…ACL-AUD-12 целиком. В логическую модель включаются следующие дополнительные permissions:
+- `delegation.manage` (PROJECT);
+- `evidence.upload` (PROJECT);
+- `measurement.evidence.attach` (PROJECT);
+- `audit.view` (WORKSPACE и PROJECT; scope конкретного запроса обязателен);
+- `workspace.role.assign` (WORKSPACE);
+- `project.restore` (PROJECT);
+- `project.export` (PROJECT).
+
+Сохраняются без изменения назначения `evidence.attach_own`, `evidence.view`, `ledger.adjust`, `project.participant.manage`, `project.role.assign`, `project.archive`. Отдельные `evidence.metadata.view`, `contribution.view`, `valuation.view`, WorkLogCorrection read и LedgerCorrection read permissions не вводятся.
+
+Правила:
+1. Delegation создаётся/отзывается только при `delegation.manage`; делегируются только передаваемые полномочия в собственном Project/object/time scope; self-delegation, self-escalation и субделегирование запрещены.
+2. Evidence metadata читается через разрешённый parent object или операцию управления Evidence; бинарное содержимое требует `evidence.view`. Upload и две операции attach разделены: `evidence.upload`, `evidence.attach_own`, `measurement.evidence.attach`.
+3. `audit.view` ограничен конкретным Workspace или Project. Чтение и экспорт журнала аудируются; Platform Operator не получает деловой доступ автоматически.
+4. WorkLog history и LedgerCorrection read наследуются от разрешённого чтения родительского объекта; после выхода из Project own history недоступна, факты сохраняются.
+5. Системная Ledger posting при recognition является частью `contribution.recognize`; пользовательский `ledger.adjust` разрешает только LedgerCorrection, не произвольный CRUD LedgerEntry.
+6. Workspace membership и Project participation независимы. Назначение WorkspaceRole требует `workspace.role.assign`; ProjectRole — `project.role.assign`; членство/участие управляется отдельными permissions.
+7. Archive/restore/export разделены: `project.archive`, `project.restore`, `project.export`. Retention — отдельная административная процедура, не обычный пользовательский permission.
+8. Role seed mapping следует утверждённым границам ACL-AUD-11; отсутствующие фактические role.code и полный список grants должны быть подтверждены отдельно. Consultant не получает автоматических grants.
+9. Неизвестное основание, permission или scope означает отказ. Изменения ролей, Delegation, audit read/export и lifecycle actions аудируются.
+10. Создание Workspace/Project и изменение их метаданных не получают permission автоматически: исходный каталог таких полномочий не содержит; команды остаются закрыты до отдельного решения.
+
+Добавлена предметная сущность WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT для назначения и истории Reviewer. Каталог предметных таблиц увеличивается с 51 до 52; permission codes не меняются.
+
+
+## 22. Уточнения ER после утверждения ACL open decisions
+
+- VerificationRecord: self-verification запрещена. `verified_by_participant_id` не может совпадать с `ContributionInput.project_participant_id`; проверка по идентификаторам ProjectParticipant выполняется в domain command.
+- WorkLogCorrection: существующая модель фиксирует `corrected_by_user_id` как User автора исходной WorkLog. Этот Actor и владелец исходной WorkLog не могут быть назначенным Reviewer, `reviewed_by_user_id` или Actor решения review item.
+- WORK_LOG_CORRECTION_REVIEWER_ASSIGNMENT хранит назначение, отзыв и замену Reviewer на конкретной Correction. Review lifecycle и items остаются в существующих сущностях; новые permission codes не добавляются.
+
+
+#### PD-12 MVP scope clarification — one scalar pool per WorkItem
+
+For the MVP, one WorkItem represents at most one scalar shared-result allocation pool at a time. A pool has exactly one agreed `total_value` and one `unit_or_currency`; every AllocationLine in that allocation version uses that same unit/currency. A WorkItem must not contain multiple independently allocated components, mixed units/currencies or separate value roles within one Allocation.
+
+If a deliverable contains distinct components that require independent allocation (including components with different units/currencies or different value semantics), each component is represented by a separate WorkItem and receives its own Allocation/version series. A parent/grouping relation between such WorkItems is not introduced by this PD-12 decision and remains outside this MVP scope.
+
+Allocation versioning remains allowed: the scalar-pool restriction is not a one-row-ever restriction. A revised allocation for the same WorkItem is a new version in the same series; only one effective CONFIRMED allocation set may cover that WorkItem/result at a time. Historical versions remain immutable. This rule does not decide the still-open handling of partial recognition/carry-forward or the exact storage of the Agreement allocation rule.
+
+
+## PD-12 MVP decision — scalar value source binding
+
+**USER DECISION:** every SHARED_RESULT_ALLOCATION_LINE must reference one exact CONTRIBUTION_INPUT_VALUE belonging to its CONTRIBUTION_INPUT. Add mandatory contribution_input_value_id to AllocationLine and enforce ownership with a scoped composite FK/candidate key.
+
+Reuse the existing CONTRIBUTION_INPUT_VALUE.value_role as the semantic discriminator. Add normalized allocation_value_role to AGREEMENT_CONTRIBUTION_RULE; when shared_result_allocation_required=TRUE it is mandatory. Each rule fixes exactly one allocation_value_role and one allocation_unit_or_currency. Every AllocationLine's referenced InputValue must match both. Do not introduce a parallel allocation-value-kind enum.
+
+Qualitative-only ContributionInputs, and independent contractual allocation bases without a matching numeric ContributionInputValue, are outside PD-12 MVP. They may be supported only through a separately designed extension.
+
+This binding allows recognition to retain the exact source and enforce both independent caps: active ContributionSource recognition cannot exceed AllocationLine.allocated_value or the referenced ContributionInputValue.value. It does not make Allocation a ContributionValuation or Ledger posting. DECIMAL precision/scale and DDL remain unapproved.
+
+
+## PD-12 physical source and PT-03 binding decision
+
+AGREEMENT_CONTRIBUTION_RULE gains normalized allocation_value_role (VARCHAR(64) ASCII, nullable when shared_result_allocation_required=FALSE; mandatory when TRUE). It reuses the existing CONTRIBUTION_INPUT_VALUE.value_role domain; no parallel enum is introduced. When allocation is enabled, the rule fixes one allocation_value_role and one allocation_unit_or_currency. Both are immutable with the AgreementVersion.
+
+SHARED_RESULT_ALLOCATION_LINE gains mandatory contribution_input_value_id. Add candidate key UNIQUE(contribution_input_id, contribution_input_value_id) to CONTRIBUTION_INPUT_VALUES (the existing global PK remains). AllocationLine carries both contribution_input_id and contribution_input_value_id and uses composite FK (contribution_input_id, contribution_input_value_id) → contribution_input_values(contribution_input_id, contribution_input_value_id). This proves the exact numeric source belongs to the line's ContributionInput. Its value_role must equal the rule's allocation_value_role; its unit/currency must match the allocation pool. These cross-table semantic checks are command-level, not CHECK constraints.
+
+PT-03 is not expanded. The existing Project serialization anchor is the first lock for every Allocation/AllocationLine/ContributionSource write. Then lock the referenced CONTRIBUTION_INPUT_VALUE using its already-approved typed resource, in the existing order Project → ContributionInput → ContributionInputValue → … . Allocation and AllocationLine are not added to the persistent typed lock whitelist. DRAFT edits and CONFIRM/revision commands are serialized by Project anchor; after CONFIRMED, Allocation and its lines are immutable and revisions create a new Allocation version. Contribution recognition locks the exact InputValue in the existing order and reads AllocationLine and active ContributionSource aggregates as current/locking reads under the same Project anchor. Direct writes bypassing these commands are prohibited.
+
+The same Project anchor protects the separate aggregates: sum of lines ≤ Allocation.total_value; active recognition from a line ≤ line.allocated_value; active recognition from the referenced InputValue ≤ InputValue.value. The last two caps are independent. No new typed lock resource is needed for AllocationLine because it is immutable after confirmation and all mutations/recognition commands serialize on the Project anchor; its row is read after the anchor and InputValue locks.
+
+This does not by itself close WorkLogCorrection dependency semantics for AllocationLine. If a WorkLogCorrection changes a downstream Measurement/ContributionInputValue basis used by an AllocationLine, correction handling must explicitly decide whether the Allocation is unaffected, requires review, or must be superseded. Until that semantic dependency is resolved, do not claim full PT-03 dependency closure for PD-12.
+
+
+## PD-12 correction dependency — resolved
+
+A WorkLogCorrection does not directly modify ContributionInputValue or Allocation/AllocationLine. WorkLog evidence correction and numeric InputValue amendment are separate operations. A numeric InputValue referenced by a CONFIRMED AllocationLine is immutable; a corrected value is a new InputValue and the old row remains historical.
+
+Correction review discovers all AllocationLines referencing InputValues belonging to affected ContributionInputs. The Reviewer explicitly records whether the referenced InputValue remains valid. If valid, the Allocation remains unchanged. If invalidated, review cannot close until all affected effective CONFIRMED Allocations are superseded or withdrawn. Replacement Allocation versions must use valid InputValues and satisfy all three PD-12 caps. No automatic reallocation occurs. This decision is recorded as correction-level audit metadata, not a seventh review stage or a new PT-03 lock resource. All commands use the Project serialization anchor.
+
+
+#### PD-12 allocation impact audit decision
+
+The Reviewer allocation-impact decision is recorded in the existing append-only AUDIT_EVENT, not as a seventh ReviewItem stage and not in a new table. Emit one event per affected AllocationLine: `object_type='SHARED_RESULT_ALLOCATION_LINE'`, `object_id=<line_id>`, `project_id`, `actor_user_id=<reviewer>`, `context_reference='WLC:<work_log_correction_id>'`, `result='SUCCESS'`. `action_code` is exactly one of `work_log_correction.allocation_source.no_impact` or `work_log_correction.allocation_source.impact_detected`. This event is the authoritative binary decision for that line. It is append-only; no rationale field is added because this decision records dependency validity, while existing correction reason and ReviewItem rationale remain unchanged.
+
+Correction close is blocked if any discovered affected AllocationLine lacks a decision event, or if an `impact_detected` event exists and the affected effective CONFIRMED Allocation has not been superseded or withdrawn. Replacement/revision is performed through the PD-12 allocation command and audited separately. `context_reference` is a correlation key only, not a serialized payload.
+
+
+## PD-12 WorkLogCorrection impact closure — transactional semantics
+
+The affected AllocationLine set consists of effective CONFIRMED lines whose exact ContributionInputValue belongs to the full transitive WorkLogCorrection dependency closure, including sibling ContributionInputs reached through shared Contribution. Historical superseded/withdrawn Allocation versions and DRAFT allocations are excluded. Discovery occurs after Project anchor and PT-03 closure locks; close recomputes the set under current reads.
+
+The existing persistent review lock on ContributionInput freezes the affected set: allocation create/edit/confirm/revise commands must reject ContributionInputs held by an active WorkLogCorrection review after taking Project anchor and existing PT-03 ContributionInput/InputValue locks. No Allocation/AllocationLine typed lock is added.
+
+One append-only AuditEvent decision per Correction/AllocationLine pair is required. Same-decision retries are idempotent; opposite decisions are rejected. Missing decisions or an impact_detected event whose Allocation remains effective CONFIRMED block close. Close status, close AuditEvent and review-lock release are atomic. MySQL 8.4 two-session tests are required for allocation-before-review, review-before-allocation, decision race, supersession/close race and rollback.
+
+
+## PD-12 correction-impact snapshot and remediation exception
+
+The exact affected-line set is snapshotted at review-open through one system-authored append-only AuditEvent per discovered effective CONFIRMED AllocationLine, action_code `work_log_correction.allocation_source.discovered`. Reviewer decisions are separate events. The close command validates decision coverage against this immutable snapshot, not a recomputed current effective-allocation set.
+
+Normal allocation create/edit/confirm/revise commands against a ContributionInput in an active correction closure are blocked. A narrowly scoped correction-remediation command is allowed only with the same correction_id and a prior `impact_detected` Reviewer decision for a discovered line. It may supersede/withdraw the affected effective Allocation and create a replacement version using valid InputValues. It acquires Project anchor and relevant PT-03 InputValue locks, verifies the correction and decision, and emits a separate allocation audit event. Replacement lines are not added to the original snapshot. Close requires every discovered line to have exactly one Reviewer decision and every impact-detected source Allocation to be no longer effective CONFIRMED.
+
+
+## 18. PD-12 MVP — confirmed structural refinements
+
+The following structural refinements are USER CONFIRMED for the MVP:
+- Allocation series is identified by `(project_id, work_item_id)`; at most one effective CONFIRMED Allocation per WorkItem.
+- `allocation_ratio` is not stored; a display ratio is derived from `allocated_value / total_value`.
+- Remainder is not stored or carried forward; it is derived as `total_value - SUM(allocated_value)`. If full allocation is required, the remainder must be zero at confirmation.
+- No unit/currency conversion or aliases are performed; rule, pool, line and exact source InputValue must match by exact code.
+- SQLite stores exact decimal values as canonical TEXT and arithmetic is performed with Python Decimal, never SQLite REAL.
+
+The permitted `value_role` codes, unit/currency catalogue and numeric magnitude/scale boundaries remain open. These decisions do not imply that the Allocation tables have been admitted to the current SQLite schema.
