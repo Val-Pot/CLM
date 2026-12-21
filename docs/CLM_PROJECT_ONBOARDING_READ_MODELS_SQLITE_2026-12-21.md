@@ -45,3 +45,16 @@ The E2E suite `tests/mcp/test_sqlite_project_onboarding_e2e.py` exercises one co
 Business writes are performed through `SQLiteProjectOnboardingService` command methods and the dedicated HTTP claim route. Direct SQL is used only for fixture setup and persisted-state assertions. The test does not publish onboarding operations as MCP business tools and does not modify any MCP allow-list.
 
 This is a SQLite application-boundary E2E acceptance test. It does not claim provider-specific OAuth verification, production deployment, MySQL behavior, or production concurrency guarantees.
+
+
+## Failure and concurrency acceptance
+
+The resilience suite in `tests/mcp/test_sqlite_project_onboarding.py` supplements the successful lifecycle E2E with failure-path checks:
+
+- Replaying an already-claimed one-time token is rejected; the existing one-time test confirms no second active membership is created.
+- A revoked invitation cannot be claimed and does not provision a User or external identity mapping.
+- An expired invitation is rejected without changing its PENDING state or provisioning identity data.
+- Two independent SQLite connections race to claim the same invitation. SQLite's `BEGIN IMMEDIATE` serializes the writers; exactly one claim succeeds, with one mapping, participant, and success audit event.
+- An injected failure while writing the claim audit event proves that the transaction rolls back the newly created User, identity mapping, participant, initial role assignment, invitation state change, and success audit event.
+
+The concurrency check is deliberately limited to the SQLite adapter and its database-wide writer lock. It is not evidence of row-level locking, production database isolation, or MySQL concurrency behavior. The failure injection uses a test-only SQLite trigger; direct SQL remains confined to fixture setup and persisted-state assertions.
