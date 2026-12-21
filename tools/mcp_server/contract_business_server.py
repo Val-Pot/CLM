@@ -87,6 +87,11 @@ class AgreementPartyAddInput(StrictInput):
     party_role: Literal["FOUNDER", "EXECUTOR"]
 
 
+class AgreementPartyRemoveInput(StrictInput):
+    agreement_id: Uuid7
+    agreement_party_id: Uuid7
+
+
 class AgreementVersionDraftInput(StrictInput):
     agreement_id: Uuid7
     agreement_version_id: Uuid7
@@ -523,6 +528,10 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     def agreement_add_party(project_id: Uuid7, payload: AgreementPartyAddInput, ctx: Context) -> MutationResult:
         return invoke("agreement.party.add", project_id, payload, ctx)
 
+    @register_tool(name="clm.agreement.remove_party", description="Remove a party from a draft Agreement; Project Managers cannot remove the Founder party.")
+    def agreement_remove_party(project_id: Uuid7, payload: AgreementPartyRemoveInput, ctx: Context) -> MutationResult:
+        return invoke("agreement.party.remove", project_id, payload, ctx)
+
     @register_tool(name="clm.agreement.create_draft_version", description="Create a draft AgreementVersion with the agreed texts and validity period.")
     def agreement_create_version(project_id: Uuid7, payload: AgreementVersionDraftInput, ctx: Context) -> MutationResult:
         return invoke("agreement.version.create_draft", project_id, payload, ctx)
@@ -547,11 +556,11 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     def agreement_rule_create(project_id: Uuid7, payload: ContributionRuleInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_RULE_CREATE, project_id, payload, ctx)
 
-    @register_tool(name="clm.work_item.create", description="Create a WorkItem under a published AgreementVersion; Founder only.")
+    @register_tool(name="clm.work_item.create", description="Create a WorkItem under a published AgreementVersion; Founder or Project Manager.")
     def work_item_create(project_id: Uuid7, payload: WorkItemInput, ctx: Context) -> MutationResult:
         return invoke(WORK_ITEM_CREATE, project_id, payload, ctx)
 
-    @register_tool(name="clm.work_item.complete", description="Complete a WorkItem after all its logged work has been accepted; Founder only.")
+    @register_tool(name="clm.work_item.complete", description="Complete a WorkItem after all its logged work has been accepted; Founder or Project Manager.")
     def work_item_complete(project_id: Uuid7, payload: WorkItemCompleteInput, ctx: Context) -> MutationResult:
         return invoke(WORK_ITEM_COMPLETE, project_id, payload, ctx)
 
