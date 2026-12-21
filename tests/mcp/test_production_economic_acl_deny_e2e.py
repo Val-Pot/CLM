@@ -1,4 +1,4 @@
-"""Production MCP denial E2E with persisted SQLite roles and candidate ACL grants."""
+"""Production MCP ACL E2E with persisted SQLite roles and an explicitly allowlisted test harness."""
 from contextlib import asynccontextmanager
 import unittest
 import uuid
@@ -123,7 +123,7 @@ class ProductionEconomicMCPDenyE2ETests(unittest.IsolatedAsyncioTestCase):
             )) as client:
                 yield client
 
-    async def test_candidate_founder_and_contributor_grants_are_denied_before_sqlite_writes(self):
+    async def test_approved_founder_grant_is_effective_and_unapproved_contributor_work_log_is_denied(self):
         async with self.app.router.lifespan_context(self.app):
             async with self.client("founder") as founder, self.client("executor") as executor:
                 listed = await founder.list_tools()
@@ -151,15 +151,15 @@ class ProductionEconomicMCPDenyE2ETests(unittest.IsolatedAsyncioTestCase):
                          "description": "Candidate grant denial probe",
                      }},
                 )
-                self.assertTrue(founder_result.is_error, founder_result.content)
+                self.assertFalse(founder_result.is_error, founder_result.content)
                 self.assertTrue(executor_result.is_error, executor_result.content)
 
-        self.assertEqual(self.fixture.db.execute("SELECT COUNT(*) FROM agreements").fetchone()[0], 0)
+        self.assertEqual(self.fixture.db.execute("SELECT COUNT(*) FROM agreements").fetchone()[0], 1)
         self.assertEqual(self.fixture.db.execute("SELECT COUNT(*) FROM work_logs").fetchone()[0], 0)
-        self.assertEqual(self.fixture.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 0)
+        self.assertEqual(self.fixture.db.execute("SELECT COUNT(*) FROM audit_events WHERE action_code='agreement.create' AND result='SUCCESS'").fetchone()[0], 1)
         self.assertEqual(
             self.fixture.db.execute("SELECT COUNT(*) FROM command_idempotency_receipts").fetchone()[0],
-            0,
+            1,
         )
 
 
