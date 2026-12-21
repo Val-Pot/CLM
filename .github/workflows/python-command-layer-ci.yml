@@ -40,7 +40,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Compile Python sources
-        run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp tests/production_economic_application_contract_test.py
+        run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp tests/acl tests/production_economic_application_contract_test.py
       - name: Run Command Layer orchestration contract tests
         run: python -m unittest discover -s tests/command_layer -p 'test_*.py' -v
       - name: Validate server-side Evidence upload capabilities
