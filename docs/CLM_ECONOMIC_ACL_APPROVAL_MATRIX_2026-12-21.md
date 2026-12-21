@@ -24,20 +24,20 @@
 
 | Permission | Scope | Candidate role grants | Implementation status |
 |---|---|---|---|
-| `agreement.close` | PROJECT | FOUNDER (EXPLICIT) | APPROVED REQUIREMENT; IMPLEMENTATION GATED |
-| `agreement.contribution_rule.add` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
-| `agreement.version.confirm` | PROJECT | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | PENDING |
-| `agreement.version.publish` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
-| `compensation_obligation.create` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
-| `contract.repayment_policy.configure` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
-| `contract.work.accept` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
-| `contract.work.recognize` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `agreement.close` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; close guard implemented |
+| `agreement.contribution_rule.add` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; Founder-party guard implemented |
+| `agreement.version.confirm` | PROJECT | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | APPROVED; party confirmation guard implemented |
+| `agreement.version.publish` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; Founder-only publication guard implemented |
+| `compensation_obligation.create` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; Founder-party guard implemented |
+| `contract.repayment_policy.configure` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; Founder-party guard implemented |
+| `contract.work.accept` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; Founder-only acceptance guard implemented |
+| `contract.work.recognize` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; Founder-only recognition guard implemented |
 | `contract.work.verify` | PROJECT | FOUNDER (EXPLICIT), REVIEWER (EXPLICIT) | APPROVED; assigned-object guard implemented |
-| `project_income.record` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
-| `repayment.allocate_and_settle` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
-| `settlement.confirm` | PROJECT | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | PENDING |
-| `work_item.complete` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
-| `work_item.create` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `project_income.record` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; active Project Founder guard implemented |
+| `repayment.allocate_and_settle` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; Founder-only allocation guard implemented |
+| `settlement.confirm` | PROJECT | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | APPROVED; bilateral party confirmation implemented |
+| `work_item.complete` | PROJECT | FOUNDER (EXPLICIT), PROJECT_MANAGER (EXPLICIT) | APPROVED; operational completion guard implemented |
+| `work_item.create` | PROJECT | FOUNDER (EXPLICIT), PROJECT_MANAGER (EXPLICIT) | APPROVED; operational creation guard implemented |
 | `work_log.record` | PROJECT | CONTRIBUTOR (EXPLICIT) | APPROVED; own Executor party guard implemented |
 | `contract.work.consult` | PROJECT | CONSULTANT (EXPLICIT) | APPROVED; exact delegated WorkItem query implemented |
 | `contract.work.consultant.assign` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; persisted expiry/revocation implemented |
@@ -49,24 +49,24 @@
 
 | Application command | ACL permission | Candidate role intent | Decision |
 |---|---|---|---|
-| `agreement.create` | `agreement.create` | FOUNDER (AUTO), PROJECT_MANAGER (EXPLICIT) | PENDING |
-| `agreement.party.add` | `agreement.edit_draft` | FOUNDER (AUTO), PROJECT_MANAGER (EXPLICIT) | PENDING |
-| `agreement.party.remove` | `agreement.edit_draft` | FOUNDER (AUTO), PROJECT_MANAGER (EXPLICIT) | PENDING |
-| `agreement.version.create_draft` | `agreement.edit_draft` | FOUNDER (AUTO), PROJECT_MANAGER (EXPLICIT) | PENDING |
-| `agreement.version.confirm` | `agreement.version.confirm` | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | PENDING |
-| `agreement.version.publish` | `agreement.version.publish` | FOUNDER (EXPLICIT) | PENDING |
-| `contract.repayment_policy.configure` | `contract.repayment_policy.configure` | FOUNDER (EXPLICIT) | PENDING |
-| `agreement.contribution_rule.add` | `agreement.contribution_rule.add` | FOUNDER (EXPLICIT) | PENDING |
-| `work_item.create` | `work_item.create` | FOUNDER (EXPLICIT) | PENDING |
-| `work_item.complete` | `work_item.complete` | FOUNDER (EXPLICIT) | PENDING |
-| `work_log.record` | `work_log.record` | CONTRIBUTOR (EXPLICIT) | PENDING |
+| `agreement.create` | `agreement.create` | FOUNDER (AUTO), PROJECT_MANAGER (EXPLICIT) | APPROVED |
+| `agreement.party.add` | `agreement.edit_draft` | FOUNDER (AUTO), PROJECT_MANAGER (EXPLICIT) | APPROVED |
+| `agreement.party.remove` | `agreement.edit_draft` | FOUNDER (AUTO), PROJECT_MANAGER (EXPLICIT) | APPROVED |
+| `agreement.version.create_draft` | `agreement.edit_draft` | FOUNDER (AUTO), PROJECT_MANAGER (EXPLICIT) | APPROVED |
+| `agreement.version.confirm` | `agreement.version.confirm` | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | APPROVED |
+| `agreement.version.publish` | `agreement.version.publish` | FOUNDER (EXPLICIT) | APPROVED |
+| `contract.repayment_policy.configure` | `contract.repayment_policy.configure` | FOUNDER (EXPLICIT) | APPROVED |
+| `agreement.contribution_rule.add` | `agreement.contribution_rule.add` | FOUNDER (EXPLICIT) | APPROVED |
+| `work_item.create` | `work_item.create` | FOUNDER (EXPLICIT) | APPROVED |
+| `work_item.complete` | `work_item.complete` | FOUNDER (EXPLICIT) | APPROVED |
+| `work_log.record` | `work_log.record` | CONTRIBUTOR (EXPLICIT) | APPROVED |
 | `contract.work.verify` | `contract.work.verify` | FOUNDER (EXPLICIT) | PENDING |
-| `contract.work.accept` | `contract.work.accept` | FOUNDER (EXPLICIT) | PENDING |
-| `contract.work.recognize` | `contract.work.recognize` | FOUNDER (EXPLICIT) | PENDING |
-| `compensation_obligation.create` | `compensation_obligation.create` | FOUNDER (EXPLICIT) | PENDING |
-| `project_income.record` | `project_income.record` | FOUNDER (EXPLICIT) | PENDING |
-| `repayment.allocate_and_settle` | `repayment.allocate_and_settle` | FOUNDER (EXPLICIT) | PENDING |
-| `settlement.confirm` | `settlement.confirm` | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | PENDING |
+| `contract.work.accept` | `contract.work.accept` | FOUNDER (EXPLICIT) | APPROVED |
+| `contract.work.recognize` | `contract.work.recognize` | FOUNDER (EXPLICIT) | APPROVED |
+| `compensation_obligation.create` | `compensation_obligation.create` | FOUNDER (EXPLICIT) | APPROVED |
+| `project_income.record` | `project_income.record` | FOUNDER (EXPLICIT) | APPROVED |
+| `repayment.allocate_and_settle` | `repayment.allocate_and_settle` | FOUNDER (EXPLICIT) | APPROVED |
+| `settlement.confirm` | `settlement.confirm` | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | APPROVED |
 | `agreement.close` | `agreement.close` | FOUNDER (EXPLICIT) | APPROVED |
 | `contract.work.reviewer.assign` | `contract.work.reviewer.assign` | FOUNDER (EXPLICIT) | APPROVED |
 | `contract.work.reviewer.revoke` | `contract.work.reviewer.revoke` | FOUNDER (EXPLICIT) | APPROVED |
@@ -77,9 +77,9 @@
 
 | Query | Candidate access rule | Decision |
 |---|---|---|
-| `contract.agreement.summary` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | PENDING |
-| `contract.work.list` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | PENDING |
-| `contract.compensation.summary` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | PENDING |
+| `contract.agreement.summary` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | APPROVED; role-specific filters implemented |
+| `contract.work.list` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | APPROVED; role-specific filters implemented |
+| `contract.compensation.summary` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | APPROVED; role-specific filters implemented |
 | `contract.settlements.list` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | APPROVED; own-party scope |
 | `contract.work.consult` | `ACTIVE_CONSULTANT_AND_EXACT_OBJECT_DELEGATION` | APPROVED; exact WorkItem assignment scope |
 
@@ -104,7 +104,7 @@ Agreement, WorkItem, compensation, and Settlement queries require active project
 - [ ] work_item.complete [EXPLICIT]
 - [ ] work_item.create [EXPLICIT]
 
-**Decision:** approved role requirement; runtime grant remains gated by implementation and SQLite proof.
+**Decision:** approved and present in the exact parent approval register; persisted domain guards remain mandatory.
 
 ### PROJECT_MANAGER
 
@@ -175,7 +175,7 @@ The Founder approved the recommended package on 2026-12-21: **1B, 2B, 3B, 4B, 5D
 | **6A/A/B — Role boundaries** | Reviewer: assigned checks only. Observer: no economic access. Consultant: only narrow, explicitly delegated rights for a specific task; no automatic Ledger or Settlement access. |
 | **7C — Settlement** | Two independent confirmations are mandatory: Founder confirms payment; Executor confirms receipt. Neither confirmation can be supplied by the other party or by a Project Manager, Reviewer, Observer, or Consultant. |
 
-These decisions are binding governance requirements for this implementation. They do not imply that a capability is enabled merely because its role/permission mapping has been recorded.
+These decisions are binding governance requirements. Exact approved ACL tuples are effective in the resolver; actual commands remain behind closed-by-default application/MCP allowlists and their domain guards.
 
 ## 12. Implementation state and remaining proof gates
 
