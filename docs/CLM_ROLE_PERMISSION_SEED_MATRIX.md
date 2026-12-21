@@ -122,6 +122,7 @@
 |---|---|
 | FOUNDER | PROJECT_MANAGER, PROJECT_ADMIN, CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT |
 | PROJECT_MANAGER | CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT |
+| PROJECT_ADMIN | PROJECT_MANAGER, CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT |
 | REVIEWER / CONTRIBUTOR / OBSERVER / CONSULTANT | none |
 
 FOUNDER нельзя назначить/отозвать обычной role assignment command; изменение состава Founder — только collective ProjectDecision. Founder может назначить/отозвать PROJECT_ADMIN; сам PROJECT_ADMIN не может назначить/отозвать другого PROJECT_ADMIN. Self-assignment запрещён. Target должен быть active ProjectParticipant того же Project.
