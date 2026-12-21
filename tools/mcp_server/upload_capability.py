@@ -1,9 +1,7 @@
 """One-time, actor- and Project-bound server-side Evidence upload capabilities.
 
-This is an in-process CI reference. UploadReceipt instances are created only by
-EvidenceUploadCoordinator and never accepted from MCP/client JSON. A capability
-is issued only after authorization and successful object staging; it is consumed
-once by the server-side adapter before Core metadata registration.
+The store is an in-process CI reference. UploadReceipt instances are created
+only by EvidenceUploadCoordinator and never accepted from MCP/client JSON.
 """
 from __future__ import annotations
 
@@ -120,3 +118,20 @@ class EvidenceUploadCapabilityService:
 
     def resolve_for_registration(self, *, capability: str, actor, project_id: bytes) -> UploadReceipt:
         return self._store.consume(capability=capability, actor=actor, project_id=project_id)
+
+    def consume_and_register(self, *, capability: str, actor, project_id: bytes, register):
+        """Consume once, register in Core, and remove the staged object on failure."""
+        if not callable(register):
+            raise CommandError("INVALID_REQUEST", "Evidence registration adapter is required")
+        receipt = self.resolve_for_registration(
+            capability=capability, actor=actor, project_id=project_id,
+        )
+        try:
+            return register(actor, project_id, receipt)
+        except Exception:
+            try:
+                self._coordinator.delete_staged(receipt)
+            except Exception as cleanup_error:
+                from tools.command_layer.evidence_upload import UploadCleanupError
+                raise UploadCleanupError(receipt.uri_or_storage_key) from cleanup_error
+            raise

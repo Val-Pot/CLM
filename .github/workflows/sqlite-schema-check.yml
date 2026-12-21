@@ -232,6 +232,8 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_runtime -v
       - name: Run provider-neutral MCP identity boundary tests
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_auth_boundary -v
+      - name: Run authenticated Evidence upload HTTP-to-SQLite lifecycle contracts
+        run: PYTHONPATH=. python3 -m unittest tests.mcp.test_evidence_upload_http -v
       - name: Run MCP to CLM Core application composition tests
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_application_composition -v
       - name: Run MCP end-to-end acceptance suite
