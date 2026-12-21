@@ -1,10 +1,8 @@
-"""Unified CI application surface over reviewed Core application slices.
+"""Composition roots for unified CI Core application surfaces.
 
-The facade presents one frozen command registry and one Query/Command endpoint
-to transports. Each command is delegated to its owning reviewed application;
-all component builders must be composed with the same persistence, ACL, lock,
-clock and identifier adapters. This is an integration boundary, not a claim
-that commands from different slices share a cross-command transaction.
+The legacy routed façade remains available for compatibility. New integrated
+runtimes should use compose_unified_core_application: it creates one real
+CommandRegistry/CommandDispatcher and one QueryRegistry/QueryDispatcher.
 """
 from __future__ import annotations
 
@@ -12,7 +10,9 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
+from .application import CIApplication, build_ci_application
 from .core import CommandError
+from .query import QueryDefinition
 
 
 @dataclass(frozen=True)
@@ -83,54 +83,102 @@ class UnifiedCIApplication:
     component_applications: Mapping
 
 
-def compose_ci_application_surfaces(*, applications: Mapping[str, object], query_names):
-    """Expose reviewed component applications through one closed Core surface.
-
-    Duplicate command/query names fail closed. The caller supplies the complete
-    query-name inventory because QueryRegistry intentionally has no enumeration
-    API. No new command definition, permission or handler is synthesized here.
-    """
+def _component_inventory(applications):
     if not isinstance(applications, Mapping) or not applications:
         raise CommandError("INVALID_REQUEST", "component applications are required")
     selected = dict(applications)
-    command_definitions = {}
-    command_owners = {}
+    command_definitions, command_owners = {}, {}
+    query_definitions, query_owners = {}, {}
     for owner, application in selected.items():
-        registry = getattr(application, "command_registry", None)
-        endpoint = getattr(application, "command_endpoint", None)
-        if not callable(getattr(endpoint, "handle", None)):
+        commands = getattr(application, "command_registry", None)
+        queries = getattr(application, "query_registry", None)
+        if not getattr(commands, "frozen", False) or not getattr(queries, "frozen", False):
+            raise CommandError("INVALID_REQUEST", "component registries must be frozen")
+        if not callable(getattr(application.command_endpoint, "handle", None)):
             raise CommandError("INVALID_REQUEST", "component CommandEndpoint is required")
-        definitions = getattr(registry, "definitions", None)
-        if not isinstance(definitions, Mapping):
-            raise CommandError("INVALID_REQUEST", "component command registry is invalid")
-        for name, definition in definitions.items():
+        if not callable(getattr(application.query_endpoint, "handle", None)):
+            raise CommandError("INVALID_REQUEST", "component QueryEndpoint is required")
+        for name, definition in commands.definitions.items():
             if name in command_definitions:
                 raise CommandError("STATE_CONFLICT", "duplicate command across Core components")
-            command_definitions[name] = definition
-            command_owners[name] = owner
+            command_definitions[name], command_owners[name] = definition, owner
+        for name, definition in queries.definitions.items():
+            if name in query_definitions:
+                raise CommandError("STATE_CONFLICT", "duplicate query across Core components")
+            query_definitions[name], query_owners[name] = definition, owner
+    return selected, command_definitions, command_owners, query_definitions, query_owners
 
-    query_owners = {}
-    for name in query_names:
-        if not isinstance(name, str) or not name:
-            raise CommandError("INVALID_REQUEST", "query name inventory is invalid")
-        owners = []
-        for owner, application in selected.items():
-            try:
-                application.query_registry.get(name)
-                owners.append(owner)
-            except CommandError:
-                continue
-        if len(owners) != 1:
-            raise CommandError(
-                "STATE_CONFLICT" if owners else "INVALID_REQUEST",
-                "query must be registered by exactly one Core component",
-            )
-        query_owners[name] = owners[0]
 
+def compose_ci_application_surfaces(*, applications: Mapping[str, object], query_names):
+    """Compatibility facade routing operations to their reviewed component apps."""
+    selected, command_definitions, command_owners, query_definitions, query_owners = (
+        _component_inventory(applications)
+    )
+    expected = set(query_names)
+    if expected != set(query_definitions):
+        raise CommandError("INVALID_REQUEST", "explicit query inventory does not match component registries")
     return UnifiedCIApplication(
         command_registry=UnifiedCommandRegistry(command_definitions),
         query_registry=UnifiedQueryRegistry(selected),
         command_endpoint=UnifiedCommandEndpoint(selected, command_owners),
         query_endpoint=UnifiedQueryEndpoint(selected, query_owners),
         component_applications=MappingProxyType(selected),
+    )
+
+
+def compose_unified_core_application(*, applications: Mapping[str, CIApplication]) -> CIApplication:
+    """Build one shared Core dispatcher over component-owned reviewed definitions.
+
+    All components must share the exact same transaction factory, read-session
+    factory, authorization resolver and lock backend factory. Auditing is routed
+    by the trusted command name carried in CommandExecutionContext, not by a
+    permission code that may legitimately be shared by multiple commands.
+    """
+    selected, command_definitions, command_owners, query_definitions, _ = (
+        _component_inventory(applications)
+    )
+    if not all(isinstance(app, CIApplication) for app in selected.values()):
+        raise CommandError("INVALID_REQUEST", "CIApplication components are required")
+
+    shared_fields = (
+        "unit_of_work_factory", "read_only_session_factory",
+        "authorization_resolver", "lock_backend_factory",
+    )
+    first = next(iter(selected.values()))
+    for field in shared_fields:
+        expected = getattr(first, field)
+        if any(getattr(app, field) is not expected for app in selected.values()):
+            raise CommandError(
+                "INVALID_REQUEST",
+                f"all Core components must share the same {field}",
+            )
+
+    audit_writers = {owner: app.audit_writer for owner, app in selected.items()}
+    if any(not callable(writer) for writer in audit_writers.values()):
+        raise CommandError("INVALID_REQUEST", "every Core component must expose an audit writer")
+
+    def routed_audit_writer(context, result):
+        owner = command_owners.get(context.command_name)
+        writer = audit_writers.get(owner)
+        if writer is None:
+            raise CommandError("INTERNAL_ERROR", "command audit owner is not registered")
+        return writer(context, result)
+
+    repository_bundle_factory = first.repository_bundle_factory
+    if repository_bundle_factory is None:
+        raise CommandError("INVALID_REQUEST", "shared repository bundle factory is required")
+    if not callable(getattr(repository_bundle_factory, "for_write", None)) or not callable(
+        getattr(repository_bundle_factory, "for_read", None)
+    ):
+        raise CommandError("INVALID_REQUEST", "repository bundle factory is incomplete")
+
+    return build_ci_application(
+        command_definitions=tuple(command_definitions.values()),
+        query_definitions=tuple(query_definitions.values()),
+        unit_of_work_factory=first.unit_of_work_factory,
+        read_only_session_factory=first.read_only_session_factory,
+        authorization_resolver=first.authorization_resolver,
+        lock_backend_factory=first.lock_backend_factory,
+        audit_writer=routed_audit_writer,
+        repository_bundle_factory=repository_bundle_factory,
     )

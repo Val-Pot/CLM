@@ -254,4 +254,5 @@ def build_agreement_draft_ci_application(
         authorization_resolver=authorization_resolver,
         lock_backend_factory=lock_backend_factory,
         audit_writer=audit_writer,
+        repository_bundle_factory=repository_bundle_factory,
     )

@@ -9,19 +9,27 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import httpx2
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
-from tools.command_layer.agreement_draft_application import AgreementMutation
+from types import SimpleNamespace
+
+from tools.command_layer.agreement_draft_application import (
+    AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, build_agreement_draft_ci_application,
+)
 from tools.command_layer.clm_contribution_lifecycle_application import (
     build_clm_contribution_lifecycle_ci_application,
 )
 from tools.command_layer.core import ActorContext, AuthorizationFacts, CommandError, LockBackend
 from tools.command_layer.core import CommandRequest
-from tools.command_layer.unified_application import compose_ci_application_surfaces
+from tools.command_layer.project_decision_application import (
+    CREATE as PROJECT_DECISION_CREATE, VIEW_PERMISSION,
+    build_project_decision_ci_application,
+)
+from tools.command_layer.unified_application import compose_unified_core_application
 from tools.command_layer.evidence_registration import EvidenceUploadAuthorizer
 from tools.command_layer.evidence_upload import EvidenceUploadCoordinator
 from tools.mcp_server.evidence_upload_runtime import (
@@ -30,14 +38,11 @@ from tools.mcp_server.evidence_upload_runtime import (
     mount_durable_evidence_upload_runtime,
 )
 from tools.command_layer.ledger_posting import EntryTypeDefinition, LedgerPostingConfig, LedgerPostingRule, LedgerPostingService
-from tools.command_layer.project_decision_application import VIEW_PERMISSION
 from tools.command_layer.query import QueryAccessFacts
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.catalog_business_server import create_ci_authenticated_catalog_business_app
 
-from tests.agreement_draft_application_contract_test import AgreementDraftApplicationTests
-from tests.project_decision_application_contract_test import ProjectDecisionApplicationTests
 from tools.command_layer.contribution_input_application import CREATE_OWN
 
 
@@ -86,20 +91,6 @@ class CatalogResolver:
 
 class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        real_connect = sqlite3.connect
-        self.agreement = AgreementDraftApplicationTests(
-            "test_create_agreement_is_draft_and_audited_atomically"
-        )
-        self.project_decision = ProjectDecisionApplicationTests(
-            "test_composed_create_writes_decision_snapshot_and_audit"
-        )
-        with patch("sqlite3.connect", side_effect=lambda *a, **kw: real_connect(
-            *a, **{**kw, "check_same_thread": False}
-        )):
-            self.agreement.setUp()
-            self.project_decision.setUp()
-
-        self.project_decision.query_grants[ACTOR_ID].add(VIEW_PERMISSION)
         self.contribution_temp = tempfile.TemporaryDirectory()
         self.contribution_path = Path(self.contribution_temp.name) / "contribution.sqlite"
         self.contribution_db = sqlite3.connect(
@@ -179,13 +170,18 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.contribution_db.execute("INSERT INTO evidence(evidence_id,project_id,owner_user_id,evidence_type,storage_provider,uri_or_storage_key,filename,mime_type,size_bytes,created_at,checksum) VALUES(?,?,?,'DOCUMENT','CI_PRIVATE',?,?, 'application/pdf','64',?,?)", (evidence_id, PROJECT_ID, ACTOR_ID, storage_key, filename, NOW, b"x" * 32))
         self.contribution_db.commit()
-        self.contribution_grants = {CREATE_OWN}
+        self.contribution_grants = {
+            CREATE_OWN, AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT,
+            PROJECT_DECISION_CREATE, VIEW_PERMISSION,
+        }
         counter = iter(uid(1000 + i) for i in range(1000))
         self.evidence_storage_root = Path(self.contribution_temp.name) / "evidence-objects"
         self.upload_coordinator = EvidenceUploadCoordinator(
             FilesystemEvidenceStorage(self.evidence_storage_root)
         )
         self.contribution_uow_factory = SQLiteUnitOfWorkFactory(lambda: self.contribution_db)
+        self.read_only_factory = SQLiteReadOnlySessionFactory(self.contribution_path)
+        self.lock_backend_factory = lambda uow: NoopLocks()
 
         def authorize(uow, actor, project_id, permission):
             row = uow.execute(
@@ -235,10 +231,10 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         )
         self.contribution_app = build_clm_contribution_lifecycle_ci_application(
             unit_of_work_factory=self.contribution_uow_factory,
-            read_only_session_factory=SQLiteReadOnlySessionFactory(self.contribution_path),
+            read_only_session_factory=self.read_only_factory,
             authorization_resolver=authorize,
             query_access_resolver=query_access,
-            lock_backend_factory=lambda uow: NoopLocks(),
+            lock_backend_factory=self.lock_backend_factory,
             audit_event_id_factory=counter.__next__,
             id_factory=counter.__next__,
             clock=lambda: NOW,
@@ -252,27 +248,43 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             authorization_resolver=authorize,
             lock_backend_factory=lambda uow: NoopLocks(),
         )
+        self.agreement_app = build_agreement_draft_ci_application(
+            unit_of_work_factory=self.contribution_uow_factory,
+            read_only_session_factory=self.read_only_factory,
+            authorization_resolver=authorize,
+            lock_backend_factory=self.lock_backend_factory,
+            audit_event_id_factory=counter.__next__,
+            id_factory=counter.__next__,
+            clock=lambda: NOW,
+        )
+        self.project_decision_app = build_project_decision_ci_application(
+            unit_of_work_factory=self.contribution_uow_factory,
+            read_only_session_factory=self.read_only_factory,
+            authorization_resolver=authorize,
+            query_access_resolver=query_access,
+            lock_backend_factory=self.lock_backend_factory,
+            audit_event_id_factory=counter.__next__,
+            id_factory=counter.__next__,
+            clock=lambda: NOW,
+        )
+        self.agreement = SimpleNamespace(
+            actor_pp=self.contribution_actor_pp, other_pp=self.owner_pp,
+        )
+        self.project_decision = SimpleNamespace(
+            actor_pp=self.contribution_actor_pp, other_pp=self.owner_pp,
+        )
         self.applications = {
             "clm_contribution_lifecycle_ci": self.contribution_app,
-            "agreement_draft_ci": self.agreement.app,
-            "project_decision_ci": self.project_decision.app,
+            "agreement_draft_ci": self.agreement_app,
+            "project_decision_ci": self.project_decision_app,
         }
-        self.unified_application = compose_ci_application_surfaces(
+        self.unified_application = compose_unified_core_application(
             applications=self.applications,
-            query_names=(
-                "contribution_input.list_own", "contribution_input.list_project",
-                "review.list_project", "measurement.list_project",
-                "contribution.list_project", "ledger.list_own", "ledger.list_project",
-                "ledger.balance_own", "ledger.balance_project",
-                "project.decision.list",
-            ),
         )
 
     async def asyncTearDown(self):
         self.contribution_db.close()
         self.contribution_temp.cleanup()
-        self.agreement.tearDown()
-        self.project_decision.tearDown()
 
     @asynccontextmanager
     async def client(self):
@@ -319,6 +331,28 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(command_names, expected)
         self.assertEqual(len(command_names), len(expected))
         self.assertTrue(self.unified_application.command_registry.frozen)
+        self.assertTrue(self.unified_application.query_registry.frozen)
+        self.assertIs(
+            self.contribution_app.unit_of_work_factory,
+            self.agreement_app.unit_of_work_factory,
+        )
+        self.assertIs(
+            self.contribution_app.unit_of_work_factory,
+            self.project_decision_app.unit_of_work_factory,
+        )
+        self.assertIs(
+            self.unified_application.unit_of_work_factory,
+            self.contribution_uow_factory,
+        )
+        self.assertEqual(
+            set(self.unified_application.query_registry.definitions),
+            {
+                "contribution_input.list_own", "contribution_input.list_project",
+                "review.list_project", "measurement.list_project",
+                "contribution.list_project", "ledger.list_own", "ledger.list_project",
+                "ledger.balance_own", "ledger.balance_project", "project.decision.list",
+            },
+        )
         with self.assertRaises(CommandError):
             self.unified_application.command_registry.get("not.registered")
         with self.assertRaises(CommandError):
