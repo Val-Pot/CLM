@@ -109,9 +109,11 @@ SQLite remains the only persistence/test target in this tranche. No MySQL DDL, m
 
 Implementation:
 - `tools/mcp_server/catalog_business_server.py` composes the three named CI application surfaces and registers exactly 23 tools from the fixed catalogue.
+- Closed argument enforcement is pinned to the installed MCP SDK tool-manager/argument-model behavior and covered by an SDK-level regression test; an SDK upgrade must rerun this contract.
 - The tool names are server-owned `clm.<operation>` constants; no generic command/query tool or client-selectable operation name exists.
 - `evidence.upload.register` is not registered.
 - All commands dispatch only through their surface's shared CommandEndpoint. All queries dispatch only through their surface's QueryEndpoint.
+- The MCP SDK's generated argument model defaults to ignoring unknown top-level fields. The CI adapter explicitly changes each generated model to `extra=forbid`, rebuilds it and republishes a closed top-level schema; tests cover both nested and top-level actor spoof attempts.
 - ActorContext is read from the authenticated request scope; request payloads cannot set actor identity, roles, permissions, grants or delegation.
 - UUIDv7 input identifiers are converted to Core bytes. Query result identifiers are normalized to canonical UUIDv7 strings.
 - Output mapping applies operation-specific allow-lists before strict DTO validation. Internal actor IDs, review comments, raw parameters JSON and storage keys are not returned.
