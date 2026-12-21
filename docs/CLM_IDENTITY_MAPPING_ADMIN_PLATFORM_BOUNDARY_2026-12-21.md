@@ -69,9 +69,10 @@ The global identity resolver is not a Project-owned object. A Project Admin oper
 3. The invitation is delivered through the configured invitation channel. The invitation secret is high entropy, single-use, time-limited, and stored only as a hash.
 4. The recipient proves possession of the invitation and authenticates with an external identity provider.
 5. If the recipient already has a global identity mapping, the authenticated CLM User accepts the invitation and joins the Project.
-6. If the recipient has no mapping, the verified claim flow links the verified external identity to the intended existing CLM User only after the invitation claim has established the required proof. The flow must not infer the User from email.
-7. The Project membership and role assignment are created through Project commands and audited.
-8. The invitation is consumed atomically; replay, expiry, revocation, or cross-Project use is denied.
+6. If the recipient has no mapping but already has a CLM User, the verified claim flow links the verified external identity to that existing User only after the invitation claim has established the required proof. The flow must not infer the User from email.
+7. If this is a genuinely new participant with no CLM User, the invitation claim may create the User only as an explicit, one-time registration transaction after validating the invitation and external identity proof. This is not JIT provisioning: ordinary authentication/API requests never create Users, and the registration transaction must atomically create the User, identity mapping, Project membership, initial role assignment, and audit records.
+8. The Project membership and role assignment are created through Project commands and audited.
+9. The invitation is consumed atomically; replay, expiry, revocation, or cross-Project use is denied.
 
 The Project Admin controls who may join and what Project role they receive. The recipient proves which external identity they control. Neither party can silently impersonate the other.
 
@@ -96,6 +97,25 @@ A Project Admin may direct a participant to the flow or revoke that participant'
 - A Project Admin cannot globally disable or reassign an identity mapping as a shortcut for removing someone from a Project.
 
 ## 4. Authorization contract
+
+### Existing role gap — Project Admin is not yet a canonical role
+
+The current ACL manifest does **not** define a `PROJECT_ADMIN` role. Its Project roles are `FOUNDER`, `PROJECT_MANAGER`, `CONTRIBUTOR`, `REVIEWER`, `OBSERVER`, and `CONSULTANT`.
+
+Do not silently treat `PROJECT_MANAGER` as `PROJECT_ADMIN`. The current `ApprovedRolePermissionResolver` explicitly gives `PROJECT_MANAGER` operational-only precedence: its command allow-list is limited to Project view, Agreement create/edit draft, and WorkItem create/complete. When an actor has the Project Manager role, other permissions are denied by that resolver. Project Manager is therefore not the existing onboarding administrator.
+
+The current role-assignment allowlist also has no `PROJECT_ADMIN`: Founder may assign Project Manager and contributor/reviewer/observer/consultant; Project Manager may assign only contributor/reviewer/observer/consultant.
+
+**Recommended model:** introduce a distinct Project role named `PROJECT_ADMIN`, separate from both Founder and Project Manager.
+
+- Founder appoints and revokes Project Admin through the existing governed Project role-assignment process.
+- Project Admin manages invitations, Project participants, and permitted non-privileged Project role assignments inside that Project.
+- Project Admin cannot appoint/revoke Founder, cannot appoint/revoke another Project Admin, and cannot grant permissions beyond the approved role-assignment allowlist.
+- Project Manager remains an operational role and does not gain onboarding powers by implication.
+- The Project Admin role receives only explicitly approved Project-scoped permissions needed for invitation, participant, and role administration.
+- The role code, role-assignment allowlist, permission grants, ACL schema validator, SQLite seed validation, and acceptance tests must be updated together. No grant becomes effective until its explicit approval-register entry exists.
+
+This is a required owner decision before changing the canonical ACL role inventory. Until that approval, do not implement Project Admin authorization by borrowing Founder or Project Manager permissions.
 
 ### Project Admin permissions
 
