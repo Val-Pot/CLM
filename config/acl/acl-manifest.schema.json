@@ -48,8 +48,7 @@
         "approved_grants",
         "pending_mapping_count",
         "candidate_base_seed_mapping_count",
-        "candidate_explicit_mapping_count",
-        "candidate_economic_mapping_count"
+        "candidate_explicit_mapping_count"
       ],
       "properties": {
         "meaning": {
@@ -97,10 +96,6 @@
         "candidate_explicit_mapping_count": {
           "type": "integer",
           "minimum": 0
-        },
-        "candidate_economic_mapping_count": {
-          "type": "integer",
-          "minimum": 0
         }
       }
     },
@@ -137,8 +132,8 @@
     },
     "permissions": {
       "type": "array",
-      "minItems": 73,
-      "maxItems": 73,
+      "minItems": 57,
+      "maxItems": 57,
       "items": {
         "type": "object",
         "additionalProperties": false,
