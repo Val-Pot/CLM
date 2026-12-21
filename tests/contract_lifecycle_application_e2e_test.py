@@ -502,8 +502,8 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                 "valid_until":"2026-12-23T12:00:00.000000Z","reason":"Duplicate active assignment",
             })
         self.db.execute(
-            "UPDATE contract_work_consultant_assignments SET valid_until=? WHERE assignment_id=?",
-            ("2026-12-19T12:00:00.000000Z",assignment_id),
+            "UPDATE contract_work_consultant_assignments SET assigned_at=?,valid_until=? WHERE assignment_id=?",
+            ("2026-12-18T12:00:00.000000Z","2026-12-19T12:00:00.000000Z",assignment_id),
         )
         self.db.commit()
         with self.assertRaises(CommandError):
