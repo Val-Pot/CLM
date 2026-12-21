@@ -128,6 +128,18 @@
       "roles": {
         "FOUNDER": "EXPLICIT"
       }
+    },
+    "contract.work.consultant.assign": {
+      "permission_code": "contract.work.consultant.assign",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "contract.work.consultant.revoke": {
+      "permission_code": "contract.work.consultant.revoke",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
     }
   },
   "query_permissions": {
