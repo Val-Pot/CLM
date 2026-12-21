@@ -3,9 +3,12 @@ import unittest
 import uuid
 
 import httpx2
+from mcp.server import MCPServer
 
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.onboarding_claim import create_invitation_claim_app
+from tools.mcp_server.runtime import create_authenticated_streamable_http_app
+from tools.command_layer.core import CommandError
 
 
 class FakeVerifier:
@@ -19,6 +22,11 @@ class FakeVerifier:
             return VerifiedPrincipal(
                 VerifiedExternalIdentity("https://issuer.example", "new-subject"),
                 frozenset({"clm:mcp"}),
+            )
+        if token == "both":
+            return VerifiedPrincipal(
+                VerifiedExternalIdentity("https://issuer.example", "unknown-ordinary-user"),
+                frozenset({"clm:mcp", "clm:onboarding"}),
             )
         return None
 
@@ -101,6 +109,35 @@ class InvitationClaimASGITests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.service.claims, [])
+
+    async def test_runtime_routes_claim_before_normal_identity_resolution_only_for_exact_path(self):
+        class RejectingResolver:
+            def resolve(self, identity):
+                raise CommandError("FORBIDDEN", "identity has no CLM mapping")
+
+        app = create_authenticated_streamable_http_app(
+            token_verifier=FakeVerifier(),
+            identity_resolver=RejectingResolver(),
+            server=MCPServer("CLM onboarding boundary test"),
+            onboarding_service=self.service,
+        )
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            claim = await client.post(
+                "/onboarding/claim",
+                headers={"Authorization": "Bearer valid"},
+                json={"invitation_token": "one-time-token"},
+            )
+            ordinary = await client.post(
+                "/mcp",
+                headers={"Authorization": "Bearer both"},
+                json={},
+            )
+        self.assertEqual(claim.status_code, 201)
+        self.assertEqual(ordinary.status_code, 403)
+        self.assertEqual(len(self.service.claims), 1)
 
     async def test_endpoint_is_post_only_and_not_a_general_identity_route(self):
         get_response = await self.client.get("/onboarding/claim")
