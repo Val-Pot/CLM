@@ -1,0 +1,122 @@
+"""One-time, actor- and Project-bound server-side Evidence upload capabilities.
+
+This is an in-process CI reference. UploadReceipt instances are created only by
+EvidenceUploadCoordinator and never accepted from MCP/client JSON. A capability
+is issued only after authorization and successful object staging; it is consumed
+once by the server-side adapter before Core metadata registration.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import secrets
+import threading
+import time
+from typing import Callable
+
+from tools.command_layer.core import CommandError
+from tools.command_layer.evidence_upload import (
+    EvidenceUploadCoordinator,
+    UploadReceipt,
+)
+
+
+@dataclass(frozen=True)
+class _CapabilityRecord:
+    actor_user_id: bytes
+    project_id: bytes
+    receipt: UploadReceipt
+    expires_at: float
+
+
+class StagedUploadCapabilityStore:
+    """Opaque, short-lived, one-use capability registry; never serializes receipts."""
+
+    def __init__(self, *, ttl_seconds: int = 600, clock: Callable[[], float] = time.monotonic):
+        if not isinstance(ttl_seconds, int) or not 1 <= ttl_seconds <= 3600:
+            raise ValueError("ttl_seconds must be between 1 and 3600")
+        if not callable(clock):
+            raise ValueError("clock is required")
+        self._ttl = ttl_seconds
+        self._clock = clock
+        self._records: dict[bytes, _CapabilityRecord] = {}
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _key(capability: str) -> bytes:
+        if not isinstance(capability, str) or not 32 <= len(capability) <= 128:
+            raise CommandError("INVALID_REQUEST", "upload capability is invalid")
+        try:
+            raw = capability.encode("ascii")
+        except UnicodeEncodeError:
+            raise CommandError("INVALID_REQUEST", "upload capability is invalid") from None
+        return hashlib.sha256(raw).digest()
+
+    def issue(self, *, actor, project_id: bytes, receipt: UploadReceipt,
+              coordinator: EvidenceUploadCoordinator) -> str:
+        if not isinstance(getattr(actor, "actor_user_id", None), bytes) or len(actor.actor_user_id) != 16:
+            raise CommandError("FORBIDDEN", "trusted actor is required")
+        if not isinstance(project_id, bytes) or len(project_id) != 16:
+            raise CommandError("INVALID_REQUEST", "Project identifier is invalid")
+        if not isinstance(coordinator, EvidenceUploadCoordinator) or not coordinator.receipt_is_trusted(receipt):
+            raise CommandError("FORBIDDEN", "server-trusted staged upload receipt is required")
+        token = secrets.token_urlsafe(32)
+        key = self._key(token)
+        record = _CapabilityRecord(
+            actor_user_id=actor.actor_user_id,
+            project_id=project_id,
+            receipt=receipt,
+            expires_at=self._clock() + self._ttl,
+        )
+        with self._lock:
+            self._records[key] = record
+        return token
+
+    def consume(self, *, capability: str, actor, project_id: bytes) -> UploadReceipt:
+        key = self._key(capability)
+        actor_id = getattr(actor, "actor_user_id", None)
+        if not isinstance(actor_id, bytes) or len(actor_id) != 16:
+            raise CommandError("FORBIDDEN", "trusted actor is required")
+        with self._lock:
+            record = self._records.get(key)
+            if record is None:
+                raise CommandError("FORBIDDEN", "upload capability is invalid or already used")
+            if record.expires_at <= self._clock():
+                del self._records[key]
+                raise CommandError("FORBIDDEN", "upload capability has expired")
+            if record.actor_user_id != actor_id or record.project_id != project_id:
+                raise CommandError("FORBIDDEN", "upload capability is not valid for this actor and Project")
+            del self._records[key]
+            return record.receipt
+
+
+class EvidenceUploadCapabilityService:
+    """Authorize and stage bytes, then issue a one-time registration capability."""
+
+    def __init__(self, *, coordinator: EvidenceUploadCoordinator,
+                 capability_store: StagedUploadCapabilityStore):
+        if not isinstance(coordinator, EvidenceUploadCoordinator):
+            raise ValueError("EvidenceUploadCoordinator is required")
+        if not isinstance(capability_store, StagedUploadCapabilityStore):
+            raise ValueError("StagedUploadCapabilityStore is required")
+        self._coordinator = coordinator
+        self._store = capability_store
+
+    def stage_and_issue(self, *, actor, project_id: bytes, filename: str,
+                        content: bytes, authorize) -> str:
+        return self._coordinator.upload(
+            actor=actor,
+            project_id=project_id,
+            filename=filename,
+            content=content,
+            authorize=authorize,
+            register=lambda trusted_actor, trusted_project, receipt: self._store.issue(
+                actor=trusted_actor,
+                project_id=trusted_project,
+                receipt=receipt,
+                coordinator=self._coordinator,
+            ),
+        )
+
+    def resolve_for_registration(self, *, capability: str, actor, project_id: bytes) -> UploadReceipt:
+        return self._store.consume(capability=capability, actor=actor, project_id=project_id)
