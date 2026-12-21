@@ -236,6 +236,8 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_application_composition -v
       - name: Run MCP end-to-end acceptance suite
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_end_to_end_acceptance -v
+      - name: Run MCP catalogue through real SQLite Core endpoints
+        run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_catalog_real_sqlite_core_e2e -v
       - name: Run operation-specific contract MCP business tool tests
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_contract_business_server -v
       - name: Run full Founder Executor contract lifecycle through MCP
