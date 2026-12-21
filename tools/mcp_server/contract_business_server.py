@@ -28,6 +28,38 @@ from tools.command_layer.contract_lifecycle_application import (
 )
 
 
+
+
+CONTRACT_TOOL_OPERATIONS = {
+    "clm.agreement.get_summary": "contract.agreement.summary",
+    "clm.work.list": "contract.work.list",
+    "clm.compensation.get_summary": "contract.compensation.summary",
+    "clm.settlement.list": "contract.settlements.list",
+    "clm.agreement.create": "agreement.create",
+    "clm.agreement.add_party": "agreement.party.add",
+    "clm.agreement.create_draft_version": "agreement.version.create_draft",
+    "clm.agreement.close": "agreement.close",
+    "clm.agreement.confirm_version": "agreement.version.confirm",
+    "clm.agreement.publish_version": "agreement.version.publish",
+    "clm.contract.configure_repayment_policy": "contract.repayment_policy.configure",
+    "clm.agreement.add_contribution_rule": "agreement.contribution_rule.add",
+    "clm.work_item.create": "work_item.create",
+    "clm.work_item.complete": "work_item.complete",
+    "clm.work_log.record": "work_log.record",
+    "clm.work.verify": "contract.work.verify",
+    "clm.work.accept": "contract.work.accept",
+    "clm.work.recognize": "contract.work.recognize",
+    "clm.compensation.create_obligation": "compensation_obligation.create",
+    "clm.project_income.record": "project_income.record",
+    "clm.repayment.allocate_and_settle": "repayment.allocate_and_settle",
+    "clm.settlement.confirm": "settlement.confirm"
+}
+CONTRACT_TOOL_NAMES = frozenset(CONTRACT_TOOL_OPERATIONS)
+CONTRACT_QUERY_OPERATIONS = frozenset({
+    "contract.agreement.summary", "contract.work.list",
+    "contract.compensation.summary", "contract.settlements.list",
+})
+
 logger = logging.getLogger(__name__)
 
 UUID7 = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
@@ -307,13 +339,28 @@ def _public_error(error: Exception) -> ToolError:
     return ToolError("INTERNAL_ERROR: Application operation failed")
 
 
-def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, query_endpoint: QueryEndpoint) -> MCPServer:
-    """Register fixed, strict contract tools against a real Core endpoint."""
+def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, query_endpoint: QueryEndpoint, tool_allowlist: frozenset[str] | None = None, server_name: str = "CLM CI Contract Business Tools") -> MCPServer:
+    """Register fixed strict tools; an explicit allow-list narrows publication."""
+
     if not isinstance(command_endpoint, CommandEndpoint):
         raise CommandError("INVALID_REQUEST", "Core CommandEndpoint is required")
     if not isinstance(query_endpoint, QueryEndpoint):
         raise CommandError("INVALID_REQUEST", "Core QueryEndpoint is required")
-    server = MCPServer("CLM CI Contract Business Tools")
+    if tool_allowlist is None:
+        enabled_tools = CONTRACT_TOOL_NAMES
+    elif not isinstance(tool_allowlist, frozenset) or not tool_allowlist.issubset(CONTRACT_TOOL_NAMES):
+        raise CommandError("INVALID_REQUEST", "MCP tool allow-list must be an immutable subset of the fixed catalogue")
+    else:
+        enabled_tools = tool_allowlist
+    server = MCPServer(server_name)
+
+    def register_tool(*, name: str, description: str):
+        def register(handler):
+            if name in enabled_tools:
+                server.tool(name=name, description=description)(handler)
+            return handler
+        return register
+
 
     def invoke(command_name: str, project_id: str, dto: StrictInput, ctx: Context) -> MutationResult:
         try:
@@ -378,92 +425,103 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
             logger.exception("contract MCP query failed")
             raise _public_error(error) from error
 
-    @server.tool(name="clm.agreement.get_summary", description="Read the current Agreement and AgreementVersion state as an authorized party.")
+    @register_tool(name="clm.agreement.get_summary", description="Read the current Agreement and AgreementVersion state as an authorized party.")
     def agreement_summary(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> AgreementSummaryResult:
         return invoke_query("contract.agreement.summary", project_id, filters, ctx)
 
-    @server.tool(name="clm.work.list", description="List bounded WorkItem progress and work-log counts for an Agreement.")
+    @register_tool(name="clm.work.list", description="List bounded WorkItem progress and work-log counts for an Agreement.")
     def work_list(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> WorkListResult:
         return invoke_query("contract.work.list", project_id, filters, ctx)
 
-    @server.tool(name="clm.compensation.get_summary", description="Read obligation principal, paid amount and outstanding balance for an Agreement.")
+    @register_tool(name="clm.compensation.get_summary", description="Read obligation principal, paid amount and outstanding balance for an Agreement.")
     def compensation_summary(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> CompensationSummaryResult:
         return invoke_query("contract.compensation.summary", project_id, filters, ctx)
 
-    @server.tool(name="clm.settlement.list", description="List bounded Settlement status and bilateral confirmation state for an Agreement.")
+    @register_tool(name="clm.settlement.list", description="List bounded Settlement status and bilateral confirmation state for an Agreement.")
     def settlement_list(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> SettlementListResult:
         return invoke_query("contract.settlements.list", project_id, filters, ctx)
 
-    @server.tool(name="clm.agreement.create", description="Create a draft Agreement in the authenticated Project.")
+    @register_tool(name="clm.agreement.create", description="Create a draft Agreement in the authenticated Project.")
     def agreement_create(project_id: Uuid7, payload: AgreementCreateInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_CREATE, project_id, payload, ctx)
 
-    @server.tool(name="clm.agreement.add_party", description="Add an active Project participant as a Founder or Executor party to a draft Agreement.")
+    @register_tool(name="clm.agreement.add_party", description="Add an active Project participant as a Founder or Executor party to a draft Agreement.")
     def agreement_add_party(project_id: Uuid7, payload: AgreementPartyAddInput, ctx: Context) -> MutationResult:
         return invoke("agreement.party.add", project_id, payload, ctx)
 
-    @server.tool(name="clm.agreement.create_draft_version", description="Create a draft AgreementVersion with the agreed texts and validity period.")
+    @register_tool(name="clm.agreement.create_draft_version", description="Create a draft AgreementVersion with the agreed texts and validity period.")
     def agreement_create_version(project_id: Uuid7, payload: AgreementVersionDraftInput, ctx: Context) -> MutationResult:
         return invoke("agreement.version.create_draft", project_id, payload, ctx)
 
-    @server.tool(name="clm.agreement.close", description="Close an Agreement only when all work is completed and every compensation obligation is fully settled.")
+    @register_tool(name="clm.agreement.close", description="Close an Agreement only when all work is completed and every compensation obligation is fully settled.")
     def agreement_close(project_id: Uuid7, payload: AgreementCloseInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_CLOSE, project_id, payload, ctx)
 
-    @server.tool(name="clm.agreement.confirm_version", description="Confirm the exact current draft AgreementVersion as the authenticated AgreementParty.")
+    @register_tool(name="clm.agreement.confirm_version", description="Confirm the exact current draft AgreementVersion as the authenticated AgreementParty.")
     def agreement_confirm(project_id: Uuid7, payload: AgreementConfirmInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_CONFIRM, project_id, payload, ctx)
 
-    @server.tool(name="clm.agreement.publish_version", description="Publish a fully confirmed AgreementVersion; Founder party only.")
+    @register_tool(name="clm.agreement.publish_version", description="Publish a fully confirmed AgreementVersion; Founder party only.")
     def agreement_publish(project_id: Uuid7, payload: AgreementConfirmInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_PUBLISH, project_id, payload, ctx)
 
-    @server.tool(name="clm.contract.configure_repayment_policy", description="Set immutable repayment terms on a draft AgreementVersion; Founder only.")
+    @register_tool(name="clm.contract.configure_repayment_policy", description="Set immutable repayment terms on a draft AgreementVersion; Founder only.")
     def repayment_policy(project_id: Uuid7, payload: RepaymentPolicyInput, ctx: Context) -> MutationResult:
         return invoke(REPAYMENT_POLICY_CONFIGURE, project_id, payload, ctx)
 
-    @server.tool(name="clm.agreement.add_contribution_rule", description="Add a typed ContributionType rule to a draft AgreementVersion; Founder only.")
+    @register_tool(name="clm.agreement.add_contribution_rule", description="Add a typed ContributionType rule to a draft AgreementVersion; Founder only.")
     def agreement_rule_create(project_id: Uuid7, payload: ContributionRuleInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_RULE_CREATE, project_id, payload, ctx)
 
-    @server.tool(name="clm.work_item.create", description="Create a WorkItem under a published AgreementVersion; Founder only.")
+    @register_tool(name="clm.work_item.create", description="Create a WorkItem under a published AgreementVersion; Founder only.")
     def work_item_create(project_id: Uuid7, payload: WorkItemInput, ctx: Context) -> MutationResult:
         return invoke(WORK_ITEM_CREATE, project_id, payload, ctx)
 
-    @server.tool(name="clm.work_item.complete", description="Complete a WorkItem after all its logged work has been accepted; Founder only.")
+    @register_tool(name="clm.work_item.complete", description="Complete a WorkItem after all its logged work has been accepted; Founder only.")
     def work_item_complete(project_id: Uuid7, payload: WorkItemCompleteInput, ctx: Context) -> MutationResult:
         return invoke(WORK_ITEM_COMPLETE, project_id, payload, ctx)
 
-    @server.tool(name="clm.work_log.record", description="Record Executor work against a WorkItem and the Executor's ContributionInput.")
+    @register_tool(name="clm.work_log.record", description="Record Executor work against a WorkItem and the Executor's ContributionInput.")
     def work_log_record(project_id: Uuid7, payload: WorkLogInput, ctx: Context) -> MutationResult:
         return invoke(WORK_LOG_RECORD, project_id, payload, ctx)
 
-    @server.tool(name="clm.work.verify", description="Verify logged contract work; Founder only.")
+    @register_tool(name="clm.work.verify", description="Verify logged contract work; Founder only.")
     def work_verify(project_id: Uuid7, payload: WorkReviewInput, ctx: Context) -> MutationResult:
         return invoke(WORK_VERIFY, project_id, payload, ctx)
 
-    @server.tool(name="clm.work.accept", description="Accept verified contract work; Founder only.")
+    @register_tool(name="clm.work.accept", description="Accept verified contract work; Founder only.")
     def work_accept(project_id: Uuid7, payload: WorkReviewInput, ctx: Context) -> MutationResult:
         return invoke(WORK_ACCEPT, project_id, payload, ctx)
 
-    @server.tool(name="clm.work.recognize", description="Recognize accepted contract contributions; Founder only.")
+    @register_tool(name="clm.work.recognize", description="Recognize accepted contract contributions; Founder only.")
     def work_recognize(project_id: Uuid7, payload: RecognitionInput, ctx: Context) -> MutationResult:
         return invoke(WORK_RECOGNIZE, project_id, payload, ctx)
 
-    @server.tool(name="clm.compensation.create_obligation", description="Create the Agreement-bound compensation obligation from accepted and recognized Executor work.")
+    @register_tool(name="clm.compensation.create_obligation", description="Create the Agreement-bound compensation obligation from accepted and recognized Executor work.")
     def obligation_create(project_id: Uuid7, payload: ObligationInput, ctx: Context) -> MutationResult:
         return invoke(OBLIGATION_CREATE, project_id, payload, ctx)
 
-    @server.tool(name="clm.project_income.record", description="Record an immutable project income and eligible expense event.")
+    @register_tool(name="clm.project_income.record", description="Record an immutable project income and eligible expense event.")
     def income_record(project_id: Uuid7, payload: IncomeInput, ctx: Context) -> MutationResult:
         return invoke(INCOME_RECORD, project_id, payload, ctx)
 
-    @server.tool(name="clm.repayment.allocate_and_settle", description="Allocate the version-bound share of positive net project income and create a pending Settlement.")
+    @register_tool(name="clm.repayment.allocate_and_settle", description="Allocate the version-bound share of positive net project income and create a pending Settlement.")
     def repayment_allocate(project_id: Uuid7, payload: RepaymentInput, ctx: Context) -> MutationResult:
         return invoke(REPAYMENT_ALLOCATE, project_id, payload, ctx)
 
-    @server.tool(name="clm.settlement.confirm", description="Confirm a pending Settlement as the authenticated Founder or Executor party.")
+    @register_tool(name="clm.settlement.confirm", description="Confirm a pending Settlement as the authenticated Founder or Executor party.")
     def settlement_confirm(project_id: Uuid7, payload: SettlementConfirmInput, ctx: Context) -> MutationResult:
         return invoke(SETTLEMENT_CONFIRM, project_id, payload, ctx)
 
     return server
+
+
+
+def create_production_contract_business_server(*, command_endpoint: CommandEndpoint, query_endpoint: QueryEndpoint, tool_allowlist: frozenset[str] = frozenset()) -> MCPServer:
+    """Create a closed production-facing catalogue; no tools are published by default."""
+    return create_ci_contract_business_server(
+        command_endpoint=command_endpoint,
+        query_endpoint=query_endpoint,
+        tool_allowlist=tool_allowlist,
+        server_name="CLM Contract Business Tools",
+    )

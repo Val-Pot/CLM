@@ -6,6 +6,9 @@ on:
     paths:
       - 'tools/command_layer/**'
       - 'tests/command_layer/**'
+      - 'tests/production_economic_application_contract_test.py'
+      - 'config/acl/**'
+      - 'tests/acl/**'
       - 'tools/mcp_server/**'
       - 'tests/mcp/**'
       - 'docs/mcp_tool_catalog.v1.json'
@@ -16,6 +19,9 @@ on:
     paths:
       - 'tools/command_layer/**'
       - 'tests/command_layer/**'
+      - 'tests/production_economic_application_contract_test.py'
+      - 'config/acl/**'
+      - 'tests/acl/**'
       - 'tools/mcp_server/**'
       - 'tests/mcp/**'
       - 'docs/mcp_tool_catalog.v1.json'
@@ -33,9 +39,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install MCP SDK test dependency
+        run: python -m pip install "mcp>=2.0,<3"
       - name: Compile Python sources
-        run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp
+        run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp tests/acl tests/production_economic_application_contract_test.py
       - name: Run Command Layer orchestration contract tests
         run: python -m unittest discover -s tests/command_layer -p 'test_*.py' -v
       - name: Validate server-side Evidence upload capabilities
         run: PYTHONPATH=. python -m unittest tests.mcp.test_upload_capability -v
+      - name: Validate SQLite economic application publication gates
+        run: PYTHONPATH=. python -m unittest tests.production_economic_application_contract_test tests.mcp.test_production_contract_publication tests.mcp.test_contract_lifecycle_mcp_e2e -v
+      - name: Validate economic ACL matrix coverage and deny-by-default policy
+        run: PYTHONPATH=. python -m unittest tests.acl.test_seed_matrix tests.acl.test_role_permission_resolver tests.acl.test_acl_complete_grant_resolution tests.acl.test_sqlite_role_assignment_reader tests.acl.test_economic_acl_publication_contract -v

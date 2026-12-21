@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 from hashlib import sha256
 
-from .application import build_ci_application
+from .application import build_application
 from .core import CommandDefinition, CommandError, LockPlan
 from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
@@ -190,7 +190,7 @@ def _agreement_lock(payload, actor, project_id):
     return LockPlan.build([project_id])
 
 
-def build_agreement_draft_ci_application(
+def build_agreement_draft_application(
     *,
     unit_of_work_factory,
     read_only_session_factory,
@@ -246,7 +246,7 @@ def build_agreement_draft_ci_application(
             handler=CreateAgreementDraftVersion(id_factory=id_factory, clock=clock, repository_bundle_factory=repository_bundle_factory),
         ),
     )
-    return build_ci_application(
+    return build_application(
         command_definitions=commands,
         query_definitions=(),
         unit_of_work_factory=unit_of_work_factory,
@@ -256,3 +256,7 @@ def build_agreement_draft_ci_application(
         audit_writer=audit_writer,
         repository_bundle_factory=repository_bundle_factory,
     )
+
+
+# Backward-compatible name retained for existing CI/reference fixtures.
+build_agreement_draft_ci_application = build_agreement_draft_application
