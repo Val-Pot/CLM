@@ -68,7 +68,7 @@ def parse_matrix(source: str) -> list[dict[str, str]]:
         tail = [cell.strip() for cell in match.group("tail").split("|")]
         # tail begins with Workspace Administrator and ends with a trailing
         # separator after the rationale cell.
-        if len(tail) < 9:
+        if len(tail) < 10:
             raise ValueError(f"Malformed permission row: {line}")
         role_values = tail[:9]
         if len(role_values) != 9:
