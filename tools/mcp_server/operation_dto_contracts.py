@@ -5,17 +5,21 @@ approve production exposure, or replace Core authorization and visibility.
 """
 from __future__ import annotations
 
-from datetime import date\nfrom decimal import Decimal, InvalidOperation\nimport json\nfrom typing import Annotated, Literal
+from datetime import date
+from decimal import Decimal, InvalidOperation
+import json
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 UUID7_PATTERN = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
-DECIMAL_PATTERN = r"^-?(0|[1-9][0-9]{0,37})(\\.[0-9]{1,18})?$"
-UTC_PATTERN = r"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+DECIMAL_PATTERN = r"^-?(0|[1-9][0-9]{0,37})(\.[0-9]{1,18})?$"
+UTC_PATTERN = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$"
 
 UUID7 = Annotated[str, Field(pattern=UUID7_PATTERN)]
-DecimalText = Annotated[str, Field(pattern=DECIMAL_PATTERN, max_length=60)]\nPositiveDecimalText = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,37})(\\.[0-9]{1,18})?$", max_length=60)]
+DecimalText = Annotated[str, Field(pattern=DECIMAL_PATTERN, max_length=60)]
+PositiveDecimalText = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,37})(\.[0-9]{1,18})?$", max_length=60)]
 UTCInstant = Annotated[str, Field(pattern=UTC_PATTERN, max_length=27)]
 ShortText = Annotated[str, Field(min_length=1, max_length=64)]
 LongText = Annotated[str, Field(min_length=1, max_length=4000)]
@@ -144,8 +148,8 @@ class AgreementPartyRemoveInput(StrictDTO):
 class AgreementDraftVersionInput(StrictDTO):
     agreement_id: UUID7
     agreement_version_id: UUID7
-    valid_from: Annotated[str, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}$")]
-    valid_to: Annotated[str | None, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}$")]
+    valid_from: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    valid_to: Annotated[str | None, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
     raw_agreed_text: Annotated[str, Field(min_length=1, max_length=20000)]
     parameterized_agreed_text: Annotated[str, Field(min_length=1, max_length=20000)]
     change_reason: Annotated[str | None, Field(max_length=2000)]
