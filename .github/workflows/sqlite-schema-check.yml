@@ -124,7 +124,7 @@ jobs:
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
               ORDER BY name
           """).fetchall()
-          expected = 73  # 60 physical-model tables + 1 append-only rule-assignment table + 2 ProjectDecision tables + 9 canonical contract-economics tables + 1 contract-work Reviewer assignment table
+          expected = 74  # 60 physical-model tables + 1 append-only rule-assignment table + 2 ProjectDecision tables + 9 canonical contract-economics tables + contract-work Reviewer and Consultant assignment tables
           actual = len(tables)
           if actual != expected:
               raise SystemExit(f"Expected {expected} tables, got {actual}")
