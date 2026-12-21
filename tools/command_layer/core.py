@@ -415,8 +415,33 @@ class CommandExecutionPipeline:
                     request_hash=request_hash,
                     _pipeline_capability=_PIPELINE_CONTEXT_CAPABILITY,
                 )
+                receipt_repo = getattr(context.repositories, "idempotency", None)
+                if idempotency_key is not None:
+                    if receipt_repo is None or not request_hash or not command_name:
+                        raise CommandError("INTERNAL_ERROR", "idempotency repository is not configured")
+                    receipt = receipt_repo.find_receipt(project_id, actor.actor_user_id, command_name, idempotency_key)
+                    if receipt is not None:
+                        if receipt[0] != request_hash:
+                            raise CommandError("IDEMPOTENCY_KEY_REUSED", "idempotency key was already used for a different request")
+                        replay = json.loads(receipt[1])
+                        transaction._commit()
+                        return replay
                 result = handler(context)
                 audit_writer(context, result)
+                if idempotency_key is not None:
+                    from datetime import datetime, timezone
+                    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+                    receipt_repo.append_completed_receipt({
+                        "receipt_id": uuid.uuid4().bytes,
+                        "project_id": project_id,
+                        "actor_user_id": actor.actor_user_id,
+                        "command_name": command_name,
+                        "idempotency_key": idempotency_key,
+                        "request_hash": request_hash,
+                        "response_json": json.dumps(result, sort_keys=True, separators=(",", ":"), default=lambda value: {"$bytes": value.hex()} if isinstance(value, bytes) else str(value)),
+                        "created_at": now,
+                        "completed_at": now,
+                    })
                 transaction._commit()
                 return result
             except CommandError:
