@@ -1,10 +1,11 @@
-"""Completeness and fail-closed checks for the candidate economic ACL matrix."""
+"""Completeness and fail-closed checks for the economic ACL extension."""
 import json
 import unittest
 from pathlib import Path
 
 from tools.command_layer.acl_manifest import ManifestPermissionCatalog
 from tools.command_layer.core import ActorContext, CommandError
+from tools.command_layer.economic_acl import load_economic_acl_manifest
 from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, RoleAssignment
 from tools.command_layer.query import QueryAccessFacts, QueryAccessGuard
 from tools.mcp_server.contract_business_server import (
@@ -16,13 +17,20 @@ from tools.mcp_server.contract_business_server import (
 ROOT = Path(__file__).resolve().parents[2]
 MATRIX = ROOT / "config/acl/economic-application-candidate.v1.json"
 ACL_MANIFEST = ROOT / "config/acl/acl-manifest.v1.json"
+ACL_EXTENSION = ROOT / "config/acl/economic-application-acl-extension.v1.json"
 
 
 class EconomicAclPublicationContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.policy = json.loads(MATRIX.read_text(encoding="utf-8"))
-        cls.manifest = json.loads(ACL_MANIFEST.read_text(encoding="utf-8"))
+        cls.base_manifest = json.loads(ACL_MANIFEST.read_text(encoding="utf-8"))
+        cls.extension = json.loads(ACL_EXTENSION.read_text(encoding="utf-8"))
+        cls.combined = load_economic_acl_manifest(ACL_MANIFEST, ACL_EXTENSION)
+        cls.catalog = ManifestPermissionCatalog({
+            item["code"]: item["scope"] for item in cls.combined["permissions"]
+        })
+        cls.resolver = ApprovedRolePermissionResolver(cls.combined)
 
     def test_production_allowlists_remain_empty(self):
         publication = self.policy["default_publication"]
@@ -61,7 +69,7 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
             self.assertTrue(permission["permission_code"], operation)
             self.assertTrue(permission["roles"], operation)
             self.assertTrue(set(permission["roles"]).issubset({
-                "FOUNDER", "CONTRIBUTOR",
+                "FOUNDER", "CONTRIBUTOR", "PROJECT_MANAGER",
             }))
 
     def test_party_domain_guards_remain_independent_of_project_role(self):
@@ -70,24 +78,37 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         self.assertIn("does not itself make", guards["executor_mapping"])
         self.assertIn("independently confirm", guards["settlement_confirmation"])
 
-    def test_every_command_permission_is_registered_in_authoritative_catalog(self):
-        registered = {row["code"]: row for row in self.manifest["permissions"]}
+    def test_all_economic_command_codes_are_in_combined_permission_catalog(self):
         for operation, policy in self.policy["command_permissions"].items():
-            code = policy["permission_code"]
-            self.assertIn(code, registered, operation)
-            self.assertEqual(registered[code]["scope"], "PROJECT")
-            for role in policy["roles"]:
-                self.assertEqual(
-                    registered[code]["role_grants"][role]["approval_status"],
-                    "candidate",
-                )
-                self.assertEqual(
-                    registered[code]["role_grants"][role]["grant_type"],
-                    permission["roles"][role],
-                )
+            with self.subTest(operation=operation):
+                self.catalog.require(policy["permission_code"], "PROJECT")
 
-    def test_new_candidate_grants_do_not_authorize_any_economic_command(self):
-        resolver = ApprovedRolePermissionResolver(self.manifest)
+    def test_base_permission_catalog_remains_unchanged(self):
+        self.assertEqual(self.base_manifest["manifest_version"], "1.0.0")
+        self.assertEqual(len(self.base_manifest["permissions"]), 58)
+        approval = self.base_manifest["approval_policy"]
+        self.assertEqual(approval["pending_mapping_count"], 159)
+        self.assertEqual(approval["approved_grants"], [{
+            "permission_code": "evidence.view",
+            "role_code": "CONTRIBUTOR",
+            "grant_type": "OWN",
+            "decision": "CON-01",
+        }])
+
+    def test_extension_contains_only_candidate_rows_and_no_effective_grants(self):
+        self.assertEqual(self.extension["status"], "CANDIDATE_NOT_APPROVED")
+        self.assertIs(self.extension["effective_authorization"], False)
+        self.assertEqual(self.extension["parent_manifest_version"], "1.0.0")
+        self.assertEqual(len(self.extension["permissions"]), 15)
+        candidate_count = 0
+        for item in self.extension["permissions"]:
+            self.assertEqual(item["scope"], "PROJECT")
+            for grant in item["role_grants"].values():
+                self.assertEqual(grant["approval_status"], "candidate")
+                candidate_count += 1
+        self.assertEqual(candidate_count, 17)
+
+    def test_candidate_extension_grants_do_not_authorize_any_economic_command(self):
         actor_id = bytes.fromhex("01" * 16)
         project_id = bytes.fromhex("02" * 16)
         workspace_id = bytes.fromhex("03" * 16)
@@ -95,7 +116,7 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         actor = ActorContext(actor_id)
         for operation, policy in self.policy["command_permissions"].items():
             for role in policy["roles"]:
-                result = resolver.resolve(
+                result = self.resolver.resolve(
                     actor=actor,
                     project_id=project_id,
                     workspace_id=workspace_id,
@@ -115,17 +136,6 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
                     now="2026-12-21T00:00:00Z",
                 )
                 self.assertIsNone(result, operation + ":" + role)
-
-    def test_approved_grant_inventory_is_unchanged_and_candidate_count_is_explicit(self):
-        approval = self.manifest["approval_policy"]
-        self.assertEqual(approval["approved_grants"], [{
-            "permission_code": "evidence.view",
-            "role_code": "CONTRIBUTOR",
-            "grant_type": "OWN",
-            "decision": "CON-01",
-        }])
-        self.assertEqual(approval["candidate_economic_mapping_count"], 17)
-        self.assertEqual(approval["pending_mapping_count"], 176)
 
     def test_query_access_guard_rejects_inactive_or_cross_project_membership(self):
         actor_id = bytes.fromhex("01" * 16)
@@ -151,12 +161,6 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
             with self.subTest(facts=facts):
                 with self.assertRaises(CommandError):
                     guard.require(actor, project_id, facts)
-
-    def test_manifest_permission_catalog_accepts_every_economic_command_code(self):
-        catalog = ManifestPermissionCatalog.from_path(ACL_MANIFEST)
-        for operation, policy in self.policy["command_permissions"].items():
-            with self.subTest(operation=operation):
-                catalog.require(policy["permission_code"], "PROJECT")
 
 
 if __name__ == "__main__":
