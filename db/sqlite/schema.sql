@@ -900,6 +900,24 @@ CREATE TRIGGER IF NOT EXISTS trg_command_idempotency_receipt_no_delete
   BEFORE DELETE ON command_idempotency_receipts
   BEGIN SELECT RAISE(ABORT,'Command idempotency receipts are immutable'); END;
 
+CREATE TRIGGER IF NOT EXISTS trg_project_decision_response_scope_insert
+  BEFORE INSERT ON project_decision_participant_responses
+  BEGIN
+    SELECT CASE WHEN NOT EXISTS (
+      SELECT 1 FROM project_decision_participants pdp
+      WHERE pdp.project_id=NEW.project_id
+        AND pdp.project_decision_id=NEW.project_decision_id
+        AND pdp.project_decision_participant_id=NEW.project_decision_participant_id
+        AND pdp.acknowledgement_status<>'NOT_REQUIRED'
+    ) THEN RAISE(ABORT,'response participant/decision scope mismatch or terminal participant') END;
+    SELECT CASE WHEN NEW.supersedes_response_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM project_decision_participant_responses prior
+      WHERE prior.project_id=NEW.project_id
+        AND prior.response_id=NEW.supersedes_response_id
+        AND prior.project_decision_participant_id=NEW.project_decision_participant_id
+    ) THEN RAISE(ABORT,'response predecessor belongs to another participant row') END;
+  END;
+
 CREATE TABLE IF NOT EXISTS project_process_profile_versions (
   project_process_profile_version_id BLOB NOT NULL CHECK (project_process_profile_version_id IS NULL OR (typeof(project_process_profile_version_id)='blob' AND length(project_process_profile_version_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
