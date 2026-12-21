@@ -229,7 +229,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         self.assertFalse(result["created_user"])
         self.assertEqual(result["user_id"], self.mapped_user)
         self.assertEqual(
-            self.db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 3
+            self.db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 4
         )
         self.assertEqual(
             self.db.execute(
