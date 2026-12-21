@@ -1023,6 +1023,16 @@
           "approval_status": "candidate"
         }
       }
+    },
+    {
+      "code": "contract.work.consult",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
     }
   ],
   "role_assignment_allowlists": {
@@ -1092,7 +1102,8 @@
   },
   "delegation": {
     "transferable_permission_codes": [
-      "contribution_input.create_for_other"
+      "contribution_input.create_for_other",
+      "contract.work.consult"
     ],
     "subdelegation_allowed": false,
     "self_delegation_allowed": false,
