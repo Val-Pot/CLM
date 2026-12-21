@@ -378,5 +378,61 @@
     "test_guard": "tests/mcp/test_mcp_operation_inventory.py",
     "exhaustive_branch_coverage_claimed": false,
     "full_acl_catalogue_implemented": false
+  },
+  "mcp_adapter_coverage": {
+    "status": "ci_only_adapter_level_dispatch",
+    "server": "tools/mcp_server/catalog_business_server.py",
+    "dto_registry": "tools/mcp_server/operation_dto_contracts.py",
+    "tests": [
+      "tests/mcp/test_mcp_operation_dto_contracts.py",
+      "tests/mcp/test_mcp_catalog_business_server.py"
+    ],
+    "operations": [
+      "contribution_input.create_own",
+      "contribution_input.verify",
+      "acceptance.decide",
+      "contribution.recognize",
+      "valuation.create",
+      "evidence.attach_own",
+      "measurement.evidence.attach",
+      "ledger.adjust",
+      "contribution_input.list_own",
+      "contribution_input.list_project",
+      "review.list_project",
+      "measurement.list_project",
+      "contribution.list_project",
+      "ledger.list_own",
+      "ledger.list_project",
+      "ledger.balance_own",
+      "ledger.balance_project",
+      "agreement.create",
+      "agreement.party.add",
+      "agreement.party.remove",
+      "agreement.version.create_draft",
+      "project.decision.create",
+      "project.decision.list"
+    ],
+    "registered_tool_count": 23,
+    "excluded_operations": {
+      "evidence.upload.register": "Requires server-created UploadReceipt capability; no client input schema or MCP tool is registered."
+    },
+    "coverage": [
+      "exact fixed tool discovery through official MCP SDK",
+      "all 23 operations route to their fixed CommandEndpoint or QueryEndpoint surface",
+      "all 23 candidate output DTO mappings validate against deterministic endpoint fixtures",
+      "trusted request-scope ActorContext propagation",
+      "UUIDv7 string to Core byte conversion and ReadModel byte/hex to UUIDv7 serialization",
+      "nested and top-level unknown-field rejection",
+      "actor override rejection and arbitrary query-filter rejection",
+      "field allow-list output minimization"
+    ],
+    "limitations": [
+      "Adapter-level dispatch tests use deterministic fake endpoint fixtures; they are not real SQLite Core end-to-end tests for all 23 operations.",
+      "Existing per-operation Core contract tests remain the evidence for business-handler behavior.",
+      "Per-operation MCP-to-real-Core denial-before-handler, cross-Project, inactive membership and output-visibility integration tests remain incomplete.",
+      "Production token verifier, identity resolver, runtime and allow-list remain unapproved."
+    ],
+    "real_sqlite_mcp_core_e2e_for_all_23": false,
+    "production_mcp_exposure": false
   }
 }
