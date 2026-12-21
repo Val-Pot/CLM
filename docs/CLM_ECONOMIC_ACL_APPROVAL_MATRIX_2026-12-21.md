@@ -1,24 +1,24 @@
 # CLM Economic ACL Approval Matrix
 
-> Status: `FOUNDER_APPROVED_REQUIREMENTS / RUNTIME_ENABLEMENT_PENDING` — this document records the Founder's approved role boundaries. It does not by itself activate permissions or publish MCP tools.
+> Status: `FOUNDER_APPROVED_REQUIREMENTS / SELECTED_ACL_GRANTS_APPROVED / PRODUCTION_MCP_PUBLICATION_DISABLED` — the exact approved tuples are effective in the ACL resolver; production MCP tools remain unpublished.
 
 ## 1. Source of truth and safety boundary
 
-- Candidate application matrix: `config/acl/economic-application-candidate.v1.json` (status: `CANDIDATE_NOT_APPROVED`).
-- Candidate ACL extension: `config/acl/economic-application-acl-extension.v1.json` (status: `CANDIDATE_NOT_APPROVED`, `effective_authorization=false`).
+- Approved role-requirement matrix: `config/acl/economic-application-candidate.v1.json` (status: `FOUNDER_APPROVED_REQUIREMENTS_RUNTIME_GATED`).
+- ACL extension catalogue: `config/acl/economic-application-acl-extension.v1.json` (20 permission codes; source rows remain candidate and `effective_authorization=false`; only exact tuples in the parent approval register are activated by the merged runtime resolver).
 - Parent ACL manifest: `config/acl/acl-manifest.v1.json` (manifest status: `candidate`).
-- Existing approved grant in the parent manifest: `evidence.view/CONTRIBUTOR/OWN (CON-01)`.
-- Parent manifest pending mappings: 159 (candidate base: 42; candidate explicit: 117).
+- Parent approval register: 30 exact grants — 5 base-manifest grants and 25 extension grants, including Founder, Executor/Contributor, Project Manager, Reviewer, and Consultant permissions.
+- Parent manifest pending base mappings: 155 (candidate base: 40; candidate explicit: 115). Extension catalogue mappings are counted separately.
 
-**The role boundaries in Section 11 are approved requirements. Runtime grants remain disabled until each corresponding handler, object-scope guard, persisted assignment/delegation lifecycle, and SQLite proof is complete.** Do not infer runtime enablement from this approval record. Production publication remains deny-by-default.
+**The role boundaries and exact ACL grants are approved.** The merged ACL resolver activates only the 30 exact tuples in `approved_grants`; unregistered extension rows remain candidate. Command/query allowlists and production MCP tool allowlists remain empty by default, so approval does not publish or expose tools.
 
 ## 2. Decision semantics
 
-- `AUTO`: proposed automatic grant for the named role; still requires explicit governance approval in this extension.
-- `EXPLICIT`: proposed permission-specific grant; requires explicit governance approval.
-- `OWN`: proposed owner-scoped grant; ownership predicate must be enforced in addition to the permission.
-- `CANDIDATE_NOT_APPROVED`: current status of all economic extension grants.
-- Application `AUTO` / `EXPLICIT` values below describe candidate command-to-role intent; they do not override the parent manifest approval state.
+- `AUTO`: automatic grant for the named role, effective only when the exact tuple is in the parent approval register.
+- `EXPLICIT`: permission-specific grant, effective only when the exact tuple is in the parent approval register.
+- `OWN`: owner-scoped grant; the ownership predicate is enforced in addition to the permission.
+- Extension source rows remain `candidate`; the loader promotes only exact permission/role/grant-type tuples matched by the parent register.
+- MCP publication is a separate gate and remains disabled.
 
 ## 3. Economic permission matrix
 
@@ -32,13 +32,18 @@
 | `contract.repayment_policy.configure` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
 | `contract.work.accept` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
 | `contract.work.recognize` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
-| `contract.work.verify` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `contract.work.verify` | PROJECT | FOUNDER (EXPLICIT), REVIEWER (EXPLICIT) | APPROVED; assigned-object guard implemented |
 | `project_income.record` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
 | `repayment.allocate_and_settle` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
 | `settlement.confirm` | PROJECT | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | PENDING |
 | `work_item.complete` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
 | `work_item.create` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
-| `work_log.record` | PROJECT | CONTRIBUTOR (EXPLICIT) | PENDING |
+| `work_log.record` | PROJECT | CONTRIBUTOR (EXPLICIT) | APPROVED; own Executor party guard implemented |
+| `contract.work.consult` | PROJECT | CONSULTANT (EXPLICIT) | APPROVED; exact delegated WorkItem query implemented |
+| `contract.work.consultant.assign` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; persisted expiry/revocation implemented |
+| `contract.work.consultant.revoke` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; persisted revocation implemented |
+| `contract.work.reviewer.assign` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; persisted assignment implemented |
+| `contract.work.reviewer.revoke` | PROJECT | FOUNDER (EXPLICIT) | APPROVED; persisted revocation implemented |
 
 ## 4. Command-to-permission mapping
 
@@ -62,7 +67,11 @@
 | `project_income.record` | `project_income.record` | FOUNDER (EXPLICIT) | PENDING |
 | `repayment.allocate_and_settle` | `repayment.allocate_and_settle` | FOUNDER (EXPLICIT) | PENDING |
 | `settlement.confirm` | `settlement.confirm` | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | PENDING |
-| `agreement.close` | `agreement.close` | FOUNDER (EXPLICIT) | PENDING |
+| `agreement.close` | `agreement.close` | FOUNDER (EXPLICIT) | APPROVED |
+| `contract.work.reviewer.assign` | `contract.work.reviewer.assign` | FOUNDER (EXPLICIT) | APPROVED |
+| `contract.work.reviewer.revoke` | `contract.work.reviewer.revoke` | FOUNDER (EXPLICIT) | APPROVED |
+| `contract.work.consultant.assign` | `contract.work.consultant.assign` | FOUNDER (EXPLICIT) | APPROVED |
+| `contract.work.consultant.revoke` | `contract.work.consultant.revoke` | FOUNDER (EXPLICIT) | APPROVED |
 
 ## 5. Query access matrix
 
@@ -71,9 +80,10 @@
 | `contract.agreement.summary` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | PENDING |
 | `contract.work.list` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | PENDING |
 | `contract.compensation.summary` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | PENDING |
-| `contract.settlements.list` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | PENDING |
+| `contract.settlements.list` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | APPROVED; own-party scope |
+| `contract.work.consult` | `ACTIVE_CONSULTANT_AND_EXACT_OBJECT_DELEGATION` | APPROVED; exact WorkItem assignment scope |
 
-All four queries require both active project membership and active Agreement-party status; they must remain project- and Agreement-scoped. Query allowlist is empty by default.
+Agreement, WorkItem, compensation, and Settlement queries require active project membership and Agreement-party scope, with Executor data filtered to the Executor participant. Reviewer materials are restricted to assigned ContributionInputs. Consultant query access requires the exact persisted WorkItem assignment. Query allowlist remains empty by default.
 
 ## 6. Role-centric review
 
@@ -98,12 +108,12 @@ All four queries require both active project membership and active Agreement-par
 
 ### PROJECT_MANAGER
 
-The candidate application map proposes these base ACL permissions for Project Manager. They are not part of the 15-permission economic extension table above and remain pending under the parent manifest's approval policy.
+Project Manager has approved operational grants for draft Agreement creation/editing and WorkItem create/complete. These do not grant Agreement Founder status or economic authority.
 
 - [ ] agreement.create [EXPLICIT]
 - [ ] agreement.edit_draft [EXPLICIT]
 
-**Decision:** pending; no grant activated.
+**Decision:** approved exact tuples; command handlers independently enforce operational-only boundaries.
 
 ### CONTRIBUTOR
 
@@ -111,7 +121,7 @@ The candidate application map proposes these base ACL permissions for Project Ma
 - [ ] settlement.confirm [EXPLICIT]
 - [ ] work_log.record [EXPLICIT]
 
-**Decision:** pending; no grant activated.
+**Decision:** approved exact tuples; Executor remains scoped to its own Agreement party and work.
 
 ## 7. MCP publication gate
 
@@ -147,9 +157,9 @@ Current candidate file specifies empty command, query, and MCP tool allowlists a
 
 ## 10. Approval procedure
 
-For each runtime grant, record: decision ID, permission code, role code, scope, grant type, ownership/domain predicate, approver, approval date, rationale, and any expiry/review date. Founder approval is already recorded in Section 11. A grant becomes effective only after the canonical approval mechanism records it and the corresponding handler, persisted scope checks, SQLite tests, and separate runtime publication gates are complete.
+The parent manifest records 30 exact approved tuples with decision `FOUNDER-ACL-APPROVAL-2026-12-21` (plus the pre-existing `CON-01` grant). The ACL loader checks permission code, role code, and grant type before materializing an approved runtime grant. Candidate extension rows without a matching register entry remain inert. Each handler still enforces its persisted domain/object boundary.
 
-**This PR does not publish MCP operations or bypass runtime authorization.** It records approved requirements and the implementation gates that must be met before any corresponding capability is enabled.
+**This approval does not publish MCP operations.** Production command, query, and MCP tool allowlists remain empty pending a separate publication decision and production identity-provider validation.
 
 ## 11. Founder approval record — exact selected options
 
@@ -173,15 +183,15 @@ These decisions are binding governance requirements for this implementation. The
 2. **Per-query visibility — implemented, CI verification pending:** Founder/Executor access remains Agreement-party scoped; Project Manager sees operational summary and WorkItems only; Observer sees general Agreement summary only; Reviewer sees assigned review materials only; Consultant uses the exact delegated WorkItem query. Compensation and Settlement queries remain unavailable to non-parties.
 3. **Consultant delegation — implemented, CI verification pending:** a separate persisted Founder-assigned grant is bound to one project, Agreement, WorkItem, and active Consultant participant. It expires, can be revoked, rejects duplicate active assignment, supports reassignment after expiry, and has audit coverage. It does not grant Ledger, compensation, Settlement, or Agreement-wide WorkItem access.
 4. **Project Manager command guards — implemented, CI verification pending:** PM may create/edit draft Agreements and manage WorkItems without being assigned a Founder AgreementParty. PM cannot assign or remove the Founder AgreementParty. Candidate permissions allow operational WorkItem create/complete, while economic commands, verification/acceptance/recognition, Reviewer/Consultant delegation, Agreement publication/confirmation, income, repayment, and Settlement remain denied.
-5. **ACL grant activation — not yet performed:** role grants remain candidate-only until the complete all-role SQLite E2E audit and both CI workflows succeed. The canonical base ACL manifest remains unchanged.
+5. **ACL grant activation — implemented:** the parent approval register contains 30 exact approved grants; the resolver materializes only those tuples. Reviewer assignment/revocation and Consultant assignment/revocation have explicit Founder grants and MCP operation mappings. Remaining proof is the final all-role SQLite E2E audit and CI confirmation.
 6. **MCP publication — intentionally disabled:** production command, query, and MCP tool allowlists remain empty. Production identity-provider validation and a separate publication decision are still required. This work does not create or change MySQL artifacts.
 
 ## 13. Final enablement order
 
-1. Complete CI proof for Reviewer assignment, scoped review visibility, revocation, and audit.
-2. Complete CI proof for Consultant's expiring, revocable, exact-WorkItem delegation and financial-data denial.
-3. Complete CI proof for Project Manager draft and operational task permissions plus all economic-command denials.
-4. Activate only Founder-approved ACL grants whose handlers, persisted scope checks, and SQLite tests are proven.
+1. Reviewer assignment, exact-object verification, revocation, and audit are implemented.
+2. Consultant exact-WorkItem assignment, expiry, revocation, and financial-data denial are implemented.
+3. Project Manager draft/operational command guards are implemented; economic operations remain denied.
+4. The 30 Founder-approved ACL tuples are registered; only exact tuples resolve.
 5. Run the final all-role SQLite E2E audit, fix defects within this package, and confirm both CI workflows.
 6. Keep production MCP allowlists empty until a separate publication decision and production identity-provider validation.
 
