@@ -363,6 +363,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.db.commit()
 
         self.grants[self.founder_user].update({WORK_ITEM_CREATE,REVIEWER_ASSIGN,REVIEWER_REVOKE})
+        self.grants[self.executor_user].add(WORK_LOG_RECORD)
         self.grants[reviewer_user] = {WORK_VERIFY}
         self.founder(WORK_ITEM_CREATE, {
             "agreement_id":self.agreement,"agreement_version_id":self.version,
