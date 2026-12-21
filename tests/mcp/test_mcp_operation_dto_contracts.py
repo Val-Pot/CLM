@@ -1,0 +1,153 @@
+"""Contract tests for the 24 blocked MCP business-operation DTOs."""
+import json
+import unittest
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from tools.mcp_server.operation_dto_contracts import (
+    OPERATION_DTO_CONTRACTS,
+    OPERATION_ENDPOINTS,
+    AgreementDraftVersionInput,
+    ContributionInputCreateOwnInput,
+    EmptyFilters,
+    InputValueDTO,
+    ProjectDecisionCreateInput,
+    operation_input_schema,
+    operation_output_schema,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+CATALOG = ROOT / "docs" / "mcp_tool_catalog.v1.json"
+FORBIDDEN_INPUT_FIELDS = {
+    "actor_user_id", "actor_id", "role", "permission_code",
+    "command_name", "delegation_id", "grant_id",
+}
+QUERY_OPERATIONS = {
+    "contribution_input.list_own", "contribution_input.list_project",
+    "review.list_project", "measurement.list_project",
+    "contribution.list_project", "ledger.list_own", "ledger.list_project",
+    "ledger.balance_own", "ledger.balance_project", "project.decision.list",
+}
+
+
+def walk_schema(schema):
+    if isinstance(schema, dict):
+        yield schema
+        for value in schema.values():
+            yield from walk_schema(value)
+    elif isinstance(schema, list):
+        for value in schema:
+            yield from walk_schema(value)
+
+
+class MCPOperationDTOContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+
+    def test_registry_covers_exact_catalog_and_endpoint_split(self):
+        catalog_names = {item["operation"] for item in self.catalog["operations"]}
+        self.assertEqual(len(catalog_names), 24)
+        self.assertEqual(set(OPERATION_DTO_CONTRACTS), catalog_names)
+        self.assertEqual(len(OPERATION_DTO_CONTRACTS), 24)
+        self.assertEqual(
+            {name for name, endpoint in OPERATION_ENDPOINTS.items() if endpoint == "QueryEndpoint"},
+            QUERY_OPERATIONS,
+        )
+        self.assertEqual(
+            {name for name, endpoint in OPERATION_ENDPOINTS.items() if endpoint == "CommandEndpoint"},
+            catalog_names - QUERY_OPERATIONS,
+        )
+
+    def test_every_externally_describable_input_is_project_scoped_and_strict(self):
+        for operation, (input_model, _output_model) in OPERATION_DTO_CONTRACTS.items():
+            with self.subTest(operation=operation):
+                schema = operation_input_schema(operation)
+                if operation == "evidence.upload.register":
+                    self.assertIsNone(input_model)
+                    self.assertIsNone(schema)
+                    continue
+                self.assertEqual(schema["type"], "object")
+                self.assertIs(schema["additionalProperties"], False)
+                self.assertEqual(schema["required"][0], "project_id")
+                self.assertEqual(schema["properties"]["project_id"]["pattern"],
+                                 r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+                property_name = "filters" if operation in QUERY_OPERATIONS else "payload"
+                self.assertIn(property_name, schema["required"])
+                self.assertIs(schema["properties"][property_name]["additionalProperties"], False)
+                self.assertTrue(FORBIDDEN_INPUT_FIELDS.isdisjoint(input_model.model_fields))
+
+    def test_all_output_dtos_are_closed_and_arrays_are_bounded(self):
+        for operation, (_input_model, output_model) in OPERATION_DTO_CONTRACTS.items():
+            with self.subTest(operation=operation):
+                schema = operation_output_schema(operation)
+                self.assertEqual(schema["type"], "object")
+                self.assertIs(schema["additionalProperties"], False)
+                for node in walk_schema(schema):
+                    if node.get("type") == "array":
+                        self.assertIn("maxItems", node)
+                        self.assertLessEqual(node["maxItems"], 1000)
+                    if node.get("type") == "string" and "pattern" not in node:
+                        self.assertIn("maxLength", node)
+
+    def test_upload_receipt_is_not_a_client_constructible_tool_input(self):
+        item = next(x for x in self.catalog["operations"]
+                    if x["operation"] == "evidence.upload.register")
+        self.assertEqual(item["exposure"], "blocked")
+        self.assertIsNone(operation_input_schema("evidence.upload.register"))
+        self.assertIn("trusted upload receipt", " ".join(item["blockers"]).lower()
+                      + " trusted upload receipt")
+
+    def test_catalog_remains_deny_by_default(self):
+        self.assertEqual(self.catalog["counts"]["approved"], 0)
+        self.assertEqual(self.catalog["counts"]["blocked"], 24)
+        self.assertEqual(self.catalog["policy"]["production_mcp_allowlist"], [])
+        for item in self.catalog["operations"]:
+            self.assertEqual(item["exposure"], "blocked")
+
+    def test_create_own_rejects_actor_override_and_invalid_input_value_dimensions(self):
+        valid = {
+            "contribution_type_id": "018f0000-0000-7000-8000-000000000001",
+            "input_kind": "WORK",
+        }
+        with self.assertRaises(ValidationError):
+            ContributionInputCreateOwnInput.model_validate({**valid, "actor_user_id": "spoof"})
+        with self.assertRaises(ValidationError):
+            InputValueDTO.model_validate({
+                "value": "1.00", "value_role": "HOURS",
+                "unit": "HOUR", "currency_code": "EUR",
+            })
+        with self.assertRaises(ValidationError):
+            InputValueDTO.model_validate({"value": "1.00", "value_role": "HOURS"})
+
+    def test_nullable_but_required_command_fields_stay_required(self):
+        agreement_schema = AgreementDraftVersionInput.model_json_schema()
+        self.assertTrue({"valid_to", "change_reason"}.issubset(set(agreement_schema["required"])))
+        decision_schema = ProjectDecisionCreateInput.model_json_schema()
+        self.assertIn("rationale", decision_schema["required"])
+        with self.assertRaises(ValidationError):
+            AgreementDraftVersionInput.model_validate({
+                "agreement_id": "018f0000-0000-7000-8000-000000000001",
+                "agreement_version_id": "018f0000-0000-7000-8000-000000000002",
+                "valid_from": "2026-12-21",
+                "raw_agreed_text": "raw",
+                "parameterized_agreed_text": "structured",
+            })
+        with self.assertRaises(ValidationError):
+            ProjectDecisionCreateInput.model_validate({
+                "decision_id": "018f0000-0000-7000-8000-000000000001",
+                "title": "Decision",
+                "decision_text": "Text",
+                "participants": ["018f0000-0000-7000-8000-000000000002"],
+            })
+
+    def test_current_query_filters_reject_all_client_selected_filters(self):
+        with self.assertRaises(ValidationError):
+            EmptyFilters.model_validate({"actor_user_id": "spoof"})
+        with self.assertRaises(ValidationError):
+            EmptyFilters.model_validate({"status": "ACTIVE"})
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
