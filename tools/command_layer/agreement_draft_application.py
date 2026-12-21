@@ -106,6 +106,12 @@ class AddAgreementParty:
             raise CommandError("FORBIDDEN", "Project Manager cannot assign or impersonate the Founder AgreementParty")
         if party_role not in {"FOUNDER", "EXECUTOR"}:
             raise CommandError("INVALID_REQUEST", "AgreementParty role must be FOUNDER or EXECUTOR")
+        if "PROJECT_MANAGER" in roles and party_role == "EXECUTOR":
+            actor_facts = repositories.memberships.get_query_membership_facts(
+                context.project_id, context.actor.actor_user_id,
+            )
+            if actor_facts is not None and participant_id == actor_facts[4]:
+                raise CommandError("FORBIDDEN", "Project Manager cannot assign themselves economic Executor authority")
         repo = repositories.agreements
         agreement = repo.get_agreement_in_project(context.project_id, agreement_id)
         if agreement is None or agreement[2] != "DRAFT" or repo.has_non_draft_version(agreement_id):
