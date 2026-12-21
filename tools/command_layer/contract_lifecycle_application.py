@@ -51,6 +51,8 @@ SETTLEMENT_CONFIRM = "settlement.confirm"
 AGREEMENT_CLOSE = "agreement.close"
 REVIEWER_ASSIGN = "contract.work.reviewer.assign"
 REVIEWER_REVOKE = "contract.work.reviewer.revoke"
+CONSULTANT_ASSIGN = "contract.work.consultant.assign"
+CONSULTANT_REVOKE = "contract.work.consultant.revoke"
 
 
 @dataclass(frozen=True)
@@ -486,6 +488,67 @@ class RevokeContractWorkReviewer:
         return ContractMutation(REVIEWER_REVOKE,"CONTRACT_WORK_REVIEWER_ASSIGNMENT",assignment_id,agreement_id)
 
 
+class AssignContractWorkConsultant:
+    def __init__(self, id_factory, clock):
+        self.id_factory, self.clock = id_factory, clock
+
+    def __call__(self, context, payload):
+        required={"agreement_id","work_item_id","consultant_project_participant_id","valid_until","reason"}
+        if not isinstance(payload,Mapping) or set(payload)!=required:
+            raise CommandError("INVALID_REQUEST","invalid Consultant assignment payload")
+        agreement_id=_id(payload,"agreement_id")
+        work_item_id=_id(payload,"work_item_id")
+        consultant_id=_id(payload,"consultant_project_participant_id")
+        valid_until=_text(payload["valid_until"],"valid_until",27)
+        reason=_text(payload["reason"],"reason",1000)
+        now=self.clock()
+        if valid_until<=now:
+            raise CommandError("INVALID_REQUEST","Consultant assignment expiry must be in the future")
+        repos=context.repositories
+        founder=_actor_party(repos,context.actor,context.project_id,agreement_id)
+        if founder[1]!="FOUNDER":
+            raise CommandError("FORBIDDEN","only Agreement Founder may delegate Consultant review access")
+        if repos.work.get_work_item_for_agreement(context.project_id,work_item_id,agreement_id) is None:
+            raise CommandError("NOT_FOUND","WorkItem not found under this Agreement")
+        consultant=repos.memberships.get_participant(context.project_id,consultant_id)
+        if consultant is None or consultant[3]!="ACTIVE" or consultant[5] is not None:
+            raise CommandError("FORBIDDEN","Consultant must be an active Project participant")
+        roles={row[0] for row in repos.memberships.list_active_project_roles(consultant_id,now)}
+        if "CONSULTANT" not in roles:
+            raise CommandError("FORBIDDEN","target participant does not hold active Consultant role")
+        assignment_id=self.id_factory()
+        repos.reviews.create_contract_work_consultant_assignment({
+            "id":assignment_id,"project_id":context.project_id,"agreement_id":agreement_id,
+            "work_item_id":work_item_id,"consultant_id":consultant_id,
+            "assigned_by_id":founder[2],"assigned_at":now,"valid_until":valid_until,"reason":reason,
+        })
+        return ContractMutation(CONSULTANT_ASSIGN,"CONTRACT_WORK_CONSULTANT_ASSIGNMENT",assignment_id,agreement_id)
+
+
+class RevokeContractWorkConsultant:
+    def __init__(self,clock): self.clock=clock
+
+    def __call__(self,context,payload):
+        required={"agreement_id","assignment_id","reason"}
+        if not isinstance(payload,Mapping) or set(payload)!=required:
+            raise CommandError("INVALID_REQUEST","invalid Consultant revocation payload")
+        agreement_id=_id(payload,"agreement_id")
+        assignment_id=_id(payload,"assignment_id")
+        reason=_text(payload["reason"],"reason",1000)
+        repos=context.repositories
+        founder=_actor_party(repos,context.actor,context.project_id,agreement_id)
+        if founder[1]!="FOUNDER":
+            raise CommandError("FORBIDDEN","only Agreement Founder may revoke Consultant access")
+        assignment=repos.reviews.get_contract_work_consultant_assignment(context.project_id,agreement_id,assignment_id)
+        if assignment is None or assignment[2] is not None:
+            raise CommandError("NOT_FOUND","active Consultant assignment not found")
+        changed=repos.reviews.revoke_contract_work_consultant_assignment(
+            context.project_id,assignment_id,founder[2],self.clock(),reason,
+        )
+        if changed!=1: raise CommandError("STATE_CONFLICT","Consultant assignment changed before revocation")
+        return ContractMutation(CONSULTANT_REVOKE,"CONTRACT_WORK_CONSULTANT_ASSIGNMENT",assignment_id,agreement_id)
+
+
 class AcceptContractWork:
     def __init__(self, review_handler):
         self.review_handler = review_handler
@@ -803,10 +866,10 @@ def _contract_query_access(read_only_session_factory, actor, project_id, filters
 
 
 def _consultant_query_access(read_only_session_factory, actor, project_id, filters, now):
-    if not isinstance(filters, Mapping) or set(filters) != {"agreement_id","work_item_id","delegation_id"}:
+    if not isinstance(filters, Mapping) or set(filters) != {"agreement_id","work_item_id","assignment_id"}:
         return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
-    agreement_id, work_item_id, delegation_id = (
-        filters.get("agreement_id"), filters.get("work_item_id"), filters.get("delegation_id"),
+    agreement_id, work_item_id, assignment_id = (
+        filters.get("agreement_id"), filters.get("work_item_id"), filters.get("assignment_id"),
     )
     if any(not isinstance(value, bytes) or len(value) != 16
            for value in (agreement_id, work_item_id, delegation_id)):
@@ -817,34 +880,17 @@ def _consultant_query_access(read_only_session_factory, actor, project_id, filte
         if participant is None:
             return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
         roles = {row[0] for row in repositories.memberships.list_active_project_roles(participant[4], now)}
-        delegation = repositories.delegations.get_visible_delegation(
-            project_id, delegation_id, actor.actor_user_id,
-        )
         allowed = False
-        if "CONSULTANT" in roles and delegation is not None:
-            delegator = repositories.memberships.get_participant(project_id, delegation[1])
-            delegation_is_exact = (
-                delegation[2] is not None
-                and delegation[3] == actor.actor_user_id
-                and delegation[4] == "contract.work.consult"
-                and delegation[5] == "WORK_ITEM"
-                and delegation[6] == work_item_id
-                and delegation[8] is not None
-                and delegation[9] == "ACTIVE"
-                and delegation[11] is None
-                and delegation[7] <= now < delegation[8]
+        if "CONSULTANT" in roles:
+            assignment = repositories.reviews.get_active_contract_work_consultant_assignment(
+                project_id,agreement_id,work_item_id,participant[4],now,
             )
-            delegator_is_active = (
-                delegator is not None and delegator[2] == delegation[2]
-                and delegator[3] == "ACTIVE" and delegator[5] is None
-            )
-            source_grant = repositories.authorization.resolve_query_facts(
-                delegation[2], project_id, "contract.work.consult", now=now,
-            ) if delegation_is_exact and delegator_is_active else None
+            if assignment is not None and assignment[0] != assignment_id:
+                assignment = None
             work_item = repositories.work.get_work_item_for_agreement(
-                project_id, work_item_id, agreement_id,
-            ) if source_grant is not None else None
-            allowed = source_grant is not None and work_item is not None
+                project_id,work_item_id,agreement_id,
+            ) if assignment is not None else None
+            allowed = assignment is not None and work_item is not None
     return QueryAccessFacts(
         participant[0] == "ACTIVE", participant[1] == "ACTIVE",
         participant[2], participant[3], allowed,
@@ -999,6 +1045,8 @@ def build_contract_lifecycle_application(
         CommandDefinition(WORK_VERIFY, WORK_VERIFY, _agreement_lock, verify),
         CommandDefinition(REVIEWER_ASSIGN, REVIEWER_ASSIGN, _agreement_lock, AssignContractWorkReviewer(id_factory,clock)),
         CommandDefinition(REVIEWER_REVOKE, REVIEWER_REVOKE, _agreement_lock, RevokeContractWorkReviewer(clock)),
+        CommandDefinition(CONSULTANT_ASSIGN, CONSULTANT_ASSIGN, _agreement_lock, AssignContractWorkConsultant(id_factory,clock)),
+        CommandDefinition(CONSULTANT_REVOKE, CONSULTANT_REVOKE, _agreement_lock, RevokeContractWorkConsultant(clock)),
         CommandDefinition(WORK_ACCEPT, WORK_ACCEPT, _agreement_lock, accept),
         CommandDefinition(WORK_RECOGNIZE, WORK_RECOGNIZE, _agreement_lock, recognize),
         CommandDefinition(OBLIGATION_CREATE, OBLIGATION_CREATE, _version_lock, CreateCompensationObligation()),
