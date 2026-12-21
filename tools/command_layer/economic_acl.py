@@ -98,7 +98,7 @@ def load_economic_acl_manifest(
         combined.append(runtime_item)
 
     unknown_extension_approvals = {
-        key for key in approved if key[0] not in base_grants and key not in matched_extension_approvals
+        key for key in approved if key not in base_grants and key not in matched_extension_approvals
     }
     if unknown_extension_approvals:
         raise ValueError("canonical ACL approval register references an unknown extension grant")
