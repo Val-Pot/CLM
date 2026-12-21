@@ -59,5 +59,7 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.mcp.test_mcp_application_composition -v
       - name: Validate MCP authentication spoofing guardrails
         run: PYTHONPATH=. python -m unittest tests.mcp.test_mcp_auth_spoofing tests.mcp.test_mcp_auth_boundary -v
+      - name: Validate SQLite identity mapping resolver
+        run: PYTHONPATH=. python -m unittest tests.mcp.test_sqlite_identity_mapping -v
       - name: Validate economic ACL matrix coverage and deny-by-default policy
         run: PYTHONPATH=. python -m unittest tests.acl.test_seed_matrix tests.acl.test_role_permission_resolver tests.acl.test_acl_complete_grant_resolution tests.acl.test_sqlite_role_assignment_reader tests.acl.test_sqlite_economic_authorization_runtime tests.acl.test_economic_acl_publication_contract -v

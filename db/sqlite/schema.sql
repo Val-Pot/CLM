@@ -15,6 +15,30 @@ CREATE TABLE IF NOT EXISTS users (
   PRIMARY KEY (user_id)
 );
 
+CREATE TABLE IF NOT EXISTS external_identity_mappings (
+  identity_mapping_id BLOB NOT NULL CHECK (typeof(identity_mapping_id)='blob' AND length(identity_mapping_id)=16),
+  issuer TEXT COLLATE BINARY NOT NULL CHECK (length(issuer) BETWEEN 1 AND 2048),
+  subject TEXT COLLATE BINARY NOT NULL CHECK (length(subject) BETWEEN 1 AND 2048),
+  user_id BLOB NOT NULL CHECK (typeof(user_id)='blob' AND length(user_id)=16),
+  status TEXT COLLATE BINARY NOT NULL CHECK (status IN ('ACTIVE','DISABLED')),
+  created_at TEXT NOT NULL CHECK (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  created_by_user_id BLOB CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
+  disabled_at TEXT CHECK (disabled_at IS NULL OR (length(disabled_at)=27 AND disabled_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z')),
+  disabled_by_user_id BLOB CHECK (disabled_by_user_id IS NULL OR (typeof(disabled_by_user_id)='blob' AND length(disabled_by_user_id)=16)),
+  PRIMARY KEY (identity_mapping_id),
+  UNIQUE (issuer, subject),
+  FOREIGN KEY (user_id) REFERENCES users(user_id),
+  FOREIGN KEY (created_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY (disabled_by_user_id) REFERENCES users(user_id),
+  CHECK (
+    (status='ACTIVE' AND disabled_at IS NULL AND disabled_by_user_id IS NULL)
+    OR
+    (status='DISABLED' AND disabled_at IS NOT NULL AND disabled_by_user_id IS NOT NULL)
+  )
+);
+CREATE INDEX IF NOT EXISTS ix_external_identity_mappings_user
+  ON external_identity_mappings(user_id);
+
 CREATE TABLE IF NOT EXISTS workspaces (
   workspace_id BLOB NOT NULL CHECK (workspace_id IS NULL OR (typeof(workspace_id)='blob' AND length(workspace_id)=16)),
   name TEXT NOT NULL CHECK (name IS NULL OR length(name)<=200),
