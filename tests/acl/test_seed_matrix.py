@@ -99,7 +99,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_preserves_exact_founder_approved_grant_register(self):
         approved = self.manifest["approval_policy"]["approved_grants"]
-        self.assertEqual(len(approved), 30)
+        self.assertEqual(len(approved), 36)
         self.assertIn({
             "permission_code": "evidence.view",
             "role_code": "CONTRIBUTOR",
@@ -110,6 +110,18 @@ class ACLSeedMatrixTests(unittest.TestCase):
             row["decision"] == "FOUNDER-ACL-APPROVAL-2026-12-21"
             for row in approved if row["permission_code"] != "evidence.view"
         ))
+
+    def test_project_onboarding_grants_are_approved_for_founder_and_project_admin(self):
+        expected = {
+            (permission, role, "AUTO")
+            for permission in ("project.view", "project.participant.manage", "project.role.assign")
+            for role in ("FOUNDER", "PROJECT_ADMIN")
+        }
+        actual = {
+            (row["permission_code"], row["role_code"], row["grant_type"])
+            for row in self.manifest["approval_policy"]["approved_grants"]
+        }
+        self.assertTrue(expected.issubset(actual))
 
     def test_manifest_role_assignment_allowlists(self):
         self.assertEqual(self.manifest["role_assignment_allowlists"]["FOUNDER"], [
@@ -150,9 +162,9 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_pending_mapping_counts_are_separated(self):
         policy = self.manifest["approval_policy"]
-        self.assertEqual(policy["pending_mapping_count"], 158)
-        self.assertEqual(policy["candidate_base_seed_mapping_count"], 41)
-        self.assertEqual(policy["candidate_explicit_mapping_count"], 117)
+        self.assertEqual(policy["pending_mapping_count"], 152)
+        self.assertEqual(policy["candidate_base_seed_mapping_count"], 37)
+        self.assertEqual(policy["candidate_explicit_mapping_count"], 115)
 
     def test_validator_rejects_seed_generation_enablement(self):
         manifest = copy.deepcopy(self.manifest)
