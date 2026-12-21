@@ -37,10 +37,10 @@ class ACLSeedMatrixTests(unittest.TestCase):
         self.assertEqual(grants, {"project.view"})
 
     def test_consultant_has_no_base_grants(self):
-        self.assertFalse(any(row["role_6"] in {"AUTO", "OWN"} for row in self.rows))
+        self.assertFalse(any(row["role_7"] in {"AUTO", "OWN"} for row in self.rows))
 
     def test_platform_operator_has_no_business_grants(self):
-        self.assertTrue(all(row["role_7"] == "—" for row in self.rows))
+        self.assertTrue(all(row["role_8"] == "—" for row in self.rows))
 
     def test_workspace_and_project_scope_are_not_crossed(self):
         for row in self.rows:
@@ -65,18 +65,18 @@ class ACLSeedMatrixTests(unittest.TestCase):
         self.assertFalse(any(row["role_1"] == "OWN" for row in self.rows))
 
     def test_contributor_evidence_view_is_own(self):
-        self.assertEqual(self.by_code["evidence.view"]["role_3"], "OWN")
+        self.assertEqual(self.by_code["evidence.view"]["role_4"], "OWN")
 
     def test_observer_work_log_project_read_is_explicit(self):
-        self.assertEqual(self.by_code["work_log.view_project"]["role_5"], "EXPLICIT")
+        self.assertEqual(self.by_code["work_log.view_project"]["role_6"], "EXPLICIT")
 
     def test_conditional_project_wide_reads_are_explicit(self):
         expected = {
-            "contribution_input.view_project": (4, 5),
-            "measurement.view": (4, 5),
-            "ledger.view_project": (4, 5),
-            "project.decision.view": (3, 4, 5),
-            "governance.decision.view": (3, 4, 5),
+            "contribution_input.view_project": (5, 6),
+            "measurement.view": (5, 6),
+            "ledger.view_project": (5, 6),
+            "project.decision.view": (4, 5, 6),
+            "governance.decision.view": (4, 5, 6),
         }
         for code, role_indices in expected.items():
             for role_index in role_indices:
@@ -113,12 +113,16 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_role_assignment_allowlists(self):
         self.assertEqual(self.manifest["role_assignment_allowlists"]["FOUNDER"], [
-            "PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"
+            "PROJECT_MANAGER", "PROJECT_ADMIN", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"
         ])
         self.assertEqual(self.manifest["role_assignment_allowlists"]["PROJECT_MANAGER"], [
             "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"
         ])
+        self.assertEqual(self.manifest["role_assignment_allowlists"]["PROJECT_ADMIN"], [
+            "PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"
+        ])
         self.assertNotIn("FOUNDER", self.manifest["role_assignment_allowlists"]["FOUNDER"])
+        self.assertNotIn("PROJECT_ADMIN", self.manifest["role_assignment_allowlists"]["PROJECT_ADMIN"])
 
     def test_manifest_delegation_is_single_permission_allowlist(self):
         self.assertEqual(self.manifest["delegation"]["transferable_permission_codes"], [

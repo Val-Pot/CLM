@@ -15,6 +15,7 @@ ROLE_COLUMNS = (
     "Workspace Administrator",
     "Founder",
     "Project Manager",
+    "Project Admin",
     "Contributor",
     "Reviewer",
     "Observer",
@@ -25,6 +26,7 @@ ROLE_CODES = {
     "WORKSPACE_ADMINISTRATOR",
     "FOUNDER",
     "PROJECT_MANAGER",
+    "PROJECT_ADMIN",
     "CONTRIBUTOR",
     "REVIEWER",
     "OBSERVER",
@@ -68,13 +70,13 @@ def parse_matrix(source: str) -> list[dict[str, str]]:
         # separator after the rationale cell.
         if len(tail) < 9:
             raise ValueError(f"Malformed permission row: {line}")
-        role_values = tail[:8]
-        if len(role_values) != 8:
+        role_values = tail[:9]
+        if len(role_values) != 9:
             raise ValueError(f"Expected 8 role/principal cells: {line}")
         rows.append({
             "code": match.group("code"),
             "scope": match.group("scope"),
-            **{f"role_{i}": role_values[i] for i in range(8)},
+            **{f"role_{i}": role_values[i] for i in range(9)},
         })
     return rows
 
@@ -137,11 +139,12 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
         0: "WORKSPACE_ADMINISTRATOR",
         1: "FOUNDER",
         2: "PROJECT_MANAGER",
-        3: "CONTRIBUTOR",
-        4: "REVIEWER",
-        5: "OBSERVER",
-        6: "CONSULTANT",
-        7: "PLATFORM_OPERATOR",
+        3: "PROJECT_ADMIN",
+        4: "CONTRIBUTOR",
+        5: "REVIEWER",
+        6: "OBSERVER",
+        7: "CONSULTANT",
+        8: "PLATFORM_OPERATOR",
     }
     candidate_count = 0
     candidate_base_count = 0
@@ -241,12 +244,13 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
         errors.append("approval_policy.approved_grants does not match approved role mappings")
 
     role_codes = manifest.get("role_codes", {})
-    if not isinstance(role_codes, dict) or set(role_codes.get("workspace_roles", [])) != {"WORKSPACE_ADMINISTRATOR"} or set(role_codes.get("project_roles", [])) != {"FOUNDER", "PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"} or set(role_codes.get("technical_principals", [])) != {"PLATFORM_OPERATOR"}:
+    if not isinstance(role_codes, dict) or set(role_codes.get("workspace_roles", [])) != {"WORKSPACE_ADMINISTRATOR"} or set(role_codes.get("project_roles", [])) != {"FOUNDER", "PROJECT_MANAGER", "PROJECT_ADMIN", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"} or set(role_codes.get("technical_principals", [])) != {"PLATFORM_OPERATOR"}:
         errors.append("Manifest normative role codes are incomplete or unexpected")
     allowlists = manifest.get("role_assignment_allowlists", {})
     expected_allowlists = {
-        "FOUNDER": ["PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"],
+        "FOUNDER": ["PROJECT_MANAGER", "PROJECT_ADMIN", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"],
         "PROJECT_MANAGER": ["CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"],
+        "PROJECT_ADMIN": ["PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"],
         "REVIEWER": [], "CONTRIBUTOR": [], "OBSERVER": [], "CONSULTANT": [],
     }
     if allowlists != expected_allowlists:
@@ -331,7 +335,7 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
         )
 
     for row in rows:
-        for i in range(8):
+        for i in range(9):
             value = row[f"role_{i}"]
             if value not in CELL_VALUES:
                 errors.append(f"{row['code']}: invalid cell value {value!r}")
@@ -339,7 +343,7 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
         ws_value = row["role_0"]
         if row["scope"] == "PROJECT" and ws_value != "—":
             errors.append(f"{row['code']}: Workspace Administrator cannot receive a Project-scope grant")
-        for i in range(1, 7):
+        for i in range(1, 8):
             value = row[f"role_{i}"]
             if row["scope"] == "WORKSPACE" and value != "—":
                 errors.append(f"{row['code']}: ProjectRole column {i} cannot receive a Workspace-scope grant")
@@ -350,10 +354,10 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
                 errors.append("audit.view/BOTH must never be a base AUTO/OWN grant")
 
     # Platform Operator is column 7; it is a technical principal, not a role.
-    if any(row["role_7"] != "—" for row in rows):
+    if any(row["role_8"] != "—" for row in rows):
         errors.append("Platform Operator has a business grant in the matrix")
     # Consultant is column 6 and receives no base grants.
-    if any(row["role_6"] in {"AUTO", "OWN"} for row in rows):
+    if any(row["role_7"] in {"AUTO", "OWN"} for row in rows):
         errors.append("Consultant has an AUTO/OWN base grant")
     # PM is column 2: project.view is the only base grant.
     pm_base = {
@@ -367,19 +371,19 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
         errors.append("Founder inherits OWN grants; require Contributor role or explicit grant")
     # Approved CON-01: Contributor receives OWN evidence.view, guarded at runtime by owner/parent/project/membership checks.
     evidence_view = by_code.get("evidence.view")
-    if evidence_view and evidence_view["role_3"] != "OWN":
+    if evidence_view and evidence_view["role_4"] != "OWN":
         errors.append("evidence.view must grant Contributor OWN per approved CON-01")
     # Access Model requires explicit work_log.view_project for Observer.
     observer_worklog = by_code.get("work_log.view_project")
-    if observer_worklog and observer_worklog["role_5"] != "EXPLICIT":
+    if observer_worklog and observer_worklog["role_6"] != "EXPLICIT":
         errors.append("Observer work_log.view_project must be EXPLICIT per Access Model")
     # Access Model role table marks these project-wide reads as conditional.
     conditional_reads = {
-        "contribution_input.view_project": (4, 5),
-        "measurement.view": (4, 5),
-        "ledger.view_project": (4, 5),
-        "project.decision.view": (3, 4, 5),
-        "governance.decision.view": (3, 4, 5),
+        "contribution_input.view_project": (5, 6),
+        "measurement.view": (5, 6),
+        "ledger.view_project": (5, 6),
+        "project.decision.view": (4, 5, 6),
+        "governance.decision.view": (4, 5, 6),
     }
     for code, role_indices in conditional_reads.items():
         row = by_code.get(code)

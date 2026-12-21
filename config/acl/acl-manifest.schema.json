@@ -117,6 +117,7 @@
           "const": [
             "FOUNDER",
             "PROJECT_MANAGER",
+            "PROJECT_ADMIN",
             "CONTRIBUTOR",
             "REVIEWER",
             "OBSERVER",
@@ -161,6 +162,7 @@
                 "WORKSPACE_ADMINISTRATOR",
                 "FOUNDER",
                 "PROJECT_MANAGER",
+                "PROJECT_ADMIN",
                 "CONTRIBUTOR",
                 "REVIEWER",
                 "OBSERVER",
@@ -202,6 +204,7 @@
       "required": [
         "FOUNDER",
         "PROJECT_MANAGER",
+        "PROJECT_ADMIN",
         "REVIEWER",
         "CONTRIBUTOR",
         "OBSERVER",
@@ -211,6 +214,7 @@
         "FOUNDER": {
           "const": [
             "PROJECT_MANAGER",
+            "PROJECT_ADMIN",
             "CONTRIBUTOR",
             "REVIEWER",
             "OBSERVER",
@@ -236,6 +240,15 @@
         },
         "CONSULTANT": {
           "const": []
+        },
+        "PROJECT_ADMIN": {
+          "const": [
+            "PROJECT_MANAGER",
+            "CONTRIBUTOR",
+            "REVIEWER",
+            "OBSERVER",
+            "CONSULTANT"
+          ]
         }
       }
     },
