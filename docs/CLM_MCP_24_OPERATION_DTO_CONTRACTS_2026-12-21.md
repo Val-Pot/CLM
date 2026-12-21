@@ -68,7 +68,7 @@ Queries:
 
 A fixed CI-only MCP adapter now registers the 23 externally describable tools against the three existing CI application surfaces. It uses only fixed operation names, selects the endpoint from the server-owned catalogue, validates the Pydantic input model, converts UUIDv7 fields to Core byte identifiers, dispatches through the existing CommandEndpoint/QueryEndpoint, minimizes the ReadModel through the output field allow-list, and validates the result DTO.
 
-The adapter deliberately does not register `evidence.upload.register`; the trusted UploadReceipt cannot be supplied by a client. The test suite exercises actual SDK discovery, one command dispatch, one query dispatch, trusted actor propagation, byte/UUID conversion, output minimization, and rejection of actor overrides and arbitrary query filters.
+The adapter deliberately does not register `evidence.upload.register`; the trusted UploadReceipt cannot be supplied by a client. The official SDK test now dispatches all 23 registered operations through their fixed endpoint surfaces and validates each candidate output DTO using deterministic endpoint fixtures. It also verifies trusted actor propagation, byte/UUID conversion, output minimization, and rejection of nested/top-level actor overrides and arbitrary query filters.
 
 This is still a CI-only reference. Before any operation can be approved for production, its adapter must:
 1. map the exact fixed operation to the correct CommandEndpoint or QueryEndpoint;
@@ -82,7 +82,7 @@ This is still a CI-only reference. Before any operation can be approved for prod
 Specific unresolved points:
 - `evidence.upload.register` needs a server-side staged-upload capability resolver; the raw receipt is not a public input.
 - `project.decision.list` binary UUID values are now converted by the CI adapter; production serializer parity still needs provider/runtime acceptance.
-- Only representative command/query dispatch is exercised by the new adapter fixture. Each of the 23 operations still needs operation-specific Core success, denial-before-handler, cross-Project, inactive membership, candidate ACL and output-field visibility tests.
+- All 23 adapter routes and output mappings are exercised with deterministic fake endpoints. This is not yet a real SQLite Core MCP E2E for all 23 operations. Each operation still needs combined MCP-to-real-Core success and denial-before-handler, cross-Project, inactive membership, candidate ACL and output-field visibility tests. Existing per-operation Core contract tests remain separate evidence for the business handlers.
 - Provider-backed token verification and external identity mapping remain injected adapters; the deterministic test verifier is not a production identity provider.
 
 ## 5. Exposure decision
@@ -120,6 +120,7 @@ Implementation:
 
 Tests:
 - `tests/mcp/test_mcp_catalog_business_server.py` uses the official MCP SDK over Streamable HTTP.
-- It verifies exact 23-tool discovery, upload-tool exclusion, command/query endpoint separation, trusted actor propagation, UUID conversion, minimized ProjectDecision output, and rejection of actor override and arbitrary query filters.
+- It verifies exact 23-tool discovery, upload-tool exclusion, dispatch of all 23 operations to the fixed CommandEndpoint/QueryEndpoint surface, candidate output DTO validation for every route, trusted actor propagation, UUID conversion, minimized ProjectDecision output, and rejection of nested/top-level actor overrides and arbitrary query filters.
+- `docs/mcp_operation_inventory.json` records the distinction between adapter-level fixture coverage and real SQLite Core integration; it does not claim production exposure or exhaustive MCP-to-Core security coverage.
 
 The adapter is not a production runtime. The catalogue remains `approved=0`, `blocked=24`, with an empty production allow-list.
