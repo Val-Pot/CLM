@@ -192,5 +192,108 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
                          Decimal("1000.00"))
 
 
+
+    def _create_obligation_and_income(self, *, event_currency="TST"):
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=self.obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="1000.00",
+        ))
+        event_id = uid(120)
+        self.run_uow(lambda r: r.record_income_event(
+            event_id=event_id, project_id=self.project,
+            currency=event_currency, income_amount="600.00",
+            eligible_expenses="100.00", occurred_at=self.now,
+            source_reference="GUARDRAIL-INCOME", actor_user_id=self.founder_user,
+        ))
+        return event_id
+
+    def test_currency_mismatch_between_income_and_obligation_is_rejected_by_sqlite(self):
+        event_id = self._create_obligation_and_income(event_currency="EUR")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.run_uow(lambda r: r.allocate_income_event(
+                allocation_id=uid(121), event_id=event_id,
+                obligation_id=self.obligation, rate="0.50",
+            ))
+        self.db.rollback()
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM repayment_allocations").fetchone()[0], 0)
+        self.assertEqual(self.run_uow(lambda r: r.get_balance(self.obligation))["paid"], Decimal("0.00"))
+
+    def test_cross_project_income_cannot_be_allocated_to_obligation(self):
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=self.obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="1000.00",
+        ))
+        other_workspace, other_project = uid(122), uid(123)
+        self.db.execute(
+            "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+            (other_workspace, "Other project", "ACTIVE", self.now),
+        )
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (other_project, other_workspace, "Other project", "ACTIVE", self.now),
+        )
+        self.db.commit()
+        other_event = uid(124)
+        self.run_uow(lambda r: r.record_income_event(
+            event_id=other_event, project_id=other_project, currency="TST",
+            income_amount="600.00", eligible_expenses="100.00",
+            occurred_at=self.now, source_reference="OTHER-PROJECT-INCOME",
+            actor_user_id=self.founder_user,
+        ))
+        with self.assertRaises(CommandError):
+            self.run_uow(lambda r: r.allocate_income_event(
+                allocation_id=uid(125), event_id=other_event,
+                obligation_id=self.obligation, rate="0.50",
+            ))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM repayment_allocations").fetchone()[0], 0)
+
+    def test_settlement_confirmation_requires_the_actual_matching_party_identity(self):
+        self._create_obligation_and_income()
+        allocation_id, settlement_id = uid(126), uid(127)
+        def create(r):
+            r.allocate_income_event(
+                allocation_id=allocation_id, event_id=uid(120),
+                obligation_id=self.obligation, rate="0.50",
+            )
+            r.create_settlement(settlement_id=settlement_id, allocation_id=allocation_id)
+        self.run_uow(create)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.run_uow(lambda r: r.confirm_settlement(
+                settlement_id=settlement_id, party_role="FOUNDER",
+                actor_user_id=self.executor_user, confirmed_at=self.now,
+            ))
+        self.db.rollback()
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM settlement_confirmations WHERE settlement_id=?",
+            (settlement_id,),
+        ).fetchone()[0], 0)
+        self.assertEqual(self.run_uow(lambda r: r.get_balance(self.obligation))["paid"], Decimal("0.00"))
+
+    def test_confirmation_records_are_append_only(self):
+        self._create_obligation_and_income()
+        allocation_id, settlement_id = uid(128), uid(129)
+        def create(r):
+            r.allocate_income_event(
+                allocation_id=allocation_id, event_id=uid(120),
+                obligation_id=self.obligation, rate="0.50",
+            )
+            r.create_settlement(settlement_id=settlement_id, allocation_id=allocation_id)
+            r.confirm_settlement(
+                settlement_id=settlement_id, party_role="FOUNDER",
+                actor_user_id=self.founder_user, confirmed_at=self.now,
+            )
+        self.run_uow(create)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "UPDATE settlement_confirmations SET confirmed_at=? WHERE settlement_id=?",
+                ("2026-12-21T09:00:00.000000Z", settlement_id),
+            )
+        self.db.rollback()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("DELETE FROM settlement_confirmations WHERE settlement_id=?", (settlement_id,))
+        self.db.rollback()
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
