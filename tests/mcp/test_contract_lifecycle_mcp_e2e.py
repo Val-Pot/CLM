@@ -85,6 +85,7 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
         agreement = str(uuid.UUID(bytes=self.fixture.agreement))
         version = str(uuid.UUID(bytes=self.fixture.version))
         work_item = str(uuid.UUID(bytes=self.fixture.work_item))
+        work_item_two = str(uuid.UUID(bytes=self.fixture.work_item_two))
         obligation = str(uuid.UUID(bytes=self.fixture.obligation))
         async with AsyncExitStack() as stack:
             founder = await stack.enter_async_context(self.client("founder"))
@@ -143,14 +144,16 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(summary["data"]["status"], "ACTIVE")
             self.assertEqual(summary["data"]["version_status"], "PUBLISHED")
 
-            await call(founder, "clm.work_item.create", {
-                "agreement_id": agreement, "agreement_version_id": version,
-                "work_item_id": work_item, "title": "Two work products",
-                "description": "Complete two distinct deliverables",
-            })
+            work_item_ids = (work_item, work_item_two)
+            for index, work_item_id in enumerate(work_item_ids):
+                await call(founder, "clm.work_item.create", {
+                    "agreement_id": agreement, "agreement_version_id": version,
+                    "work_item_id": work_item_id, "title": f"Work item {index + 1}",
+                    "description": f"Separate accepted deliverable {index + 1}",
+                })
             for index, input_id in enumerate(self.fixture.inputs):
                 await call(executor, "clm.work_log.record", {
-                    "agreement_id": agreement, "work_item_id": work_item,
+                    "agreement_id": agreement, "work_item_id": work_item_ids[index],
                     "work_log_id": str(uuid.UUID(bytes=uid(50 + index))),
                     "contribution_input_id": str(uuid.UUID(bytes=input_id)),
                     "started_at": "2026-12-20T10:00:00.000000Z",
@@ -176,11 +179,18 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                     for input_id in self.fixture.inputs
                 ],
             })
-            await call(founder, "clm.work_item.complete", {
-                "agreement_id": agreement, "work_item_id": work_item,
-            })
+            for work_item_id in work_item_ids:
+                await call(founder, "clm.work_item.complete", {
+                    "agreement_id": agreement, "work_item_id": work_item_id,
+                })
             work = await call(executor, "clm.work.list", {"agreement_id": agreement}, query=True)
-            self.assertEqual(work["work_items"][0]["work_log_count"], 2)
+            self.assertEqual(len(work["work_items"]), 2)
+            self.assertEqual(
+                [item["work_log_count"] for item in work["work_items"]],
+                [1, 1],
+            )
+            self.assertTrue(all(item["status"] == "COMPLETED"
+                                for item in work["work_items"]))
             await call(founder, "clm.compensation.create_obligation", {
                 "agreement_id": agreement, "agreement_version_id": version,
                 "obligation_id": obligation,

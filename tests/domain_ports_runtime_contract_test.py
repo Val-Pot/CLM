@@ -118,6 +118,7 @@ class DomainRepositoryPortTests(unittest.TestCase):
             "lifecycle_queries.py",
             "measurement_evidence.py",
             "project_decision_application.py",
+            "project_lifecycle_application.py",
         )
         forbidden = (".execute(", ".executemany(", ".fetch_one(", ".fetch_all(")
         for filename in modules:

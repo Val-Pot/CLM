@@ -284,3 +284,12 @@ The previously recorded D-01 visibility rule is now implemented in the SQLite CI
 - The returned projection includes lifecycle, scope, validity, reason and actor fields needed to understand the delegation record. It does not expose unrelated Project data.
 
 Contract tests cover delegator/delegate visibility, unrelated-user denial, explicit project-wide visibility, Project isolation, detail lookup and absence of mutation methods on the read repository. No ACL grant was approved or activated by this tranche. This remains SQLite CI reference work only; no production transport allow-list or MySQL work is included.
+
+
+## 23. Delegation Query repository composition — 2026-12-21
+
+The Delegation list/detail access policy no longer constructs the concrete SQLite repository bundle. Its composition root now receives an explicit read repository bundle factory and uses that same port composition for the pre-dispatch access-facts read. Query handlers continue to receive the read bundle through the QueryDispatcher. This keeps the policy module independent of a particular persistence adapter while preserving its separate read-only session boundary.
+
+The contract suite verifies that the injected factory is actually used for access checks and that the application module does not import the SQLite adapter. The SQL-free application boundary audit also includes Project lifecycle orchestration. The read adapter remains the only layer that owns the Delegation SQL and exposes no mutation methods through its read repository.
+
+No visibility rule, ACL approval, seed state, command behavior or transport exposure changes in this tranche. This is SQLite CI reference work only; no MySQL work is included.
