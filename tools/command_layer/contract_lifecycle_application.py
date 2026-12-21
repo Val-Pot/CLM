@@ -810,7 +810,11 @@ def _contract_work_list(repo, actor, project_id, filters):
     party = repo.agreements.get_actor_party_query_access(
         project_id, filters["agreement_id"], actor.actor_user_id,
     )
-    if party is None:
+    participant = repo.memberships.get_query_membership_facts(project_id, actor.actor_user_id)
+    roles = {row[0] for row in repo.memberships.list_active_project_roles(
+        participant[4], filters.get("_now", "9999-12-31T23:59:59.999999Z"),
+    )} if participant is not None else set()
+    if party is None and "REVIEWER" in roles:
         reviewer = repo.reviews.get_active_reviewer_participant(project_id, actor.actor_user_id)
         assignments = repo.reviews.list_active_contract_work_reviewer_assignments(
             project_id, filters["agreement_id"], reviewer[0], filters.get("_now", "9999-12-31T23:59:59.999999Z"),
@@ -821,7 +825,7 @@ def _contract_work_list(repo, actor, project_id, filters):
                                                 "description": row[2],
                                                 "assignment_id": row[3].hex()}
                                                for row in assignments]})
-    participant_id = party[5] if party[4] == "EXECUTOR" else None
+    participant_id = party[5] if party is not None and party[4] == "EXECUTOR" else None
     rows = repo.work.list_work_items(project_id, filters, participant_id=participant_id)
     return ReadModel({"agreement_id": filters["agreement_id"].hex(),
                       "work_items": [{"work_item_id": row[0].hex(), "title": row[1],
