@@ -60,6 +60,13 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.db.execute("""INSERT INTO project_participants
                 (project_participant_id,project_id,user_id,status,joined_at,left_at)
                 VALUES(?,?,?,'ACTIVE',?,NULL)""", (pp, self.project, user, NOW))
+        founder_role_id, founder_assignment_id = uid(8), uid(9)
+        self.db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'FOUNDER','Founder')",
+                        (founder_role_id,))
+        self.db.execute("""INSERT INTO project_role_assignments
+            (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+            VALUES(?,?,?,?,NULL,?)""",
+            (founder_assignment_id,self.founder_pp,founder_role_id,NOW,self.founder_user))
         self.db.execute("INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,'ACTIVE')",
                         (self.contribution_type, "CONTRACT_WORK", "Contract work"))
         self.inputs = (uid(20), uid(21))
