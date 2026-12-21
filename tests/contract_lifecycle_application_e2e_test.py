@@ -495,6 +495,12 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             }),ActorContext(consultant_user),
         )
         self.assertEqual(visible.data["work_item"]["work_item_id"],self.work_item.hex())
+        with self.assertRaises(CommandError):
+            self.founder(CONSULTANT_ASSIGN,{
+                "agreement_id":self.agreement,"work_item_id":self.work_item,
+                "consultant_project_participant_id":consultant_pp,
+                "valid_until":"2026-12-23T12:00:00.000000Z","reason":"Duplicate active assignment",
+            })
         self.db.execute(
             "UPDATE contract_work_consultant_assignments SET valid_until=? WHERE assignment_id=?",
             ("2026-12-19T12:00:00.000000Z",assignment_id),
@@ -506,15 +512,27 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                     "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":assignment_id,
                 }),ActorContext(consultant_user),
             )
-        self.db.execute(
-            "UPDATE contract_work_consultant_assignments SET valid_until=? WHERE assignment_id=?",
-            ("2026-12-22T12:00:00.000000Z",assignment_id),
-        )
-        self.db.commit()
+        replacement=self.founder(CONSULTANT_ASSIGN,{
+            "agreement_id":self.agreement,"work_item_id":self.work_item,
+            "consultant_project_participant_id":consultant_pp,
+            "valid_until":"2026-12-23T12:00:00.000000Z","reason":"Renew after expiry",
+        }).object_id
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(
                 QueryRequest("contract.work.consult",self.project,{
-                    "agreement_id":self.agreement,"work_item_id":self.inputs[0],"assignment_id":assignment_id,
+                    "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":assignment_id,
+                }),ActorContext(consultant_user),
+            )
+        replacement_visible=self.app.query_endpoint.handle(
+            QueryRequest("contract.work.consult",self.project,{
+                "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":replacement,
+            }),ActorContext(consultant_user),
+        )
+        self.assertEqual(replacement_visible.data["work_item"]["work_item_id"],self.work_item.hex())
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.consult",self.project,{
+                    "agreement_id":self.agreement,"work_item_id":self.inputs[0],"assignment_id":replacement,
                 }),ActorContext(consultant_user),
             )
         for query_name,filters in (
@@ -525,12 +543,12 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             with self.assertRaises(CommandError):
                 self.app.query_endpoint.handle(QueryRequest(query_name,self.project,filters),ActorContext(consultant_user))
         self.founder(CONSULTANT_REVOKE,{
-            "agreement_id":self.agreement,"assignment_id":assignment_id,"reason":"Review complete",
+            "agreement_id":self.agreement,"assignment_id":replacement,"reason":"Review complete",
         })
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(
                 QueryRequest("contract.work.consult",self.project,{
-                    "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":assignment_id,
+                    "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":replacement,
                 }),ActorContext(consultant_user),
             )
 
