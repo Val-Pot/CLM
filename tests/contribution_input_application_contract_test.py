@@ -113,6 +113,12 @@ class ContributionInputApplicationTests(unittest.TestCase):
             (("Project", PROJECT), ("ContributionInput", INPUT)),
         )
 
+    def test_invalid_rule_assignment_target_is_rejected_before_locking(self):
+        definition = self.app.command_registry.get(ASSIGN_RULE)
+        with self.assertRaises(CommandError) as failure:
+            definition.lock_plan_resolver({}, self.actor, PROJECT)
+        self.assertEqual(failure.exception.code, "INVALID_REQUEST")
+
     def test_query_access_is_checked_before_read_model_sql(self):
         from tools.command_layer.query import QueryRequest
         with self.assertRaises(CommandError) as failure:
