@@ -1,6 +1,7 @@
 """Contracts for domain repository ports and explicit application runtime assembly."""
 import unittest
 from contextlib import contextmanager
+from pathlib import Path
 
 from tools.command_layer.domain_ports import PORT_CATALOGUE, RepositoryBundleFactory
 from tools.command_layer.runtime import (
@@ -94,6 +95,32 @@ class DomainRepositoryPortTests(unittest.TestCase):
         self.assertNotIn("mysql.connector", source)
         self.assertNotIn("def execute(", source)
         self.assertNotIn("def executemany(", source)
+
+    def test_application_handlers_and_queries_do_not_issue_sql_directly(self):
+        root = Path(__file__).resolve().parents[1]
+        modules = (
+            "agreement_draft_application.py",
+            "clm_contribution_lifecycle_application.py",
+            "contract_lifecycle_application.py",
+            "contribution_input.py",
+            "contribution_input_application.py",
+            "contribution_input_query.py",
+            "contribution_input_rule_assignment.py",
+            "contribution_recognition.py",
+            "contribution_review.py",
+            "evidence.py",
+            "evidence_registration.py",
+            "evidence_upload.py",
+            "ledger_posting.py",
+            "lifecycle_queries.py",
+            "measurement_evidence.py",
+            "project_decision_application.py",
+        )
+        forbidden = (".execute(", ".executemany(", ".fetch_one(", ".fetch_all(")
+        for filename in modules:
+            source = (root / "tools" / "command_layer" / filename).read_text(encoding="utf-8")
+            for marker in forbidden:
+                self.assertNotIn(marker, source, f"{filename} must use domain repository ports instead of {marker}")
 
 
 class ApplicationRuntimeContractTests(unittest.TestCase):
