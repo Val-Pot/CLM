@@ -107,9 +107,10 @@ def write_project_decision_audit(context, decision_id, *, audit_event_id_factory
 
 
 class AcknowledgeProjectDecision:
-    def __init__(self, *, clock, audit_event_id_factory):
-        if not callable(clock) or not callable(audit_event_id_factory):
-            raise ValueError("clock and audit_event_id_factory are required")
+    def __init__(self, *, id_factory, clock, audit_event_id_factory):
+        if not callable(id_factory) or not callable(clock) or not callable(audit_event_id_factory):
+            raise ValueError("id_factory, clock and audit_event_id_factory are required")
+        self._id_factory = id_factory
         self._clock = clock
         self._audit_event_id_factory = audit_event_id_factory
 
@@ -146,6 +147,18 @@ class AcknowledgeProjectDecision:
         )
         if changed != 1:
             raise CommandError("STATE_CONFLICT", "acknowledgement state changed before update")
+        previous = repo.get_latest_response_event(context.project_id, row_id)
+        repo.append_response_event({
+            "id": canonical_uuid_bytes(self._id_factory()),
+            "project_id": context.project_id,
+            "decision_id": row[1],
+            "participant_row_id": row_id,
+            "outcome": outcome,
+            "comment": comment,
+            "responded_by_user_id": context.actor.actor_user_id,
+            "occurred_at": occurred_at,
+            "supersedes_response_id": previous[0] if previous else None,
+        })
         _append_project_decision_audit(
             context, action_code=("PROJECT_DECISION_ACKNOWLEDGED" if outcome == "ACKNOWLEDGED"
                                   else "PROJECT_DECISION_DISAGREED"),
@@ -309,7 +322,7 @@ def build_project_decision_ci_application(
 
     handler = CreateProjectDecision(id_factory=id_factory, clock=clock)
     acknowledgement_handler = AcknowledgeProjectDecision(
-        clock=clock, audit_event_id_factory=audit_event_id_factory,
+        id_factory=id_factory, clock=clock, audit_event_id_factory=audit_event_id_factory,
     )
     supersession_handler = SupersedeProjectDecision(
         id_factory=id_factory, clock=clock, audit_event_id_factory=audit_event_id_factory,
