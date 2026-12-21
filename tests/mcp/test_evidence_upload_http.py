@@ -72,8 +72,6 @@ class EvidenceUploadHTTPTests(unittest.IsolatedAsyncioTestCase):
             register=self.fixture.register_receipt,
         )
         mount_evidence_upload_http_routes(self.app, adapter)
-        self.lifespan = self.app.router.lifespan_context(self.app)
-        await self.lifespan.__aenter__()
         self.client = httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=self.app),
             base_url="http://test",
@@ -82,7 +80,6 @@ class EvidenceUploadHTTPTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.client.aclose()
-        await self.lifespan.__aexit__(None, None, None)
         self.fixture.tearDown()
 
     def auth(self, token="alice"):
