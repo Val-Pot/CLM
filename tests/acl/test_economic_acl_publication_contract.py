@@ -3,7 +3,7 @@ import json
 import unittest
 from pathlib import Path
 
-from tools.command_layer.core import ActorContext
+from tools.command_layer.core import ActorContext, CommandError
 from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, RoleAssignment
 from tools.command_layer.query import QueryAccessFacts, QueryAccessGuard
 from tools.mcp_server.contract_business_server import (
@@ -144,7 +144,7 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         ]
         for facts in denied_facts:
             with self.subTest(facts=facts):
-                with self.assertRaises(Exception):
+                with self.assertRaises(CommandError):
                     guard.require(actor, project_id, facts)
 
 
