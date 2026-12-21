@@ -12,6 +12,11 @@ from .contribution_input import (
     CreateContributionInputForSelf,
     write_contribution_input_audit,
 )
+from .contribution_input_rule_assignment import (
+    AssignContributionInputRule,
+    ContributionInputRuleAssigned,
+    write_contribution_input_rule_assignment_audit,
+)
 from .contribution_input_query import (
     read_own_contribution_inputs,
     read_project_contribution_inputs,
@@ -24,6 +29,7 @@ from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 OWN_QUERY = "contribution_input.list_own"
 PROJECT_QUERY = "contribution_input.list_project"
 CREATE_OWN = "contribution_input.create_own"
+ASSIGN_RULE = "contribution_input.assign_rule"
 
 
 def build_contribution_input_ci_application(
@@ -37,7 +43,7 @@ def build_contribution_input_ci_application(
     id_factory,
     clock,
 ) -> CIApplication:
-    """Compose create-own and read-own/read-project operations.
+    """Compose create-own, assign-rule and read-own/read-project operations.
 
     authorization_resolver is the existing command-layer trusted resolver.
     query_access_resolver(actor, project_id, permission_code) must resolve
@@ -55,8 +61,20 @@ def build_contribution_input_ci_application(
         clock=clock,
         repository_bundle_factory=repository_bundle_factory,
     )
+    assign_rule_handler = AssignContributionInputRule(
+        id_factory=id_factory,
+        clock=clock,
+    )
 
     def audit_writer(context, result):
+        if isinstance(result, ContributionInputRuleAssigned):
+            write_contribution_input_rule_assignment_audit(
+                context,
+                result,
+                audit_event_id_factory=audit_event_id_factory,
+                clock=clock,
+            )
+            return
         write_contribution_input_audit(
             context,
             result,
@@ -87,6 +105,15 @@ def build_contribution_input_ci_application(
             )) is not None else None)
         ),
     )
+    assign_rule = CommandDefinition(
+        name=ASSIGN_RULE,
+        permission_code=ASSIGN_RULE,
+        lock_plan_resolver=lambda payload, actor, project_id: LockPlan.build(
+            [project_id],
+            {"ContributionInput": [payload["contribution_input_id"]]},
+        ),
+        handler=assign_rule_handler,
+    )
     queries = (
         QueryDefinition(
             name=OWN_QUERY,
@@ -100,7 +127,7 @@ def build_contribution_input_ci_application(
         ),
     )
     return build_ci_application(
-        command_definitions=(command,),
+        command_definitions=(command, assign_rule),
         query_definitions=queries,
         unit_of_work_factory=unit_of_work_factory,
         read_only_session_factory=read_only_session_factory,
