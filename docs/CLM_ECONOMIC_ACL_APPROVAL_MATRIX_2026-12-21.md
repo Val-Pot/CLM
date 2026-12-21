@@ -151,21 +151,21 @@ For each row, record: decision ID, permission code, role code, scope, grant type
 
 **This PR intentionally makes no authorization changes.** It only records the review matrix.
 
-## 11. Founder approval record
+## 11. Founder approval record — exact selected options
 
-The Founder approved the recommended economic ACL package in the project conversation on 2026-12-21:
+The Founder approved the recommended package on 2026-12-21: **1B, 2B, 3B, 4B, 5D, 6A/A/B, 7C**.
 
-| Decision | Approved model |
+| Choice | Approved rule |
 |---|---|
-| Founder | Full economic lifecycle authority, without impersonating Executor confirmations |
-| Executor / CONTRIBUTOR | Own work registration, own Agreement-version confirmation, own Settlement confirmation |
-| Project Manager | Agreement creation and draft editing only; no automatic economic authority |
-| Verification / acceptance / recognition | Reviewer may verify only an assigned work item; Founder retains acceptance and recognition |
-| Query access | Separate policy per query and role; no blanket project-member financial visibility |
-| Reviewer / Observer / Consultant | Reviewer: assigned reviews only; Observer: no economic access; Consultant: only narrow, explicitly delegated authority |
-| Settlement | Independent Founder and Executor confirmations are both mandatory |
+| **1B — Founder** | Full economic lifecycle authority. The Founder may perform the economic operations but cannot confirm on behalf of the Executor. |
+| **2B — Executor** | May register own work, confirm the Agreement version as its party, inspect own calculation, and confirm receipt of own Settlement. |
+| **3B — Project Manager** | May manage project tasks and participants and create/edit draft Agreements. No economic operations, acceptance, recognition, income, repayment, or settlement confirmation. |
+| **4B — Reviewer** | May verify only work items explicitly assigned to that Reviewer. Founder alone accepts work and recognizes contributions. |
+| **5D — Query access** | Founder: full Agreement view. Executor: own Agreement, own work, own calculations and own Settlements. Project Manager: operational data only, no financial details. Reviewer: assigned review materials only. Observer: general project information only. |
+| **6A/A/B — Role boundaries** | Reviewer: assigned checks only. Observer: no economic access. Consultant: only narrow, explicitly delegated rights for a specific task; no automatic Ledger or Settlement access. |
+| **7C — Settlement** | Two independent confirmations are mandatory: Founder confirms payment; Executor confirms receipt. Neither confirmation can be supplied by the other party or by a Project Manager, Reviewer, Observer, or Consultant. |
 
-Approval is a governance decision, not a claim that all corresponding runtime capabilities have already been implemented.
+These decisions are binding governance requirements for this implementation. They do not imply that a capability is enabled merely because its role/permission mapping has been recorded.
 
 ## 12. Implementation constraints and required proofs
 
