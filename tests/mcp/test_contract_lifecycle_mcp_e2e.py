@@ -17,6 +17,7 @@ from tools.command_layer.core import ActorContext
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.contract_business_application import create_ci_authenticated_contract_business_app
 from tests.contract_lifecycle_application_e2e_test import ContractLifecycleE2ETests, uid
+from tools.command_layer.unified_application import compose_unified_core_application
 
 
 class ContractVerifier:
@@ -46,6 +47,9 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
         self.fixture = ContractLifecycleE2ETests()
         self.fixture.prepare_agreement = False
         self.fixture.setUp()
+        self.unified_application = compose_unified_core_application(
+            applications={"contract_lifecycle": self.fixture.app},
+        )
         self.fixture.grants[self.fixture.founder_user].update({
             AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH,
             REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_VERIFY, WORK_ACCEPT,
@@ -62,8 +66,8 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
     async def client(self, token):
         app = create_ci_authenticated_contract_business_app(
-            command_endpoint=self.fixture.app.command_endpoint,
-            query_endpoint=self.fixture.app.query_endpoint,
+            command_endpoint=self.unified_application.command_endpoint,
+            query_endpoint=self.unified_application.query_endpoint,
             token_verifier=ContractVerifier(),
             identity_resolver=ContractResolver(
                 self.fixture.founder_user, self.fixture.executor_user,
@@ -90,6 +94,26 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
         async with AsyncExitStack() as stack:
             founder = await stack.enter_async_context(self.client("founder"))
             executor = await stack.enter_async_context(self.client("executor"))
+
+            # The MCP adapter must use the newly composed Core dispatcher, not
+            # the component endpoint directly. The complete business scenario
+            # below therefore traverses MCP -> unified dispatcher -> Core UoW
+            # -> the same file-backed SQLite database.
+            self.assertIsNot(self.unified_application.command_endpoint,
+                             self.fixture.app.command_endpoint)
+            self.assertIsNot(self.unified_application.query_endpoint,
+                             self.fixture.app.query_endpoint)
+            self.assertIs(self.unified_application.unit_of_work_factory,
+                          self.fixture.app.unit_of_work_factory)
+            self.assertIn(AGREEMENT_CONFIRM,
+                          self.unified_application.command_registry.definitions)
+            self.assertIn(REPAYMENT_ALLOCATE,
+                          self.unified_application.command_registry.definitions)
+            self.assertEqual(
+                set(self.unified_application.query_registry.definitions),
+                {"contract.agreement.summary", "contract.work.list",
+                 "contract.compensation.summary", "contract.settlements.list"},
+            )
 
             async def call(client, name, payload, *, query=False):
                 args = {"project_id": project, "filters" if query else "payload": payload}
@@ -230,6 +254,12 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                 await call(executor, "clm.settlement.confirm", {
                     "agreement_id": agreement, "settlement_id": settlement,
                 })
+                paid = await call(executor, "clm.compensation.get_summary", {
+                    "agreement_id": agreement,
+                }, query=True)
+                self.assertEqual(paid["totals"][0]["paid"], f"{(index + 1) * 250:.2f}")
+                self.assertEqual(paid["totals"][0]["outstanding"],
+                                 f"{1000 - (index + 1) * 250:.2f}")
 
             final = await call(executor, "clm.compensation.get_summary", {
                 "agreement_id": agreement,
