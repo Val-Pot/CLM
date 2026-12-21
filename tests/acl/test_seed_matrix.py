@@ -47,7 +47,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
             if row["scope"] == "PROJECT":
                 self.assertEqual(row["role_0"], "—", row["code"])
             if row["scope"] == "WORKSPACE":
-                for i in range(1, 7):
+                for i in range(1, 8):
                     self.assertEqual(row[f"role_{i}"], "—", row["code"])
 
     def test_only_audit_view_uses_both_scope(self):
