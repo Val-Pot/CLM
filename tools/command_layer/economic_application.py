@@ -9,12 +9,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, FrozenSet
 
-from .core import ActorContext, CommandError, CommandRequest
-from .query import QueryRequest
+from .core import ActorContext, CommandError, CommandRequest, CommandEndpoint
+from .query import QueryRequest, QueryEndpoint
 from .contract_lifecycle_application import build_contract_lifecycle_ci_application
 
 
-class AllowlistedCommandEndpoint:
+class AllowlistedCommandEndpoint(CommandEndpoint):
     """Expose only the exact immutable command names approved by composition."""
 
     def __init__(self, endpoint: Any, allowlist: FrozenSet[str]):
@@ -29,7 +29,7 @@ class AllowlistedCommandEndpoint:
         return self._endpoint.handle(request, actor)
 
 
-class AllowlistedQueryEndpoint:
+class AllowlistedQueryEndpoint(QueryEndpoint):
     """Expose only the exact immutable query names approved by composition."""
 
     def __init__(self, endpoint: Any, allowlist: FrozenSet[str]):
