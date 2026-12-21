@@ -95,6 +95,17 @@ class SQLiteMembershipRepository(_WriteBase, MembershipRepository):
 
 
 class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository):
+    def get_own_input_owner(self, project_id: bytes, input_id: bytes) -> Any:
+        return self._one(
+            """SELECT pp.user_id,pp.status,pp.left_at
+               FROM contribution_inputs ci
+               JOIN project_participants pp
+                 ON pp.project_id=ci.project_id
+                AND pp.project_participant_id=ci.project_participant_id
+               WHERE ci.project_id=? AND ci.contribution_input_id=?""",
+            (project_id, input_id),
+        )
+
     def get_active_contribution_type(self, contribution_type_id: bytes) -> Any:
         return self._one("SELECT contribution_type_id FROM contribution_types WHERE contribution_type_id=? AND status='ACTIVE'", (contribution_type_id,))
 
@@ -185,6 +196,42 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
 
 
 class SQLiteEvidenceRepository(_WriteBase, EvidenceRepository):
+    def find_registered_storage_object(self, project_id: bytes, storage_provider: str, storage_key: str) -> Any:
+        return self._one(
+            """SELECT evidence_id FROM evidence
+               WHERE project_id=? AND storage_provider=? AND uri_or_storage_key=?""",
+            (project_id, storage_provider, storage_key),
+        )
+
+    def has_input_attachment(self, input_id: bytes, evidence_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM contribution_input_evidence
+               WHERE contribution_input_id=? AND evidence_id=?""",
+            (input_id, evidence_id),
+        ) is not None
+
+    def has_measurement_attachment(self, measurement_id: bytes, evidence_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM measurement_evidence
+               WHERE measurement_record_id=? AND evidence_id=?""",
+            (measurement_id, evidence_id),
+        ) is not None
+
+    def get_attached_storage_locator(self, project_id: bytes, parent_kind: str, parent_id: bytes, evidence_id: bytes) -> Any:
+        if parent_kind == "CONTRIBUTION_INPUT":
+            table, parent_column = "contribution_input_evidence", "contribution_input_id"
+        elif parent_kind == "MEASUREMENT_RECORD":
+            table, parent_column = "measurement_evidence", "measurement_record_id"
+        else:
+            raise CommandError("INVALID_REQUEST", "supported Evidence parent is required")
+        return self._one(
+            f"""SELECT e.storage_provider,e.uri_or_storage_key
+                FROM {table} l
+                JOIN evidence e ON e.project_id=l.project_id AND e.evidence_id=l.evidence_id
+                WHERE l.project_id=? AND l.{parent_column}=? AND l.evidence_id=?""",
+            (project_id, parent_id, evidence_id),
+        )
+
     def register_evidence(self, record: Any) -> None:
         self._write(
             """INSERT INTO evidence
@@ -853,6 +900,7 @@ class SQLiteWriteRepositoryBundle:
         self.memberships = SQLiteMembershipRepository(uow)
         self.contribution_inputs = SQLiteContributionInputRepository(uow)
         self.evidence = SQLiteEvidenceRepository(uow)
+        self.measurements = SQLiteMeasurementRepository(uow)
         self.agreements = SQLiteAgreementRepository(uow)
         self.audit = SQLiteAuditRepository(uow)
         self.reviews = SQLiteReviewRepository(uow)
@@ -870,6 +918,7 @@ class SQLiteReadRepositoryBundle:
         self.memberships = _ReadMembershipRepository(session)
         self.contribution_inputs = SQLiteReadContributionInputRepository(session)
         self.evidence = _ReadEvidenceRepository(session)
+        self.measurements = _ReadMeasurementRepository(session)
         self.agreements = SQLiteReadAgreementRepository(session)
         self.reviews = SQLiteReadReviewRepository(session)
         self.contributions = SQLiteReadContributionRepository(session)
@@ -891,7 +940,26 @@ class _ReadMembershipRepository(_ReadBase):
 
 class _ReadEvidenceRepository(_ReadBase):
     get_evidence_in_project = SQLiteEvidenceRepository.get_evidence_in_project
+    get_attached_storage_locator = SQLiteEvidenceRepository.get_attached_storage_locator
     list_evidence_for_input = SQLiteEvidenceRepository.list_evidence_for_input
+
+
+class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
+    def get_measurement_in_project(self, project_id: bytes, measurement_id: bytes) -> Any:
+        return self._one(
+            """SELECT project_id FROM measurement_records
+               WHERE project_id=? AND measurement_record_id=?""",
+            (project_id, measurement_id),
+        )
+
+
+class _ReadMeasurementRepository(_ReadBase, MeasurementReadRepository):
+    def get_measurement_in_project(self, project_id: bytes, measurement_id: bytes) -> Any:
+        return self._one(
+            """SELECT project_id FROM measurement_records
+               WHERE project_id=? AND measurement_record_id=?""",
+            (project_id, measurement_id),
+        )
 
 
 class SQLiteDomainRepositoryBundleFactory:

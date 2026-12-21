@@ -9,6 +9,8 @@ from tools.command_layer.core import (
     _PIPELINE_CONTEXT_CAPABILITY,
 )
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
+from types import SimpleNamespace
 from tools.command_layer.measurement_evidence import (
     AttachEvidenceToMeasurement, EvidenceContentAccess,
     write_measurement_evidence_attach_audit,
@@ -102,9 +104,46 @@ class MeasurementEvidenceTests(unittest.TestCase):
         self.db.commit()
         self.actor = ActorContext(self.actor_id)
         self.uow = Uow(self.db)
+        class EvidenceRepoStub:
+            def get_evidence_in_project(inner, project_id, evidence_id):
+                return self.db.execute(
+                    """SELECT evidence_id,project_id,owner_user_id,evidence_type,filename,mime_type,
+                              size_bytes,description,created_at FROM evidence
+                       WHERE project_id=? AND evidence_id=?""", (project_id, evidence_id),
+                ).fetchone()
+            def has_measurement_attachment(inner, measurement_id, evidence_id):
+                return self.db.execute(
+                    "SELECT 1 FROM measurement_evidence WHERE measurement_record_id=? AND evidence_id=?",
+                    (measurement_id, evidence_id),
+                ).fetchone() is not None
+            def attach_to_measurement(inner, link):
+                self.db.execute(
+                    """INSERT INTO measurement_evidence
+                       (measurement_evidence_id,project_id,measurement_record_id,evidence_id,relation_description)
+                       VALUES(?,?,?,?,?)""",
+                    (link["id"],link["project_id"],link["measurement_id"],link["evidence_id"],link.get("relation_description")),
+                )
+            def get_attached_storage_locator(inner, project_id, parent_kind, parent_id, evidence_id):
+                if parent_kind != "MEASUREMENT_RECORD":
+                    raise CommandError("INVALID_REQUEST", "unsupported Evidence parent")
+                return self.db.execute(
+                    """SELECT e.storage_provider,e.uri_or_storage_key
+                       FROM measurement_evidence l JOIN evidence e
+                         ON e.project_id=l.project_id AND e.evidence_id=l.evidence_id
+                       WHERE l.project_id=? AND l.measurement_record_id=? AND l.evidence_id=?""",
+                    (project_id,parent_id,evidence_id),
+                ).fetchone()
+        class MeasurementRepoStub:
+            def get_measurement_in_project(inner, project_id, measurement_id):
+                return self.db.execute(
+                    "SELECT project_id FROM measurement_records WHERE project_id=? AND measurement_record_id=?",
+                    (project_id,measurement_id),
+                ).fetchone()
         self.context = CommandExecutionContext(
             actor=self.actor, project_id=self.project, permission_code="measurement.evidence.attach",
-            delegation_id=None, unit_of_work=self.uow, _pipeline_capability=_PIPELINE_CONTEXT_CAPABILITY,
+            delegation_id=None, unit_of_work=self.uow,
+            repositories=SimpleNamespace(evidence=EvidenceRepoStub(), measurements=MeasurementRepoStub()),
+            _pipeline_capability=_PIPELINE_CONTEXT_CAPABILITY,
         )
         self.visible = True
         self.attachable = True
@@ -158,6 +197,7 @@ class MeasurementEvidenceTests(unittest.TestCase):
             authorization_resolver=resolve,
             lock_backend_factory=lambda uow: _NoopLocks(),
             audit_writer=audit_writer,
+            repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
         )
     def dispatch(self, payload=None):
         return self.dispatcher.dispatch(

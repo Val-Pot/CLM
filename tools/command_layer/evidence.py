@@ -44,49 +44,32 @@ class AttachEvidenceToOwnInput:
         if relation is not None and not isinstance(relation, str):
             raise CommandError("INVALID_REQUEST", "relation_description must be text or null")
 
-        uow = context.unit_of_work
-        parent = uow.execute(
-            """SELECT pp.user_id,pp.status,pp.left_at
-               FROM contribution_inputs ci
-               JOIN project_participants pp
-                 ON pp.project_id=ci.project_id
-                AND pp.project_participant_id=ci.project_participant_id
-               WHERE ci.project_id=? AND ci.contribution_input_id=?""",
-            (context.project_id, input_id),
-        ).fetchone()
+        repositories = context.repositories
+        if repositories is None:
+            raise CommandError("INTERNAL_ERROR", "Evidence repository bundle is required")
+        parent = repositories.contribution_inputs.get_own_input_owner(context.project_id, input_id)
         if parent is None:
             raise CommandError("NOT_FOUND", "ContributionInput was not found")
         if parent[0] != context.actor.actor_user_id or parent[1] != "ACTIVE" or parent[2] is not None:
             raise CommandError("FORBIDDEN", "active own ContributionInput is required")
 
-        evidence = uow.execute(
-            """SELECT owner_user_id FROM evidence
-               WHERE project_id=? AND evidence_id=?""",
-            (context.project_id, evidence_id),
-        ).fetchone()
+        evidence = repositories.evidence.get_evidence_in_project(context.project_id, evidence_id)
         if evidence is None:
             raise CommandError("NOT_FOUND", "Evidence was not found in this Project")
-        if evidence[0] != context.actor.actor_user_id:
+        if evidence[2] != context.actor.actor_user_id:
             raise CommandError("FORBIDDEN", "own Evidence is required")
 
-        existing = uow.execute(
-            """SELECT 1 FROM contribution_input_evidence
-               WHERE contribution_input_id=? AND evidence_id=?""",
-            (input_id, evidence_id),
-        ).fetchone()
-        if existing is not None:
+        if repositories.evidence.has_input_attachment(input_id, evidence_id):
             raise CommandError("STATE_CONFLICT", "Evidence is already attached to this Input")
 
         link_id = self._id_factory()
         if not isinstance(link_id, bytes) or len(link_id) != 16:
             raise CommandError("INTERNAL_ERROR", "ID factory returned an invalid identifier")
-        uow.execute(
-            """INSERT INTO contribution_input_evidence
-               (contribution_input_evidence_id,project_id,contribution_input_id,
-                evidence_id,relation_description)
-               VALUES(?,?,?,?,?)""",
-            (link_id, context.project_id, input_id, evidence_id, relation),
-        )
+        repositories.evidence.attach_to_contribution_input({
+            "id": link_id, "project_id": context.project_id,
+            "input_id": input_id, "evidence_id": evidence_id,
+            "relation_description": relation,
+        })
         return EvidenceAttached(
             contribution_input_evidence_id=link_id,
             project_id=context.project_id,
@@ -99,20 +82,15 @@ class AttachEvidenceToOwnInput:
 def write_evidence_attach_audit(context, result, *, audit_event_id_factory, clock):
     if not isinstance(result, EvidenceAttached):
         raise CommandError("INTERNAL_ERROR", "Evidence attachment result is invalid")
-    workspace = context.unit_of_work.execute(
-        "SELECT workspace_id FROM projects WHERE project_id=?",
-        (result.project_id,),
-    ).fetchone()
-    if workspace is None:
-        raise CommandError("NOT_FOUND", "Project was not found")
-    context.unit_of_work.execute(
-        """INSERT INTO audit_events
-           (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-            object_type,object_id,occurred_at,result,delegation_id)
-           VALUES(?,?,?,?, 'EVIDENCE_ATTACHED_TO_OWN_INPUT',
-                  'ContributionInputEvidence',?,?,'SUCCESS',NULL)""",
-        (
-            audit_event_id_factory(), workspace[0], result.project_id,
-            context.actor.actor_user_id, result.contribution_input_evidence_id, clock(),
-        ),
-    )
+    repositories = context.repositories
+    if repositories is None:
+        raise CommandError("INTERNAL_ERROR", "Evidence repository bundle is required")
+    workspace_id = repositories.projects.get_workspace_id(result.project_id)
+    repositories.audit.append_event({
+        "id": audit_event_id_factory(), "workspace_id": workspace_id,
+        "project_id": result.project_id, "actor_user_id": context.actor.actor_user_id,
+        "action_code": "EVIDENCE_ATTACHED_TO_OWN_INPUT",
+        "object_type": "ContributionInputEvidence",
+        "object_id": result.contribution_input_evidence_id,
+        "occurred_at": clock(), "result": "SUCCESS", "delegation_id": None,
+    })

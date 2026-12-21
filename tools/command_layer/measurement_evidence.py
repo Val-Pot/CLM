@@ -46,12 +46,10 @@ class AttachEvidenceToMeasurement:
         if relation is not None and not isinstance(relation, str):
             raise CommandError("INVALID_REQUEST", "relation_description must be text or null")
 
-        uow = context.unit_of_work
-        parent = uow.execute(
-            """SELECT project_id FROM measurement_records
-               WHERE project_id=? AND measurement_record_id=?""",
-            (context.project_id, measurement_id),
-        ).fetchone()
+        repositories = context.repositories
+        if repositories is None:
+            raise CommandError("INTERNAL_ERROR", "Measurement and Evidence repositories are required")
+        parent = repositories.measurements.get_measurement_in_project(context.project_id, measurement_id)
         if parent is None:
             raise CommandError("NOT_FOUND", "MeasurementRecord was not found in this Project")
         if not self._parent_visible(context, measurement_id):
@@ -59,28 +57,20 @@ class AttachEvidenceToMeasurement:
         if not self._measurement_attachable(context, measurement_id):
             raise CommandError("STATE_CONFLICT", "MeasurementRecord Evidence set is immutable")
 
-        evidence = uow.execute(
-            "SELECT evidence_id FROM evidence WHERE project_id=? AND evidence_id=?",
-            (context.project_id, evidence_id),
-        ).fetchone()
+        evidence = repositories.evidence.get_evidence_in_project(context.project_id, evidence_id)
         if evidence is None:
             raise CommandError("NOT_FOUND", "Evidence was not found in this Project")
-        if uow.execute(
-            """SELECT 1 FROM measurement_evidence
-               WHERE measurement_record_id=? AND evidence_id=?""",
-            (measurement_id, evidence_id),
-        ).fetchone():
+        if repositories.evidence.has_measurement_attachment(measurement_id, evidence_id):
             raise CommandError("STATE_CONFLICT", "Evidence is already attached to this MeasurementRecord")
 
         link_id = self._id_factory()
         if not isinstance(link_id, bytes) or len(link_id) != 16:
             raise CommandError("INTERNAL_ERROR", "ID factory returned an invalid identifier")
-        uow.execute(
-            """INSERT INTO measurement_evidence
-               (measurement_evidence_id,project_id,measurement_record_id,evidence_id,relation_description)
-               VALUES(?,?,?,?,?)""",
-            (link_id, context.project_id, measurement_id, evidence_id, relation),
-        )
+        repositories.evidence.attach_to_measurement({
+            "id": link_id, "project_id": context.project_id,
+            "measurement_id": measurement_id, "evidence_id": evidence_id,
+            "relation_description": relation,
+        })
         return MeasurementEvidenceAttached(
             measurement_evidence_id=link_id, project_id=context.project_id,
             measurement_record_id=measurement_id, evidence_id=evidence_id,
@@ -91,20 +81,17 @@ class AttachEvidenceToMeasurement:
 def write_measurement_evidence_attach_audit(context, result, *, audit_event_id_factory, clock):
     if not isinstance(result, MeasurementEvidenceAttached):
         raise CommandError("INTERNAL_ERROR", "Measurement Evidence attachment result is invalid")
-    workspace = context.unit_of_work.execute(
-        "SELECT workspace_id FROM projects WHERE project_id=?", (result.project_id,)
-    ).fetchone()
-    if workspace is None:
-        raise CommandError("NOT_FOUND", "Project was not found")
-    context.unit_of_work.execute(
-        """INSERT INTO audit_events
-           (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-            object_type,object_id,occurred_at,result,delegation_id)
-           VALUES(?,?,?,?, 'EVIDENCE_ATTACHED_TO_MEASUREMENT',
-                  'MeasurementEvidence',?,?,'SUCCESS',NULL)""",
-        (audit_event_id_factory(), workspace[0], result.project_id,
-         context.actor.actor_user_id, result.measurement_evidence_id, clock()),
-    )
+    repositories = context.repositories
+    if repositories is None:
+        raise CommandError("INTERNAL_ERROR", "Evidence repository bundle is required")
+    workspace_id = repositories.projects.get_workspace_id(result.project_id)
+    repositories.audit.append_event({
+        "id": audit_event_id_factory(), "workspace_id": workspace_id,
+        "project_id": result.project_id, "actor_user_id": context.actor.actor_user_id,
+        "action_code": "EVIDENCE_ATTACHED_TO_MEASUREMENT",
+        "object_type": "MeasurementEvidence", "object_id": result.measurement_evidence_id,
+        "occurred_at": clock(), "result": "SUCCESS", "delegation_id": None,
+    })
 
 
 class ShortLivedEvidenceAccessProvider(Protocol):
@@ -143,18 +130,12 @@ class EvidenceContentAccess:
         if context.delegation_id is not None:
             raise CommandError("FORBIDDEN", "delegated binary Evidence access is not permitted")
 
-        link_table, parent_column = (
-            ("contribution_input_evidence", "contribution_input_id")
-            if parent_kind == "CONTRIBUTION_INPUT"
-            else ("measurement_evidence", "measurement_record_id")
+        repositories = context.repositories
+        if repositories is None:
+            raise CommandError("INTERNAL_ERROR", "Evidence repository bundle is required")
+        row = repositories.evidence.get_attached_storage_locator(
+            context.project_id, parent_kind, parent_id, evidence_id,
         )
-        row = context.unit_of_work.execute(
-            f"""SELECT e.storage_provider,e.uri_or_storage_key
-                FROM {link_table} l
-                JOIN evidence e ON e.project_id=l.project_id AND e.evidence_id=l.evidence_id
-                WHERE l.project_id=? AND l.{parent_column}=? AND l.evidence_id=?""",
-            (context.project_id, parent_id, evidence_id),
-        ).fetchone()
         if row is None:
             raise CommandError("NOT_FOUND", "Evidence is not attached to the requested parent")
         if not self._parent_visible(context, parent_kind, parent_id):

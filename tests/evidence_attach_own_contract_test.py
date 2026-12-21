@@ -9,6 +9,7 @@ from tools.command_layer.core import (
     CommandError, CommandRegistry, CommandRequest, LockPlan,
 )
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.evidence import AttachEvidenceToOwnInput, write_evidence_attach_audit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -142,6 +143,7 @@ class AttachOwnEvidenceTests(unittest.TestCase):
             authorization_resolver=resolve,
             lock_backend_factory=lambda uow: _NoopLocks(),
             audit_writer=audit_writer,
+            repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
         )
 
     def tearDown(self):

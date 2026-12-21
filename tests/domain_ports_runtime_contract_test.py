@@ -74,7 +74,7 @@ class DomainRepositoryPortTests(unittest.TestCase):
     def test_port_catalogue_is_complete_and_uses_named_domain_capabilities(self):
         expected = {
             "project", "membership", "contribution_input", "evidence", "review",
-            "agreement", "work", "project_income", "compensation", "settlements",
+            "agreement", "measurement", "work", "project_income", "compensation", "settlements",
             "contribution", "valuation", "ledger", "audit", "authorization", "locks",
         }
         self.assertEqual(set(PORT_CATALOGUE), expected)
