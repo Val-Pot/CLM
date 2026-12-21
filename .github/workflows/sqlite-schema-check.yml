@@ -234,6 +234,8 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_auth_boundary -v
       - name: Run durable SQLite Evidence upload registry and filesystem storage contracts
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_durable_evidence_upload -v
+      - name: Run durable Evidence upload runtime composition and lifecycle contracts
+        run: PYTHONPATH=. python3 -m unittest tests.mcp.test_evidence_upload_runtime -v
       - name: Run authenticated Evidence upload HTTP-to-SQLite lifecycle contracts
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_evidence_upload_http -v
       - name: Run MCP to CLM Core application composition tests
