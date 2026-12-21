@@ -20,6 +20,13 @@ ACL_MANIFEST = ROOT / "config/acl/acl-manifest.v1.json"
 ACL_EXTENSION = ROOT / "config/acl/economic-application-acl-extension.v1.json"
 
 
+def uid(seed):
+    raw = bytearray(seed.to_bytes(16, "big"))
+    raw[6] = (raw[6] & 0x0F) | 0x70
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return bytes(raw)
+
+
 class EconomicAclPublicationContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -109,10 +116,10 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         self.assertEqual(candidate_count, 17)
 
     def test_candidate_extension_grants_do_not_authorize_any_economic_command(self):
-        actor_id = bytes.fromhex("01" * 16)
-        project_id = bytes.fromhex("02" * 16)
-        workspace_id = bytes.fromhex("03" * 16)
-        participant_id = bytes.fromhex("04" * 16)
+        actor_id = uid(1)
+        project_id = uid(2)
+        workspace_id = uid(3)
+        participant_id = uid(4)
         actor = ActorContext(actor_id)
         for operation, policy in self.policy["command_permissions"].items():
             for role in policy["roles"]:
