@@ -107,5 +107,60 @@ class UploadCapabilityTests(unittest.TestCase):
         self.assertEqual(self.storage.objects, {})
 
 
+
+class UploadCapabilityRegistrationFlowTests(unittest.TestCase):
+    def test_staged_upload_capability_registers_sqlite_evidence_and_audit_once(self):
+        from tests.evidence_registration_contract_test import EvidenceRegistrationTests
+
+        fixture = EvidenceRegistrationTests()
+        fixture.setUp()
+        try:
+            service = EvidenceUploadCapabilityService(
+                coordinator=fixture.uploader,
+                capability_store=StagedUploadCapabilityStore(ttl_seconds=60),
+            )
+            capability = service.stage_and_issue(
+                actor=fixture.actor,
+                project_id=fixture.project,
+                filename="mcp-capability.pdf",
+                content=b"%PDF-1.7\\nserver-side capability registration",
+                authorize=fixture.authorizer,
+            )
+            self.assertIsInstance(capability, str)
+            self.assertEqual(fixture.db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0], 0)
+
+            receipt = service.resolve_for_registration(
+                capability=capability,
+                actor=fixture.actor,
+                project_id=fixture.project,
+            )
+            result = fixture.register_receipt(fixture.actor, fixture.project, receipt)
+            self.assertEqual(result.evidence_id, fixture.evidence_id)
+
+            row = fixture.db.execute(
+                "SELECT owner_user_id,storage_provider,uri_or_storage_key,filename,mime_type,checksum FROM evidence WHERE evidence_id=?",
+                (fixture.evidence_id,),
+            ).fetchone()
+            self.assertEqual(row[0], fixture.actor.actor_user_id)
+            self.assertEqual(row[1], "CI_PRIVATE")
+            self.assertEqual(row[2], "evidence/" + "b" * 32)
+            self.assertEqual(row[3], "mcp-capability.pdf")
+            self.assertEqual(row[4], "application/pdf")
+            self.assertEqual(len(row[5]), 32)
+            audit = fixture.db.execute(
+                "SELECT action_code,object_type,object_id,result FROM audit_events"
+            ).fetchone()
+            self.assertEqual(audit, ("EVIDENCE_UPLOADED", "Evidence", fixture.evidence_id, "SUCCESS"))
+
+            with self.assertRaises(CommandError):
+                service.resolve_for_registration(
+                    capability=capability,
+                    actor=fixture.actor,
+                    project_id=fixture.project,
+                )
+        finally:
+            fixture.tearDown()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
