@@ -234,12 +234,24 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                             },
                         },
                     )
+                    top_level_spoof = await client.call_tool(
+                        "clm.contribution_input.create_own",
+                        {
+                            "project_id": PROJECT_ID,
+                            "payload": {
+                                "contribution_type_id": str(uuid.UUID(bytes=CONTRIBUTION_TYPE_ID)),
+                                "input_kind": "WORK",
+                            },
+                            "actor_user_id": str(uuid.UUID(bytes=ALICE_ID)),
+                        },
+                    )
                     query = await client.call_tool(
                         "clm.project.decision.list",
                         {"project_id": PROJECT_ID, "filters": {"status": "RECORDED"}},
                     )
 
         self.assertTrue(command.is_error)
+        self.assertTrue(top_level_spoof.is_error)
         self.assertTrue(query.is_error)
         self.assertEqual(self.command_endpoints["clm_contribution_lifecycle_ci"].calls, [])
         self.assertEqual(self.query_endpoints["project_decision_ci"].calls, [])
