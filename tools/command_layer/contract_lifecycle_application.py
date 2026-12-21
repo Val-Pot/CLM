@@ -681,34 +681,21 @@ def _contract_query_access(read_only_session_factory, actor, project_id, filters
     if not isinstance(agreement_id, bytes) or len(agreement_id) != 16:
         return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
     with read_only_session_factory.open() as session:
-        participant = session.fetch_one(
-            """SELECT u.status,pp.status,pp.user_id,pp.project_id,pp.project_participant_id
-                 FROM project_participants pp JOIN users u ON u.user_id=pp.user_id
-                WHERE pp.project_id=? AND pp.user_id=? AND pp.status='ACTIVE'
-                  AND pp.left_at IS NULL""",
-            (project_id, actor.actor_user_id),
+        repositories = SQLiteDomainRepositoryBundleFactory().for_read(session)
+        participant = repositories.memberships.get_query_membership_facts(
+            project_id, actor.actor_user_id,
         )
         if participant is None:
             return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
-        party = session.fetch_one(
-            """SELECT ap.party_role FROM agreement_parties ap
-                 JOIN project_participants pp
-                   ON pp.project_id=ap.project_id
-                  AND pp.project_participant_id=ap.project_participant_id
-                WHERE ap.project_id=? AND ap.agreement_id=? AND pp.user_id=?
-                  AND pp.status='ACTIVE' AND pp.left_at IS NULL""",
-            (project_id, agreement_id, actor.actor_user_id),
+        party = repositories.agreements.get_actor_party_query_access(
+            project_id, agreement_id, actor.actor_user_id,
         )
         roles = {
-            row[0] for row in session.fetch_all(
-                """SELECT pr.code FROM project_role_assignments pra
-                     JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
-                    WHERE pra.project_participant_id=?
-                      AND pra.valid_from<=? AND (pra.valid_to IS NULL OR pra.valid_to>?)""",
-                (participant[4], now, now),
+            row[0] for row in repositories.memberships.list_active_project_roles(
+                participant[4], now,
             )
         }
-    party_role = party[0] if party is not None else None
+    party_role = party[4] if party is not None else None
     if party_role in ("FOUNDER", "EXECUTOR"):
         allowed = True
     elif "PROJECT_MANAGER" in roles and query_name in {
