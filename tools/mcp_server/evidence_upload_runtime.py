@@ -130,6 +130,8 @@ class EvidenceUploadRuntime:
     janitor: ManagedEvidenceUploadJanitor
     http_adapter: EvidenceUploadHTTPAdapter
     reference_lookup: SQLiteEvidenceReferenceLookup
+    core_application: object | None = None
+    authorizer: object | None = None
 
 
 def create_durable_evidence_upload_runtime(
@@ -214,3 +216,118 @@ def mount_durable_evidence_upload_runtime(app, runtime: EvidenceUploadRuntime):
 
     app.router.lifespan_context = lifespan
     return app
+
+
+def create_core_command_evidence_upload_runtime(
+    *,
+    core_database_path: str | os.PathLike[str],
+    registry_database_path: str | os.PathLike[str],
+    storage_root: str | os.PathLike[str],
+    unit_of_work_factory,
+    authorization_resolver: Callable,
+    lock_backend_factory: Callable,
+    id_factory: Callable,
+    audit_event_id_factory: Callable,
+    clock: Callable,
+    read_only_session_factory=None,
+    janitor_interval_seconds: float = 30.0,
+    capability_ttl_seconds: int = 600,
+    registration_lease_seconds: int = 300,
+) -> EvidenceUploadRuntime:
+    """Build the upload HTTP boundary against the real SQLite Core CommandEndpoint.
+
+    The returned runtime has no caller-supplied registration callback. Its
+    coordinator seals receipts, RegisterEvidenceUpload validates those receipts,
+    and the shared CommandDispatcher owns ACL, transaction and audit execution.
+    """
+    from tools.command_layer.application import build_ci_application
+    from tools.command_layer.core import CommandDefinition, CommandRequest, LockPlan
+    from tools.command_layer.evidence_registration import (
+        EvidenceUploadAuthorizer,
+        RegisterEvidenceUpload,
+        write_evidence_upload_audit,
+    )
+    from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory
+    from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
+
+    if not callable(authorization_resolver) or not callable(lock_backend_factory):
+        raise TypeError("trusted Core authorization and lock adapters are required")
+    if not callable(id_factory) or not callable(audit_event_id_factory) or not callable(clock):
+        raise TypeError("Core ID and clock adapters are required")
+
+    core_path = Path(core_database_path).expanduser().resolve(strict=True)
+    selected_read_factory = read_only_session_factory or SQLiteReadOnlySessionFactory(core_path)
+    holder = {}
+
+    def authorize(actor, project_id):
+        adapter = holder.get("authorizer")
+        if adapter is None:
+            raise RuntimeError("Core Evidence upload authorizer is not initialized")
+        return adapter(actor, project_id)
+
+    def register(actor, project_id, receipt):
+        application = holder.get("application")
+        if application is None:
+            raise RuntimeError("Core Evidence upload application is not initialized")
+        return application.command_endpoint.handle(
+            CommandRequest(
+                "evidence.upload.register",
+                project_id,
+                {"upload_receipt": receipt},
+            ),
+            actor,
+        )
+
+    runtime = create_durable_evidence_upload_runtime(
+        core_database_path=core_path,
+        registry_database_path=registry_database_path,
+        storage_root=storage_root,
+        authorize=authorize,
+        register=register,
+        janitor_interval_seconds=janitor_interval_seconds,
+        capability_ttl_seconds=capability_ttl_seconds,
+        registration_lease_seconds=registration_lease_seconds,
+    )
+
+    repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
+    handler = RegisterEvidenceUpload(
+        receipt_validator=runtime.coordinator.receipt_is_trusted,
+        id_factory=id_factory,
+        clock=clock,
+    )
+
+    def audit_writer(context, result):
+        return write_evidence_upload_audit(
+            context,
+            result,
+            audit_event_id_factory=audit_event_id_factory,
+            clock=clock,
+        )
+
+    definition = CommandDefinition(
+        name="evidence.upload.register",
+        permission_code="evidence.upload",
+        lock_plan_resolver=lambda payload, actor, project_id: LockPlan.build([project_id]),
+        handler=handler,
+        delegation_allowed=False,
+    )
+    application = build_ci_application(
+        command_definitions=(definition,),
+        query_definitions=(),
+        unit_of_work_factory=unit_of_work_factory,
+        read_only_session_factory=selected_read_factory,
+        authorization_resolver=authorization_resolver,
+        lock_backend_factory=lock_backend_factory,
+        audit_writer=audit_writer,
+        repository_bundle_factory=repository_bundle_factory,
+    )
+    authorizer = EvidenceUploadAuthorizer(
+        unit_of_work_factory=unit_of_work_factory,
+        authorization_resolver=authorization_resolver,
+        lock_backend_factory=lock_backend_factory,
+    )
+    holder["application"] = application
+    holder["authorizer"] = authorizer
+
+    from dataclasses import replace
+    return replace(runtime, core_application=application, authorizer=authorizer)
