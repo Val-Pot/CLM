@@ -17,7 +17,8 @@ from .role_permissions import ApprovedRolePermissionResolver, RoleAssignment
 
 from .domain_ports import (
     ProjectRepository, MembershipRepository, ContributionInputRepository,
-    EvidenceRepository, ReviewRepository, AgreementRepository,
+    EvidenceRepository, MeasurementRepository, MeasurementReadRepository,
+    ReviewRepository, AgreementRepository,
     ContributionRepository, ValuationRepository, LedgerRepository,
     AuditRepository, AuthorizationRepository, LockRepository,
     WriteRepositoryBundle, ReadRepositoryBundle, RepositoryBundleFactory,
