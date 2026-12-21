@@ -35,12 +35,15 @@ from tools.command_layer.contribution_input_application import CREATE_OWN
 ROOT = Path(__file__).resolve().parents[2]
 DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
 NOW = "2026-12-21T10:00:00.000000Z"
-ACTOR_ID = uuid.UUID("018f0000-0000-7000-8000-000000000004").bytes
-PROJECT_ID = uuid.UUID("018f0000-0000-7000-8000-000000000002").bytes
-
-
 def uid(seed):
-    return uuid.UUID(f"018f0000-0000-7000-8000-{seed:012x}").bytes
+    raw = bytearray(seed.to_bytes(16, "big"))
+    raw[6] = (raw[6] & 0x0F) | 0x70
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return bytes(raw)
+
+
+ACTOR_ID = uid(4)
+PROJECT_ID = uid(2)
 
 
 def uuid_text(value):
