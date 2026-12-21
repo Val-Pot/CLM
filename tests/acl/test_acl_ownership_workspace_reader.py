@@ -239,11 +239,12 @@ class ACLObjectAndWorkspaceReaderTests(unittest.TestCase):
     def test_contributor_project_role_does_not_grant_project_view(self):
         self.assertIsNone(self._resolve_real("project.view"))
 
-    def test_candidate_project_roles_do_not_grant_project_operations(self):
+    def test_founder_project_view_is_approved_but_project_creation_is_not(self):
         self._assign_project_role("FOUNDER", uid(40), uid(41))
-        for permission in ("project.create", "project.metadata.manage", "project.view"):
+        for permission in ("project.create", "project.metadata.manage"):
             with self.subTest(permission=permission):
                 self.assertIsNone(self._resolve_real(permission))
+        self.assertIsNotNone(self._resolve_real("project.view"))
 
     def test_workspace_administrator_candidate_does_not_grant_workspace_operations(self):
         self._insert_workspace_role_assignment(self.member)
