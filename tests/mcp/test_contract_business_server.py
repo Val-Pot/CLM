@@ -16,6 +16,8 @@ from tests.acl.test_mcp_sdk_server_ci import MCPApplicationEndpointIntegrationTe
 EXPECTED_TOOLS = {
     "clm.agreement.get_summary",
     "clm.work.list",
+    "clm.work.reviewer.assign",
+    "clm.work.reviewer.revoke",
     "clm.work.consult",
     "clm.work.consultant.assign",
     "clm.work.consultant.revoke",
