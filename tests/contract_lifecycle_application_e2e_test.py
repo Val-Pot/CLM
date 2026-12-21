@@ -214,6 +214,45 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "work_log_id":uid(765),"contribution_input_id":second_input_id,
             "started_at":NOW,"ended_at":NOW,"quantity":"1","unit":"ITEM","description":"Second Executor work",
         })
+        obligation_one, obligation_two = uid(766), uid(767)
+        income_event_id = uid(768)
+        allocation_one, allocation_two = uid(769), uid(770)
+        settlement_one, settlement_two = uid(771), uid(772)
+        self.db.executemany(
+            """INSERT INTO compensation_obligations
+               (obligation_id,project_id,agreement_version_id,executor_participant_id,currency,principal,paid)
+               VALUES(?,?,?,?,?,'100.00','0.00')""",
+            (
+                (obligation_one,self.project,self.version,self.executor_pp,"TST"),
+                (obligation_two,self.project,self.version,self.executor_two_pp,"TST"),
+            ),
+        )
+        self.db.execute(
+            """INSERT INTO project_income_events
+               (income_event_id,project_id,currency,income_amount,eligible_expenses,occurred_at,
+                source_reference,created_by_user_id)
+               VALUES(?,?,'TST','200.00','0.00',?,'MULTI-EXECUTOR-ISOLATION',?)""",
+            (income_event_id,self.project,NOW,self.founder_user),
+        )
+        self.db.executemany(
+            """INSERT INTO repayment_allocations
+               (allocation_id,income_event_id,obligation_id,project_id,currency,amount)
+               VALUES(?,?,?,?,'TST','10.00')""",
+            (
+                (allocation_one,income_event_id,obligation_one,self.project),
+                (allocation_two,income_event_id,obligation_two,self.project),
+            ),
+        )
+        self.db.executemany(
+            """INSERT INTO settlements
+               (settlement_id,allocation_id,obligation_id,currency,amount,status)
+               VALUES(?,?,?,'TST','10.00','PENDING')""",
+            (
+                (settlement_one,allocation_one,obligation_one),
+                (settlement_two,allocation_two,obligation_two),
+            ),
+        )
+        self.db.commit()
         first_view=self.app.query_endpoint.handle(
             QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
             ActorContext(self.executor_user),
@@ -226,6 +265,30 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                          {first_work_item_id})
         self.assertEqual({bytes.fromhex(row["work_item_id"]) for row in second_view.data["work_items"]},
                          {second_work_item_id})
+        first_comp=self.app.query_endpoint.handle(
+            QueryRequest("contract.compensation.summary",self.project,{"agreement_id":self.agreement}),
+            ActorContext(self.executor_user),
+        )
+        second_comp=self.app.query_endpoint.handle(
+            QueryRequest("contract.compensation.summary",self.project,{"agreement_id":self.agreement}),
+            ActorContext(self.executor_two_user),
+        )
+        self.assertEqual({bytes.fromhex(row["obligation_id"]) for row in first_comp.data["obligations"]},
+                         {obligation_one})
+        self.assertEqual({bytes.fromhex(row["obligation_id"]) for row in second_comp.data["obligations"]},
+                         {obligation_two})
+        first_settlements=self.app.query_endpoint.handle(
+            QueryRequest("contract.settlements.list",self.project,{"agreement_id":self.agreement}),
+            ActorContext(self.executor_user),
+        )
+        second_settlements=self.app.query_endpoint.handle(
+            QueryRequest("contract.settlements.list",self.project,{"agreement_id":self.agreement}),
+            ActorContext(self.executor_two_user),
+        )
+        self.assertEqual({bytes.fromhex(row["settlement_id"]) for row in first_settlements.data["settlements"]},
+                         {settlement_one})
+        self.assertEqual({bytes.fromhex(row["settlement_id"]) for row in second_settlements.data["settlements"]},
+                         {settlement_two})
 
     def test_full_founder_executor_contract_and_four_repayments(self):
         self.grants[self.founder_user].update({
