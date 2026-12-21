@@ -116,6 +116,32 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
             },
         )
 
+    def test_project_manager_precedence_blocks_contributor_economic_grants(self):
+        assignments = (
+            RoleAssignment("PROJECT_MANAGER", "PROJECT", PROJECT, VALID_FROM),
+            RoleAssignment("CONTRIBUTOR", "PROJECT", PROJECT, VALID_FROM),
+        )
+        def resolve_with_roles(permission_code):
+            return self.resolver.resolve(
+                actor=ActorContext(USER),
+                project_id=PROJECT,
+                workspace_id=WORKSPACE,
+                participant_id=PARTICIPANT,
+                participant_user_id=USER,
+                participant_project_id=PROJECT,
+                user_active=True,
+                participant_active=True,
+                workspace_member_active=True,
+                permission_code=permission_code,
+                assignments=assignments,
+                now=NOW,
+            )
+        self.assertIsNone(resolve_with_roles("work_log.record"))
+        self.assertIsNone(resolve_with_roles("settlement.confirm"))
+        allowed = resolve_with_roles("work_item.create")
+        self.assertIsNotNone(allowed)
+        self.assertEqual(allowed.source_role_codes, ("PROJECT_MANAGER",))
+
     def test_elevated_permissions_are_denied_for_every_normative_role(self):
         elevated = (
             "audit.view",
