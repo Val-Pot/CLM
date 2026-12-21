@@ -360,6 +360,13 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
             VALUES(?,?,?,?,NULL,?)""",
             (reviewer_role_assignment,reviewer_pp,reviewer_role,NOW,self.founder_user))
+        other_project=uid(726)
+        foreign_reviewer_pp=uid(727)
+        self.db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+                        (other_project,self.workspace,"Foreign reviewer project",NOW))
+        self.db.execute("""INSERT INTO project_participants
+            (project_participant_id,project_id,user_id,status,joined_at,left_at)
+            VALUES(?,?,?,'ACTIVE',?,NULL)""",(foreign_reviewer_pp,other_project,reviewer_user,NOW))
         self.db.commit()
 
         self.grants[self.founder_user].update({WORK_ITEM_CREATE,REVIEWER_ASSIGN,REVIEWER_REVOKE})
@@ -383,6 +390,11 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                 QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
                 ActorContext(reviewer_user),
             )
+        with self.assertRaises(CommandError):
+            self.founder(REVIEWER_ASSIGN,{
+                "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],
+                "reviewer_project_participant_id":foreign_reviewer_pp,"reason":"Cross-project attempt",
+            })
         assignment_id=uid(725)
         result=self.founder(REVIEWER_ASSIGN,{
             "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],
@@ -395,6 +407,11 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         )
         self.assertEqual(len(visible.data["review_materials"]),1)
         self.assertEqual(visible.data["review_materials"][0]["contribution_input_id"],self.inputs[0].hex())
+        self.assertEqual(visible.data["review_materials"][0]["work_log"]["description"],"First item")
+        with self.assertRaises(CommandError):
+            self.call_as(reviewer_user,WORK_VERIFY,{
+                "agreement_id":self.agreement,"contribution_input_id":self.inputs[1],"comment":"Wrong assigned object",
+            })
         self.call_as(reviewer_user,WORK_VERIFY,{
             "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],"comment":"Verified by assigned Reviewer",
         })
