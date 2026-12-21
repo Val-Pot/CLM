@@ -77,23 +77,6 @@ class CreateDelegation:
         direct = context.repositories.authorization.resolve_command_facts(
             delegator_user, context.project_id, permission, now=now,
         )
-        if permission == "contract.work.consult":
-            if object_type != "WORK_ITEM" or object_id is None:
-                raise CommandError("FORBIDDEN", "Consultant delegation must target exactly one WorkItem")
-            if context.repositories.work.get_work_item_in_project(context.project_id, object_id) is None:
-                raise CommandError("NOT_FOUND", "Consultant delegation target WorkItem was not found in this Project")
-            delegate_participant = context.repositories.memberships.get_active_participant(
-                context.project_id, delegate_id,
-            )
-            if delegate_participant is None or delegate_participant[3] != "ACTIVE" or delegate_participant[5] is not None:
-                raise CommandError("FORBIDDEN", "Consultant delegate must be an active Project participant")
-            delegate_roles = {
-                row[0] for row in context.repositories.memberships.list_active_project_roles(
-                    delegate_participant[0], now,
-                )
-            }
-            if "CONSULTANT" not in delegate_roles:
-                raise CommandError("FORBIDDEN", "delegated user must hold the active Consultant role")
         request = DelegationRequest(
             delegator_user_id=delegator_user, delegate_user_id=delegate_id,
             permission_code=permission, project_id=context.project_id,
