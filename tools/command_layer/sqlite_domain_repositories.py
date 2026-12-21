@@ -168,6 +168,35 @@ class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
         )
         return cursor.rowcount
 
+    def get_latest_response_event(self, project_id: bytes, participant_row_id: bytes) -> Any:
+        return self._one(
+            """SELECT response_id FROM project_decision_participant_responses
+               WHERE project_id=? AND project_decision_participant_id=?
+               ORDER BY occurred_at DESC,response_id DESC LIMIT 1""",
+            (project_id, participant_row_id),
+        )
+
+    def append_response_event(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO project_decision_participant_responses
+               (response_id,project_id,project_decision_id,project_decision_participant_id,
+                outcome,comment,responded_by_user_id,occurred_at,supersedes_response_id)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (record["id"],record["project_id"],record["decision_id"],
+             record["participant_row_id"],record["outcome"],record.get("comment"),
+             record["responded_by_user_id"],record["occurred_at"],
+             record.get("supersedes_response_id")),
+        )
+
+    def list_response_history(self, project_id: bytes, participant_row_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT response_id,outcome,comment,responded_by_user_id,occurred_at,supersedes_response_id
+               FROM project_decision_participant_responses
+               WHERE project_id=? AND project_decision_participant_id=?
+               ORDER BY occurred_at,response_id""",
+            (project_id, participant_row_id),
+        ))
+
     def create_successor_decision(self, record: Any) -> None:
         self._write(
             """INSERT INTO project_decisions
