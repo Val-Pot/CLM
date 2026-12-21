@@ -106,7 +106,7 @@ Do not silently treat `PROJECT_MANAGER` as `PROJECT_ADMIN`. The current `Approve
 
 The current role-assignment allowlist also has no `PROJECT_ADMIN`: Founder may assign Project Manager and contributor/reviewer/observer/consultant; Project Manager may assign only contributor/reviewer/observer/consultant.
 
-**Recommended model:** introduce a distinct Project role named `PROJECT_ADMIN`, separate from both Founder and Project Manager.
+**Approved model (owner decision, 2026-12-21):** introduce a distinct Project role named `PROJECT_ADMIN`, separate from both Founder and Project Manager.
 
 - Founder appoints and revokes Project Admin through the existing governed Project role-assignment process.
 - Project Admin manages invitations, Project participants, and permitted non-privileged Project role assignments inside that Project.
@@ -115,7 +115,7 @@ The current role-assignment allowlist also has no `PROJECT_ADMIN`: Founder may a
 - The Project Admin role receives only explicitly approved Project-scoped permissions needed for invitation, participant, and role administration.
 - The role code, role-assignment allowlist, permission grants, ACL schema validator, SQLite seed validation, and acceptance tests must be updated together. No grant becomes effective until its explicit approval-register entry exists.
 
-This is a required owner decision before changing the canonical ACL role inventory. Until that approval, do not implement Project Admin authorization by borrowing Founder or Project Manager permissions.
+The owner approved this role boundary. PR #51 adds the role to the canonical ACL inventory and assignment allowlist. The role's permission mappings remain `candidate`; they are not effective until separate exact grant approvals are recorded. Do not implement Project Admin authorization by borrowing Founder or Project Manager permissions.
 
 ### Project Admin permissions
 
@@ -233,3 +233,16 @@ Deliver one cohesive SQLite implementation block, not a chain of micro-PRs:
 ## 9. Completion criterion
 
 The identity onboarding block is complete when Project Admin can safely manage the complete Project invitation/membership lifecycle, participants can securely claim and link their own verified external identities, exceptional global recovery is separately controlled, the audit trail is atomic and append-only, and the complete SQLite acceptance suite passes in one reviewable PR.
+
+
+## 10. Owner decision and ACL implementation status
+
+The owner confirmed the separate `PROJECT_ADMIN` role on 2026-12-21 with the following boundary:
+
+- Founder appoints and revokes Project Admin.
+- Project Admin manages Project invitations, participants, and permitted lower Project roles.
+- Project Admin cannot appoint Founder or another Project Admin.
+- Project Manager remains operational-only.
+- Project Admin cannot mutate global external identity mappings.
+
+PR #51 records the role in the canonical Project role inventory and role-assignment allowlist. It adds only candidate mappings for `project.view`, `project.participant.manage`, and `project.role.assign`. The approval register is unchanged, so those mappings remain ineffective. This is an ACL model implementation, not completion of the invitation/claim lifecycle described in Section 3.
