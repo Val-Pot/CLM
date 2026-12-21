@@ -101,6 +101,11 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
 
         self.current_time = NOW
         self.counter = 100
+        self.token_counter = 0
+        def next_token():
+            self.token_counter += 1
+            return f"one-time-secret-token-{self.token_counter}"
+
         def next_id():
             self.counter += 1
             return uid(self.counter)
@@ -117,7 +122,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             ),
             clock=lambda: self.current_time,
             id_factory=next_id,
-            token_factory=lambda: "one-time-secret-token",
+            token_factory=next_token,
         )
         self.founder_actor = ActorContext(self.founder)
         self.admin_actor = ActorContext(self.admin)
@@ -143,7 +148,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
     def test_project_admin_can_issue_and_revoke_lower_role_invitation(self):
         invitation = self.invite(actor=self.admin_actor)
         self.assertEqual(invitation["target_role_code"], "CONTRIBUTOR")
-        self.assertEqual(invitation["token"], "one-time-secret-token")
+        self.assertEqual(invitation["token"], "one-time-secret-token-1")
         stored_hash = self.db.execute(
             "SELECT token_hash FROM project_invitations WHERE invitation_id=?",
             (invitation["invitation_id"],),
