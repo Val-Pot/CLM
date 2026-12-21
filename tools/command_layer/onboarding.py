@@ -448,13 +448,19 @@ class SQLiteProjectOnboardingService:
             ).fetchone()
             if target is None:
                 raise CommandError("NOT_FOUND", "active target Project participant was not found")
-            cursor = context.unit_of_work.execute(
-                """UPDATE project_role_assignments SET valid_to=?
-                    WHERE project_participant_id=? AND project_role_id=? AND valid_to IS NULL""",
-                (self._now(), participant_id, role[0]),
+            active_assignments = context.unit_of_work.execute(
+                """SELECT role_assignment_id FROM project_role_assignments
+                    WHERE project_participant_id=? AND project_role_id=? AND valid_to IS NULL
+                    LIMIT 2""",
+                (participant_id, role[0]),
+            ).fetchall()
+            if len(active_assignments) != 1:
+                raise CommandError("NOT_FOUND", "one active target role assignment is required")
+            assignment_id = bytes(active_assignments[0][0])
+            context.unit_of_work.execute(
+                "UPDATE project_role_assignments SET valid_to=? WHERE role_assignment_id=? AND valid_to IS NULL",
+                (self._now(), assignment_id),
             )
-            if cursor.rowcount != 1:
-                raise CommandError("NOT_FOUND", "active target role assignment was not found")
             if target_role_code == "REVIEWER":
                 self._close_reviewer_assignments(
                     context.unit_of_work, project_id=context.project_id,
@@ -463,7 +469,7 @@ class SQLiteProjectOnboardingService:
                     reason="PROJECT_REVIEWER_ROLE_REVOKED",
                 )
             return {"action_code":"PROJECT_ROLE_REVOKED","object_type":"PROJECT_ROLE_ASSIGNMENT",
-                    "object_id":participant_id}
+                    "object_id":assignment_id}
 
         return self._run(
             actor=actor, project_id=project_id, permission="project.role.assign",
