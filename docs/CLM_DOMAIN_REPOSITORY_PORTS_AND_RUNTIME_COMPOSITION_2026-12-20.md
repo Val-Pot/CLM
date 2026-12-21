@@ -205,3 +205,26 @@ The append-only ContributionInput-to-AgreementRule assignment command now uses t
 The handler no longer issues SQL. SQLite adapter contracts exercise the new repository operations; the composed post-submission lifecycle E2E suite retains coverage for initial assignment, duplicate assignment denial, explicit append-only replacement, replacement denial after verification starts, contribution-type mismatch and audit-failure rollback.
 
 This completes the currently identified ContributionInput/Evidence command migration tranche for the SQLite CI reference. It does not claim that every remaining Command Layer handler or Measurement read projection has been migrated, and it does not add MySQL work.
+
+
+## 14. Agreement consent and Work lifecycle repository adoption — 2026-12-21
+
+The SQLite CI reference now routes AgreementParty resolution, AgreementVersion lookup and confirmation, publication prerequisites, contribution-rule creation, repayment-policy creation, and Agreement publication through AgreementRepository. WorkItem creation/completion, WorkLog creation, Agreement-rule binding, Executor ownership checks, verification prerequisite checks, acceptance state changes, and recognition-source Agreement/Executor checks now use AgreementRepository, WorkRepository, ContributionInputRepository, ReviewRepository and ContributionRepository.
+
+The SQLite write and read bundles now expose WorkRepository / WorkReadRepository. Agreement summary and WorkItem list queries use the read ports. The shared review/recognition handlers continue to own Verification, Acceptance and Contribution mutations; the contract layer only enforces Agreement-specific preconditions. Parent visibility for review commands now uses ContributionInputRepository.
+
+The composed contract lifecycle E2E suite remains the behavioral acceptance test for Founder/Executor consent, publication, WorkItem/WorkLog lifecycle, verification, acceptance and recognition. The remaining SQL-backed contract operations are the economic lifecycle (CompensationObligation, ProjectIncomeEvent, repayment Allocation, Settlement confirmation and Agreement closure) plus compensation/settlement read projections and the query-access adapter. These are the next migration block. SQLite CI only; no MySQL DDL or production concurrency claim.
+
+
+## 15. Contract economics and Settlement repository adoption — 2026-12-21
+
+The SQLite CI contract lifecycle now routes CompensationObligation creation and source binding, ProjectIncomeEvent registration, repayment Allocation, Settlement creation and bilateral confirmation, and Agreement closure checks through the ProjectIncomeRepository, CompensationRepository, SettlementRepository, AgreementRepository and WorkRepository ports. The existing SQLiteContractEconomicsRepository remains the CI persistence/economics adapter behind those ports; application handlers no longer instantiate it or issue SQL.
+
+Agreement closure now obtains obligation facts, unfinished WorkItem count, unpaid Settlement count and unresolved Allocation count through repositories, then applies the existing domain closure invariant before the Agreement status transition. Agreement compensation and Settlement list projections also use read repositories. The shared Project transaction and audit writer remain the command boundary; no provider I/O is introduced.
+
+The query-access authorization callback now resolves AgreementParty access through AgreementReadRepository, and the Measurement read projection uses MeasurementReadRepository. The contract lifecycle application module no longer issues SQL directly. The wider Command Layer audit still has a ProjectDecision mutation adapter to move behind ports. This is still SQLite CI reference work only; no MySQL DDL, migrations or production concurrency claims are made.
+
+
+## 16. Contract query-access and Measurement read projection — 2026-12-21
+
+AgreementParty query access now uses AgreementReadRepository, including active User and ProjectParticipant state; the contract query callback no longer reads tables directly. Project Measurement listing now uses MeasurementReadRepository and retains the same bounded Project-scoped read model. Together with the prior command migration, the contract lifecycle application and its four read projections now delegate persistence to domain repositories; the remaining identified SQL-backed Command Layer vertical is ProjectDecision mutation.

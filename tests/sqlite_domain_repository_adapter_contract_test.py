@@ -10,7 +10,10 @@ from tools.command_layer.domain_ports import (
     ContributionInputReadRepository, ContributionInputRepository,
     EvidenceReadRepository, EvidenceRepository, AgreementRepository, AgreementReadRepository,
     AuthorizationRepository, LockRepository, MeasurementRepository,
-    MeasurementReadRepository,
+    MeasurementReadRepository, WorkRepository, WorkReadRepository,
+    ProjectIncomeRepository, ProjectIncomeReadRepository,
+    CompensationRepository, CompensationReadRepository,
+    SettlementRepository, SettlementReadRepository,
 )
 from tools.command_layer.core import CommandError
 
@@ -72,6 +75,10 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             self.assertIsInstance(bundle.contribution_inputs, ContributionInputRepository)
             self.assertIsInstance(bundle.evidence, EvidenceRepository)
             self.assertIsInstance(bundle.measurements, MeasurementRepository)
+            self.assertIsInstance(bundle.work, WorkRepository)
+            self.assertIsInstance(bundle.project_income, ProjectIncomeRepository)
+            self.assertIsInstance(bundle.compensation, CompensationRepository)
+            self.assertIsInstance(bundle.settlements, SettlementRepository)
             self.assertEqual(bundle.projects.get_workspace_id(self.project), self.workspace)
             participant = bundle.memberships.get_active_participant(self.project, self.user)
             self.assertEqual(participant[0], self.participant)
@@ -337,6 +344,15 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             self.assertIsInstance(bundle.contribution_inputs, ContributionInputReadRepository)
             self.assertIsInstance(bundle.evidence, EvidenceReadRepository)
             self.assertIsInstance(bundle.measurements, MeasurementReadRepository)
+            self.assertEqual(bundle.measurements.list_project_measurements(self.project, {}), ())
+            self.assertIsInstance(bundle.work, WorkReadRepository)
+            self.assertIsInstance(bundle.project_income, ProjectIncomeReadRepository)
+            self.assertIsInstance(bundle.compensation, CompensationReadRepository)
+            self.assertIsInstance(bundle.settlements, SettlementReadRepository)
+            self.assertFalse(hasattr(bundle.project_income, "record_income_event"))
+            self.assertFalse(hasattr(bundle.compensation, "create_obligation"))
+            self.assertFalse(hasattr(bundle.settlements, "create_settlement"))
+            self.assertFalse(hasattr(bundle.work, "create_work_item"))
             self.assertFalse(hasattr(bundle.measurements, "create_measurement"))
             self.assertFalse(hasattr(bundle.contribution_inputs, "create_input"))
             self.assertFalse(hasattr(bundle.evidence, "register_evidence"))

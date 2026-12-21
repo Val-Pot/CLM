@@ -39,13 +39,7 @@ def read_project_review_records(repo, actor, project_id, filters):
 
 def read_project_measurements(repo, actor, project_id, filters):
     _no_filters(filters)
-    rows = repo.session.fetch_all(
-        """SELECT m.measurement_record_id,m.contribution_input_id,m.method_version_id,
-                  m.measured_value,m.unit,m.measured_at,m.recorded_at,m.status,
-                  m.created_by_user_id,m.supersedes_measurement_record_id
-           FROM measurement_records m WHERE m.project_id=?
-           ORDER BY m.recorded_at,m.measurement_record_id""", (project_id,),
-    )
+    rows = repo.measurements.list_project_measurements(project_id, filters)
     return ReadModel({"items": tuple({
         "id": _hex(r[0]), "contribution_input_id": _hex(r[1]),
         "method_version_id": _hex(r[2]), "measured_value": r[3],
