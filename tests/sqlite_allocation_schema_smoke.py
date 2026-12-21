@@ -11,7 +11,7 @@ tables = {
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
     )
 }
-if len(tables) != 72:
+if len(tables) != 73:
     raise SystemExit(f"expected 73 SQLite tables including ContributionInput rule assignment, ProjectDecision response/idempotency, canonical contract-economics, and contract-work Reviewer assignment tables, got {len(tables)}")
 
 def columns(table):
