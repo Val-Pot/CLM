@@ -42,16 +42,24 @@ def _text(value, field, maximum=None, allow_empty=False):
     return value
 
 
-def _is_active_project_manager(repositories, actor, project_id, now):
+def _active_project_roles(repositories, actor, project_id, now):
     participant = repositories.memberships.get_query_membership_facts(
         project_id, actor.actor_user_id,
     )
     if participant is None or participant[0] != "ACTIVE" or participant[1] != "ACTIVE":
-        return False
-    return any(
-        row[0] == "PROJECT_MANAGER"
-        for row in repositories.memberships.list_active_project_roles(participant[4], now)
-    )
+        return set()
+    return {row[0] for row in repositories.memberships.list_active_project_roles(participant[4], now)}
+
+
+def _is_active_project_manager(repositories, actor, project_id, now):
+    return "PROJECT_MANAGER" in _active_project_roles(repositories, actor, project_id, now)
+
+
+def _require_project_draft_manager(repositories, actor, project_id, now):
+    roles = _active_project_roles(repositories, actor, project_id, now)
+    if not roles.intersection({"FOUNDER", "PROJECT_MANAGER"}):
+        raise CommandError("FORBIDDEN", "active Project Founder or Project Manager role is required")
+    return roles
 
 
 class CreateAgreement:
@@ -64,7 +72,9 @@ class CreateAgreement:
             raise CommandError("INVALID_REQUEST", "invalid Agreement creation payload")
         agreement_id = _id(payload["agreement_id"], "agreement_id")
         agreement_type = _text(payload["agreement_type"], "agreement_type", 64)
-        repo = self.repository_bundle_factory.for_write(context.unit_of_work).agreements
+        repositories = self.repository_bundle_factory.for_write(context.unit_of_work)
+        _require_project_draft_manager(repositories, context.actor, context.project_id, self.clock())
+        repo = repositories.agreements
         repo.create_agreement({
             "id": agreement_id, "project_id": context.project_id,
             "agreement_type": agreement_type, "created_at": self.clock(),
@@ -91,10 +101,11 @@ class AddAgreementParty:
         participant_id = _id(payload["project_participant_id"], "project_participant_id")
         party_role = _text(payload["party_role"], "party_role", 64)
         repositories = self.repository_bundle_factory.for_write(context.unit_of_work)
-        if party_role == "FOUNDER" and _is_active_project_manager(
-            repositories, context.actor, context.project_id, self.clock(),
-        ):
+        roles = _require_project_draft_manager(repositories, context.actor, context.project_id, self.clock())
+        if party_role == "FOUNDER" and "PROJECT_MANAGER" in roles:
             raise CommandError("FORBIDDEN", "Project Manager cannot assign or impersonate the Founder AgreementParty")
+        if party_role not in {"FOUNDER", "EXECUTOR"}:
+            raise CommandError("INVALID_REQUEST", "AgreementParty role must be FOUNDER or EXECUTOR")
         repo = repositories.agreements
         agreement = repo.get_agreement_in_project(context.project_id, agreement_id)
         if agreement is None or agreement[2] != "DRAFT" or repo.has_non_draft_version(agreement_id):
@@ -123,10 +134,9 @@ class RemoveAgreementParty:
         agreement_id = _id(payload["agreement_id"], "agreement_id")
         party_id = _id(payload["agreement_party_id"], "agreement_party_id")
         repositories = self.repository_bundle_factory.for_write(context.unit_of_work)
+        roles = _require_project_draft_manager(repositories, context.actor, context.project_id, self.clock())
         repo = repositories.agreements
-        if _is_active_project_manager(
-            repositories, context.actor, context.project_id, self.clock(),
-        ) and any(
+        if "PROJECT_MANAGER" in roles and any(
             existing_party_id == party_id and party_role == "FOUNDER"
             for existing_party_id, party_role in repo.list_agreement_parties(context.project_id, agreement_id)
         ):
@@ -178,7 +188,9 @@ class CreateAgreementDraftVersion:
         reason = payload["change_reason"]
         if reason is not None:
             reason = _text(reason, "change_reason", 2000)
-        repo = self.repository_bundle_factory.for_write(context.unit_of_work).agreements
+        repositories = self.repository_bundle_factory.for_write(context.unit_of_work)
+        _require_project_draft_manager(repositories, context.actor, context.project_id, self.clock())
+        repo = repositories.agreements
         agreement = repo.get_agreement_in_project(context.project_id, agreement_id)
         if agreement is None or agreement[2] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion requires a draft Agreement")
