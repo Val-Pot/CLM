@@ -19,6 +19,15 @@ except ImportError:
     from core import ActorContext, AuthorizationFacts, CommandError
 
 
+PROJECT_MANAGER_COMMAND_ALLOWLIST = frozenset({
+    "project.view",
+    "agreement.create",
+    "agreement.edit_draft",
+    "work_item.create",
+    "work_item.complete",
+})
+
+
 @dataclass(frozen=True)
 class RoleAssignment:
     role_code: str
@@ -112,6 +121,7 @@ class ApprovedRolePermissionResolver:
             return None
         instant = _parse_utc(now)
         approved_matches: dict[str, str] = {}
+        active_role_codes: set[str] = set()
         for assignment in assignments:
             if not isinstance(assignment, RoleAssignment):
                 raise CommandError("FORBIDDEN", "trusted role assignment records are required")
@@ -128,10 +138,22 @@ class ApprovedRolePermissionResolver:
             end = _parse_utc(assignment.valid_to) if assignment.valid_to is not None else None
             if instant < start or (end is not None and instant >= end):
                 continue
+            active_role_codes.add(assignment.role_code)
             grant_type = self._mapping.get((permission_code, assignment.role_code))
             if grant_type is not None:
                 approved_matches[assignment.role_code] = grant_type
 
+        if "PROJECT_MANAGER" in active_role_codes:
+            # Project Manager is operational-only. If the same participant
+            # also holds another role, PM precedence prevents inheriting that
+            # role's economic permissions.
+            if permission_code not in PROJECT_MANAGER_COMMAND_ALLOWLIST:
+                return None
+            approved_matches = {
+                role_code: grant_type
+                for role_code, grant_type in approved_matches.items()
+                if role_code == "PROJECT_MANAGER"
+            }
         if not approved_matches:
             return None
         # Conflicting approved grant types for one permission fail closed.
