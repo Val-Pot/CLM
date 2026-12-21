@@ -19,7 +19,6 @@ from tools.command_layer.contract_lifecycle_application import (
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE_DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
-EXT_DDL = (ROOT / "tests/fixtures/contract_economics_ci_extension.sql").read_text(encoding="utf-8")
 NOW = "2026-12-20T12:00:00.000000Z"
 
 
@@ -46,7 +45,6 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(BASE_DDL)
-        self.db.executescript(EXT_DDL)
         self.workspace, self.project = uid(1), uid(2)
         self.founder_user, self.executor_user = uid(3), uid(4)
         self.founder_pp, self.executor_pp = uid(5), uid(6)
@@ -225,27 +223,27 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                 "agreement_id": self.agreement, "settlement_id": settlement_id,
             })
             self.assertEqual(self.db.execute(
-                "SELECT paid FROM ci_compensation_obligations WHERE obligation_id=?",
+                "SELECT paid FROM compensation_obligations WHERE obligation_id=?",
                 (self.obligation,),
             ).fetchone()[0], str(DecimalExpected(i * 250)))
             self.executor(SETTLEMENT_CONFIRM, {
                 "agreement_id": self.agreement, "settlement_id": settlement_id,
             })
             self.assertEqual(self.db.execute(
-                "SELECT paid FROM ci_compensation_obligations WHERE obligation_id=?",
+                "SELECT paid FROM compensation_obligations WHERE obligation_id=?",
                 (self.obligation,),
             ).fetchone()[0], DecimalExpected((i + 1) * 250))
         obligation = self.db.execute(
-            "SELECT principal,paid FROM ci_compensation_obligations WHERE obligation_id=?",
+            "SELECT principal,paid FROM compensation_obligations WHERE obligation_id=?",
             (self.obligation,),
         ).fetchone()
         self.assertEqual(obligation, ("1000.00", "1000.00"))
         self.assertEqual(self.db.execute(
-            "SELECT COUNT(*) FROM ci_settlements WHERE status='PAID' AND obligation_id=?",
+            "SELECT COUNT(*) FROM settlements WHERE status='PAID' AND obligation_id=?",
             (self.obligation,),
         ).fetchone()[0], 4)
         self.assertEqual(self.db.execute(
-            "SELECT COUNT(*) FROM ci_settlement_confirmations",
+            "SELECT COUNT(*) FROM settlement_confirmations",
         ).fetchone()[0], 8)
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM acceptances WHERE decision='ACCEPTED' AND record_status='CURRENT'",

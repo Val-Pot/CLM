@@ -1,4 +1,4 @@
-"""Persistence-backed contract repayment lifecycle using the CI-only schema extension."""
+"""Persistence-backed contract repayment lifecycle on the canonical SQLite schema."""
 import sqlite3
 import unittest
 from pathlib import Path
@@ -10,7 +10,6 @@ from tools.command_layer.core import CommandError
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE_DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
-EXT_DDL = (ROOT / "tests/fixtures/contract_economics_ci_extension.sql").read_text(encoding="utf-8")
 
 
 def uid(n):
@@ -24,11 +23,37 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         self.db.executescript(BASE_DDL)
-        self.db.executescript(EXT_DDL)
         self.project, self.version, self.executor = uid(1), uid(2), uid(3)
         self.founder_user, self.executor_user = uid(4), uid(5)
         self.obligation = uid(6)
         self.now = "2026-12-20T09:00:00.000000Z"
+        workspace, founder_pp, agreement = uid(7), uid(8), uid(9)
+        self.db.execute("INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+                        (workspace, "Economics tests", "ACTIVE", self.now))
+        self.db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+                        (self.project, workspace, "Economics tests", "ACTIVE", self.now))
+        for user in (self.founder_user, self.executor_user):
+            self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+                            (user, "ACTIVE", self.now))
+        for pp, user in ((founder_pp, self.founder_user), (self.executor, self.executor_user)):
+            self.db.execute("""INSERT INTO project_participants
+                (project_participant_id,project_id,user_id,status,joined_at,left_at)
+                VALUES(?,?,?,'ACTIVE',?,NULL)""", (pp, self.project, user, self.now))
+        self.db.execute("""INSERT INTO agreements
+            (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+            VALUES(?,?,?,'ACTIVE',?,?)""",
+            (agreement, self.project, "SERVICE", self.now, self.founder_user))
+        self.db.execute("""INSERT INTO agreement_versions
+            (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+             raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+            VALUES(?,?,1,'PUBLISHED','2026-12-20',NULL,'test','{}',?,?)""",
+            (self.version, agreement, self.now, self.founder_user))
+        self.db.execute("""INSERT INTO agreement_parties
+            (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
+            VALUES(?,?,?,?,?)""", (uid(10), self.project, agreement, founder_pp, "FOUNDER"))
+        self.db.execute("""INSERT INTO agreement_parties
+            (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
+            VALUES(?,?,?,?,?)""", (uid(11), self.project, agreement, self.executor, "EXECUTOR"))
         self.db.commit()
 
     def tearDown(self):
@@ -83,8 +108,8 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.assertEqual([b["outstanding"] for b in balances],
                          [Decimal("750.00"), Decimal("500.00"), Decimal("250.00"), Decimal("0.00")])
         self.assertEqual(balances[-1]["paid"], Decimal("1000.00"))
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM ci_settlements WHERE status='PAID'").fetchone()[0], 4)
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM ci_settlement_confirmations").fetchone()[0], 8)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM settlements WHERE status='PAID'").fetchone()[0], 4)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM settlement_confirmations").fetchone()[0], 8)
 
     def test_income_events_and_allocations_are_immutable(self):
         event_id = uid(50)
@@ -94,7 +119,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             source_reference="IMMUTABLE", actor_user_id=self.founder_user,
         ))
         with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute("UPDATE ci_project_income_events SET income_amount='900' WHERE income_event_id=?", (event_id,))
+            self.db.execute("UPDATE project_income_events SET income_amount='900' WHERE income_event_id=?", (event_id,))
         self.db.rollback()
 
     def test_settlement_cannot_exceed_allocation_or_be_created_twice(self):

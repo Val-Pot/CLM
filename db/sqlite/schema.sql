@@ -1706,3 +1706,266 @@ BEFORE DELETE ON governance_electorate_entries
 BEGIN
   SELECT RAISE(ABORT, 'governance_electorate_entries snapshot is immutable');
 END;
+
+
+
+-- Canonical contract economics: project income, obligations and repayments.
+-- Decimal values remain canonical TEXT; application/domain code performs exact
+-- Decimal arithmetic and SQLite constraints guard shape, scope and lifecycle.
+CREATE TABLE IF NOT EXISTS project_income_events (
+  income_event_id BLOB NOT NULL CHECK(typeof(income_event_id)='blob' AND length(income_event_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  income_amount TEXT NOT NULL CHECK(length(income_amount) BETWEEN 1 AND 40 AND CAST(income_amount AS NUMERIC)>=0),
+  eligible_expenses TEXT NOT NULL CHECK(length(eligible_expenses) BETWEEN 1 AND 40 AND CAST(eligible_expenses AS NUMERIC)>=0),
+  occurred_at TEXT NOT NULL,
+  source_reference TEXT NOT NULL CHECK(length(trim(source_reference)) BETWEEN 1 AND 200),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  PRIMARY KEY(income_event_id),
+  UNIQUE(project_id,currency,income_event_id),
+  UNIQUE(project_id,source_reference),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS compensation_obligations (
+  obligation_id BLOB NOT NULL CHECK(typeof(obligation_id)='blob' AND length(obligation_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  executor_participant_id BLOB NOT NULL CHECK(typeof(executor_participant_id)='blob' AND length(executor_participant_id)=16),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  principal TEXT NOT NULL CHECK(length(principal) BETWEEN 1 AND 40 AND CAST(principal AS NUMERIC)>0),
+  paid TEXT NOT NULL DEFAULT '0.00' CHECK(length(paid) BETWEEN 1 AND 40 AND CAST(paid AS NUMERIC)>=0 AND CAST(paid AS NUMERIC)<=CAST(principal AS NUMERIC)),
+  PRIMARY KEY(obligation_id),
+  UNIQUE(project_id,currency,obligation_id),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id),
+  FOREIGN KEY(project_id,executor_participant_id) REFERENCES project_participants(project_id,project_participant_id)
+);
+
+CREATE TABLE IF NOT EXISTS repayment_policies (
+  agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  principal TEXT NOT NULL CHECK(length(principal) BETWEEN 1 AND 40 AND CAST(principal AS NUMERIC)>0),
+  allocation_rate TEXT NOT NULL CHECK(length(allocation_rate) BETWEEN 1 AND 16 AND CAST(allocation_rate AS NUMERIC)>=0 AND CAST(allocation_rate AS NUMERIC)<=1),
+  configured_by_user_id BLOB NOT NULL CHECK(typeof(configured_by_user_id)='blob' AND length(configured_by_user_id)=16),
+  configured_at TEXT NOT NULL,
+  PRIMARY KEY(agreement_version_id),
+  FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id),
+  FOREIGN KEY(configured_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS repayment_allocations (
+  allocation_id BLOB NOT NULL CHECK(typeof(allocation_id)='blob' AND length(allocation_id)=16),
+  income_event_id BLOB NOT NULL CHECK(typeof(income_event_id)='blob' AND length(income_event_id)=16),
+  obligation_id BLOB NOT NULL CHECK(typeof(obligation_id)='blob' AND length(obligation_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
+  PRIMARY KEY(allocation_id),
+  UNIQUE(income_event_id,obligation_id),
+  UNIQUE(allocation_id,obligation_id,currency),
+  FOREIGN KEY(project_id,currency,income_event_id)
+    REFERENCES project_income_events(project_id,currency,income_event_id),
+  FOREIGN KEY(project_id,currency,obligation_id)
+    REFERENCES compensation_obligations(project_id,currency,obligation_id)
+);
+
+CREATE TABLE IF NOT EXISTS settlements (
+  settlement_id BLOB NOT NULL CHECK(typeof(settlement_id)='blob' AND length(settlement_id)=16),
+  allocation_id BLOB NOT NULL UNIQUE CHECK(typeof(allocation_id)='blob' AND length(allocation_id)=16),
+  obligation_id BLOB NOT NULL CHECK(typeof(obligation_id)='blob' AND length(obligation_id)=16),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
+  status TEXT NOT NULL CHECK(status IN ('PENDING','PAID')),
+  PRIMARY KEY(settlement_id),
+  FOREIGN KEY(allocation_id,obligation_id,currency)
+    REFERENCES repayment_allocations(allocation_id,obligation_id,currency)
+);
+
+CREATE TABLE IF NOT EXISTS settlement_confirmations (
+  settlement_id BLOB NOT NULL CHECK(typeof(settlement_id)='blob' AND length(settlement_id)=16),
+  party_role TEXT NOT NULL CHECK(party_role IN ('FOUNDER','EXECUTOR')),
+  confirmed_by_user_id BLOB NOT NULL CHECK(typeof(confirmed_by_user_id)='blob' AND length(confirmed_by_user_id)=16),
+  confirmed_at TEXT NOT NULL,
+  PRIMARY KEY(settlement_id,party_role),
+  FOREIGN KEY(settlement_id) REFERENCES settlements(settlement_id),
+  FOREIGN KEY(confirmed_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS agreement_version_confirmations (
+  agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  agreement_party_id BLOB NOT NULL CHECK(typeof(agreement_party_id)='blob' AND length(agreement_party_id)=16),
+  party_role TEXT NOT NULL CHECK(party_role IN ('FOUNDER','EXECUTOR')),
+  raw_text_hash BLOB NOT NULL CHECK(typeof(raw_text_hash)='blob' AND length(raw_text_hash)=32),
+  parameterized_text_hash BLOB NOT NULL CHECK(typeof(parameterized_text_hash)='blob' AND length(parameterized_text_hash)=32),
+  confirmed_by_user_id BLOB NOT NULL CHECK(typeof(confirmed_by_user_id)='blob' AND length(confirmed_by_user_id)=16),
+  confirmed_at TEXT NOT NULL,
+  PRIMARY KEY(agreement_version_id,agreement_party_id),
+  FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id),
+  FOREIGN KEY(agreement_party_id) REFERENCES agreement_parties(agreement_party_id),
+  FOREIGN KEY(confirmed_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS work_item_agreements (
+  work_item_id BLOB NOT NULL CHECK(typeof(work_item_id)='blob' AND length(work_item_id)=16),
+  agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  PRIMARY KEY(work_item_id),
+  FOREIGN KEY(work_item_id) REFERENCES work_items(work_item_id),
+  FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id)
+);
+
+CREATE TABLE IF NOT EXISTS obligation_sources (
+  obligation_id BLOB NOT NULL CHECK(typeof(obligation_id)='blob' AND length(obligation_id)=16),
+  contribution_input_id BLOB NOT NULL CHECK(typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16),
+  PRIMARY KEY(obligation_id,contribution_input_id),
+  UNIQUE(contribution_input_id),
+  FOREIGN KEY(obligation_id) REFERENCES compensation_obligations(obligation_id),
+  FOREIGN KEY(contribution_input_id) REFERENCES contribution_inputs(contribution_input_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_income_events_project_time
+  ON project_income_events(project_id,occurred_at,income_event_id);
+CREATE INDEX IF NOT EXISTS ix_obligations_project_agreement
+  ON compensation_obligations(project_id,agreement_version_id);
+CREATE INDEX IF NOT EXISTS ix_allocations_obligation
+  ON repayment_allocations(obligation_id,allocation_id);
+CREATE INDEX IF NOT EXISTS ix_settlements_obligation_status
+  ON settlements(obligation_id,status,settlement_id);
+
+-- A repayment allocation must fit the unreserved outstanding principal.
+CREATE TRIGGER IF NOT EXISTS trg_repayment_allocation_principal_cap
+BEFORE INSERT ON repayment_allocations
+BEGIN
+  SELECT CASE WHEN NEW.amount IS NULL OR CAST(NEW.amount AS NUMERIC) <= 0
+    THEN RAISE(ABORT,'repayment allocation must be positive') END;
+  SELECT CASE WHEN CAST(NEW.amount AS NUMERIC) >
+    (SELECT CAST(o.principal AS NUMERIC)-CAST(o.paid AS NUMERIC)
+       - COALESCE((SELECT SUM(CAST(a.amount AS NUMERIC))
+                     FROM repayment_allocations a
+                     LEFT JOIN settlements s ON s.allocation_id=a.allocation_id
+                    WHERE a.obligation_id=o.obligation_id
+                      AND (s.settlement_id IS NULL OR s.status='PENDING')),0)
+       FROM compensation_obligations o WHERE o.obligation_id=NEW.obligation_id)
+    THEN RAISE(ABORT,'repayment allocation exceeds unreserved outstanding principal') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_settlement_amount_within_allocation
+BEFORE INSERT ON settlements
+BEGIN
+  SELECT CASE WHEN CAST(NEW.amount AS NUMERIC) >
+    (SELECT CAST(a.amount AS NUMERIC) FROM repayment_allocations a
+      WHERE a.allocation_id=NEW.allocation_id AND a.obligation_id=NEW.obligation_id)
+    THEN RAISE(ABORT,'settlement exceeds its repayment allocation') END;
+  SELECT CASE WHEN NEW.status<>'PENDING'
+    THEN RAISE(ABORT,'settlement must start pending') END;
+END;
+
+-- A party may confirm only when its identity is the matching Agreement party.
+CREATE TRIGGER IF NOT EXISTS trg_settlement_confirmation_party
+BEFORE INSERT ON settlement_confirmations
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1
+      FROM settlements s
+      JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
+      JOIN agreement_versions av ON av.agreement_version_id=o.agreement_version_id
+      JOIN agreements ag ON ag.agreement_id=av.agreement_id
+      JOIN agreement_parties ap ON ap.agreement_id=ag.agreement_id
+      JOIN project_participants pp
+        ON pp.project_id=ag.project_id
+       AND pp.project_participant_id=ap.project_participant_id
+     WHERE s.settlement_id=NEW.settlement_id
+       AND ap.party_role=NEW.party_role
+       AND pp.user_id=NEW.confirmed_by_user_id
+  ) THEN RAISE(ABORT,'settlement confirmation actor is not the matching agreement party') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_settlement_paid_requires_bilateral_confirmation
+BEFORE UPDATE OF status ON settlements
+WHEN NEW.status='PAID' AND OLD.status<>'PAID'
+BEGIN
+  SELECT CASE WHEN (
+    SELECT COUNT(*) FROM settlement_confirmations c
+     WHERE c.settlement_id=NEW.settlement_id
+       AND c.party_role IN ('FOUNDER','EXECUTOR')
+  )<>2 THEN RAISE(ABORT,'settlement requires both party confirmations') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_income_events_no_update
+BEFORE UPDATE ON project_income_events BEGIN
+  SELECT RAISE(ABORT,'project income events are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_income_events_no_delete
+BEFORE DELETE ON project_income_events BEGIN
+  SELECT RAISE(ABORT,'project income events are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_repayment_allocations_no_update
+BEFORE UPDATE ON repayment_allocations BEGIN
+  SELECT RAISE(ABORT,'repayment allocations are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_repayment_allocations_no_delete
+BEFORE DELETE ON repayment_allocations BEGIN
+  SELECT RAISE(ABORT,'repayment allocations are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_settlement_confirmations_no_update
+BEFORE UPDATE ON settlement_confirmations BEGIN
+  SELECT RAISE(ABORT,'settlement confirmations are append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_settlement_confirmations_no_delete
+BEFORE DELETE ON settlement_confirmations BEGIN
+  SELECT RAISE(ABORT,'settlement confirmations are append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_agreement_version_confirmations_no_update
+BEFORE UPDATE ON agreement_version_confirmations BEGIN
+  SELECT RAISE(ABORT,'agreement version confirmations are append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_agreement_version_confirmations_no_delete
+BEFORE DELETE ON agreement_version_confirmations BEGIN
+  SELECT RAISE(ABORT,'agreement version confirmations are append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_repayment_policies_no_update
+BEFORE UPDATE ON repayment_policies BEGIN
+  SELECT RAISE(ABORT,'repayment policy is immutable; create a new agreement version');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_repayment_policies_no_delete
+BEFORE DELETE ON repayment_policies BEGIN
+  SELECT RAISE(ABORT,'repayment policy is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_agreement_version_confirmation_party
+BEFORE INSERT ON agreement_version_confirmations
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM agreement_versions av
+      JOIN agreement_parties ap ON ap.agreement_id=av.agreement_id
+      JOIN project_participants pp ON pp.project_participant_id=ap.project_participant_id
+     WHERE av.agreement_version_id=NEW.agreement_version_id
+       AND ap.agreement_party_id=NEW.agreement_party_id
+       AND ap.party_role=NEW.party_role
+       AND pp.user_id=NEW.confirmed_by_user_id
+  ) THEN RAISE(ABORT,'agreement confirmation actor is not the matching agreement party') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_work_item_agreement_project
+BEFORE INSERT ON work_item_agreements
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM work_items wi
+      JOIN agreements ag ON ag.project_id=wi.project_id
+      JOIN agreement_versions av ON av.agreement_id=ag.agreement_id
+     WHERE wi.work_item_id=NEW.work_item_id
+       AND av.agreement_version_id=NEW.agreement_version_id
+  ) THEN RAISE(ABORT,'WorkItem and AgreementVersion must belong to the same project') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_obligation_agreement_project
+BEFORE INSERT ON compensation_obligations
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM agreement_versions av
+      JOIN agreements ag ON ag.agreement_id=av.agreement_id
+     WHERE av.agreement_version_id=NEW.agreement_version_id
+       AND ag.project_id=NEW.project_id
+  ) THEN RAISE(ABORT,'obligation AgreementVersion must belong to its project') END;
+END;
