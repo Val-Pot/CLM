@@ -444,6 +444,10 @@ class AssignContractWorkReviewer:
         roles = {row[0] for row in repos.memberships.list_active_project_roles(reviewer_id,self.clock())}
         if "REVIEWER" not in roles:
             raise CommandError("FORBIDDEN","target participant does not hold the active Reviewer role")
+        if repos.reviews.get_active_contract_work_reviewer_assignment(
+            context.project_id,agreement_id,input_id,None,
+        ) is not None:
+            raise CommandError("STATE_CONFLICT","ContributionInput already has an active Reviewer assignment")
         assignment_id = self.id_factory()
         repos.reviews.create_contract_work_reviewer_assignment({
             "id":assignment_id,"project_id":context.project_id,"agreement_id":agreement_id,
@@ -825,7 +829,10 @@ def _contract_work_list(repo, actor, project_id, filters):
                           "review_materials": [{"contribution_input_id": row[0].hex(),
                                                 "work_item_id": row[1].hex(),
                                                 "description": row[2],
-                                                "assignment_id": row[3].hex()}
+                                                "assignment_id": row[3].hex(),
+                                                "work_log": {"started_at": row[4], "ended_at": row[5],
+                                                             "quantity": row[6], "unit": row[7],
+                                                             "description": row[8]}}
                                                for row in assignments]})
     participant_id = party[5] if party is not None and party[4] == "EXECUTOR" else None
     rows = repo.work.list_work_items(project_id, filters, participant_id=participant_id)
