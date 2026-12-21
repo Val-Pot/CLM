@@ -384,8 +384,9 @@ class RecordContractWorkLog:
 
 
 class VerifyContractWork:
-    def __init__(self, review_handler):
+    def __init__(self, review_handler, clock):
         self.review_handler = review_handler
+        self.clock = clock
 
     def __call__(self, context, payload):
         required = {"agreement_id", "contribution_input_id", "comment"}
@@ -899,7 +900,7 @@ def build_contract_lifecycle_application(
 
     verify = VerifyContractWork(CreateVerificationRecord(
         id_factory=id_factory, clock=clock, parent_visible=parent_visible,
-    ))
+    ), clock=clock)
     accept = AcceptContractWork(DecideAcceptance(
         id_factory=id_factory, clock=clock, parent_visible=parent_visible,
     ))
