@@ -142,6 +142,10 @@
         "FOUNDER": {
           "grant_type": "EXPLICIT",
           "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
         }
       }
     },
@@ -150,6 +154,10 @@
       "scope": "PROJECT",
       "role_grants": {
         "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
           "grant_type": "EXPLICIT",
           "approval_status": "candidate"
         }
