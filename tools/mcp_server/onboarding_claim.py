@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Callable
+import uuid
 
 from tools.command_layer.core import CommandError
 from tools.mcp_server.auth import VerifiedPrincipal
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 _MAX_BODY_BYTES = 8192
 
 
-def _response(send, status: int, payload: dict[str, object]):
+async def _response(send, status: int, payload: dict[str, object]):
     body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     headers = [
         (b"content-type", b"application/json; charset=utf-8"),
@@ -26,10 +26,8 @@ def _response(send, status: int, payload: dict[str, object]):
         (b"cache-control", b"no-store"),
         (b"pragma", b"no-cache"),
     ]
-    async def emit():
-        await send({"type": "http.response.start", "status": status, "headers": headers})
-        await send({"type": "http.response.body", "body": body})
-    return emit()
+    await send({"type": "http.response.start", "status": status, "headers": headers})
+    await send({"type": "http.response.body", "body": body})
 
 
 class InvitationClaimASGI:
@@ -45,7 +43,7 @@ class InvitationClaimASGI:
 
     async def __call__(self, scope, receive, send):
         if scope.get("type") != "http":
-            await _response(send, 404, {"error": "not_found"})()
+            await _response(send, 404, {"error": "not_found"})
             return
         path = scope.get("path")
         method = scope.get("method", "GET").upper()
@@ -53,7 +51,7 @@ class InvitationClaimASGI:
             await _response(send, 404, {"error": "not_found"})()
             return
         if method != "POST":
-            await _response(send, 405, {"error": "method_not_allowed"})()
+            await _response(send, 405, {"error": "method_not_allowed"})
             return
 
         auth_values = [
@@ -62,7 +60,7 @@ class InvitationClaimASGI:
             if name.lower() == b"authorization"
         ]
         if len(auth_values) != 1:
-            await _response(send, 401, {"error": "invalid_token"})()
+            await _response(send, 401, {"error": "invalid_token"})
             return
         scheme, separator, token = auth_values[0].partition(" ")
         if (
@@ -79,7 +77,7 @@ class InvitationClaimASGI:
             await _response(send, 401, {"error": "invalid_token"})()
             return
         if "clm:onboarding" not in principal.scopes:
-            await _response(send, 403, {"error": "insufficient_scope"})()
+            await _response(send, 403, {"error": "insufficient_scope"})
             return
 
         chunks = []
@@ -93,7 +91,7 @@ class InvitationClaimASGI:
             chunk = message.get("body", b"")
             size += len(chunk)
             if size > _MAX_BODY_BYTES:
-                await _response(send, 413, {"error": "payload_too_large"})()
+                await _response(send, 413, {"error": "payload_too_large"})
                 return
             chunks.append(chunk)
             if not message.get("more_body", False):
@@ -101,7 +99,7 @@ class InvitationClaimASGI:
         try:
             payload = json.loads(b"".join(chunks).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
-            await _response(send, 400, {"error": "invalid_request"})()
+            await _response(send, 400, {"error": "invalid_request"})
             return
         if (
             not isinstance(payload, dict)
@@ -124,18 +122,18 @@ class InvitationClaimASGI:
             }
             status = status_by_code.get(error.code, 500)
             public_code = error.code.lower() if status < 500 else "internal_error"
-            await _response(send, status, {"error": public_code})()
+            await _response(send, status, {"error": public_code})
             return
         except Exception:
             logger.exception("Project invitation claim failed")
-            await _response(send, 500, {"error": "internal_error"})()
+            await _response(send, 500, {"error": "internal_error"})
             return
 
         body = {
-            key: str(__import__("uuid").UUID(bytes=value)) if isinstance(value, bytes) and len(value) == 16 else value
+            key: str(uuid.UUID(bytes=value)) if isinstance(value, bytes) and len(value) == 16 else value
             for key, value in result.items()
         }
-        await _response(send, 201, body)()
+        await _response(send, 201, body)
 
 
 def create_invitation_claim_app(*, token_verifier, onboarding_service) -> InvitationClaimASGI:
