@@ -178,7 +178,7 @@ class SQLiteProjectOnboardingQueries:
     def _list_invitations(self, repo, actor, project_id, filters):
         _validate_filters(filters, {"status", "limit", "offset"})
         status = filters.get("status")
-        if status is not None and status not in {"PENDING", "CLAIMED", "REVOKED"}:
+        if status is not None and (not isinstance(status, str) or status not in {"PENDING", "CLAIMED", "REVOKED"}):
             raise CommandError("INVALID_REQUEST", "invitation status is invalid")
         limit, offset = _page(filters)
         sql = """SELECT invitation_id,target_role_code,status,expires_at,created_at,
@@ -213,7 +213,7 @@ class SQLiteProjectOnboardingQueries:
     def _list_participants(self, repo, actor, project_id, filters):
         _validate_filters(filters, {"status", "role_code", "limit", "offset"})
         status = filters.get("status", "ACTIVE")
-        if status not in {"ACTIVE", "LEFT", "ALL"}:
+        if not isinstance(status, str) or status not in {"ACTIVE", "LEFT", "ALL"}:
             raise CommandError("INVALID_REQUEST", "participant status is invalid")
         role_code = filters.get("role_code")
         if role_code is not None and (
