@@ -34,6 +34,8 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.agreement.get_summary": "contract.agreement.summary",
     "clm.work.list": "contract.work.list",
     "clm.work.consult": "contract.work.consult",
+    "clm.work.consultant.assign": "contract.work.consultant.assign",
+    "clm.work.consultant.revoke": "contract.work.consultant.revoke",
     "clm.compensation.get_summary": "contract.compensation.summary",
     "clm.settlement.list": "contract.settlements.list",
     "clm.agreement.create": "agreement.create",
@@ -198,10 +200,24 @@ class AgreementQueryInput(StrictInput):
     agreement_id: Uuid7
 
 
+class ConsultantAssignmentInput(StrictInput):
+    agreement_id: Uuid7
+    work_item_id: Uuid7
+    consultant_project_participant_id: Uuid7
+    valid_until: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$")
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class ConsultantAssignmentRevokeInput(StrictInput):
+    agreement_id: Uuid7
+    assignment_id: Uuid7
+    reason: str = Field(min_length=1, max_length=1000)
+
+
 class ConsultantWorkQueryInput(StrictInput):
     agreement_id: Uuid7
     work_item_id: Uuid7
-    delegation_id: Uuid7
+    assignment_id: Uuid7
 
 
 class ConsultantWorkLogDTO(BaseModel):
@@ -436,7 +452,7 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
             if isinstance(dto, ConsultantWorkQueryInput):
                 filters.update({
                     "work_item_id": _bytes(dto.work_item_id),
-                    "delegation_id": _bytes(dto.delegation_id),
+                    "assignment_id": _bytes(dto.assignment_id),
                 })
             request = QueryRequest(
                 query_name=query_name,
@@ -469,6 +485,14 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @register_tool(name="clm.work.list", description="List bounded WorkItem progress and work-log counts for an Agreement.")
     def work_list(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> WorkListResult:
         return invoke_query("contract.work.list", project_id, filters, ctx)
+
+    @register_tool(name="clm.work.consultant.assign", description="Grant an active Consultant time-limited read access to one exact WorkItem.")
+    def consultant_assign(project_id: Uuid7, payload: ConsultantAssignmentInput, ctx: Context) -> MutationResult:
+        return invoke(CONSULTANT_ASSIGN, project_id, payload, ctx)
+
+    @register_tool(name="clm.work.consultant.revoke", description="Revoke an active Consultant assignment to one WorkItem.")
+    def consultant_revoke(project_id: Uuid7, payload: ConsultantAssignmentRevokeInput, ctx: Context) -> MutationResult:
+        return invoke(CONSULTANT_REVOKE, project_id, payload, ctx)
 
     @register_tool(name="clm.work.consult", description="Read one WorkItem and its work logs only when an active Consultant delegation names that exact WorkItem.")
     def work_consult(project_id: Uuid7, filters: ConsultantWorkQueryInput, ctx: Context) -> ConsultantWorkResult:
