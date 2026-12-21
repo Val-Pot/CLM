@@ -34,7 +34,7 @@ The separate claim service requires:
 
 Inside one SQLite write transaction it either reuses an existing ACTIVE identity mapping/User or creates a new User and exact issuer/subject mapping, then creates ProjectParticipant and the invitation's initial role assignment, consumes the invitation, and writes the audit event. Any failure rolls back the complete operation. No email-based auto-linking or JIT login provisioning exists.
 
-The claim method is exposed through a dedicated ASGI app at POST `/onboarding/claim`, separate from the ordinary MCP app and MCP catalog. It accepts only a verifier-produced principal with the dedicated onboarding scope and a body containing the one-time invitation token; callers cannot supply user IDs or role codes. A deployment must mount this ASGI app behind the approved provider verifier. CI tests cover the isolated HTTP boundary and SQLite transaction; they do not prove Clerk/Auth0 cryptographic validation or production deployment wiring.
+The claim method is exposed through a dedicated ASGI app at POST `/onboarding/claim`, separate from the ordinary MCP app and MCP catalog. It accepts only a verifier-produced principal with the dedicated onboarding scope and a body containing the one-time invitation token; callers cannot supply user IDs or role codes. The authenticated runtime factory mounts this route beside the MCP app when supplied `onboarding_service`; the exact claim path is routed before the ordinary mapped-identity middleware, while all other MCP paths retain the existing fail-closed identity resolver. CI tests cover the isolated HTTP boundary and SQLite transaction; they do not prove Clerk/Auth0 cryptographic validation or production deployment wiring.
 
 ## Participant and role lifecycle
 
