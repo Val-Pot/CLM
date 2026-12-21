@@ -802,6 +802,77 @@ def _contract_query_access(read_only_session_factory, actor, project_id, filters
     )
 
 
+def _consultant_query_access(read_only_session_factory, actor, project_id, filters, now):
+    if not isinstance(filters, Mapping) or set(filters) != {"agreement_id","work_item_id","delegation_id"}:
+        return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+    agreement_id, work_item_id, delegation_id = (
+        filters.get("agreement_id"), filters.get("work_item_id"), filters.get("delegation_id"),
+    )
+    if any(not isinstance(value, bytes) or len(value) != 16
+           for value in (agreement_id, work_item_id, delegation_id)):
+        return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+    with read_only_session_factory.open() as session:
+        repositories = SQLiteDomainRepositoryBundleFactory().for_read(session)
+        participant = repositories.memberships.get_query_membership_facts(project_id, actor.actor_user_id)
+        if participant is None:
+            return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+        roles = {row[0] for row in repositories.memberships.list_active_project_roles(participant[4], now)}
+        delegation = repositories.delegations.get_visible_delegation(
+            project_id, delegation_id, actor.actor_user_id,
+        )
+        allowed = False
+        if "CONSULTANT" in roles and delegation is not None:
+            delegator = repositories.memberships.get_participant(project_id, delegation[1])
+            delegation_is_exact = (
+                delegation[2] is not None
+                and delegation[3] == actor.actor_user_id
+                and delegation[4] == "contract.work.consult"
+                and delegation[5] == "WORK_ITEM"
+                and delegation[6] == work_item_id
+                and delegation[8] is not None
+                and delegation[9] == "ACTIVE"
+                and delegation[11] is None
+                and delegation[7] <= now < delegation[8]
+            )
+            delegator_is_active = (
+                delegator is not None and delegator[2] == delegation[2]
+                and delegator[3] == "ACTIVE" and delegator[5] is None
+            )
+            source_grant = repositories.authorization.resolve_query_facts(
+                delegation[2], project_id, "contract.work.consult", now=now,
+            ) if delegation_is_exact and delegator_is_active else None
+            work_item = repositories.work.get_work_item_for_agreement(
+                project_id, work_item_id, agreement_id,
+            ) if source_grant is not None else None
+            allowed = source_grant is not None and work_item is not None
+    return QueryAccessFacts(
+        participant[0] == "ACTIVE", participant[1] == "ACTIVE",
+        participant[2], participant[3], allowed,
+    )
+
+
+def _contract_work_consult(repo, actor, project_id, filters):
+    work_item_id = filters["work_item_id"]
+    if repo.work.get_work_item_for_agreement(project_id, work_item_id, filters["agreement_id"]) is None:
+        raise CommandError("NOT_FOUND", "delegated WorkItem was not found under this Agreement")
+    item = repo.work.get_work_item_in_project(project_id, work_item_id)
+    if item is None:
+        raise CommandError("NOT_FOUND", "WorkItem was not found")
+    logs = repo.work.list_work_logs_for_work_item(project_id, work_item_id)
+    return ReadModel({
+        "agreement_id": filters["agreement_id"].hex(),
+        "work_item": {"work_item_id": item[0].hex(), "title": item[2],
+                      "description": item[3], "status": item[4]},
+        "work_logs": [{"work_log_id": row[0].hex(),
+                       "contribution_input_id": row[2].hex() if row[2] else None,
+                       "started_at": row[3], "ended_at": row[4],
+                       "quantity": row[5], "unit": row[6],
+                       "description": row[7], "status": row[8],
+                       "contribution_description": row[9],
+                       "contribution_status": row[10]} for row in logs],
+    })
+
+
 def _contract_agreement_summary(repo, actor, project_id, filters):
     agreement_id = filters["agreement_id"]
     row = repo.agreements.get_latest_version_summary(project_id, agreement_id)
@@ -978,6 +1049,13 @@ def build_contract_lifecycle_application(
             lambda repo, actor, project_id, filters: _contract_work_list(
                 repo, actor, project_id, {**filters, "_now": clock()},
             ),
+        ),
+        QueryDefinition(
+            "contract.work.consult",
+            lambda actor, project_id, filters: _consultant_query_access(
+                read_only_session_factory, actor, project_id, filters, clock(),
+            ),
+            _contract_work_consult,
         ),
         QueryDefinition(
             "contract.compensation.summary",
