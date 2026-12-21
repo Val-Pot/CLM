@@ -1,7 +1,7 @@
 # CLM — Role → Permission Seed Matrix (MVP)
 
 **Статус:** human-readable matrix with six newly approved onboarding grants, синхронизируемая с canonical manifest `config/acl/acl-manifest.v1.json`. Решение CON-01 применено (Contributor OWN на evidence.view); шесть onboarding mappings approved: FOUNDER и PROJECT_ADMIN для project.view, project.participant.manage, project.role.assign. Остальные mappings сохраняют candidate status. Это design artifact, не SQL seed.  
-**Ветка:** `physical/mysql-design`  
+**Ветка:** `sqlite/project-onboarding-lifecycle`  
 **Основание:** утверждённые R-01/R-02, ACL-AUD-01…12 и пакет `CLM_ACL_OPEN_DECISIONS.md`.
 
 ## 1. Правила чтения матрицы
@@ -107,8 +107,8 @@
 
 ## 5. Контроль количества
 
-- Permissions: 57.
-- Роли/принципы в матрице: 8.
+- Permissions: 58.
+- Роли/принципы в матрице: 9.
 - Новые permissions: 0.
 - Новые сущности/атрибуты ER: 0.
 - MySQL DDL/seed migration: не создавались.
