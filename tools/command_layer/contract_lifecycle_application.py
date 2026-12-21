@@ -93,16 +93,24 @@ def _actor_party(repositories, actor, project_id, agreement_id):
 
 
 
-def _is_active_project_manager(repositories, actor, project_id, now):
+def _has_active_project_role(repositories, actor, project_id, role_code, now):
     participant = repositories.memberships.get_query_membership_facts(
         project_id, actor.actor_user_id,
     )
     if participant is None or participant[0] != "ACTIVE" or participant[1] != "ACTIVE":
         return False
     return any(
-        row[0] == "PROJECT_MANAGER"
+        row[0] == role_code
         for row in repositories.memberships.list_active_project_roles(participant[4], now)
     )
+
+
+def _is_active_project_manager(repositories, actor, project_id, now):
+    return _has_active_project_role(repositories, actor, project_id, "PROJECT_MANAGER", now)
+
+
+def _is_active_project_founder(repositories, actor, project_id, now):
+    return _has_active_project_role(repositories, actor, project_id, "FOUNDER", now)
 
 
 def _agreement_version(repositories, project_id, agreement_id, version_id):
@@ -694,10 +702,13 @@ class RecordProjectIncome:
         required = {"income_event_id", "currency", "income_amount", "eligible_expenses", "occurred_at", "source_reference"}
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid ProjectIncomeEvent payload")
+        now = self.clock()
         if _is_active_project_manager(
-            context.repositories, context.actor, context.project_id, self.clock(),
+            context.repositories, context.actor, context.project_id, now,
+        ) or not _is_active_project_founder(
+            context.repositories, context.actor, context.project_id, now,
         ):
-            raise CommandError("FORBIDDEN", "Project Manager cannot register ProjectIncomeEvent")
+            raise CommandError("FORBIDDEN", "only an active Project Founder may register ProjectIncomeEvent")
         event_id = _id(payload, "income_event_id")
         context.repositories.project_income.record_income_event({
             "id": event_id, "project_id": context.project_id,
