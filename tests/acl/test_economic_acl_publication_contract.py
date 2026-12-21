@@ -79,7 +79,7 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
             self.assertTrue(permission["permission_code"], operation)
             self.assertTrue(permission["roles"], operation)
             self.assertTrue(set(permission["roles"]).issubset({
-                "FOUNDER", "CONTRIBUTOR", "PROJECT_MANAGER",
+                "FOUNDER", "CONTRIBUTOR", "PROJECT_MANAGER", "REVIEWER",
             }))
 
     def test_party_domain_guards_remain_independent_of_project_role(self):
