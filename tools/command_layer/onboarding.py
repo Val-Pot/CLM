@@ -186,6 +186,11 @@ class SQLiteProjectOnboardingService:
         invitation_id = canonical_uuid_bytes(self._id())
 
         def handler(context, auth_state):
+            project = context.unit_of_work.execute(
+                "SELECT status FROM projects WHERE project_id=?", (context.project_id,)
+            ).fetchone()
+            if project is None or project[0] not in {"FORMING", "ACTIVE"}:
+                raise CommandError("STATE_CONFLICT", "Project is not accepting new invitations")
             if target_role_code not in self._allowed_targets(auth_state.get("roles", set())):
                 raise CommandError("FORBIDDEN", "assigning role is outside the actor's Project role allowlist")
             role = context.unit_of_work.execute(
