@@ -12,7 +12,7 @@ tables = {
     )
 }
 if len(tables) != 72:
-    raise SystemExit(f"expected 72 SQLite tables including ContributionInput rule assignment, ProjectDecision response/idempotency, and canonical contract-economics tables, got {len(tables)}")
+    raise SystemExit(f"expected 73 SQLite tables including ContributionInput rule assignment, ProjectDecision response/idempotency, canonical contract-economics, and contract-work Reviewer assignment tables, got {len(tables)}")
 
 def columns(table):
     return {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
