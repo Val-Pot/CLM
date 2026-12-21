@@ -9,7 +9,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx2
 from mcp import Client
@@ -298,6 +298,15 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             "measurement.evidence.attach": {"measurement_record_id": uuid_text(uid(303)), "evidence_id": uuid_text(uid(302))},
             "ledger.adjust": {"source_entry_id": uuid_text(uid(304)), "reason": "ACL denial test"},
         }
+        handler_spies = {}
+        for operation in denied_payloads:
+            definition = self.contribution_app.command_registry.get(operation)
+            spy = Mock(wraps=definition.handler)
+            object.__setattr__(definition, "handler", spy)
+            handler_spies[operation] = spy
+        project_query = self.contribution_app.query_registry.get("contribution_input.list_project")
+        project_query_spy = Mock(wraps=project_query.handler)
+        object.__setattr__(project_query, "handler", project_query_spy)
         before_audit = self.contribution_db.execute(
             "SELECT COUNT(*) FROM audit_events"
         ).fetchone()[0]
@@ -310,11 +319,17 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 project=self.contribution_other_project,
             )
             self.assertTrue(cross_project.is_error)
+        for operation, spy in handler_spies.items():
+            spy.assert_not_called()
+        project_query_spy.assert_not_called()
         after_audit = self.contribution_db.execute(
             "SELECT COUNT(*) FROM audit_events"
         ).fetchone()[0]
         self.assertEqual(after_audit, before_audit)
 
+        own_query = self.contribution_app.query_registry.get("contribution_input.list_own")
+        own_query_spy = Mock(wraps=own_query.handler)
+        object.__setattr__(own_query, "handler", own_query_spy)
         self.contribution_db.execute(
             "UPDATE project_participants SET status='INACTIVE',left_at=? WHERE project_participant_id=?",
             (NOW, self.contribution_actor_pp),
@@ -323,6 +338,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         async with self.client() as client:
             inactive = await self.call(client, "contribution_input.list_own", query=True)
             self.assertTrue(inactive.is_error)
+        own_query_spy.assert_not_called()
 
     async def test_project_decision_output_allowlist_hides_internal_actor_identity(self):
         async with self.client() as client:
