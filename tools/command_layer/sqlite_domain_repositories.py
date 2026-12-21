@@ -951,6 +951,19 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             (participant_id, participant_id, project_id, agreement_id, participant_id, participant_id),
         ))
 
+    def list_work_logs_for_work_item(self, project_id: bytes, work_item_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT wl.work_log_id,wl.project_participant_id,wl.contribution_input_id,
+                      wl.started_at,wl.ended_at,wl.quantity,wl.unit,wl.description,wl.status,
+                      ci.description,ci.status
+               FROM work_logs wl
+               JOIN contribution_inputs ci
+                 ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
+               WHERE wl.project_id=? AND wl.work_item_id=? AND wl.status='ACTIVE'
+               ORDER BY wl.created_at,wl.work_log_id LIMIT 200""",
+            (project_id,work_item_id),
+        ))
+
     def list_work_logs(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any, ...]:
         if filters:
             raise CommandError("INVALID_REQUEST", "unsupported WorkLog query filters")
@@ -1828,6 +1841,7 @@ class SQLiteReadWorkRepository(_ReadBase, WorkReadRepository):
     get_work_item_in_project = SQLiteWorkRepository.get_work_item_in_project
     list_work_items = SQLiteWorkRepository.list_work_items
     list_work_logs = SQLiteWorkRepository.list_work_logs
+    list_work_logs_for_work_item = SQLiteWorkRepository.list_work_logs_for_work_item
 
 
 class SQLiteCommandIdempotencyRepository(_WriteBase):
