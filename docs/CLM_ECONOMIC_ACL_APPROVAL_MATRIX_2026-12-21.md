@@ -197,20 +197,21 @@ These decisions are binding governance requirements. Exact approved ACL tuples a
 
 ## 12. Implementation state and remaining proof gates
 
-1. **Reviewer assignment workflow — implemented, CI verification pending:** persisted assignment/revocation is scoped to a specific contract ContributionInput and active Reviewer participant. Verification is allowed only for the assigned object; Founder-only acceptance and recognition remain unchanged. Reviewer query results contain only assigned review materials. Cross-project assignment, wrong-object verification, revocation, and audit are covered by SQLite E2E tests.
-2. **Per-query visibility — implemented, CI verification pending:** Founder/Executor access remains Agreement-party scoped; Project Manager sees operational summary and WorkItems only; Observer sees general Agreement summary only; Reviewer sees assigned review materials only; Consultant uses the exact delegated WorkItem query. Compensation and Settlement queries remain unavailable to non-parties.
-3. **Consultant delegation — implemented, CI verification pending:** a separate persisted Founder-assigned grant is bound to one project, Agreement, WorkItem, and active Consultant participant. It expires, can be revoked, rejects duplicate active assignment, supports reassignment after expiry, and has audit coverage. It does not grant Ledger, compensation, Settlement, or Agreement-wide WorkItem access.
-4. **Project Manager command guards — implemented, CI verification pending:** PM may create/edit draft Agreements and manage WorkItems without being assigned a Founder AgreementParty. PM cannot assign or remove the Founder AgreementParty. Candidate permissions allow operational WorkItem create/complete, while economic commands, verification/acceptance/recognition, Reviewer/Consultant delegation, Agreement publication/confirmation, income, repayment, and Settlement remain denied.
-5. **ACL grant activation — implemented:** the parent approval register contains 30 exact approved grants; the resolver materializes only those tuples. Reviewer assignment/revocation and Consultant assignment/revocation have explicit Founder grants and MCP operation mappings. Remaining proof is the final all-role SQLite E2E audit and CI confirmation.
+1. **Reviewer assignment workflow — complete:** persisted assignment/revocation is scoped to one contract ContributionInput and active Reviewer participant. Verification is allowed only for the assigned object; Founder-only acceptance and recognition remain enforced. Reviewer query results contain only assigned review materials. Cross-project assignment, wrong-object verification, revocation, audit, and MCP command mapping are covered.
+2. **Per-query visibility — complete:** Founder/Executor access remains Agreement-party scoped; Project Manager sees operational summary and WorkItems only; Observer sees general Agreement summary only; Reviewer sees assigned review materials only; Consultant uses the exact delegated WorkItem query. A multi-Executor SQLite E2E proves that WorkItem, compensation obligation, and Settlement results are isolated to each Executor.
+3. **Consultant delegation — complete:** a separate persisted Founder-assigned grant is bound to one project, Agreement, WorkItem, and active Consultant participant. It expires, can be revoked, rejects duplicate active assignment, supports reassignment after expiry, and has audit coverage. It does not grant Ledger, compensation, Settlement, or Agreement-wide WorkItem access.
+4. **Project Manager command guards — complete:** PM may create/edit draft Agreements and manage WorkItems without being assigned a Founder AgreementParty. PM cannot assign/remove the Founder party or assign themselves as Executor. Resolver-level PM precedence blocks economic permissions even if the same participant also holds Contributor or Founder roles.
+5. **ACL grant activation and final audit — complete:** 30 exact approved grants are recorded; the resolver materializes only those tuples. Reviewer and Consultant assignment commands have explicit Founder grants and MCP operation mappings. Full SQLite E2E and both CI workflows passed on HEAD `76b85473281e9854e3b2b3ecd83f1180d54e28ec`.
 6. **MCP publication — intentionally disabled:** production command, query, and MCP tool allowlists remain empty. Production identity-provider validation and a separate publication decision are still required. This work does not create or change MySQL artifacts.
 
-## 13. Final enablement order
+## 13. Final five-block plan — completed
 
-1. Reviewer assignment, exact-object verification, revocation, and audit are implemented.
-2. Consultant exact-WorkItem assignment, expiry, revocation, and financial-data denial are implemented.
-3. Project Manager draft/operational command guards are implemented; economic operations remain denied.
-4. The 30 Founder-approved ACL tuples are registered; only exact tuples resolve.
-5. Run the final all-role SQLite E2E audit, fix defects within this package, and confirm both CI workflows.
-6. Keep production MCP allowlists empty until a separate publication decision and production identity-provider validation.
+1. Reviewer Assignment Workflow — complete.
+2. Consultant Delegation — complete.
+3. Project Manager command guards — complete.
+4. Activation of Founder-approved ACL grants — complete; production MCP allowlists remain closed.
+5. Full SQLite E2E audit, defect correction, and CI confirmation — complete.
 
-No capability is considered enabled merely because its role/permission mapping appears in the candidate extension.
+The final audit covers all six roles, exact Reviewer/Consultant scopes, PM multi-role precedence, Founder/Executor economic lifecycle, bilateral Settlement confirmation, and multi-Executor isolation for work, obligations, and Settlements. Both required CI workflows passed on the HEAD stated above.
+
+The ACL package is complete. PR #43 remains open and unmerged; `main` is untouched. No additional work block is added. Production MCP publication remains a separate future decision.
