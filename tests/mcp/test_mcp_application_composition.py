@@ -201,6 +201,118 @@ class MCPApplicationCompositionTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await fixture.asyncTearDown()
 
+    async def test_real_sqlite_core_rejects_identity_spoofing_on_command_and_query(self):
+        fixture = MCPApplicationEndpointIntegrationTests(
+            "test_mcp_tools_are_explicit_ci_only_endpoint_bridges"
+        )
+        await fixture.asyncSetUp()
+        try:
+            app = create_ci_authenticated_application_app(
+                command_endpoint=fixture.command_endpoint,
+                query_endpoint=fixture.query_endpoint,
+                token_verifier=FakeVerifier(),
+                identity_resolver=FakeResolver(),
+            )
+            async with app.router.lifespan_context(app):
+                async with httpx2.AsyncClient(
+                    transport=httpx2.ASGITransport(app=app),
+                    base_url="http://127.0.0.1:8765",
+                ) as http_client:
+                    transport = streamable_http_client(
+                        "http://127.0.0.1:8765/mcp",
+                        http_client=http_client,
+                    )
+                    async with Client(transport) as client:
+                        http_client.headers["Authorization"] = "Bearer alice"
+                        forged_command = await client.call_tool(
+                            "ci_test.command",
+                            {
+                                "command_name": "ci_test.record",
+                                "project_id": str(uuid.UUID(bytes=fixture.project_id)),
+                                "payload": {
+                                    "value": "must-not-write",
+                                    "actor_user_id": BOB_ID.hex(),
+                                    "role": "Founder",
+                                    "permission_code": "admin",
+                                },
+                            },
+                        )
+                        forged_query = await client.call_tool(
+                            "ci_test.query",
+                            {
+                                "query_name": "ci_test.whoami",
+                                "project_id": str(uuid.UUID(bytes=fixture.role_project_id)),
+                                "filters": {
+                                    "marker": "must-not-read",
+                                    "user_id": BOB_ID.hex(),
+                                },
+                            },
+                        )
+            self.assertTrue(forged_command.is_error)
+            self.assertTrue(forged_query.is_error)
+            self.assertEqual(
+                fixture.command_db.execute("SELECT COUNT(*) FROM command_rows").fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                fixture.command_db.execute("SELECT COUNT(*) FROM command_audit").fetchone()[0],
+                0,
+            )
+        finally:
+            await fixture.asyncTearDown()
+
+    async def test_real_sqlite_core_denies_mapped_user_without_project_membership(self):
+        fixture = MCPApplicationEndpointIntegrationTests(
+            "test_mcp_tools_are_explicit_ci_only_endpoint_bridges"
+        )
+        await fixture.asyncSetUp()
+        try:
+            app = create_ci_authenticated_application_app(
+                command_endpoint=fixture.command_endpoint,
+                query_endpoint=fixture.query_endpoint,
+                token_verifier=FakeVerifier(),
+                identity_resolver=FakeResolver(),
+            )
+            async with app.router.lifespan_context(app):
+                async with httpx2.AsyncClient(
+                    transport=httpx2.ASGITransport(app=app),
+                    base_url="http://127.0.0.1:8765",
+                ) as http_client:
+                    transport = streamable_http_client(
+                        "http://127.0.0.1:8765/mcp",
+                        http_client=http_client,
+                    )
+                    async with Client(transport) as client:
+                        http_client.headers["Authorization"] = "Bearer bob"
+                        denied_command = await client.call_tool(
+                            "ci_test.command",
+                            {
+                                "command_name": "ci_test.record",
+                                "project_id": str(uuid.UUID(bytes=fixture.project_id)),
+                                "payload": {"value": "bob-must-not-write"},
+                            },
+                        )
+                        denied_query = await client.call_tool(
+                            "ci_test.query",
+                            {
+                                "query_name": "ci_test.whoami",
+                                "project_id": str(uuid.UUID(bytes=fixture.role_project_id)),
+                                "filters": {},
+                            },
+                        )
+            self.assertTrue(denied_command.is_error)
+            self.assertTrue(denied_query.is_error)
+            self.assertEqual(
+                fixture.command_db.execute("SELECT COUNT(*) FROM command_rows").fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                fixture.command_db.execute("SELECT COUNT(*) FROM command_audit").fetchone()[0],
+                0,
+            )
+        finally:
+            await fixture.asyncTearDown()
+
     async def test_authentication_failure_stops_before_core_endpoint(self):
         async with self.app.router.lifespan_context(self.app):
             async with httpx2.AsyncClient(
