@@ -478,7 +478,11 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             VALUES(?,?,?,?,NULL,?)""",
             (role_assignment_id,consultant_pp,role_id,NOW,self.founder_user))
         self.db.commit()
-        self.grants[self.founder_user].update({CONSULTANT_ASSIGN,CONSULTANT_REVOKE})
+        self.grants[self.founder_user].update({CONSULTANT_ASSIGN,CONSULTANT_REVOKE,WORK_ITEM_CREATE})
+        self.founder(WORK_ITEM_CREATE,{
+            "agreement_id":self.agreement,"agreement_version_id":self.version,
+            "work_item_id":self.work_item,"title":"Consultant review item","description":"One assigned item",
+        })
         result=self.founder(CONSULTANT_ASSIGN,{
             "agreement_id":self.agreement,"work_item_id":self.work_item,
             "consultant_project_participant_id":consultant_pp,
