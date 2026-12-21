@@ -11,8 +11,8 @@ tables = {
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
     )
 }
-if len(tables) != 61:
-    raise SystemExit(f"expected 61 SQLite tables including CI-only ContributionInput rule assignment, got {len(tables)}")
+if len(tables) != 63:
+    raise SystemExit(f"expected 63 SQLite tables including CI-only ContributionInput rule assignment and ProjectDecision response/idempotency tables, got {len(tables)}")
 
 def columns(table):
     return {row[1] for row in db.execute(f"PRAGMA table_info({table})")}

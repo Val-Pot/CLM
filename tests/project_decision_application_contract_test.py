@@ -277,6 +277,78 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual((status, acknowledged_at), ("ACKNOWLEDGED", NOW))
 
+    def test_response_history_is_durable_and_idempotency_receipt_replays_exact_result(self):
+        self.command_grants[self.actor_id].add(ACKNOWLEDGE)
+        decision_id = uid(69)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(decision_id)), self.actor
+        )
+        row_id = self.db.execute(
+            "SELECT project_decision_participant_id FROM project_decision_participants "
+            "WHERE project_decision_id=? AND project_participant_id=?",
+            (decision_id, self.actor_pp),
+        ).fetchone()[0]
+        payload = {"participant_row_id": row_id, "outcome": "ACKNOWLEDGED", "comment": None}
+        before_audit = self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
+        first = self.app.command_endpoint.handle(
+            CommandRequest(ACKNOWLEDGE, self.project, payload, "decision-ack-69"), self.actor
+        )
+        after_first = self.db.execute(
+            "SELECT response_id,outcome,comment,responded_by_user_id,occurred_at,supersedes_response_id "
+            "FROM project_decision_participant_responses WHERE project_decision_participant_id=?",
+            (row_id,),
+        ).fetchall()
+        receipt_count = self.db.execute(
+            "SELECT COUNT(*) FROM command_idempotency_receipts WHERE project_id=? AND actor_user_id=? "
+            "AND command_name=? AND idempotency_key=?",
+            (self.project, self.actor_id, ACKNOWLEDGE, "decision-ack-69"),
+        ).fetchone()[0]
+        second = self.app.command_endpoint.handle(
+            CommandRequest(ACKNOWLEDGE, self.project, payload, "decision-ack-69"), self.actor
+        )
+        self.assertEqual(first, second)
+        self.assertEqual(len(after_first), 1)
+        self.assertEqual(receipt_count, 1)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM project_decision_participant_responses WHERE project_decision_participant_id=?",
+                (row_id,),
+            ).fetchone()[0],
+            1,
+        )
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], before_audit + 1)
+        same_state = self.app.command_endpoint.handle(
+            CommandRequest(ACKNOWLEDGE, self.project, payload, "decision-ack-69-retry"), self.actor
+        )
+        self.assertEqual(same_state["changed"], False)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM project_decision_participant_responses WHERE project_decision_participant_id=?",
+                (row_id,),
+            ).fetchone()[0],
+            1,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM audit_events WHERE object_id=? AND action_code IN (?,?)",
+                (row_id, "PROJECT_DECISION_ACKNOWLEDGED", "PROJECT_DECISION_DISAGREED"),
+            ).fetchone()[0],
+            1,
+        )
+        changed_payload = dict(payload, outcome="DISAGREED", comment="changed request")
+        with self.assertRaises(CommandError) as reused:
+            self.app.command_endpoint.handle(
+                CommandRequest(ACKNOWLEDGE, self.project, changed_payload, "decision-ack-69"), self.actor
+            )
+        self.assertEqual(reused.exception.code, "IDEMPOTENCY_KEY_REUSED")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM project_decision_participant_responses WHERE project_decision_participant_id=?",
+                (row_id,),
+            ).fetchone()[0],
+            1,
+        )
+
     def test_disagreement_requires_comment_and_not_required_is_terminal(self):
         self.command_grants[self.actor_id].add(ACKNOWLEDGE)
         decision_id = uid(62)
@@ -335,6 +407,14 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
                             "WHERE project_decision_participant_id=?", (row_id,)).fetchone(),
             ("DISAGREED", NOW),
         )
+        history = self.db.execute(
+            "SELECT response_id,outcome,supersedes_response_id FROM project_decision_participant_responses "
+            "WHERE project_decision_participant_id=? ORDER BY occurred_at,response_id",
+            (row_id,),
+        ).fetchall()
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0][1:], ("ACKNOWLEDGED", None))
+        self.assertEqual(history[1][1:], ("DISAGREED", history[0][0]))
 
     def test_supersession_creates_fresh_snapshot_and_rejects_second_successor(self):
         decision_id, successor_id = uid(64), uid(65)

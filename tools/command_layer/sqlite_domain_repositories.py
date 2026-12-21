@@ -168,6 +168,35 @@ class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
         )
         return cursor.rowcount
 
+    def get_latest_response_event(self, project_id: bytes, participant_row_id: bytes) -> Any:
+        return self._one(
+            """SELECT response_id FROM project_decision_participant_responses
+               WHERE project_id=? AND project_decision_participant_id=?
+               ORDER BY occurred_at DESC,response_id DESC LIMIT 1""",
+            (project_id, participant_row_id),
+        )
+
+    def append_response_event(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO project_decision_participant_responses
+               (response_id,project_id,project_decision_id,project_decision_participant_id,
+                outcome,comment,responded_by_user_id,occurred_at,supersedes_response_id)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (record["id"],record["project_id"],record["decision_id"],
+             record["participant_row_id"],record["outcome"],record.get("comment"),
+             record["responded_by_user_id"],record["occurred_at"],
+             record.get("supersedes_response_id")),
+        )
+
+    def list_response_history(self, project_id: bytes, participant_row_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT response_id,outcome,comment,responded_by_user_id,occurred_at,supersedes_response_id
+               FROM project_decision_participant_responses
+               WHERE project_id=? AND project_decision_participant_id=?
+               ORDER BY occurred_at,response_id""",
+            (project_id, participant_row_id),
+        ))
+
     def create_successor_decision(self, record: Any) -> None:
         self._write(
             """INSERT INTO project_decisions
@@ -215,6 +244,7 @@ class SQLiteReadProjectDecisionRepository(_ReadBase, ProjectDecisionReadReposito
     get_active_participant_in_project = SQLiteProjectDecisionRepository.get_active_participant_in_project
     list_project_decisions = SQLiteProjectDecisionRepository.list_project_decisions
     list_decision_participants = SQLiteProjectDecisionRepository.list_decision_participants
+    list_response_history = SQLiteProjectDecisionRepository.list_response_history
 
 
 class SQLiteMembershipRepository(_WriteBase, MembershipRepository):
@@ -1686,11 +1716,33 @@ class SQLiteReadWorkRepository(_ReadBase, WorkReadRepository):
     list_work_logs = SQLiteWorkRepository.list_work_logs
 
 
+class SQLiteCommandIdempotencyRepository(_WriteBase):
+    def find_receipt(self, project_id: bytes, actor_user_id: bytes,
+                     command_name: str, idempotency_key: str) -> Any:
+        return self._one(
+            """SELECT request_hash,response_json FROM command_idempotency_receipts
+               WHERE project_id=? AND actor_user_id=? AND command_name=? AND idempotency_key=?""",
+            (project_id, actor_user_id, command_name, idempotency_key),
+        )
+
+    def append_completed_receipt(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO command_idempotency_receipts
+               (receipt_id,project_id,actor_user_id,command_name,idempotency_key,
+                request_hash,state,response_json,created_at,completed_at)
+               VALUES(?,?,?,?,?,?,'COMPLETED',?,?,?)""",
+            (record["receipt_id"], record["project_id"], record["actor_user_id"],
+             record["command_name"], record["idempotency_key"], record["request_hash"],
+             record["response_json"], record["created_at"], record["completed_at"]),
+        )
+
+
 class SQLiteWriteRepositoryBundle:
     def __init__(self, uow: UnitOfWork):
         self.unit_of_work = uow
         self.projects = SQLiteProjectRepository(uow)
         self.project_decisions = SQLiteProjectDecisionRepository(uow)
+        self.idempotency = SQLiteCommandIdempotencyRepository(uow)
         self.memberships = SQLiteMembershipRepository(uow)
         self.contribution_inputs = SQLiteContributionInputRepository(uow)
         self.evidence = SQLiteEvidenceRepository(uow)

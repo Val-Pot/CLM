@@ -2,6 +2,7 @@ name: SQLite schema validation
 # Global FK metadata, cross-table command-invariant probes and referential-action audits run in semantic smoke tests; actor identity checks are included.
 # CI rerun after fixing the ProjectDecisionParticipant smoke fixture.
 # Validate append-only guards, ASCII binary codes, ISO currency shape, fixed UTC microseconds, DATE calendar validity, and source VARCHAR/CHAR length limits and per-column NULL parity and binary, boolean, integer, JSON, and unsigned mappings (INT UNSIGNED upper bounds and VARBINARY lengths asserted).
+# SQLite table inventory includes the ProjectDecision response-history and idempotency receipt tables.
 
 on:
   push:
@@ -123,7 +124,7 @@ jobs:
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
               ORDER BY name
           """).fetchall()
-          expected = 61  # 60 physical-model tables + 1 SQLite CI-only append-only rule-assignment table
+          expected = 63  # 60 physical-model tables + 1 SQLite CI-only append-only rule-assignment table + 2 ProjectDecision response/idempotency tables
           actual = len(tables)
           if actual != expected:
               raise SystemExit(f"Expected {expected} tables, got {actual}")
