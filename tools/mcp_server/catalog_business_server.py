@@ -14,6 +14,7 @@ import uuid
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import ValidationError
 
 from tools.command_layer.core import (
     ActorContext,
@@ -38,6 +39,7 @@ from tools.mcp_server.operation_dto_contracts import (
     BalanceReadDTO,
     DecisionParticipantReadDTO,
     ProjectDecisionReadDTO,
+    UUID7,
 )
 from tools.mcp_server.runtime import create_authenticated_streamable_http_app
 
@@ -105,7 +107,7 @@ def _uuid_text(value) -> str:
 def _read_value(value, key=None):
     if isinstance(value, bytes):
         return _uuid_text(value)
-    if isinstance(value, dict):
+    if isinstance(value, Mapping):
         return {name: _read_value(item, name) for name, item in value.items()}
     if isinstance(value, (tuple, list)):
         return [_read_value(item) for item in value]
@@ -281,6 +283,8 @@ def _query_output(operation: str, result):
 
 
 def _public_error(error: Exception) -> ToolError:
+    if isinstance(error, ValidationError):
+        return ToolError("INVALID_REQUEST: Request is invalid")
     if isinstance(error, CommandError):
         descriptions = {
             "FORBIDDEN": "Request is not authorized",
@@ -317,62 +321,66 @@ def create_ci_catalog_business_server(*, applications: Mapping[str, object]) -> 
 
     server = MCPServer("CLM CI Catalog Business Tools")
 
+    def make_command_handler(operation, application, input_model, output_model):
+        def handler(project_id, payload, ctx):
+            try:
+                actor = _actor(ctx)
+                parsed = input_model.model_validate(payload)
+                core_payload = _core_value(parsed.model_dump(mode="python"))
+                request = CommandRequest(
+                    command_name=operation,
+                    project_id=_uuid_bytes(project_id),
+                    payload=core_payload,
+                )
+                result = application.command_endpoint.handle(request, actor)
+                return _command_output(operation, result)
+            except Exception as error:
+                raise _public_error(error) from error
+
+        handler.__name__ = "tool_" + operation.replace(".", "_")
+        handler.__annotations__ = {
+            "project_id": UUID7, "payload": input_model, "ctx": Context,
+            "return": output_model,
+        }
+        return handler
+
+    def make_query_handler(operation, application, input_model, output_model):
+        def handler(project_id, filters, ctx):
+            try:
+                actor = _actor(ctx)
+                parsed = input_model.model_validate(filters)
+                request = QueryRequest(
+                    query_name=operation,
+                    project_id=_uuid_bytes(project_id),
+                    filters=parsed.model_dump(mode="python"),
+                )
+                result = application.query_endpoint.handle(request, actor)
+                return _query_output(operation, result)
+            except Exception as error:
+                raise _public_error(error) from error
+
+        handler.__name__ = "tool_" + operation.replace(".", "_")
+        handler.__annotations__ = {
+            "project_id": UUID7, "filters": input_model, "ctx": Context,
+            "return": output_model,
+        }
+        return handler
+
     for operation, (input_model, output_model) in OPERATION_DTO_CONTRACTS.items():
         if input_model is None:
             continue
-        endpoint_kind = OPERATION_ENDPOINTS[operation]
-        surface = OPERATION_SURFACES[operation]
-        application = applications[surface]
+        application = applications[OPERATION_SURFACES[operation]]
         tool_name = "clm." + operation
-        if endpoint_kind == "CommandEndpoint":
-            def handler(project_id, payload, ctx, *, _operation=operation,
-                        _application=application, _model=input_model):
-                try:
-                    actor = _actor(ctx)
-                    parsed = _model.model_validate(payload)
-                    core_payload = _core_value(parsed.model_dump(mode="python"))
-                    request = CommandRequest(
-                        command_name=_operation,
-                        project_id=_uuid_bytes(project_id),
-                        payload=core_payload,
-                    )
-                    result = _application.command_endpoint.handle(request, actor)
-                    return _command_output(_operation, result)
-                except Exception as error:
-                    raise _public_error(error) from error
-            handler.__name__ = "tool_" + operation.replace(".", "_")
-            handler.__annotations__ = {
-                "project_id": str, "payload": input_model, "ctx": Context,
-                "return": output_model,
-            }
+        if OPERATION_ENDPOINTS[operation] == "CommandEndpoint":
             server.tool(
                 name=tool_name,
                 description=f"CI-only fixed command candidate for {operation}; Core authorization remains authoritative.",
-            )(handler)
+            )(make_command_handler(operation, application, input_model, output_model))
         else:
-            def handler(project_id, filters, ctx, *, _operation=operation,
-                        _application=application, _model=input_model):
-                try:
-                    actor = _actor(ctx)
-                    parsed = _model.model_validate(filters)
-                    request = QueryRequest(
-                        query_name=_operation,
-                        project_id=_uuid_bytes(project_id),
-                        filters=parsed.model_dump(mode="python"),
-                    )
-                    result = _application.query_endpoint.handle(request, actor)
-                    return _query_output(_operation, result)
-                except Exception as error:
-                    raise _public_error(error) from error
-            handler.__name__ = "tool_" + operation.replace(".", "_")
-            handler.__annotations__ = {
-                "project_id": str, "filters": input_model, "ctx": Context,
-                "return": output_model,
-            }
             server.tool(
                 name=tool_name,
                 description=f"CI-only fixed query candidate for {operation}; QueryEndpoint authorization remains authoritative.",
-            )(handler)
+            )(make_query_handler(operation, application, input_model, output_model))
 
     return server
 
