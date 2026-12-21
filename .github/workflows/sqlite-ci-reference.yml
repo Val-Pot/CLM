@@ -23,5 +23,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Run MCP catalogue through real SQLite Core endpoints
+        run: PYTHONPATH=. python -m unittest tests.mcp.test_mcp_catalog_real_sqlite_core_e2e -v
       - name: Run SQLite CI contract tests
         run: python -m unittest discover -s tests -p "*_test.py" -v
