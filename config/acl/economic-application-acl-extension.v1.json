@@ -164,6 +164,19 @@
           "approval_status": "candidate"
         }
       }
+    },
+    {
+      "code": "contract.work.consult",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
     }
-  ]
+  ],
+  "object_scoped_delegation_permissions": {
+    "contract.work.consult": "WORK_ITEM"
+  }
 }
