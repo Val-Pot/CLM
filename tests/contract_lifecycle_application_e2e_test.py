@@ -458,7 +458,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         for name,filters in (
             ("contract.compensation.summary",{"agreement_id":self.agreement}),
             ("contract.settlements.list",{"agreement_id":self.agreement}),
-            ("contract.work.consult",{"agreement_id":self.agreement,"work_item_id":self.work_item,"delegation_id":uid(734)}),
+            ("contract.work.consult",{"agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":uid(734)}),
         ):
             with self.assertRaises(CommandError):
                 self.app.query_endpoint.handle(QueryRequest(name,self.project,filters),actor)
