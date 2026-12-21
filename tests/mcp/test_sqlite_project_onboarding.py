@@ -1,0 +1,314 @@
+"""SQLite end-to-end tests for Project invitation and first-claim onboarding."""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+
+from tools.command_layer.core import ActorContext, CommandError
+from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
+from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+from tools.command_layer.onboarding import SQLiteProjectOnboardingService
+from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
+
+
+ROOT = Path(__file__).resolve().parents[2]
+NOW = "2026-12-21T12:00:00.000000Z"
+EXPIRY = "2027-01-01T00:00:00.000000Z"
+
+
+def uid(n: int) -> bytes:
+    raw = bytearray(n.to_bytes(16, "big"))
+    raw[6] = (raw[6] & 0x0F) | 0x70
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return bytes(raw)
+
+
+class SQLiteProjectOnboardingTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db = sqlite3.connect(Path(self.temp.name) / "onboarding.sqlite")
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.executescript((ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8"))
+
+        self.founder = uid(1)
+        self.admin = uid(2)
+        self.existing_user = uid(3)
+        self.workspace = uid(10)
+        self.project = uid(11)
+        self.founder_participant = uid(20)
+        self.admin_participant = uid(21)
+        self.existing_participant = uid(22)
+
+        self.db.executemany(
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+            [(self.founder, NOW), (self.admin, NOW), (self.existing_user, NOW)],
+        )
+        self.db.execute(
+            "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+            (self.workspace, "Workspace", "ACTIVE", NOW),
+        )
+        self.db.execute(
+            """INSERT INTO projects(project_id,workspace_id,name,status,created_at)
+               VALUES(?,?,?,?,?)""",
+            (self.project, self.workspace, "Project", "ACTIVE", NOW),
+        )
+        roles = [
+            (uid(30), "FOUNDER", "Founder"),
+            (uid(31), "PROJECT_ADMIN", "Project Admin"),
+            (uid(32), "PROJECT_MANAGER", "Project Manager"),
+            (uid(33), "CONTRIBUTOR", "Contributor"),
+            (uid(34), "REVIEWER", "Reviewer"),
+            (uid(35), "OBSERVER", "Observer"),
+            (uid(36), "CONSULTANT", "Consultant"),
+        ]
+        self.role_ids = {code: role_id for role_id, code, _ in roles}
+        self.db.executemany(
+            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)", roles
+        )
+        self.db.executemany(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            [
+                (self.founder_participant, self.project, self.founder, NOW),
+                (self.admin_participant, self.project, self.admin, NOW),
+                (self.existing_participant, self.project, self.existing_user, NOW),
+            ],
+        )
+        self.db.executemany(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,valid_from,assigned_by_user_id)
+               VALUES(?,?,?,?,?)""",
+            [
+                (uid(40), self.founder_participant, self.role_ids["FOUNDER"], NOW, self.founder),
+                (uid(41), self.admin_participant, self.role_ids["PROJECT_ADMIN"], NOW, self.founder),
+                (uid(42), self.existing_participant, self.role_ids["CONTRIBUTOR"], NOW, self.founder),
+            ],
+        )
+        self.db.execute(
+            """INSERT INTO external_identity_mappings
+               (identity_mapping_id,issuer,subject,user_id,status,created_at,created_by_user_id)
+               VALUES(?,?,?,?,'ACTIVE',?,?)""",
+            (uid(50), "https://issuer.example", "existing-sub", self.existing_user, NOW, self.founder),
+        )
+        self.db.commit()
+
+        self.counter = 100
+        def next_id():
+            self.counter += 1
+            return uid(self.counter)
+
+        self.service = SQLiteProjectOnboardingService(
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
+            role_assignment_reader=SQLiteRoleAssignmentReader(
+                ApprovedRolePermissionResolver(json.loads(
+                    (ROOT / "config/acl/acl-manifest.v1.json").read_text(encoding="utf-8")
+                ))
+            ),
+            acl_manifest=json.loads(
+                (ROOT / "config/acl/acl-manifest.v1.json").read_text(encoding="utf-8")
+            ),
+            clock=lambda: NOW,
+            id_factory=next_id,
+            token_factory=lambda: "one-time-secret-token",
+        )
+        self.founder_actor = ActorContext(self.founder)
+        self.admin_actor = ActorContext(self.admin)
+
+    def tearDown(self):
+        self.db.close()
+        self.temp.cleanup()
+
+    def principal(self, subject, scopes=("clm:onboarding",)):
+        return VerifiedPrincipal(
+            VerifiedExternalIdentity("https://issuer.example", subject),
+            frozenset(scopes),
+        )
+
+    def invite(self, role="CONTRIBUTOR", actor=None):
+        return self.service.create_invitation(
+            actor=actor or self.founder_actor,
+            project_id=self.project,
+            target_role_code=role,
+            expires_at=EXPIRY,
+        )
+
+    def test_project_admin_can_issue_and_revoke_lower_role_invitation(self):
+        invitation = self.invite(actor=self.admin_actor)
+        self.assertEqual(invitation["target_role_code"], "CONTRIBUTOR")
+        self.assertEqual(invitation["token"], "one-time-secret-token")
+        stored_hash = self.db.execute(
+            "SELECT token_hash FROM project_invitations WHERE invitation_id=?",
+            (invitation["invitation_id"],),
+        ).fetchone()[0]
+        self.assertEqual(stored_hash, hashlib.sha256(invitation["token"].encode()).digest())
+        self.assertNotEqual(stored_hash, invitation["token"].encode())
+        self.service.revoke_invitation(
+            actor=self.admin_actor, project_id=self.project,
+            invitation_id=invitation["invitation_id"],
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM project_invitations WHERE invitation_id=?",
+                (invitation["invitation_id"],),
+            ).fetchone()[0],
+            "REVOKED",
+        )
+
+    def test_project_admin_cannot_invite_another_project_admin(self):
+        with self.assertRaises(CommandError) as denied:
+            self.invite(role="PROJECT_ADMIN", actor=self.admin_actor)
+        self.assertEqual(denied.exception.code, "FORBIDDEN")
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM project_invitations").fetchone()[0], 0
+        )
+
+    def test_founder_can_invite_project_admin(self):
+        invitation = self.invite(role="PROJECT_ADMIN")
+        self.assertEqual(invitation["target_role_code"], "PROJECT_ADMIN")
+
+    def test_new_identity_claim_atomically_creates_user_mapping_membership_role_and_audit(self):
+        invitation = self.invite()
+        result = self.service.claim_invitation(
+            principal=self.principal("new-subject"),
+            invitation_token=invitation["token"],
+        )
+        self.assertTrue(result["created_user"])
+        self.assertEqual(result["role_code"], "CONTRIBUTOR")
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM users WHERE user_id=?", (result["user_id"],)).fetchone()[0],
+            1,
+        )
+        mapping = self.db.execute(
+            """SELECT user_id,status FROM external_identity_mappings
+                WHERE issuer=? AND subject=?""",
+            ("https://issuer.example", "new-subject"),
+        ).fetchone()
+        self.assertEqual(mapping, (result["user_id"], "ACTIVE"))
+        participant = self.db.execute(
+            """SELECT status FROM project_participants
+                WHERE project_participant_id=?""",
+            (result["project_participant_id"],),
+        ).fetchone()
+        self.assertEqual(participant[0], "ACTIVE")
+        role = self.db.execute(
+            """SELECT pr.code FROM project_role_assignments pra
+                 JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
+                WHERE pra.project_participant_id=? AND pra.valid_to IS NULL""",
+            (result["project_participant_id"],),
+        ).fetchone()
+        self.assertEqual(role[0], "CONTRIBUTOR")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status,claimed_by_user_id FROM project_invitations WHERE invitation_id=?",
+                (invitation["invitation_id"],),
+            ).fetchone(),
+            ("CLAIMED", result["user_id"]),
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT action_code,actor_user_id FROM audit_events WHERE object_id=?",
+                (invitation["invitation_id"],),
+            ).fetchone(),
+            ("PROJECT_INVITATION_CLAIMED", result["user_id"]),
+        )
+
+    def test_existing_identity_claim_reuses_user_without_creating_duplicate(self):
+        invitation = self.invite()
+        result = self.service.claim_invitation(
+            principal=self.principal("existing-sub"),
+            invitation_token=invitation["token"],
+        )
+        self.assertFalse(result["created_user"])
+        self.assertEqual(result["user_id"], self.existing_user)
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 3
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM external_identity_mappings WHERE subject='existing-sub'"
+            ).fetchone()[0],
+            1,
+        )
+
+    def test_invitation_is_one_time_and_replay_does_not_create_second_membership(self):
+        invitation = self.invite()
+        principal = self.principal("one-time-sub")
+        self.service.claim_invitation(principal=principal, invitation_token=invitation["token"])
+        with self.assertRaises(CommandError) as denied:
+            self.service.claim_invitation(principal=principal, invitation_token=invitation["token"])
+        self.assertEqual(denied.exception.code, "STATE_CONFLICT")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM project_participants WHERE user_id=(SELECT user_id FROM external_identity_mappings WHERE subject='one-time-sub')"
+            ).fetchone()[0],
+            1,
+        )
+
+    def test_missing_onboarding_scope_and_unverified_principal_are_rejected(self):
+        invitation = self.invite()
+        with self.assertRaises(CommandError):
+            self.service.claim_invitation(
+                principal=self.principal("scope-less", scopes=("clm:mcp",)),
+                invitation_token=invitation["token"],
+            )
+        with self.assertRaises(CommandError):
+            self.service.claim_invitation(principal=object(), invitation_token=invitation["token"])
+        self.assertEqual(
+            self.db.execute("SELECT status FROM project_invitations").fetchone()[0], "PENDING"
+        )
+
+    def test_project_admin_cannot_assign_project_admin_but_founder_can(self):
+        with self.assertRaises(CommandError) as denied:
+            self.service.assign_role(
+                actor=self.admin_actor, project_id=self.project,
+                participant_id=self.existing_participant, target_role_code="PROJECT_ADMIN",
+            )
+        self.assertEqual(denied.exception.code, "FORBIDDEN")
+        result = self.service.assign_role(
+            actor=self.founder_actor, project_id=self.project,
+            participant_id=self.existing_participant, target_role_code="PROJECT_ADMIN",
+        )
+        self.assertIn("role_assignment_id", result)
+
+    def test_project_admin_cannot_revoke_project_admin_role(self):
+        with self.assertRaises(CommandError) as denied:
+            self.service.revoke_role(
+                actor=self.admin_actor, project_id=self.project,
+                participant_id=self.admin_participant, target_role_code="PROJECT_ADMIN",
+            )
+        self.assertEqual(denied.exception.code, "FORBIDDEN")
+
+    def test_project_admin_can_remove_contributor_but_not_founder(self):
+        self.service.remove_participant(
+            actor=self.admin_actor, project_id=self.project,
+            participant_id=self.existing_participant,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM project_participants WHERE project_participant_id=?",
+                (self.existing_participant,),
+            ).fetchone()[0],
+            "LEFT",
+        )
+        with self.assertRaises(CommandError) as denied:
+            self.service.remove_participant(
+                actor=self.admin_actor, project_id=self.project,
+                participant_id=self.founder_participant,
+            )
+        self.assertEqual(denied.exception.code, "FORBIDDEN")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM audit_events WHERE action_code='PROJECT_PARTICIPANT_REMOVED'"
+            ).fetchone()[0],
+            1,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
