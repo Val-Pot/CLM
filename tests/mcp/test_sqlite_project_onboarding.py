@@ -268,8 +268,8 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
 
     def test_project_manager_cannot_create_invitation(self):
         self.db.execute(
-            "UPDATE project_roles SET code='PROJECT_MANAGER' WHERE project_role_id=?",
-            (self.role_ids["CONTRIBUTOR"],),
+            "UPDATE project_role_assignments SET project_role_id=? WHERE role_assignment_id=?",
+            (self.role_ids["PROJECT_MANAGER"], uid(42)),
         )
         self.db.commit()
         with self.assertRaises(CommandError) as denied:
