@@ -57,10 +57,10 @@
 | `agreement.version.publish` | `agreement.version.publish` | FOUNDER (EXPLICIT) | APPROVED |
 | `contract.repayment_policy.configure` | `contract.repayment_policy.configure` | FOUNDER (EXPLICIT) | APPROVED |
 | `agreement.contribution_rule.add` | `agreement.contribution_rule.add` | FOUNDER (EXPLICIT) | APPROVED |
-| `work_item.create` | `work_item.create` | FOUNDER (EXPLICIT) | APPROVED |
-| `work_item.complete` | `work_item.complete` | FOUNDER (EXPLICIT) | APPROVED |
+| `work_item.create` | `work_item.create` | FOUNDER (EXPLICIT), PROJECT_MANAGER (EXPLICIT) | APPROVED |
+| `work_item.complete` | `work_item.complete` | FOUNDER (EXPLICIT), PROJECT_MANAGER (EXPLICIT) | APPROVED |
 | `work_log.record` | `work_log.record` | CONTRIBUTOR (EXPLICIT) | APPROVED |
-| `contract.work.verify` | `contract.work.verify` | FOUNDER (EXPLICIT) | PENDING |
+| `contract.work.verify` | `contract.work.verify` | FOUNDER (EXPLICIT), assigned REVIEWER (EXPLICIT) | APPROVED |
 | `contract.work.accept` | `contract.work.accept` | FOUNDER (EXPLICIT) | APPROVED |
 | `contract.work.recognize` | `contract.work.recognize` | FOUNDER (EXPLICIT) | APPROVED |
 | `compensation_obligation.create` | `compensation_obligation.create` | FOUNDER (EXPLICIT) | APPROVED |
@@ -89,7 +89,7 @@ Agreement, WorkItem, compensation, and Settlement queries require active project
 
 ### FOUNDER
 
-- [ ] agreement.close [EXPLICIT]
+- [x] agreement.close [EXPLICIT]
 - [ ] agreement.contribution_rule.add [EXPLICIT]
 - [ ] agreement.version.confirm [EXPLICIT]
 - [ ] agreement.version.publish [EXPLICIT]
@@ -123,6 +123,24 @@ Project Manager has approved operational grants for draft Agreement creation/edi
 
 **Decision:** approved exact tuples; Executor remains scoped to its own Agreement party and work.
 
+### REVIEWER
+
+- [x] contract.work.verify [EXPLICIT; assigned ContributionInput only]
+
+**Decision:** approved; Reviewer cannot accept or recognize work.
+
+### OBSERVER
+
+- No command permissions.
+
+**Decision:** approved; summary-only project visibility.
+
+### CONSULTANT
+
+- [x] contract.work.consult [EXPLICIT; exact delegated WorkItem only]
+
+**Decision:** approved; no Ledger, compensation, or Settlement access.
+
 ## 7. MCP publication gate
 
 Every MCP tool requires all of the following, independently:
@@ -134,7 +152,7 @@ Every MCP tool requires all of the following, independently:
 5. Domain guard succeeds: Founder/Executor authority is independently derived from persisted `AgreementParty` rows; project role alone is insufficient.
 6. Cross-project and Agreement scoping checks pass.
 
-Current candidate file specifies empty command, query, and MCP tool allowlists and `deny_by_default=true`.
+The application policy specifies empty command, query, and MCP tool allowlists and `deny_by_default=true`.
 
 ## 8. Domain constraints that remain mandatory
 
@@ -142,7 +160,7 @@ Current candidate file specifies empty command, query, and MCP tool allowlists a
 - `FOUNDER` is only an outer ACL gate; actor must match the persisted Agreement Founder.
 - Settlement requires independent persisted Founder and Executor confirmations for the same Settlement.
 - Cross-project records and queries are rejected.
-- Candidate grants must not bypass idempotency, audit, atomicity, or SQLite persistence constraints.
+- Approved grants must not bypass idempotency, audit, atomicity, or SQLite persistence constraints.
 
 ## 9. Governance decision register
 
