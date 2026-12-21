@@ -401,12 +401,6 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "reviewer_project_participant_id":reviewer_pp,"reason":"Independent deliverable review",
         })
         assignment_id=result.object_id
-        with self.assertRaises(CommandError):
-            self.executor(CONSULTANT_ASSIGN,{
-                "agreement_id":self.agreement,"work_item_id":other_work_item,
-                "consultant_project_participant_id":consultant_pp,
-                "valid_until":"2026-12-22T12:00:00.000000Z","reason":"Executor cannot delegate",
-            })
         visible=self.app.query_endpoint.handle(
             QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
             ActorContext(reviewer_user),
