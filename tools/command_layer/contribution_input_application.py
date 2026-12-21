@@ -6,8 +6,10 @@ injected explicitly; no permissions or role grants are inferred here.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from .application import CIApplication, build_ci_application
-from .core import CommandDefinition, LockPlan
+from .core import CommandDefinition, CommandError, LockPlan
 from .contribution_input import (
     CreateContributionInputForSelf,
     write_contribution_input_audit,
@@ -30,6 +32,15 @@ OWN_QUERY = "contribution_input.list_own"
 PROJECT_QUERY = "contribution_input.list_project"
 CREATE_OWN = "contribution_input.create_own"
 ASSIGN_RULE = "contribution_input.assign_rule"
+
+
+def _assignment_lock_plan(payload, actor, project_id):
+    if not isinstance(payload, Mapping):
+        raise CommandError("INVALID_REQUEST", "rule assignment payload must be an object")
+    input_id = payload.get("contribution_input_id")
+    if not isinstance(input_id, bytes) or len(input_id) != 16:
+        raise CommandError("INVALID_REQUEST", "contribution_input_id must be a 16-byte identifier")
+    return LockPlan.build([project_id], {"ContributionInput": [input_id]})
 
 
 def build_contribution_input_ci_application(
@@ -108,10 +119,7 @@ def build_contribution_input_ci_application(
     assign_rule = CommandDefinition(
         name=ASSIGN_RULE,
         permission_code=ASSIGN_RULE,
-        lock_plan_resolver=lambda payload, actor, project_id: LockPlan.build(
-            [project_id],
-            {"ContributionInput": [payload["contribution_input_id"]]},
-        ),
+        lock_plan_resolver=_assignment_lock_plan,
         handler=assign_rule_handler,
     )
     queries = (
