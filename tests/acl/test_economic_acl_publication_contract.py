@@ -116,7 +116,7 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
             for grant in item["role_grants"].values():
                 self.assertEqual(grant["approval_status"], "candidate")
                 candidate_count += 1
-        self.assertEqual(candidate_count, 22)
+        self.assertEqual(candidate_count, 23)
 
     def test_candidate_extension_grants_do_not_authorize_any_economic_command(self):
         actor_id = uid(1)
