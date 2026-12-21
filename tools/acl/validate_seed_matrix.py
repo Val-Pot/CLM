@@ -103,7 +103,12 @@ def read_manifest_schema(root: Path) -> dict[str, object]:
     return json.loads(schema_path.read_text(encoding="utf-8"))
 
 
-def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], catalog_codes: list[str]) -> list[str]:
+def read_acl_extension(root: Path) -> dict[str, object]:
+    extension_path = root / "config/acl/economic-application-acl-extension.v1.json"
+    return json.loads(extension_path.read_text(encoding="utf-8"))
+
+
+def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], catalog_codes: list[str], extension: dict[str, object] | None = None) -> list[str]:
     errors: list[str] = []
     if manifest.get("$schema") != "./acl-manifest.schema.json":
         errors.append("Manifest must reference the checked-in JSON schema")
@@ -196,6 +201,34 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
     if approval_policy.get("candidate_explicit_mapping_count") != candidate_explicit_count:
         errors.append("approval_policy.candidate_explicit_mapping_count does not match manifest")
     approved_declared = approval_policy.get("approved_grants", [])
+    if extension is not None:
+        extension_permissions = extension.get("permissions", [])
+        if not isinstance(extension_permissions, list):
+            errors.append("Economic ACL extension permissions must be an array")
+            extension_permissions = []
+        for permission in extension_permissions:
+            if not isinstance(permission, dict) or permission.get("scope") != "PROJECT":
+                errors.append("Economic ACL extension contains an invalid permission row")
+                continue
+            role_grants = permission.get("role_grants", {})
+            if not isinstance(role_grants, dict):
+                errors.append(f"{permission.get('code')}: extension role_grants must be an object")
+                continue
+            for role_code, grant in role_grants.items():
+                if not isinstance(grant, dict) or grant.get("approval_status") != "candidate":
+                    errors.append(f"{permission.get('code')}: extension source rows must remain candidate")
+                    continue
+                key = (permission.get("code"), role_code, grant.get("grant_type"))
+                if any(
+                    isinstance(row, dict)
+                    and (row.get("permission_code"), row.get("role_code"), row.get("grant_type")) == key
+                    for row in approved_declared
+                ):
+                    approved_grants.append({
+                        "permission_code": permission["code"],
+                        "role_code": role_code,
+                        "grant_type": grant["grant_type"],
+                    })
     approved_actual = sorted(approved_grants, key=lambda x: (x["permission_code"], x["role_code"]))
     approved_expected = sorted(
         [
@@ -275,7 +308,8 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
     rows = parse_matrix(matrix_text)
     catalog_codes = parse_catalog(catalog_text)
     manifest = read_manifest(root)
-    errors.extend(validate_manifest(manifest, rows, catalog_codes))
+    extension = read_acl_extension(root)
+    errors.extend(validate_manifest(manifest, rows, catalog_codes, extension))
     codes = [row["code"] for row in rows]
     by_code = {row["code"]: row for row in rows}
 

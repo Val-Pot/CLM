@@ -1,8 +1,8 @@
-"""Load the economic ACL extension without mutating the canonical base ACL manifest.
+"""Load economic ACL permissions and apply only canonical-register approvals.
 
-The extension only registers command permission codes and candidate role mappings.
-Candidate rows remain inert because ApprovedRolePermissionResolver activates only
-rows explicitly present in the base manifest's approved_grants register.
+The extension remains a non-authorizing catalogue. Its candidate role rows are
+promoted in the combined runtime view only when the canonical base manifest's
+approved_grants register contains the exact permission, role, and grant type.
 """
 from __future__ import annotations
 
@@ -34,8 +34,37 @@ def load_economic_acl_manifest(
     extension_permissions = extension.get("permissions")
     if not isinstance(base_permissions, list) or not isinstance(extension_permissions, list):
         raise ValueError("ACL permission arrays are invalid")
-    combined = list(base_permissions)
+    approval_policy = base.get("approval_policy")
+    approved_rows = approval_policy.get("approved_grants") if isinstance(approval_policy, Mapping) else None
+    if not isinstance(approved_rows, list):
+        raise ValueError("canonical ACL approved_grants register is invalid")
+    approved = {}
+    for row in approved_rows:
+        if not isinstance(row, Mapping):
+            raise ValueError("canonical ACL approval row is invalid")
+        key = (row.get("permission_code"), row.get("role_code"))
+        grant_type, decision = row.get("grant_type"), row.get("decision")
+        if (not all(isinstance(value, str) and value for value in key)
+                or grant_type not in {"AUTO", "OWN", "EXPLICIT"}
+                or not isinstance(decision, str) or not decision):
+            raise ValueError("canonical ACL approval row is incomplete")
+        if key in approved:
+            raise ValueError("canonical ACL approval register contains a duplicate row")
+        approved[key] = (grant_type, decision)
+
+    combined = [dict(item) for item in base_permissions]
     codes = {item.get("code") for item in combined if isinstance(item, Mapping)}
+    base_grants = {}
+    for permission in combined:
+        for role, grant in permission.get("role_grants", {}).items():
+            base_grants[(permission.get("code"), role)] = grant
+    for key, (grant_type, _) in approved.items():
+        if key[0] in codes:
+            grant = base_grants.get(key)
+            if not isinstance(grant, Mapping) or grant.get("grant_type") != grant_type or grant.get("approval_status") != "approved":
+                raise ValueError("canonical ACL approval row does not match an approved base permission mapping")
+
+    matched_extension_approvals = set()
     for item in extension_permissions:
         if not isinstance(item, Mapping):
             raise ValueError("economic ACL permission entry is invalid")
@@ -45,18 +74,44 @@ def load_economic_acl_manifest(
             raise ValueError("economic ACL permission code is invalid or duplicated")
         if item.get("scope") != "PROJECT" or not isinstance(grants, Mapping) or not grants:
             raise ValueError("economic ACL permission must be Project-scoped with role candidates")
+        runtime_grants = {}
         for role, grant in grants.items():
             if not isinstance(role, str) or not isinstance(grant, Mapping):
                 raise ValueError("economic ACL role candidate is invalid")
             if grant.get("approval_status") != "candidate":
-                raise ValueError("economic ACL extension cannot contain approved grants")
-            if grant.get("grant_type") not in {"AUTO", "OWN", "EXPLICIT"}:
+                raise ValueError("economic ACL extension source must remain candidate-only")
+            grant_type = grant.get("grant_type")
+            if grant_type not in {"AUTO", "OWN", "EXPLICIT"}:
                 raise ValueError("economic ACL grant type is invalid")
+            runtime_grant = dict(grant)
+            key = (code, role)
+            approval = approved.get(key)
+            if approval is not None:
+                if approval[0] != grant_type:
+                    raise ValueError("canonical ACL approval grant type does not match extension candidate")
+                runtime_grant["approval_status"] = "approved"
+                matched_extension_approvals.add(key)
+            runtime_grants[role] = runtime_grant
+        runtime_item = dict(item)
+        runtime_item["role_grants"] = runtime_grants
         codes.add(code)
-        combined.append(dict(item))
+        combined.append(runtime_item)
 
+    unknown_extension_approvals = {
+        key for key in approved if key not in base_grants and key not in matched_extension_approvals
+    }
+    if unknown_extension_approvals:
+        raise ValueError("canonical ACL approval register references an unknown extension grant")
+
+    scoped = extension.get("object_scoped_delegation_permissions", {})
+    if not isinstance(scoped, Mapping):
+        raise ValueError("object-scoped Delegation permission map is invalid")
+    for code, object_type in scoped.items():
+        if code not in codes or object_type != "WORK_ITEM":
+            raise ValueError("object-scoped Delegation permission must reference a known WorkItem permission")
     merged = dict(base)
     merged["permissions"] = combined
+    merged["object_scoped_delegation_permissions"] = dict(scoped)
     return merged
 
 

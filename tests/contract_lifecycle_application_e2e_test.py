@@ -13,7 +13,7 @@ from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
     REPAYMENT_POLICY_CONFIGURE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
-    INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
+    INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, REVIEWER_ASSIGN, REVIEWER_REVOKE, CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
     build_contract_lifecycle_ci_application,
 )
 
@@ -46,20 +46,27 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(BASE_DDL)
         self.workspace, self.project = uid(1), uid(2)
-        self.founder_user, self.executor_user = uid(3), uid(4)
-        self.founder_pp, self.executor_pp = uid(5), uid(6)
+        self.founder_user, self.executor_user, self.executor_two_user = uid(3), uid(4), uid(35)
+        self.founder_pp, self.executor_pp, self.executor_two_pp = uid(5), uid(6), uid(36)
         self.contribution_type = uid(7)
         self.db.execute("INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
                         (self.workspace, "Contract E2E", "ACTIVE", NOW))
         self.db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
                         (self.project, self.workspace, "Contract E2E", "ACTIVE", NOW))
-        for user in (self.founder_user, self.executor_user):
+        for user in (self.founder_user, self.executor_user, self.executor_two_user):
             self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
                             (user, "ACTIVE", NOW))
-        for pp, user in ((self.founder_pp, self.founder_user), (self.executor_pp, self.executor_user)):
+        for pp, user in ((self.founder_pp, self.founder_user), (self.executor_pp, self.executor_user), (self.executor_two_pp, self.executor_two_user)):
             self.db.execute("""INSERT INTO project_participants
                 (project_participant_id,project_id,user_id,status,joined_at,left_at)
                 VALUES(?,?,?,'ACTIVE',?,NULL)""", (pp, self.project, user, NOW))
+        founder_role_id, founder_assignment_id = uid(8), uid(9)
+        self.db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'FOUNDER','Founder')",
+                        (founder_role_id,))
+        self.db.execute("""INSERT INTO project_role_assignments
+            (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+            VALUES(?,?,?,?,NULL,?)""",
+            (founder_assignment_id,self.founder_pp,founder_role_id,NOW,self.founder_user))
         self.db.execute("INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,'ACTIVE')",
                         (self.contribution_type, "CONTRACT_WORK", "Contract work"))
         self.inputs = (uid(20), uid(21))
@@ -72,7 +79,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                 (input_id, self.project, self.executor_pp, self.contribution_type,
                  f"Accepted work {i+1}", NOW, self.executor_user))
         self.db.commit()
-        self.grants = {self.founder_user: set(), self.executor_user: set()}
+        self.grants = {self.founder_user: set(), self.executor_user: set(), self.executor_two_user: set()}
         self.app = build_contract_lifecycle_ci_application(
             unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: self.db),
             read_only_session_factory=SQLiteReadOnlySessionFactory(self.path),
@@ -161,6 +168,127 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         self.executor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
+
+    def test_executor_work_list_isolated_between_multiple_executor_parties(self):
+        self.grants[self.founder_user].add(WORK_ITEM_CREATE)
+        self.grants[self.executor_user].add(WORK_LOG_RECORD)
+        self.grants[self.executor_two_user].add(WORK_LOG_RECORD)
+        second_party_id, second_input_id = uid(760), uid(761)
+        second_work_item_id = uid(762)
+        self.db.execute(
+            """INSERT INTO agreement_parties
+               (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
+               VALUES(?,?,?,?,'EXECUTOR')""",
+            (second_party_id,self.project,self.agreement,self.executor_two_pp),
+        )
+        rule_id = self.db.execute(
+            "SELECT agreement_contribution_rule_id FROM contribution_inputs WHERE contribution_input_id=?",
+            (self.inputs[0],),
+        ).fetchone()[0]
+        self.db.execute(
+            """INSERT INTO contribution_inputs
+               (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+                contribution_type_id,input_kind,description,occurred_at,submitted_at,
+                submitted_by_user_id,status,parameters_json)
+               VALUES(?,?,?,?,?,'WORK_RESULT','Second Executor deliverable',NULL,?,?,'SUBMITTED','{}')""",
+            (second_input_id,self.project,self.executor_two_pp,rule_id,self.contribution_type,
+             NOW,self.executor_two_user),
+        )
+        self.db.commit()
+        first_work_item_id = uid(763)
+        for work_item_id, title in (
+            (first_work_item_id,"First Executor task"),
+            (second_work_item_id,"Second Executor task"),
+        ):
+            self.founder(WORK_ITEM_CREATE,{
+                "agreement_id":self.agreement,"agreement_version_id":self.version,
+                "work_item_id":work_item_id,"title":title,"description":title,
+            })
+        self.executor(WORK_LOG_RECORD,{
+            "agreement_id":self.agreement,"work_item_id":first_work_item_id,
+            "work_log_id":uid(764),"contribution_input_id":self.inputs[0],
+            "started_at":NOW,"ended_at":NOW,"quantity":"1","unit":"ITEM","description":"First Executor work",
+        })
+        self.call_as(self.executor_two_user,WORK_LOG_RECORD,{
+            "agreement_id":self.agreement,"work_item_id":second_work_item_id,
+            "work_log_id":uid(765),"contribution_input_id":second_input_id,
+            "started_at":NOW,"ended_at":NOW,"quantity":"1","unit":"ITEM","description":"Second Executor work",
+        })
+        obligation_one, obligation_two = uid(766), uid(767)
+        income_event_id = uid(768)
+        allocation_one, allocation_two = uid(769), uid(770)
+        settlement_one, settlement_two = uid(771), uid(772)
+        self.db.executemany(
+            """INSERT INTO compensation_obligations
+               (obligation_id,project_id,agreement_version_id,executor_participant_id,currency,principal,paid)
+               VALUES(?,?,?,?,?,'100.00','0.00')""",
+            (
+                (obligation_one,self.project,self.version,self.executor_pp,"TST"),
+                (obligation_two,self.project,self.version,self.executor_two_pp,"TST"),
+            ),
+        )
+        self.db.execute(
+            """INSERT INTO project_income_events
+               (income_event_id,project_id,currency,income_amount,eligible_expenses,occurred_at,
+                source_reference,created_by_user_id)
+               VALUES(?,?,'TST','200.00','0.00',?,'MULTI-EXECUTOR-ISOLATION',?)""",
+            (income_event_id,self.project,NOW,self.founder_user),
+        )
+        self.db.executemany(
+            """INSERT INTO repayment_allocations
+               (allocation_id,income_event_id,obligation_id,project_id,currency,amount)
+               VALUES(?,?,?,?,'TST','10.00')""",
+            (
+                (allocation_one,income_event_id,obligation_one,self.project),
+                (allocation_two,income_event_id,obligation_two,self.project),
+            ),
+        )
+        self.db.executemany(
+            """INSERT INTO settlements
+               (settlement_id,allocation_id,obligation_id,currency,amount,status)
+               VALUES(?,?,?,'TST','10.00','PENDING')""",
+            (
+                (settlement_one,allocation_one,obligation_one),
+                (settlement_two,allocation_two,obligation_two),
+            ),
+        )
+        self.db.commit()
+        first_view=self.app.query_endpoint.handle(
+            QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
+            ActorContext(self.executor_user),
+        )
+        second_view=self.app.query_endpoint.handle(
+            QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
+            ActorContext(self.executor_two_user),
+        )
+        self.assertEqual({bytes.fromhex(row["work_item_id"]) for row in first_view.data["work_items"]},
+                         {first_work_item_id})
+        self.assertEqual({bytes.fromhex(row["work_item_id"]) for row in second_view.data["work_items"]},
+                         {second_work_item_id})
+        first_comp=self.app.query_endpoint.handle(
+            QueryRequest("contract.compensation.summary",self.project,{"agreement_id":self.agreement}),
+            ActorContext(self.executor_user),
+        )
+        second_comp=self.app.query_endpoint.handle(
+            QueryRequest("contract.compensation.summary",self.project,{"agreement_id":self.agreement}),
+            ActorContext(self.executor_two_user),
+        )
+        self.assertEqual({bytes.fromhex(row["obligation_id"]) for row in first_comp.data["obligations"]},
+                         {obligation_one})
+        self.assertEqual({bytes.fromhex(row["obligation_id"]) for row in second_comp.data["obligations"]},
+                         {obligation_two})
+        first_settlements=self.app.query_endpoint.handle(
+            QueryRequest("contract.settlements.list",self.project,{"agreement_id":self.agreement}),
+            ActorContext(self.executor_user),
+        )
+        second_settlements=self.app.query_endpoint.handle(
+            QueryRequest("contract.settlements.list",self.project,{"agreement_id":self.agreement}),
+            ActorContext(self.executor_two_user),
+        )
+        self.assertEqual({bytes.fromhex(row["settlement_id"]) for row in first_settlements.data["settlements"]},
+                         {settlement_one})
+        self.assertEqual({bytes.fromhex(row["settlement_id"]) for row in second_settlements.data["settlements"]},
+                         {settlement_two})
 
     def test_full_founder_executor_contract_and_four_repayments(self):
         self.grants[self.founder_user].update({
@@ -295,6 +423,344 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM audit_events WHERE result='SUCCESS'",
         ).fetchone()[0], 37)
+
+    def test_project_manager_and_observer_receive_only_approved_query_surfaces(self):
+        users = ((uid(700), uid(701), "PROJECT_MANAGER"),
+                 (uid(702), uid(703), "OBSERVER"))
+        for user_id, participant_id, role_code in users:
+            self.db.execute(
+                "INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+                (user_id, NOW),
+            )
+            self.db.execute(
+                """INSERT INTO project_participants
+                   (project_participant_id,project_id,user_id,status,joined_at,left_at)
+                   VALUES(?,?,?,'ACTIVE',?,NULL)""",
+                (participant_id, self.project, user_id, NOW),
+            )
+            role_id = uid(710 if role_code == "PROJECT_MANAGER" else 712)
+            assignment_id = uid(711 if role_code == "PROJECT_MANAGER" else 713)
+            self.db.execute(
+                "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",
+                (role_id, role_code, role_code.replace("_", " ").title()),
+            )
+            self.db.execute(
+                """INSERT INTO project_role_assignments
+                   (role_assignment_id,project_participant_id,project_role_id,
+                    valid_from,valid_to,assigned_by_user_id)
+                   VALUES(?,?,?,?,NULL,?)""",
+                (assignment_id, participant_id, role_id, "2026-01-01T00:00:00.000000Z",
+                 self.founder_user),
+            )
+        self.db.commit()
+
+        manager = ActorContext(uid(700))
+        observer = ActorContext(uid(702))
+        summary = QueryRequest("contract.agreement.summary", self.project,
+                               {"agreement_id": self.agreement})
+        work = QueryRequest("contract.work.list", self.project,
+                            {"agreement_id": self.agreement})
+        finance = QueryRequest("contract.compensation.summary", self.project,
+                               {"agreement_id": self.agreement})
+
+        self.assertEqual(self.app.query_endpoint.handle(summary, manager).data["status"], "ACTIVE")
+        self.assertEqual(len(self.app.query_endpoint.handle(work, manager).data["work_items"]), 0)
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(finance, manager)
+
+        self.assertEqual(self.app.query_endpoint.handle(summary, observer).data["status"], "ACTIVE")
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(work, observer)
+
+        manager_user = uid(700)
+        self.grants[manager_user] = {
+            AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, WORK_ITEM_CREATE, WORK_ITEM_COMPLETE,
+            INCOME_RECORD,
+        }
+        pm_agreement, pm_version = uid(714), uid(715)
+        self.call_as(manager_user, AGREEMENT_CREATE, {
+            "agreement_id": pm_agreement, "agreement_type": "SERVICE",
+        })
+        self.call_as(manager_user, "agreement.party.add", {
+            "agreement_id": pm_agreement, "agreement_party_id": uid(716),
+            "project_participant_id": self.executor_pp, "party_role": "EXECUTOR",
+        })
+        with self.assertRaises(CommandError):
+            self.call_as(manager_user, "agreement.party.add", {
+                "agreement_id": pm_agreement, "agreement_party_id": uid(717),
+                "project_participant_id": uid(701), "party_role": "FOUNDER",
+            })
+        with self.assertRaises(CommandError):
+            self.call_as(manager_user, "agreement.party.add", {
+                "agreement_id": pm_agreement, "agreement_party_id": uid(720),
+                "project_participant_id": uid(701), "party_role": "EXECUTOR",
+            })
+        self.call_as(manager_user, "agreement.version.create_draft", {
+            "agreement_id": pm_agreement, "agreement_version_id": pm_version,
+            "valid_from": "2026-12-20", "valid_to": None,
+            "raw_agreed_text": "PM-created draft for Founder review.",
+            "parameterized_agreed_text": "Draft only; no economic authority.",
+            "change_reason": None,
+        })
+        founder_party = uid(718)
+        self.founder("agreement.party.add", {
+            "agreement_id": pm_agreement, "agreement_party_id": founder_party,
+            "project_participant_id": self.founder_pp, "party_role": "FOUNDER",
+        })
+        with self.assertRaises(CommandError):
+            self.call_as(manager_user, "agreement.party.remove", {
+                "agreement_id": pm_agreement, "agreement_party_id": founder_party,
+            })
+
+        pm_work_item = uid(719)
+        self.call_as(manager_user, WORK_ITEM_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "work_item_id": pm_work_item, "title": "PM-managed task",
+            "description": "Operational task created without Founder party impersonation.",
+        })
+        with self.assertRaises(CommandError):
+            self.call_as(manager_user, WORK_ITEM_COMPLETE, {
+                "agreement_id": self.agreement, "work_item_id": pm_work_item,
+            })
+        with self.assertRaises(CommandError) as income_denial:
+            self.call_as(manager_user, INCOME_RECORD, {
+                "income_event_id": uid(721), "currency": "TST",
+                "income_amount": "100.00", "eligible_expenses": "0.00",
+                "occurred_at": NOW, "source_reference": "PM must not register income",
+            })
+        self.assertEqual(income_denial.exception.code, "FORBIDDEN")
+        denied_economic_commands = (
+            WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
+            OBLIGATION_CREATE, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
+            AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE,
+            AGREEMENT_CLOSE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
+            CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
+        )
+        for command_name in denied_economic_commands:
+            with self.subTest(project_manager_command=command_name):
+                with self.assertRaises(CommandError) as denied:
+                    self.call_as(manager_user, command_name, {})
+                self.assertEqual(denied.exception.code, "FORBIDDEN")
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(finance, observer)
+
+    def test_reviewer_assignment_is_object_scoped_revocable_and_audited(self):
+        reviewer_user, reviewer_pp = uid(720), uid(721)
+        reviewer_role, reviewer_role_assignment = uid(722), uid(723)
+        self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+                        (reviewer_user,NOW))
+        self.db.execute("""INSERT INTO project_participants
+            (project_participant_id,project_id,user_id,status,joined_at,left_at)
+            VALUES(?,?,?,'ACTIVE',?,NULL)""",(reviewer_pp,self.project,reviewer_user,NOW))
+        self.db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'REVIEWER','Reviewer')",
+                        (reviewer_role,))
+        self.db.execute("""INSERT INTO project_role_assignments
+            (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+            VALUES(?,?,?,?,NULL,?)""",
+            (reviewer_role_assignment,reviewer_pp,reviewer_role,NOW,self.founder_user))
+        other_project=uid(726)
+        foreign_reviewer_pp=uid(727)
+        self.db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+                        (other_project,self.workspace,"Foreign reviewer project",NOW))
+        self.db.execute("""INSERT INTO project_participants
+            (project_participant_id,project_id,user_id,status,joined_at,left_at)
+            VALUES(?,?,?,'ACTIVE',?,NULL)""",(foreign_reviewer_pp,other_project,reviewer_user,NOW))
+        self.db.commit()
+
+        self.grants[self.founder_user].update({WORK_ITEM_CREATE,REVIEWER_ASSIGN,REVIEWER_REVOKE})
+        self.grants[self.executor_user].add(WORK_LOG_RECORD)
+        self.grants[reviewer_user] = {WORK_VERIFY,WORK_ACCEPT}
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id":self.agreement,"agreement_version_id":self.version,
+            "work_item_id":self.work_item,"title":"Reviewable deliverable","description":"Scoped review",
+        })
+        self.executor(WORK_LOG_RECORD, {
+            "agreement_id":self.agreement,"work_item_id":self.work_item,
+            "work_log_id":uid(724),"contribution_input_id":self.inputs[0],
+            "started_at":NOW,"ended_at":NOW,"quantity":"1","unit":"ITEM","description":"First item",
+        })
+        with self.assertRaises(CommandError):
+            self.call_as(reviewer_user,WORK_VERIFY,{
+                "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],"comment":"Before assignment",
+            })
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
+                ActorContext(reviewer_user),
+            )
+        with self.assertRaises(CommandError):
+            self.founder(REVIEWER_ASSIGN,{
+                "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],
+                "reviewer_project_participant_id":foreign_reviewer_pp,"reason":"Cross-project attempt",
+            })
+        assignment_id=uid(725)
+        result=self.founder(REVIEWER_ASSIGN,{
+            "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],
+            "reviewer_project_participant_id":reviewer_pp,"reason":"Independent deliverable review",
+        })
+        assignment_id=result.object_id
+        visible=self.app.query_endpoint.handle(
+            QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
+            ActorContext(reviewer_user),
+        )
+        self.assertEqual(len(visible.data["review_materials"]),1)
+        self.assertEqual(visible.data["review_materials"][0]["contribution_input_id"],self.inputs[0].hex())
+        self.assertEqual(visible.data["review_materials"][0]["work_log"]["description"],"First item")
+        with self.assertRaises(CommandError):
+            self.call_as(reviewer_user,WORK_VERIFY,{
+                "agreement_id":self.agreement,"contribution_input_id":self.inputs[1],"comment":"Wrong assigned object",
+            })
+        self.call_as(reviewer_user,WORK_VERIFY,{
+            "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],"comment":"Verified by assigned Reviewer",
+        })
+        with self.assertRaises(CommandError):
+            self.call_as(reviewer_user,WORK_ACCEPT,{
+                "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],"comment":"Reviewer cannot accept",
+            })
+        self.founder(REVIEWER_REVOKE,{
+            "agreement_id":self.agreement,"assignment_id":assignment_id,"reason":"Review completed",
+        })
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
+                ActorContext(reviewer_user),
+            )
+        with self.assertRaises(CommandError):
+            self.call_as(reviewer_user,WORK_VERIFY,{
+                "agreement_id":self.agreement,"contribution_input_id":self.inputs[1],"comment":"Unassigned item",
+            })
+        self.assertEqual(self.db.execute(
+            "SELECT revoked_at,revocation_reason FROM contract_work_reviewer_assignments WHERE contract_work_reviewer_assignment_id=?",
+            (assignment_id,),
+        ).fetchone()[1],"Review completed")
+
+    def test_consultant_has_no_implicit_work_or_economic_access(self):
+        user_id, participant_id = uid(730), uid(731)
+        role_id, assignment_id = uid(732), uid(733)
+        self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",(user_id,NOW))
+        self.db.execute("""INSERT INTO project_participants
+            (project_participant_id,project_id,user_id,status,joined_at,left_at)
+            VALUES(?,?,?,'ACTIVE',?,NULL)""",(participant_id,self.project,user_id,NOW))
+        self.db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'CONSULTANT','Consultant')",
+                        (role_id,))
+        self.db.execute("""INSERT INTO project_role_assignments
+            (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+            VALUES(?,?,?,?,NULL,?)""",
+            (assignment_id,participant_id,role_id,"2026-01-01T00:00:00.000000Z",self.founder_user))
+        self.db.commit()
+        actor=ActorContext(user_id)
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),actor,
+            )
+        for name,filters in (
+            ("contract.compensation.summary",{"agreement_id":self.agreement}),
+            ("contract.settlements.list",{"agreement_id":self.agreement}),
+            ("contract.work.consult",{"agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":uid(734)}),
+        ):
+            with self.assertRaises(CommandError):
+                self.app.query_endpoint.handle(QueryRequest(name,self.project,filters),actor)
+
+    def test_consultant_assignment_is_exact_expiring_and_revocable(self):
+        consultant_user, consultant_pp = uid(740), uid(741)
+        role_id, role_assignment_id = uid(742), uid(743)
+        self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+                        (consultant_user,NOW))
+        self.db.execute("""INSERT INTO project_participants
+            (project_participant_id,project_id,user_id,status,joined_at,left_at)
+            VALUES(?,?,?,'ACTIVE',?,NULL)""",(consultant_pp,self.project,consultant_user,NOW))
+        self.db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'CONSULTANT','Consultant')",
+                        (role_id,))
+        self.db.execute("""INSERT INTO project_role_assignments
+            (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+            VALUES(?,?,?,?,NULL,?)""",
+            (role_assignment_id,consultant_pp,role_id,NOW,self.founder_user))
+        self.db.commit()
+        self.grants[self.founder_user].update({CONSULTANT_ASSIGN,CONSULTANT_REVOKE,WORK_ITEM_CREATE})
+        self.founder(WORK_ITEM_CREATE,{
+            "agreement_id":self.agreement,"agreement_version_id":self.version,
+            "work_item_id":self.work_item,"title":"Consultant review item","description":"One assigned item",
+        })
+        other_work_item=uid(750)
+        self.founder(WORK_ITEM_CREATE,{
+            "agreement_id":self.agreement,"agreement_version_id":self.version,
+            "work_item_id":other_work_item,"title":"Unassigned item","description":"Outside Consultant scope",
+        })
+        result=self.founder(CONSULTANT_ASSIGN,{
+            "agreement_id":self.agreement,"work_item_id":self.work_item,
+            "consultant_project_participant_id":consultant_pp,
+            "valid_until":"2026-12-22T12:00:00.000000Z","reason":"Review one deliverable",
+        })
+        assignment_id=result.object_id
+        visible=self.app.query_endpoint.handle(
+            QueryRequest("contract.work.consult",self.project,{
+                "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":assignment_id,
+            }),ActorContext(consultant_user),
+        )
+        self.assertEqual(visible.data["work_item"]["work_item_id"],self.work_item.hex())
+        with self.assertRaises(CommandError):
+            self.founder(CONSULTANT_ASSIGN,{
+                "agreement_id":self.agreement,"work_item_id":self.work_item,
+                "consultant_project_participant_id":consultant_pp,
+                "valid_until":"2026-12-23T12:00:00.000000Z","reason":"Duplicate active assignment",
+            })
+        self.db.execute(
+            "UPDATE contract_work_consultant_assignments SET assigned_at=?,valid_until=? WHERE assignment_id=?",
+            ("2026-12-18T12:00:00.000000Z","2026-12-19T12:00:00.000000Z",assignment_id),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.consult",self.project,{
+                    "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":assignment_id,
+                }),ActorContext(consultant_user),
+            )
+        replacement=self.founder(CONSULTANT_ASSIGN,{
+            "agreement_id":self.agreement,"work_item_id":self.work_item,
+            "consultant_project_participant_id":consultant_pp,
+            "valid_until":"2026-12-23T12:00:00.000000Z","reason":"Renew after expiry",
+        }).object_id
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.consult",self.project,{
+                    "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":assignment_id,
+                }),ActorContext(consultant_user),
+            )
+        replacement_visible=self.app.query_endpoint.handle(
+            QueryRequest("contract.work.consult",self.project,{
+                "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":replacement,
+            }),ActorContext(consultant_user),
+        )
+        self.assertEqual(replacement_visible.data["work_item"]["work_item_id"],self.work_item.hex())
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.consult",self.project,{
+                    "agreement_id":self.agreement,"work_item_id":other_work_item,"assignment_id":replacement,
+                }),ActorContext(consultant_user),
+            )
+        for query_name,filters in (
+            ("contract.work.list",{"agreement_id":self.agreement}),
+            ("contract.compensation.summary",{"agreement_id":self.agreement}),
+            ("contract.settlements.list",{"agreement_id":self.agreement}),
+        ):
+            with self.assertRaises(CommandError):
+                self.app.query_endpoint.handle(QueryRequest(query_name,self.project,filters),ActorContext(consultant_user))
+        self.founder(CONSULTANT_REVOKE,{
+            "agreement_id":self.agreement,"assignment_id":replacement,"reason":"Review complete",
+        })
+        audit_rows=self.db.execute(
+            """SELECT action_code,object_id,result FROM audit_events
+               WHERE object_id IN (?,?) ORDER BY occurred_at,action_code""",
+            (assignment_id,replacement),
+        ).fetchall()
+        self.assertEqual({row[0] for row in audit_rows},{CONSULTANT_ASSIGN,CONSULTANT_REVOKE})
+        self.assertTrue(all(row[2]=="SUCCESS" for row in audit_rows))
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.consult",self.project,{
+                    "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":replacement,
+                }),ActorContext(consultant_user),
+            )
 
     def test_party_role_cannot_be_smuggled_and_non_party_is_denied(self):
         with self.assertRaises(CommandError):

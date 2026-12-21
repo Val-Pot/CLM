@@ -60,23 +60,29 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
             "contract.work.list",
             "contract.compensation.summary",
             "contract.settlements.list",
+            "contract.work.consult",
         }
         self.assertEqual(set(self.policy["query_permissions"]), expected)
-        for rule in self.policy["query_permissions"].values():
-            self.assertEqual(
-                rule["access_rule"],
-                "ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY",
+        for name, rule in self.policy["query_permissions"].items():
+            expected_rule = (
+                "ACTIVE_CONSULTANT_AND_EXACT_OBJECT_DELEGATION"
+                if name == "contract.work.consult"
+                else "ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY"
             )
+            self.assertEqual(rule["access_rule"], expected_rule)
 
-    def test_candidate_role_grants_are_not_marked_approved(self):
-        self.assertEqual(self.policy["status"], "CANDIDATE_NOT_APPROVED")
-        self.assertIn("must not be copied into approved_grants",
+    def test_role_requirements_are_founder_approved_but_mcp_publication_is_separate(self):
+        self.assertEqual(self.policy["status"], "FOUNDER_APPROVED_REQUIREMENTS_RUNTIME_GATED")
+        self.assertIn("Only exact approved permission/role/grant-type tuples are effective",
                       self.policy["approval_note"])
+        self.assertEqual(self.policy["default_publication"]["command_allowlist"], [])
+        self.assertEqual(self.policy["default_publication"]["query_allowlist"], [])
+        self.assertEqual(self.policy["default_publication"]["mcp_tool_allowlist"], [])
         for operation, permission in self.policy["command_permissions"].items():
             self.assertTrue(permission["permission_code"], operation)
             self.assertTrue(permission["roles"], operation)
             self.assertTrue(set(permission["roles"]).issubset({
-                "FOUNDER", "CONTRIBUTOR", "PROJECT_MANAGER",
+                "FOUNDER", "CONTRIBUTOR", "PROJECT_MANAGER", "REVIEWER", "OBSERVER", "CONSULTANT",
             }))
 
     def test_party_domain_guards_remain_independent_of_project_role(self):
@@ -94,33 +100,41 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         self.assertEqual(self.base_manifest["manifest_version"], "1.0.0")
         self.assertEqual(len(self.base_manifest["permissions"]), 58)
         approval = self.base_manifest["approval_policy"]
-        self.assertEqual(approval["pending_mapping_count"], 159)
-        self.assertEqual(approval["approved_grants"], [{
+        self.assertEqual(approval["pending_mapping_count"], 155)
+        self.assertEqual(len(approval["approved_grants"]), 30)
+        self.assertIn({
             "permission_code": "evidence.view",
             "role_code": "CONTRIBUTOR",
             "grant_type": "OWN",
             "decision": "CON-01",
-        }])
+        }, approval["approved_grants"])
+        self.assertTrue(all(row["decision"] == "FOUNDER-ACL-APPROVAL-2026-12-21"
+                            for row in approval["approved_grants"]
+                            if row["permission_code"] != "evidence.view"))
 
     def test_extension_contains_only_candidate_rows_and_no_effective_grants(self):
         self.assertEqual(self.extension["status"], "CANDIDATE_NOT_APPROVED")
         self.assertIs(self.extension["effective_authorization"], False)
         self.assertEqual(self.extension["parent_manifest_version"], "1.0.0")
-        self.assertEqual(len(self.extension["permissions"]), 15)
+        self.assertEqual(len(self.extension["permissions"]), 20)
         candidate_count = 0
         for item in self.extension["permissions"]:
             self.assertEqual(item["scope"], "PROJECT")
             for grant in item["role_grants"].values():
                 self.assertEqual(grant["approval_status"], "candidate")
                 candidate_count += 1
-        self.assertEqual(candidate_count, 17)
+        self.assertEqual(candidate_count, 25)
 
-    def test_candidate_extension_grants_do_not_authorize_any_economic_command(self):
+    def test_only_exact_approved_role_grants_authorize_economic_commands(self):
         actor_id = uid(1)
         project_id = uid(2)
         workspace_id = uid(3)
         participant_id = uid(4)
         actor = ActorContext(actor_id)
+        approved = {
+            (row["permission_code"], row["role_code"], row["grant_type"])
+            for row in self.base_manifest["approval_policy"]["approved_grants"]
+        }
         for operation, policy in self.policy["command_permissions"].items():
             for role in policy["roles"]:
                 result = self.resolver.resolve(
@@ -142,7 +156,11 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
                     )],
                     now="2026-12-21T00:00:00Z",
                 )
-                self.assertIsNone(result, operation + ":" + role)
+                expected = (policy["permission_code"], role, policy["roles"][role]) in approved
+                if expected:
+                    self.assertIsNotNone(result, operation + ":" + role)
+                else:
+                    self.assertIsNone(result, operation + ":" + role)
 
     def test_query_access_guard_rejects_inactive_or_cross_project_membership(self):
         actor_id = uid(1)
@@ -169,14 +187,19 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
                 with self.assertRaises(CommandError):
                     guard.require(actor, project_id, facts)
 
-    def test_candidate_role_types_match_combined_manifest_for_each_command(self):
+    def test_runtime_role_types_match_approval_register_for_each_command(self):
         registered = {item["code"]: item for item in self.combined["permissions"]}
+        approved = {
+            (row["permission_code"], row["role_code"], row["grant_type"])
+            for row in self.base_manifest["approval_policy"]["approved_grants"]
+        }
         for operation, policy in self.policy["command_permissions"].items():
             entry = registered[policy["permission_code"]]
             self.assertEqual(entry["scope"], "PROJECT", operation)
             for role, grant_type in policy["roles"].items():
                 grant = entry["role_grants"][role]
-                self.assertEqual(grant["approval_status"], "candidate", operation)
+                expected_status = "approved" if (policy["permission_code"], role, grant_type) in approved else "candidate"
+                self.assertEqual(grant["approval_status"], expected_status, operation)
                 self.assertEqual(grant["grant_type"], grant_type, operation)
 
 

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "status": "CANDIDATE_NOT_APPROVED",
+  "status": "FOUNDER_APPROVED_REQUIREMENTS_RUNTIME_GATED",
   "scope": "SQLite economic application ACL and MCP publication review",
   "default_publication": {
     "command_allowlist": [],
@@ -65,13 +65,15 @@
     "work_item.create": {
       "permission_code": "work_item.create",
       "roles": {
-        "FOUNDER": "EXPLICIT"
+        "FOUNDER": "EXPLICIT",
+        "PROJECT_MANAGER": "EXPLICIT"
       }
     },
     "work_item.complete": {
       "permission_code": "work_item.complete",
       "roles": {
-        "FOUNDER": "EXPLICIT"
+        "FOUNDER": "EXPLICIT",
+        "PROJECT_MANAGER": "EXPLICIT"
       }
     },
     "work_log.record": {
@@ -83,7 +85,8 @@
     "contract.work.verify": {
       "permission_code": "contract.work.verify",
       "roles": {
-        "FOUNDER": "EXPLICIT"
+        "FOUNDER": "EXPLICIT",
+        "REVIEWER": "EXPLICIT"
       }
     },
     "contract.work.accept": {
@@ -128,6 +131,30 @@
       "roles": {
         "FOUNDER": "EXPLICIT"
       }
+    },
+    "contract.work.consultant.assign": {
+      "permission_code": "contract.work.consultant.assign",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "contract.work.consultant.revoke": {
+      "permission_code": "contract.work.consultant.revoke",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "contract.work.reviewer.assign": {
+      "permission_code": "contract.work.reviewer.assign",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "contract.work.reviewer.revoke": {
+      "permission_code": "contract.work.reviewer.revoke",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
     }
   },
   "query_permissions": {
@@ -142,6 +169,9 @@
     },
     "contract.settlements.list": {
       "access_rule": "ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY"
+    },
+    "contract.work.consult": {
+      "access_rule": "ACTIVE_CONSULTANT_AND_EXACT_OBJECT_DELEGATION"
     }
   },
   "mcp_tools": {
@@ -157,5 +187,5 @@
     "settlement_confirmation": "Both persisted Founder and Executor parties must independently confirm the same Settlement.",
     "cross_project": "Every economic record and query remains scoped to the request Project and Agreement."
   },
-  "approval_note": "All role grants above are proposals only. They must not be copied into approved_grants or used to expand production allow-lists without an explicit governance decision."
+  "approval_note": "The Founder has approved the role boundaries and grant decisions recorded in the canonical approved_grants register. Only exact approved permission/role/grant-type tuples are effective. Candidate extension rows remain non-authorizing unless matched by that register. Production command, query, and MCP allowlists remain empty; publication requires a separate decision and production identity-provider validation."
 }

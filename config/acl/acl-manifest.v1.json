@@ -6,18 +6,192 @@
   "effective_seed_generation": false,
   "source_of_truth": "config/acl/acl-manifest.v1.json",
   "approval_policy": {
-    "meaning": "Grant rows copied from the candidate role matrix are not approved unless approval_status is approved.",
+    "meaning": "Only mappings with approval_status=approved and an exact approved_grants register entry are effective. pending_mapping_count covers canonical base-manifest mappings; extension mappings are separately enumerated in this register.",
     "approved_grants": [
+      {
+        "permission_code": "agreement.close",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "agreement.contribution_rule.add",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "agreement.create",
+        "role_code": "FOUNDER",
+        "grant_type": "AUTO",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "agreement.create",
+        "role_code": "PROJECT_MANAGER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "agreement.edit_draft",
+        "role_code": "FOUNDER",
+        "grant_type": "AUTO",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "agreement.edit_draft",
+        "role_code": "PROJECT_MANAGER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "agreement.version.confirm",
+        "role_code": "CONTRIBUTOR",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "agreement.version.confirm",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "agreement.version.publish",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "compensation_obligation.create",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "contract.repayment_policy.configure",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "contract.work.accept",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "contract.work.consult",
+        "role_code": "CONSULTANT",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "contract.work.consultant.assign",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "contract.work.consultant.revoke",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "contract.work.recognize",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "contract.work.reviewer.assign",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "contract.work.reviewer.revoke",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "contract.work.verify",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "contract.work.verify",
+        "role_code": "REVIEWER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
       {
         "permission_code": "evidence.view",
         "role_code": "CONTRIBUTOR",
         "grant_type": "OWN",
         "decision": "CON-01"
+      },
+      {
+        "permission_code": "project_income.record",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "repayment.allocate_and_settle",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "settlement.confirm",
+        "role_code": "CONTRIBUTOR",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "settlement.confirm",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "work_item.complete",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "work_item.complete",
+        "role_code": "PROJECT_MANAGER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "work_item.create",
+        "role_code": "FOUNDER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "work_item.create",
+        "role_code": "PROJECT_MANAGER",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
+      },
+      {
+        "permission_code": "work_log.record",
+        "role_code": "CONTRIBUTOR",
+        "grant_type": "EXPLICIT",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
       }
     ],
-    "pending_mapping_count": 159,
-    "candidate_base_seed_mapping_count": 42,
-    "candidate_explicit_mapping_count": 117
+    "pending_mapping_count": 155,
+    "candidate_base_seed_mapping_count": 40,
+    "candidate_explicit_mapping_count": 115
   },
   "role_codes": {
     "workspace_roles": [
@@ -428,11 +602,11 @@
       "role_grants": {
         "FOUNDER": {
           "grant_type": "AUTO",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         },
         "PROJECT_MANAGER": {
           "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         }
       }
     },
@@ -442,11 +616,11 @@
       "role_grants": {
         "FOUNDER": {
           "grant_type": "AUTO",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         },
         "PROJECT_MANAGER": {
           "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         }
       }
     },

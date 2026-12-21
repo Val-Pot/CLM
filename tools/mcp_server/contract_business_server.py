@@ -24,6 +24,7 @@ from tools.command_layer.contract_lifecycle_application import (
     ContractMutation, ReviewRecordCreated, ContributionRecognized,
     AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
+    CONSULTANT_ASSIGN, CONSULTANT_REVOKE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
 )
 
@@ -33,10 +34,16 @@ from tools.command_layer.contract_lifecycle_application import (
 CONTRACT_TOOL_OPERATIONS = {
     "clm.agreement.get_summary": "contract.agreement.summary",
     "clm.work.list": "contract.work.list",
+    "clm.work.reviewer.assign": "contract.work.reviewer.assign",
+    "clm.work.reviewer.revoke": "contract.work.reviewer.revoke",
+    "clm.work.consult": "contract.work.consult",
+    "clm.work.consultant.assign": "contract.work.consultant.assign",
+    "clm.work.consultant.revoke": "contract.work.consultant.revoke",
     "clm.compensation.get_summary": "contract.compensation.summary",
     "clm.settlement.list": "contract.settlements.list",
     "clm.agreement.create": "agreement.create",
     "clm.agreement.add_party": "agreement.party.add",
+    "clm.agreement.remove_party": "agreement.party.remove",
     "clm.agreement.create_draft_version": "agreement.version.create_draft",
     "clm.agreement.close": "agreement.close",
     "clm.agreement.confirm_version": "agreement.version.confirm",
@@ -56,7 +63,7 @@ CONTRACT_TOOL_OPERATIONS = {
 }
 CONTRACT_TOOL_NAMES = frozenset(CONTRACT_TOOL_OPERATIONS)
 CONTRACT_QUERY_OPERATIONS = frozenset({
-    "contract.agreement.summary", "contract.work.list",
+    "contract.agreement.summary", "contract.work.list", "contract.work.consult",
     "contract.compensation.summary", "contract.settlements.list",
 })
 
@@ -81,6 +88,11 @@ class AgreementPartyAddInput(StrictInput):
     agreement_party_id: Uuid7
     project_participant_id: Uuid7
     party_role: Literal["FOUNDER", "EXECUTOR"]
+
+
+class AgreementPartyRemoveInput(StrictInput):
+    agreement_id: Uuid7
+    agreement_party_id: Uuid7
 
 
 class AgreementVersionDraftInput(StrictInput):
@@ -195,6 +207,69 @@ class SettlementConfirmInput(StrictInput):
 
 class AgreementQueryInput(StrictInput):
     agreement_id: Uuid7
+
+
+class ReviewerAssignmentInput(StrictInput):
+    agreement_id: Uuid7
+    contribution_input_id: Uuid7
+    reviewer_project_participant_id: Uuid7
+    reason: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+class ReviewerAssignmentRevokeInput(StrictInput):
+    agreement_id: Uuid7
+    assignment_id: Uuid7
+    reason: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+class ConsultantAssignmentInput(StrictInput):
+    agreement_id: Uuid7
+    work_item_id: Uuid7
+    consultant_project_participant_id: Uuid7
+    valid_until: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$")
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class ConsultantAssignmentRevokeInput(StrictInput):
+    agreement_id: Uuid7
+    assignment_id: Uuid7
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class ConsultantWorkQueryInput(StrictInput):
+    agreement_id: Uuid7
+    work_item_id: Uuid7
+    assignment_id: Uuid7
+
+
+class ConsultantWorkItemDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    work_item_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(max_length=4000)
+    status: str = Field(min_length=1, max_length=32)
+
+
+class ConsultantWorkLogDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    work_log_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    contribution_input_id: str | None = Field(pattern=r"^[0-9a-f]{32}$")
+    started_at: str
+    ended_at: str | None
+    quantity: str | None
+    unit: str | None
+    description: str | None
+    status: str
+    contribution_description: str | None
+    contribution_status: str | None
+
+
+class ConsultantWorkResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    work_item: ConsultantWorkItemDTO
+    work_logs: list[ConsultantWorkLogDTO] = Field(max_length=200)
 
 
 class WorkItemReadDTO(BaseModel):
@@ -403,10 +478,16 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     def invoke_query(query_name: str, project_id: str, dto: AgreementQueryInput, ctx: Context):
         try:
             actor = _actor(ctx)
+            filters = {"agreement_id": _bytes(dto.agreement_id)}
+            if isinstance(dto, ConsultantWorkQueryInput):
+                filters.update({
+                    "work_item_id": _bytes(dto.work_item_id),
+                    "assignment_id": _bytes(dto.assignment_id),
+                })
             request = QueryRequest(
                 query_name=query_name,
                 project_id=_bytes(project_id),
-                filters={"agreement_id": _bytes(dto.agreement_id)},
+                filters=filters,
             )
             result = query_endpoint.handle(request, actor)
             if not isinstance(result, ReadModel):
@@ -416,6 +497,8 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
                 return AgreementSummaryResult(ok=True, data=AgreementSummaryDTO.model_validate(data))
             if query_name == "contract.work.list":
                 return WorkListResult(ok=True, **data)
+            if query_name == "contract.work.consult":
+                return ConsultantWorkResult(ok=True, **data)
             if query_name == "contract.compensation.summary":
                 return CompensationSummaryResult(ok=True, **data)
             if query_name == "contract.settlements.list":
@@ -433,6 +516,26 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     def work_list(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> WorkListResult:
         return invoke_query("contract.work.list", project_id, filters, ctx)
 
+    @register_tool(name="clm.work.reviewer.assign", description="Assign an active Reviewer to one exact contract ContributionInput for verification only.")
+    def reviewer_assign(project_id: Uuid7, payload: ReviewerAssignmentInput, ctx: Context) -> MutationResult:
+        return invoke(REVIEWER_ASSIGN, project_id, payload, ctx)
+
+    @register_tool(name="clm.work.reviewer.revoke", description="Revoke an active Reviewer assignment to one contract ContributionInput.")
+    def reviewer_revoke(project_id: Uuid7, payload: ReviewerAssignmentRevokeInput, ctx: Context) -> MutationResult:
+        return invoke(REVIEWER_REVOKE, project_id, payload, ctx)
+
+    @register_tool(name="clm.work.consultant.assign", description="Grant an active Consultant time-limited read access to one exact WorkItem.")
+    def consultant_assign(project_id: Uuid7, payload: ConsultantAssignmentInput, ctx: Context) -> MutationResult:
+        return invoke(CONSULTANT_ASSIGN, project_id, payload, ctx)
+
+    @register_tool(name="clm.work.consultant.revoke", description="Revoke an active Consultant assignment to one WorkItem.")
+    def consultant_revoke(project_id: Uuid7, payload: ConsultantAssignmentRevokeInput, ctx: Context) -> MutationResult:
+        return invoke(CONSULTANT_REVOKE, project_id, payload, ctx)
+
+    @register_tool(name="clm.work.consult", description="Read one WorkItem and its work logs only when an active Consultant delegation names that exact WorkItem.")
+    def work_consult(project_id: Uuid7, filters: ConsultantWorkQueryInput, ctx: Context) -> ConsultantWorkResult:
+        return invoke_query("contract.work.consult", project_id, filters, ctx)
+
     @register_tool(name="clm.compensation.get_summary", description="Read obligation principal, paid amount and outstanding balance for an Agreement.")
     def compensation_summary(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> CompensationSummaryResult:
         return invoke_query("contract.compensation.summary", project_id, filters, ctx)
@@ -448,6 +551,10 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @register_tool(name="clm.agreement.add_party", description="Add an active Project participant as a Founder or Executor party to a draft Agreement.")
     def agreement_add_party(project_id: Uuid7, payload: AgreementPartyAddInput, ctx: Context) -> MutationResult:
         return invoke("agreement.party.add", project_id, payload, ctx)
+
+    @register_tool(name="clm.agreement.remove_party", description="Remove a party from a draft Agreement; Project Managers cannot remove the Founder party.")
+    def agreement_remove_party(project_id: Uuid7, payload: AgreementPartyRemoveInput, ctx: Context) -> MutationResult:
+        return invoke("agreement.party.remove", project_id, payload, ctx)
 
     @register_tool(name="clm.agreement.create_draft_version", description="Create a draft AgreementVersion with the agreed texts and validity period.")
     def agreement_create_version(project_id: Uuid7, payload: AgreementVersionDraftInput, ctx: Context) -> MutationResult:
@@ -473,11 +580,11 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     def agreement_rule_create(project_id: Uuid7, payload: ContributionRuleInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_RULE_CREATE, project_id, payload, ctx)
 
-    @register_tool(name="clm.work_item.create", description="Create a WorkItem under a published AgreementVersion; Founder only.")
+    @register_tool(name="clm.work_item.create", description="Create a WorkItem under a published AgreementVersion; Founder or Project Manager.")
     def work_item_create(project_id: Uuid7, payload: WorkItemInput, ctx: Context) -> MutationResult:
         return invoke(WORK_ITEM_CREATE, project_id, payload, ctx)
 
-    @register_tool(name="clm.work_item.complete", description="Complete a WorkItem after all its logged work has been accepted; Founder only.")
+    @register_tool(name="clm.work_item.complete", description="Complete a WorkItem after all its logged work has been accepted; Founder or Project Manager.")
     def work_item_complete(project_id: Uuid7, payload: WorkItemCompleteInput, ctx: Context) -> MutationResult:
         return invoke(WORK_ITEM_COMPLETE, project_id, payload, ctx)
 
