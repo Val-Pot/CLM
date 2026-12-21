@@ -50,6 +50,49 @@ class SQLiteDelegationRepository:
             (delegation_id,),
         ).fetchone()
 
+
+    def get_delegation_creation_facts(self, project_id, delegator_participant_id, delegate_user_id):
+        return self._uow.execute(
+            """SELECT pp.project_id, pp.user_id, pp.status, pp.left_at, delegate.status
+                 FROM project_participants pp
+                 JOIN users delegate ON delegate.user_id=?
+                WHERE pp.project_id=? AND pp.project_participant_id=?""",
+            (delegate_user_id, project_id, delegator_participant_id),
+        ).fetchone()
+
+    def create_delegation(self, record):
+        self._uow.execute(
+            """INSERT INTO delegations
+               (delegation_id,project_id,delegator_participant_id,delegate_user_id,
+                permission_code,object_type,object_id,valid_from,valid_to,status,
+                created_at,revoked_at,reason,created_by_user_id)
+               VALUES(?,?,?,?,?,?,?,?,?,'ACTIVE',?,NULL,?,?)""",
+            (record["id"], record["project_id"], record["delegator_participant_id"],
+             record["delegate_user_id"], record["permission_code"], record["object_type"],
+             record["object_id"], record["valid_from"], record["valid_to"],
+             record["created_at"], record["reason"], record["created_by_user_id"]),
+        )
+
+    def get_delegation_management_facts(self, project_id, delegation_id):
+        return self._uow.execute(
+            """SELECT d.delegation_id,d.delegator_participant_id,pp.user_id,
+                      d.status,d.revoked_at
+                 FROM delegations d
+                 JOIN project_participants pp
+                   ON pp.project_id=d.project_id
+                  AND pp.project_participant_id=d.delegator_participant_id
+                WHERE d.project_id=? AND d.delegation_id=?""",
+            (project_id, delegation_id),
+        ).fetchone()
+
+    def revoke_delegation(self, project_id, delegation_id, delegator_participant_id, revoked_at):
+        return self._uow.execute(
+            """UPDATE delegations SET status='REVOKED',revoked_at=?
+                 WHERE project_id=? AND delegation_id=?
+                   AND delegator_participant_id=? AND status='ACTIVE' AND revoked_at IS NULL""",
+            (revoked_at, project_id, delegation_id, delegator_participant_id),
+        ).rowcount
+
 class SQLiteAuthorizationRepository:
     """Resolve ACL facts using one active UnitOfWork or read-only session."""
     def __init__(self, persistence_scope, *, delegation_repository=None):
