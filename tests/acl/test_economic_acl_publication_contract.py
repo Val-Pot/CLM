@@ -60,13 +60,16 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
             "contract.work.list",
             "contract.compensation.summary",
             "contract.settlements.list",
+            "contract.work.consult",
         }
         self.assertEqual(set(self.policy["query_permissions"]), expected)
-        for rule in self.policy["query_permissions"].values():
-            self.assertEqual(
-                rule["access_rule"],
-                "ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY",
+        for name, rule in self.policy["query_permissions"].items():
+            expected_rule = (
+                "ACTIVE_CONSULTANT_AND_EXACT_OBJECT_DELEGATION"
+                if name == "contract.work.consult"
+                else "ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY"
             )
+            self.assertEqual(rule["access_rule"], expected_rule)
 
     def test_candidate_role_grants_are_not_marked_approved(self):
         self.assertEqual(self.policy["status"], "CANDIDATE_NOT_APPROVED")
