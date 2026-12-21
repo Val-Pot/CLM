@@ -1,0 +1,157 @@
+{
+  "schema_version": "1.0",
+  "status": "CANDIDATE_NOT_APPROVED",
+  "scope": "SQLite economic application ACL and MCP publication review",
+  "default_publication": {
+    "command_allowlist": [],
+    "query_allowlist": [],
+    "mcp_tool_allowlist": [],
+    "deny_by_default": true
+  },
+  "command_permissions": {
+    "agreement.create": {
+      "permission_code": "agreement.create",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "agreement.party.add": {
+      "permission_code": "agreement.edit_draft",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "agreement.party.remove": {
+      "permission_code": "agreement.edit_draft",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "agreement.version.create_draft": {
+      "permission_code": "agreement.edit_draft",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "agreement.version.confirm": {
+      "permission_code": "agreement.version.confirm",
+      "roles": {
+        "FOUNDER": "EXPLICIT",
+        "CONTRIBUTOR": "EXPLICIT"
+      }
+    },
+    "agreement.version.publish": {
+      "permission_code": "agreement.version.publish",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "contract.repayment_policy.configure": {
+      "permission_code": "contract.repayment_policy.configure",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "agreement.contribution_rule.add": {
+      "permission_code": "agreement.contribution_rule.add",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "work_item.create": {
+      "permission_code": "work_item.create",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "work_item.complete": {
+      "permission_code": "work_item.complete",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "work_log.record": {
+      "permission_code": "work_log.record",
+      "roles": {
+        "CONTRIBUTOR": "EXPLICIT"
+      }
+    },
+    "contract.work.verify": {
+      "permission_code": "contract.work.verify",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "contract.work.accept": {
+      "permission_code": "contract.work.accept",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "contract.work.recognize": {
+      "permission_code": "contract.work.recognize",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "compensation_obligation.create": {
+      "permission_code": "compensation_obligation.create",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "project_income.record": {
+      "permission_code": "project_income.record",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "repayment.allocate_and_settle": {
+      "permission_code": "repayment.allocate_and_settle",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "settlement.confirm": {
+      "permission_code": "settlement.confirm",
+      "roles": {
+        "FOUNDER": "EXPLICIT",
+        "CONTRIBUTOR": "EXPLICIT"
+      }
+    },
+    "agreement.close": {
+      "permission_code": "agreement.close",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    }
+  },
+  "query_permissions": {
+    "contract.agreement.summary": {
+      "access_rule": "ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY"
+    },
+    "contract.work.list": {
+      "access_rule": "ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY"
+    },
+    "contract.compensation.summary": {
+      "access_rule": "ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY"
+    },
+    "contract.settlements.list": {
+      "access_rule": "ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY"
+    }
+  },
+  "mcp_tools": {
+    "source": "tools/mcp_server/contract_business_server.py:CONTRACT_TOOL_OPERATIONS",
+    "publication_rule": "A tool may be enabled only when its mapped command/query is explicitly enabled and the tool itself is explicitly listed.",
+    "actor_identity": "trusted token verifier and CLM identity resolver only",
+    "caller_supplied_actor_or_party_role": "forbidden"
+  },
+  "domain_guards": {
+    "agreement_party_role": "Founder/Executor authority is independently derived from persisted AgreementParty rows.",
+    "executor_mapping": "Project role CONTRIBUTOR is only an outer ACL gate; it does not itself make the actor an Agreement Executor.",
+    "founder_mapping": "Project role FOUNDER is only an outer ACL gate; the actor must still be the matching Agreement Founder.",
+    "settlement_confirmation": "Both persisted Founder and Executor parties must independently confirm the same Settlement.",
+    "cross_project": "Every economic record and query remains scoped to the request Project and Agreement."
+  },
+  "approval_note": "All role grants above are proposals only. They must not be copied into approved_grants or used to expand production allow-lists without an explicit governance decision."
+}
