@@ -39,6 +39,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install MCP SDK test dependency
+        run: python -m pip install "mcp>=2.0,<3"
       - name: Compile Python sources
         run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp tests/acl tests/production_economic_application_contract_test.py
       - name: Run Command Layer orchestration contract tests
