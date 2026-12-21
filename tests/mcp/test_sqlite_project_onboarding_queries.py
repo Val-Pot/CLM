@@ -121,6 +121,11 @@ class SQLiteProjectOnboardingQueryTests(unittest.TestCase):
         self.assertEqual(missing.exception.code, "FORBIDDEN")
 
     def test_participant_list_supports_role_filter_and_pagination(self):
+        invitation = self.fixture.invite()
+        self.fixture.service.claim_invitation(
+            principal=self.fixture.principal("second-contributor"),
+            invitation_token=invitation["token"],
+        )
         result = self.queries.handle(
             self.request(
                 SQLiteProjectOnboardingQueries.PARTICIPANT_LIST,
