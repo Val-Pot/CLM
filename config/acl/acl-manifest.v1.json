@@ -1092,8 +1092,7 @@
   },
   "delegation": {
     "transferable_permission_codes": [
-      "contribution_input.create_for_other",
-      "contract.work.consult"
+      "contribution_input.create_for_other"
     ],
     "subdelegation_allowed": false,
     "self_delegation_allowed": false,
