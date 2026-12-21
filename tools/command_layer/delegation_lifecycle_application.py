@@ -14,6 +14,7 @@ from .application import build_ci_application
 from .core import CommandDefinition, CommandError, LockPlan, canonical_uuid_bytes
 from .delegation_policy import DelegationPolicy, DelegationRequest
 from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
+from .delegation_query import build_delegation_query_definitions
 
 CREATE = "delegation.create"
 REVOKE = "delegation.revoke"
@@ -173,7 +174,10 @@ def build_delegation_ci_application(
         CommandDefinition(name=REVOKE, permission_code=MANAGE, lock_plan_resolver=lock_plan, handler=revoke_handler),
     )
     return build_ci_application(
-        command_definitions=definitions, query_definitions=(),
+        command_definitions=definitions,
+        query_definitions=build_delegation_query_definitions(
+            read_only_session_factory=read_only_session_factory, clock=clock,
+        ),
         unit_of_work_factory=unit_of_work_factory,
         read_only_session_factory=read_only_session_factory,
         authorization_resolver=authorization_resolver,
