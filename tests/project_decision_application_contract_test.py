@@ -12,7 +12,7 @@ from tools.command_layer.sqlite_adapters import (
     SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory,
 )
 from tools.command_layer.project_decision_application import (
-    CREATE, LIST, VIEW_PERMISSION, build_project_decision_ci_application,
+    ACKNOWLEDGE, CREATE, LIST, SUPERSEDE, VIEW_PERMISSION, build_project_decision_ci_application,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,7 +73,7 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
         self.db.commit()
         self.actor = ActorContext(self.actor_id)
         self.other_actor = ActorContext(self.other_id)
-        self.command_grants = {self.actor_id: {CREATE}}
+        self.command_grants = {self.actor_id: {CREATE}, self.other_id: {ACKNOWLEDGE}}
         self.query_grants = {self.actor_id: set(), self.other_id: {VIEW_PERMISSION}}
 
         def command_access(uow, actor, project_id, permission):
@@ -116,7 +116,7 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
             authorization_resolver=command_access,
             query_access_resolver=query_access,
             lock_backend_factory=lambda uow: NoopLocks(),
-            audit_event_id_factory=lambda: uid(40),
+            audit_event_id_factory=iter(uid(n) for n in range(40, 200)).__next__,
             id_factory=iter(uid(n) for n in range(100, 200)).__next__,
             clock=lambda: NOW,
         )
@@ -241,10 +241,166 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
         )
         self.assertEqual(result.data["items"], ())
 
+    def test_acknowledgement_is_own_subject_only_and_idempotent_for_same_current_state(self):
+        self.command_grants[self.actor_id].add(ACKNOWLEDGE)
+        decision_id = uid(61)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(decision_id)), self.actor
+        )
+        own_row = self.db.execute(
+            "SELECT project_decision_participant_id FROM project_decision_participants "
+            "WHERE project_decision_id=? AND project_participant_id=?",
+            (decision_id, self.actor_pp),
+        ).fetchone()[0]
+        other_row = self.db.execute(
+            "SELECT project_decision_participant_id FROM project_decision_participants "
+            "WHERE project_decision_id=? AND project_participant_id=?",
+            (decision_id, self.other_pp),
+        ).fetchone()[0]
+        with self.assertRaises(CommandError) as denied:
+            self.app.command_endpoint.handle(
+                CommandRequest(ACKNOWLEDGE, self.project, {
+                    "participant_row_id": other_row, "outcome": "ACKNOWLEDGED", "comment": None,
+                }), self.actor,
+            )
+        self.assertEqual(denied.exception.code, "FORBIDDEN")
+        before = self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
+        payload = {"participant_row_id": own_row, "outcome": "ACKNOWLEDGED", "comment": None}
+        first = self.app.command_endpoint.handle(CommandRequest(ACKNOWLEDGE, self.project, payload), self.actor)
+        second = self.app.command_endpoint.handle(CommandRequest(ACKNOWLEDGE, self.project, payload), self.actor)
+        self.assertEqual(first, {"status": "ACKNOWLEDGED", "changed": True, "first_response_at": NOW})
+        self.assertEqual(second, {"status": "ACKNOWLEDGED", "changed": False, "first_response_at": NOW})
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], before + 1)
+        status, acknowledged_at = self.db.execute(
+            "SELECT acknowledgement_status,acknowledged_at FROM project_decision_participants "
+            "WHERE project_decision_participant_id=?", (own_row,),
+        ).fetchone()
+        self.assertEqual((status, acknowledged_at), ("ACKNOWLEDGED", NOW))
+
+    def test_disagreement_requires_comment_and_not_required_is_terminal(self):
+        self.command_grants[self.actor_id].add(ACKNOWLEDGE)
+        decision_id = uid(62)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(decision_id)), self.actor
+        )
+        row_id = self.db.execute(
+            "SELECT project_decision_participant_id FROM project_decision_participants "
+            "WHERE project_decision_id=? AND project_participant_id=?",
+            (decision_id, self.actor_pp),
+        ).fetchone()[0]
+        with self.assertRaises(CommandError) as invalid:
+            self.app.command_endpoint.handle(
+                CommandRequest(ACKNOWLEDGE, self.project, {
+                    "participant_row_id": row_id, "outcome": "DISAGREED", "comment": " ",
+                }), self.actor,
+            )
+        self.assertEqual(invalid.exception.code, "INVALID_REQUEST")
+        self.db.execute(
+            "UPDATE project_decision_participants SET acknowledgement_status='NOT_REQUIRED' "
+            "WHERE project_decision_participant_id=?", (row_id,),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError) as terminal:
+            self.app.command_endpoint.handle(
+                CommandRequest(ACKNOWLEDGE, self.project, {
+                    "participant_row_id": row_id, "outcome": "ACKNOWLEDGED", "comment": None,
+                }), self.actor,
+            )
+        self.assertEqual(terminal.exception.code, "STATE_CONFLICT")
+
+    def test_opposite_acknowledgement_preserves_first_timestamp(self):
+        self.command_grants[self.actor_id].add(ACKNOWLEDGE)
+        decision_id = uid(63)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(decision_id)), self.actor
+        )
+        row_id = self.db.execute(
+            "SELECT project_decision_participant_id FROM project_decision_participants "
+            "WHERE project_decision_id=? AND project_participant_id=?",
+            (decision_id, self.actor_pp),
+        ).fetchone()[0]
+        first = self.app.command_endpoint.handle(
+            CommandRequest(ACKNOWLEDGE, self.project, {
+                "participant_row_id": row_id, "outcome": "ACKNOWLEDGED", "comment": None,
+            }), self.actor,
+        )
+        changed = self.app.command_endpoint.handle(
+            CommandRequest(ACKNOWLEDGE, self.project, {
+                "participant_row_id": row_id, "outcome": "DISAGREED", "comment": "Reason",
+            }), self.actor,
+        )
+        self.assertEqual(first["first_response_at"], changed["first_response_at"])
+        self.assertEqual(
+            self.db.execute("SELECT acknowledgement_status,acknowledged_at FROM project_decision_participants "
+                            "WHERE project_decision_participant_id=?", (row_id,)).fetchone(),
+            ("DISAGREED", NOW),
+        )
+
+    def test_supersession_creates_fresh_snapshot_and_rejects_second_successor(self):
+        decision_id, successor_id = uid(64), uid(65)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(decision_id)), self.actor
+        )
+        result = self.app.command_endpoint.handle(
+            CommandRequest(SUPERSEDE, self.project, {
+                "predecessor_id": decision_id, "successor_id": successor_id,
+                "title": "Revised", "decision_text": "New text", "rationale": "New rationale",
+            }), self.actor,
+        )
+        self.assertEqual(result, {"successor_id": successor_id.hex(), "participant_count": 2})
+        self.assertEqual(
+            self.db.execute("SELECT status FROM project_decisions WHERE project_decision_id=?",
+                            (decision_id,)).fetchone()[0], "SUPERSEDED",
+        )
+        self.assertEqual(
+            self.db.execute("SELECT supersedes_decision_id FROM project_decisions WHERE project_decision_id=?",
+                            (successor_id,)).fetchone()[0], decision_id,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM project_decision_participants WHERE project_decision_id=?",
+                            (successor_id,)).fetchone()[0], 2,
+        )
+        with self.assertRaises(CommandError) as second:
+            self.app.command_endpoint.handle(
+                CommandRequest(SUPERSEDE, self.project, {
+                    "predecessor_id": decision_id, "successor_id": uid(66),
+                    "title": "Third", "decision_text": "Text", "rationale": None,
+                }), self.actor,
+            )
+        self.assertEqual(second.exception.code, "STATE_CONFLICT")
+
+    def test_supersession_rejects_self_and_chain_cycle(self):
+        decision_id, successor_id = uid(67), uid(68)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(decision_id)), self.actor
+        )
+        with self.assertRaises(CommandError) as self_link:
+            self.app.command_endpoint.handle(
+                CommandRequest(SUPERSEDE, self.project, {
+                    "predecessor_id": decision_id, "successor_id": decision_id,
+                    "title": "Bad", "decision_text": "Bad", "rationale": None,
+                }), self.actor,
+            )
+        self.assertEqual(self_link.exception.code, "DOMAIN_INVARIANT")
+        self.app.command_endpoint.handle(
+            CommandRequest(SUPERSEDE, self.project, {
+                "predecessor_id": decision_id, "successor_id": successor_id,
+                "title": "Second", "decision_text": "Text", "rationale": None,
+            }), self.actor,
+        )
+        with self.assertRaises(CommandError) as cycle:
+            self.app.command_endpoint.handle(
+                CommandRequest(SUPERSEDE, self.project, {
+                    "predecessor_id": successor_id, "successor_id": decision_id,
+                    "title": "Cycle", "decision_text": "Text", "rationale": None,
+                }), self.actor,
+            )
+        self.assertEqual(cycle.exception.code, "DOMAIN_INVARIANT")
+
     def test_unknown_command_and_query_are_not_registered(self):
         with self.assertRaises(CommandError):
             self.app.command_endpoint.handle(
-                CommandRequest("project.decision.acknowledge", self.project, {}), self.actor
+                CommandRequest("project.decision.unknown", self.project, {}), self.actor
             )
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(

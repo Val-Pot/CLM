@@ -240,3 +240,12 @@ The composed ProjectDecision application contract suite continues to cover autho
 ## 18. Application SQL boundary regression contract — 2026-12-21
 
 The domain-port runtime contract suite now audits the composed application/handler/query modules and fails if they contain direct execute, executemany, fetch_one or fetch_all calls. Persistence SQL remains in concrete SQLite repository adapters, transaction/locking infrastructure and the isolated Delegation-use reader; application orchestration is required to depend on named domain ports. The audited modules include Agreement, Work, ContributionInput, Evidence, Measurement, Ledger, ProjectDecision and their composition/query entry points.
+
+
+## 19. ProjectDecision acknowledgement and supersession commands — 2026-12-21
+
+The composed ProjectDecision CI application now registers participant acknowledgement/disagreement and decision supersession commands. Both use ProjectDecisionRepository operations; acknowledgement resolves its subject participant from the persisted participant row and is constrained by the Command Layer own-subject guard. A same-current-outcome retry is a no-op without a duplicate audit event; changing the outcome preserves the original acknowledgement timestamp. Disagreement requires a non-empty comment; NOT_REQUIRED is terminal.
+
+Supersession validates the effective predecessor, single-successor rule, same-Project chain, cycle prevention, and a fresh snapshot of currently active participants. Successor creation, predecessor status transition, participant snapshot and audit event share one UnitOfWork. These are SQLite CI command semantics only.
+
+The canonical SQLite schema currently has no durable response-history or request-idempotency records. The older mutation reference uses TEMP tables for those extra checks; this PR does not promote those fixtures to canonical persistence or claim durable request-key idempotency / response-history retention. Those require a separate domain/schema decision. No MySQL DDL, migrations or production concurrency claim is included.
