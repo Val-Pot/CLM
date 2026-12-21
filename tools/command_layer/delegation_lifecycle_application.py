@@ -1,7 +1,7 @@
-"""Delegation create/revoke commands on the shared Command Layer.
+"""Delegation lifecycle commands and read queries on the shared Command Layer.
 
-SQLite CI reference only. Listing and read visibility are deliberately absent.
-Role grants remain candidate until separately approved in the ACL manifest.
+SQLite CI reference only. Read visibility follows the previously recorded D-01
+decision; role grants remain candidate until separately approved in the ACL manifest.
 """
 from __future__ import annotations
 
