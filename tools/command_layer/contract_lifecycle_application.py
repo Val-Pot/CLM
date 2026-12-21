@@ -25,29 +25,13 @@ from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
 
 class _ContractLifecycleReadRepositoryBundleFactory:
-    """Legacy contract query adapter, scoped to one read-only session."""
-
-    class Bundle:
-        def __init__(self, session):
-            self._session = session
-            domain = SQLiteDomainRepositoryBundleFactory().for_read(session)
-            self.agreements = domain.agreements
-            self.work = domain.work
-            self.project_income = domain.project_income
-            self.compensation = domain.compensation
-            self.settlements = domain.settlements
-
-        def fetch_one(self, sql, parameters=()):
-            return self._session.fetch_one(sql, parameters)
-
-        def fetch_all(self, sql, parameters=()):
-            return self._session.fetch_all(sql, parameters)
+    """Use the canonical SQLite domain repository bundle for both scopes."""
 
     def for_write(self, unit_of_work):
         return SQLiteDomainRepositoryBundleFactory().for_write(unit_of_work)
 
     def for_read(self, session):
-        return self.Bundle(session)
+        return SQLiteDomainRepositoryBundleFactory().for_read(session)
 
 
 AGREEMENT_CONFIRM = "agreement.version.confirm"
