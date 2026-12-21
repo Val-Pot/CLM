@@ -10,7 +10,7 @@ from tools.command_layer.domain_ports import (
     ContributionInputReadRepository, ContributionInputRepository,
     EvidenceReadRepository, EvidenceRepository, AgreementRepository, AgreementReadRepository,
     AuthorizationRepository, LockRepository, MeasurementRepository,
-    MeasurementReadRepository,
+    MeasurementReadRepository, WorkRepository, WorkReadRepository,
 )
 from tools.command_layer.core import CommandError
 
@@ -72,6 +72,7 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             self.assertIsInstance(bundle.contribution_inputs, ContributionInputRepository)
             self.assertIsInstance(bundle.evidence, EvidenceRepository)
             self.assertIsInstance(bundle.measurements, MeasurementRepository)
+            self.assertIsInstance(bundle.work, WorkRepository)
             self.assertEqual(bundle.projects.get_workspace_id(self.project), self.workspace)
             participant = bundle.memberships.get_active_participant(self.project, self.user)
             self.assertEqual(participant[0], self.participant)
@@ -337,6 +338,8 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             self.assertIsInstance(bundle.contribution_inputs, ContributionInputReadRepository)
             self.assertIsInstance(bundle.evidence, EvidenceReadRepository)
             self.assertIsInstance(bundle.measurements, MeasurementReadRepository)
+            self.assertIsInstance(bundle.work, WorkReadRepository)
+            self.assertFalse(hasattr(bundle.work, "create_work_item"))
             self.assertFalse(hasattr(bundle.measurements, "create_measurement"))
             self.assertFalse(hasattr(bundle.contribution_inputs, "create_input"))
             self.assertFalse(hasattr(bundle.evidence, "register_evidence"))

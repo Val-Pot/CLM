@@ -31,6 +31,9 @@ class _ContractLifecycleReadRepositoryBundleFactory:
     class Bundle:
         def __init__(self, session):
             self._session = session
+            domain = SQLiteDomainRepositoryBundleFactory().for_read(session)
+            self.agreements = domain.agreements
+            self.work = domain.work
 
         def fetch_one(self, sql, parameters=()):
             return self._session.fetch_one(sql, parameters)
@@ -90,35 +93,22 @@ def _amount(value, field):
         raise CommandError("INVALID_REQUEST", f"{field} must be an exact decimal amount") from exc
 
 
-def _actor_party(uow, actor, project_id, agreement_id):
-    rows = uow.execute(
-        """SELECT ap.agreement_party_id,ap.party_role,pp.project_participant_id
-           FROM agreement_parties ap
-           JOIN project_participants pp
-             ON pp.project_id=ap.project_id
-            AND pp.project_participant_id=ap.project_participant_id
-           WHERE ap.project_id=? AND ap.agreement_id=? AND pp.user_id=?
-             AND pp.status='ACTIVE' AND pp.left_at IS NULL
-           ORDER BY ap.party_role""",
-        (project_id, agreement_id, actor.actor_user_id),
-    ).fetchall()
-    if len(rows) != 1:
+def _actor_party(repositories, actor, project_id, agreement_id):
+    row = repositories.agreements.get_actor_party(project_id, agreement_id, actor.actor_user_id)
+    if row is None:
         raise CommandError("FORBIDDEN", "actor must resolve to exactly one active AgreementParty")
-    if rows[0][1] not in ("FOUNDER", "EXECUTOR"):
+    if row[1] not in ("FOUNDER", "EXECUTOR"):
         raise CommandError("FORBIDDEN", "AgreementParty role is not permitted for this contract operation")
-    return rows[0]
+    return row
 
 
-def _agreement_version(uow, project_id, agreement_id, version_id):
-    row = uow.execute(
-        """SELECT a.status,v.status,v.raw_text_hash,v.parameterized_text_hash
-           FROM agreements a JOIN agreement_versions v ON v.agreement_id=a.agreement_id
-           WHERE a.project_id=? AND a.agreement_id=? AND v.agreement_version_id=?""",
-        (project_id, agreement_id, version_id),
-    ).fetchone()
+
+def _agreement_version(repositories, project_id, agreement_id, version_id):
+    row = repositories.agreements.get_version_for_lifecycle(project_id, agreement_id, version_id)
     if row is None:
         raise CommandError("NOT_FOUND", "AgreementVersion was not found in this Project")
     return row
+
 
 
 class ConfirmAgreementVersion:
@@ -130,28 +120,24 @@ class ConfirmAgreementVersion:
             raise CommandError("INVALID_REQUEST", "invalid agreement confirmation payload")
         agreement_id = _id(payload, "agreement_id")
         version_id = _id(payload, "agreement_version_id")
-        version = _agreement_version(context.unit_of_work, context.project_id, agreement_id, version_id)
+        repositories = context.repositories
+        version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] != "DRAFT" or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a draft AgreementVersion can be confirmed")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
-        existing = context.unit_of_work.execute(
-            """SELECT raw_text_hash,parameterized_text_hash FROM ci_agreement_version_confirmations
-               WHERE agreement_version_id=? AND agreement_party_id=?""",
-            (version_id, party[0]),
-        ).fetchone()
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+        existing = repositories.agreements.get_version_confirmation(version_id, party[0])
         if existing is not None:
             if existing != (version[2], version[3]):
                 raise CommandError("DOMAIN_INVARIANT", "existing confirmation is for a different version hash")
             return ContractMutation(AGREEMENT_CONFIRM, "AGREEMENT_VERSION", version_id, agreement_id)
-        context.unit_of_work.execute(
-            """INSERT INTO ci_agreement_version_confirmations
-               (agreement_version_id,agreement_party_id,party_role,raw_text_hash,
-                parameterized_text_hash,confirmed_by_user_id,confirmed_at)
-               VALUES(?,?,?,?,?,?,?)""",
-            (version_id, party[0], party[1], version[2], version[3],
-             context.actor.actor_user_id, self.clock()),
-        )
+        repositories.agreements.create_version_confirmation({
+            "version_id": version_id, "party_id": party[0], "party_role": party[1],
+            "raw_text_hash": version[2], "parameterized_text_hash": version[3],
+            "confirmed_by_user_id": context.actor.actor_user_id, "confirmed_at": self.clock(),
+        })
         return ContractMutation(AGREEMENT_CONFIRM, "AGREEMENT_VERSION", version_id, agreement_id)
+
+
 
 
 class PublishAgreementVersion:
@@ -160,29 +146,20 @@ class PublishAgreementVersion:
             raise CommandError("INVALID_REQUEST", "invalid agreement publication payload")
         agreement_id = _id(payload, "agreement_id")
         version_id = _id(payload, "agreement_version_id")
-        version = _agreement_version(context.unit_of_work, context.project_id, agreement_id, version_id)
+        repositories = context.repositories
+        version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] != "DRAFT" or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only the current draft AgreementVersion can be published")
-        publisher = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        publisher = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if publisher[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may publish an AgreementVersion")
-        policy = context.unit_of_work.execute(
-            "SELECT 1 FROM ci_repayment_policies WHERE agreement_version_id=?", (version_id,)
-        ).fetchone()
-        if policy is None:
+        if not repositories.agreements.has_repayment_policy(version_id):
             raise CommandError("DOMAIN_INVARIANT", "published contract requires an immutable repayment policy")
-        parties = context.unit_of_work.execute(
-            "SELECT agreement_party_id,party_role FROM agreement_parties WHERE project_id=? AND agreement_id=?",
-            (context.project_id, agreement_id),
-        ).fetchall()
+        parties = repositories.agreements.list_agreement_parties(context.project_id, agreement_id)
         roles = {row[1] for row in parties}
         if not {"FOUNDER", "EXECUTOR"}.issubset(roles):
             raise CommandError("DOMAIN_INVARIANT", "publication requires Founder and Executor parties")
-        confirmations = context.unit_of_work.execute(
-            """SELECT agreement_party_id,party_role,raw_text_hash,parameterized_text_hash
-               FROM ci_agreement_version_confirmations WHERE agreement_version_id=?""",
-            (version_id,),
-        ).fetchall()
+        confirmations = repositories.agreements.list_version_confirmations(version_id)
         confirmed = {row[0]: row for row in confirmations}
         if len(confirmed) != len(parties):
             raise CommandError("DOMAIN_INVARIANT", "every AgreementParty must confirm the exact version")
@@ -190,15 +167,10 @@ class PublishAgreementVersion:
             row = confirmed.get(party_id)
             if row is None or row[1] != role or row[2] != version[2] or row[3] != version[3]:
                 raise CommandError("DOMAIN_INVARIANT", "AgreementVersion confirmations do not match the current version")
-        context.unit_of_work.execute(
-            "UPDATE agreement_versions SET status='PUBLISHED' WHERE agreement_version_id=? AND status='DRAFT'",
-            (version_id,),
-        )
-        context.unit_of_work.execute(
-            "UPDATE agreements SET status='ACTIVE' WHERE agreement_id=? AND project_id=? AND status='DRAFT'",
-            (agreement_id, context.project_id),
-        )
+        repositories.agreements.publish_version(context.project_id, agreement_id, version_id)
         return ContractMutation(AGREEMENT_PUBLISH, "AGREEMENT_VERSION", version_id, agreement_id)
+
+
 
 
 class CreateAgreementContributionRule:
@@ -223,16 +195,14 @@ class CreateAgreementContributionRule:
                  "shared_result_allocation_required", "full_allocation_required")
         if any(type(payload[field]) is not bool for field in flags):
             raise CommandError("INVALID_REQUEST", "AgreementContributionRule flags must be booleans")
-        version = _agreement_version(context.unit_of_work, context.project_id, agreement_id, version_id)
+        repositories = context.repositories
+        version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] != "DRAFT" or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "contribution rules can only be added to a draft AgreementVersion")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may configure contribution rules")
-        contribution_type = context.unit_of_work.execute(
-            "SELECT 1 FROM contribution_types WHERE contribution_type_id=? AND status='ACTIVE'",
-            (contribution_type_id,),
-        ).fetchone()
+        contribution_type = repositories.contribution_inputs.get_active_contribution_type(contribution_type_id)
         if contribution_type is None:
             raise CommandError("DOMAIN_INVARIANT", "ContributionType must be active")
         parameters = payload["rule_parameters"]
@@ -255,19 +225,20 @@ class CreateAgreementContributionRule:
             allocation_unit is None or allocation_role is None
         ):
             raise CommandError("DOMAIN_INVARIANT", "shared allocation requires unit and value role")
-        context.unit_of_work.execute(
-            """INSERT INTO agreement_contribution_rules
-               (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
-                method_version_id,measurement_required,acceptance_required,valuation_required,
-                shared_result_allocation_required,allocation_unit_or_currency,
-                allocation_value_role,full_allocation_required,rule_parameters)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (rule_id, version_id, contribution_type_id, method_version_id,
-             int(payload["measurement_required"]), int(payload["acceptance_required"]),
-             int(payload["valuation_required"]), int(payload["shared_result_allocation_required"]),
-             allocation_unit, allocation_role, int(payload["full_allocation_required"]), encoded),
-        )
+        repositories.agreements.create_contribution_rule({
+            "id": rule_id, "version_id": version_id,
+            "contribution_type_id": contribution_type_id, "method_version_id": method_version_id,
+            "measurement_required": payload["measurement_required"],
+            "acceptance_required": payload["acceptance_required"],
+            "valuation_required": payload["valuation_required"],
+            "shared_result_allocation_required": payload["shared_result_allocation_required"],
+            "allocation_unit_or_currency": allocation_unit, "allocation_value_role": allocation_role,
+            "full_allocation_required": payload["full_allocation_required"],
+            "rule_parameters": encoded,
+        })
         return ContractMutation(AGREEMENT_RULE_CREATE, "AGREEMENT_CONTRIBUTION_RULE", rule_id, agreement_id)
+
+
 
 
 class ConfigureRepaymentPolicy:
@@ -280,10 +251,11 @@ class ConfigureRepaymentPolicy:
             raise CommandError("INVALID_REQUEST", "invalid repayment policy payload")
         agreement_id = _id(payload, "agreement_id")
         version_id = _id(payload, "agreement_version_id")
-        version = _agreement_version(context.unit_of_work, context.project_id, agreement_id, version_id)
+        repositories = context.repositories
+        version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] != "DRAFT" or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "repayment policy can only be configured on a draft AgreementVersion")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may configure repayment economics")
         currency = _text(payload["currency"], "currency", 3)
@@ -293,13 +265,14 @@ class ConfigureRepaymentPolicy:
         rate = _amount(payload["allocation_rate"], "allocation_rate")
         if principal <= 0 or rate < 0 or rate > 1:
             raise CommandError("DOMAIN_INVARIANT", "principal must be positive and allocation rate between zero and one")
-        context.unit_of_work.execute(
-            """INSERT INTO ci_repayment_policies
-               (agreement_version_id,currency,principal,allocation_rate,configured_by_user_id,configured_at)
-               VALUES(?,?,?,?,?,?)""",
-            (version_id, currency, str(principal), str(rate), context.actor.actor_user_id, self.clock()),
-        )
+        repositories.agreements.create_repayment_policy({
+            "version_id": version_id, "currency": currency, "principal": str(principal),
+            "allocation_rate": str(rate), "configured_by_user_id": context.actor.actor_user_id,
+            "configured_at": self.clock(),
+        })
         return ContractMutation(REPAYMENT_POLICY_CONFIGURE, "REPAYMENT_POLICY", version_id, agreement_id)
+
+
 
 
 class CreateContractWorkItem:
@@ -313,27 +286,26 @@ class CreateContractWorkItem:
         agreement_id = _id(payload, "agreement_id")
         version_id = _id(payload, "agreement_version_id")
         work_id = _id(payload, "work_item_id")
-        version = _agreement_version(context.unit_of_work, context.project_id, agreement_id, version_id)
+        repositories = context.repositories
+        version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
             raise CommandError("DOMAIN_INVARIANT", "WorkItem requires a published AgreementVersion")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may create contract WorkItems")
         title = _text(payload["title"], "title")
         description = payload["description"]
         if description is not None and not isinstance(description, str):
             raise CommandError("INVALID_REQUEST", "description must be text or null")
-        context.unit_of_work.execute(
-            """INSERT INTO work_items
-               (work_item_id,project_id,title,description,status,created_at,created_by_user_id)
-               VALUES(?,?,?,?,'OPEN',?,?)""",
-            (work_id, context.project_id, title, description, self.clock(), context.actor.actor_user_id),
-        )
-        context.unit_of_work.execute(
-            "INSERT INTO ci_work_item_agreements(work_item_id,agreement_version_id) VALUES(?,?)",
-            (work_id, version_id),
-        )
+        repositories.work.create_work_item({
+            "id": work_id, "project_id": context.project_id, "title": title,
+            "description": description, "created_at": self.clock(),
+            "created_by_user_id": context.actor.actor_user_id,
+            "agreement_version_id": version_id,
+        })
         return ContractMutation(WORK_ITEM_CREATE, "WORK_ITEM", work_id, agreement_id)
+
+
 
 
 class CompleteContractWorkItem:
@@ -343,34 +315,20 @@ class CompleteContractWorkItem:
             raise CommandError("INVALID_REQUEST", "invalid WorkItem completion payload")
         agreement_id = _id(payload, "agreement_id")
         work_item_id = _id(payload, "work_item_id")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may complete a contract WorkItem")
-        row = context.unit_of_work.execute(
-            """SELECT wi.status FROM work_items wi
-               JOIN ci_work_item_agreements cia ON cia.work_item_id=wi.work_item_id
-               JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
-               WHERE wi.project_id=? AND wi.work_item_id=? AND av.agreement_id=?
-                 AND av.status='PUBLISHED'""",
-            (context.project_id, work_item_id, agreement_id),
-        ).fetchone()
+        row = repositories.work.get_work_item_for_agreement(context.project_id, work_item_id, agreement_id)
         if row is None or row[0] not in ("OPEN", "IN_PROGRESS"):
             raise CommandError("DOMAIN_INVARIANT", "WorkItem is not open under this published Agreement")
-        counts = context.unit_of_work.execute(
-            """SELECT COUNT(*),
-                      SUM(CASE WHEN ci.status<>'ACCEPTED' THEN 1 ELSE 0 END)
-               FROM work_logs wl
-               JOIN contribution_inputs ci ON ci.contribution_input_id=wl.contribution_input_id
-               WHERE wl.project_id=? AND wl.work_item_id=?""",
-            (context.project_id, work_item_id),
-        ).fetchone()
+        counts = repositories.work.get_work_item_completion_counts(context.project_id, work_item_id)
         if counts[0] == 0 or counts[1] != 0:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem requires at least one WorkLog and all logged work accepted")
-        context.unit_of_work.execute(
-            "UPDATE work_items SET status='COMPLETED' WHERE work_item_id=? AND project_id=?",
-            (work_item_id, context.project_id),
-        )
+        repositories.work.complete_work_item(context.project_id, work_item_id)
         return ContractMutation(WORK_ITEM_COMPLETE, "WORK_ITEM", work_item_id, agreement_id)
+
+
 
 
 class RecordContractWorkLog:
@@ -386,41 +344,25 @@ class RecordContractWorkLog:
         work_id = _id(payload, "work_item_id")
         log_id = _id(payload, "work_log_id")
         input_id = _id(payload, "contribution_input_id")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "EXECUTOR":
             raise CommandError("FORBIDDEN", "only the Executor party may record contract work")
-        mapping = context.unit_of_work.execute(
-            """SELECT wi.status,cia.agreement_version_id
-               FROM work_items wi JOIN ci_work_item_agreements cia ON cia.work_item_id=wi.work_item_id
-               JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
-               WHERE wi.project_id=? AND wi.work_item_id=? AND av.agreement_id=? AND av.status='PUBLISHED'""",
-            (context.project_id, work_id, agreement_id),
-        ).fetchone()
+        mapping = repositories.work.get_work_item_for_agreement(context.project_id, work_id, agreement_id)
         if mapping is None or mapping[0] not in ("OPEN", "IN_PROGRESS"):
             raise CommandError("DOMAIN_INVARIANT", "WorkItem is not active under the published Agreement")
-        contribution = context.unit_of_work.execute(
-            """SELECT project_participant_id,status,contribution_type_id,agreement_contribution_rule_id
-               FROM contribution_inputs WHERE project_id=? AND contribution_input_id=?""",
-            (context.project_id, input_id),
-        ).fetchone()
+        contribution = repositories.work.get_input_for_work_log(context.project_id, input_id)
         if contribution is None or contribution[0] != party[2]:
             raise CommandError("FORBIDDEN", "WorkLog contribution input must belong to the Executor")
         if contribution[1] not in ("SUBMITTED", "IN_REVIEW", "ACCEPTED"):
             raise CommandError("DOMAIN_INVARIANT", "ContributionInput is not in a loggable state")
-        rule = context.unit_of_work.execute(
-            """SELECT agreement_contribution_rule_id FROM agreement_contribution_rules
-               WHERE agreement_version_id=? AND contribution_type_id=?""",
-            (mapping[1], contribution[2]),
-        ).fetchone()
+        rule = repositories.work.get_rule_for_work_item(mapping[1], contribution[2])
         if rule is None:
             raise CommandError("DOMAIN_INVARIANT", "published AgreementVersion has no matching ContributionType rule")
         if contribution[3] is not None and contribution[3] != rule[0]:
             raise CommandError("DOMAIN_INVARIANT", "ContributionInput is already governed by a different Agreement rule")
         if contribution[3] is None:
-            context.unit_of_work.execute(
-                "UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
-                (rule[0], input_id),
-            )
+            repositories.contribution_inputs.set_contract_input_rule(context.project_id, input_id, rule[0])
         started, ended = payload["started_at"], payload["ended_at"]
         if not isinstance(started, str) or (ended is not None and not isinstance(ended, str)):
             raise CommandError("INVALID_REQUEST", "WorkLog timestamps must be text")
@@ -439,19 +381,18 @@ class RecordContractWorkLog:
         desc = payload["description"]
         if desc is not None and not isinstance(desc, str):
             raise CommandError("INVALID_REQUEST", "description must be text or null")
-        context.unit_of_work.execute(
-            """INSERT INTO work_logs
-               (work_log_id,project_id,work_item_id,project_participant_id,contribution_input_id,
-                created_by_user_id,started_at,ended_at,quantity,unit,description,created_at,status)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE')""",
-            (log_id, context.project_id, work_id, party[2], input_id, context.actor.actor_user_id,
-             started, ended, str(quantity) if quantity is not None else None, unit, desc, self.clock()),
-        )
-        context.unit_of_work.execute(
-            "UPDATE work_items SET status='IN_PROGRESS' WHERE work_item_id=? AND project_id=? AND status='OPEN'",
-            (work_id, context.project_id),
-        )
+        repositories.work.create_work_log({
+            "id": log_id, "project_id": context.project_id, "work_item_id": work_id,
+            "participant_id": party[2], "input_id": input_id,
+            "created_by_user_id": context.actor.actor_user_id,
+            "started_at": started, "ended_at": ended,
+            "quantity": str(quantity) if quantity is not None else None,
+            "unit": unit, "description": desc, "created_at": self.clock(),
+        })
+        repositories.work.set_work_item_in_progress(context.project_id, work_id)
         return ContractMutation(WORK_LOG_RECORD, "WORK_LOG", log_id, agreement_id)
+
+
 
 
 class VerifyContractWork:
@@ -464,23 +405,18 @@ class VerifyContractWork:
             raise CommandError("INVALID_REQUEST", "invalid contract work verification payload")
         agreement_id = _id(payload, "agreement_id")
         input_id = _id(payload, "contribution_input_id")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may verify contract work")
-        logged = context.unit_of_work.execute(
-            """SELECT 1 FROM work_logs wl JOIN ci_work_item_agreements cia
-                 ON cia.work_item_id=wl.work_item_id
-               JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
-               WHERE wl.project_id=? AND wl.contribution_input_id=?
-                 AND av.agreement_id=? AND av.status='PUBLISHED' LIMIT 1""",
-            (context.project_id, input_id, agreement_id),
-        ).fetchone()
-        if logged is None:
+        if not repositories.work.has_work_log_under_agreement(context.project_id, input_id, agreement_id):
             raise CommandError("DOMAIN_INVARIANT", "work must be logged under this Agreement before verification")
         return self.review_handler(context, {
             "contribution_input_id": input_id, "result": "VERIFIED",
             "comment": payload["comment"], "supersedes_record_id": None,
         })
+
+
 
 
 class AcceptContractWork:
@@ -493,24 +429,21 @@ class AcceptContractWork:
             raise CommandError("INVALID_REQUEST", "invalid contract work acceptance payload")
         agreement_id = _id(payload, "agreement_id")
         input_id = _id(payload, "contribution_input_id")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may accept contract work")
-        verified = context.unit_of_work.execute(
-            """SELECT result FROM verification_records
-               WHERE contribution_input_id=? AND record_status='CURRENT'""", (input_id,)
-        ).fetchone()
+        verified = repositories.reviews.get_current_verification_result(input_id)
         if verified is None or verified[0] != "VERIFIED":
             raise CommandError("DOMAIN_INVARIANT", "positive current Verification is required before Acceptance")
         result = self.review_handler(context, {
             "contribution_input_id": input_id, "decision": "ACCEPTED",
             "comment": payload["comment"], "supersedes_record_id": None, "parameters": {},
         })
-        context.unit_of_work.execute(
-            "UPDATE contribution_inputs SET status='ACCEPTED' WHERE contribution_input_id=?",
-            (input_id,),
-        )
+        repositories.contribution_inputs.set_contract_input_status(context.project_id, input_id, "ACCEPTED")
         return result
+
+
 
 
 class RecognizeContractWork:
@@ -521,7 +454,8 @@ class RecognizeContractWork:
         if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "sources"}:
             raise CommandError("INVALID_REQUEST", "invalid contract work recognition payload")
         agreement_id = _id(payload, "agreement_id")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may recognize contract work")
         sources = payload["sources"]
@@ -530,23 +464,12 @@ class RecognizeContractWork:
         for source in sources:
             if not isinstance(source, Mapping) or not isinstance(source.get("contribution_input_id"), bytes):
                 raise CommandError("INVALID_REQUEST", "each recognition source needs a ContributionInput ID")
-            row = context.unit_of_work.execute(
-                """SELECT ci.project_participant_id,av.agreement_id,av.status
-                   FROM contribution_inputs ci
-                   JOIN agreement_contribution_rules r
-                     ON r.agreement_contribution_rule_id=ci.agreement_contribution_rule_id
-                   JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
-                   WHERE ci.project_id=? AND ci.contribution_input_id=?""",
-                (context.project_id, source["contribution_input_id"]),
-            ).fetchone()
+            row = repositories.agreements.get_recognition_source_context(
+                context.project_id, source["contribution_input_id"],
+            )
             if row is None or row[1] != agreement_id or row[2] != "PUBLISHED":
                 raise CommandError("DOMAIN_INVARIANT", "recognition source must be governed by this published Agreement")
-            executor = context.unit_of_work.execute(
-                """SELECT 1 FROM agreement_parties
-                   WHERE project_id=? AND agreement_id=? AND project_participant_id=? AND party_role='EXECUTOR'""",
-                (context.project_id, agreement_id, row[0]),
-            ).fetchone()
-            if executor is None:
+            if not repositories.agreements.is_executor_party(context.project_id, agreement_id, row[0]):
                 raise CommandError("DOMAIN_INVARIANT", "recognition source must belong to the Agreement Executor")
         return self.recognition_handler(context, {"sources": sources})
 
@@ -573,7 +496,7 @@ class CreateCompensationObligation:
             not isinstance(v, bytes) or len(v) != 16 for v in source_ids
         ):
             raise CommandError("INVALID_REQUEST", "one or more distinct source ContributionInputs are required")
-        version = _agreement_version(context.unit_of_work, context.project_id, agreement_id, version_id)
+        version = _agreement_version(context.repositories, context.project_id, agreement_id, version_id)
         if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
             raise CommandError("DOMAIN_INVARIANT", "obligation requires a published AgreementVersion")
         policy = context.unit_of_work.execute(
@@ -582,7 +505,7 @@ class CreateCompensationObligation:
         ).fetchone()
         if policy is None:
             raise CommandError("DOMAIN_INVARIANT", "published AgreementVersion has no repayment policy")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        party = _actor_party(context.repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may create the obligation")
         executor_party = context.unit_of_work.execute(
@@ -662,7 +585,7 @@ class AllocateRepaymentAndCreateSettlement:
         event_id = _id(payload, "income_event_id")
         allocation_id = _id(payload, "allocation_id")
         settlement_id = _id(payload, "settlement_id")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        party = _actor_party(context.repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may allocate project income")
         obligation = context.unit_of_work.execute(
@@ -722,7 +645,7 @@ class ConfirmContractSettlement:
         ).fetchone()
         if version is None or version[0] != agreement_id:
             raise CommandError("DOMAIN_INVARIANT", "Settlement does not belong to this Agreement")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        party = _actor_party(context.repositories, context.actor, context.project_id, agreement_id)
         adapter = SQLiteContractEconomicsRepository(context.unit_of_work)
         adapter.confirm_settlement(
             settlement_id=settlement_id, party_role=party[1],
@@ -737,7 +660,7 @@ class CloseContractAgreement:
         if not isinstance(payload, Mapping) or set(payload) != {"agreement_id"}:
             raise CommandError("INVALID_REQUEST", "invalid Agreement closure payload")
         agreement_id = _id(payload, "agreement_id")
-        party = _actor_party(context.unit_of_work, context.actor, context.project_id, agreement_id)
+        party = _actor_party(context.repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may close the Agreement")
         agreement = context.unit_of_work.execute(
@@ -857,15 +780,7 @@ def _contract_query_access(read_only_session_factory, actor, project_id, filters
 
 def _contract_agreement_summary(repo, actor, project_id, filters):
     agreement_id = filters["agreement_id"]
-    row = repo.fetch_one(
-        """SELECT a.agreement_id,a.agreement_type,a.status,v.agreement_version_id,
-                  v.version_no,v.status,v.valid_from,v.valid_to
-           FROM agreements a LEFT JOIN agreement_versions v
-             ON v.agreement_id=a.agreement_id
-           WHERE a.project_id=? AND a.agreement_id=?
-           ORDER BY v.version_no DESC LIMIT 1""",
-        (project_id, agreement_id),
-    )
+    row = repo.agreements.get_latest_version_summary(project_id, agreement_id)
     if row is None:
         raise CommandError("NOT_FOUND", "Agreement was not found")
     return ReadModel({"agreement_id": row[0].hex(), "agreement_type": row[1],
@@ -875,20 +790,7 @@ def _contract_agreement_summary(repo, actor, project_id, filters):
 
 
 def _contract_work_list(repo, actor, project_id, filters):
-    rows = repo.fetch_all(
-        """SELECT wi.work_item_id,wi.title,wi.description,wi.status,
-                  COUNT(DISTINCT wl.work_log_id),
-                  COUNT(DISTINCT CASE WHEN ci.status='ACCEPTED' THEN wl.contribution_input_id END)
-           FROM work_items wi
-           JOIN ci_work_item_agreements cia ON cia.work_item_id=wi.work_item_id
-           JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
-           LEFT JOIN work_logs wl ON wl.work_item_id=wi.work_item_id
-           LEFT JOIN contribution_inputs ci ON ci.contribution_input_id=wl.contribution_input_id
-           WHERE wi.project_id=? AND av.agreement_id=?
-           GROUP BY wi.work_item_id,wi.title,wi.description,wi.status
-           ORDER BY wi.created_at,wi.work_item_id LIMIT 100""",
-        (project_id, filters["agreement_id"]),
-    )
+    rows = repo.work.list_work_items(project_id, filters)
     return ReadModel({"agreement_id": filters["agreement_id"].hex(),
                       "work_items": [{"work_item_id": row[0].hex(), "title": row[1],
                                       "description": row[2], "status": row[3],
@@ -952,10 +854,9 @@ def build_contract_lifecycle_ci_application(
 ):
     """Compose draft, consent, publication, work acceptance and repayment commands."""
     def parent_visible(context, input_id):
-        return context.unit_of_work.execute(
-            "SELECT 1 FROM contribution_inputs WHERE project_id=? AND contribution_input_id=?",
-            (context.project_id, input_id),
-        ).fetchone() is not None
+        return context.repositories.contribution_inputs.get_input_in_project(
+            context.project_id, input_id,
+        ) is not None
 
     verify = VerifyContractWork(CreateVerificationRecord(
         id_factory=id_factory, clock=clock, parent_visible=parent_visible,
