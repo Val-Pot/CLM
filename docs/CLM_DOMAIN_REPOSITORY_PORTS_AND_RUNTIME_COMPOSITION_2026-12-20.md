@@ -228,3 +228,15 @@ The query-access authorization callback now resolves AgreementParty access throu
 ## 16. Contract query-access and Measurement read projection — 2026-12-21
 
 AgreementParty query access now uses AgreementReadRepository, including active User and ProjectParticipant state; the contract query callback no longer reads tables directly. Project Measurement listing now uses MeasurementReadRepository and retains the same bounded Project-scoped read model. Together with the prior command migration, the contract lifecycle application and its four read projections now delegate persistence to domain repositories; the remaining identified SQL-backed Command Layer vertical is ProjectDecision mutation.
+
+
+## 17. ProjectDecision create/list repository adoption — 2026-12-21
+
+ProjectDecision creation and listing now use a dedicated ProjectDecisionRepository / ProjectDecisionReadRepository. Active author and participant snapshot validation, immutable decision insertion, participant snapshot insertion and Project-scoped list projections are all adapter operations. The command audit event uses the shared AuditRepository in the same UnitOfWork. The old generic WriteRepository and raw-SQL read bundle were removed from the ProjectDecision application slice.
+
+The composed ProjectDecision application contract suite continues to cover author inclusion, same-Project active participant validation, rollback on cross-Project participant, independent create/list permissions and Project-scoped list visibility. The separate acknowledgement/supersession CI mutation reference remains a distinct test harness and is not reclassified as the ProjectDecision create/list application.
+
+
+## 18. Application SQL boundary regression contract — 2026-12-21
+
+The domain-port runtime contract suite now audits the composed application/handler/query modules and fails if they contain direct execute, executemany, fetch_one or fetch_all calls. Persistence SQL remains in concrete SQLite repository adapters, transaction/locking infrastructure and the isolated Delegation-use reader; application orchestration is required to depend on named domain ports. The audited modules include Agreement, Work, ContributionInput, Evidence, Measurement, Ledger, ProjectDecision and their composition/query entry points.

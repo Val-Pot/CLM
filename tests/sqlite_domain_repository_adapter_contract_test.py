@@ -11,6 +11,7 @@ from tools.command_layer.domain_ports import (
     EvidenceReadRepository, EvidenceRepository, AgreementRepository, AgreementReadRepository,
     AuthorizationRepository, LockRepository, MeasurementRepository,
     MeasurementReadRepository, WorkRepository, WorkReadRepository,
+    ProjectDecisionRepository, ProjectDecisionReadRepository,
     ProjectIncomeRepository, ProjectIncomeReadRepository,
     CompensationRepository, CompensationReadRepository,
     SettlementRepository, SettlementReadRepository,
@@ -75,6 +76,7 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             self.assertIsInstance(bundle.contribution_inputs, ContributionInputRepository)
             self.assertIsInstance(bundle.evidence, EvidenceRepository)
             self.assertIsInstance(bundle.measurements, MeasurementRepository)
+            self.assertIsInstance(bundle.project_decisions, ProjectDecisionRepository)
             self.assertIsInstance(bundle.work, WorkRepository)
             self.assertIsInstance(bundle.project_income, ProjectIncomeRepository)
             self.assertIsInstance(bundle.compensation, CompensationRepository)
@@ -344,6 +346,8 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             self.assertIsInstance(bundle.contribution_inputs, ContributionInputReadRepository)
             self.assertIsInstance(bundle.evidence, EvidenceReadRepository)
             self.assertIsInstance(bundle.measurements, MeasurementReadRepository)
+            self.assertIsInstance(bundle.project_decisions, ProjectDecisionReadRepository)
+            self.assertFalse(hasattr(bundle.project_decisions, "create_decision"))
             self.assertEqual(bundle.measurements.list_project_measurements(self.project, {}), ())
             self.assertIsInstance(bundle.work, WorkReadRepository)
             self.assertIsInstance(bundle.project_income, ProjectIncomeReadRepository)
