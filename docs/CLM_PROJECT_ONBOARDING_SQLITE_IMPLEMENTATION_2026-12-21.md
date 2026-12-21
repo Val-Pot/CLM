@@ -41,6 +41,7 @@ The claim method is exposed through a dedicated ASGI app at POST `/onboarding/cl
 - Assign/revoke role uses `project.role.assign` and the manifest allowlist.
 - A Project Admin cannot assign or revoke Project Admin, Founder, or any role absent from its allowlist.
 - Founder can assign/revoke Project Admin and permitted lower roles.
+- Revoking the REVIEWER role or removing a participant also closes that participant's active WorkLogCorrection reviewer assignments in the same transaction, preserving the existing role-loss invariant.
 - Ordinary participant removal uses `project.participant.manage`, closes active role assignments, marks membership LEFT, and appends audit.
 - Founder membership cannot be removed through ordinary participant administration. Only Founder may remove a Project Admin.
 - External identity mappings are not disabled or globally edited by Project Admin.
