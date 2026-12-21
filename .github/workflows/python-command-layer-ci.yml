@@ -6,6 +6,7 @@ on:
     paths:
       - 'tools/command_layer/**'
       - 'tests/command_layer/**'
+      - 'tests/production_economic_application_contract_test.py'
       - 'tools/mcp_server/**'
       - 'tests/mcp/**'
       - 'docs/mcp_tool_catalog.v1.json'
@@ -34,8 +35,10 @@ jobs:
         with:
           python-version: '3.12'
       - name: Compile Python sources
-        run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp
+        run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp tests/production_economic_application_contract_test.py
       - name: Run Command Layer orchestration contract tests
         run: python -m unittest discover -s tests/command_layer -p 'test_*.py' -v
       - name: Validate server-side Evidence upload capabilities
         run: PYTHONPATH=. python -m unittest tests.mcp.test_upload_capability -v
+      - name: Validate SQLite economic application publication gates
+        run: PYTHONPATH=. python -m unittest tests.production_economic_application_contract_test tests.mcp.test_production_contract_publication -v
