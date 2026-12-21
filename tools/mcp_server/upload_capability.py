@@ -1,8 +1,4 @@
-"""One-time, actor- and Project-bound server-side Evidence upload capabilities.
-
-The store is an in-process CI reference. UploadReceipt instances are created
-only by EvidenceUploadCoordinator and never accepted from MCP/client JSON.
-"""
+"""One-time, actor- and Project-bound server-side Evidence upload capabilities."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,6 +12,7 @@ from tools.command_layer.core import CommandError
 from tools.command_layer.evidence_upload import (
     EvidenceUploadCoordinator,
     UploadReceipt,
+    UploadCleanupError,
 )
 
 
@@ -36,7 +33,7 @@ class _ExpiredUploadCapability(CommandError):
 
 
 class StagedUploadCapabilityStore:
-    """Opaque, short-lived, one-use capability registry; never serializes receipts."""
+    """In-process capability registry retained for isolated, fast unit tests."""
 
     def __init__(self, *, ttl_seconds: int = 600, clock: Callable[[], float] = time.monotonic):
         if not isinstance(ttl_seconds, int) or not 1 <= ttl_seconds <= 3600:
@@ -68,12 +65,7 @@ class StagedUploadCapabilityStore:
             raise CommandError("FORBIDDEN", "server-trusted staged upload receipt is required")
         token = secrets.token_urlsafe(32)
         key = self._key(token)
-        record = _CapabilityRecord(
-            actor_user_id=actor.actor_user_id,
-            project_id=project_id,
-            receipt=receipt,
-            expires_at=self._clock() + self._ttl,
-        )
+        record = _CapabilityRecord(actor.actor_user_id, project_id, receipt, self._clock() + self._ttl)
         with self._lock:
             self._records[key] = record
         return token
@@ -99,27 +91,21 @@ class StagedUploadCapabilityStore:
 class EvidenceUploadCapabilityService:
     """Authorize and stage bytes, then issue a one-time registration capability."""
 
-    def __init__(self, *, coordinator: EvidenceUploadCoordinator,
-                 capability_store: StagedUploadCapabilityStore):
+    def __init__(self, *, coordinator: EvidenceUploadCoordinator, capability_store):
         if not isinstance(coordinator, EvidenceUploadCoordinator):
             raise ValueError("EvidenceUploadCoordinator is required")
-        if not isinstance(capability_store, StagedUploadCapabilityStore):
-            raise ValueError("StagedUploadCapabilityStore is required")
+        if not callable(getattr(capability_store, "issue", None)) or not callable(getattr(capability_store, "consume", None)):
+            raise ValueError("capability store must implement issue and consume")
         self._coordinator = coordinator
         self._store = capability_store
 
     def stage_and_issue(self, *, actor, project_id: bytes, filename: str,
                         content: bytes, authorize) -> str:
         return self._coordinator.upload(
-            actor=actor,
-            project_id=project_id,
-            filename=filename,
-            content=content,
+            actor=actor, project_id=project_id, filename=filename, content=content,
             authorize=authorize,
             register=lambda trusted_actor, trusted_project, receipt: self._store.issue(
-                actor=trusted_actor,
-                project_id=trusted_project,
-                receipt=receipt,
+                actor=trusted_actor, project_id=trusted_project, receipt=receipt,
                 coordinator=self._coordinator,
             ),
         )
@@ -131,23 +117,30 @@ class EvidenceUploadCapabilityService:
             try:
                 self._coordinator.delete_staged(expired.receipt)
             except Exception as cleanup_error:
-                from tools.command_layer.evidence_upload import UploadCleanupError
                 raise UploadCleanupError(expired.receipt.uri_or_storage_key) from cleanup_error
             raise
 
     def consume_and_register(self, *, capability: str, actor, project_id: bytes, register):
-        """Consume once, register in Core, and remove the staged object on failure."""
+        """Consume once, register in Core, then durably finalize or queue cleanup."""
         if not callable(register):
             raise CommandError("INVALID_REQUEST", "Evidence registration adapter is required")
-        receipt = self.resolve_for_registration(
-            capability=capability, actor=actor, project_id=project_id,
-        )
+        receipt = self.resolve_for_registration(capability=capability, actor=actor, project_id=project_id)
         try:
-            return register(actor, project_id, receipt)
+            result = register(actor, project_id, receipt)
         except Exception:
-            try:
-                self._coordinator.delete_staged(receipt)
-            except Exception as cleanup_error:
-                from tools.command_layer.evidence_upload import UploadCleanupError
-                raise UploadCleanupError(receipt.uri_or_storage_key) from cleanup_error
+            if callable(getattr(self._store, "enqueue_cleanup", None)):
+                self._store.enqueue_cleanup(receipt, reason="registration_failed")
+                try:
+                    self._coordinator.delete_staged(receipt)
+                    self._store.mark_cleaned(receipt)
+                except Exception as cleanup_error:
+                    raise UploadCleanupError(receipt.uri_or_storage_key) from cleanup_error
+            else:
+                try:
+                    self._coordinator.delete_staged(receipt)
+                except Exception as cleanup_error:
+                    raise UploadCleanupError(receipt.uri_or_storage_key) from cleanup_error
             raise
+        if callable(getattr(self._store, "mark_registered", None)):
+            self._store.mark_registered(receipt)
+        return result

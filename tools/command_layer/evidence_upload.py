@@ -1,13 +1,18 @@
-"""CI-only Evidence upload boundary: validate and stage bytes before DB registration."""
+"""Evidence upload validation, durable staging adapters and trusted receipts."""
 from __future__ import annotations
+
 from dataclasses import dataclass
 import hashlib
+import os
+from pathlib import Path
 import re
+import tempfile
 import uuid
 from typing import Callable, Protocol
 
 MAX_EVIDENCE_BYTES = 25 * 1024 * 1024
 _ALLOWED_MIME = frozenset({"application/pdf", "image/jpeg", "image/png", "image/webp"})
+_STORAGE_KEY_RE = re.compile(r"evidence/[0-9a-f]{32}\Z")
 
 
 class EvidenceUploadError(ValueError):
@@ -26,7 +31,6 @@ class EvidenceStorage(Protocol):
     provider_code: str
 
     def stage(self, storage_key: str, content: bytes) -> None: ...
-
     def delete_staged(self, storage_key: str) -> None: ...
 
 
@@ -63,6 +67,103 @@ def _safe_filename(filename: str) -> str:
     if not name or name in {".", ".."}:
         raise EvidenceUploadError("filename is invalid")
     return name[:255]
+
+
+class FilesystemEvidenceStorage:
+    """Durable local filesystem adapter; keys are fixed-format and never paths from clients."""
+
+    provider_code = "LOCAL_FS"
+
+    def __init__(self, root: str | os.PathLike[str]):
+        path = Path(root).expanduser()
+        path.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._root = path.resolve(strict=True)
+        if not self._root.is_dir():
+            raise ValueError("Evidence storage root must be a directory")
+        try:
+            os.chmod(self._root, 0o700)
+        except OSError:
+            pass
+
+    def _directory(self) -> Path:
+        directory = self._root / "evidence"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        if directory.is_symlink() or directory.resolve(strict=True) != directory:
+            raise EvidenceUploadError("Evidence storage directory is unsafe")
+        try:
+            os.chmod(directory, 0o700)
+        except OSError:
+            pass
+        return directory
+
+    @staticmethod
+    def _validate_key(storage_key: str) -> str:
+        if not isinstance(storage_key, str) or not _STORAGE_KEY_RE.fullmatch(storage_key):
+            raise EvidenceUploadError("storage key is invalid")
+        return storage_key.split("/", 1)[1]
+
+    def stage(self, storage_key: str, content: bytes) -> None:
+        token = self._validate_key(storage_key)
+        if not isinstance(content, bytes) or not 1 <= len(content) <= MAX_EVIDENCE_BYTES:
+            raise EvidenceUploadError("staged content size is invalid")
+        directory = self._directory()
+        target = directory / token
+        fd, temporary_name = tempfile.mkstemp(prefix=".stage-", dir=directory)
+        temporary = Path(temporary_name)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "wb", closefd=True) as stream:
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            # Hard-link publication is atomic and fails rather than overwriting an existing object.
+            os.link(temporary, target, follow_symlinks=False)
+            temporary.unlink()
+            directory_fd = os.open(directory, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except FileExistsError as error:
+            raise EvidenceUploadError("storage key collision") from error
+        finally:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def read(self, storage_key: str) -> bytes:
+        token = self._validate_key(storage_key)
+        target = self._directory() / token
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(target, flags)
+        except FileNotFoundError:
+            raise EvidenceUploadError("staged object was not found") from None
+        with os.fdopen(fd, "rb") as stream:
+            content = stream.read(MAX_EVIDENCE_BYTES + 1)
+        if len(content) > MAX_EVIDENCE_BYTES:
+            raise EvidenceUploadError("stored object exceeds the allowed size")
+        return content
+
+    def delete_staged(self, storage_key: str) -> None:
+        token = self._validate_key(storage_key)
+        directory = self._directory()
+        target = directory / token
+        try:
+            metadata = target.lstat()
+        except FileNotFoundError:
+            return
+        if not target.is_file() or target.is_symlink():
+            raise EvidenceUploadError("storage object is not a regular file")
+        if metadata.st_nlink < 1:
+            raise EvidenceUploadError("storage object metadata is invalid")
+        target.unlink()
+        directory_fd = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
 
 
 class EvidenceUploadCoordinator:
@@ -106,6 +207,22 @@ class EvidenceUploadCoordinator:
 
     def receipt_is_trusted(self, receipt: UploadReceipt) -> bool:
         return isinstance(receipt, UploadReceipt) and receipt._seal is self._seal
+
+    def restore_persisted_receipt(self, *, storage_provider: str, storage_key: str,
+                                  filename: str, mime_type: str, size_bytes: int,
+                                  checksum: bytes) -> UploadReceipt:
+        """Re-seal metadata read only from the private upload registry after restart."""
+        if storage_provider != self._provider or not isinstance(storage_key, str) or not _STORAGE_KEY_RE.fullmatch(storage_key):
+            raise EvidenceUploadError("persisted upload locator is invalid")
+        safe_name = _safe_filename(filename)
+        if safe_name != filename or mime_type not in _ALLOWED_MIME:
+            raise EvidenceUploadError("persisted upload metadata is invalid")
+        if not isinstance(size_bytes, int) or not 1 <= size_bytes <= MAX_EVIDENCE_BYTES:
+            raise EvidenceUploadError("persisted upload size is invalid")
+        if not isinstance(checksum, bytes) or len(checksum) != 32:
+            raise EvidenceUploadError("persisted upload checksum is invalid")
+        return UploadReceipt(storage_provider, storage_key, filename, mime_type,
+                             size_bytes, checksum, self._seal)
 
     def delete_staged(self, receipt: UploadReceipt) -> None:
         """Delete only a receipt sealed by this coordinator."""
