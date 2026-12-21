@@ -1,0 +1,143 @@
+# CLM Economic ACL Approval Matrix
+
+> Status: `REVIEW_REQUIRED` — this document is a governance review artifact only. It does not approve or activate any permission.
+
+## 1. Source of truth and safety boundary
+
+- Candidate application matrix: `config/acl/economic-application-candidate.v1.json` (status: `CANDIDATE_NOT_APPROVED`).
+- Candidate ACL extension: `config/acl/economic-application-acl-extension.v1.json` (status: `CANDIDATE_NOT_APPROVED`, `effective_authorization=false`).
+- Parent ACL manifest: `config/acl/acl-manifest.v1.json` (manifest status: `candidate`).
+- Existing approved grant in the parent manifest: `evidence.view/CONTRIBUTOR/OWN (CON-01)`.
+- Parent manifest pending mappings: 159 (candidate base: 42; candidate explicit: 117).
+
+**No permission in this matrix is effective merely because it appears here.** Do not edit `approved_grants`, role assignments, runtime allowlists, or seed data as part of review. Production publication remains deny-by-default.
+
+## 2. Decision semantics
+
+- `AUTO`: proposed automatic grant for the named role; still requires explicit governance approval in this extension.
+- `EXPLICIT`: proposed permission-specific grant; requires explicit governance approval.
+- `OWN`: proposed owner-scoped grant; ownership predicate must be enforced in addition to the permission.
+- `CANDIDATE_NOT_APPROVED`: current status of all economic extension grants.
+- Application `AUTO` / `EXPLICIT` values below describe candidate command-to-role intent; they do not override the parent manifest approval state.
+
+## 3. Economic permission matrix
+
+| Permission | Scope | Candidate role grants | Decision |
+|---|---|---|---|
+| `agreement.close` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `agreement.contribution_rule.add` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `agreement.version.confirm` | PROJECT | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | PENDING |
+| `agreement.version.publish` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `compensation_obligation.create` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `contract.repayment_policy.configure` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `contract.work.accept` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `contract.work.recognize` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `contract.work.verify` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `project_income.record` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `repayment.allocate_and_settle` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `settlement.confirm` | PROJECT | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | PENDING |
+| `work_item.complete` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `work_item.create` | PROJECT | FOUNDER (EXPLICIT) | PENDING |
+| `work_log.record` | PROJECT | CONTRIBUTOR (EXPLICIT) | PENDING |
+
+## 4. Command-to-permission mapping
+
+| Application command | ACL permission | Candidate role intent | Decision |
+|---|---|---|---|
+| `agreement.create` | `agreement.create` | FOUNDER (AUTO), PROJECT_MANAGER (EXPLICIT) | PENDING |
+| `agreement.party.add` | `agreement.edit_draft` | FOUNDER (AUTO), PROJECT_MANAGER (EXPLICIT) | PENDING |
+| `agreement.party.remove` | `agreement.edit_draft` | FOUNDER (AUTO), PROJECT_MANAGER (EXPLICIT) | PENDING |
+| `agreement.version.create_draft` | `agreement.edit_draft` | FOUNDER (AUTO), PROJECT_MANAGER (EXPLICIT) | PENDING |
+| `agreement.version.confirm` | `agreement.version.confirm` | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | PENDING |
+| `agreement.version.publish` | `agreement.version.publish` | FOUNDER (EXPLICIT) | PENDING |
+| `contract.repayment_policy.configure` | `contract.repayment_policy.configure` | FOUNDER (EXPLICIT) | PENDING |
+| `agreement.contribution_rule.add` | `agreement.contribution_rule.add` | FOUNDER (EXPLICIT) | PENDING |
+| `work_item.create` | `work_item.create` | FOUNDER (EXPLICIT) | PENDING |
+| `work_item.complete` | `work_item.complete` | FOUNDER (EXPLICIT) | PENDING |
+| `work_log.record` | `work_log.record` | CONTRIBUTOR (EXPLICIT) | PENDING |
+| `contract.work.verify` | `contract.work.verify` | FOUNDER (EXPLICIT) | PENDING |
+| `contract.work.accept` | `contract.work.accept` | FOUNDER (EXPLICIT) | PENDING |
+| `contract.work.recognize` | `contract.work.recognize` | FOUNDER (EXPLICIT) | PENDING |
+| `compensation_obligation.create` | `compensation_obligation.create` | FOUNDER (EXPLICIT) | PENDING |
+| `project_income.record` | `project_income.record` | FOUNDER (EXPLICIT) | PENDING |
+| `repayment.allocate_and_settle` | `repayment.allocate_and_settle` | FOUNDER (EXPLICIT) | PENDING |
+| `settlement.confirm` | `settlement.confirm` | FOUNDER (EXPLICIT), CONTRIBUTOR (EXPLICIT) | PENDING |
+| `agreement.close` | `agreement.close` | FOUNDER (EXPLICIT) | PENDING |
+
+## 5. Query access matrix
+
+| Query | Candidate access rule | Decision |
+|---|---|---|
+| `contract.agreement.summary` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | PENDING |
+| `contract.work.list` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | PENDING |
+| `contract.compensation.summary` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | PENDING |
+| `contract.settlements.list` | `ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY` | PENDING |
+
+All four queries require both active project membership and active Agreement-party status; they must remain project- and Agreement-scoped. Query allowlist is empty by default.
+
+## 6. Role-centric review
+
+### FOUNDER
+
+- [ ] agreement.close [EXPLICIT]
+- [ ] agreement.contribution_rule.add [EXPLICIT]
+- [ ] agreement.version.confirm [EXPLICIT]
+- [ ] agreement.version.publish [EXPLICIT]
+- [ ] compensation_obligation.create [EXPLICIT]
+- [ ] contract.repayment_policy.configure [EXPLICIT]
+- [ ] contract.work.accept [EXPLICIT]
+- [ ] contract.work.recognize [EXPLICIT]
+- [ ] contract.work.verify [EXPLICIT]
+- [ ] project_income.record [EXPLICIT]
+- [ ] repayment.allocate_and_settle [EXPLICIT]
+- [ ] settlement.confirm [EXPLICIT]
+- [ ] work_item.complete [EXPLICIT]
+- [ ] work_item.create [EXPLICIT]
+
+**Decision:** pending; no grant activated.
+
+### CONTRIBUTOR
+
+- [ ] agreement.version.confirm [EXPLICIT]
+- [ ] settlement.confirm [EXPLICIT]
+- [ ] work_log.record [EXPLICIT]
+
+**Decision:** pending; no grant activated.
+
+## 7. MCP publication gate
+
+Every MCP tool requires all of the following, independently:
+
+1. Trusted token verification and CLM identity resolution; caller-supplied actor/party role is forbidden.
+2. Tool is explicitly listed in the MCP tool allowlist.
+3. Mapped command/query is explicitly listed in the application allowlist.
+4. Persisted project role grant is approved and active.
+5. Domain guard succeeds: Founder/Executor authority is independently derived from persisted `AgreementParty` rows; project role alone is insufficient.
+6. Cross-project and Agreement scoping checks pass.
+
+Current candidate file specifies empty command, query, and MCP tool allowlists and `deny_by_default=true`.
+
+## 8. Domain constraints that remain mandatory
+
+- `CONTRIBUTOR` is only an outer ACL gate for Executor operations; it does not establish Agreement Executor identity.
+- `FOUNDER` is only an outer ACL gate; actor must match the persisted Agreement Founder.
+- Settlement requires independent persisted Founder and Executor confirmations for the same Settlement.
+- Cross-project records and queries are rejected.
+- Candidate grants must not bypass idempotency, audit, atomicity, or SQLite persistence constraints.
+
+## 9. Governance decision register
+
+| Decision item | Proposed disposition | Approval status |
+|---|---|---|
+| Economic extension permissions listed above | Review individually by permission and role | NOT APPROVED |
+| Query access rules | Approve only after data exposure review | NOT APPROVED |
+| MCP tool publication | Keep empty until command/query grants are approved | NOT APPROVED |
+| Project Manager grants | Review separately from Founder grants; no implicit inheritance | NOT APPROVED |
+| Contributor grants | Limit to own work and bilateral Agreement-party actions where applicable | NOT APPROVED |
+| Reviewer / Observer / Consultant access | No economic authority by default; review only explicit read/review needs | NOT APPROVED |
+
+## 10. Approval procedure
+
+For each row, record: decision ID, permission code, role code, scope, grant type, ownership/domain predicate, approver, approval date, rationale, and any expiry/review date. A row is effective only after the canonical approval mechanism records an approved grant and the corresponding runtime publication gates are separately enabled in a later reviewed change.
+
+**This PR intentionally makes no authorization changes.** It only records the review matrix.
