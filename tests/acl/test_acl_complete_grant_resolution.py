@@ -93,14 +93,14 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
                         self.assertTrue(result.own_only)
                     elif expected is not None:
                         self.assertFalse(result.own_only)
-        self.assertEqual(checked, 160)
+        self.assertEqual(checked, 163)
 
     def test_approval_register_and_manifest_status_remain_fail_closed(self):
         self.assertEqual(MANIFEST["manifest_status"], "candidate")
         self.assertIs(MANIFEST["effective_seed_generation"], False)
-        self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 155)
+        self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 152)
         self.assertEqual(
-            MANIFEST["approval_policy"]["candidate_base_seed_mapping_count"], 40,
+            MANIFEST["approval_policy"]["candidate_base_seed_mapping_count"], 37,
         )
         self.assertEqual(
             MANIFEST["approval_policy"]["candidate_explicit_mapping_count"], 115,
@@ -108,11 +108,42 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
         self.assertEqual(
             self.approved,
             {
-                ("evidence.view", "CONTRIBUTOR", "OWN"),
+                ("agreement.close", "FOUNDER", "EXPLICIT"),
+                ("agreement.contribution_rule.add", "FOUNDER", "EXPLICIT"),
                 ("agreement.create", "FOUNDER", "AUTO"),
                 ("agreement.create", "PROJECT_MANAGER", "EXPLICIT"),
                 ("agreement.edit_draft", "FOUNDER", "AUTO"),
                 ("agreement.edit_draft", "PROJECT_MANAGER", "EXPLICIT"),
+                ("agreement.version.confirm", "CONTRIBUTOR", "EXPLICIT"),
+                ("agreement.version.confirm", "FOUNDER", "EXPLICIT"),
+                ("agreement.version.publish", "FOUNDER", "EXPLICIT"),
+                ("compensation_obligation.create", "FOUNDER", "EXPLICIT"),
+                ("contract.repayment_policy.configure", "FOUNDER", "EXPLICIT"),
+                ("contract.work.accept", "FOUNDER", "EXPLICIT"),
+                ("contract.work.consult", "CONSULTANT", "EXPLICIT"),
+                ("contract.work.consultant.assign", "FOUNDER", "EXPLICIT"),
+                ("contract.work.consultant.revoke", "FOUNDER", "EXPLICIT"),
+                ("contract.work.recognize", "FOUNDER", "EXPLICIT"),
+                ("contract.work.reviewer.assign", "FOUNDER", "EXPLICIT"),
+                ("contract.work.reviewer.revoke", "FOUNDER", "EXPLICIT"),
+                ("contract.work.verify", "FOUNDER", "EXPLICIT"),
+                ("contract.work.verify", "REVIEWER", "EXPLICIT"),
+                ("evidence.view", "CONTRIBUTOR", "OWN"),
+                ("project_income.record", "FOUNDER", "EXPLICIT"),
+                ("project.participant.manage", "FOUNDER", "AUTO"),
+                ("project.participant.manage", "PROJECT_ADMIN", "AUTO"),
+                ("project.role.assign", "FOUNDER", "AUTO"),
+                ("project.role.assign", "PROJECT_ADMIN", "AUTO"),
+                ("project.view", "FOUNDER", "AUTO"),
+                ("project.view", "PROJECT_ADMIN", "AUTO"),
+                ("repayment.allocate_and_settle", "FOUNDER", "EXPLICIT"),
+                ("settlement.confirm", "CONTRIBUTOR", "EXPLICIT"),
+                ("settlement.confirm", "FOUNDER", "EXPLICIT"),
+                ("work_item.complete", "FOUNDER", "EXPLICIT"),
+                ("work_item.complete", "PROJECT_MANAGER", "EXPLICIT"),
+                ("work_item.create", "FOUNDER", "EXPLICIT"),
+                ("work_item.create", "PROJECT_MANAGER", "EXPLICIT"),
+                ("work_log.record", "CONTRIBUTOR", "EXPLICIT"),
             },
         )
 
