@@ -580,7 +580,8 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
 
     def get_actor_party_query_access(self, project_id: bytes, agreement_id: bytes, user_id: bytes) -> Any:
         return self._one(
-            """SELECT u.status,pp.status,pp.user_id,pp.project_id,ap.party_role
+            """SELECT u.status,pp.status,pp.user_id,pp.project_id,ap.party_role,
+                      pp.project_participant_id
                FROM agreement_parties ap
                JOIN project_participants pp
                  ON pp.project_participant_id=ap.project_participant_id
@@ -905,7 +906,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             (project_id, work_item_id),
         )
 
-    def list_work_items(self, project_id: bytes, filters: Any) -> tuple[Any, ...]:
+    def list_work_items(self, project_id: bytes, filters: Any, *, participant_id: bytes | None = None) -> tuple[Any, ...]:
         agreement_id = filters.get("agreement_id") if isinstance(filters, Mapping) else None
         if not isinstance(agreement_id, bytes) or len(agreement_id) != 16:
             raise CommandError("INVALID_REQUEST", "agreement_id filter is required")
@@ -919,9 +920,15 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                LEFT JOIN work_logs wl ON wl.work_item_id=wi.work_item_id
                LEFT JOIN contribution_inputs ci ON ci.contribution_input_id=wl.contribution_input_id
                WHERE wi.project_id=? AND av.agreement_id=?
+                 AND (? IS NULL OR EXISTS(
+                     SELECT 1 FROM work_logs own_wl
+                      WHERE own_wl.project_id=wi.project_id
+                        AND own_wl.work_item_id=wi.work_item_id
+                        AND own_wl.project_participant_id=?
+                 ))
                GROUP BY wi.work_item_id,wi.title,wi.description,wi.status
                ORDER BY wi.created_at,wi.work_item_id LIMIT 100""",
-            (project_id, agreement_id),
+            (project_id, agreement_id, participant_id, participant_id),
         ))
 
     def list_work_logs(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any, ...]:
@@ -1032,13 +1039,15 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
             (project_id, obligation_id),
         )
 
-    def list_agreement_obligations(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]:
+    def list_agreement_obligations(self, project_id: bytes, agreement_id: bytes, *, executor_participant_id: bytes | None = None) -> tuple[Any, ...]:
         return tuple(self._all(
             """SELECT o.obligation_id,o.currency,o.principal,o.paid
                FROM compensation_obligations o
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
-               WHERE o.project_id=? AND v.agreement_id=? ORDER BY o.obligation_id""",
-            (project_id, agreement_id),
+               WHERE o.project_id=? AND v.agreement_id=?
+                 AND (? IS NULL OR o.executor_participant_id=?)
+               ORDER BY o.obligation_id""",
+            (project_id, agreement_id, executor_participant_id, executor_participant_id),
         ))
 
     def list_obligation_closure_facts(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]:
@@ -1108,7 +1117,7 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
             (project_id, settlement_id),
         )
 
-    def list_agreement_settlements(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]:
+    def list_agreement_settlements(self, project_id: bytes, agreement_id: bytes, *, executor_participant_id: bytes | None = None) -> tuple[Any, ...]:
         return tuple(self._all(
             """SELECT s.settlement_id,s.currency,s.amount,s.status,
                       EXISTS(SELECT 1 FROM settlement_confirmations c
@@ -1119,8 +1128,9 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
                JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
                WHERE o.project_id=? AND v.agreement_id=?
+                 AND (? IS NULL OR o.executor_participant_id=?)
                ORDER BY s.settlement_id LIMIT 200""",
-            (project_id, agreement_id),
+            (project_id, agreement_id, executor_participant_id, executor_participant_id),
         ))
 
     def count_unpaid_agreement_settlements(self, project_id: bytes, agreement_id: bytes) -> int:
