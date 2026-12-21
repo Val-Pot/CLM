@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 import json
 from pathlib import Path
+import uuid
 
 from .application import build_ci_application
 from .core import CommandDefinition, CommandError, LockPlan, canonical_uuid_bytes
@@ -96,7 +97,7 @@ class CreateDelegation:
             "valid_to": decision.valid_to, "created_at": now,
             "reason": reason.strip(), "created_by_user_id": context.actor.actor_user_id,
         })
-        return {"action": CREATE, "delegation_id": delegation_id}
+        return {"action": CREATE, "delegation_id": str(uuid.UUID(bytes=delegation_id))}
 
 
 class RevokeDelegation:
@@ -129,7 +130,7 @@ class RevokeDelegation:
             context.project_id, stored_id, delegator_participant_id, now,
         ) != 1:
             raise CommandError("STATE_CONFLICT", "Delegation changed before revocation")
-        return {"action": REVOKE, "delegation_id": stored_id, "reason": reason.strip()}
+        return {"action": REVOKE, "delegation_id": str(uuid.UUID(bytes=stored_id)), "reason": reason.strip()}
 
 
 def build_delegation_ci_application(
@@ -161,7 +162,7 @@ def build_delegation_ci_application(
             "project_id": context.project_id,
             "actor_user_id": context.actor.actor_user_id,
             "action_code": "DELEGATION_CREATED" if result["action"] == CREATE else "DELEGATION_REVOKED",
-            "object_type": "DELEGATION", "object_id": result["delegation_id"],
+            "object_type": "DELEGATION", "object_id": canonical_uuid_bytes(result["delegation_id"]),
             "occurred_at": clock(), "result": "SUCCESS",
             "delegation_id": context.delegation_id,
             "context_reference": result["action"],
