@@ -872,7 +872,7 @@ def _consultant_query_access(read_only_session_factory, actor, project_id, filte
         filters.get("agreement_id"), filters.get("work_item_id"), filters.get("assignment_id"),
     )
     if any(not isinstance(value, bytes) or len(value) != 16
-           for value in (agreement_id, work_item_id, delegation_id)):
+           for value in (agreement_id, work_item_id, assignment_id)):
         return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
     with read_only_session_factory.open() as session:
         repositories = SQLiteDomainRepositoryBundleFactory().for_read(session)
