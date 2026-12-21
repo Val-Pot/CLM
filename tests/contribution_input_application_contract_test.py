@@ -2,7 +2,7 @@ import unittest
 from contextlib import contextmanager
 
 from tools.command_layer.contribution_input_application import (
-    CREATE_OWN, OWN_QUERY, PROJECT_QUERY,
+    ASSIGN_RULE, CREATE_OWN, OWN_QUERY, PROJECT_QUERY,
     build_contribution_input_ci_application,
 )
 from tools.command_layer.core import ActorContext, CommandError
@@ -13,6 +13,7 @@ from tools.command_layer.persistence import UnitOfWorkFactory, ReadOnlySessionFa
 USER = bytes.fromhex("00000000000070008000000000000001")
 PROJECT = bytes.fromhex("00000000000070008000000000000002")
 PARTICIPANT = bytes.fromhex("00000000000070008000000000000003")
+INPUT = bytes.fromhex("00000000000070008000000000000007")
 
 
 class _Tx:
@@ -91,12 +92,32 @@ class ContributionInputApplicationTests(unittest.TestCase):
         self.assertTrue(self.app.command_registry.frozen)
         self.assertEqual(
             set(self.app.command_registry.definitions),
-            {CREATE_OWN},
+            {CREATE_OWN, ASSIGN_RULE},
+        )
+        self.assertEqual(
+            self.app.command_registry.get(ASSIGN_RULE).permission_code,
+            "contribution_input.assign_rule",
         )
         self.app.query_registry.get(OWN_QUERY)
         self.app.query_registry.get(PROJECT_QUERY)
         with self.assertRaises(CommandError):
             self.app.command_registry.get("contribution_input.create_for_other")
+
+    def test_rule_assignment_lock_plan_includes_project_and_input_anchor(self):
+        definition = self.app.command_registry.get(ASSIGN_RULE)
+        plan = definition.lock_plan_resolver(
+            {"contribution_input_id": INPUT}, self.actor, PROJECT
+        )
+        self.assertEqual(
+            plan.acquisition_sequence(),
+            (("Project", PROJECT), ("ContributionInput", INPUT)),
+        )
+
+    def test_invalid_rule_assignment_target_is_rejected_before_locking(self):
+        definition = self.app.command_registry.get(ASSIGN_RULE)
+        with self.assertRaises(CommandError) as failure:
+            definition.lock_plan_resolver({}, self.actor, PROJECT)
+        self.assertEqual(failure.exception.code, "INVALID_REQUEST")
 
     def test_query_access_is_checked_before_read_model_sql(self):
         from tools.command_layer.query import QueryRequest
