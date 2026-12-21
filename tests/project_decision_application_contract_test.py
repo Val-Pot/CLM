@@ -389,6 +389,18 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
                             "WHERE project_decision_participant_id=?", (row_id,)).fetchone(),
             ("DISAGREED", NOW),
         )
+        history = self.db.execute(
+            "SELECT outcome,supersedes_response_id FROM project_decision_participant_responses "
+            "WHERE project_decision_participant_id=? ORDER BY occurred_at,response_id",
+            (row_id,),
+        ).fetchall()
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0][0], "ACKNOWLEDGED")
+        self.assertEqual(history[1], ("DISAGREED", history[0][1] if False else self.db.execute(
+            "SELECT response_id FROM project_decision_participant_responses "
+            "WHERE project_decision_participant_id=? ORDER BY occurred_at,response_id LIMIT 1",
+            (row_id,),
+        ).fetchone()[0]))
 
     def test_supersession_creates_fresh_snapshot_and_rejects_second_successor(self):
         decision_id, successor_id = uid(64), uid(65)
