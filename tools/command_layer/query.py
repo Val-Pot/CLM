@@ -1,7 +1,4 @@
-"""Persistence-neutral CI reference Query Layer over a read-only session contract.
-
-This is not a production database adapter or security boundary.
-"""
+"""Persistence-neutral CI reference Query Layer over a read-only session contract."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -97,7 +94,7 @@ class QueryRegistry:
     """Explicit named-query allow-list, frozen before execution."""
 
     def __init__(self):
-        self.__definitions: dict[str, QueryDefinition] = {}
+        self.__definitions: dict[str, QueryDefinition] | Mapping[str, QueryDefinition] = {}
         self.__frozen = False
 
     def register(self, definition: QueryDefinition) -> None:
@@ -110,7 +107,9 @@ class QueryRegistry:
         self.__definitions[definition.name] = definition
 
     def freeze(self) -> None:
-        self.__frozen = True
+        if not self.__frozen:
+            self.__definitions = MappingProxyType(dict(self.__definitions))
+            self.__frozen = True
 
     def get(self, name: str) -> QueryDefinition:
         if not self.__frozen:
@@ -119,6 +118,16 @@ class QueryRegistry:
         if definition is None:
             raise CommandError("INVALID_REQUEST", "query is not registered")
         return definition
+
+    @property
+    def definitions(self) -> Mapping[str, QueryDefinition]:
+        if not self.__frozen:
+            raise CommandError("STATE_CONFLICT", "query registry must be frozen before inspection")
+        return self.__definitions
+
+    @property
+    def frozen(self) -> bool:
+        return self.__frozen
 
 
 class _LegacyReadRepositoryBundleFactory:
@@ -132,15 +141,13 @@ class QueryDispatcher:
     """Executes named queries only, with trusted actor and read-only repository."""
 
     def __init__(self, registry: QueryRegistry, session_factory: ReadOnlySessionFactory, repository_bundle_factory=None):
-        if not isinstance(registry, QueryRegistry):
-            raise CommandError("INVALID_REQUEST", "QueryRegistry is required")
+        if not isinstance(registry, QueryRegistry) or not registry.frozen:
+            raise CommandError("INVALID_REQUEST", "a frozen QueryRegistry is required")
         if not isinstance(session_factory, ReadOnlySessionFactory):
             raise CommandError("INVALID_REQUEST", "ReadOnlySessionFactory is required")
         self.__registry = registry
         self.__session_factory = session_factory
-        if repository_bundle_factory is None:
-            repository_bundle_factory = _LegacyReadRepositoryBundleFactory()
-        self.__repository_bundle_factory = repository_bundle_factory
+        self.__repository_bundle_factory = repository_bundle_factory or _LegacyReadRepositoryBundleFactory()
 
     def dispatch(self, request: QueryRequest, actor: ActorContext) -> ReadModel:
         if not isinstance(request, QueryRequest):
@@ -153,7 +160,8 @@ class QueryDispatcher:
             QueryAccessGuard().require(actor, request.project_id, facts)
             with self.__session_factory.open() as session:
                 result = definition.handler(
-                    self.__repository_bundle_factory.for_read(session), actor, request.project_id, request.filters
+                    self.__repository_bundle_factory.for_read(session),
+                    actor, request.project_id, request.filters,
                 )
             if not isinstance(result, ReadModel):
                 raise CommandError("INTERNAL_ERROR", "query handler returned an invalid read model")

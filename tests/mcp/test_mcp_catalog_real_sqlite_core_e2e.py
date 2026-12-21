@@ -9,7 +9,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import httpx2
 from mcp import Client
@@ -319,6 +319,28 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(command_names, expected)
         self.assertEqual(len(command_names), len(expected))
         self.assertTrue(self.unified_application.command_registry.frozen)
+        self.assertTrue(self.unified_application.query_registry.frozen)
+        self.assertIs(
+            self.contribution_app.unit_of_work_factory,
+            self.agreement_app.unit_of_work_factory,
+        )
+        self.assertIs(
+            self.contribution_app.unit_of_work_factory,
+            self.project_decision_app.unit_of_work_factory,
+        )
+        self.assertIs(
+            self.unified_application.unit_of_work_factory,
+            self.contribution_uow_factory,
+        )
+        self.assertEqual(
+            set(self.unified_application.query_registry.definitions),
+            {
+                "contribution_input.list_own", "contribution_input.list_project",
+                "review.list_project", "measurement.list_project",
+                "contribution.list_project", "ledger.list_own", "ledger.list_project",
+                "ledger.balance_own", "ledger.balance_project", "project.decision.list",
+            },
+        )
         with self.assertRaises(CommandError):
             self.unified_application.command_registry.get("not.registered")
         with self.assertRaises(CommandError):
