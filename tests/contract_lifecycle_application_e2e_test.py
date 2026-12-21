@@ -343,6 +343,63 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.assertEqual(self.app.query_endpoint.handle(summary, observer).data["status"], "ACTIVE")
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(work, observer)
+
+        manager_user = uid(700)
+        self.grants[manager_user] = {
+            AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, WORK_ITEM_CREATE, WORK_ITEM_COMPLETE,
+        }
+        pm_agreement, pm_version = uid(714), uid(715)
+        self.call_as(manager_user, AGREEMENT_CREATE, {
+            "agreement_id": pm_agreement, "agreement_type": "SERVICE",
+        })
+        self.call_as(manager_user, "agreement.party.add", {
+            "agreement_id": pm_agreement, "agreement_party_id": uid(716),
+            "project_participant_id": self.executor_pp, "party_role": "EXECUTOR",
+        })
+        with self.assertRaises(CommandError):
+            self.call_as(manager_user, "agreement.party.add", {
+                "agreement_id": pm_agreement, "agreement_party_id": uid(717),
+                "project_participant_id": participant_id, "party_role": "FOUNDER",
+            })
+        self.call_as(manager_user, "agreement.version.create_draft", {
+            "agreement_id": pm_agreement, "agreement_version_id": pm_version,
+            "valid_from": "2026-12-20", "valid_to": None,
+            "raw_agreed_text": "PM-created draft for Founder review.",
+            "parameterized_agreed_text": "Draft only; no economic authority.",
+            "change_reason": None,
+        })
+        founder_party = uid(718)
+        self.founder("agreement.party.add", {
+            "agreement_id": pm_agreement, "agreement_party_id": founder_party,
+            "project_participant_id": self.founder_pp, "party_role": "FOUNDER",
+        })
+        with self.assertRaises(CommandError):
+            self.call_as(manager_user, "agreement.party.remove", {
+                "agreement_id": pm_agreement, "agreement_party_id": founder_party,
+            })
+
+        pm_work_item = uid(719)
+        self.call_as(manager_user, WORK_ITEM_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "work_item_id": pm_work_item, "title": "PM-managed task",
+            "description": "Operational task created without Founder party impersonation.",
+        })
+        with self.assertRaises(CommandError):
+            self.call_as(manager_user, WORK_ITEM_COMPLETE, {
+                "agreement_id": self.agreement, "work_item_id": pm_work_item,
+            })
+        denied_economic_commands = (
+            WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
+            OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
+            AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE,
+            AGREEMENT_CLOSE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
+            CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
+        )
+        for command_name in denied_economic_commands:
+            with self.subTest(project_manager_command=command_name):
+                with self.assertRaises(CommandError) as denied:
+                    self.call_as(manager_user, command_name, {})
+                self.assertEqual(denied.exception.code, "FORBIDDEN")
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(finance, observer)
 
