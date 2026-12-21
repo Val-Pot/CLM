@@ -174,3 +174,22 @@ unapproved. Therefore E2's approval decision and any non-empty production
 allow-list are intentionally outstanding. Full E2E execution through the new
 production composition and the complete CI result remain release gates, not
 assumed successes.
+
+## E2 ACL catalogue registration update
+
+The economic command handlers use 15 permission codes that were absent from
+the authoritative ACL permission catalogue. Those codes are now registered
+with Project scope and candidate Founder/Contributor role mappings. The update
+adds 17 candidate mapping rows and changes `pending_mapping_count` from 159
+to 176. The approved-grant inventory is unchanged: only the pre-existing
+`evidence.view / CONTRIBUTOR / OWN` grant remains approved.
+
+A regression test runs every candidate economic mapping through
+`ApprovedRolePermissionResolver` with otherwise-active user, participant and
+role assignment facts and asserts that none resolves to an authorization grant.
+This verifies that catalogue registration does not silently grant access.
+
+E2 is now structurally registered and fail-closed, but role policy approval,
+query integration with an approved authorization policy, and production
+identity/database adapters remain outside this implementation. No economic
+permission is approved by this change.
