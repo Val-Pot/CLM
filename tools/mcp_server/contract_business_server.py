@@ -221,15 +221,23 @@ class ConsultantWorkQueryInput(StrictInput):
     assignment_id: Uuid7
 
 
+class ConsultantWorkItemDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    work_item_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(max_length=4000)
+    status: str = Field(min_length=1, max_length=32)
+
+
 class ConsultantWorkLogDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
     work_log_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     contribution_input_id: str | None = Field(pattern=r"^[0-9a-f]{32}$")
     started_at: str
-    ended_at: str
-    quantity: str
-    unit: str
-    description: str
+    ended_at: str | None
+    quantity: str | None
+    unit: str | None
+    description: str | None
     status: str
     contribution_description: str | None
     contribution_status: str | None
@@ -239,7 +247,7 @@ class ConsultantWorkResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ok: bool
     agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
-    work_item: dict
+    work_item: ConsultantWorkItemDTO
     work_logs: list[ConsultantWorkLogDTO] = Field(max_length=200)
 
 
