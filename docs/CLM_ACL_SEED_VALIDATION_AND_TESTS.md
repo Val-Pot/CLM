@@ -222,3 +222,19 @@ Canonical machine-readable artifact:
 | ACL-SEED-093 | ReviewItem decision отправляет Actor, не совпадающий с активным assigned Reviewer | Deny; decision и reviewed_by_user_id не фиксируются |
 
 Эти случаи проверяются на Reviewer assignment command boundary и WorkLogCorrection close command; статический manifest validator не заменяет транзакционные тесты.
+
+
+## 9. Executable approved-grant resolution contract — 2026-12-21
+
+Added `tests/acl/test_acl_complete_grant_resolution.py`. It walks every role/permission cell in the canonical 58-permission manifest and compares the resolver result with the exact approval register. Candidate AUTO, OWN and EXPLICIT mappings must not produce authorization facts. The test also asserts the five elevated permissions remain denied for every normative role and that seed generation remains disabled.
+
+Added a SQLite Command Layer integration probe in `tests/acl/test_sqlite_role_assignment_reader.py`. It assigns each normative Project role in turn and exercises every candidate mapping through the actual SQLite role-assignment reader and shared Command Layer authorization path. Each candidate permission must fail with FORBIDDEN before the handler executes.
+
+**Current executable approval boundary:**
+- Manifest: `candidate`; effective seed generation: disabled.
+- Approved role mappings: exactly `evidence.view / CONTRIBUTOR / OWN` (CON-01).
+- Pending mappings: 159 (42 base AUTO/OWN, 117 EXPLICIT).
+- Elevated permissions `audit.view`, `ledger.adjust`, `delegation.manage`, `project.restore`, `project.export`: no role-derived authority.
+- These tests prove the candidate mappings stay inert. They do not approve or activate them, generate seed rows, or establish a production authorization deployment.
+
+This tranche is SQLite CI reference work only. No schema migration, seed generation, MySQL work, or production transport exposure is included.
