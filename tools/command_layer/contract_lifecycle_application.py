@@ -49,6 +49,8 @@ INCOME_RECORD = "project_income.record"
 REPAYMENT_ALLOCATE = "repayment.allocate_and_settle"
 SETTLEMENT_CONFIRM = "settlement.confirm"
 AGREEMENT_CLOSE = "agreement.close"
+REVIEWER_ASSIGN = "contract.work.reviewer.assign"
+REVIEWER_REVOKE = "contract.work.reviewer.revoke"
 
 
 @dataclass(frozen=True)
@@ -392,9 +394,21 @@ class VerifyContractWork:
         agreement_id = _id(payload, "agreement_id")
         input_id = _id(payload, "contribution_input_id")
         repositories = context.repositories
-        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
-        if party[1] != "FOUNDER":
-            raise CommandError("FORBIDDEN", "only the Founder party may verify contract work")
+        party = repositories.agreements.get_actor_party(context.project_id, agreement_id, context.actor.actor_user_id)
+        if party is not None and party[1] == "FOUNDER":
+            pass
+        else:
+            reviewer = repositories.reviews.get_active_reviewer_participant(context.project_id, context.actor.actor_user_id)
+            roles = set(row[0] for row in repositories.memberships.list_active_project_roles(
+                reviewer[0], self.clock(),
+            )) if reviewer is not None else set()
+            if reviewer is None or "REVIEWER" not in roles:
+                raise CommandError("FORBIDDEN", "only the Founder or an assigned active Reviewer may verify contract work")
+            assignment = repositories.reviews.get_active_contract_work_reviewer_assignment(
+                context.project_id, agreement_id, input_id, reviewer[0],
+            )
+            if assignment is None:
+                raise CommandError("FORBIDDEN", "Reviewer is not assigned to this exact ContributionInput")
         if not repositories.work.has_work_log_under_agreement(context.project_id, input_id, agreement_id):
             raise CommandError("DOMAIN_INVARIANT", "work must be logged under this Agreement before verification")
         return self.review_handler(context, {
@@ -403,6 +417,68 @@ class VerifyContractWork:
         })
 
 
+
+
+class AssignContractWorkReviewer:
+    def __init__(self, id_factory, clock):
+        self.id_factory, self.clock = id_factory, clock
+
+    def __call__(self, context, payload):
+        required = {"agreement_id","contribution_input_id","reviewer_project_participant_id","reason"}
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST","invalid Reviewer assignment payload")
+        agreement_id = _id(payload,"agreement_id")
+        input_id = _id(payload,"contribution_input_id")
+        reviewer_id = _id(payload,"reviewer_project_participant_id")
+        reason = _text(payload["reason"],"reason",1000)
+        repos = context.repositories
+        founder = _actor_party(repos,context.actor,context.project_id,agreement_id)
+        if founder[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN","only the Agreement Founder may assign a Reviewer")
+        subject = repos.reviews.get_contract_work_review_subject(context.project_id,agreement_id,input_id)
+        if subject is None:
+            raise CommandError("DOMAIN_INVARIANT","Reviewer assignment requires logged work under this published Agreement")
+        reviewer = repos.memberships.get_participant(context.project_id,reviewer_id)
+        if reviewer is None or reviewer[3] != "ACTIVE" or reviewer[5] is not None:
+            raise CommandError("FORBIDDEN","Reviewer must be an active Project participant")
+        roles = {row[0] for row in repos.memberships.list_active_project_roles(reviewer_id,self.clock())}
+        if "REVIEWER" not in roles:
+            raise CommandError("FORBIDDEN","target participant does not hold the active Reviewer role")
+        assignment_id = self.id_factory()
+        repos.reviews.create_contract_work_reviewer_assignment({
+            "id":assignment_id,"project_id":context.project_id,"agreement_id":agreement_id,
+            "input_id":input_id,"reviewer_participant_id":reviewer_id,
+            "assigned_by_participant_id":founder[2],"assigned_at":self.clock(),"reason":reason,
+        })
+        return ContractMutation(REVIEWER_ASSIGN,"CONTRACT_WORK_REVIEWER_ASSIGNMENT",assignment_id,agreement_id)
+
+
+class RevokeContractWorkReviewer:
+    def __init__(self, clock):
+        self.clock = clock
+
+    def __call__(self, context, payload):
+        required = {"agreement_id","assignment_id","reason"}
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST","invalid Reviewer assignment revocation payload")
+        agreement_id = _id(payload,"agreement_id")
+        assignment_id = _id(payload,"assignment_id")
+        reason = _text(payload["reason"],"reason",1000)
+        repos = context.repositories
+        founder = _actor_party(repos,context.actor,context.project_id,agreement_id)
+        if founder[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN","only the Agreement Founder may revoke a Reviewer assignment")
+        assignment = repos.reviews.get_contract_work_reviewer_assignment(
+            context.project_id,agreement_id,assignment_id,
+        )
+        if assignment is None or assignment[2] is not None:
+            raise CommandError("NOT_FOUND","active Reviewer assignment was not found")
+        changed = repos.reviews.revoke_contract_work_reviewer_assignment(
+            context.project_id,assignment_id,founder[2],self.clock(),reason,
+        )
+        if changed != 1:
+            raise CommandError("STATE_CONFLICT","Reviewer assignment changed before revocation")
+        return ContractMutation(REVIEWER_REVOKE,"CONTRACT_WORK_REVIEWER_ASSIGNMENT",assignment_id,agreement_id)
 
 
 class AcceptContractWork:
@@ -821,6 +897,8 @@ def build_contract_lifecycle_application(
         CommandDefinition(WORK_ITEM_COMPLETE, WORK_ITEM_COMPLETE, _agreement_lock, CompleteContractWorkItem()),
         CommandDefinition(WORK_LOG_RECORD, WORK_LOG_RECORD, _agreement_lock, RecordContractWorkLog(clock)),
         CommandDefinition(WORK_VERIFY, WORK_VERIFY, _agreement_lock, verify),
+        CommandDefinition(REVIEWER_ASSIGN, REVIEWER_ASSIGN, _agreement_lock, AssignContractWorkReviewer(id_factory,clock)),
+        CommandDefinition(REVIEWER_REVOKE, REVIEWER_REVOKE, _agreement_lock, RevokeContractWorkReviewer(clock)),
         CommandDefinition(WORK_ACCEPT, WORK_ACCEPT, _agreement_lock, accept),
         CommandDefinition(WORK_RECOGNIZE, WORK_RECOGNIZE, _agreement_lock, recognize),
         CommandDefinition(OBLIGATION_CREATE, OBLIGATION_CREATE, _version_lock, CreateCompensationObligation()),
