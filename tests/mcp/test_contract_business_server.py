@@ -23,6 +23,7 @@ EXPECTED_TOOLS = {
     "clm.settlement.list",
     "clm.agreement.create",
     "clm.agreement.add_party",
+    "clm.agreement.remove_party",
     "clm.agreement.create_draft_version",
     "clm.agreement.add_contribution_rule",
     "clm.agreement.confirm_version",
