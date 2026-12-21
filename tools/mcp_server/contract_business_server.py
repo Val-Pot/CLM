@@ -33,6 +33,7 @@ from tools.command_layer.contract_lifecycle_application import (
 CONTRACT_TOOL_OPERATIONS = {
     "clm.agreement.get_summary": "contract.agreement.summary",
     "clm.work.list": "contract.work.list",
+    "clm.work.consult": "contract.work.consult",
     "clm.compensation.get_summary": "contract.compensation.summary",
     "clm.settlement.list": "contract.settlements.list",
     "clm.agreement.create": "agreement.create",
@@ -56,7 +57,7 @@ CONTRACT_TOOL_OPERATIONS = {
 }
 CONTRACT_TOOL_NAMES = frozenset(CONTRACT_TOOL_OPERATIONS)
 CONTRACT_QUERY_OPERATIONS = frozenset({
-    "contract.agreement.summary", "contract.work.list",
+    "contract.agreement.summary", "contract.work.list", "contract.work.consult",
     "contract.compensation.summary", "contract.settlements.list",
 })
 
@@ -195,6 +196,34 @@ class SettlementConfirmInput(StrictInput):
 
 class AgreementQueryInput(StrictInput):
     agreement_id: Uuid7
+
+
+class ConsultantWorkQueryInput(StrictInput):
+    agreement_id: Uuid7
+    work_item_id: Uuid7
+    delegation_id: Uuid7
+
+
+class ConsultantWorkLogDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    work_log_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    contribution_input_id: str | None = Field(pattern=r"^[0-9a-f]{32}$")
+    started_at: str
+    ended_at: str
+    quantity: str
+    unit: str
+    description: str
+    status: str
+    contribution_description: str | None
+    contribution_status: str | None
+
+
+class ConsultantWorkResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    work_item: dict
+    work_logs: list[ConsultantWorkLogDTO] = Field(max_length=200)
 
 
 class WorkItemReadDTO(BaseModel):
@@ -403,10 +432,16 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     def invoke_query(query_name: str, project_id: str, dto: AgreementQueryInput, ctx: Context):
         try:
             actor = _actor(ctx)
+            filters = {"agreement_id": _bytes(dto.agreement_id)}
+            if isinstance(dto, ConsultantWorkQueryInput):
+                filters.update({
+                    "work_item_id": _bytes(dto.work_item_id),
+                    "delegation_id": _bytes(dto.delegation_id),
+                })
             request = QueryRequest(
                 query_name=query_name,
                 project_id=_bytes(project_id),
-                filters={"agreement_id": _bytes(dto.agreement_id)},
+                filters=filters,
             )
             result = query_endpoint.handle(request, actor)
             if not isinstance(result, ReadModel):
@@ -416,6 +451,8 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
                 return AgreementSummaryResult(ok=True, data=AgreementSummaryDTO.model_validate(data))
             if query_name == "contract.work.list":
                 return WorkListResult(ok=True, **data)
+            if query_name == "contract.work.consult":
+                return ConsultantWorkResult(ok=True, **data)
             if query_name == "contract.compensation.summary":
                 return CompensationSummaryResult(ok=True, **data)
             if query_name == "contract.settlements.list":
@@ -432,6 +469,10 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @register_tool(name="clm.work.list", description="List bounded WorkItem progress and work-log counts for an Agreement.")
     def work_list(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> WorkListResult:
         return invoke_query("contract.work.list", project_id, filters, ctx)
+
+    @register_tool(name="clm.work.consult", description="Read one WorkItem and its work logs only when an active Consultant delegation names that exact WorkItem.")
+    def work_consult(project_id: Uuid7, filters: ConsultantWorkQueryInput, ctx: Context) -> ConsultantWorkResult:
+        return invoke_query("contract.work.consult", project_id, filters, ctx)
 
     @register_tool(name="clm.compensation.get_summary", description="Read obligation principal, paid amount and outstanding balance for an Agreement.")
     def compensation_summary(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> CompensationSummaryResult:
