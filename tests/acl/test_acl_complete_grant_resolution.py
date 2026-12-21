@@ -138,7 +138,7 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
             )
         self.assertIsNone(resolve_with_roles("work_log.record"))
         self.assertIsNone(resolve_with_roles("settlement.confirm"))
-        allowed = resolve_with_roles("work_item.create")
+        allowed = resolve_with_roles("agreement.create")
         self.assertIsNotNone(allowed)
         self.assertEqual(allowed.source_role_codes, ("PROJECT_MANAGER",))
 
