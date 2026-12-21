@@ -103,12 +103,12 @@
 - Она задаёт базовый role seed и принцип явного назначения, но не фиксирует конкретные персональные grants для каждой бизнес-роли в каждом Project.
 - Для PM и Reviewer stage-specific assignments остаются отдельными решениями Project setup/назначения review.
 - Машинный формат и schema зафиксированы в `config/acl/acl-manifest.v1.json` и `config/acl/acl-manifest.schema.json`; validator сверяет manifest с этой матрицей и физическим каталогом. Runtime tests и seed generator не реализованы.
-- Матрица не добавляет permission codes, роли, таблицы или поля; использует утверждённые 57 permissions и 7 нормативных role/principal codes.
+- Матрица не добавляет permission codes, роли, таблицы или поля; содержит 58 permissions, 8 нормативных role codes (одна WorkspaceRole и семь ProjectRole) и отдельный технический principal Platform Operator.
 
 ## 5. Контроль количества
 
-- Permissions: 57.
-- Роли/принципы в матрице: 8.
+- Permissions: 58.
+- Role/principal columns in matrix: 9 (8 normative role codes + Platform Operator technical principal).
 - Новые permissions: 0.
 - Новые сущности/атрибуты ER: 0.
 - MySQL DDL/seed migration: не создавались.
