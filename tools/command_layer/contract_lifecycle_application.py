@@ -13,9 +13,9 @@ import json
 
 from .agreement_draft_application import (
     AgreementMutation, AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT,
-    build_agreement_draft_ci_application, _write_audit,
+    build_agreement_draft_application, _write_audit,
 )
-from .application import build_ci_application
+from .application import build_application
 from .contract_economics import CompensationObligation, EconomicRuleError, money, require_agreement_closure
 from .core import CommandDefinition, CommandError, LockPlan
 from .query import QueryAccessFacts, QueryDefinition, ReadModel
@@ -745,11 +745,11 @@ def _contract_settlement_list(repo, actor, project_id, filters):
     })
 
 
-def build_contract_lifecycle_ci_application(
+def build_contract_lifecycle_application(
     *, unit_of_work_factory, read_only_session_factory, authorization_resolver,
     lock_backend_factory, audit_event_id_factory, id_factory, clock,
 ):
-    """Compose draft, consent, publication, work acceptance and repayment commands."""
+    """Compose the complete Agreement, Compensation and Settlement application."""
     def parent_visible(context, input_id):
         return context.repositories.contribution_inputs.get_input_in_project(
             context.project_id, input_id,
@@ -765,7 +765,7 @@ def build_contract_lifecycle_ci_application(
         id_factory=id_factory, clock=clock,
     ))
     repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
-    base = build_agreement_draft_ci_application(
+    base = build_agreement_draft_application(
         repository_bundle_factory=repository_bundle_factory,
         unit_of_work_factory=unit_of_work_factory,
         read_only_session_factory=read_only_session_factory,
@@ -847,7 +847,7 @@ def build_contract_lifecycle_ci_application(
             _contract_settlement_list,
         ),
     )
-    return build_ci_application(
+    return build_application(
         command_definitions=tuple(base.command_registry.definitions.values()) + commands,
         query_definitions=query_definitions,
         unit_of_work_factory=unit_of_work_factory,
@@ -857,3 +857,7 @@ def build_contract_lifecycle_ci_application(
         audit_writer=audit_writer,
         repository_bundle_factory=_ContractLifecycleReadRepositoryBundleFactory(),
     )
+
+
+# Backward-compatible name retained for existing CI/reference fixtures.
+build_contract_lifecycle_ci_application = build_contract_lifecycle_application
