@@ -516,6 +516,11 @@ class AssignContractWorkConsultant:
         roles={row[0] for row in repos.memberships.list_active_project_roles(consultant_id,now)}
         if "CONSULTANT" not in roles:
             raise CommandError("FORBIDDEN","target participant does not hold active Consultant role")
+        existing = repos.reviews.get_active_contract_work_consultant_assignment(
+            context.project_id,agreement_id,work_item_id,consultant_id,now,
+        )
+        if existing is not None:
+            raise CommandError("STATE_CONFLICT","Consultant already has an active assignment for this WorkItem")
         assignment_id=self.id_factory()
         repos.reviews.create_contract_work_consultant_assignment({
             "id":assignment_id,"project_id":context.project_id,"agreement_id":agreement_id,
