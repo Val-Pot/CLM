@@ -118,7 +118,7 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(AGREEMENT_CONFIRM,
                           self.economic_application.core_application.command_registry.definitions)
             self.assertIn(REPAYMENT_ALLOCATE,
-                          self.unified_application.command_registry.definitions)
+                          self.economic_application.core_application.command_registry.definitions)
             self.assertEqual(
                 set(self.economic_application.core_application.query_registry.definitions),
                 {"contract.agreement.summary", "contract.work.list",
