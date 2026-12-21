@@ -61,7 +61,7 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.mcp.test_mcp_auth_spoofing tests.mcp.test_mcp_auth_boundary -v
       - name: Validate SQLite identity mapping resolver
         run: PYTHONPATH=. python -m unittest tests.mcp.test_sqlite_identity_mapping -v
-      - name: Validate SQLite Project onboarding lifecycle and protected claim endpoint
+      - name: Validate SQLite Project onboarding lifecycle, failure, and concurrency boundaries
         run: PYTHONPATH=. python -m unittest tests.mcp.test_sqlite_project_onboarding tests.mcp.test_onboarding_claim_asgi -v
       - name: Validate SQLite Project onboarding read models and access boundaries
         run: PYTHONPATH=. python -m unittest tests.mcp.test_sqlite_project_onboarding_queries -v
