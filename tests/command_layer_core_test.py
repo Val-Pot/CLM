@@ -161,7 +161,7 @@ class CommandLayerCoreTests(unittest.TestCase):
         self.assertEqual(ERROR_CODES, {
             "INVALID_REQUEST", "NOT_FOUND", "FORBIDDEN", "STATE_CONFLICT",
             "DOMAIN_INVARIANT", "REVIEW_LOCKED", "CONCURRENCY_RETRY_EXHAUSTED",
-            "INTERNAL_ERROR",
+            "IDEMPOTENCY_KEY_REUSED", "INTERNAL_ERROR",
         })
         with self.assertRaises(ValueError):
             CommandError("SOME_NEW_ERROR", "not allowed")
