@@ -1,6 +1,6 @@
 # CLM — Role → Permission Seed Matrix (MVP)
 
-**Статус:** human-readable candidate matrix, синхронизируемая с canonical manifest `config/acl/acl-manifest.v1.json`. Решение CON-01 применено (Contributor OWN на evidence.view); остальные mappings сохраняют candidate status. Это design artifact, не SQL seed.  
+**Статус:** human-readable matrix with six newly approved onboarding grants, синхронизируемая с canonical manifest `config/acl/acl-manifest.v1.json`. Решение CON-01 применено (Contributor OWN на evidence.view); шесть onboarding mappings approved: FOUNDER и PROJECT_ADMIN для project.view, project.participant.manage, project.role.assign. Остальные mappings сохраняют candidate status. Это design artifact, не SQL seed.  
 **Ветка:** `physical/mysql-design`  
 **Основание:** утверждённые R-01/R-02, ACL-AUD-01…12 и пакет `CLM_ACL_OPEN_DECISIONS.md`.
 
@@ -44,8 +44,8 @@
 | `project.decision.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | — | Обычные ProjectDecision; коллективные решения не подменять Governance. |
 | `project.decision.view` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Founder baseline; остальные роли — при явном Project read grant. |
 | `project.decision.acknowledge` | PROJECT | — | EXPLICIT | EXPLICIT | — | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Только собственная позиция/acknowledgement; не голос. |
-| `project.participant.manage` | PROJECT | — | AUTO | EXPLICIT | EXPLICIT | — | — | — | — | — | Founder baseline; PM только при отдельном operational grant. |
-| `project.role.assign` | PROJECT | — | AUTO | EXPLICIT | EXPLICIT | — | — | — | — | — | Назначение Project roles; Founder composition только коллективной процедурой. |
+| `project.participant.manage` | PROJECT | — | AUTO | EXPLICIT | AUTO | — | — | — | — | — | Founder baseline; PM только при отдельном operational grant. |
+| `project.role.assign` | PROJECT | — | AUTO | EXPLICIT | AUTO | — | — | — | — | — | Назначение Project roles; Founder composition только коллективной процедурой. |
 | `agreement.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | — | Создание draft Agreement; PM — только explicit grant. |
 | `agreement.edit_draft` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | — | Только draft; не подтверждает Agreement за стороны. |
 | `agreement.publish_version` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | — | Публикация версии не заменяет consent сторон. |
@@ -120,14 +120,18 @@
 
 | Assigning role | Allowed target ProjectRole codes |
 |---|---||----------------
-| FOUNDER | PROJECT_MANAGER, CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT |
+| FOUNDER | PROJECT_MANAGER, PROJECT_ADMIN, CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT |
 | PROJECT_MANAGER | CONTRIBUTOR, REVIEWER, OBSERVER, CONSULTANT |
 | REVIEWER / CONTRIBUTOR / OBSERVER / CONSULTANT | none |
 
-FOUNDER нельзя назначить/отозвать обычной role assignment command; изменение состава Founder — только collective ProjectDecision. Self-assignment запрещён. Target должен быть active ProjectParticipant того же Project.
+FOUNDER и PROJECT_ADMIN нельзя назначить/отозвать обычной role assignment command; изменение состава Founder — только collective ProjectDecision. Self-assignment запрещён. Target должен быть active ProjectParticipant того же Project.
 
 ### 6.2. Reviewer assignment
 Reviewer назначается на конкретную WorkLogCorrection, не на весь Project. Хранится отдельная assignment history entity; максимум одно active assignment. Назначение выполняется Founder/PM через contribution.review.work + ASSIGN_REVIEWER guard. Reviewer должен иметь active ProjectRole REVIEWER и active ProjectParticipant. CO-02 проверяется при назначении и каждом item decision. Reassignment атомарно закрывает прежнее назначение и создаёт новое.
 
 ### 6.3. Delegation transferability
 Единственный transferable permission: contribution_input.create_for_other. Все остальные permission codes non-transferable. Делегатор обязан иметь исходный grant напрямую; delegated grant нельзя передавать дальше. Scope и срок не расширяются.
+
+### 6.4. Project onboarding permissions
+
+Founder и Project Admin имеют approved AUTO grants на `project.view`, `project.participant.manage` и `project.role.assign`. Project Admin может управлять приглашениями и участниками и назначать только разрешённые нижестоящие роли; он не может назначать Founder или другого Project Admin. Project Manager остаётся operational-only и не получает onboarding полномочий. Решение: `FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21`.
