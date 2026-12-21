@@ -16,7 +16,8 @@
     "command_policy": "CommandEndpoint authorization, lock and transaction pipeline",
     "output_policy": "strict allowlisted DTO; no generic ReadModel serialization",
     "error_policy": "FORBIDDEN, INVALID_REQUEST, STATE_CONFLICT; all other failures INTERNAL_ERROR",
-    "approval_gate": "A tool can move to approved only after input schema, output DTO, ACL tests, cross-project tests and actual Core endpoint integration are verified."
+    "approval_gate": "A tool can move to approved only after input schema, output DTO, ACL tests, cross-project tests and actual Core endpoint integration are verified.",
+    "dto_contracts": "CI-only candidate DTOs are defined in tools/mcp_server/operation_dto_contracts.py; this does not register or approve any production tool."
   },
   "counts": {
     "operations": 24,
@@ -35,14 +36,15 @@
       "subject_scope": "own_participant",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.contribution_input.verify",
@@ -53,14 +55,15 @@
       "subject_scope": "project",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.acceptance.decide",
@@ -71,14 +74,15 @@
       "subject_scope": "project",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.contribution.recognize",
@@ -89,14 +93,15 @@
       "subject_scope": "project",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.valuation.create",
@@ -107,14 +112,15 @@
       "subject_scope": "project",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.evidence.attach_own",
@@ -125,14 +131,15 @@
       "subject_scope": "own_participant",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.evidence.upload.register",
@@ -143,14 +150,16 @@
       "subject_scope": "project",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "blocked_server_created_upload_receipt",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "UploadReceipt is a server-created capability; no client-supplied receipt schema is permitted"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.measurement.evidence.attach",
@@ -161,14 +170,15 @@
       "subject_scope": "project",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.ledger.adjust",
@@ -179,14 +189,15 @@
       "subject_scope": "project",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.contribution_input.list_own",
@@ -197,14 +208,15 @@
       "visibility": "own_participant",
       "input_contract": "project_id + operation-specific filters",
       "output_contract": "minimized operation-specific ReadModel DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded minimized ReadModel DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.contribution_input.list_project",
@@ -215,14 +227,15 @@
       "visibility": "project",
       "input_contract": "project_id + operation-specific filters",
       "output_contract": "minimized operation-specific ReadModel DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded minimized ReadModel DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.review.list_project",
@@ -233,14 +246,15 @@
       "visibility": "project",
       "input_contract": "project_id + operation-specific filters",
       "output_contract": "minimized operation-specific ReadModel DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded minimized ReadModel DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.measurement.list_project",
@@ -251,14 +265,15 @@
       "visibility": "project",
       "input_contract": "project_id + operation-specific filters",
       "output_contract": "minimized operation-specific ReadModel DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded minimized ReadModel DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.contribution.list_project",
@@ -269,14 +284,15 @@
       "visibility": "project",
       "input_contract": "project_id + operation-specific filters",
       "output_contract": "minimized operation-specific ReadModel DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded minimized ReadModel DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.ledger.list_own",
@@ -287,14 +303,15 @@
       "visibility": "own_participant",
       "input_contract": "project_id + operation-specific filters",
       "output_contract": "minimized operation-specific ReadModel DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded minimized ReadModel DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.ledger.list_project",
@@ -305,14 +322,15 @@
       "visibility": "project",
       "input_contract": "project_id + operation-specific filters",
       "output_contract": "minimized operation-specific ReadModel DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded minimized ReadModel DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.ledger.balance_own",
@@ -323,14 +341,15 @@
       "visibility": "own_participant",
       "input_contract": "project_id + operation-specific filters",
       "output_contract": "minimized operation-specific ReadModel DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded minimized ReadModel DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.ledger.balance_project",
@@ -341,14 +360,15 @@
       "visibility": "project",
       "input_contract": "project_id + operation-specific filters",
       "output_contract": "minimized operation-specific ReadModel DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded minimized ReadModel DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.agreement.create",
@@ -359,14 +379,15 @@
       "subject_scope": "project",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.agreement.party.add",
@@ -377,14 +398,15 @@
       "subject_scope": "project",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.agreement.party.remove",
@@ -395,14 +417,15 @@
       "subject_scope": "project",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.agreement.version.create_draft",
@@ -413,14 +436,15 @@
       "subject_scope": "project",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.project.decision.create",
@@ -431,14 +455,15 @@
       "subject_scope": "project",
       "input_contract": "project_id + operation-specific payload",
       "output_contract": "operation-specific bounded result DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded public result DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
     {
       "tool_name": "clm.project.decision.list",
@@ -449,14 +474,15 @@
       "visibility": "project",
       "input_contract": "project_id + operation-specific filters",
       "output_contract": "minimized operation-specific ReadModel DTO",
-      "input_schema_status": "not_translated_to_mcp_dto",
-      "output_schema_status": "not_approved_as_public_dto",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
       "exposure": "blocked",
       "blockers": [
-        "operation-specific strict input schema not approved",
-        "bounded minimized ReadModel DTO not approved",
-        "production application composition and provider-backed identity mapping not implemented"
-      ]
+        "production application composition and provider-backed identity mapping not implemented",
+        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
+        "public output encoding, field visibility and bounded error behavior require operation-level review"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     }
   ]
 }

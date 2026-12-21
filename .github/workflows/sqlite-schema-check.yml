@@ -172,6 +172,8 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_operation_inventory -v
       - name: Validate deny-by-default MCP tool catalog
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_tool_catalog -v
+      - name: Validate strict DTO contracts for 24 catalogued MCP operations
+        run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_operation_dto_contracts -v
       - name: Validate CLM application architecture readiness inventory
         run: PYTHONPATH=. python3 -m unittest tests.application_architecture_inventory_contract_test -v
       - name: Validate domain repository ports and application runtime composition

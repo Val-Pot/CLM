@@ -6,12 +6,20 @@ on:
     paths:
       - 'tools/command_layer/**'
       - 'tests/command_layer/**'
+      - 'tools/mcp_server/**'
+      - 'tests/mcp/**'
+      - 'docs/mcp_tool_catalog.v1.json'
+      - 'docs/mcp_operation_inventory.json'
       - '.github/workflows/python-command-layer-ci.yml'
       - 'docs/sqlite-audit/CLM_COMMAND_LAYER_CI_HARNESS_2026-12-19.md'
   pull_request:
     paths:
       - 'tools/command_layer/**'
       - 'tests/command_layer/**'
+      - 'tools/mcp_server/**'
+      - 'tests/mcp/**'
+      - 'docs/mcp_tool_catalog.v1.json'
+      - 'docs/mcp_operation_inventory.json'
       - '.github/workflows/python-command-layer-ci.yml'
       - 'docs/sqlite-audit/CLM_COMMAND_LAYER_CI_HARNESS_2026-12-19.md'
   workflow_dispatch:
@@ -26,6 +34,6 @@ jobs:
         with:
           python-version: '3.12'
       - name: Compile Python sources
-        run: python -m compileall -q tools/command_layer tests/command_layer
+        run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp
       - name: Run Command Layer orchestration contract tests
         run: python -m unittest discover -s tests/command_layer -p 'test_*.py' -v

@@ -58,15 +58,23 @@ class MCPToolCatalogTests(unittest.TestCase):
         self.assertEqual(self.catalog["counts"]["blocked"], 24)
         for item in self.catalog["operations"]:
             self.assertEqual(item["exposure"], "blocked", item["operation"])
-            self.assertEqual(
-                item["input_schema_status"], "not_translated_to_mcp_dto",
+            self.assertIn(
+                item["input_schema_status"],
+                {"ci_candidate_defined_not_approved", "blocked_server_created_upload_receipt"},
                 item["operation"],
             )
             self.assertEqual(
-                item["output_schema_status"], "not_approved_as_public_dto",
+                item["output_schema_status"], "ci_candidate_defined_not_approved",
                 item["operation"],
+            )
+            self.assertEqual(
+                item["dto_contract_ref"], "tools/mcp_server/operation_dto_contracts.py",
             )
             self.assertGreaterEqual(len(item["blockers"]), 2)
+        self.assertIn("CI-only candidate DTOs", self.catalog["policy"]["dto_contracts"])
+        upload = next(x for x in self.catalog["operations"]
+                      if x["operation"] == "evidence.upload.register")
+        self.assertIn("server-created capability", " ".join(upload["blockers"]))
 
     def test_actor_acl_and_output_boundaries_are_explicit(self):
         policy = self.catalog["policy"]
