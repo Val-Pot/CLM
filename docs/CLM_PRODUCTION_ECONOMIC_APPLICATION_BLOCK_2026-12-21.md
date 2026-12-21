@@ -175,25 +175,30 @@ allow-list are intentionally outstanding. Full E2E execution through the new
 production composition and the complete CI result remain release gates, not
 assumed successes.
 
-## E2 ACL catalogue registration update
+## E2 ACL extension registration
 
-The economic command handlers use 15 permission codes that were absent from
-the authoritative ACL permission catalogue. Those codes are now registered
-with Project scope and candidate Founder/Contributor role mappings. The update
-adds 17 candidate mapping rows and changes `pending_mapping_count` from 159
-to 176. The approved-grant inventory is unchanged: only the pre-existing
-`evidence.view / CONTRIBUTOR / OWN` grant remains approved.
+The canonical ACL manifest and its 58-permission seed matrix remain unchanged.
+The economic command layer needs 15 additional operation permission codes,
+which are held in a separate versioned extension:
+`config/acl/economic-application-acl-extension.v1.json`.
 
-A regression test runs every candidate economic mapping through
-`ApprovedRolePermissionResolver` with otherwise-active user, participant and
-role assignment facts and asserts that none resolves to an authorization grant.
-This verifies that catalogue registration does not silently grant access.
+The extension contains 17 role-mapping rows, all explicitly marked
+`candidate`, and declares `effective_authorization=false`. Its schema is
+`config/acl/economic-application-acl-extension.schema.json`. The extension
+targets canonical ACL manifest version `1.0.0`; the loader rejects a version
+mismatch, duplicate permission codes, non-Project scope and any non-candidate
+grant.
 
-E2 is now structurally registered and fail-closed, but role policy approval,
-query integration with an approved authorization policy, and production
-identity/database adapters remain outside this implementation. No economic
-permission is approved by this change.
+`tools/command_layer/economic_acl.py` composes the base manifest and extension
+in memory for permission-catalog lookup and ApprovedRolePermissionResolver.
+The approved-grant register remains exactly the pre-existing
+`evidence.view / CONTRIBUTOR / OWN` grant. Candidate extension rows are
+registered for validation but remain non-authorizing. Existing ACL seed-matrix
+counts and validator expectations are not modified.
 
+Regression tests exercise every economic command mapping through the combined
+resolver using otherwise-active identity and role-assignment facts, and assert
+that no candidate mapping resolves to authorization.
 ## Production-boundary E2E coverage
 
 The existing full contract scenario has been moved behind the new economic
@@ -217,3 +222,12 @@ The scenario covers:
 This is a CI SQLite integration test. Its injected authorization resolver is a
 test fixture; it does not approve candidate production ACL grants or validate a
 real external identity provider.
+
+## E2 implementation boundary after ACL extension
+
+The 15 economic permission codes are now registered through a separate
+extension without changing the canonical 58-code ACL baseline. The 17 proposed
+role mappings remain candidates. The full contract E2E test now traverses the
+authenticated production MCP composition with explicitly enabled test
+allow-lists and a CI-only authorization resolver. It does not approve production
+role grants or validate a real identity provider.
