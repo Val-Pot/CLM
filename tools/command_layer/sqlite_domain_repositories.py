@@ -1354,9 +1354,9 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
             FROM contribution_inputs ci
             JOIN work_logs wl ON wl.project_id=ci.project_id AND wl.contribution_input_id=ci.contribution_input_id
             JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
-            JOIN agreements a ON a.project_id=wi.project_id AND a.agreement_id=?
-            JOIN agreement_versions av ON av.agreement_version_id=a.current_version_id
-            WHERE ci.project_id=? AND ci.contribution_input_id=? AND av.status='PUBLISHED'
+            JOIN work_item_agreements wia ON wia.work_item_id=wi.work_item_id
+            JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id
+            WHERE av.agreement_id=? AND ci.project_id=? AND ci.contribution_input_id=? AND av.status='PUBLISHED'
             LIMIT 1""",(agreement_id,project_id,input_id))
 
     def get_active_contract_work_reviewer_assignment(self, project_id: bytes, agreement_id: bytes, input_id: bytes, reviewer_participant_id: bytes) -> Any:
@@ -1758,6 +1758,8 @@ class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
 
 class SQLiteReadReviewRepository(_ReadBase):
     list_project_reviews = SQLiteReviewRepository.list_project_reviews
+    get_active_reviewer_participant = SQLiteReviewRepository.get_active_reviewer_participant
+    list_active_contract_work_reviewer_assignments = SQLiteReviewRepository.list_active_contract_work_reviewer_assignments
     list_active_contract_work_reviewer_assignments = SQLiteReviewRepository.list_active_contract_work_reviewer_assignments
 
 
