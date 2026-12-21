@@ -43,7 +43,6 @@ class InvitationClaimASGI:
 
     async def __call__(self, scope, receive, send):
         if scope.get("type") != "http":
-            await _response(send, 404, {"error": "not_found"})
             return
         path = scope.get("path")
         method = scope.get("method", "GET").upper()
