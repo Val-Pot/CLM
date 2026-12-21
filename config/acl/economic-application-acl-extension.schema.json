@@ -11,7 +11,8 @@
     "parent_manifest_version",
     "status",
     "effective_authorization",
-    "permissions"
+    "permissions",
+    "object_scoped_delegation_permissions"
   ],
   "properties": {
     "$schema": {
@@ -39,8 +40,8 @@
     },
     "permissions": {
       "type": "array",
-      "minItems": 15,
-      "maxItems": 15,
+      "minItems": 16,
+      "maxItems": 16,
       "uniqueItems": true,
       "items": {
         "type": "object",
@@ -93,6 +94,15 @@
             }
           }
         }
+      }
+    },
+    "object_scoped_delegation_permissions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "WORK_ITEM"
+        ]
       }
     }
   }
