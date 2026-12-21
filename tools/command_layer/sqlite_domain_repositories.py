@@ -382,6 +382,17 @@ class SQLiteEvidenceRepository(_WriteBase, EvidenceRepository):
 class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
     """SQLite CI implementation of the Agreement draft domain port."""
 
+    def get_actor_party_query_access(self, project_id: bytes, agreement_id: bytes, user_id: bytes) -> Any:
+        return self._one(
+            """SELECT u.status,pp.status,pp.user_id,pp.project_id,ap.party_role
+               FROM agreement_parties ap
+               JOIN project_participants pp ON pp.project_participant_id=ap.project_participant_id
+               JOIN users u ON u.user_id=pp.user_id
+               WHERE ap.project_id=? AND ap.agreement_id=? AND pp.user_id=?
+                 AND pp.status='ACTIVE' AND pp.left_at IS NULL""",
+            (project_id, agreement_id, user_id),
+        )
+
     def get_actor_party(self, project_id: bytes, agreement_id: bytes, user_id: bytes) -> Any:
         rows = self._all(
             """SELECT ap.agreement_party_id,ap.party_role,pp.project_participant_id
@@ -984,6 +995,7 @@ class SQLiteAuditRepository(_WriteBase, AuditRepository):
 class SQLiteReadAgreementRepository(_ReadBase):
     """Read-only Agreement repository view; no mutation methods are exposed."""
 
+    get_actor_party_query_access = SQLiteAgreementRepository.get_actor_party_query_access
     get_actor_party = SQLiteAgreementRepository.get_actor_party
     get_version_for_lifecycle = SQLiteAgreementRepository.get_version_for_lifecycle
     get_version_confirmation = SQLiteAgreementRepository.get_version_confirmation
@@ -1522,6 +1534,7 @@ class SQLiteLockRepository(_WriteBase, LockRepository):
 
 
 class SQLiteReadWorkRepository(_ReadBase, WorkReadRepository):
+    count_open_work_items = SQLiteWorkRepository.count_open_work_items
     get_work_item_for_agreement = SQLiteWorkRepository.get_work_item_for_agreement
     get_work_item_completion_counts = SQLiteWorkRepository.get_work_item_completion_counts
     get_input_for_work_log = SQLiteWorkRepository.get_input_for_work_log
@@ -1600,6 +1613,18 @@ class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
             (project_id, measurement_id),
         )
 
+    def list_project_measurements(self, project_id: bytes, filters: Any) -> tuple[Any, ...]:
+        if filters:
+            raise CommandError("INVALID_REQUEST", "unsupported Measurement query filters")
+        return tuple(self._all(
+            """SELECT m.measurement_record_id,m.contribution_input_id,m.method_version_id,
+                      m.measured_value,m.unit,m.measured_at,m.recorded_at,m.status,
+                      m.created_by_user_id,m.supersedes_measurement_record_id
+               FROM measurement_records m WHERE m.project_id=?
+               ORDER BY m.recorded_at,m.measurement_record_id""",
+            (project_id,),
+        ))
+
 
 class _ReadMeasurementRepository(_ReadBase, MeasurementReadRepository):
     def get_measurement_in_project(self, project_id: bytes, measurement_id: bytes) -> Any:
@@ -1608,6 +1633,8 @@ class _ReadMeasurementRepository(_ReadBase, MeasurementReadRepository):
                WHERE project_id=? AND measurement_record_id=?""",
             (project_id, measurement_id),
         )
+
+    list_project_measurements = SQLiteMeasurementRepository.list_project_measurements
 
 
 class SQLiteDomainRepositoryBundleFactory:

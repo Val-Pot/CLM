@@ -222,4 +222,9 @@ The SQLite CI contract lifecycle now routes CompensationObligation creation and 
 
 Agreement closure now obtains obligation facts, unfinished WorkItem count, unpaid Settlement count and unresolved Allocation count through repositories, then applies the existing domain closure invariant before the Agreement status transition. Agreement compensation and Settlement list projections also use read repositories. The shared Project transaction and audit writer remain the command boundary; no provider I/O is introduced.
 
-The remaining direct SQL in this contract module is confined to the query-access authorization callback. The wider Command Layer audit still has a ProjectDecision mutation adapter and one Measurement read projection to move behind ports. This is still SQLite CI reference work only; no MySQL DDL, migrations or production concurrency claims are made.
+The query-access authorization callback now resolves AgreementParty access through AgreementReadRepository, and the Measurement read projection uses MeasurementReadRepository. The contract lifecycle application module no longer issues SQL directly. The wider Command Layer audit still has a ProjectDecision mutation adapter to move behind ports. This is still SQLite CI reference work only; no MySQL DDL, migrations or production concurrency claims are made.
+
+
+## 16. Contract query-access and Measurement read projection — 2026-12-21
+
+AgreementParty query access now uses AgreementReadRepository, including active User and ProjectParticipant state; the contract query callback no longer reads tables directly. Project Measurement listing now uses MeasurementReadRepository and retains the same bounded Project-scoped read model. Together with the prior command migration, the contract lifecycle application and its four read projections now delegate persistence to domain repositories; the remaining identified SQL-backed Command Layer vertical is ProjectDecision mutation.

@@ -344,6 +344,7 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             self.assertIsInstance(bundle.contribution_inputs, ContributionInputReadRepository)
             self.assertIsInstance(bundle.evidence, EvidenceReadRepository)
             self.assertIsInstance(bundle.measurements, MeasurementReadRepository)
+            self.assertEqual(bundle.measurements.list_project_measurements(self.project, {}), ())
             self.assertIsInstance(bundle.work, WorkReadRepository)
             self.assertIsInstance(bundle.project_income, ProjectIncomeReadRepository)
             self.assertIsInstance(bundle.compensation, CompensationReadRepository)
