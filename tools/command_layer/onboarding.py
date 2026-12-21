@@ -253,7 +253,7 @@ class SQLiteProjectOnboardingService:
             uow = UnitOfWorkAccess(transaction)
             invitation = uow.execute(
                 """SELECT i.invitation_id,i.project_id,i.target_role_code,i.status,
-                          i.expires_at,p.workspace_id,i.created_by_user_id
+                          i.expires_at,p.workspace_id,i.created_by_user_id,p.status
                      FROM project_invitations i
                      JOIN projects p ON p.project_id=i.project_id
                     WHERE i.token_hash=?""",
@@ -261,9 +261,11 @@ class SQLiteProjectOnboardingService:
             ).fetchall()
             if len(invitation) != 1:
                 raise CommandError("NOT_FOUND", "valid invitation was not found")
-            invitation_id, project_id, role_code, status, expires_at, workspace_id, inviter_id = invitation[0]
+            invitation_id, project_id, role_code, status, expires_at, workspace_id, inviter_id, project_status = invitation[0]
             if status != "PENDING":
                 raise CommandError("STATE_CONFLICT", "invitation is no longer pending")
+            if project_status not in {"FORMING", "ACTIVE"}:
+                raise CommandError("STATE_CONFLICT", "Project is not accepting new participants")
             if expires_at <= now:
                 raise CommandError("STATE_CONFLICT", "invitation has expired")
             role = uow.execute(
@@ -440,6 +442,8 @@ class SQLiteProjectOnboardingService:
                 raise CommandError("NOT_FOUND", "active Project participant was not found")
             if any(row[1] == "FOUNDER" for row in target):
                 raise CommandError("FORBIDDEN", "Founder membership cannot be removed by ordinary participant administration")
+            if any(row[1] == "PROJECT_ADMIN" for row in target) and "FOUNDER" not in auth_state.get("roles", set()):
+                raise CommandError("FORBIDDEN", "only Founder may remove a Project Admin")
             now = self._now()
             context.unit_of_work.execute(
                 """UPDATE project_role_assignments SET valid_to=?
