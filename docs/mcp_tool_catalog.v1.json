@@ -17,7 +17,8 @@
     "output_policy": "strict allowlisted DTO; no generic ReadModel serialization",
     "error_policy": "FORBIDDEN, INVALID_REQUEST, STATE_CONFLICT; all other failures INTERNAL_ERROR",
     "approval_gate": "A tool can move to approved only after input schema, output DTO, ACL tests, cross-project tests and actual Core endpoint integration are verified.",
-    "dto_contracts": "CI-only candidate DTOs are defined in tools/mcp_server/operation_dto_contracts.py; this does not register or approve any production tool."
+    "dto_contracts": "CI-only candidate DTOs are defined in tools/mcp_server/operation_dto_contracts.py; this does not register or approve any production tool.",
+    "ci_adapter": "A fixed CI-only MCP adapter registers 23 operations through the named CommandEndpoint/QueryEndpoint surfaces; evidence.upload.register remains withheld. This is not production runtime approval."
   },
   "counts": {
     "operations": 24,
@@ -41,8 +42,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -60,8 +61,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -79,8 +80,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -98,8 +99,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -117,8 +118,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -136,8 +137,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -155,9 +156,10 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "UploadReceipt is a server-created capability; no client-supplied receipt schema is permitted"
+        "UploadReceipt is a server-created capability; no client-supplied receipt schema is permitted",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete",
+        "No public MCP tool is registered for this operation until a server-side staged-upload capability resolver exists"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -175,8 +177,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -194,8 +196,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -213,8 +215,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -232,8 +234,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -251,8 +253,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -270,8 +272,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -289,8 +291,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -308,8 +310,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -327,8 +329,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -346,8 +348,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -365,8 +367,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -384,8 +386,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -403,8 +405,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -422,8 +424,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -441,8 +443,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -460,8 +462,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -479,8 +481,8 @@
       "exposure": "blocked",
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
-        "CI DTO candidate is not yet bound to a reviewed MCP-to-Core adapter and operation-level security tests",
-        "public output encoding, field visibility and bounded error behavior require operation-level review"
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     }
