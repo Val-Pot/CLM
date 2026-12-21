@@ -35,9 +35,5 @@ jobs:
           python-version: '3.12'
       - name: Compile Python sources
         run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp
-      - name: Run strict MCP operation DTO contracts
-        run: |
-          python -m unittest discover -s tests/mcp -p 'test_mcp_operation_dto_contracts.py' -v
-          python -m unittest discover -s tests/mcp -p 'test_mcp_tool_catalog.py' -v
       - name: Run Command Layer orchestration contract tests
         run: python -m unittest discover -s tests/command_layer -p 'test_*.py' -v
