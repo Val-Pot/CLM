@@ -145,17 +145,17 @@ class AgreementDraftVersionInput(StrictDTO):
     agreement_id: UUID7
     agreement_version_id: UUID7
     valid_from: Annotated[str, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}$")]
-    valid_to: Annotated[str | None, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}$")] = None
+    valid_to: Annotated[str | None, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}$")]
     raw_agreed_text: Annotated[str, Field(min_length=1, max_length=20000)]
     parameterized_agreed_text: Annotated[str, Field(min_length=1, max_length=20000)]
-    change_reason: Annotated[str | None, Field(max_length=2000)] = None
+    change_reason: Annotated[str | None, Field(max_length=2000)]
 
 
 class ProjectDecisionCreateInput(StrictDTO):
     decision_id: UUID7
     title: Annotated[str, Field(min_length=1, max_length=200)]
     decision_text: Annotated[str, Field(min_length=1, max_length=20000)]
-    rationale: Annotated[str | None, Field(max_length=4000)] = None
+    rationale: Annotated[str | None, Field(max_length=4000)]
     participants: list[UUID7] = Field(min_length=1, max_length=200)
 
 
