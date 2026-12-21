@@ -771,6 +771,12 @@ def _contract_query_access(read_only_session_factory, actor, project_id, filters
                 participant[4], now,
             )
         }
+        reviewer = repositories.reviews.get_active_reviewer_participant(
+            project_id, actor.actor_user_id,
+        ) if "REVIEWER" in roles and query_name == "contract.work.list" else None
+        reviewer_assignments = repositories.reviews.list_active_contract_work_reviewer_assignments(
+            project_id, agreement_id, reviewer[0], now,
+        ) if reviewer is not None else ()
     party_role = party[4] if party is not None else None
     if party_role in ("FOUNDER", "EXECUTOR"):
         allowed = True
@@ -781,11 +787,7 @@ def _contract_query_access(read_only_session_factory, actor, project_id, filters
     elif "OBSERVER" in roles and query_name == "contract.agreement.summary":
         allowed = True
     elif "REVIEWER" in roles and query_name == "contract.work.list":
-        reviewer = repositories.reviews.get_active_reviewer_participant(project_id, actor.actor_user_id)
-        assignments = repositories.reviews.list_active_contract_work_reviewer_assignments(
-            project_id, agreement_id, reviewer[0], now,
-        ) if reviewer is not None else ()
-        allowed = bool(assignments)
+        allowed = bool(reviewer_assignments)
     else:
         # Consultant access remains fail-closed until object-scoped delegation exists.
         allowed = False
