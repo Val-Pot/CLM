@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+import json
+import math
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -32,6 +34,47 @@ class EmptyFilters(StrictDTO):
     """Current CI query handlers accept no client-supplied filters."""
 
 
+def _validate_bounded_json_object(value):
+    if not isinstance(value, dict) or len(value) > 100:
+        raise ValueError("parameters must be an object with at most 100 properties")
+    budget = [0]
+
+    def visit(node, depth):
+        budget[0] += 1
+        if budget[0] > 500 or depth > 6:
+            raise ValueError("parameters exceed the JSON depth or node limit")
+        if node is None or isinstance(node, (bool, int)):
+            return
+        if isinstance(node, float):
+            if not math.isfinite(node):
+                raise ValueError("parameters cannot contain non-finite numbers")
+            return
+        if isinstance(node, str):
+            if len(node) > 4000:
+                raise ValueError("parameter strings are limited to 4000 characters")
+            return
+        if isinstance(node, list):
+            if len(node) > 100:
+                raise ValueError("parameter arrays are limited to 100 items")
+            for item in node:
+                visit(item, depth + 1)
+            return
+        if isinstance(node, dict):
+            if len(node) > 100:
+                raise ValueError("nested parameter objects are limited to 100 properties")
+            for key, item in node.items():
+                if not isinstance(key, str) or len(key) > 128:
+                    raise ValueError("parameter keys must be strings of at most 128 characters")
+                visit(item, depth + 1)
+            return
+        raise ValueError("parameters must contain JSON values only")
+
+    visit(value, 0)
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    if len(encoded.encode("utf-8")) > 32768:
+        raise ValueError("parameters exceed the 32 KiB serialized limit")
+
+
 class InputValueDTO(StrictDTO):
     value: DecimalText
     value_role: ShortText
@@ -53,6 +96,11 @@ class ContributionInputCreateOwnInput(StrictDTO):
     parameters: dict[str, object] = Field(default_factory=dict, max_length=100)
     values: list[InputValueDTO] = Field(default_factory=list, max_length=100)
 
+    @model_validator(mode="after")
+    def bounded_parameters(self):
+        _validate_bounded_json_object(self.parameters)
+        return self
+
 
 class VerificationInput(StrictDTO):
     contribution_input_id: UUID7
@@ -67,6 +115,11 @@ class AcceptanceInput(StrictDTO):
     comment: Annotated[str | None, Field(max_length=2000)] = None
     supersedes_record_id: UUID7 | None = None
     parameters: dict[str, object] = Field(default_factory=dict, max_length=100)
+
+    @model_validator(mode="after")
+    def bounded_parameters(self):
+        _validate_bounded_json_object(self.parameters)
+        return self
 
 
 class RecognitionSourceInput(StrictDTO):
