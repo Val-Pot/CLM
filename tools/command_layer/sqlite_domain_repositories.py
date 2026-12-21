@@ -274,6 +274,25 @@ class SQLiteReadProjectDecisionRepository(_ReadBase, ProjectDecisionReadReposito
 
 
 class SQLiteMembershipRepository(_WriteBase, MembershipRepository):
+    def get_query_membership_facts(self, project_id: bytes, user_id: bytes) -> Any:
+        return self._one(
+            """SELECT u.status,pp.status,pp.user_id,pp.project_id,pp.project_participant_id
+                 FROM project_participants pp JOIN users u ON u.user_id=pp.user_id
+                WHERE pp.project_id=? AND pp.user_id=? AND pp.status='ACTIVE'
+                  AND pp.left_at IS NULL""",
+            (project_id, user_id),
+        )
+
+    def list_active_project_roles(self, participant_id: bytes, now: str) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT pr.code FROM project_role_assignments pra
+                 JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
+                WHERE pra.project_participant_id=?
+                  AND pra.valid_from<=? AND (pra.valid_to IS NULL OR pra.valid_to>?)
+                ORDER BY pr.code""",
+            (participant_id, now, now),
+        ))
+
     def get_active_participant(self, project_id: bytes, user_id: bytes) -> Any:
         return self._one(
             """SELECT project_participant_id,project_id,user_id,status,joined_at,left_at
@@ -1889,6 +1908,8 @@ class _ReadProjectRepository(_ReadBase):
 
 
 class _ReadMembershipRepository(_ReadBase):
+    get_query_membership_facts = SQLiteMembershipRepository.get_query_membership_facts
+    list_active_project_roles = SQLiteMembershipRepository.list_active_project_roles
     get_active_participant = SQLiteMembershipRepository.get_active_participant
     get_participant = SQLiteMembershipRepository.get_participant
     is_active_member = SQLiteMembershipRepository.is_active_member
