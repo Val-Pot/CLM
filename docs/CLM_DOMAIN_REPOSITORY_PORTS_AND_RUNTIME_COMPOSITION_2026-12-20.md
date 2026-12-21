@@ -260,3 +260,13 @@ The authorization adapter composes that repository with the current direct-permi
 The write repository bundle exposes the transaction-bound DelegationRepository. Runtime boundary contracts now include `delegation_policy.py` in the SQL-free application/policy audit and require the Delegation port in the port catalogue. Existing policy checks are unchanged: transferable permission allow-list, no self-delegation, no subdelegation, no scope widening, active participant/delegate, direct source permission and validity interval on every use.
 
 This is SQLite CI reference work only. It does not add Delegation create/revoke/list commands, decide the unresolved Delegation query visibility policy, approve ACL role grants, or establish production concurrency behavior. No MySQL work is included.
+
+## 21. Delegation create/revoke command tranche — 2026-12-21
+
+The SQLite CI reference now composes `delegation.create` and `delegation.revoke` through the shared Command Layer and the transaction-scoped `DelegationRepository` port.
+
+Creation validates the active delegator ProjectParticipant, active delegate User, direct current source permission, manifest transferable-permission allow-list, no-self/no-subdelegation rules, exact Project/object scope and finite UTC validity interval. The new Delegation row and its AuditEvent are written inside the same command UnitOfWork. Revocation is a conditional ACTIVE → REVOKED transition that preserves the row; only the original delegator may revoke it. Repeated/stale revocation fails closed. Both commands require the fixed `delegation.manage` permission and the Project anchor lock.
+
+No `delegation.list` or `delegation.get` query was added: query visibility remains unresolved. The manifest's FOUNDER and PROJECT_MANAGER `delegation.manage` mappings remain candidate and were not approved or activated. Consequently the canonical SQLite authorization adapter continues to deny those candidate grants; application contract fixtures may inject an explicitly approved authorization result but do not alter the canonical ACL policy.
+
+The new repository tests cover active/inactive identity lookup, persisted creation, revocation, repeat-revoke conflict and row preservation. Audit atomicity is provided by the existing shared pipeline contract: audit append executes before the same UnitOfWork commits. This is SQLite CI reference work only; no production adapter, transport exposure, role-grant approval or MySQL work is included.
