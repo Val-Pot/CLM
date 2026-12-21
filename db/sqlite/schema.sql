@@ -155,6 +155,48 @@ CREATE TABLE IF NOT EXISTS project_role_assignments (
   CHECK (valid_to IS NULL OR valid_to > valid_from)
 );
 
+CREATE TABLE IF NOT EXISTS project_invitations (
+  invitation_id BLOB NOT NULL CHECK(typeof(invitation_id)='blob' AND length(invitation_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  token_hash BLOB NOT NULL CHECK(typeof(token_hash)='blob' AND length(token_hash)=32),
+  target_role_code TEXT COLLATE BINARY NOT NULL CHECK(length(target_role_code) BETWEEN 1 AND 64),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('PENDING','CLAIMED','REVOKED')),
+  expires_at TEXT NOT NULL CHECK(length(expires_at)=27 AND expires_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  claimed_at TEXT CHECK(claimed_at IS NULL OR (length(claimed_at)=27 AND claimed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z')),
+  claimed_by_user_id BLOB CHECK(claimed_by_user_id IS NULL OR (typeof(claimed_by_user_id)='blob' AND length(claimed_by_user_id)=16)),
+  revoked_at TEXT CHECK(revoked_at IS NULL OR (length(revoked_at)=27 AND revoked_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z')),
+  revoked_by_user_id BLOB CHECK(revoked_by_user_id IS NULL OR (typeof(revoked_by_user_id)='blob' AND length(revoked_by_user_id)=16)),
+  PRIMARY KEY(invitation_id),
+  UNIQUE(token_hash),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(claimed_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(revoked_by_user_id) REFERENCES users(user_id),
+  CHECK(expires_at>created_at),
+  CHECK(
+    (status='PENDING' AND claimed_at IS NULL AND claimed_by_user_id IS NULL AND revoked_at IS NULL AND revoked_by_user_id IS NULL)
+    OR
+    (status='CLAIMED' AND claimed_at IS NOT NULL AND claimed_by_user_id IS NOT NULL AND revoked_at IS NULL AND revoked_by_user_id IS NULL)
+    OR
+    (status='REVOKED' AND claimed_at IS NULL AND claimed_by_user_id IS NULL AND revoked_at IS NOT NULL AND revoked_by_user_id IS NOT NULL)
+  )
+);
+CREATE INDEX IF NOT EXISTS ix_project_invitations_project_status
+  ON project_invitations(project_id,status,expires_at);
+CREATE TRIGGER IF NOT EXISTS trg_project_invitations_no_delete
+BEFORE DELETE ON project_invitations
+BEGIN SELECT RAISE(ABORT,'project invitation history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_project_invitations_immutable_fields
+BEFORE UPDATE OF invitation_id,project_id,token_hash,target_role_code,expires_at,created_at,created_by_user_id
+ON project_invitations
+BEGIN SELECT RAISE(ABORT,'project invitation identity is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_project_invitations_one_way_lifecycle
+BEFORE UPDATE ON project_invitations
+WHEN NOT (OLD.status='PENDING' AND NEW.status IN ('CLAIMED','REVOKED'))
+BEGIN SELECT RAISE(ABORT,'project invitation lifecycle transition is invalid'); END;
+
 CREATE TABLE IF NOT EXISTS permissions (
   permission_id BLOB NOT NULL CHECK (permission_id IS NULL OR (typeof(permission_id)='blob' AND length(permission_id)=16)),
   code TEXT COLLATE BINARY NOT NULL CHECK (code IS NULL OR length(code)<=96) CHECK (code IS NULL OR code NOT GLOB '*[^ -~]*'),
