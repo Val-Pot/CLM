@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal
 import json
 from pathlib import Path
 from typing import Any
@@ -21,10 +22,14 @@ from .domain_ports import (
     EvidenceRepository, MeasurementRepository, MeasurementReadRepository,
     ReviewRepository, AgreementRepository, WorkRepository, WorkReadRepository,
     ContributionRepository, ValuationRepository, LedgerRepository,
+    ProjectIncomeRepository, ProjectIncomeReadRepository,
+    CompensationRepository, CompensationReadRepository,
+    SettlementRepository, SettlementReadRepository,
     AuditRepository, AuthorizationRepository, LockRepository,
     WriteRepositoryBundle, ReadRepositoryBundle, RepositoryBundleFactory,
 )
 from .persistence import UnitOfWork, ReadOnlySession
+from .sqlite_contract_economics import SQLiteContractEconomicsRepository
 from .core import CommandError
 from .sqlite_authorization_repository import SQLiteAuthorizationRepository
 
@@ -674,6 +679,17 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             (agreement_version_id, project_id, input_id),
         )
 
+    def count_open_work_items(self, project_id: bytes, agreement_id: bytes) -> int:
+        row = self._one(
+            """SELECT COUNT(*) FROM work_items wi
+               JOIN ci_work_item_agreements cia ON cia.work_item_id=wi.work_item_id
+               JOIN agreement_versions v ON v.agreement_version_id=cia.agreement_version_id
+               WHERE wi.project_id=? AND v.agreement_id=?
+                 AND wi.status NOT IN ('COMPLETED','CANCELLED')""",
+            (project_id, agreement_id),
+        )
+        return int(row[0])
+
     def get_work_item_in_project(self, project_id: bytes, work_item_id: bytes) -> Any:
         return self._one(
             "SELECT work_item_id,project_id,title,description,status FROM work_items WHERE project_id=? AND work_item_id=?",
@@ -745,6 +761,210 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
              record["input_id"],record["created_by_user_id"],record["started_at"],record.get("ended_at"),
              record.get("quantity"),record.get("unit"),record.get("description"),record["created_at"]),
         )
+
+
+class SQLiteProjectIncomeRepository(_WriteBase, ProjectIncomeRepository):
+    def __init__(self, uow: UnitOfWork):
+        super().__init__(uow)
+        self._economics = SQLiteContractEconomicsRepository(uow)
+
+    def record_income_event(self, record: Any) -> Any:
+        return self._economics.record_income_event(
+            event_id=record["id"], project_id=record["project_id"],
+            currency=record["currency"], income_amount=record["income_amount"],
+            eligible_expenses=record["eligible_expenses"], occurred_at=record["occurred_at"],
+            source_reference=record["source_reference"], actor_user_id=record["actor_user_id"],
+        )
+
+    def get_income_event_in_project(self, project_id: bytes, event_id: bytes) -> Any:
+        return self._one(
+            """SELECT income_event_id,project_id,currency,income_amount,eligible_expenses,
+                      occurred_at,source_reference,created_by_user_id
+               FROM ci_project_income_events WHERE project_id=? AND income_event_id=?""",
+            (project_id, event_id),
+        )
+
+    def list_income_events(self, project_id: bytes, filters: Any) -> tuple[Any, ...]:
+        if filters:
+            raise CommandError("INVALID_REQUEST", "unsupported ProjectIncome query filters")
+        return tuple(self._all(
+            """SELECT income_event_id,currency,income_amount,eligible_expenses,occurred_at,
+                      source_reference,created_by_user_id
+               FROM ci_project_income_events WHERE project_id=?
+               ORDER BY occurred_at,income_event_id LIMIT 200""",
+            (project_id,),
+        ))
+
+
+class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
+    def __init__(self, uow: UnitOfWork):
+        super().__init__(uow)
+        self._economics = SQLiteContractEconomicsRepository(uow)
+
+    def create_obligation(self, record: Any) -> Any:
+        return self._economics.create_obligation(
+            obligation_id=record["id"], project_id=record["project_id"],
+            agreement_version_id=record["agreement_version_id"],
+            executor_participant_id=record["executor_participant_id"],
+            currency=record["currency"], principal=record["principal"],
+        )
+
+    def add_obligation_source(self, record: Any) -> None:
+        self._write(
+            "INSERT INTO ci_obligation_sources(obligation_id,contribution_input_id) VALUES(?,?)",
+            (record["obligation_id"], record["input_id"]),
+        )
+
+    def get_obligation_in_project(self, project_id: bytes, obligation_id: bytes) -> Any:
+        return self._one(
+            """SELECT agreement_version_id,currency,principal,paid,executor_participant_id
+               FROM ci_compensation_obligations
+               WHERE project_id=? AND obligation_id=?""",
+            (project_id, obligation_id),
+        )
+
+    def list_agreement_obligations(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT o.obligation_id,o.currency,o.principal,o.paid
+               FROM ci_compensation_obligations o
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               WHERE o.project_id=? AND v.agreement_id=? ORDER BY o.obligation_id""",
+            (project_id, agreement_id),
+        ))
+
+    def list_obligation_closure_facts(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT o.obligation_id,o.agreement_version_id,o.project_id,
+                      o.executor_participant_id,o.currency,o.principal,o.paid
+               FROM ci_compensation_obligations o
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               WHERE o.project_id=? AND v.agreement_id=?""",
+            (project_id, agreement_id),
+        ))
+
+    def calculate_outstanding(self, project_id: bytes, obligation_id: bytes) -> Any:
+        if self.get_obligation_in_project(project_id, obligation_id) is None:
+            raise CommandError("NOT_FOUND", "compensation obligation was not found in this Project")
+        return self._economics.get_balance(obligation_id)
+
+
+class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
+    def __init__(self, uow: UnitOfWork):
+        super().__init__(uow)
+        self._economics = SQLiteContractEconomicsRepository(uow)
+
+    def create_allocation(self, record: Any) -> Any:
+        return self._economics.allocate_income_event(
+            allocation_id=record["id"], event_id=record["event_id"],
+            obligation_id=record["obligation_id"], rate=record["rate"],
+        )
+
+    def create_settlement(self, record: Any) -> Any:
+        return self._economics.create_settlement(
+            settlement_id=record["id"], allocation_id=record["allocation_id"],
+        )
+
+    def confirm_settlement(self, settlement_id: bytes, party_participant_id: bytes,
+                           actor_user_id: bytes, confirmed_at: str) -> Any:
+        row = self._one(
+            """SELECT ap.party_role FROM ci_settlements s
+               JOIN ci_compensation_obligations o ON o.obligation_id=s.obligation_id
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreement_parties ap ON ap.agreement_id=v.agreement_id
+                 AND ap.project_participant_id=?
+               WHERE s.settlement_id=?""",
+            (party_participant_id, settlement_id),
+        )
+        if row is None:
+            raise CommandError("FORBIDDEN", "Settlement confirmer must be a party to its Agreement")
+        return self._economics.confirm_settlement(
+            settlement_id=settlement_id, party_role=row[0],
+            actor_user_id=actor_user_id, confirmed_at=confirmed_at,
+        )
+
+    def get_allocation_in_project(self, project_id: bytes, allocation_id: bytes) -> Any:
+        return self._one(
+            """SELECT allocation_id,income_event_id,obligation_id,currency,amount
+               FROM ci_repayment_allocations WHERE project_id=? AND allocation_id=?""",
+            (project_id, allocation_id),
+        )
+
+    def get_settlement_in_project(self, project_id: bytes, settlement_id: bytes) -> Any:
+        return self._one(
+            """SELECT s.settlement_id,s.obligation_id,s.currency,s.amount,s.status,
+                      o.agreement_version_id
+               FROM ci_settlements s JOIN ci_compensation_obligations o
+                 ON o.obligation_id=s.obligation_id
+               WHERE o.project_id=? AND s.settlement_id=?""",
+            (project_id, settlement_id),
+        )
+
+    def list_agreement_settlements(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT s.settlement_id,s.currency,s.amount,s.status,
+                      EXISTS(SELECT 1 FROM ci_settlement_confirmations c
+                             WHERE c.settlement_id=s.settlement_id AND c.party_role='FOUNDER'),
+                      EXISTS(SELECT 1 FROM ci_settlement_confirmations c
+                             WHERE c.settlement_id=s.settlement_id AND c.party_role='EXECUTOR')
+               FROM ci_settlements s
+               JOIN ci_compensation_obligations o ON o.obligation_id=s.obligation_id
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               WHERE o.project_id=? AND v.agreement_id=?
+               ORDER BY s.settlement_id LIMIT 200""",
+            (project_id, agreement_id),
+        ))
+
+    def count_unpaid_agreement_settlements(self, project_id: bytes, agreement_id: bytes) -> int:
+        row = self._one(
+            """SELECT COUNT(*) FROM ci_settlements s
+               JOIN ci_compensation_obligations o ON o.obligation_id=s.obligation_id
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               WHERE o.project_id=? AND v.agreement_id=? AND s.status<>'PAID'""",
+            (project_id, agreement_id),
+        )
+        return int(row[0])
+
+    def count_unresolved_agreement_allocations(self, project_id: bytes, agreement_id: bytes) -> int:
+        row = self._one(
+            """SELECT COUNT(*) FROM ci_repayment_allocations a
+               JOIN ci_compensation_obligations o ON o.obligation_id=a.obligation_id
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               LEFT JOIN ci_settlements s ON s.allocation_id=a.allocation_id
+               WHERE o.project_id=? AND v.agreement_id=?
+                 AND (s.settlement_id IS NULL OR s.status<>'PAID')""",
+            (project_id, agreement_id),
+        )
+        return int(row[0])
+
+
+class SQLiteReadProjectIncomeRepository(_ReadBase, ProjectIncomeReadRepository):
+    get_income_event_in_project = SQLiteProjectIncomeRepository.get_income_event_in_project
+    list_income_events = SQLiteProjectIncomeRepository.list_income_events
+
+
+class SQLiteReadCompensationRepository(_ReadBase, CompensationReadRepository):
+    get_obligation_in_project = SQLiteCompensationRepository.get_obligation_in_project
+    list_agreement_obligations = SQLiteCompensationRepository.list_agreement_obligations
+    list_obligation_closure_facts = SQLiteCompensationRepository.list_obligation_closure_facts
+
+    def calculate_outstanding(self, project_id: bytes, obligation_id: bytes) -> Any:
+        row = self._one(
+            """SELECT principal,paid FROM ci_compensation_obligations
+               WHERE project_id=? AND obligation_id=?""",
+            (project_id, obligation_id),
+        )
+        if row is None:
+            raise CommandError("NOT_FOUND", "compensation obligation was not found in this Project")
+        principal, paid = Decimal(str(row[0])), Decimal(str(row[1]))
+        return {"principal": principal, "paid": paid, "outstanding": principal - paid}
+
+
+class SQLiteReadSettlementRepository(_ReadBase, SettlementReadRepository):
+    get_allocation_in_project = SQLiteSettlementRepository.get_allocation_in_project
+    get_settlement_in_project = SQLiteSettlementRepository.get_settlement_in_project
+    list_agreement_settlements = SQLiteSettlementRepository.list_agreement_settlements
+    count_unpaid_agreement_settlements = SQLiteSettlementRepository.count_unpaid_agreement_settlements
+    count_unresolved_agreement_allocations = SQLiteSettlementRepository.count_unresolved_agreement_allocations
 
 
 class SQLiteAuditRepository(_WriteBase, AuditRepository):
@@ -1323,6 +1543,9 @@ class SQLiteWriteRepositoryBundle:
         self.measurements = SQLiteMeasurementRepository(uow)
         self.agreements = SQLiteAgreementRepository(uow)
         self.work = SQLiteWorkRepository(uow)
+        self.project_income = SQLiteProjectIncomeRepository(uow)
+        self.compensation = SQLiteCompensationRepository(uow)
+        self.settlements = SQLiteSettlementRepository(uow)
         self.audit = SQLiteAuditRepository(uow)
         self.reviews = SQLiteReviewRepository(uow)
         self.contributions = SQLiteContributionRepository(uow)
@@ -1342,6 +1565,9 @@ class SQLiteReadRepositoryBundle:
         self.measurements = _ReadMeasurementRepository(session)
         self.agreements = SQLiteReadAgreementRepository(session)
         self.work = SQLiteReadWorkRepository(session)
+        self.project_income = SQLiteReadProjectIncomeRepository(session)
+        self.compensation = SQLiteReadCompensationRepository(session)
+        self.settlements = SQLiteReadSettlementRepository(session)
         self.reviews = SQLiteReadReviewRepository(session)
         self.contributions = SQLiteReadContributionRepository(session)
         self.valuations = SQLiteReadValuationRepository(session)

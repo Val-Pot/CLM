@@ -214,3 +214,12 @@ The SQLite CI reference now routes AgreementParty resolution, AgreementVersion l
 The SQLite write and read bundles now expose WorkRepository / WorkReadRepository. Agreement summary and WorkItem list queries use the read ports. The shared review/recognition handlers continue to own Verification, Acceptance and Contribution mutations; the contract layer only enforces Agreement-specific preconditions. Parent visibility for review commands now uses ContributionInputRepository.
 
 The composed contract lifecycle E2E suite remains the behavioral acceptance test for Founder/Executor consent, publication, WorkItem/WorkLog lifecycle, verification, acceptance and recognition. The remaining SQL-backed contract operations are the economic lifecycle (CompensationObligation, ProjectIncomeEvent, repayment Allocation, Settlement confirmation and Agreement closure) plus compensation/settlement read projections and the query-access adapter. These are the next migration block. SQLite CI only; no MySQL DDL or production concurrency claim.
+
+
+## 15. Contract economics and Settlement repository adoption — 2026-12-21
+
+The SQLite CI contract lifecycle now routes CompensationObligation creation and source binding, ProjectIncomeEvent registration, repayment Allocation, Settlement creation and bilateral confirmation, and Agreement closure checks through the ProjectIncomeRepository, CompensationRepository, SettlementRepository, AgreementRepository and WorkRepository ports. The existing SQLiteContractEconomicsRepository remains the CI persistence/economics adapter behind those ports; application handlers no longer instantiate it or issue SQL.
+
+Agreement closure now obtains obligation facts, unfinished WorkItem count, unpaid Settlement count and unresolved Allocation count through repositories, then applies the existing domain closure invariant before the Agreement status transition. Agreement compensation and Settlement list projections also use read repositories. The shared Project transaction and audit writer remain the command boundary; no provider I/O is introduced.
+
+The remaining direct SQL in this contract module is confined to the query-access authorization callback. The wider Command Layer audit still has a ProjectDecision mutation adapter and one Measurement read projection to move behind ports. This is still SQLite CI reference work only; no MySQL DDL, migrations or production concurrency claims are made.

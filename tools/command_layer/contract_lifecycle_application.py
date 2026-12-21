@@ -34,6 +34,9 @@ class _ContractLifecycleReadRepositoryBundleFactory:
             domain = SQLiteDomainRepositoryBundleFactory().for_read(session)
             self.agreements = domain.agreements
             self.work = domain.work
+            self.project_income = domain.project_income
+            self.compensation = domain.compensation
+            self.settlements = domain.settlements
 
         def fetch_one(self, sql, parameters=()):
             return self._session.fetch_one(sql, parameters)
@@ -496,61 +499,36 @@ class CreateCompensationObligation:
             not isinstance(v, bytes) or len(v) != 16 for v in source_ids
         ):
             raise CommandError("INVALID_REQUEST", "one or more distinct source ContributionInputs are required")
-        version = _agreement_version(context.repositories, context.project_id, agreement_id, version_id)
+        repositories = context.repositories
+        version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
             raise CommandError("DOMAIN_INVARIANT", "obligation requires a published AgreementVersion")
-        policy = context.unit_of_work.execute(
-            "SELECT currency,principal FROM ci_repayment_policies WHERE agreement_version_id=?",
-            (version_id,),
-        ).fetchone()
+        policy = repositories.agreements.get_repayment_policy(version_id)
         if policy is None:
             raise CommandError("DOMAIN_INVARIANT", "published AgreementVersion has no repayment policy")
-        party = _actor_party(context.repositories, context.actor, context.project_id, agreement_id)
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may create the obligation")
-        executor_party = context.unit_of_work.execute(
-            """SELECT 1 FROM agreement_parties
-               WHERE project_id=? AND agreement_id=? AND project_participant_id=? AND party_role='EXECUTOR'""",
-            (context.project_id, agreement_id, executor_id),
-        ).fetchone()
-        if executor_party is None:
+        if not repositories.agreements.is_executor_party(context.project_id, agreement_id, executor_id):
             raise CommandError("DOMAIN_INVARIANT", "obligation executor must be an Agreement Executor")
         for input_id in source_ids:
-            row = context.unit_of_work.execute(
-                """SELECT ci.project_participant_id,ci.status,
-                          (SELECT COUNT(*) FROM acceptances a
-                           WHERE a.contribution_input_id=ci.contribution_input_id
-                             AND a.record_status='CURRENT' AND a.decision='ACCEPTED'),
-                          (SELECT COUNT(*) FROM work_logs wl JOIN ci_work_item_agreements cia
-                             ON cia.work_item_id=wl.work_item_id
-                           WHERE wl.project_id=ci.project_id
-                             AND wl.contribution_input_id=ci.contribution_input_id
-                             AND cia.agreement_version_id=?)
-                   FROM contribution_inputs ci
-                   WHERE ci.project_id=? AND ci.contribution_input_id=?""",
-                (version_id, context.project_id, input_id),
-            ).fetchone()
-            recognized = context.unit_of_work.execute(
-                """SELECT 1 FROM contribution_sources cs
-                   JOIN contributions c ON c.contribution_id=cs.contribution_id
-                   WHERE cs.contribution_input_id=? AND c.project_id=? AND c.status='ACTIVE'
-                   LIMIT 1""", (input_id, context.project_id),
-            ).fetchone()
+            row = repositories.work.get_obligation_source_facts(context.project_id, version_id, input_id)
+            recognized = repositories.contributions.has_active_contribution_for_input(context.project_id, input_id)
             if (row is None or row[0] != executor_id or row[1] != "ACCEPTED"
-                    or row[2] != 1 or row[3] < 1 or recognized is None):
+                    or row[2] != 1 or row[3] < 1 or not recognized):
                 raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified, accepted, recognized Executor work logged under this AgreementVersion")
-        adapter = SQLiteContractEconomicsRepository(context.unit_of_work)
-        adapter.create_obligation(
-            obligation_id=obligation_id, project_id=context.project_id,
-            agreement_version_id=version_id, executor_participant_id=executor_id,
-            currency=policy[0], principal=money(policy[1]),
-        )
+        repositories.compensation.create_obligation({
+            "id": obligation_id, "project_id": context.project_id,
+            "agreement_version_id": version_id, "executor_participant_id": executor_id,
+            "currency": policy[0], "principal": money(policy[1]),
+        })
         for input_id in source_ids:
-            context.unit_of_work.execute(
-                "INSERT INTO ci_obligation_sources(obligation_id,contribution_input_id) VALUES(?,?)",
-                (obligation_id, input_id),
-            )
+            repositories.compensation.add_obligation_source({
+                "obligation_id": obligation_id, "input_id": input_id,
+            })
         return ContractMutation(OBLIGATION_CREATE, "COMPENSATION_OBLIGATION", obligation_id, agreement_id)
+
+
 
 
 class RecordProjectIncome:
@@ -562,17 +540,18 @@ class RecordProjectIncome:
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid ProjectIncomeEvent payload")
         event_id = _id(payload, "income_event_id")
-        adapter = SQLiteContractEconomicsRepository(context.unit_of_work)
-        adapter.record_income_event(
-            event_id=event_id, project_id=context.project_id,
-            currency=_text(payload["currency"], "currency", 3),
-            income_amount=_amount(payload["income_amount"], "income_amount"),
-            eligible_expenses=_amount(payload["eligible_expenses"], "eligible_expenses"),
-            occurred_at=_text(payload["occurred_at"], "occurred_at", 27),
-            source_reference=_text(payload["source_reference"], "source_reference"),
-            actor_user_id=context.actor.actor_user_id,
-        )
+        context.repositories.project_income.record_income_event({
+            "id": event_id, "project_id": context.project_id,
+            "currency": _text(payload["currency"], "currency", 3),
+            "income_amount": _amount(payload["income_amount"], "income_amount"),
+            "eligible_expenses": _amount(payload["eligible_expenses"], "eligible_expenses"),
+            "occurred_at": _text(payload["occurred_at"], "occurred_at", 27),
+            "source_reference": _text(payload["source_reference"], "source_reference"),
+            "actor_user_id": context.actor.actor_user_id,
+        })
         return ContractMutation(INCOME_RECORD, "PROJECT_INCOME_EVENT", event_id, b"\0"*16)
+
+
 
 
 class AllocateRepaymentAndCreateSettlement:
@@ -585,41 +564,32 @@ class AllocateRepaymentAndCreateSettlement:
         event_id = _id(payload, "income_event_id")
         allocation_id = _id(payload, "allocation_id")
         settlement_id = _id(payload, "settlement_id")
-        party = _actor_party(context.repositories, context.actor, context.project_id, agreement_id)
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may allocate project income")
-        obligation = context.unit_of_work.execute(
-            """SELECT agreement_version_id,currency FROM ci_compensation_obligations
-               WHERE obligation_id=? AND project_id=?""",
-            (obligation_id, context.project_id),
-        ).fetchone()
+        obligation = repositories.compensation.get_obligation_in_project(context.project_id, obligation_id)
         if obligation is None:
             raise CommandError("NOT_FOUND", "CompensationObligation was not found")
-        version = context.unit_of_work.execute(
-            "SELECT agreement_id,status FROM agreement_versions WHERE agreement_version_id=?",
-            (obligation[0],),
-        ).fetchone()
+        version = repositories.agreements.get_agreement_version_parent(context.project_id, obligation[0])
         if version is None or version[0] != agreement_id or version[1] != "PUBLISHED":
             raise CommandError("DOMAIN_INVARIANT", "obligation is not attached to this published Agreement")
-        policy = context.unit_of_work.execute(
-            "SELECT currency,allocation_rate FROM ci_repayment_policies WHERE agreement_version_id=?",
-            (obligation[0],),
-        ).fetchone()
+        policy = repositories.agreements.get_repayment_policy(obligation[0])
         if policy is None or policy[0] != obligation[1]:
             raise CommandError("DOMAIN_INVARIANT", "repayment policy is missing or inconsistent")
-        event = context.unit_of_work.execute(
-            "SELECT currency FROM ci_project_income_events WHERE income_event_id=? AND project_id=?",
-            (event_id, context.project_id),
-        ).fetchone()
-        if event is None or event[0] != policy[0]:
+        event = repositories.project_income.get_income_event_in_project(context.project_id, event_id)
+        if event is None or event[2] != policy[0]:
             raise CommandError("DOMAIN_INVARIANT", "income and obligation currencies must match")
-        adapter = SQLiteContractEconomicsRepository(context.unit_of_work)
-        allocation = adapter.allocate_income_event(
-            allocation_id=allocation_id, event_id=event_id,
-            obligation_id=obligation_id, rate=money(policy[1]),
-        )
-        adapter.create_settlement(settlement_id=settlement_id, allocation_id=allocation_id)
+        repositories.settlements.create_allocation({
+            "id": allocation_id, "event_id": event_id,
+            "obligation_id": obligation_id, "rate": money(policy[2]),
+        })
+        repositories.settlements.create_settlement({
+            "id": settlement_id, "allocation_id": allocation_id,
+        })
         return ContractMutation(REPAYMENT_ALLOCATE, "SETTLEMENT", settlement_id, agreement_id)
+
+
 
 
 class ConfirmContractSettlement:
@@ -631,28 +601,20 @@ class ConfirmContractSettlement:
             raise CommandError("INVALID_REQUEST", "invalid Settlement confirmation payload")
         agreement_id = _id(payload, "agreement_id")
         settlement_id = _id(payload, "settlement_id")
-        row = context.unit_of_work.execute(
-            """SELECT o.agreement_version_id
-               FROM ci_settlements s JOIN ci_compensation_obligations o ON o.obligation_id=s.obligation_id
-               WHERE s.settlement_id=? AND o.project_id=?""",
-            (settlement_id, context.project_id),
-        ).fetchone()
+        repositories = context.repositories
+        row = repositories.settlements.get_settlement_in_project(context.project_id, settlement_id)
         if row is None:
             raise CommandError("NOT_FOUND", "Settlement was not found in this Project")
-        version = context.unit_of_work.execute(
-            "SELECT agreement_id FROM agreement_versions WHERE agreement_version_id=?",
-            (row[0],),
-        ).fetchone()
+        version = repositories.agreements.get_agreement_version_parent(context.project_id, row[5])
         if version is None or version[0] != agreement_id:
             raise CommandError("DOMAIN_INVARIANT", "Settlement does not belong to this Agreement")
-        party = _actor_party(context.repositories, context.actor, context.project_id, agreement_id)
-        adapter = SQLiteContractEconomicsRepository(context.unit_of_work)
-        adapter.confirm_settlement(
-            settlement_id=settlement_id, party_role=party[1],
-            actor_user_id=context.actor.actor_user_id,
-            confirmed_at=self.clock(),
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+        repositories.settlements.confirm_settlement(
+            settlement_id, party[2], context.actor.actor_user_id, self.clock(),
         )
         return ContractMutation(SETTLEMENT_CONFIRM, "SETTLEMENT", settlement_id, agreement_id)
+
+
 
 
 class CloseContractAgreement:
@@ -660,51 +622,27 @@ class CloseContractAgreement:
         if not isinstance(payload, Mapping) or set(payload) != {"agreement_id"}:
             raise CommandError("INVALID_REQUEST", "invalid Agreement closure payload")
         agreement_id = _id(payload, "agreement_id")
-        party = _actor_party(context.repositories, context.actor, context.project_id, agreement_id)
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may close the Agreement")
-        agreement = context.unit_of_work.execute(
-            "SELECT status FROM agreements WHERE agreement_id=? AND project_id=?",
-            (agreement_id, context.project_id),
-        ).fetchone()
+        agreement = repositories.agreements.get_agreement_status(context.project_id, agreement_id)
         if agreement is None:
             raise CommandError("NOT_FOUND", "Agreement was not found")
         if agreement[0] != "ACTIVE":
             raise CommandError("DOMAIN_INVARIANT", "only an active Agreement can be closed")
-        obligations = context.unit_of_work.execute(
-            """SELECT o.obligation_id,o.agreement_version_id,o.project_id,
-                      o.executor_participant_id,o.currency,o.principal,o.paid
-               FROM ci_compensation_obligations o
-               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
-               WHERE o.project_id=? AND v.agreement_id=?""",
-            (context.project_id, agreement_id),
-        ).fetchall()
+        obligations = repositories.compensation.list_obligation_closure_facts(
+            context.project_id, agreement_id,
+        )
         if not obligations:
             raise CommandError("DOMAIN_INVARIANT", "Agreement has no recognized compensation obligation")
-        unresolved_work = context.unit_of_work.execute(
-            """SELECT COUNT(*) FROM work_items wi
-               JOIN ci_work_item_agreements cia ON cia.work_item_id=wi.work_item_id
-               JOIN agreement_versions v ON v.agreement_version_id=cia.agreement_version_id
-               WHERE wi.project_id=? AND v.agreement_id=?
-                 AND wi.status NOT IN ('COMPLETED','CANCELLED')""",
-            (context.project_id, agreement_id),
-        ).fetchone()[0]
-        pending_settlements = context.unit_of_work.execute(
-            """SELECT COUNT(*) FROM ci_settlements s
-               JOIN ci_compensation_obligations o ON o.obligation_id=s.obligation_id
-               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
-               WHERE o.project_id=? AND v.agreement_id=? AND s.status<>'PAID'""",
-            (context.project_id, agreement_id),
-        ).fetchone()[0]
-        unresolved_allocations = context.unit_of_work.execute(
-            """SELECT COUNT(*) FROM ci_repayment_allocations a
-               JOIN ci_compensation_obligations o ON o.obligation_id=a.obligation_id
-               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
-               LEFT JOIN ci_settlements s ON s.allocation_id=a.allocation_id
-               WHERE o.project_id=? AND v.agreement_id=?
-                 AND (s.settlement_id IS NULL OR s.status<>'PAID')""",
-            (context.project_id, agreement_id),
-        ).fetchone()[0]
+        unresolved_work = repositories.work.count_open_work_items(context.project_id, agreement_id)
+        pending_settlements = repositories.settlements.count_unpaid_agreement_settlements(
+            context.project_id, agreement_id,
+        )
+        unresolved_allocations = repositories.settlements.count_unresolved_agreement_allocations(
+            context.project_id, agreement_id,
+        )
         try:
             for row in obligations:
                 obligation = CompensationObligation(
@@ -718,11 +656,10 @@ class CloseContractAgreement:
                 )
         except EconomicRuleError as exc:
             raise CommandError("DOMAIN_INVARIANT", str(exc)) from exc
-        context.unit_of_work.execute(
-            "UPDATE agreements SET status='CLOSED' WHERE agreement_id=? AND project_id=? AND status='ACTIVE'",
-            (agreement_id, context.project_id),
-        )
+        repositories.agreements.close_agreement(context.project_id, agreement_id)
         return ContractMutation(AGREEMENT_CLOSE, "AGREEMENT", agreement_id, agreement_id)
+
+
 
 
 def _project_lock(payload, actor, project_id):
@@ -799,13 +736,7 @@ def _contract_work_list(repo, actor, project_id, filters):
 
 
 def _contract_compensation_summary(repo, actor, project_id, filters):
-    rows = repo.fetch_all(
-        """SELECT o.obligation_id,o.currency,o.principal,o.paid
-           FROM ci_compensation_obligations o
-           JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
-           WHERE o.project_id=? AND v.agreement_id=? ORDER BY o.obligation_id""",
-        (project_id, filters["agreement_id"]),
-    )
+    rows = repo.compensation.list_agreement_obligations(project_id, filters["agreement_id"])
     obligations = []
     totals = {}
     for row in rows:
@@ -826,19 +757,7 @@ def _contract_compensation_summary(repo, actor, project_id, filters):
 
 
 def _contract_settlement_list(repo, actor, project_id, filters):
-    rows = repo.fetch_all(
-        """SELECT s.settlement_id,s.currency,s.amount,s.status,
-                  EXISTS(SELECT 1 FROM ci_settlement_confirmations c
-                         WHERE c.settlement_id=s.settlement_id AND c.party_role='FOUNDER'),
-                  EXISTS(SELECT 1 FROM ci_settlement_confirmations c
-                         WHERE c.settlement_id=s.settlement_id AND c.party_role='EXECUTOR')
-           FROM ci_settlements s
-           JOIN ci_compensation_obligations o ON o.obligation_id=s.obligation_id
-           JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
-           WHERE o.project_id=? AND v.agreement_id=?
-           ORDER BY s.settlement_id LIMIT 200""",
-        (project_id, filters["agreement_id"]),
-    )
+    rows = repo.settlements.list_agreement_settlements(project_id, filters["agreement_id"])
     return ReadModel({
         "agreement_id": filters["agreement_id"].hex(),
         "settlements": [{"settlement_id": row[0].hex(), "currency": row[1],
