@@ -1,244 +1,215 @@
-# CLM External Identity Administration — Platform Command and Audit Boundary
+# CLM Identity Onboarding — Project Administration and Global Identity Boundary
 
 **Date:** 2026-12-21  
 **Branch:** `sqlite/identity-mapping-admin-boundary`  
-**Status:** implementation boundary audit and decision proposal  
+**Status:** revised architecture decision and implementation boundary  
 **Depends on:** PR #49 SQLite-backed identity mapping resolver; merged PR #48 persistence contract  
 **Scope:** SQLite only. No MySQL DDL, migrations, or engine tests.
 
-## 1. Executive result
+## 1. Decision
 
-The read path is implemented: a verified exact `(issuer, subject)` resolves through the SQLite mapping table to an active CLM User and a fresh `ActorContext`. The write lifecycle is not safe to implement by adding CRUD methods to that repository.
+Routine user onboarding and project access administration belong to the **Project Admin**, not the Platform Admin.
 
-The repository currently has three structural gaps that must be closed together:
+The platform has a Platform Admin role, but no Platform Founder. Founder is a Project role. A Project Admin is responsible for the people and access inside that Project and should not need Platform Admin intervention for ordinary onboarding.
 
-1. **No platform-scoped ACL permission exists.** The ACL manifest contains no identity-mapping permission. The permission table and manifest currently model `WORKSPACE`, `PROJECT`, and `BOTH`; there is no `PLATFORM` scope.
-2. **The shared CommandDispatcher is Project-anchored.** Every command resolves a `LockPlan` containing at least one Project, the dispatcher requires `request.project_id`, and the authorization guard requires an active ProjectParticipant. An identity mapping is a platform-level object and must not be assigned an arbitrary Project merely to reuse this pipeline.
-3. **The existing AuditEvent row is not sufficient by itself for the full identity lifecycle evidence.** It is append-only and can represent a platform event with null Workspace/Project, but it has no structured before/after target or reason fields. The existing `context_reference` is limited to 255 characters and must not become an ad-hoc serialized audit payload.
+There is, however, an important technical boundary: an external identity mapping is global to a CLM User, not local to one Project. The current resolver maps the exact pair `(issuer, subject)` to one global `user_id`. A Project Admin must therefore not be allowed to arbitrarily create, reassign, disable, or correct that global mapping. Doing so could change the identity used to enter every Project in which that User participates.
 
-Therefore, implementing identity mapping mutations directly in `SQLiteIdentityMappingRepository`, adding an unauthenticated endpoint, or pretending a Project Founder permission is platform authority would create an authorization bypass. This proposal deliberately does none of those things.
+The target design separates two responsibilities:
 
-## 2. Existing evidence
+1. **Project Admin manages Project access:** invites people, approves their entry, assigns Project roles, suspends or removes Project membership, and reviews onboarding status.
+2. **The person claims and manages their own global login identity:** after proving control of the external identity and a one-time Project invitation/claim, the person links that identity to their existing CLM User. The system records the operation in the audit trail.
 
-### 2.1 Identity mapping storage and resolver
+Platform Admin is reserved for platform-wide administration and exceptional account-recovery escalation. It is not part of routine Project onboarding.
+
+## 2. Existing implementation and why the boundary matters
+
+### 2.1 Existing identity resolver
 
 PR #49 provides:
 
-- `external_identity_mappings` with an exact unique `(issuer, subject)` key;
-- `ACTIVE` / `DISABLED` status and permanent reservation of disabled keys;
-- multiple external identities per CLM User;
+- exact unique `(issuer, subject)` identity keys;
+- one global CLM User target per external identity;
+- multiple external identities per CLM User through explicit linking;
+- `ACTIVE` / `DISABLED` mapping status, with disabled keys permanently reserved;
 - a read-only SQLite repository and resolver;
-- per-lookup read-only sessions, no cache, no JIT provisioning;
-- fail-closed behavior for unknown, disabled, or inactive users.
+- fresh read-only lookup sessions, no cache, and no JIT User provisioning;
+- fail-closed behavior for unknown, disabled, or inactive Users.
 
-The resolver is intentionally read-only. That boundary must remain.
+The resolver must remain read-only. Identity mapping writes must not be added directly to the resolver.
 
-### 2.2 Canonical AuditEvent
+### 2.2 Global identity versus Project membership
 
-The SQLite `audit_events` table contains:
+These are different records with different authority boundaries:
 
-- `audit_event_id`;
-- nullable `workspace_id` and `project_id`;
-- required `actor_user_id`;
-- `action_code`, `object_type`, `object_id`, `occurred_at`, `result`;
-- `denial_reason`, `delegation_id`, and `context_reference`.
-
-The schema permits a platform-level event with both Workspace and Project null. The table has explicit BEFORE UPDATE and BEFORE DELETE immutability triggers. The canonical append-only audit facility must be reused; no mutation or deletion of prior events is permitted.
-
-### 2.3 Existing command pipeline
-
-The shared command pipeline:
-
-- requires a concrete Project identifier;
-- resolves a Project-anchored `LockPlan`;
-- locks Project anchors before authorization;
-- resolves authorization facts for an active ProjectParticipant;
-- invokes the handler and audit writer in the same Unit of Work before commit.
-
-This is appropriate for Project business commands. It is not a platform-scoped command contract.
-
-### 2.4 ACL catalogue
-
-The current ACL manifest has no identity-mapping permission. Its permission scope catalogue and SQLite `permissions.scope_type` constraint do not include `PLATFORM`. Candidate role mappings are not effective unless both their approval status and exact approval-register entry are present.
-
-The prior decision to begin with Founder-only administration identifies the intended human authority. It does not, by itself, make a Project-scoped permission a valid platform permission.
-
-## 3. Recommended target design
-
-Introduce a first-class **Platform Command** path, sharing transaction and audit infrastructure with the existing command layer but not fabricating a Project context.
-
-### 3.1 Platform command contract
-
-Add a platform command definition with:
-
-- fixed server-owned command name;
-- fixed server-owned permission code;
-- handler;
-- resource lock resolver for platform resources;
-- no caller-supplied actor, permission, scope, or target User;
-- request idempotency support;
-- the same Unit of Work and audit-before-commit guarantee as Project commands.
-
-The platform dispatcher must:
-
-1. accept only a trusted `ActorContext` produced by the existing authenticated MCP boundary;
-2. open one Unit of Work;
-3. lock the identity-mapping key/resource using the SQLite adapter's transaction semantics;
-4. resolve current User eligibility and platform authorization facts from storage;
-5. require the exact platform permission;
-6. execute one lifecycle transition;
-7. append the AuditEvent and structured audit detail in the same transaction;
-8. commit both together or roll back both;
-9. return no sensitive issuer/subject details to an unauthorized caller.
-
-Do not weaken the Project dispatcher or change Project command semantics to accommodate platform commands.
-
-### 3.2 Permission model
-
-Add a new explicit permission code:
-
-`identity.mapping.manage`
-
-Its scope must be `PLATFORM`, not `PROJECT`, `WORKSPACE`, or a synthetic `BOTH` grant.
-
-The initial grant should be limited to the `FOUNDER` role, as already selected in the identity administration decision. The grant must be explicit and registered in the ACL approval register. The permission must not be effective until the platform scope is represented consistently in:
-
-- ACL manifest schema and validator;
-- permission catalogue;
-- SQLite `permissions.scope_type` constraint and seed validation;
-- platform authorization resolver;
-- command registration and runtime allow-list.
-
-This is a platform authority, not an automatic consequence of being a Founder in an arbitrary Project. The resolver must verify the designated platform Founder authority using a canonical, persisted source. If the repository has no canonical platform Founder assignment, that source must be introduced explicitly; do not infer it from whichever Project happens to be present in a request.
-
-### 3.3 Lifecycle commands
-
-Expose only these server-registered operations:
-
-| Command | Transition | Required rules |
+| Object | Meaning | Authority |
 |---|---|---|
-| `identity.mapping.create` | absent → ACTIVE | Existing ACTIVE User only; exact verified issuer/subject; unique pair; no JIT User creation |
-| `identity.mapping.disable` | ACTIVE → DISABLED | Retain key permanently; require non-empty reason; idempotent retry must not create duplicate audit events |
-| `identity.mapping.reenable` | DISABLED → ACTIVE | Same mapping and same User only; explicit proof that the identity remains controlled by the intended person; require reason |
-| `identity.mapping.correct` | controlled correction | Separate exceptional workflow; never silently change `user_id`; require old/new target, reason, and explicit review evidence |
+| External identity mapping | Which global CLM User controls a verified `(issuer, subject)` | User-initiated verified claim/link; exceptional recovery under controlled platform procedure |
+| Project membership | Whether a CLM User belongs to a Project | Project Admin, through Project authorization |
+| Project role assignment | What the member may do in that Project | Project Admin, subject to the Project ACL and role-assignment rules |
+| Project invitation | A time-limited request for a person to claim/join a Project | Project Admin creates; recipient claims |
 
-No ordinary update or delete command is allowed. Reassignment is not a shortcut or a parameter on create/disable.
+A Project Admin may invite an existing CLM User or create an invitation for a person who must first prove control of an external identity. The Admin must not be able to bind an arbitrary provider subject to an arbitrary CLM User.
 
-### 3.4 Structured append-only audit detail
+A successful invitation claim must establish the Project membership and the global identity mapping only through a verified claim flow. No email-based auto-linking is allowed.
 
-Keep the canonical `audit_events` row as the event envelope:
+### 2.3 Existing command and audit constraints
 
-- `action_code`: exact lifecycle action;
-- `object_type`: `EXTERNAL_IDENTITY_MAPPING`;
-- `object_id`: `identity_mapping_id`;
-- `actor_user_id`: trusted authenticated CLM actor;
-- `workspace_id` and `project_id`: null for platform scope;
-- `occurred_at`: UTC;
-- `result`: `SUCCEEDED`;
-- `context_reference`: stable non-secret operation reference only.
+The shared Project command pipeline is Project-anchored and authorizes active Project participants. That is appropriate for Project Admin operations such as invitations, membership, and role assignments.
 
-Add a narrow `identity_mapping_audit_details` table keyed by `audit_event_id`, with:
+The existing `audit_events` table is append-only and can record Project-scoped events. Its envelope includes actor, action, object, result, and optional Project context. It has immutable update/delete triggers.
 
-- mapping identifier;
-- action code;
-- previous User identifier (nullable on create);
-- new User identifier (nullable only where the action semantics require it);
-- mandatory human-readable reason;
-- optional reviewed-by User identifier and review reference for correction;
-- no issuer secret, bearer token, raw JWT, or provider credential.
+The global identity resolver is not a Project-owned object. A Project Admin operation must not bypass the normal Project command authorization or use a synthetic Project to authorize a platform-wide identity reassignment.
 
-The detail row and AuditEvent row must be inserted in the same transaction as the mapping mutation. Add BEFORE UPDATE and BEFORE DELETE triggers for the detail table. The detail table must reference the corresponding AuditEvent and mapping; it must not become a second mutable source of truth.
+## 3. Target workflow
 
-### 3.5 Bootstrap
+### 3.1 Routine onboarding by Project Admin
 
-The first mapping must be established through a one-time offline bootstrap operation, not an unauthenticated HTTP or MCP endpoint.
+1. Project Admin creates an invitation for a specific existing CLM User or for a new participant claim.
+2. The invitation is bound to the Project, the intended onboarding purpose, expiry, and permitted initial Project role.
+3. The invitation is delivered through the configured invitation channel. The invitation secret is high entropy, single-use, time-limited, and stored only as a hash.
+4. The recipient proves possession of the invitation and authenticates with an external identity provider.
+5. If the recipient already has a global identity mapping, the authenticated CLM User accepts the invitation and joins the Project.
+6. If the recipient has no mapping, the verified claim flow links the verified external identity to the intended existing CLM User only after the invitation claim has established the required proof. The flow must not infer the User from email.
+7. The Project membership and role assignment are created through Project commands and audited.
+8. The invitation is consumed atomically; replay, expiry, revocation, or cross-Project use is denied.
 
-The bootstrap operation must:
+The Project Admin controls who may join and what Project role they receive. The recipient proves which external identity they control. Neither party can silently impersonate the other.
 
-- run only through an explicitly invoked local administrative entry point;
-- require an existing ACTIVE founder User;
-- accept an exact issuer/subject pair obtained from a separately verified identity proof;
-- reject an existing pair, including a disabled reservation;
-- write the mapping and an append-only audit envelope/detail atomically;
-- be one-time and refuse to run after the platform Founder identity is established;
-- never create a CLM User or infer identity from email.
+### 3.2 Existing User links another external identity
 
-The bootstrap actor representation must be explicit in the audit contract. It must not falsely claim that an unauthenticated HTTP caller was authenticated. The recommended implementation is a dedicated bootstrap actor/provenance value recorded in the structured audit detail, with the existing required `actor_user_id` set to the pre-created Founder User only if the owner accepts that this field denotes the accountable subject for this one-time operation rather than the physical operator. Otherwise the AuditEvent contract needs an explicit system-actor extension before bootstrap is implemented.
+An already authenticated User may add another external identity through an explicit account-linking flow:
 
-## 4. Required acceptance suite for the implementation block
+- require fresh authentication of the existing CLM account;
+- require independent proof of control of the new external identity;
+- require confirmation of the link;
+- reject an identity already mapped to another User, including a disabled reservation;
+- write the mapping and append-only audit evidence atomically;
+- do not require Platform Admin involvement for ordinary self-service linking.
 
-The implementation is complete only when all of the following pass against the SQLite fixture:
+A Project Admin may direct a participant to the flow or revoke that participant's Project membership, but cannot reassign the global identity.
 
-### Authorization and transport
-- unauthenticated HTTP/MCP callers cannot invoke lifecycle operations;
-- request payload cannot select actor, permission, role, or authorization scope;
-- non-Founder actor is denied;
-- Project Founder without platform Founder authority is denied;
-- only the exact registered command names are exposed;
-- no identity lifecycle command is added to the MCP publication allow-list without separate approval.
+### 3.3 Disable, recovery, and correction
 
-### Lifecycle and data integrity
-- create succeeds only for an existing ACTIVE User;
-- duplicate exact pair is denied, including case-sensitive and disabled-key cases;
-- multiple mappings may target one User only through explicit create/link;
-- disable immediately prevents resolver authentication;
-- re-enable is same mapping/same User only;
-- correction cannot silently reassign;
-- inactive User cannot authenticate even when mapping is ACTIVE;
-- no JIT provisioning, no email auto-link, no cache.
+- A Project Admin can suspend or remove a User's membership in that Project. This does not disable the User's global login or affect other Projects.
+- A User can remove an identity only through a safe account-management flow that preserves at least one valid recovery/sign-in method and respects disabled-key reservation rules.
+- Suspected account compromise or a mapping that points to the wrong User is an exceptional global recovery case. It requires a controlled Platform Admin procedure with strong independent identity evidence, mandatory reason, before/after User targets, and append-only audit.
+- A Project Admin cannot globally disable or reassign an identity mapping as a shortcut for removing someone from a Project.
 
-### Atomic audit
-- successful mutation, AuditEvent, and detail commit together;
-- audit insert failure rolls back the mapping mutation;
-- mapping mutation failure creates no success audit event;
-- all lifecycle actions contain actor, action, mapping id, timestamp, reason, and before/after User target as applicable;
-- AuditEvent and detail UPDATE/DELETE attempts fail;
-- retries are idempotent and do not duplicate successful lifecycle events.
+## 4. Authorization contract
 
-### Operational boundaries
-- SQLite schema validation and all existing MCP auth/identity tests pass;
-- authenticated SQLite Core E2E remains green;
-- no MySQL DDL, migration, or engine test is added;
-- provider token validation remains pending until a real Clerk/Auth0 test instance and HTTPS test MCP server exist.
+### Project Admin permissions
 
-## 5. Work sequencing
+Use Project-scoped permissions for the Project onboarding lifecycle, for example:
 
-This is one cohesive implementation block, not a series of micro-PRs:
+- create/revoke Project invitations;
+- inspect invitation status;
+- approve/complete Project membership according to the invitation claim;
+- assign only the Project roles permitted by the existing role hierarchy;
+- suspend/remove Project membership.
 
-1. Add platform scope to the ACL contract and SQLite validation.
-2. Add platform authorization facts and a Project-independent command execution path sharing the existing Unit of Work/audit pipeline.
-3. Add structured append-only identity audit details.
-4. Add create/disable/re-enable/correction handlers and SQLite repositories.
-5. Add one-time offline bootstrap with explicit provenance.
-6. Wire only the approved authenticated runtime path; keep publication allow-list unchanged unless separately approved.
-7. Add the full acceptance suite and CI coverage.
+The exact permission codes and role grants must follow the canonical ACL manifest and approval register. Do not invent a new role code or activate a candidate grant merely by documenting it.
 
-Do not split these into separate feature PRs unless a genuinely independent review boundary is discovered.
+Every Project Admin command must:
+- use a trusted authenticated `ActorContext`;
+- derive Project and actor authority server-side;
+- verify the Admin's active membership and exact Project scope;
+- reject caller-supplied actor, role, permission, or authorization scope;
+- execute the membership/invitation transition and append its audit event in one Unit of Work;
+- prevent cross-Project invitation use and role escalation.
 
-## 6. Decisions and non-goals
+### Global identity permissions
 
-The following are fixed by the prior identity decisions:
+Do not add a Project Admin grant for unrestricted `identity.mapping.manage`.
 
-- Founder-only administration initially;
-- multiple external identities per CLM User are allowed only through explicit audited linking;
-- disabled identity keys remain reserved;
-- no auto-link by email;
-- no JIT provisioning;
-- one-time offline bootstrap, no unauthenticated endpoint;
-- User eligibility follows the canonical `ACTIVE` lifecycle status;
-- reuse the append-only AuditEvent facility without weakening its guarantees.
+The normal global identity link path is self-service and requires proof of both the existing CLM account and the new external identity. Exceptional recovery is a separate, platform-level operation reserved for Platform Admin under a stronger approval/evidence policy.
 
-The exact permission code and the platform-scope representation are proposed here as the implementation contract. They are not made effective merely by appearing in this document; the ACL approval register and owner decision must authorize them before any command can succeed.
+There is no Platform Founder role. No permission may assume one exists.
 
-Explicitly out of scope:
+## 5. Audit requirements
 
-- selecting Clerk/Auth0 or another provider;
-- JWT/JWKS/OIDC validation and provider-specific setup;
-- OAuth completion claims;
-- MySQL DDL, migrations, or tests;
-- modifying `main`;
-- expanding the MCP publication allow-list.
+Project onboarding events must be recorded as Project-scoped AuditEvents with:
 
-## 7. Completion criterion
+- trusted actor User;
+- Project identifier;
+- action and object identifiers;
+- timestamp and result;
+- invitation/membership/role transition;
+- reason where the operation is administrative or exceptional.
 
-The identity administration block is complete only when the complete acceptance suite above passes and the implementation is delivered as one reviewable PR. Until then, PR #49 remains the read-only SQLite identity resolver, not a complete identity administration subsystem.
+Global identity link/recovery events must be recorded separately from Project membership events. Their audit evidence must include:
+
+- mapping identifier and action;
+- previous and new User target as applicable;
+- mandatory reason for exceptional recovery;
+- proof/provenance reference without storing bearer tokens, raw JWTs, provider credentials, or invitation secrets;
+- accountable actor and, for exceptional recovery, reviewer evidence where required.
+
+Mapping mutation and its audit record must commit atomically. Audit records and their structured details must be append-only.
+
+## 6. Required SQLite acceptance suite
+
+### Project Admin and invitation security
+- Project Admin can create and revoke invitations only in their own Project.
+- A Project Admin cannot administer another Project's invitations, members, or roles.
+- Non-Admin project members are denied.
+- Invitation secrets are stored hashed, expire, are single-use, and cannot be replayed.
+- Cross-Project invitation use is denied.
+- A caller cannot select the actor, target role, Project scope, or permission through payload fields.
+- Membership and role assignment are audited atomically with invitation consumption.
+
+### Identity claim and account linking
+- Unknown external identities cannot authenticate before a verified claim/link completes.
+- The claim requires both a valid invitation/account proof and proof of control of the external identity.
+- Email equality alone never links identities.
+- An identity already mapped to another User, including a disabled key, cannot be claimed.
+- A User can link another identity only after fresh proof of the existing account and the new identity.
+- No JIT User creation occurs.
+- The resolver remains read-only and fails closed.
+
+### Global recovery
+- Project Admin cannot disable or reassign a global identity mapping.
+- Project membership removal does not disable global login or affect other Projects.
+- Exceptional global recovery requires Platform Admin authority, independent evidence, reason, and append-only audit.
+- Recovery cannot silently overwrite the previous User target.
+
+### Atomicity and regression
+- Identity mutation and audit evidence commit together or roll back together.
+- Audit UPDATE/DELETE attempts fail.
+- Duplicate and replayed commands are idempotent and do not duplicate successful audit events.
+- Existing authenticated MCP identity tests, spoofing tests, SQLite schema validation, economic ACL tests, and Founder–Executor lifecycle tests remain green.
+- No MySQL DDL, migration, or engine test is added.
+- Provider validation remains pending until real Clerk/Auth0 test infrastructure and an HTTPS test MCP server exist.
+
+## 7. Implementation sequence
+
+Deliver one cohesive SQLite implementation block, not a chain of micro-PRs:
+
+1. Inspect and reuse the canonical Project Admin role/ACL contract; identify any genuinely missing approved Project permissions without activating unapproved grants.
+2. Implement Project invitation lifecycle, secure token storage, expiry, revocation, and single-use claim.
+3. Implement Project Admin membership and role-management commands through the existing Project command pipeline.
+4. Implement verified invitation claim and self-service external identity linking without email auto-link or JIT provisioning.
+5. Add the narrow global recovery path for Platform Admin only; keep it separate from routine Project Admin commands.
+6. Add append-only audit evidence and transaction atomicity for all transitions.
+7. Add the full SQLite acceptance suite and CI coverage.
+8. Keep the MCP publication allow-list unchanged unless a separate approval explicitly authorizes publication.
+
+## 8. Fixed boundaries and non-goals
+
+- Platform has a Platform Admin role; it has no Founder.
+- Founder is a Project role.
+- Project Admin owns routine onboarding and Project access administration.
+- Project Admin cannot arbitrarily mutate a global identity mapping.
+- Global identity linking is verified and user-initiated; exceptional recovery is platform-controlled.
+- Multiple external identities per CLM User are allowed only through explicit proof and audited linking.
+- Disabled identity keys remain reserved.
+- No auto-link by email; no JIT provisioning; no identity cache.
+- The resolver remains read-only.
+- SQLite is the only test database for this work.
+- No MySQL DDL, migrations, or engine tests.
+- No change to `main`.
+- No OAuth provider completion claims.
+- No MCP publication allow-list expansion without separate approval.
+
+## 9. Completion criterion
+
+The identity onboarding block is complete when Project Admin can safely manage the complete Project invitation/membership lifecycle, participants can securely claim and link their own verified external identities, exceptional global recovery is separately controlled, the audit trail is atomic and append-only, and the complete SQLite acceptance suite passes in one reviewable PR.
