@@ -189,6 +189,8 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                 [item["work_log_count"] for item in work["work_items"]],
                 [1, 1],
             )
+            self.assertTrue(all(item["status"] == "COMPLETED"
+                                for item in work["work_items"]))
             await call(founder, "clm.compensation.create_obligation", {
                 "agreement_id": agreement, "agreement_version_id": version,
                 "obligation_id": obligation,
