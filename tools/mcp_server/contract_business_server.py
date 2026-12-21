@@ -41,6 +41,7 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.settlement.list": "contract.settlements.list",
     "clm.agreement.create": "agreement.create",
     "clm.agreement.add_party": "agreement.party.add",
+    "clm.agreement.remove_party": "agreement.party.remove",
     "clm.agreement.create_draft_version": "agreement.version.create_draft",
     "clm.agreement.close": "agreement.close",
     "clm.agreement.confirm_version": "agreement.version.confirm",
