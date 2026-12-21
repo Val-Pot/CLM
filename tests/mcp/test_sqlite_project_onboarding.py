@@ -98,6 +98,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         )
         self.db.commit()
 
+        self.current_time = NOW
         self.counter = 100
         def next_id():
             self.counter += 1
@@ -113,7 +114,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             acl_manifest=json.loads(
                 (ROOT / "config/acl/acl-manifest.v1.json").read_text(encoding="utf-8")
             ),
-            clock=lambda: NOW,
+            clock=lambda: self.current_time,
             id_factory=next_id,
             token_factory=lambda: "one-time-secret-token",
         )
@@ -284,7 +285,40 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             )
         self.assertEqual(denied.exception.code, "FORBIDDEN")
 
-    def test_project_admin_cannot_remove_another_project_admin_but_founder_can(self):\n        with self.assertRaises(CommandError) as denied:\n            self.service.remove_participant(\n                actor=self.admin_actor, project_id=self.project,\n                participant_id=self.admin_participant,\n            )\n        self.assertEqual(denied.exception.code, "FORBIDDEN")\n        self.service.remove_participant(\n            actor=self.founder_actor, project_id=self.project,\n            participant_id=self.admin_participant,\n        )\n        self.assertEqual(\n            self.db.execute(\n                "SELECT status FROM project_participants WHERE project_participant_id=?",\n                (self.admin_participant,),\n            ).fetchone()[0],\n            "LEFT",\n        )\n\n    def test_expired_invitation_cannot_be_claimed(self):\n        invitation = self.invite()\n        self.db.execute(\n            "UPDATE project_invitations SET expires_at=? WHERE invitation_id=?",\n            ("2026-12-21T11:00:00.000000Z", invitation["invitation_id"]),\n        )\n        self.db.commit()\n        with self.assertRaises(CommandError) as denied:\n            self.service.claim_invitation(\n                principal=self.principal("expired-sub"),\n                invitation_token=invitation["token"],\n            )\n        self.assertEqual(denied.exception.code, "STATE_CONFLICT")\n        self.assertEqual(\n            self.db.execute("SELECT status FROM project_invitations").fetchone()[0],\n            "PENDING",\n        )\n\n    def test_project_admin_can_remove_contributor_but_not_founder(self):
+    def test_project_admin_cannot_remove_another_project_admin_but_founder_can(self):
+        with self.assertRaises(CommandError) as denied:
+            self.service.remove_participant(
+                actor=self.admin_actor, project_id=self.project,
+                participant_id=self.admin_participant,
+            )
+        self.assertEqual(denied.exception.code, "FORBIDDEN")
+        self.service.remove_participant(
+            actor=self.founder_actor, project_id=self.project,
+            participant_id=self.admin_participant,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status FROM project_participants WHERE project_participant_id=?",
+                (self.admin_participant,),
+            ).fetchone()[0],
+            "LEFT",
+        )
+
+    def test_expired_invitation_cannot_be_claimed(self):
+        invitation = self.invite()
+        self.current_time = "2027-01-02T00:00:00.000000Z"
+        with self.assertRaises(CommandError) as denied:
+            self.service.claim_invitation(
+                principal=self.principal("expired-sub"),
+                invitation_token=invitation["token"],
+            )
+        self.assertEqual(denied.exception.code, "STATE_CONFLICT")
+        self.assertEqual(
+            self.db.execute("SELECT status FROM project_invitations").fetchone()[0],
+            "PENDING",
+        )
+
+    def test_project_admin_can_remove_contributor_but_not_founder(self):
         self.service.remove_participant(
             actor=self.admin_actor, project_id=self.project,
             participant_id=self.existing_participant,
