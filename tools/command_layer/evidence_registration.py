@@ -80,13 +80,13 @@ class RegisterEvidenceUpload:
                 or any(ch not in "0123456789abcdef" for ch in receipt.uri_or_storage_key[len("evidence/"):])):
             raise CommandError("INVALID_REQUEST", "upload receipt metadata is invalid")
 
-        uow = context.unit_of_work
+        repositories = context.repositories
+        if repositories is None:
+            raise CommandError("INTERNAL_ERROR", "Evidence repository bundle is required")
         # Prevent registering one staged locator more than once in the Project.
-        existing = uow.execute(
-            """SELECT evidence_id FROM evidence
-               WHERE project_id=? AND storage_provider=? AND uri_or_storage_key=?""",
-            (context.project_id, receipt.storage_provider, receipt.uri_or_storage_key),
-        ).fetchone()
+        existing = repositories.evidence.find_registered_storage_object(
+            context.project_id, receipt.storage_provider, receipt.uri_or_storage_key,
+        )
         if existing is not None:
             raise CommandError("STATE_CONFLICT", "staged Evidence object is already registered")
 
@@ -94,16 +94,14 @@ class RegisterEvidenceUpload:
         if not isinstance(evidence_id, bytes) or len(evidence_id) != 16:
             raise CommandError("INTERNAL_ERROR", "ID factory returned an invalid identifier")
         evidence_type = "DOCUMENT" if receipt.mime_type == "application/pdf" else "IMAGE"
-        uow.execute(
-            """INSERT INTO evidence
-               (evidence_id,project_id,owner_user_id,evidence_type,storage_provider,
-                uri_or_storage_key,filename,mime_type,size_bytes,created_at,checksum)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-            (evidence_id, context.project_id, context.actor.actor_user_id,
-             evidence_type, receipt.storage_provider, receipt.uri_or_storage_key,
-             receipt.filename, receipt.mime_type, str(receipt.size_bytes),
-             self._clock(), receipt.checksum),
-        )
+        repositories.evidence.register_evidence({
+            "id": evidence_id, "project_id": context.project_id,
+            "owner_user_id": context.actor.actor_user_id,
+            "evidence_type": evidence_type, "storage_provider": receipt.storage_provider,
+            "storage_key": receipt.uri_or_storage_key, "filename": receipt.filename,
+            "mime_type": receipt.mime_type, "size_bytes": str(receipt.size_bytes),
+            "created_at": self._clock(), "checksum": receipt.checksum,
+        })
         return EvidenceRegistered(
             evidence_id=evidence_id, project_id=context.project_id,
             owner_user_id=context.actor.actor_user_id,
@@ -115,16 +113,14 @@ class RegisterEvidenceUpload:
 def write_evidence_upload_audit(context, result, *, audit_event_id_factory, clock):
     if not isinstance(result, EvidenceRegistered):
         raise CommandError("INTERNAL_ERROR", "Evidence registration result is invalid")
-    workspace = context.unit_of_work.execute(
-        "SELECT workspace_id FROM projects WHERE project_id=?", (result.project_id,)
-    ).fetchone()
-    if workspace is None:
-        raise CommandError("NOT_FOUND", "Project was not found")
-    context.unit_of_work.execute(
-        """INSERT INTO audit_events
-           (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-            object_type,object_id,occurred_at,result,delegation_id)
-           VALUES(?,?,?,?, 'EVIDENCE_UPLOADED','Evidence',?,?,'SUCCESS',NULL)""",
-        (audit_event_id_factory(), workspace[0], result.project_id,
-         context.actor.actor_user_id, result.evidence_id, clock()),
-    )
+    repositories = context.repositories
+    if repositories is None:
+        raise CommandError("INTERNAL_ERROR", "Evidence repository bundle is required")
+    workspace_id = repositories.projects.get_workspace_id(result.project_id)
+    repositories.audit.append_event({
+        "id": audit_event_id_factory(), "workspace_id": workspace_id,
+        "project_id": result.project_id, "actor_user_id": context.actor.actor_user_id,
+        "action_code": "EVIDENCE_UPLOADED", "object_type": "Evidence",
+        "object_id": result.evidence_id, "occurred_at": clock(),
+        "result": "SUCCESS", "delegation_id": None,
+    })

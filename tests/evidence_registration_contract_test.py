@@ -11,6 +11,7 @@ from tools.command_layer.core import (
 from tools.command_layer.evidence_upload import EvidenceUploadCoordinator, InMemoryEvidenceStorage
 from tools.command_layer.evidence_registration import (EvidenceUploadAuthorizer, RegisterEvidenceUpload, write_evidence_upload_audit)
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
 ROOT = Path(__file__).resolve().parents[1]
 DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
@@ -85,6 +86,7 @@ class EvidenceRegistrationTests(unittest.TestCase):
             registry, authorization_resolver=resolve,
             lock_backend_factory=lambda uow: _NoopLocks(), audit_writer=audit,
             unit_of_work_factory=self.uow_factory,
+            repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
         )
         self.authorizer = EvidenceUploadAuthorizer(
             unit_of_work_factory=self.uow_factory, authorization_resolver=resolve,

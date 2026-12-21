@@ -17,7 +17,8 @@ from .role_permissions import ApprovedRolePermissionResolver, RoleAssignment
 
 from .domain_ports import (
     ProjectRepository, MembershipRepository, ContributionInputRepository,
-    EvidenceRepository, ReviewRepository, AgreementRepository,
+    EvidenceRepository, MeasurementRepository, MeasurementReadRepository,
+    ReviewRepository, AgreementRepository,
     ContributionRepository, ValuationRepository, LedgerRepository,
     AuditRepository, AuthorizationRepository, LockRepository,
     WriteRepositoryBundle, ReadRepositoryBundle, RepositoryBundleFactory,
@@ -95,6 +96,85 @@ class SQLiteMembershipRepository(_WriteBase, MembershipRepository):
 
 
 class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository):
+    def get_own_input_owner(self, project_id: bytes, input_id: bytes) -> Any:
+        return self._one(
+            """SELECT pp.user_id,pp.status,pp.left_at
+               FROM contribution_inputs ci
+               JOIN project_participants pp
+                 ON pp.project_id=ci.project_id
+                AND pp.project_participant_id=ci.project_participant_id
+               WHERE ci.project_id=? AND ci.contribution_input_id=?""",
+            (project_id, input_id),
+        )
+
+    def list_current_rule_assignments(self, project_id: bytes, input_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT a.contribution_input_rule_assignment_id
+               FROM contribution_input_rule_assignments a
+               WHERE a.project_id=? AND a.contribution_input_id=?
+                 AND NOT EXISTS (
+                   SELECT 1 FROM contribution_input_rule_assignments successor
+                   WHERE successor.supersedes_assignment_id=a.contribution_input_rule_assignment_id
+                 )""",
+            (project_id, input_id),
+        ))
+
+    def get_rule_assignment_context(self, project_id: bytes, input_id: bytes, rule_id: bytes) -> Any:
+        return self._one(
+            """SELECT i.project_id,i.contribution_type_id,i.submitted_at,i.status,
+                      r.contribution_type_id,av.status,av.valid_from,av.valid_to,
+                      a.project_id,a.status
+               FROM contribution_inputs i
+               JOIN agreement_contribution_rules r
+                 ON r.agreement_contribution_rule_id=?
+               JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+               JOIN agreements a ON a.agreement_id=av.agreement_id
+               WHERE i.project_id=? AND i.contribution_input_id=?""",
+            (rule_id, project_id, input_id),
+        )
+
+    def get_profile_code_at_submission(self, project_id: bytes, input_id: bytes, submitted_at: str) -> Any:
+        return self._one(
+            """SELECT ppv.profile_code
+               FROM contribution_input_profile_assignments pia
+               JOIN project_process_profile_versions ppv
+                 ON ppv.project_process_profile_version_id=pia.project_process_profile_version_id
+               WHERE pia.project_id=? AND pia.contribution_input_id=?
+                 AND pia.valid_from<=? AND (pia.valid_to IS NULL OR pia.valid_to>?)
+               ORDER BY pia.valid_from DESC LIMIT 1""",
+            (project_id, input_id, submitted_at, submitted_at),
+        )
+
+    def get_rule_assignment_flags(self, rule_id: bytes) -> Any:
+        return self._one(
+            """SELECT measurement_required,valuation_required
+               FROM agreement_contribution_rules WHERE agreement_contribution_rule_id=?""",
+            (rule_id,),
+        )
+
+    def has_rule_assignment_downstream(self, input_id: bytes) -> bool:
+        row = self._one(
+            """SELECT
+               EXISTS(SELECT 1 FROM measurement_records WHERE contribution_input_id=?)
+               OR EXISTS(SELECT 1 FROM verification_records WHERE contribution_input_id=?)
+               OR EXISTS(SELECT 1 FROM acceptances WHERE contribution_input_id=?)
+               OR EXISTS(SELECT 1 FROM contribution_sources WHERE contribution_input_id=?)""",
+            (input_id, input_id, input_id, input_id),
+        )
+        return bool(row and row[0])
+
+    def create_rule_assignment(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO contribution_input_rule_assignments
+               (contribution_input_rule_assignment_id,project_id,contribution_input_id,
+                agreement_contribution_rule_id,supersedes_assignment_id,assigned_by_user_id,
+                assigned_at,reason)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (record["id"], record["project_id"], record["input_id"], record["rule_id"],
+             record.get("supersedes_id"), record["assigned_by_user_id"],
+             record["assigned_at"], record["reason"]),
+        )
+
     def get_active_contribution_type(self, contribution_type_id: bytes) -> Any:
         return self._one("SELECT contribution_type_id FROM contribution_types WHERE contribution_type_id=? AND status='ACTIVE'", (contribution_type_id,))
 
@@ -185,6 +265,42 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
 
 
 class SQLiteEvidenceRepository(_WriteBase, EvidenceRepository):
+    def find_registered_storage_object(self, project_id: bytes, storage_provider: str, storage_key: str) -> Any:
+        return self._one(
+            """SELECT evidence_id FROM evidence
+               WHERE project_id=? AND storage_provider=? AND uri_or_storage_key=?""",
+            (project_id, storage_provider, storage_key),
+        )
+
+    def has_input_attachment(self, input_id: bytes, evidence_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM contribution_input_evidence
+               WHERE contribution_input_id=? AND evidence_id=?""",
+            (input_id, evidence_id),
+        ) is not None
+
+    def has_measurement_attachment(self, measurement_id: bytes, evidence_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM measurement_evidence
+               WHERE measurement_record_id=? AND evidence_id=?""",
+            (measurement_id, evidence_id),
+        ) is not None
+
+    def get_attached_storage_locator(self, project_id: bytes, parent_kind: str, parent_id: bytes, evidence_id: bytes) -> Any:
+        if parent_kind == "CONTRIBUTION_INPUT":
+            table, parent_column = "contribution_input_evidence", "contribution_input_id"
+        elif parent_kind == "MEASUREMENT_RECORD":
+            table, parent_column = "measurement_evidence", "measurement_record_id"
+        else:
+            raise CommandError("INVALID_REQUEST", "supported Evidence parent is required")
+        return self._one(
+            f"""SELECT e.storage_provider,e.uri_or_storage_key
+                FROM {table} l
+                JOIN evidence e ON e.project_id=l.project_id AND e.evidence_id=l.evidence_id
+                WHERE l.project_id=? AND l.{parent_column}=? AND l.evidence_id=?""",
+            (project_id, parent_id, evidence_id),
+        )
+
     def register_evidence(self, record: Any) -> None:
         self._write(
             """INSERT INTO evidence
@@ -853,6 +969,7 @@ class SQLiteWriteRepositoryBundle:
         self.memberships = SQLiteMembershipRepository(uow)
         self.contribution_inputs = SQLiteContributionInputRepository(uow)
         self.evidence = SQLiteEvidenceRepository(uow)
+        self.measurements = SQLiteMeasurementRepository(uow)
         self.agreements = SQLiteAgreementRepository(uow)
         self.audit = SQLiteAuditRepository(uow)
         self.reviews = SQLiteReviewRepository(uow)
@@ -870,6 +987,7 @@ class SQLiteReadRepositoryBundle:
         self.memberships = _ReadMembershipRepository(session)
         self.contribution_inputs = SQLiteReadContributionInputRepository(session)
         self.evidence = _ReadEvidenceRepository(session)
+        self.measurements = _ReadMeasurementRepository(session)
         self.agreements = SQLiteReadAgreementRepository(session)
         self.reviews = SQLiteReadReviewRepository(session)
         self.contributions = SQLiteReadContributionRepository(session)
@@ -891,7 +1009,26 @@ class _ReadMembershipRepository(_ReadBase):
 
 class _ReadEvidenceRepository(_ReadBase):
     get_evidence_in_project = SQLiteEvidenceRepository.get_evidence_in_project
+    get_attached_storage_locator = SQLiteEvidenceRepository.get_attached_storage_locator
     list_evidence_for_input = SQLiteEvidenceRepository.list_evidence_for_input
+
+
+class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
+    def get_measurement_in_project(self, project_id: bytes, measurement_id: bytes) -> Any:
+        return self._one(
+            """SELECT project_id FROM measurement_records
+               WHERE project_id=? AND measurement_record_id=?""",
+            (project_id, measurement_id),
+        )
+
+
+class _ReadMeasurementRepository(_ReadBase, MeasurementReadRepository):
+    def get_measurement_in_project(self, project_id: bytes, measurement_id: bytes) -> Any:
+        return self._one(
+            """SELECT project_id FROM measurement_records
+               WHERE project_id=? AND measurement_record_id=?""",
+            (project_id, measurement_id),
+        )
 
 
 class SQLiteDomainRepositoryBundleFactory:

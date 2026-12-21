@@ -9,7 +9,8 @@ from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositor
 from tools.command_layer.domain_ports import (
     ContributionInputReadRepository, ContributionInputRepository,
     EvidenceReadRepository, EvidenceRepository, AgreementRepository, AgreementReadRepository,
-    AuthorizationRepository, LockRepository,
+    AuthorizationRepository, LockRepository, MeasurementRepository,
+    MeasurementReadRepository,
 )
 from tools.command_layer.core import CommandError
 
@@ -70,6 +71,7 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             bundle = factory.for_write(uow)
             self.assertIsInstance(bundle.contribution_inputs, ContributionInputRepository)
             self.assertIsInstance(bundle.evidence, EvidenceRepository)
+            self.assertIsInstance(bundle.measurements, MeasurementRepository)
             self.assertEqual(bundle.projects.get_workspace_id(self.project), self.workspace)
             participant = bundle.memberships.get_active_participant(self.project, self.user)
             self.assertEqual(participant[0], self.participant)
@@ -84,6 +86,10 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                 "id": self.value_id, "value": "2.5000", "unit": "HOUR",
                 "value_role": "EFFORT", "currency_code": None,
             },))
+            self.assertEqual(
+                bundle.contribution_inputs.get_own_input_owner(self.project, self.input_id),
+                (self.user, "ACTIVE", None),
+            )
             self.assertEqual(
                 bundle.contribution_inputs.list_input_values((self.input_id,)),
                 ((self.value_id, self.input_id, "2.5000", "HOUR", "EFFORT", None),),
@@ -100,6 +106,109 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(value, ("2.5000", "HOUR", "EFFORT"))
 
+
+    def test_evidence_port_scopes_storage_and_attachment_operations(self):
+        input_id, evidence_id, link_id = uid(60), uid(61), uid(62)
+        self.db.execute(
+            """INSERT INTO contribution_inputs
+               (contribution_input_id,project_id,project_participant_id,
+                agreement_contribution_rule_id,contribution_type_id,input_kind,
+                description,occurred_at,submitted_at,submitted_by_user_id,status,parameters_json)
+               VALUES(?,?,?,NULL,?,?,?,?,?,?,'SUBMITTED','{}')""",
+            (input_id,self.project,self.participant,self.type_id,"WORK_RESULT","Evidence parent",None,NOW,self.user),
+        )
+        self.db.execute(
+            """INSERT INTO evidence
+               (evidence_id,project_id,owner_user_id,evidence_type,storage_provider,
+                uri_or_storage_key,created_at)
+               VALUES(?,?,?,'DOCUMENT','CI_PRIVATE',?,?)""",
+            (evidence_id,self.project,self.user,"evidence/"+("a"*32),NOW),
+        )
+        self.db.commit()
+        with SQLiteUnitOfWork(self.db) as uow:
+            bundle = SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            self.assertIsNone(bundle.evidence.find_registered_storage_object(
+                self.project,"CI_PRIVATE","missing",
+            ))
+            self.assertIsNotNone(bundle.evidence.get_evidence_in_project(self.project,evidence_id))
+            self.assertFalse(bundle.evidence.has_input_attachment(input_id,evidence_id))
+            bundle.evidence.attach_to_contribution_input({
+                "id":link_id,"project_id":self.project,"input_id":input_id,
+                "evidence_id":evidence_id,"relation_description":"supports",
+            })
+            self.assertTrue(bundle.evidence.has_input_attachment(input_id,evidence_id))
+            self.assertEqual(
+                bundle.evidence.get_attached_storage_locator(
+                    self.project,"CONTRIBUTION_INPUT",input_id,evidence_id,
+                ),
+                ("CI_PRIVATE","evidence/"+("a"*32)),
+            )
+            with self.assertRaises(CommandError):
+                bundle.evidence.get_attached_storage_locator(
+                    self.project,"UNSUPPORTED",input_id,evidence_id,
+                )
+            uow._commit()
+
+    def test_contribution_input_rule_assignment_port_reads_and_appends_history(self):
+        input_id, profile_id, profile_assignment_id = uid(70), uid(71), uid(72)
+        agreement_id, version_id, rule_id, assignment_id = uid(73), uid(74), uid(75), uid(76)
+        with SQLiteUnitOfWork(self.db) as uow:
+            bundle = SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            repo = bundle.contribution_inputs
+            repo.create_input({
+                "id":input_id,"project_id":self.project,"participant_id":self.participant,
+                "type_id":self.type_id,"input_kind":"WORK_RESULT","description":"rule port",
+                "occurred_at":None,"submitted_at":NOW,"submitted_by_user_id":self.user,
+                "parameters_json":"{}",
+            })
+            uow.execute(
+                """INSERT INTO project_process_profile_versions
+                   (project_process_profile_version_id,project_id,version_no,profile_code,
+                    specification_revision,valid_from,created_by_user_id,created_at,reason)
+                   VALUES(?,?,1,'BASIC','CI-1',?,?,?,?)""",
+                (profile_id,self.project,NOW,self.user,NOW,"profile fixture"),
+            )
+            uow.execute(
+                """INSERT INTO contribution_input_profile_assignments
+                   (contribution_input_profile_assignment_id,project_id,contribution_input_id,
+                    project_process_profile_version_id,valid_from,valid_to,assigned_by_user_id,reason)
+                   VALUES(?,?,?,?,?,NULL,?,?)""",
+                (profile_assignment_id,self.project,input_id,profile_id,NOW,self.user,"initial profile"),
+            )
+            uow.execute(
+                """INSERT INTO agreements
+                   (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+                   VALUES(?,?, 'CI','ACTIVE',?,?)""",
+                (agreement_id,self.project,NOW,self.user),
+            )
+            uow.execute(
+                """INSERT INTO agreement_versions
+                   (agreement_version_id,agreement_id,version_no,status,valid_from,raw_agreed_text,
+                    parameterized_agreed_text,created_at,created_by_user_id)
+                   VALUES(?,?,1,'ACTIVE','2026-01-01','fixture','{}',?,?)""",
+                (version_id,agreement_id,NOW,self.user),
+            )
+            uow.execute(
+                """INSERT INTO agreement_contribution_rules
+                   (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+                    method_version_id,measurement_required,acceptance_required,valuation_required)
+                   VALUES(?,?,?,NULL,0,1,0)""",
+                (rule_id,version_id,self.type_id),
+            )
+            self.assertEqual(repo.list_current_rule_assignments(self.project,input_id),())
+            context = repo.get_rule_assignment_context(self.project,input_id,rule_id)
+            self.assertEqual(context[:4],(self.project,self.type_id,NOW,"SUBMITTED"))
+            self.assertEqual(repo.get_profile_code_at_submission(self.project,input_id,NOW),("BASIC",))
+            self.assertEqual(repo.get_rule_assignment_flags(rule_id),(0,0))
+            self.assertFalse(repo.has_rule_assignment_downstream(input_id))
+            repo.create_rule_assignment({
+                "id":assignment_id,"project_id":self.project,"input_id":input_id,
+                "rule_id":rule_id,"supersedes_id":None,"assigned_by_user_id":self.user,
+                "assigned_at":NOW,"reason":"fixture assignment",
+            })
+            self.assertEqual(repo.list_current_rule_assignments(self.project,input_id),((assignment_id,),))
+            self.assertIsNone(repo.get_rule_assignment_context(uid(99),input_id,rule_id))
+            uow._commit()
 
     def test_agreement_write_port_persists_draft_aggregate_on_shared_uow(self):
         factory = SQLiteDomainRepositoryBundleFactory()
@@ -227,6 +336,8 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             bundle = SQLiteDomainRepositoryBundleFactory().for_read(session)
             self.assertIsInstance(bundle.contribution_inputs, ContributionInputReadRepository)
             self.assertIsInstance(bundle.evidence, EvidenceReadRepository)
+            self.assertIsInstance(bundle.measurements, MeasurementReadRepository)
+            self.assertFalse(hasattr(bundle.measurements, "create_measurement"))
             self.assertFalse(hasattr(bundle.contribution_inputs, "create_input"))
             self.assertFalse(hasattr(bundle.evidence, "register_evidence"))
             rows = bundle.contribution_inputs.list_project_inputs(self.project, {})
