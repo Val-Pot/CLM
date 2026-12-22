@@ -153,6 +153,54 @@
         "decision": "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
       },
       {
+        "permission_code": "project.process_profile.manage",
+        "role_code": "FOUNDER",
+        "grant_type": "AUTO",
+        "decision": "PROJECT-PROCESS-PROFILE-ACL-APPROVAL-2026-12-22"
+      },
+      {
+        "permission_code": "project.process_profile.manage",
+        "role_code": "PROJECT_MANAGER",
+        "grant_type": "EXPLICIT",
+        "decision": "PROJECT-PROCESS-PROFILE-ACL-APPROVAL-2026-12-22"
+      },
+      {
+        "permission_code": "project.process_profile.view",
+        "role_code": "CONTRIBUTOR",
+        "grant_type": "EXPLICIT",
+        "decision": "PROJECT-PROCESS-PROFILE-ACL-APPROVAL-2026-12-22"
+      },
+      {
+        "permission_code": "project.process_profile.view",
+        "role_code": "FOUNDER",
+        "grant_type": "AUTO",
+        "decision": "PROJECT-PROCESS-PROFILE-ACL-APPROVAL-2026-12-22"
+      },
+      {
+        "permission_code": "project.process_profile.view",
+        "role_code": "OBSERVER",
+        "grant_type": "EXPLICIT",
+        "decision": "PROJECT-PROCESS-PROFILE-ACL-APPROVAL-2026-12-22"
+      },
+      {
+        "permission_code": "project.process_profile.view",
+        "role_code": "PROJECT_ADMIN",
+        "grant_type": "EXPLICIT",
+        "decision": "PROJECT-PROCESS-PROFILE-ACL-APPROVAL-2026-12-22"
+      },
+      {
+        "permission_code": "project.process_profile.view",
+        "role_code": "PROJECT_MANAGER",
+        "grant_type": "EXPLICIT",
+        "decision": "PROJECT-PROCESS-PROFILE-ACL-APPROVAL-2026-12-22"
+      },
+      {
+        "permission_code": "project.process_profile.view",
+        "role_code": "REVIEWER",
+        "grant_type": "EXPLICIT",
+        "decision": "PROJECT-PROCESS-PROFILE-ACL-APPROVAL-2026-12-22"
+      },
+      {
         "permission_code": "project.role.assign",
         "role_code": "FOUNDER",
         "grant_type": "AUTO",
@@ -225,7 +273,7 @@
         "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
       }
     ],
-    "pending_mapping_count": 152,
+    "pending_mapping_count": 144,
     "candidate_base_seed_mapping_count": 37,
     "candidate_explicit_mapping_count": 115
   },
@@ -509,23 +557,27 @@
       "role_grants": {
         "FOUNDER": {
           "grant_type": "AUTO",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         },
         "PROJECT_MANAGER": {
           "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         },
         "CONTRIBUTOR": {
           "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         },
         "REVIEWER": {
           "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         },
         "OBSERVER": {
           "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
+          "approval_status": "approved"
+        },
+        "PROJECT_ADMIN": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "approved"
         }
       }
     },
@@ -535,11 +587,11 @@
       "role_grants": {
         "FOUNDER": {
           "grant_type": "AUTO",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         },
         "PROJECT_MANAGER": {
           "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         }
       }
     },

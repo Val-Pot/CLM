@@ -1045,6 +1045,7 @@ CREATE TABLE IF NOT EXISTS project_process_profile_versions (
   version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
   profile_code TEXT COLLATE BINARY NOT NULL CHECK (profile_code IS NULL OR length(profile_code)<=16) CHECK (profile_code IS NULL OR profile_code NOT GLOB '*[^ -~]*'),
   specification_revision TEXT COLLATE BINARY NOT NULL CHECK (specification_revision IS NULL OR length(specification_revision)<=32) CHECK (specification_revision IS NULL OR specification_revision NOT GLOB '*[^ -~]*'),
+  profile_config_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(profile_config_json)),
   valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
   created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
   created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),

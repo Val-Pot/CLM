@@ -462,6 +462,55 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
              assignment["assigned_by_user_id"], assignment["reason"]),
         )
 
+    def create_process_profile_version(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO project_process_profile_versions
+               (project_process_profile_version_id,project_id,version_no,profile_code,specification_revision,
+                profile_config_json,valid_from,created_by_user_id,created_at,reason)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (record["id"],record["project_id"],record["version_no"],record["profile_code"],
+             record["specification_revision"],record["profile_config_json"],record["valid_from"],
+             record["created_by_user_id"],record["created_at"],record["reason"]),
+        )
+
+    def list_process_profile_versions(self, project_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT project_process_profile_version_id,version_no,profile_code,specification_revision,
+                      profile_config_json,valid_from,created_by_user_id,created_at,reason
+                 FROM project_process_profile_versions WHERE project_id=? ORDER BY version_no DESC""",
+            (project_id,),
+        ))
+
+    def get_process_profile_version(self, project_id: bytes, version_id: bytes) -> Any:
+        return self._one(
+            """SELECT project_process_profile_version_id,version_no,profile_code,valid_from
+                 FROM project_process_profile_versions WHERE project_id=? AND project_process_profile_version_id=?""",
+            (project_id,version_id),
+        )
+
+    def get_current_process_profile_assignment(self, project_id: bytes, input_id: bytes) -> Any:
+        return self._one(
+            """SELECT contribution_input_profile_assignment_id,project_process_profile_version_id,valid_from
+                 FROM contribution_input_profile_assignments
+                WHERE project_id=? AND contribution_input_id=? AND valid_to IS NULL
+                ORDER BY valid_from DESC LIMIT 1""", (project_id,input_id),
+        )
+
+    def reassign_process_profile(self, project_id: bytes, input_id: bytes, assignment_id: bytes,
+                                 version_id: bytes, actor_user_id: bytes, at: str, reason: str) -> None:
+        changed = self._write(
+            """UPDATE contribution_input_profile_assignments SET valid_to=?
+                WHERE project_id=? AND contribution_input_id=? AND valid_to IS NULL""",
+            (at,project_id,input_id),
+        )
+        if changed != 1:
+            raise CommandError("STATE_CONFLICT", "exactly one current profile assignment is required")
+        self.assign_process_profile({
+            "id":assignment_id,"project_id":project_id,"input_id":input_id,
+            "profile_version_id":version_id,"valid_from":at,
+            "assigned_by_user_id":actor_user_id,"reason":reason,
+        })
+
     def get_input_in_project(self, project_id: bytes, input_id: bytes) -> Any:
         return self._one(
             """SELECT contribution_input_id,project_id,project_participant_id,
