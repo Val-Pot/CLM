@@ -39,7 +39,7 @@ The per-operation test mapping is authoritative in the `contract_coverage` secti
 
 ### Registered CI contracts are not the entire ACL catalogue
 
-The ACL catalogue contains 57 permission codes. The current CI inventory registers 24 named operations and does not implement all permissions as endpoints. A permission code appearing in a role/command matrix does not mean that a production command exists.
+The ACL catalogue contains 57 permission codes. The current CI inventory registers 26 named operations and does not implement all permissions as endpoints. A permission code appearing in a role/command matrix does not mean that a production command exists.
 
 Notable command families and capabilities still outside the registered composition include, among others:
 
@@ -74,7 +74,7 @@ ProjectDecision has a reusable SQLite CI builder in `tools/command_layer/project
 
 - [x] Three CI application builders are inventoried separately.
 - [x] Inventory totals equal 15 commands and 11 queries (26 operations).
-- [x] All 24 registered operations have explicit test-module mappings.
+- [x] All 26 registered operations have explicit test-module mappings.
 - [x] An executable inventory guard checks exact coverage keys and test-file existence.
 - [x] ProjectDecision cross-Project participant rejection and read-model isolation are tested.
 - [x] Project isolation matrix includes all 26 registered operations.
@@ -83,4 +83,4 @@ ProjectDecision has a reusable SQLite CI builder in `tools/command_layer/project
 
 ## Conclusion
 
-The registered SQLite CI command/query surface has a complete inventory and an executable test-module mapping. This closes the inventory and baseline contract-coverage audit for those 24 operations. It does **not** certify all 57 ACL permissions, all MVP command families, exhaustive edge-case coverage, production MCP readiness, or MySQL transaction behavior.
+The registered SQLite CI command/query surface has a complete inventory and an executable test-module mapping. This closes the inventory and baseline contract-coverage audit for those 26 operations. It does **not** certify all 57 ACL permissions, all MVP command families, exhaustive edge-case coverage, production MCP readiness, or MySQL transaction behavior.
