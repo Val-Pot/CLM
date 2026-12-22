@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-22  
 **Target:** one integrated SQLite CI/reference block.  
-**Status:** implemented; Python Command Layer CI and SQLite schema validation passed on the current PR head.
+**Status:** implemented; Python Command Layer CI and SQLite schema validation passed on the current PR head `fa99dd57462f1ed9c26f5d3f4e3a3e1261ab31d0`.
 
 ## Functional path
 
@@ -59,7 +59,7 @@ The party-level handlers still enforce the linked Candidate User or exact Agreem
 - Independent SQLite persisted-record reconciliation for Candidate, case events, handoff, work, income, allocations, Settlements and confirmations.
 - ACL matrix tests proving each onboarding operation maps to the intended existing permission and party restrictions.
 - Read-model tests for Project scope, pagination, validation, immutable case history and Agreement version confirmations.
-- Python Command Layer CI run #352 — SUCCESS (current head).\n- SQLite schema validation run #1181 — SUCCESS (current head).\n- Full Founder/Executor MCP lifecycle test passed, including Candidate linking, exact-version activation/handoff, two WorkItems, four bilateral repayments and guarded closeout.
+- Python Command Layer CI run #355 — SUCCESS (current head).\n- SQLite schema validation run #1184 — SUCCESS (current head).\n- Full Founder/Executor MCP lifecycle test passed, including Candidate linking, exact-version activation/handoff, two WorkItems, four bilateral repayments and guarded closeout.
 
 ## Boundaries
 
