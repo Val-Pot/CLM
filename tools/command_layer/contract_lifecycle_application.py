@@ -864,6 +864,11 @@ class CloseContractAgreement:
         )
         try:
             for row in obligations:
+                if row[7] != context.project_id or row[8] != row[3]:
+                    raise CommandError(
+                        "DOMAIN_INVARIANT",
+                        "CompensationObligation executor participant must belong to the same Project",
+                    )
                 obligation = CompensationObligation(
                     row[0].hex(), row[1].hex(), row[2].hex(), row[3].hex(),
                     row[4], money(row[5]), money(row[6]),

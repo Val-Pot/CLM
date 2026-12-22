@@ -1390,10 +1390,14 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
     def list_obligation_closure_facts(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]:
         return tuple(self._all(
             """SELECT o.obligation_id,o.agreement_version_id,o.project_id,
-                      o.executor_participant_id,o.currency,o.principal,o.paid
+                      o.executor_participant_id,o.currency,o.principal,o.paid,
+                      pp.project_id,pp.project_participant_id
                FROM compensation_obligations o
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
                JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
+               LEFT JOIN project_participants pp
+                 ON pp.project_id=o.project_id
+                AND pp.project_participant_id=o.executor_participant_id
                WHERE o.project_id=? AND v.agreement_id=?""",
             (project_id, agreement_id),
         ))

@@ -229,6 +229,10 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                 ActorContext(self.founder_user),
             )
         self.assertEqual(settlement_failure.exception.code,"DOMAIN_INVARIANT")
+        self.grants[self.founder_user].add(AGREEMENT_CLOSE)
+        with self.assertRaises(CommandError) as close_failure:
+            self.founder(AGREEMENT_CLOSE,{"agreement_id":self.agreement})
+        self.assertEqual(close_failure.exception.code,"DOMAIN_INVARIANT")
 
     def test_project_manager_work_list_rejects_foreign_agreement_version_link(self):
         self.grants[self.founder_user].add(WORK_ITEM_CREATE)
