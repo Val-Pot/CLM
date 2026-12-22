@@ -1077,7 +1077,7 @@ class ActivateOnboardingCase:
         founders = context.repositories.onboarding.count_agreement_parties_by_role(
             context.project_id, case[2], "FOUNDER",
         )
-        if total_parties != 2 or founders != 1 or len(executor) != 1 or executor[0][0] != candidate[0]:
+        if total_parties != 2 or founders != 1 or len(executor) != 1 or executor[0] != candidate[0]:
             raise CommandError("DOMAIN_INVARIANT", "activation requires exactly one Founder and one Executor matching the linked Candidate User")
         version = _agreement_version(context.repositories, context.project_id, case[2], case[3])
         if version[1] != "DRAFT":
