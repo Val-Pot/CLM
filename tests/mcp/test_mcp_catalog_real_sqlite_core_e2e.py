@@ -165,6 +165,9 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         self.own_evidence = uid(55)
         self.measurement_evidence = uid(56)
         self.balance_type = uid(57)
+        self.process_type = uid(58)
+        self.process_rule = uid(59)
+        self.process_input = uid(60)
         self.contribution_db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)", (self.owner_user, "ACTIVE", NOW))
         self.contribution_db.execute("INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at,left_at) VALUES(?,?,?,'ACTIVE',?,NULL)", (self.owner_pp, PROJECT_ID, self.owner_user, NOW))
         # Profile versions are immutable; seed the intended profile at creation.
@@ -178,6 +181,9 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         self.contribution_db.execute("INSERT INTO balance_types(balance_type_id,code,name,description,status) VALUES(?,?,?,?,?)", (self.balance_type, "LABOR", "Labor", "MCP E2E", "ACTIVE"))
         self.contribution_db.execute("INSERT INTO measurement_methods(measurement_method_id,code,name,status) VALUES(?,?,?,'ACTIVE')", (self.measurement_method, "MCP_E2E", "MCP E2E"))
         self.contribution_db.execute("INSERT INTO method_versions(method_version_id,measurement_method_id,version_no,status,definition,valid_from,created_at,created_by_user_id) VALUES(?,?,1,'ACTIVE','{}','2026-01-01',?,?)", (self.measurement_method_version, self.measurement_method, NOW, ACTOR_ID))
+        self.contribution_db.execute("INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,'ACTIVE')", (self.process_type, "MCP_PROCESS", "MCP Process"))
+        self.contribution_db.execute("INSERT INTO agreement_contribution_rules(agreement_contribution_rule_id,agreement_version_id,contribution_type_id,method_version_id,measurement_required,acceptance_required,valuation_required) VALUES(?,?,?,?,1,1,0)", (self.process_rule, self.owner_agreement_version, self.process_type, self.measurement_method_version))
+        self.contribution_db.execute("INSERT INTO contribution_inputs(contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,contribution_type_id,input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status,parameters_json) VALUES(?,?,?,?,?,'WORK','MCP staged process fixture',NULL,?,?,'SUBMITTED','{}')", (self.process_input, PROJECT_ID, self.owner_pp, self.process_rule, self.process_type, NOW, self.owner_user))
         self.contribution_db.execute("INSERT INTO measurement_records(measurement_record_id,project_id,contribution_input_id,method_version_id,measured_value,unit,measured_at,recorded_at,status,created_by_user_id) VALUES(?,?,?,?,?,'UNIT',?,?,'RECORDED',?)", (self.measurement_record, PROJECT_ID, self.owner_input, self.measurement_method_version, "10.0000", NOW, NOW, ACTOR_ID))
         for evidence_id, storage_key, filename in (
             (self.own_evidence, "evidence/" + "d" * 32, "own.pdf"),
@@ -551,7 +557,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_core_success_paths_cover_all_query_routes_and_mutation_surfaces(self):
         async with self.client() as client:
             listed = await client.list_tools()
-            self.assertEqual(len(listed.tools), 23)
+            self.assertEqual(len(listed.tools), 25)
 
             self.contribution_grants.update({
                 "contribution_input.verify", "acceptance.decide",
@@ -689,8 +695,71 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("recorded_by_user_id", decision)
             self.assertEqual(decision["id"], uuid_text(decision_id))
 
+    async def test_measurement_verification_acceptance_process_runs_entirely_through_mcp(self):
+        self.contribution_grants.update({
+            "measurement.create", "contribution_input.view_project",
+            "contribution_input.verify", "acceptance.decide",
+        })
+        async with self.client() as client:
+            initial = await self.call(client, "contribution_input.review_process", {
+                "contribution_input_id": uuid_text(self.process_input),
+            }, query=True)
+            self.assertFalse(initial.is_error, initial.content)
+            self.assertEqual(initial.structured_content["process_state"], "MEASUREMENT_REQUIRED")
+            self.assertFalse(initial.structured_content["recognition_ready"])
+            measured = await self.call(client, "measurement.record", {
+                "contribution_input_id": uuid_text(self.process_input),
+                "method_version_id": uuid_text(self.measurement_method_version),
+                "measured_value": "10.0000", "unit": "UNIT", "measured_at": NOW,
+            })
+            self.assertFalse(measured.is_error, measured.content)
+            measurement_id = measured.structured_content["measurement_record_id"]
+            after_measurement = await self.call(client, "contribution_input.review_process", {
+                "contribution_input_id": uuid_text(self.process_input),
+            }, query=True)
+            self.assertFalse(after_measurement.is_error, after_measurement.content)
+            self.assertEqual(after_measurement.structured_content["process_state"], "VERIFICATION_REQUIRED")
+            self.assertEqual(after_measurement.structured_content["current_measurement_record_id"], measurement_id)
+            verified = await self.call(client, "contribution_input.verify", {
+                "contribution_input_id": uuid_text(self.process_input),
+                "result": "VERIFIED", "comment": "MCP E2E measurement verification",
+            })
+            self.assertFalse(verified.is_error, verified.content)
+            after_verification = await self.call(client, "contribution_input.review_process", {
+                "contribution_input_id": uuid_text(self.process_input),
+            }, query=True)
+            self.assertFalse(after_verification.is_error, after_verification.content)
+            self.assertEqual(after_verification.structured_content["process_state"], "ACCEPTANCE_REQUIRED")
+            self.assertEqual(after_verification.structured_content["current_verification_result"], "VERIFIED")
+            accepted = await self.call(client, "acceptance.decide", {
+                "contribution_input_id": uuid_text(self.process_input),
+                "decision": "ACCEPTED", "comment": "MCP E2E acceptance",
+            })
+            self.assertFalse(accepted.is_error, accepted.content)
+            ready = await self.call(client, "contribution_input.review_process", {
+                "contribution_input_id": uuid_text(self.process_input),
+            }, query=True)
+            self.assertFalse(ready.is_error, ready.content)
+            self.assertEqual(ready.structured_content["process_state"], "READY_FOR_RECOGNITION")
+            self.assertTrue(ready.structured_content["recognition_ready"])
+            self.assertEqual(len(ready.structured_content["measurement_history"]), 1)
+            self.assertEqual(len(ready.structured_content["review_history"]), 2)
+        self.assertEqual(self.contribution_db.execute(
+            "SELECT status,method_version_id,measured_value FROM measurement_records WHERE measurement_record_id=?",
+            (uuid.UUID(measurement_id).bytes,),
+        ).fetchone(), ("CURRENT", self.measurement_method_version, "10.0000"))
+        self.assertEqual(self.contribution_db.execute(
+            "SELECT result,record_status FROM verification_records WHERE contribution_input_id=?",
+            (self.process_input,),
+        ).fetchone(), ("VERIFIED", "CURRENT"))
+        self.assertEqual(self.contribution_db.execute(
+            "SELECT decision,record_status FROM acceptances WHERE contribution_input_id=?",
+            (self.process_input,),
+        ).fetchone(), ("ACCEPTED", "CURRENT"))
+
     async def test_acl_denial_cross_project_and_inactive_membership_are_enforced_by_core(self):
         denied_payloads = {
+            "measurement.record": {"contribution_input_id": uuid_text(uid(300)), "method_version_id": uuid_text(self.measurement_method_version), "measured_value": "1.00", "unit": "UNIT", "measured_at": NOW},
             "contribution_input.verify": {"contribution_input_id": uuid_text(uid(300)), "result": "VERIFIED"},
             "acceptance.decide": {"contribution_input_id": uuid_text(uid(300)), "decision": "ACCEPTED"},
             "contribution.recognize": {"sources": [{"contribution_input_id": uuid_text(uid(300)), "source_role": "WORK"}]},
@@ -708,6 +777,9 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         project_query = self.contribution_app.query_registry.get("contribution_input.list_project")
         project_query_spy = Mock(wraps=project_query.handler)
         object.__setattr__(project_query, "handler", project_query_spy)
+        process_query = self.contribution_app.query_registry.get("contribution_input.review_process")
+        process_query_spy = Mock(wraps=process_query.handler)
+        object.__setattr__(process_query, "handler", process_query_spy)
         before_audit = self.contribution_db.execute(
             "SELECT COUNT(*) FROM audit_events"
         ).fetchone()[0]
@@ -720,9 +792,14 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 project=self.contribution_other_project,
             )
             self.assertTrue(cross_project.is_error)
+            denied_process = await self.call(client, "contribution_input.review_process", {
+                "contribution_input_id": uuid_text(self.process_input),
+            }, query=True)
+            self.assertTrue(denied_process.is_error)
         for operation, spy in handler_spies.items():
             spy.assert_not_called()
         project_query_spy.assert_not_called()
+        process_query_spy.assert_not_called()
         after_audit = self.contribution_db.execute(
             "SELECT COUNT(*) FROM audit_events"
         ).fetchone()[0]

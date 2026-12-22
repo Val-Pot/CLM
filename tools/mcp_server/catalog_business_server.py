@@ -140,6 +140,15 @@ def _command_output(operation: str, result):
             "contribution_input_id": _uuid_text(result.contribution_input_id),
             "project_participant_id": _uuid_text(result.project_participant_id),
         }
+    elif operation == "measurement.record":
+        fields = {
+            "ok": True,
+            "measurement_record_id": _uuid_text(result.measurement_record_id),
+            "contribution_input_id": _uuid_text(result.contribution_input_id),
+            "method_version_id": _uuid_text(result.method_version_id),
+            "supersedes_measurement_record_id": _uuid_text(result.superseded_measurement_record_id)
+                if result.superseded_measurement_record_id is not None else None,
+        }
     elif operation == "contribution_input.verify":
         fields = {
             "ok": True, "verification_record_id": _uuid_text(result.record_id),
@@ -228,6 +237,8 @@ def _query_output(operation: str, result):
             ]
             items.append(normalized)
         fields = {"ok": True, "items": items}
+    elif operation == "contribution_input.review_process":
+        fields = _pick(OPERATION_DTO_CONTRACTS[operation][1], data)
     elif operation == "review.list_project":
         fields = {
             "ok": True,

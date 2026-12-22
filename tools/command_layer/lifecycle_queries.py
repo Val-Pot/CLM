@@ -48,6 +48,56 @@ def read_project_measurements(repo, actor, project_id, filters):
         "supersedes_id": _hex(r[9]),
     } for r in rows)})
 
+def read_contribution_input_review_process(repo, actor, project_id, filters):
+    if not isinstance(filters, dict) or set(filters) != {"contribution_input_id"}:
+        raise CommandError("INVALID_REQUEST", "contribution_input_id is required")
+    input_id = filters["contribution_input_id"]
+    if not isinstance(input_id, bytes) or len(input_id) != 16:
+        raise CommandError("INVALID_REQUEST", "ContributionInput ID is invalid")
+    facts = repo.reviews.get_review_process_facts(project_id, input_id)
+    if facts is None:
+        raise CommandError("NOT_FOUND", "ContributionInput was not found in this Project")
+    measurement_required, acceptance_required = bool(facts[4]), bool(facts[5])
+    measurement_id, verification_result, acceptance_decision = facts[7], facts[9], facts[11]
+    measurement_ready = (not measurement_required) or measurement_id is not None
+    verification_ready = verification_result == "VERIFIED"
+    acceptance_ready = (not acceptance_required) or acceptance_decision == "ACCEPTED"
+    recognition_ready = measurement_ready and acceptance_ready
+    if not measurement_ready:
+        state, next_action = "MEASUREMENT_REQUIRED", "measurement.record"
+    elif acceptance_required and not verification_ready:
+        state, next_action = "VERIFICATION_REQUIRED", "contribution_input.verify"
+    elif acceptance_required and not acceptance_ready:
+        state, next_action = "ACCEPTANCE_REQUIRED", "acceptance.decide"
+    else:
+        state, next_action = "READY_FOR_RECOGNITION", None
+    measurements = repo.measurements.list_measurement_chain(project_id, input_id)
+    reviews = tuple(row for row in repo.reviews.list_project_reviews(project_id, {}) if row[2] == input_id)
+    return ReadModel({
+        "contribution_input_id": _hex(input_id), "input_status": facts[0],
+        "agreement_contribution_rule_id": _hex(facts[3]),
+        "measurement_required": measurement_required, "acceptance_required": acceptance_required,
+        "required_method_version_id": _hex(facts[6]),
+        "current_measurement_record_id": _hex(measurement_id),
+        "current_verification_record_id": _hex(facts[8]),
+        "current_verification_result": verification_result,
+        "current_acceptance_id": _hex(facts[10]),
+        "current_acceptance_decision": acceptance_decision,
+        "measurement_ready": measurement_ready, "verification_ready": verification_ready,
+        "acceptance_ready": acceptance_ready, "recognition_ready": recognition_ready,
+        "process_state": state, "next_action": next_action,
+        "measurement_history": tuple({
+            "measurement_record_id": _hex(r[0]), "method_version_id": _hex(r[1]),
+            "measured_value": r[2], "unit": r[3], "measured_at": r[4],
+            "recorded_at": r[5], "status": r[6],
+            "supersedes_measurement_record_id": _hex(r[8]),
+        } for r in measurements),
+        "review_history": tuple({
+            "record_kind": r[0], "record_id": _hex(r[1]), "result": r[3],
+            "status": r[4], "recorded_at": r[7], "supersedes_record_id": _hex(r[9]),
+        } for r in reviews),
+    })
+
 def read_project_contributions(repo, actor, project_id, filters):
     _no_filters(filters)
     contributions = repo.contributions.list_project_contributions(project_id, filters)
