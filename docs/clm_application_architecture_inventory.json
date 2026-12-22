@@ -5,9 +5,9 @@
   "overall_status": "BLOCKED_FOR_PRODUCTION_INTEGRATION",
   "production_mcp_allowlist": [],
   "ci_application_operations": {
-    "commands": 14,
-    "queries": 10,
-    "total": 24,
+    "commands": 15,
+    "queries": 13,
+    "total": 28,
     "inventory": "docs/mcp_operation_inventory.json"
   },
   "components": [
@@ -146,17 +146,19 @@
     },
     {
       "id": "mcp",
-      "status": "CI_SDK_FIXTURE_PRODUCTION_ALLOWLIST_EMPTY",
+      "status": "CI_FIXED_OPERATION_CATALOG_WITH_REAL_SQLITE_MCP_E2E_PRODUCTION_ALLOWLIST_EMPTY",
       "evidence": [
-        "tools/mcp_server/ci_server.py",
-        "tests/acl/test_mcp_sdk_server_ci.py"
+        "tools/mcp_server/catalog_business_server.py",
+        "tools/mcp_server/operation_dto_contracts.py",
+        "docs/mcp_tool_catalog.v1.json",
+        "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py",
+        "tests/mcp/test_mcp_catalog_business_server.py"
       ],
       "gaps": [
-        "production identity",
-        "fixed operation-specific tools",
-        "approved DTOs",
-        "approved allow-list",
-        "runtime deployment"
+        "production identity verifier and provider-backed identity mapping",
+        "production runtime deployment and operational controls",
+        "per-operation negative MCP-to-real-Core integration tests for cross-Project, inactive membership and output visibility",
+        "production allow-list approval remains empty"
       ]
     },
     {
