@@ -725,6 +725,12 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
             (agreement_id,),
         ) is not None
 
+    def has_draft_version(self, agreement_id: bytes) -> bool:
+        return self._one(
+            "SELECT 1 FROM agreement_versions WHERE agreement_id=? AND status='DRAFT' LIMIT 1",
+            (agreement_id,),
+        ) is not None
+
     def count_parties(self, agreement_id: bytes) -> int:
         row = self._one("SELECT COUNT(*) FROM agreement_parties WHERE agreement_id=?", (agreement_id,))
         return int(row[0])
