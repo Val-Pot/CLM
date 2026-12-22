@@ -124,7 +124,7 @@ jobs:
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
               ORDER BY name
           """).fetchall()
-          expected = 63  # 60 physical-model tables + 1 SQLite CI-only append-only rule-assignment table + 2 ProjectDecision response/idempotency tables
+          expected = 76  # 74 existing tables + external identity mappings + Project invitations
           actual = len(tables)
           if actual != expected:
               raise SystemExit(f"Expected {expected} tables, got {actual}")
@@ -232,6 +232,8 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_runtime -v
       - name: Run provider-neutral MCP identity boundary tests
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_mcp_auth_boundary -v
+      - name: Run SQLite external identity mapping persistence tests
+        run: PYTHONPATH=. python3 -m unittest tests.mcp.test_sqlite_identity_mapping -v
       - name: Run durable SQLite Evidence upload registry and filesystem storage contracts
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_durable_evidence_upload -v
       - name: Run durable Evidence upload runtime composition and lifecycle contracts
