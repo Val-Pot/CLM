@@ -26,6 +26,7 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
         self.foreign_party = uid(413)
         self.foreign_rule = uid(405)
         self.foreign_input = uid(406)
+        self.foreign_evidence = uid(414)
 
         f.contribution_db.execute(
             "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
@@ -73,6 +74,15 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                VALUES(?,?,?,?,?,'WORK','Foreign project input',NULL,?,?,'SUBMITTED','{}')""",
             (self.foreign_input, f.contribution_other_project, self.foreign_participant,
              self.foreign_rule, f.process_type, NOW, self.foreign_user),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO evidence
+               (evidence_id,project_id,owner_user_id,evidence_type,storage_provider,
+                uri_or_storage_key,filename,mime_type,size_bytes,created_at,checksum)
+               VALUES(?,?,?,'DOCUMENT','CI_PRIVATE',?,'foreign.pdf',
+                      'application/pdf','64',?,?)""",
+            (self.foreign_evidence, f.contribution_other_project,
+             self.foreign_user, "evidence/" + "f" * 32, NOW, b"f" * 32),
         )
         f.contribution_db.commit()
 
@@ -224,6 +234,11 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                     "contribution_input_id": uuid_text(self.foreign_input),
                     "evidence_id": uuid_text(f.own_evidence),
                     "relation_description": "Foreign input must not accept this evidence",
+                }),
+                ("evidence.attach_own", {
+                    "contribution_input_id": uuid_text(f.owner_input),
+                    "evidence_id": uuid_text(self.foreign_evidence),
+                    "relation_description": "Project A input must not accept Project B evidence",
                 }),
                 ("contribution.recognize", {
                     "sources": [{
