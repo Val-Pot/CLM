@@ -324,8 +324,9 @@ class LedgerPostingService:
         for source in sources:
             if (source[6] != context.project_id or source[7] != contribution[1]
                     or source[8] != contribution[4]
-                    or (source[10] is not None and source[10] != source[9])
-                    or source[11] != source[8] or source[12] != context.project_id):
+                    or ((source[10] is None) != (source[11] is None))
+                    or (source[10] is not None and source[11] != source[9])
+                    or source[12] != source[8] or source[13] != context.project_id):
                 raise CommandError(
                     "DOMAIN_INVARIANT",
                     "every posting source Input, value and Agreement rule must match its Contribution Project, participant and type",
