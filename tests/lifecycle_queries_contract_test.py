@@ -103,7 +103,38 @@ class Repo:
                 ORDER BY assignment.assigned_at DESC,
                          assignment.contribution_input_rule_assignment_id DESC LIMIT 1)
             ),source_rule.contribution_type_id,
-                       source_agreement.project_id
+                       source_agreement.project_id,
+            CASE WHEN EXISTS (
+              SELECT 1 FROM contribution_input_rule_assignments history
+              LEFT JOIN agreement_contribution_rules history_rule
+                ON history_rule.agreement_contribution_rule_id=history.agreement_contribution_rule_id
+              LEFT JOIN agreement_versions history_version
+                ON history_version.agreement_version_id=history_rule.agreement_version_id
+              LEFT JOIN agreements history_agreement
+                ON history_agreement.agreement_id=history_version.agreement_id
+              LEFT JOIN contribution_input_rule_assignments predecessor
+                ON predecessor.contribution_input_rule_assignment_id=history.supersedes_assignment_id
+              WHERE history.project_id=i.project_id
+                AND history.contribution_input_id=i.contribution_input_id
+                AND (
+                  history_rule.agreement_contribution_rule_id IS NULL
+                  OR history_rule.contribution_type_id<>i.contribution_type_id
+                  OR history_agreement.project_id<>i.project_id
+                  OR (history.supersedes_assignment_id IS NOT NULL AND (
+                    predecessor.contribution_input_rule_assignment_id IS NULL
+                    OR predecessor.project_id<>i.project_id
+                    OR predecessor.contribution_input_id<>i.contribution_input_id
+                  ))
+                )
+            ) OR EXISTS (
+              SELECT 1 FROM contribution_input_rule_assignments predecessor
+              JOIN contribution_input_rule_assignments successor
+                ON successor.supersedes_assignment_id=predecessor.contribution_input_rule_assignment_id
+              WHERE predecessor.project_id=i.project_id
+                AND predecessor.contribution_input_id=i.contribution_input_id
+                AND (successor.project_id<>i.project_id
+                  OR successor.contribution_input_id<>i.contribution_input_id)
+            ) THEN 0 ELSE 1 END
                 FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
                 JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
                 LEFT JOIN contribution_input_values iv
@@ -437,6 +468,28 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.db.execute(
             "UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
             (foreign_rule,self.input_id),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_project_contributions(self.repo,None,self.project,{})
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+
+    def test_project_contribution_query_rejects_foreign_rule_assignment_successor(self):
+        foreign_project, foreign_input = uid(80), uid(81)
+        project_agreement, project_version, project_rule = uid(82), uid(83), uid(84)
+        self.db.execute("INSERT INTO agreements VALUES(?,?)",(project_agreement,self.project))
+        self.db.execute("INSERT INTO agreement_versions VALUES(?,?)",(project_version,project_agreement))
+        self.db.execute(
+            "INSERT INTO agreement_contribution_rules VALUES(?,?,?)",
+            (project_rule,project_version,uid(12)),
+        )
+        predecessor = uid(85)
+        self.db.execute(
+            "INSERT INTO contribution_input_rule_assignments VALUES(?,?,?,?,?,?)",
+            (predecessor,self.project,self.input_id,project_rule,None,"2026-12-20T09:06:00.000000Z"),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_input_rule_assignments VALUES(?,?,?,?,?,?)",
+            (uid(86),foreign_project,foreign_input,project_rule,predecessor,"2026-12-20T09:07:00.000000Z"),
         )
         with self.assertRaises(CommandError) as failure:
             read_project_contributions(self.repo,None,self.project,{})

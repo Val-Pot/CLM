@@ -2037,7 +2037,38 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
                 ORDER BY assignment.assigned_at DESC,
                          assignment.contribution_input_rule_assignment_id DESC LIMIT 1)
             ),source_rule.contribution_type_id,
-            source_agreement.project_id
+            source_agreement.project_id,
+            CASE WHEN EXISTS (
+              SELECT 1 FROM contribution_input_rule_assignments history
+              LEFT JOIN agreement_contribution_rules history_rule
+                ON history_rule.agreement_contribution_rule_id=history.agreement_contribution_rule_id
+              LEFT JOIN agreement_versions history_version
+                ON history_version.agreement_version_id=history_rule.agreement_version_id
+              LEFT JOIN agreements history_agreement
+                ON history_agreement.agreement_id=history_version.agreement_id
+              LEFT JOIN contribution_input_rule_assignments predecessor
+                ON predecessor.contribution_input_rule_assignment_id=history.supersedes_assignment_id
+              WHERE history.project_id=i.project_id
+                AND history.contribution_input_id=i.contribution_input_id
+                AND (
+                  history_rule.agreement_contribution_rule_id IS NULL
+                  OR history_rule.contribution_type_id<>i.contribution_type_id
+                  OR history_agreement.project_id<>i.project_id
+                  OR (history.supersedes_assignment_id IS NOT NULL AND (
+                    predecessor.contribution_input_rule_assignment_id IS NULL
+                    OR predecessor.project_id<>i.project_id
+                    OR predecessor.contribution_input_id<>i.contribution_input_id
+                  ))
+                )
+            ) OR EXISTS (
+              SELECT 1 FROM contribution_input_rule_assignments predecessor
+              JOIN contribution_input_rule_assignments successor
+                ON successor.supersedes_assignment_id=predecessor.contribution_input_rule_assignment_id
+              WHERE predecessor.project_id=i.project_id
+                AND predecessor.contribution_input_id=i.contribution_input_id
+                AND (successor.project_id<>i.project_id
+                  OR successor.contribution_input_id<>i.contribution_input_id)
+            ) THEN 0 ELSE 1 END
             FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
             JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
             LEFT JOIN contribution_input_values iv

@@ -167,6 +167,11 @@ def read_project_contributions(repo, actor, project_id, filters):
                 "DOMAIN_INVARIANT",
                 "ContributionSource allocation line must match its source Project, Input and InputValue",
             )
+        if r[18] != 1:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionSource Input rule assignment lineage must remain within the source Project and Input",
+            )
         if r[15] is not None and (
                 r[16] != r[10] or r[17] != project_id):
             raise CommandError(
