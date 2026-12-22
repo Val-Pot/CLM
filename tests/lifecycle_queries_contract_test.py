@@ -38,14 +38,18 @@ class Repo:
         return tuple(self.connection.execute(
             """SELECT 'VERIFICATION',v.verification_record_id,v.contribution_input_id,v.result,
                       v.record_status,v.verified_by_participant_id,v.verified_by_user_id,v.verified_at,
-                      v.comment,v.supersedes_verification_id,NULL
+                      v.comment,v.supersedes_verification_id,NULL,pp.project_id,
+                      pp.project_participant_id,pp.user_id
                FROM verification_records v JOIN contribution_inputs i ON i.contribution_input_id=v.contribution_input_id
+               LEFT JOIN project_participants pp ON pp.project_participant_id=v.verified_by_participant_id
                WHERE i.project_id=?
                UNION ALL
                SELECT 'ACCEPTANCE',a.acceptance_id,a.contribution_input_id,a.decision,a.record_status,
                       a.decided_by_participant_id,a.decided_by_user_id,a.decided_at,a.comment,
-                      a.supersedes_acceptance_id,a.parameters_json
+                      a.supersedes_acceptance_id,a.parameters_json,pp.project_id,
+                      pp.project_participant_id,pp.user_id
                FROM acceptances a JOIN contribution_inputs i ON i.contribution_input_id=a.contribution_input_id
+               LEFT JOIN project_participants pp ON pp.project_participant_id=a.decided_by_participant_id
                WHERE i.project_id=? ORDER BY 8,2""", (project_id, project_id)).fetchall())
 
     def list_project_measurements(self, project_id, filters):
