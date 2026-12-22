@@ -651,6 +651,25 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                                       "parameters_json", "audit_event_id", "permission_code"):
                     self.assertNotIn(private_field, visible, operation)
 
+            economic = await self.call(client, "contribution.list_project", query=True)
+            self.assertFalse(economic.is_error, economic.content)
+            self.assertTrue(economic.structured_content["items"])
+            self.assertTrue(economic.structured_content["items"][0]["valuations"])
+            ledger = await self.call(client, "ledger.list_project", query=True)
+            self.assertFalse(ledger.is_error, ledger.content)
+            self.assertTrue(ledger.structured_content["entries"])
+            for entry in ledger.structured_content["entries"]:
+                self.assertIn("balance_type_code", entry)
+                self.assertNotIn("actor_user_id", entry)
+                self.assertNotIn("storage_key", entry)
+                self.assertNotIn("audit_event_id", entry)
+            balances = await self.call(client, "ledger.balance_project", query=True)
+            self.assertFalse(balances.is_error, balances.content)
+            for balance in balances.structured_content["balances"]:
+                self.assertIn("balance_type_code", balance)
+                self.assertIn("total", balance)
+                self.assertNotIn("permission_code", balance)
+
             agreement_id, party_one, party_two, version_id = uid(200), uid(201), uid(202), uid(203)
             result = await self.call(client, "agreement.create", {
                 "agreement_id": uuid_text(agreement_id), "agreement_type": "COLLABORATION",
