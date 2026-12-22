@@ -2118,6 +2118,7 @@ CREATE TABLE IF NOT EXISTS onboarding_cases (
   agreement_id BLOB CHECK(agreement_id IS NULL OR (typeof(agreement_id)='blob' AND length(agreement_id)=16)),
   current_version_id BLOB CHECK(current_version_id IS NULL OR (typeof(current_version_id)='blob' AND length(current_version_id)=16)),
   status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('OPEN','NEGOTIATING','TERMS_READY','AWAITING_ACCEPTANCE','ACTIVATION_READY','ACTIVATED','REJECTED','WITHDRAWN','EXPIRED','CANCELLED','TERMINATION_PENDING','TERMINATED','CLOSED')),
+  expires_at TEXT,
   initiated_by_user_id BLOB NOT NULL CHECK(typeof(initiated_by_user_id)='blob' AND length(initiated_by_user_id)=16),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
