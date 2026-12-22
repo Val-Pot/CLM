@@ -4,7 +4,9 @@ This matrix separates evidence that exists from coverage that is still missing. 
 
 ## Executable coverage
 
-The inventory includes three separate CI composition surfaces: Contribution lifecycle, Agreement draft, and ProjectDecision. The ProjectDecision surface adds one command and one query to the earlier 22-operation matrix.
+The inventory includes three separate CI composition surfaces: Contribution lifecycle, Agreement draft, and ProjectDecision. ProjectDecision adds one command and one query to the earlier 22-operation baseline; the later MeasurementRecord and ContributionInput review-process additions bring the current inventory to 26 operations (15 commands and 11 queries).
+
+The table also retains several supplemental application read paths that are not registered in the 26-operation MCP CI inventory: `agreement.get`, `contract.work.list`, `contract.work.consult`, and `contract.compensation.summary`. Their evidence is documented for their respective application query surfaces, but they are not included in the inventory count above.
 
 | Registered operation | Project isolation evidence | Status |
 |---|---|---|
