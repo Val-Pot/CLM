@@ -2015,9 +2015,15 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
         marks=",".join("?" for _ in contribution_ids)
         return tuple(self._all(f"""SELECT cs.contribution_source_id,cs.contribution_id,cs.contribution_input_id,
             cs.contribution_input_value_id,cs.allocated_value,cs.unit,cs.source_role,cs.shared_result_allocation_line_id,
-            i.project_id,i.project_participant_id,i.contribution_type_id
+            i.project_id,i.project_participant_id,i.contribution_type_id,
+            iv.contribution_input_id,allocation_line.project_id,
+            allocation_line.contribution_input_id,allocation_line.contribution_input_value_id
             FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
             JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+            LEFT JOIN contribution_input_values iv
+              ON iv.contribution_input_value_id=cs.contribution_input_value_id
+            LEFT JOIN shared_result_allocation_lines allocation_line
+              ON allocation_line.shared_result_allocation_line_id=cs.shared_result_allocation_line_id
             WHERE c.project_id=? AND cs.contribution_id IN ({marks})
             ORDER BY cs.contribution_id,cs.contribution_source_id""",(project_id,*contribution_ids)))
 

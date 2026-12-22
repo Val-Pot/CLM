@@ -79,9 +79,15 @@ class Repo:
         return tuple(self.connection.execute(
             f"""SELECT cs.contribution_source_id,cs.contribution_id,cs.contribution_input_id,cs.contribution_input_value_id,
                        cs.allocated_value,cs.unit,cs.source_role,cs.shared_result_allocation_line_id,
-                       i.project_id,i.project_participant_id,i.contribution_type_id
+                       i.project_id,i.project_participant_id,i.contribution_type_id,
+                       iv.contribution_input_id,allocation_line.project_id,
+                       allocation_line.contribution_input_id,allocation_line.contribution_input_value_id
                 FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
                 JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+                LEFT JOIN contribution_input_values iv
+                  ON iv.contribution_input_value_id=cs.contribution_input_value_id
+                LEFT JOIN shared_result_allocation_lines allocation_line
+                  ON allocation_line.shared_result_allocation_line_id=cs.shared_result_allocation_line_id
                 WHERE c.project_id=? AND cs.contribution_id IN ({marks}) ORDER BY cs.contribution_id,cs.contribution_source_id""",
             (project_id,*contribution_ids)).fetchall())
 
@@ -156,6 +162,13 @@ class LifecycleReadModelTests(unittest.TestCase):
             recognized_at TEXT, status TEXT, created_at TEXT,
             supersedes_contribution_id BLOB
         );
+        CREATE TABLE contribution_input_values (
+            contribution_input_value_id BLOB PRIMARY KEY, contribution_input_id BLOB
+        );
+        CREATE TABLE shared_result_allocation_lines (
+            shared_result_allocation_line_id BLOB PRIMARY KEY, project_id BLOB,
+            contribution_input_id BLOB, contribution_input_value_id BLOB
+        );
         CREATE TABLE contribution_sources (
             contribution_source_id BLOB PRIMARY KEY, contribution_id BLOB,
             contribution_input_id BLOB, contribution_input_value_id BLOB,
@@ -220,6 +233,10 @@ class LifecycleReadModelTests(unittest.TestCase):
             (self.contribution_id,self.project,self.participant_a,uid(12),
              "2026-12-20T09:02:00.000000Z","ACTIVE",
              "2026-12-20T09:02:00.000000Z",None),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_input_values VALUES(?,?)",
+            (uid(14), self.input_id),
         )
         self.db.execute(
             "INSERT INTO contribution_sources VALUES(?,?,?,?,?,?,?,?)",
@@ -322,6 +339,50 @@ class LifecycleReadModelTests(unittest.TestCase):
             result.data["balances"][0]["total"],
             "123456789012345678901234567892.623456789012345678",
         )
+
+    def test_project_contribution_query_rejects_foreign_input_value_reference(self):
+        foreign_project, foreign_input, foreign_value = uid(45), uid(46), uid(47)
+        self.db.execute(
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?)",
+            (foreign_input, foreign_project, self.participant_b, uid(12)),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_input_values VALUES(?,?)",
+            (foreign_value, foreign_input),
+        )
+        self.db.execute(
+            "UPDATE contribution_sources SET contribution_input_value_id=? WHERE contribution_id=?",
+            (foreign_value, self.contribution_id),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_project_contributions(self.repo, None, self.project, {})
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+
+    def test_project_contribution_query_rejects_foreign_allocation_line_reference(self):
+        foreign_project, foreign_input, foreign_value, foreign_line = (
+            uid(48), uid(49), uid(50), uid(51),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?)",
+            (foreign_input, foreign_project, self.participant_b, uid(12)),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_input_values VALUES(?,?)",
+            (foreign_value, foreign_input),
+        )
+        self.db.execute(
+            "INSERT INTO shared_result_allocation_lines VALUES(?,?,?,?)",
+            (foreign_line, foreign_project, foreign_input, foreign_value),
+        )
+        self.db.execute(
+            """UPDATE contribution_sources
+               SET contribution_input_value_id=?,shared_result_allocation_line_id=?
+               WHERE contribution_id=?""",
+            (uid(14), foreign_line, self.contribution_id),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_project_contributions(self.repo, None, self.project, {})
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
 
     def test_project_measurement_query_rejects_foreign_input_supersession(self):
         foreign_project, foreign_input = uid(40), uid(41)
