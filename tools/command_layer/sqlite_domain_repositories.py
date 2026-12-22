@@ -1191,7 +1191,24 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                        JOIN agreements a ON a.project_id=wi.project_id AND a.agreement_id=av.agreement_id
                        WHERE wl.project_id=ci.project_id
                          AND wl.contribution_input_id=ci.contribution_input_id
-                         AND cia.agreement_version_id=?)
+                         AND cia.agreement_version_id=?),
+                      (SELECT COUNT(*) FROM (
+                         SELECT v.verified_by_participant_id AS participant_id,
+                                v.verified_by_user_id AS user_id
+                           FROM verification_records v
+                          WHERE v.contribution_input_id=ci.contribution_input_id
+                            AND v.record_status='CURRENT'
+                         UNION ALL
+                         SELECT a.decided_by_participant_id,a.decided_by_user_id
+                           FROM acceptances a
+                          WHERE a.contribution_input_id=ci.contribution_input_id
+                            AND a.record_status='CURRENT' AND a.decision='ACCEPTED'
+                       ) review_actor
+                       LEFT JOIN project_participants reviewer
+                         ON reviewer.project_participant_id=review_actor.participant_id
+                       WHERE reviewer.project_participant_id IS NULL
+                          OR reviewer.project_id<>ci.project_id
+                          OR reviewer.user_id<>review_actor.user_id)
                FROM contribution_inputs ci
                WHERE ci.project_id=? AND ci.contribution_input_id=?""",
             (agreement_version_id, project_id, input_id),
