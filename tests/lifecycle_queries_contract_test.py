@@ -257,8 +257,8 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.participant_a, self.participant_b = uid(4), uid(5)
         self.input_id, self.contribution_id = uid(6), uid(7)
         self.db.execute(
-            "INSERT INTO contribution_inputs VALUES(?,?,?,?)",
-            (self.input_id,self.project,self.participant_a,uid(12)),
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?,?)",
+            (self.input_id,self.project,self.participant_a,uid(12),None),
         )
         self.db.execute(
             "INSERT INTO verification_records VALUES(?,?,?,?,?,?,?,?,?)",
@@ -457,8 +457,8 @@ class LifecycleReadModelTests(unittest.TestCase):
     def test_project_contribution_query_rejects_foreign_input_value_reference(self):
         foreign_project, foreign_input, foreign_value = uid(45), uid(46), uid(47)
         self.db.execute(
-            "INSERT INTO contribution_inputs VALUES(?,?,?,?)",
-            (foreign_input, foreign_project, self.participant_b, uid(12)),
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?,?)",
+            (foreign_input, foreign_project, self.participant_b, uid(12), None),
         )
         self.db.execute(
             "INSERT INTO contribution_input_values VALUES(?,?)",
@@ -477,8 +477,8 @@ class LifecycleReadModelTests(unittest.TestCase):
             uid(48), uid(49), uid(50), uid(51),
         )
         self.db.execute(
-            "INSERT INTO contribution_inputs VALUES(?,?,?,?)",
-            (foreign_input, foreign_project, self.participant_b, uid(12)),
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?,?)",
+            (foreign_input, foreign_project, self.participant_b, uid(12), None),
         )
         self.db.execute(
             "INSERT INTO contribution_input_values VALUES(?,?)",
@@ -518,8 +518,8 @@ class LifecycleReadModelTests(unittest.TestCase):
         foreign_project, foreign_input = uid(40), uid(41)
         foreign_measurement, current_measurement = uid(42), uid(43)
         self.db.execute(
-            "INSERT INTO contribution_inputs VALUES(?,?,?,?)",
-            (foreign_input, foreign_project, self.participant_b, uid(12)),
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?,?)",
+            (foreign_input, foreign_project, self.participant_b, uid(12), None),
         )
         self.db.execute(
             "INSERT INTO measurement_records VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -612,8 +612,8 @@ class LifecycleReadModelTests(unittest.TestCase):
         other_user = uid(54)
         other_balance_type = uid(55)
         self.db.execute(
-            "INSERT INTO contribution_inputs VALUES(?,?,?,?)",
-            (other_input, other_project, other_participant, uid(12)),
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?,?)",
+            (other_input, other_project, other_participant, uid(12), None),
         )
         self.db.execute(
             "INSERT INTO verification_records VALUES(?,?,?,?,?,?,?,?,?)",
