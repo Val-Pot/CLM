@@ -59,7 +59,7 @@ The authenticated MCP/real-SQLite suite exercises foreign Project-B identifiers 
 
 ## Authenticated MCP output projection coverage
 
-The fixed MCP adapter now has a transport-level regression test over all 11 QueryEndpoint tools. Fake Core read models deliberately include private actor, storage, permission, and nested ACL sentinel fields; the MCP result is checked to ensure these fields are removed by the operation-specific public DTO projection. This proves adapter output allowlisting for every registered query route, including economic LedgerEntry and balance DTO families. It does not replace real-Core data-shape tests or establish authorization/visibility policy for each field; those remain separate responsibilities of Core query handlers and ACL.
+The fixed MCP adapter now has a transport-level regression test over all 11 QueryEndpoint tools. Fake Core read models deliberately include private actor, storage, permission, and nested ACL sentinel fields; the MCP result is checked to ensure these fields are removed by the operation-specific public DTO projection. This proves adapter output allowlisting for every registered query route, including economic LedgerEntry and balance DTO families. The real SQLite Core success-path suite additionally asserts populated Contribution/Valuation and LedgerEntry outputs, and checks that the economic read models expose approved balance-type and amount fields without actor, storage, or audit internals. These checks do not replace a complete per-field Core visibility policy matrix; those rules remain responsibilities of Core query handlers and ACL.
 
 ## Remaining work
 
