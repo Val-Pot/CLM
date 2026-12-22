@@ -1066,7 +1066,7 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
     def count_agreement_parties(self, project_id: bytes, agreement_id: bytes) -> int:
         row = self._one(
             "SELECT COUNT(*) FROM agreement_parties WHERE project_id=? AND agreement_id=?",
-            (project_id, agreement_id),
+            (project_id, project_id, agreement_id),
         )
         return int(row[0])
 
@@ -1126,6 +1126,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             """SELECT wi.status,cia.agreement_version_id
                FROM work_items wi JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
+               JOIN agreements a ON a.agreement_id=av.agreement_id AND a.project_id=wi.project_id
                WHERE wi.project_id=? AND wi.work_item_id=? AND av.agreement_id=?
                  AND av.status='PUBLISHED'""",
             (project_id, work_item_id, agreement_id),
@@ -1135,7 +1136,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
         return self._one(
             """SELECT COUNT(*),COALESCE(SUM(CASE WHEN ci.status<>'ACCEPTED' THEN 1 ELSE 0 END),0)
                FROM work_logs wl JOIN contribution_inputs ci
-                 ON ci.contribution_input_id=wl.contribution_input_id
+                 ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
                WHERE wl.project_id=? AND wl.work_item_id=?""",
             (project_id, work_item_id),
         )
@@ -1158,7 +1159,9 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
         return self._one(
             """SELECT 1 FROM work_logs wl JOIN work_item_agreements cia
                  ON cia.work_item_id=wl.work_item_id
+               JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
+               JOIN agreements a ON a.project_id=wi.project_id AND a.agreement_id=av.agreement_id
                WHERE wl.project_id=? AND wl.contribution_input_id=?
                  AND av.agreement_id=? AND av.status='PUBLISHED' LIMIT 1""",
             (project_id, input_id, agreement_id),
@@ -1172,6 +1175,9 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                          AND a.record_status='CURRENT' AND a.decision='ACCEPTED'),
                       (SELECT COUNT(*) FROM work_logs wl JOIN work_item_agreements cia
                          ON cia.work_item_id=wl.work_item_id
+                       JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
+                       JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
+                       JOIN agreements a ON a.project_id=wi.project_id AND a.agreement_id=av.agreement_id
                        WHERE wl.project_id=ci.project_id
                          AND wl.contribution_input_id=ci.contribution_input_id
                          AND cia.agreement_version_id=?)
@@ -1185,7 +1191,8 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             """SELECT COUNT(*) FROM work_items wi
                JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions v ON v.agreement_version_id=cia.agreement_version_id
-               WHERE wi.project_id=? AND v.agreement_id=?
+               JOIN agreements a ON a.agreement_id=v.agreement_id AND a.project_id=wi.project_id
+               WHERE wi.project_id=? AND a.project_id=? AND v.agreement_id=?
                  AND wi.status NOT IN ('COMPLETED','CANCELLED')""",
             (project_id, agreement_id),
         )
@@ -1208,10 +1215,12 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                FROM work_items wi
                JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
-               LEFT JOIN work_logs wl ON wl.work_item_id=wi.work_item_id
+               JOIN agreements a ON a.agreement_id=av.agreement_id AND a.project_id=wi.project_id
+               LEFT JOIN work_logs wl ON wl.project_id=wi.project_id AND wl.work_item_id=wi.work_item_id
                  AND (? IS NULL OR wl.project_participant_id=?)
-               LEFT JOIN contribution_inputs ci ON ci.contribution_input_id=wl.contribution_input_id
-               WHERE wi.project_id=? AND av.agreement_id=?
+               LEFT JOIN contribution_inputs ci
+                 ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
+               WHERE wi.project_id=? AND a.project_id=? AND av.agreement_id=?
                  AND (? IS NULL OR EXISTS(
                      SELECT 1 FROM work_logs own_wl
                       WHERE own_wl.project_id=wi.project_id
@@ -1220,7 +1229,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                  ))
                GROUP BY wi.work_item_id,wi.title,wi.description,wi.status
                ORDER BY wi.created_at,wi.work_item_id LIMIT 100""",
-            (participant_id, participant_id, project_id, agreement_id, participant_id, participant_id),
+            (participant_id, participant_id, project_id, project_id, agreement_id, participant_id, participant_id),
         ))
 
     def list_work_logs_for_work_item(self, project_id: bytes, work_item_id: bytes) -> tuple[Any, ...]:

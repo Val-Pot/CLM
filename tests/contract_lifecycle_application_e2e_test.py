@@ -169,6 +169,58 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.executor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
 
+    def test_project_manager_work_list_rejects_foreign_agreement_version_link(self):
+        self.grants[self.founder_user].add(WORK_ITEM_CREATE)
+        work_item_id = uid(770)
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "work_item_id": work_item_id, "title": "Project A work item",
+            "description": "Must not appear under a foreign agreement",
+        })
+        foreign_project, foreign_agreement, foreign_version = uid(771), uid(772), uid(773)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project, self.workspace, "Project B", NOW),
+        )
+        self.db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'ACTIVE',?,?)""",
+            (foreign_agreement, foreign_project, "SERVICE", NOW, self.founder_user),
+        )
+        self.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,
+                raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'PUBLISHED','2026-12-20','Foreign terms','{}',?,?)""",
+            (foreign_version, foreign_agreement, NOW, self.founder_user),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            "INSERT INTO work_item_agreements(work_item_id,agreement_version_id) VALUES(?,?)",
+            (work_item_id, foreign_version),
+        )
+        self.db.commit()
+        manager_role = uid(774)
+        self.db.execute(
+            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'PROJECT_MANAGER','Project Manager')",
+            (manager_role,),
+        )
+        self.db.execute(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+               VALUES(?,?,?,?,NULL,?)""",
+            (uid(775), self.founder_pp, manager_role, NOW, self.founder_user),
+        )
+        self.db.commit()
+
+        result = self.app.query_endpoint.handle(
+            QueryRequest("contract.work.list", self.project, {"agreement_id": foreign_agreement}),
+            ActorContext(self.founder_user),
+        )
+        self.assertEqual(result.data["work_items"], ())
+
     def test_executor_work_list_isolated_between_multiple_executor_parties(self):
         self.grants[self.founder_user].add(WORK_ITEM_CREATE)
         self.grants[self.executor_user].add(WORK_LOG_RECORD)
