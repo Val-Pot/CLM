@@ -2638,10 +2638,31 @@ class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
                       m.measured_at,m.recorded_at,m.status,m.created_by_user_id,
                       m.supersedes_measurement_record_id,mv.measurement_method_id,
                       mv.version_no,mm.code,mm.name
-                      ,previous.project_id,previous.contribution_input_id
+                      ,previous.project_id,previous.contribution_input_id,
+                      required_rule.method_version_id,required_agreement.project_id
                FROM measurement_records m
                JOIN method_versions mv ON mv.method_version_id=m.method_version_id
                JOIN measurement_methods mm ON mm.measurement_method_id=mv.measurement_method_id
+               JOIN contribution_inputs i
+                 ON i.project_id=m.project_id AND i.contribution_input_id=m.contribution_input_id
+               LEFT JOIN agreement_contribution_rules required_rule
+                 ON required_rule.agreement_contribution_rule_id=COALESCE(
+                   i.agreement_contribution_rule_id,
+                   (SELECT assignment.agreement_contribution_rule_id
+                      FROM contribution_input_rule_assignments assignment
+                     WHERE assignment.project_id=i.project_id
+                       AND assignment.contribution_input_id=i.contribution_input_id
+                       AND NOT EXISTS (
+                         SELECT 1 FROM contribution_input_rule_assignments successor
+                          WHERE successor.supersedes_assignment_id=assignment.contribution_input_rule_assignment_id
+                       )
+                     ORDER BY assignment.assigned_at DESC,
+                              assignment.contribution_input_rule_assignment_id DESC LIMIT 1)
+                 )
+               LEFT JOIN agreement_versions required_version
+                 ON required_version.agreement_version_id=required_rule.agreement_version_id
+               LEFT JOIN agreements required_agreement
+                 ON required_agreement.agreement_id=required_version.agreement_id
                LEFT JOIN measurement_records previous
                  ON previous.measurement_record_id=m.supersedes_measurement_record_id
                WHERE m.project_id=? AND m.contribution_input_id=?

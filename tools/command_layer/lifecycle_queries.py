@@ -124,6 +124,11 @@ def read_contribution_input_review_process(repo, actor, project_id, filters):
                 "DOMAIN_INVARIANT",
                 "Measurement supersession must remain within the same Input Project and lineage",
             )
+        if row[15] is None or row[1] != row[15] or row[16] != project_id:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Measurement history method version must match the source Input rule in the same Project",
+            )
     return ReadModel({
         "contribution_input_id": _hex(input_id), "input_status": facts[0],
         "agreement_contribution_rule_id": _hex(facts[3]),

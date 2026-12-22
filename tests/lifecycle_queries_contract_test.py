@@ -751,6 +751,19 @@ class LifecycleReadModelTests(unittest.TestCase):
             read_project_ledger_entries(self.repo, None, self.project, {})
         self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
 
+    def test_review_process_rejects_measurement_method_version_outside_input_rule(self):
+        other_method_version = uid(114)
+        self.db.execute("INSERT INTO method_versions VALUES(?,?)",(other_method_version,uid(22)))
+        self.db.execute(
+            "UPDATE measurement_records SET method_version_id=? WHERE measurement_record_id=?",
+            (other_method_version,uid(10)),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_contribution_input_review_process(
+                self.repo,None,self.project,{"contribution_input_id":self.input_id},
+            )
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+
     def test_measurement_query_rejects_missing_input_rule(self):
         self.db.execute(
             "UPDATE contribution_inputs SET agreement_contribution_rule_id=NULL WHERE contribution_input_id=?",
