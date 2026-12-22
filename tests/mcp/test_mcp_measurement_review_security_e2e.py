@@ -272,6 +272,41 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(after, before)
 
 
+    async def test_project_decision_rejects_foreign_participant_over_authenticated_mcp(self):
+        f = self.fixture
+        f.contribution_grants.add("project.decision.create")
+        decision_id = uid(415)
+        before = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("project_decisions", "project_decision_participants", "audit_events")
+        }
+
+        async with f.client() as client:
+            result = await f.call(client, "project.decision.create", {
+                "decision_id": uuid_text(decision_id),
+                "title": "Cross-project participant must be rejected",
+                "decision_text": "Project A cannot include a Project B participant",
+                "rationale": None,
+                "participants": [
+                    uuid_text(f.contribution_actor_pp),
+                    uuid_text(self.foreign_participant),
+                ],
+            })
+            self.assertTrue(result.is_error)
+
+        after = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in before
+        }
+        self.assertEqual(after, before)
+        self.assertEqual(
+            f.contribution_db.execute(
+                "SELECT COUNT(*) FROM project_decisions WHERE project_decision_id=?",
+                (decision_id,),
+            ).fetchone()[0],
+            0,
+        )
+
     async def test_all_14_client_callable_mcp_commands_deny_before_handlers_without_grants(self):
         f = self.fixture
         f.contribution_grants.clear()
