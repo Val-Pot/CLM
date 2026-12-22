@@ -219,11 +219,13 @@ class ContributionInputQueryContractTests(unittest.TestCase):
                VALUES(?,?,?,'ACTIVE',?)""",
             (foreign_participant,other_project,self.user_b,NOW),
         )
+        self.db.execute("PRAGMA foreign_keys=OFF")
         self.db.execute(
             "UPDATE contribution_inputs SET project_participant_id=? WHERE contribution_input_id=?",
             (foreign_participant,self.input_b),
         )
         self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=ON")
         with self.assertRaises(CommandError) as failure:
             self.dispatcher.dispatch(
                 QueryRequest("contribution_input.list_project",self.project,{}),
