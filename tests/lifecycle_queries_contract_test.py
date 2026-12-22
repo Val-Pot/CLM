@@ -118,7 +118,9 @@ class Repo:
                 AND history.contribution_input_id=i.contribution_input_id
                 AND (
                   history_rule.agreement_contribution_rule_id IS NULL
+                  OR history_rule.contribution_type_id IS NULL
                   OR history_rule.contribution_type_id<>i.contribution_type_id
+                  OR history_agreement.project_id IS NULL
                   OR history_agreement.project_id<>i.project_id
                   OR (history.supersedes_assignment_id IS NOT NULL AND (
                     predecessor.contribution_input_rule_assignment_id IS NULL
