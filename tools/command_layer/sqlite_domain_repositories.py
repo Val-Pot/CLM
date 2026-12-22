@@ -2024,7 +2024,19 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
             i.project_id,i.project_participant_id,i.contribution_type_id,
             iv.contribution_input_id,allocation_line.project_id,
             allocation_line.contribution_input_id,allocation_line.contribution_input_value_id,
-            source_rule.agreement_contribution_rule_id,source_rule.contribution_type_id,
+            COALESCE(
+              i.agreement_contribution_rule_id,
+              (SELECT assignment.agreement_contribution_rule_id
+                 FROM contribution_input_rule_assignments assignment
+                WHERE assignment.project_id=i.project_id
+                  AND assignment.contribution_input_id=i.contribution_input_id
+                  AND NOT EXISTS (
+                    SELECT 1 FROM contribution_input_rule_assignments successor
+                     WHERE successor.supersedes_assignment_id=assignment.contribution_input_rule_assignment_id
+                  )
+                ORDER BY assignment.assigned_at DESC,
+                         assignment.contribution_input_rule_assignment_id DESC LIMIT 1)
+            ),source_rule.contribution_type_id,
             source_agreement.project_id
             FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
             JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
