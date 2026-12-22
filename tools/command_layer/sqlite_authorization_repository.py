@@ -151,14 +151,18 @@ class SQLiteDelegationRepository:
 
 class SQLiteAuthorizationRepository:
     """Resolve ACL facts using one active UnitOfWork or read-only session."""
-    def __init__(self, persistence_scope, *, delegation_repository=None):
+    def __init__(self, persistence_scope, *, delegation_repository=None, role_permission_resolver=None):
         if not getattr(persistence_scope, "active", False):
             raise CommandError("STATE_CONFLICT", "active authorization scope is required")
         self._scope = persistence_scope
         self._uow = persistence_scope if hasattr(persistence_scope, "execute") else _SessionUowView(persistence_scope)
-        manifest_path = Path(__file__).resolve().parents[2] / "config" / "acl" / "acl-manifest.v1.json"
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self._role_reader = SQLiteRoleAssignmentReader(ApprovedRolePermissionResolver(manifest))
+        if role_permission_resolver is None:
+            manifest_path = Path(__file__).resolve().parents[2] / "config" / "acl" / "acl-manifest.v1.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            role_permission_resolver = ApprovedRolePermissionResolver(manifest)
+        if not isinstance(role_permission_resolver, ApprovedRolePermissionResolver):
+            raise CommandError("INVALID_REQUEST", "an approved role permission resolver is required")
+        self._role_reader = SQLiteRoleAssignmentReader(role_permission_resolver)
         self._now_for_delegation = None
 
         def direct_permission(*, uow, delegator_user_id, project_id, permission_code):

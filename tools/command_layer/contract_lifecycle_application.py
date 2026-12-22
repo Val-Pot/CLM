@@ -2,7 +2,7 @@
 
 This is a CI/reference composition. Trusted actor identity is resolved by the
 Command Layer; party roles are derived from AgreementParty, never accepted
-from transport. The SQLite extension remains non-canonical.
+from transport. Contract economics persist in the canonical SQLite schema.
 """
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ import json
 
 from .agreement_draft_application import (
     AgreementMutation, AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT,
-    build_agreement_draft_ci_application, _write_audit,
+    build_agreement_draft_application, _write_audit,
 )
-from .application import build_ci_application
+from .application import build_application
 from .contract_economics import CompensationObligation, EconomicRuleError, money, require_agreement_closure
 from .core import CommandDefinition, CommandError, LockPlan
 from .query import QueryAccessFacts, QueryDefinition, ReadModel
@@ -49,6 +49,10 @@ INCOME_RECORD = "project_income.record"
 REPAYMENT_ALLOCATE = "repayment.allocate_and_settle"
 SETTLEMENT_CONFIRM = "settlement.confirm"
 AGREEMENT_CLOSE = "agreement.close"
+REVIEWER_ASSIGN = "contract.work.reviewer.assign"
+REVIEWER_REVOKE = "contract.work.reviewer.revoke"
+CONSULTANT_ASSIGN = "contract.work.consultant.assign"
+CONSULTANT_REVOKE = "contract.work.consultant.revoke"
 
 
 @dataclass(frozen=True)
@@ -87,6 +91,26 @@ def _actor_party(repositories, actor, project_id, agreement_id):
         raise CommandError("FORBIDDEN", "AgreementParty role is not permitted for this contract operation")
     return row
 
+
+
+def _has_active_project_role(repositories, actor, project_id, role_code, now):
+    participant = repositories.memberships.get_query_membership_facts(
+        project_id, actor.actor_user_id,
+    )
+    if participant is None or participant[0] != "ACTIVE" or participant[1] != "ACTIVE":
+        return False
+    return any(
+        row[0] == role_code
+        for row in repositories.memberships.list_active_project_roles(participant[4], now)
+    )
+
+
+def _is_active_project_manager(repositories, actor, project_id, now):
+    return _has_active_project_role(repositories, actor, project_id, "PROJECT_MANAGER", now)
+
+
+def _is_active_project_founder(repositories, actor, project_id, now):
+    return _has_active_project_role(repositories, actor, project_id, "FOUNDER", now)
 
 
 def _agreement_version(repositories, project_id, agreement_id, version_id):
@@ -276,9 +300,13 @@ class CreateContractWorkItem:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
             raise CommandError("DOMAIN_INVARIANT", "WorkItem requires a published AgreementVersion")
-        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
-        if party[1] != "FOUNDER":
-            raise CommandError("FORBIDDEN", "only the Founder party may create contract WorkItems")
+        is_project_manager = _is_active_project_manager(
+            repositories, context.actor, context.project_id, self.clock(),
+        )
+        if not is_project_manager:
+            party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+            if party[1] != "FOUNDER":
+                raise CommandError("FORBIDDEN", "only the Founder party or active Project Manager may create contract WorkItems")
         title = _text(payload["title"], "title")
         description = payload["description"]
         if description is not None and not isinstance(description, str):
@@ -295,6 +323,9 @@ class CreateContractWorkItem:
 
 
 class CompleteContractWorkItem:
+    def __init__(self, clock):
+        self.clock = clock
+
     def __call__(self, context, payload):
         required = {"agreement_id", "work_item_id"}
         if not isinstance(payload, Mapping) or set(payload) != required:
@@ -302,9 +333,13 @@ class CompleteContractWorkItem:
         agreement_id = _id(payload, "agreement_id")
         work_item_id = _id(payload, "work_item_id")
         repositories = context.repositories
-        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
-        if party[1] != "FOUNDER":
-            raise CommandError("FORBIDDEN", "only the Founder party may complete a contract WorkItem")
+        is_project_manager = _is_active_project_manager(
+            repositories, context.actor, context.project_id, self.clock(),
+        )
+        if not is_project_manager:
+            party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+            if party[1] != "FOUNDER":
+                raise CommandError("FORBIDDEN", "only the Founder party or active Project Manager may complete a contract WorkItem")
         row = repositories.work.get_work_item_for_agreement(context.project_id, work_item_id, agreement_id)
         if row is None or row[0] not in ("OPEN", "IN_PROGRESS"):
             raise CommandError("DOMAIN_INVARIANT", "WorkItem is not open under this published Agreement")
@@ -382,8 +417,9 @@ class RecordContractWorkLog:
 
 
 class VerifyContractWork:
-    def __init__(self, review_handler):
+    def __init__(self, review_handler, clock):
         self.review_handler = review_handler
+        self.clock = clock
 
     def __call__(self, context, payload):
         required = {"agreement_id", "contribution_input_id", "comment"}
@@ -392,9 +428,21 @@ class VerifyContractWork:
         agreement_id = _id(payload, "agreement_id")
         input_id = _id(payload, "contribution_input_id")
         repositories = context.repositories
-        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
-        if party[1] != "FOUNDER":
-            raise CommandError("FORBIDDEN", "only the Founder party may verify contract work")
+        party = repositories.agreements.get_actor_party(context.project_id, agreement_id, context.actor.actor_user_id)
+        if party is not None and party[1] == "FOUNDER":
+            pass
+        else:
+            reviewer = repositories.reviews.get_active_reviewer_participant(context.project_id, context.actor.actor_user_id)
+            roles = set(row[0] for row in repositories.memberships.list_active_project_roles(
+                reviewer[0], self.clock(),
+            )) if reviewer is not None else set()
+            if reviewer is None or "REVIEWER" not in roles:
+                raise CommandError("FORBIDDEN", "only the Founder or an assigned active Reviewer may verify contract work")
+            assignment = repositories.reviews.get_active_contract_work_reviewer_assignment(
+                context.project_id, agreement_id, input_id, reviewer[0],
+            )
+            if assignment is None:
+                raise CommandError("FORBIDDEN", "Reviewer is not assigned to this exact ContributionInput")
         if not repositories.work.has_work_log_under_agreement(context.project_id, input_id, agreement_id):
             raise CommandError("DOMAIN_INVARIANT", "work must be logged under this Agreement before verification")
         return self.review_handler(context, {
@@ -403,6 +451,138 @@ class VerifyContractWork:
         })
 
 
+
+
+class AssignContractWorkReviewer:
+    def __init__(self, id_factory, clock):
+        self.id_factory, self.clock = id_factory, clock
+
+    def __call__(self, context, payload):
+        required = {"agreement_id","contribution_input_id","reviewer_project_participant_id","reason"}
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST","invalid Reviewer assignment payload")
+        agreement_id = _id(payload,"agreement_id")
+        input_id = _id(payload,"contribution_input_id")
+        reviewer_id = _id(payload,"reviewer_project_participant_id")
+        reason = _text(payload["reason"],"reason",1000)
+        repos = context.repositories
+        founder = _actor_party(repos,context.actor,context.project_id,agreement_id)
+        if founder[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN","only the Agreement Founder may assign a Reviewer")
+        subject = repos.reviews.get_contract_work_review_subject(context.project_id,agreement_id,input_id)
+        if subject is None:
+            raise CommandError("DOMAIN_INVARIANT","Reviewer assignment requires logged work under this published Agreement")
+        reviewer = repos.memberships.get_participant(context.project_id,reviewer_id)
+        if reviewer is None or reviewer[3] != "ACTIVE" or reviewer[5] is not None:
+            raise CommandError("FORBIDDEN","Reviewer must be an active Project participant")
+        roles = {row[0] for row in repos.memberships.list_active_project_roles(reviewer_id,self.clock())}
+        if "REVIEWER" not in roles:
+            raise CommandError("FORBIDDEN","target participant does not hold the active Reviewer role")
+        if repos.reviews.get_active_contract_work_reviewer_assignment(
+            context.project_id,agreement_id,input_id,None,
+        ) is not None:
+            raise CommandError("STATE_CONFLICT","ContributionInput already has an active Reviewer assignment")
+        assignment_id = self.id_factory()
+        repos.reviews.create_contract_work_reviewer_assignment({
+            "id":assignment_id,"project_id":context.project_id,"agreement_id":agreement_id,
+            "input_id":input_id,"reviewer_participant_id":reviewer_id,
+            "assigned_by_participant_id":founder[2],"assigned_at":self.clock(),"reason":reason,
+        })
+        return ContractMutation(REVIEWER_ASSIGN,"CONTRACT_WORK_REVIEWER_ASSIGNMENT",assignment_id,agreement_id)
+
+
+class RevokeContractWorkReviewer:
+    def __init__(self, clock):
+        self.clock = clock
+
+    def __call__(self, context, payload):
+        required = {"agreement_id","assignment_id","reason"}
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST","invalid Reviewer assignment revocation payload")
+        agreement_id = _id(payload,"agreement_id")
+        assignment_id = _id(payload,"assignment_id")
+        reason = _text(payload["reason"],"reason",1000)
+        repos = context.repositories
+        founder = _actor_party(repos,context.actor,context.project_id,agreement_id)
+        if founder[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN","only the Agreement Founder may revoke a Reviewer assignment")
+        assignment = repos.reviews.get_contract_work_reviewer_assignment(
+            context.project_id,agreement_id,assignment_id,
+        )
+        if assignment is None or assignment[2] is not None:
+            raise CommandError("NOT_FOUND","active Reviewer assignment was not found")
+        changed = repos.reviews.revoke_contract_work_reviewer_assignment(
+            context.project_id,assignment_id,founder[2],self.clock(),reason,
+        )
+        if changed != 1:
+            raise CommandError("STATE_CONFLICT","Reviewer assignment changed before revocation")
+        return ContractMutation(REVIEWER_REVOKE,"CONTRACT_WORK_REVIEWER_ASSIGNMENT",assignment_id,agreement_id)
+
+
+class AssignContractWorkConsultant:
+    def __init__(self, id_factory, clock):
+        self.id_factory, self.clock = id_factory, clock
+
+    def __call__(self, context, payload):
+        required={"agreement_id","work_item_id","consultant_project_participant_id","valid_until","reason"}
+        if not isinstance(payload,Mapping) or set(payload)!=required:
+            raise CommandError("INVALID_REQUEST","invalid Consultant assignment payload")
+        agreement_id=_id(payload,"agreement_id")
+        work_item_id=_id(payload,"work_item_id")
+        consultant_id=_id(payload,"consultant_project_participant_id")
+        valid_until=_text(payload["valid_until"],"valid_until",27)
+        reason=_text(payload["reason"],"reason",1000)
+        now=self.clock()
+        if valid_until<=now:
+            raise CommandError("INVALID_REQUEST","Consultant assignment expiry must be in the future")
+        repos=context.repositories
+        founder=_actor_party(repos,context.actor,context.project_id,agreement_id)
+        if founder[1]!="FOUNDER":
+            raise CommandError("FORBIDDEN","only Agreement Founder may delegate Consultant review access")
+        if repos.work.get_work_item_for_agreement(context.project_id,work_item_id,agreement_id) is None:
+            raise CommandError("NOT_FOUND","WorkItem not found under this Agreement")
+        consultant=repos.memberships.get_participant(context.project_id,consultant_id)
+        if consultant is None or consultant[3]!="ACTIVE" or consultant[5] is not None:
+            raise CommandError("FORBIDDEN","Consultant must be an active Project participant")
+        roles={row[0] for row in repos.memberships.list_active_project_roles(consultant_id,now)}
+        if "CONSULTANT" not in roles:
+            raise CommandError("FORBIDDEN","target participant does not hold active Consultant role")
+        existing = repos.reviews.get_active_contract_work_consultant_assignment(
+            context.project_id,agreement_id,work_item_id,consultant_id,now,
+        )
+        if existing is not None:
+            raise CommandError("STATE_CONFLICT","Consultant already has an active assignment for this WorkItem")
+        assignment_id=self.id_factory()
+        repos.reviews.create_contract_work_consultant_assignment({
+            "id":assignment_id,"project_id":context.project_id,"agreement_id":agreement_id,
+            "work_item_id":work_item_id,"consultant_id":consultant_id,
+            "assigned_by_id":founder[2],"assigned_at":now,"valid_until":valid_until,"reason":reason,
+        })
+        return ContractMutation(CONSULTANT_ASSIGN,"CONTRACT_WORK_CONSULTANT_ASSIGNMENT",assignment_id,agreement_id)
+
+
+class RevokeContractWorkConsultant:
+    def __init__(self,clock): self.clock=clock
+
+    def __call__(self,context,payload):
+        required={"agreement_id","assignment_id","reason"}
+        if not isinstance(payload,Mapping) or set(payload)!=required:
+            raise CommandError("INVALID_REQUEST","invalid Consultant revocation payload")
+        agreement_id=_id(payload,"agreement_id")
+        assignment_id=_id(payload,"assignment_id")
+        reason=_text(payload["reason"],"reason",1000)
+        repos=context.repositories
+        founder=_actor_party(repos,context.actor,context.project_id,agreement_id)
+        if founder[1]!="FOUNDER":
+            raise CommandError("FORBIDDEN","only Agreement Founder may revoke Consultant access")
+        assignment=repos.reviews.get_contract_work_consultant_assignment(context.project_id,agreement_id,assignment_id)
+        if assignment is None or assignment[2] is not None:
+            raise CommandError("NOT_FOUND","active Consultant assignment not found")
+        changed=repos.reviews.revoke_contract_work_consultant_assignment(
+            context.project_id,assignment_id,founder[2],self.clock(),reason,
+        )
+        if changed!=1: raise CommandError("STATE_CONFLICT","Consultant assignment changed before revocation")
+        return ContractMutation(CONSULTANT_REVOKE,"CONTRACT_WORK_CONSULTANT_ASSIGNMENT",assignment_id,agreement_id)
 
 
 class AcceptContractWork:
@@ -515,13 +695,20 @@ class CreateCompensationObligation:
 
 
 class RecordProjectIncome:
-    def __init__(self):
-        pass
+    def __init__(self, clock):
+        self.clock = clock
 
     def __call__(self, context, payload):
         required = {"income_event_id", "currency", "income_amount", "eligible_expenses", "occurred_at", "source_reference"}
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid ProjectIncomeEvent payload")
+        now = self.clock()
+        if _is_active_project_manager(
+            context.repositories, context.actor, context.project_id, now,
+        ) or not _is_active_project_founder(
+            context.repositories, context.actor, context.project_id, now,
+        ):
+            raise CommandError("FORBIDDEN", "only an active Project Founder may register ProjectIncomeEvent")
         event_id = _id(payload, "income_event_id")
         context.repositories.project_income.record_income_event({
             "id": event_id, "project_id": context.project_id,
@@ -676,21 +863,103 @@ def _version_lock(payload, actor, project_id):
     return LockPlan.build([project_id], resources)
 
 
-def _contract_query_access(read_only_session_factory, actor, project_id, filters):
+def _contract_query_access(read_only_session_factory, actor, project_id, filters, query_name, now):
     agreement_id = filters.get("agreement_id") if isinstance(filters, Mapping) else None
     if not isinstance(agreement_id, bytes) or len(agreement_id) != 16:
         return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
     with read_only_session_factory.open() as session:
         repositories = SQLiteDomainRepositoryBundleFactory().for_read(session)
-        row = repositories.agreements.get_actor_party_query_access(
+        participant = repositories.memberships.get_query_membership_facts(
+            project_id, actor.actor_user_id,
+        )
+        if participant is None:
+            return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+        party = repositories.agreements.get_actor_party_query_access(
             project_id, agreement_id, actor.actor_user_id,
         )
-    if row is None:
-        return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+        roles = {
+            row[0] for row in repositories.memberships.list_active_project_roles(
+                participant[4], now,
+            )
+        }
+        reviewer = repositories.reviews.get_active_reviewer_participant(
+            project_id, actor.actor_user_id,
+        ) if "REVIEWER" in roles and query_name == "contract.work.list" else None
+        reviewer_assignments = repositories.reviews.list_active_contract_work_reviewer_assignments(
+            project_id, agreement_id, reviewer[0], now,
+        ) if reviewer is not None else ()
+    party_role = party[4] if party is not None else None
+    if party_role in ("FOUNDER", "EXECUTOR"):
+        allowed = True
+    elif "PROJECT_MANAGER" in roles and query_name in {
+        "contract.agreement.summary", "contract.work.list",
+    }:
+        allowed = True
+    elif "OBSERVER" in roles and query_name == "contract.agreement.summary":
+        allowed = True
+    elif "REVIEWER" in roles and query_name == "contract.work.list":
+        allowed = bool(reviewer_assignments)
+    else:
+        # Consultant access remains fail-closed until object-scoped delegation exists.
+        allowed = False
     return QueryAccessFacts(
-        row[0] == "ACTIVE", row[1] == "ACTIVE", row[2], row[3],
-        row[4] in ("FOUNDER", "EXECUTOR"),
+        participant[0] == "ACTIVE", participant[1] == "ACTIVE",
+        participant[2], participant[3], allowed,
     )
+
+
+def _consultant_query_access(read_only_session_factory, actor, project_id, filters, now):
+    if not isinstance(filters, Mapping) or set(filters) != {"agreement_id","work_item_id","assignment_id"}:
+        return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+    agreement_id, work_item_id, assignment_id = (
+        filters.get("agreement_id"), filters.get("work_item_id"), filters.get("assignment_id"),
+    )
+    if any(not isinstance(value, bytes) or len(value) != 16
+           for value in (agreement_id, work_item_id, assignment_id)):
+        return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+    with read_only_session_factory.open() as session:
+        repositories = SQLiteDomainRepositoryBundleFactory().for_read(session)
+        participant = repositories.memberships.get_query_membership_facts(project_id, actor.actor_user_id)
+        if participant is None:
+            return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+        roles = {row[0] for row in repositories.memberships.list_active_project_roles(participant[4], now)}
+        allowed = False
+        if "CONSULTANT" in roles:
+            assignment = repositories.reviews.get_active_contract_work_consultant_assignment(
+                project_id,agreement_id,work_item_id,participant[4],now,
+            )
+            if assignment is not None and assignment[0] != assignment_id:
+                assignment = None
+            work_item = repositories.work.get_work_item_for_agreement(
+                project_id,work_item_id,agreement_id,
+            ) if assignment is not None else None
+            allowed = assignment is not None and work_item is not None
+    return QueryAccessFacts(
+        participant[0] == "ACTIVE", participant[1] == "ACTIVE",
+        participant[2], participant[3], allowed,
+    )
+
+
+def _contract_work_consult(repo, actor, project_id, filters):
+    work_item_id = filters["work_item_id"]
+    if repo.work.get_work_item_for_agreement(project_id, work_item_id, filters["agreement_id"]) is None:
+        raise CommandError("NOT_FOUND", "delegated WorkItem was not found under this Agreement")
+    item = repo.work.get_work_item_in_project(project_id, work_item_id)
+    if item is None:
+        raise CommandError("NOT_FOUND", "WorkItem was not found")
+    logs = repo.work.list_work_logs_for_work_item(project_id, work_item_id)
+    return ReadModel({
+        "agreement_id": filters["agreement_id"].hex(),
+        "work_item": {"work_item_id": item[0].hex(), "title": item[2],
+                      "description": item[3], "status": item[4]},
+        "work_logs": [{"work_log_id": row[0].hex(),
+                       "contribution_input_id": row[2].hex() if row[2] else None,
+                       "started_at": row[3], "ended_at": row[4],
+                       "quantity": row[5], "unit": row[6],
+                       "description": row[7], "status": row[8],
+                       "contribution_description": row[9],
+                       "contribution_status": row[10]} for row in logs],
+    })
 
 
 def _contract_agreement_summary(repo, actor, project_id, filters):
@@ -705,7 +974,29 @@ def _contract_agreement_summary(repo, actor, project_id, filters):
 
 
 def _contract_work_list(repo, actor, project_id, filters):
-    rows = repo.work.list_work_items(project_id, filters)
+    party = repo.agreements.get_actor_party_query_access(
+        project_id, filters["agreement_id"], actor.actor_user_id,
+    )
+    participant = repo.memberships.get_query_membership_facts(project_id, actor.actor_user_id)
+    roles = {row[0] for row in repo.memberships.list_active_project_roles(
+        participant[4], filters.get("_now", "9999-12-31T23:59:59.999999Z"),
+    )} if participant is not None else set()
+    if party is None and "REVIEWER" in roles:
+        reviewer = repo.reviews.get_active_reviewer_participant(project_id, actor.actor_user_id)
+        assignments = repo.reviews.list_active_contract_work_reviewer_assignments(
+            project_id, filters["agreement_id"], reviewer[0], filters.get("_now", "9999-12-31T23:59:59.999999Z"),
+        ) if reviewer is not None else ()
+        return ReadModel({"agreement_id": filters["agreement_id"].hex(),
+                          "review_materials": [{"contribution_input_id": row[0].hex(),
+                                                "work_item_id": row[1].hex(),
+                                                "description": row[2],
+                                                "assignment_id": row[3].hex(),
+                                                "work_log": {"started_at": row[4], "ended_at": row[5],
+                                                             "quantity": row[6], "unit": row[7],
+                                                             "description": row[8]}}
+                                               for row in assignments]})
+    participant_id = party[5] if party is not None and party[4] == "EXECUTOR" else None
+    rows = repo.work.list_work_items(project_id, filters, participant_id=participant_id)
     return ReadModel({"agreement_id": filters["agreement_id"].hex(),
                       "work_items": [{"work_item_id": row[0].hex(), "title": row[1],
                                       "description": row[2], "status": row[3],
@@ -714,7 +1005,13 @@ def _contract_work_list(repo, actor, project_id, filters):
 
 
 def _contract_compensation_summary(repo, actor, project_id, filters):
-    rows = repo.compensation.list_agreement_obligations(project_id, filters["agreement_id"])
+    party = repo.agreements.get_actor_party_query_access(
+        project_id, filters["agreement_id"], actor.actor_user_id,
+    )
+    participant_id = party[5] if party is not None and party[4] == "EXECUTOR" else None
+    rows = repo.compensation.list_agreement_obligations(
+        project_id, filters["agreement_id"], executor_participant_id=participant_id,
+    )
     obligations = []
     totals = {}
     for row in rows:
@@ -735,7 +1032,13 @@ def _contract_compensation_summary(repo, actor, project_id, filters):
 
 
 def _contract_settlement_list(repo, actor, project_id, filters):
-    rows = repo.settlements.list_agreement_settlements(project_id, filters["agreement_id"])
+    party = repo.agreements.get_actor_party_query_access(
+        project_id, filters["agreement_id"], actor.actor_user_id,
+    )
+    participant_id = party[5] if party is not None and party[4] == "EXECUTOR" else None
+    rows = repo.settlements.list_agreement_settlements(
+        project_id, filters["agreement_id"], executor_participant_id=participant_id,
+    )
     return ReadModel({
         "agreement_id": filters["agreement_id"].hex(),
         "settlements": [{"settlement_id": row[0].hex(), "currency": row[1],
@@ -745,11 +1048,11 @@ def _contract_settlement_list(repo, actor, project_id, filters):
     })
 
 
-def build_contract_lifecycle_ci_application(
+def build_contract_lifecycle_application(
     *, unit_of_work_factory, read_only_session_factory, authorization_resolver,
     lock_backend_factory, audit_event_id_factory, id_factory, clock,
 ):
-    """Compose draft, consent, publication, work acceptance and repayment commands."""
+    """Compose the complete Agreement, Compensation and Settlement application."""
     def parent_visible(context, input_id):
         return context.repositories.contribution_inputs.get_input_in_project(
             context.project_id, input_id,
@@ -757,7 +1060,7 @@ def build_contract_lifecycle_ci_application(
 
     verify = VerifyContractWork(CreateVerificationRecord(
         id_factory=id_factory, clock=clock, parent_visible=parent_visible,
-    ))
+    ), clock=clock)
     accept = AcceptContractWork(DecideAcceptance(
         id_factory=id_factory, clock=clock, parent_visible=parent_visible,
     ))
@@ -765,7 +1068,7 @@ def build_contract_lifecycle_ci_application(
         id_factory=id_factory, clock=clock,
     ))
     repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
-    base = build_agreement_draft_ci_application(
+    base = build_agreement_draft_application(
         repository_bundle_factory=repository_bundle_factory,
         unit_of_work_factory=unit_of_work_factory,
         read_only_session_factory=read_only_session_factory,
@@ -780,13 +1083,17 @@ def build_contract_lifecycle_ci_application(
         CommandDefinition(REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _version_lock, ConfigureRepaymentPolicy(clock)),
         CommandDefinition(AGREEMENT_RULE_CREATE, AGREEMENT_RULE_CREATE, _version_lock, CreateAgreementContributionRule()),
         CommandDefinition(WORK_ITEM_CREATE, WORK_ITEM_CREATE, _version_lock, CreateContractWorkItem(clock)),
-        CommandDefinition(WORK_ITEM_COMPLETE, WORK_ITEM_COMPLETE, _agreement_lock, CompleteContractWorkItem()),
+        CommandDefinition(WORK_ITEM_COMPLETE, WORK_ITEM_COMPLETE, _agreement_lock, CompleteContractWorkItem(clock)),
         CommandDefinition(WORK_LOG_RECORD, WORK_LOG_RECORD, _agreement_lock, RecordContractWorkLog(clock)),
         CommandDefinition(WORK_VERIFY, WORK_VERIFY, _agreement_lock, verify),
+        CommandDefinition(REVIEWER_ASSIGN, REVIEWER_ASSIGN, _agreement_lock, AssignContractWorkReviewer(id_factory,clock)),
+        CommandDefinition(REVIEWER_REVOKE, REVIEWER_REVOKE, _agreement_lock, RevokeContractWorkReviewer(clock)),
+        CommandDefinition(CONSULTANT_ASSIGN, CONSULTANT_ASSIGN, _agreement_lock, AssignContractWorkConsultant(id_factory,clock)),
+        CommandDefinition(CONSULTANT_REVOKE, CONSULTANT_REVOKE, _agreement_lock, RevokeContractWorkConsultant(clock)),
         CommandDefinition(WORK_ACCEPT, WORK_ACCEPT, _agreement_lock, accept),
         CommandDefinition(WORK_RECOGNIZE, WORK_RECOGNIZE, _agreement_lock, recognize),
         CommandDefinition(OBLIGATION_CREATE, OBLIGATION_CREATE, _version_lock, CreateCompensationObligation()),
-        CommandDefinition(INCOME_RECORD, INCOME_RECORD, _project_lock, RecordProjectIncome()),
+        CommandDefinition(INCOME_RECORD, INCOME_RECORD, _project_lock, RecordProjectIncome(clock)),
         CommandDefinition(REPAYMENT_ALLOCATE, REPAYMENT_ALLOCATE, _agreement_lock, AllocateRepaymentAndCreateSettlement()),
         CommandDefinition(SETTLEMENT_CONFIRM, SETTLEMENT_CONFIRM, _agreement_lock, ConfirmContractSettlement(clock)),
         CommandDefinition(AGREEMENT_CLOSE, AGREEMENT_CLOSE, _agreement_lock, CloseContractAgreement()),
@@ -821,33 +1128,42 @@ def build_contract_lifecycle_ci_application(
         QueryDefinition(
             "contract.agreement.summary",
             lambda actor, project_id, filters: _contract_query_access(
-                read_only_session_factory, actor, project_id, filters
+                read_only_session_factory, actor, project_id, filters, "contract.agreement.summary", clock()
             ),
             _contract_agreement_summary,
         ),
         QueryDefinition(
             "contract.work.list",
             lambda actor, project_id, filters: _contract_query_access(
-                read_only_session_factory, actor, project_id, filters
+                read_only_session_factory, actor, project_id, filters, "contract.work.list", clock()
             ),
-            _contract_work_list,
+            lambda repo, actor, project_id, filters: _contract_work_list(
+                repo, actor, project_id, {**filters, "_now": clock()},
+            ),
+        ),
+        QueryDefinition(
+            "contract.work.consult",
+            lambda actor, project_id, filters: _consultant_query_access(
+                read_only_session_factory, actor, project_id, filters, clock(),
+            ),
+            _contract_work_consult,
         ),
         QueryDefinition(
             "contract.compensation.summary",
             lambda actor, project_id, filters: _contract_query_access(
-                read_only_session_factory, actor, project_id, filters
+                read_only_session_factory, actor, project_id, filters, "contract.compensation.summary", clock()
             ),
             _contract_compensation_summary,
         ),
         QueryDefinition(
             "contract.settlements.list",
             lambda actor, project_id, filters: _contract_query_access(
-                read_only_session_factory, actor, project_id, filters
+                read_only_session_factory, actor, project_id, filters, "contract.settlements.list", clock()
             ),
             _contract_settlement_list,
         ),
     )
-    return build_ci_application(
+    return build_application(
         command_definitions=tuple(base.command_registry.definitions.values()) + commands,
         query_definitions=query_definitions,
         unit_of_work_factory=unit_of_work_factory,
@@ -857,3 +1173,7 @@ def build_contract_lifecycle_ci_application(
         audit_writer=audit_writer,
         repository_bundle_factory=_ContractLifecycleReadRepositoryBundleFactory(),
     )
+
+
+# Backward-compatible name retained for existing CI/reference fixtures.
+build_contract_lifecycle_ci_application = build_contract_lifecycle_application

@@ -1,0 +1,234 @@
+{
+  "$schema": "./economic-application-acl-extension.schema.json",
+  "extension_id": "clm-economic-application-acl",
+  "extension_version": "1.0.0",
+  "parent_manifest": "config/acl/acl-manifest.v1.json",
+  "parent_manifest_version": "1.0.0",
+  "status": "CANDIDATE_NOT_APPROVED",
+  "effective_authorization": false,
+  "permissions": [
+    {
+      "code": "agreement.close",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "agreement.contribution_rule.add",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "agreement.version.confirm",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "agreement.version.publish",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "compensation_obligation.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.repayment_policy.configure",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.accept",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.consult",
+      "scope": "PROJECT",
+      "role_grants": {
+        "CONSULTANT": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.consultant.assign",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.consultant.revoke",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.recognize",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.reviewer.assign",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.reviewer.revoke",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "contract.work.verify",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "project_income.record",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "repayment.allocate_and_settle",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "settlement.confirm",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "work_item.complete",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "work_item.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "work_log.record",
+      "scope": "PROJECT",
+      "role_grants": {
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    }
+  ],
+  "object_scoped_delegation_permissions": {
+    "contract.work.consult": "WORK_ITEM"
+  }
+}

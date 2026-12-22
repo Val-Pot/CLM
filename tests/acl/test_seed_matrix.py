@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/acl"))
 
-from validate_seed_matrix import parse_matrix, parse_catalog, read_inputs, read_manifest, read_manifest_schema, validate, validate_manifest
+from validate_seed_matrix import parse_matrix, parse_catalog, read_inputs, read_manifest, read_manifest_schema, read_acl_extension, validate, validate_manifest
 
 
 class ACLSeedMatrixTests(unittest.TestCase):
@@ -18,6 +18,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
         cls.by_code = {row["code"]: row for row in cls.rows}
         cls.manifest = read_manifest(ROOT)
         cls.manifest_schema = read_manifest_schema(ROOT)
+        cls.extension = read_acl_extension(ROOT)
 
     def test_complete_design_validation(self):
         errors, report = validate(ROOT)
@@ -36,17 +37,17 @@ class ACLSeedMatrixTests(unittest.TestCase):
         self.assertEqual(grants, {"project.view"})
 
     def test_consultant_has_no_base_grants(self):
-        self.assertFalse(any(row["role_6"] in {"AUTO", "OWN"} for row in self.rows))
+        self.assertFalse(any(row["role_7"] in {"AUTO", "OWN"} for row in self.rows))
 
     def test_platform_operator_has_no_business_grants(self):
-        self.assertTrue(all(row["role_7"] == "—" for row in self.rows))
+        self.assertTrue(all(row["role_8"] == "—" for row in self.rows))
 
     def test_workspace_and_project_scope_are_not_crossed(self):
         for row in self.rows:
             if row["scope"] == "PROJECT":
                 self.assertEqual(row["role_0"], "—", row["code"])
             if row["scope"] == "WORKSPACE":
-                for i in range(1, 7):
+                for i in range(1, 8):
                     self.assertEqual(row[f"role_{i}"], "—", row["code"])
 
     def test_only_audit_view_uses_both_scope(self):
@@ -64,18 +65,18 @@ class ACLSeedMatrixTests(unittest.TestCase):
         self.assertFalse(any(row["role_1"] == "OWN" for row in self.rows))
 
     def test_contributor_evidence_view_is_own(self):
-        self.assertEqual(self.by_code["evidence.view"]["role_3"], "OWN")
+        self.assertEqual(self.by_code["evidence.view"]["role_4"], "OWN")
 
     def test_observer_work_log_project_read_is_explicit(self):
-        self.assertEqual(self.by_code["work_log.view_project"]["role_5"], "EXPLICIT")
+        self.assertEqual(self.by_code["work_log.view_project"]["role_6"], "EXPLICIT")
 
     def test_conditional_project_wide_reads_are_explicit(self):
         expected = {
-            "contribution_input.view_project": (4, 5),
-            "measurement.view": (4, 5),
-            "ledger.view_project": (4, 5),
-            "project.decision.view": (3, 4, 5),
-            "governance.decision.view": (3, 4, 5),
+            "contribution_input.view_project": (5, 6),
+            "measurement.view": (5, 6),
+            "ledger.view_project": (5, 6),
+            "project.decision.view": (4, 5, 6),
+            "governance.decision.view": (4, 5, 6),
         }
         for code, role_indices in expected.items():
             for role_index in role_indices:
@@ -96,23 +97,49 @@ class ACLSeedMatrixTests(unittest.TestCase):
         self.assertEqual(self.manifest["manifest_status"], "candidate")
         self.assertIs(self.manifest["effective_seed_generation"], False)
 
-    def test_manifest_preserves_only_approved_grant(self):
+    def test_manifest_preserves_exact_founder_approved_grant_register(self):
         approved = self.manifest["approval_policy"]["approved_grants"]
-        self.assertEqual(approved, [{
+        self.assertEqual(len(approved), 36)
+        self.assertIn({
             "permission_code": "evidence.view",
             "role_code": "CONTRIBUTOR",
             "grant_type": "OWN",
             "decision": "CON-01",
-        }])
+        }, approved)
+        onboarding_codes = {"project.view", "project.participant.manage", "project.role.assign"}
+        self.assertTrue(all(
+            row["decision"] == (
+                "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
+                if row["permission_code"] in onboarding_codes
+                else "FOUNDER-ACL-APPROVAL-2026-12-21"
+            )
+            for row in approved if row["permission_code"] != "evidence.view"
+        ))
+
+    def test_project_onboarding_grants_are_approved_for_founder_and_project_admin(self):
+        expected = {
+            (permission, role, "AUTO")
+            for permission in ("project.view", "project.participant.manage", "project.role.assign")
+            for role in ("FOUNDER", "PROJECT_ADMIN")
+        }
+        actual = {
+            (row["permission_code"], row["role_code"], row["grant_type"])
+            for row in self.manifest["approval_policy"]["approved_grants"]
+        }
+        self.assertTrue(expected.issubset(actual))
 
     def test_manifest_role_assignment_allowlists(self):
         self.assertEqual(self.manifest["role_assignment_allowlists"]["FOUNDER"], [
-            "PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"
+            "PROJECT_MANAGER", "PROJECT_ADMIN", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"
         ])
         self.assertEqual(self.manifest["role_assignment_allowlists"]["PROJECT_MANAGER"], [
             "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"
         ])
+        self.assertEqual(self.manifest["role_assignment_allowlists"]["PROJECT_ADMIN"], [
+            "PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"
+        ])
         self.assertNotIn("FOUNDER", self.manifest["role_assignment_allowlists"]["FOUNDER"])
+        self.assertNotIn("PROJECT_ADMIN", self.manifest["role_assignment_allowlists"]["PROJECT_ADMIN"])
 
     def test_manifest_delegation_is_single_permission_allowlist(self):
         self.assertEqual(self.manifest["delegation"]["transferable_permission_codes"], [
@@ -120,7 +147,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
         ])
 
     def test_manifest_matches_matrix_and_approved_constraints(self):
-        self.assertEqual(validate_manifest(self.manifest, self.rows, self.catalog_codes), [])
+        self.assertEqual(validate_manifest(self.manifest, self.rows, self.catalog_codes, self.extension), [])
         reviewer = self.manifest["reviewer_assignment"]
         self.assertTrue(reviewer["same_project_required"])
         self.assertTrue(reviewer["active_reviewer_role_required"])
@@ -140,39 +167,39 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_pending_mapping_counts_are_separated(self):
         policy = self.manifest["approval_policy"]
-        self.assertEqual(policy["pending_mapping_count"], 159)
-        self.assertEqual(policy["candidate_base_seed_mapping_count"], 42)
-        self.assertEqual(policy["candidate_explicit_mapping_count"], 117)
+        self.assertEqual(policy["pending_mapping_count"], 152)
+        self.assertEqual(policy["candidate_base_seed_mapping_count"], 37)
+        self.assertEqual(policy["candidate_explicit_mapping_count"], 115)
 
     def test_validator_rejects_seed_generation_enablement(self):
         manifest = copy.deepcopy(self.manifest)
         manifest["effective_seed_generation"] = True
-        errors = validate_manifest(manifest, self.rows, self.catalog_codes)
+        errors = validate_manifest(manifest, self.rows, self.catalog_codes, self.extension)
         self.assertIn("Seed generation must remain disabled while grants are candidate", errors)
 
     def test_validator_rejects_manifest_promotion_without_approval(self):
         manifest = copy.deepcopy(self.manifest)
         manifest["manifest_status"] = "approved"
-        errors = validate_manifest(manifest, self.rows, self.catalog_codes)
+        errors = validate_manifest(manifest, self.rows, self.catalog_codes, self.extension)
         self.assertIn("Manifest must remain candidate until all role grants are approved", errors)
 
     def test_validator_rejects_permission_scope_drift(self):
         manifest = copy.deepcopy(self.manifest)
         permission = next(x for x in manifest["permissions"] if x["code"] == "project.view")
         permission["scope"] = "WORKSPACE"
-        errors = validate_manifest(manifest, self.rows, self.catalog_codes)
+        errors = validate_manifest(manifest, self.rows, self.catalog_codes, self.extension)
         self.assertIn("project.view: manifest scope differs from role matrix", errors)
 
     def test_validator_rejects_delegation_allowlist_expansion(self):
         manifest = copy.deepcopy(self.manifest)
         manifest["delegation"]["transferable_permission_codes"].append("ledger.adjust")
-        errors = validate_manifest(manifest, self.rows, self.catalog_codes)
+        errors = validate_manifest(manifest, self.rows, self.catalog_codes, self.extension)
         self.assertTrue(any("Delegation constraints differ" in error for error in errors))
 
     def test_validator_rejects_role_assignment_allowlist_expansion(self):
         manifest = copy.deepcopy(self.manifest)
         manifest["role_assignment_allowlists"]["FOUNDER"].append("FOUNDER")
-        errors = validate_manifest(manifest, self.rows, self.catalog_codes)
+        errors = validate_manifest(manifest, self.rows, self.catalog_codes, self.extension)
         self.assertIn("Role assignment allowlists differ from approved FND-01 decision", errors)
 
 

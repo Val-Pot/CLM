@@ -13,6 +13,7 @@ import uuid
 from .application import build_ci_application
 from .core import CommandDefinition, CommandError, LockPlan, canonical_uuid_bytes
 from .delegation_policy import DelegationPolicy, DelegationRequest
+from .economic_acl import load_economic_acl_manifest
 from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from .delegation_query import build_delegation_query_definitions
 
@@ -143,8 +144,12 @@ def build_delegation_ci_application(
                            ("id_factory", id_factory), ("clock", clock)):
         if not callable(callback):
             raise ValueError(f"{name} is required")
-    manifest_path = Path(__file__).resolve().parents[2] / "config" / "acl" / "acl-manifest.v1.json"
-    policy = DelegationPolicy(json.loads(manifest_path.read_text(encoding="utf-8")))
+    acl_dir = Path(__file__).resolve().parents[2] / "config" / "acl"
+    manifest = load_economic_acl_manifest(
+        acl_dir / "acl-manifest.v1.json",
+        acl_dir / "economic-application-acl-extension.v1.json",
+    )
+    policy = DelegationPolicy(manifest)
     create_handler = CreateDelegation(id_factory=id_factory, clock=clock, policy=policy)
     revoke_handler = RevokeDelegation(clock=clock)
     bundles = SQLiteDomainRepositoryBundleFactory()
