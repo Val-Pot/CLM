@@ -1,6 +1,6 @@
 # CLM — Project Onboarding and Agreement Lifecycle Design
 
-**Status:** DESIGN_PROPOSAL  
+**Status:** DESIGN_APPROVED — decisions D1–D12 approved by project owner  
 **Date:** 2026-12-22  
 **Target baseline:** `main` at `9558bcc6470d28d299bafb8ce05f60e964f9f50f`  
 **Database scope:** SQLite only  
@@ -350,7 +350,43 @@ The following are intentionally not guessed. Recommended defaults are shown for 
 
 Implementation must not proceed past the domain/contract design gate until these decisions are approved or explicitly revised.
 
-## 15. Implementation sequence after decision approval
+## 15. Approved decision register
+
+**Decision status:** APPROVED by the project owner on 2026-12-22. All twelve decisions below were explicitly selected; no additional remarks or exceptions were supplied.
+
+| Decision | Approved choice | Binding consequence |
+|---|---|---|
+| D1. Candidate identity | **B** | Candidate is separate from User; later identity binding is explicit and based on the trusted identity boundary. |
+| D2. Contract parties | **A** | One Founder and one named counterparty per Agreement in MVP. |
+| D3. Acceptance | **C** | Every required party explicitly accepts the exact immutable AgreementVersion. |
+| D4. Project Admin | **D** | Project Admin may administer the process but cannot accept or sign for Founder or counterparty. |
+| D5. Multiple counterparties | **B** | Separate Agreement per counterparty. |
+| D6. Amendment/version activation | **C** | A successor version takes effect only after required parties accept it and it is activated; the previous accepted version remains authoritative until then. |
+| D7. Termination | **C** | Either party may initiate termination, subject to accepted terms and applicable notice/consent rules. |
+| D8. Closeout | **C** | Closeout is separate and occurs only after contractual obligations, settlements and disputes are handled or explicitly recorded. |
+| D9. Acceptance evidence | **C** | Verified in-product affirmative action records exact version, actor, party, time and provenance; no claim of qualified legal e-signature. |
+| D10. Offer expiry | **D** | Expiry applies only where an explicit deadline is configured; no implicit default. |
+| D11. Candidate withdrawal | **A** | Candidate may withdraw before activation; after activation, use the Agreement termination procedure. |
+| D12. Execution handoff | **B** | Handoff carries stable Agreement ID and exact accepted version; it creates no tasks automatically. |
+
+### 15.1 Mandatory architectural invariants
+
+The following invariants are approved as binding implementation constraints:
+
+1. An accepted AgreementVersion is immutable.
+2. Negotiation history is append-only and cannot be deleted through ordinary domain commands.
+3. Repeated acceptance is idempotent.
+4. Concurrent acceptance and activation are protected by transactional state/concurrency guards.
+5. Accepting on behalf of another party is forbidden by default; no representation/delegation shortcut is implied.
+6. Platform, Project and contractual authority scopes remain distinct.
+7. There is no Founder role at platform level.
+8. Platform Admin has platform-level powers only.
+9. Cross-Project access is denied unless a separately approved explicit access rule applies.
+10. Execution handoff is permitted only after Agreement activation.
+
+**Additional remarks:** None. No exception or unresolved objection was supplied with the approval.
+
+## 16. Implementation sequence
 
 1. **Integration baseline:** reconcile the #52–#55 feature lineage with current `main`; preserve newer main changes and rerun both SQLite workflows.
 2. **Domain contract:** freeze state machines, party model, version semantics, acceptance and termination rules.
@@ -360,8 +396,8 @@ Implementation must not proceed past the domain/contract design gate until these
 6. **Acceptance:** Python Command Layer CI and SQLite schema validation pass on the same implementation head; document SQLite-only evidence limits.
 7. **Handoff:** expose only separately approved operations and transfer exact accepted Agreement version to the execution process.
 
-## 16. Completion definition
+## 17. Completion definition
 
-This design block is complete when the business decisions in Section 14 are resolved, the domain and command/query contracts are frozen, and the implementation plan is reconciled with the actual `main` baseline.
+The business decisions in Section 14 are resolved and recorded in the approved decision register in Section 15. The domain and command/query contracts still require implementation-level freezing, and the implementation plan must be reconciled with the actual `main` baseline.
 
 This document alone does not implement onboarding, create database tables, activate ACL grants, publish MCP tools, select an OAuth provider, or establish legal signature validity.
