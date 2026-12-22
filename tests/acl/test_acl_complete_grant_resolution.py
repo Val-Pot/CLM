@@ -93,12 +93,12 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
                         self.assertTrue(result.own_only)
                     elif expected is not None:
                         self.assertFalse(result.own_only)
-        self.assertEqual(checked, 163)
+        self.assertEqual(checked, 164)
 
     def test_approval_register_and_manifest_status_remain_fail_closed(self):
         self.assertEqual(MANIFEST["manifest_status"], "candidate")
         self.assertIs(MANIFEST["effective_seed_generation"], False)
-        self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 152)
+        self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 144)
         self.assertEqual(
             MANIFEST["approval_policy"]["candidate_base_seed_mapping_count"], 37,
         )

@@ -137,8 +137,8 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         self.assertEqual(self.base_manifest["manifest_version"], "1.0.0")
         self.assertEqual(len(self.base_manifest["permissions"]), 58)
         approval = self.base_manifest["approval_policy"]
-        self.assertEqual(approval["pending_mapping_count"], 152)
-        self.assertEqual(len(approval["approved_grants"]), 36)
+        self.assertEqual(approval["pending_mapping_count"], 144)
+        self.assertEqual(len(approval["approved_grants"]), 44)
         self.assertIn({
             "permission_code": "evidence.view",
             "role_code": "CONTRIBUTOR",

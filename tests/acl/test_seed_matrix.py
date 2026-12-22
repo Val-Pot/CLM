@@ -99,7 +99,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_preserves_exact_founder_approved_grant_register(self):
         approved = self.manifest["approval_policy"]["approved_grants"]
-        self.assertEqual(len(approved), 36)
+        self.assertEqual(len(approved), 44)
         self.assertIn({
             "permission_code": "evidence.view",
             "role_code": "CONTRIBUTOR",
@@ -167,9 +167,9 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_pending_mapping_counts_are_separated(self):
         policy = self.manifest["approval_policy"]
-        self.assertEqual(policy["pending_mapping_count"], 152)
-        self.assertEqual(policy["candidate_base_seed_mapping_count"], 37)
-        self.assertEqual(policy["candidate_explicit_mapping_count"], 115)
+        self.assertEqual(policy["pending_mapping_count"], 144)
+        self.assertEqual(policy["candidate_base_seed_mapping_count"], 35)
+        self.assertEqual(policy["candidate_explicit_mapping_count"], 109)
 
     def test_validator_rejects_seed_generation_enablement(self):
         manifest = copy.deepcopy(self.manifest)
