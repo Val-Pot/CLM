@@ -946,22 +946,17 @@ class CreateOnboardingCase:
             raise CommandError("INVALID_REQUEST", "expires_at must be a canonical UTC timestamp or null")
         _case_manager_required(context, self.clock())
         now = self.clock()
-        context.unit_of_work.execute(
-            """INSERT INTO project_candidates
-               (candidate_id,project_id,display_label,contact_reference,status,
-                linked_user_id,created_by_user_id,created_at,linked_at)
-               VALUES(?,?,?,?,'OPEN',NULL,?,?,NULL)""",
-            (candidate_id, context.project_id, display_label, contact_reference,
-             context.actor.actor_user_id, now),
-        )
-        context.unit_of_work.execute(
-            """INSERT INTO onboarding_cases
-               (onboarding_case_id,project_id,candidate_id,agreement_id,current_version_id,
-                status,expires_at,initiated_by_user_id,created_at,updated_at,terminal_reason)
-               VALUES(?,?,?,NULL,NULL,'OPEN',?,?,?, ?,NULL)""",
-            (case_id, context.project_id, candidate_id, expires_at,
-             context.actor.actor_user_id, now, now),
-        )
+        context.repositories.onboarding.create_candidate({
+            "candidate_id": candidate_id, "project_id": context.project_id,
+            "display_label": display_label, "contact_reference": contact_reference,
+            "created_by_user_id": context.actor.actor_user_id, "created_at": now,
+        })
+        context.repositories.onboarding.create_case({
+            "case_id": case_id, "project_id": context.project_id,
+            "candidate_id": candidate_id, "expires_at": expires_at,
+            "initiated_by_user_id": context.actor.actor_user_id,
+            "created_at": now, "updated_at": now,
+        })
         _case_event(context, case_id=case_id, from_status=None, to_status="OPEN",
                     event_type="CASE_CREATED", event_id_factory=self.id_factory, clock=self.clock)
         return ContractMutation(ONBOARDING_CASE_CREATE, "ONBOARDING_CASE", case_id, case_id)
@@ -976,17 +971,12 @@ class LinkCandidateUser:
             raise CommandError("INVALID_REQUEST", "invalid Candidate identity-link payload")
         candidate_id, user_id = _id(payload, "candidate_id"), _id(payload, "user_id")
         _case_manager_required(context, self.clock())
-        active = context.unit_of_work.execute(
-            """SELECT 1 FROM project_participants
-               WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL""",
-            (context.project_id, user_id),
-        ).fetchone()
+        active = context.repositories.memberships.get_active_participant(
+            context.project_id, user_id,
+        )
         if active is None:
             raise CommandError("DOMAIN_INVARIANT", "linked User must already be an active participant in this Project")
-        row = context.unit_of_work.execute(
-            "SELECT status,linked_user_id FROM project_candidates WHERE project_id=? AND candidate_id=?",
-            (context.project_id, candidate_id),
-        ).fetchone()
+        row = context.repositories.onboarding.get_candidate(context.project_id, candidate_id)
         if row is None:
             raise CommandError("NOT_FOUND", "Candidate was not found in this Project")
         if row[0] == "LINKED":
@@ -995,16 +985,12 @@ class LinkCandidateUser:
             raise CommandError("STATE_CONFLICT", "Candidate is already linked to another User")
         if row[0] != "OPEN":
             raise CommandError("DOMAIN_INVARIANT", "only an open Candidate can be linked")
-        context.unit_of_work.execute(
-            """UPDATE project_candidates SET status='LINKED',linked_user_id=?,linked_at=?
-               WHERE project_id=? AND candidate_id=? AND status='OPEN'""",
-            (user_id, self.clock(), context.project_id, candidate_id),
+        context.repositories.onboarding.link_candidate_user(
+            context.project_id, candidate_id, user_id, self.clock(),
         )
-        cases = context.unit_of_work.execute(
-            """SELECT onboarding_case_id,status FROM onboarding_cases
-               WHERE project_id=? AND candidate_id=? AND status IN ('OPEN','NEGOTIATING')""",
-            (context.project_id, candidate_id),
-        ).fetchall()
+        cases = context.repositories.onboarding.list_candidate_cases(
+            context.project_id, candidate_id, ("OPEN", "NEGOTIATING"),
+        )
         for case_id, case_status in cases:
             _case_event(
                 context, case_id=case_id, from_status=case_status, to_status=case_status,
