@@ -1,4 +1,4 @@
-"""Explicit CI application composition for the CLM Command/Query boundary.
+"""Reusable application composition for the CLM Command/Query boundary.
 
 The returned application retains its reviewed definitions and runtime adapters
 so a composition root can safely build one shared dispatcher without reaching
@@ -20,7 +20,7 @@ from .persistence import UnitOfWorkFactory, ReadOnlySessionFactory
 
 
 @dataclass(frozen=True)
-class CIApplication:
+class Application:
     """Frozen application plus the explicit dependencies used to construct it."""
 
     command_registry: CommandRegistry
@@ -35,7 +35,7 @@ class CIApplication:
     repository_bundle_factory: object
 
 
-def build_ci_application(
+def build_application(
     *,
     command_definitions: Iterable[CommandDefinition],
     query_definitions: Iterable[QueryDefinition],
@@ -46,7 +46,7 @@ def build_ci_application(
     audit_writer,
     repository_bundle_factory=None,
 ) -> CIApplication:
-    """Build one CI application from complete, server-owned definitions."""
+    """Build one application from complete, server-owned definitions."""
     if not callable(authorization_resolver):
         raise CommandError("INVALID_REQUEST", "authorization resolver is required")
     if not callable(lock_backend_factory):
@@ -91,3 +91,8 @@ def build_ci_application(
         audit_writer=audit_writer,
         repository_bundle_factory=repository_bundle_factory,
     )
+
+
+# Backward-compatible names for existing CI/reference fixtures.
+CIApplication = Application
+build_ci_application = build_application
