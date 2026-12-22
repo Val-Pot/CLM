@@ -1,7 +1,6 @@
 """Real MCP/SQLite cross-Project security checks for Measurement and Review."""
 
 import unittest
-import uuid
 
 from tests.mcp.test_mcp_catalog_real_sqlite_core_e2e import (
     CatalogRealSQLiteMCPTests,
@@ -13,7 +12,9 @@ from tests.mcp.test_mcp_catalog_real_sqlite_core_e2e import (
 
 class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.fixture = CatalogRealSQLiteMCPTests()
+        self.fixture = CatalogRealSQLiteMCPTests(
+            "test_measurement_verification_acceptance_process_runs_entirely_through_mcp"
+        )
         await self.fixture.asyncSetUp()
 
         f = self.fixture
