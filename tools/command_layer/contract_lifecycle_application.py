@@ -651,6 +651,12 @@ class AcceptContractWork:
         verified = repositories.reviews.get_current_verification_result(input_id)
         if verified is None or verified[0] != "VERIFIED":
             raise CommandError("DOMAIN_INVARIANT", "positive current Verification is required before Acceptance")
+        if (verified[3] != context.project_id or verified[4] != context.project_id
+                or verified[5] != verified[1] or verified[6] != verified[2]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "current Verification actor must belong to the source Input Project and match its recorded user",
+            )
         result = self.review_handler(context, {
             "contribution_input_id": input_id, "decision": "ACCEPTED",
             "comment": payload["comment"], "supersedes_record_id": None, "parameters": {},

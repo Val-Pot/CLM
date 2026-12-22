@@ -1710,9 +1710,12 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
     """Transactional Review adapter."""
     def get_current_verification_result(self, input_id: bytes) -> Any:
         return self._one(
-            """SELECT result FROM verification_records
-               WHERE contribution_input_id=? AND record_status='CURRENT'""",
-            (input_id,),
+            """SELECT v.result,v.verified_by_participant_id,v.verified_by_user_id,
+                      i.project_id,pp.project_id,pp.project_participant_id,pp.user_id
+                 FROM verification_records v
+                 JOIN contribution_inputs i ON i.contribution_input_id=v.contribution_input_id
+                 LEFT JOIN project_participants pp ON pp.project_participant_id=v.verified_by_participant_id
+                WHERE v.contribution_input_id=? AND v.record_status='CURRENT'""", (input_id,),
         )
 
     def get_review_subject(self, project_id: bytes, input_id: bytes) -> Any:
@@ -1982,7 +1985,10 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
         return self._one(
             """SELECT 1 FROM contribution_sources cs
                JOIN contributions c ON c.contribution_id=cs.contribution_id
-               WHERE cs.contribution_input_id=? AND c.project_id=? AND c.status='ACTIVE'
+               JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+               WHERE cs.contribution_input_id=? AND i.project_id=? AND c.project_id=i.project_id
+                 AND c.project_participant_id=i.project_participant_id
+                 AND c.contribution_type_id=i.contribution_type_id AND c.status='ACTIVE'
                LIMIT 1""",
             (input_id, project_id),
         ) is not None
@@ -2013,7 +2019,14 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
                          (input_id,project_id)) is not None
 
     def get_current_acceptance(self, input_id: bytes) -> Any:
-        return self._one("SELECT decision FROM acceptances WHERE contribution_input_id=? AND record_status='CURRENT'",(input_id,))
+        return self._one(
+            """SELECT a.decision,a.decided_by_participant_id,a.decided_by_user_id,
+                      i.project_id,pp.project_id,pp.project_participant_id,pp.user_id
+                 FROM acceptances a
+                 JOIN contribution_inputs i ON i.contribution_input_id=a.contribution_input_id
+                 LEFT JOIN project_participants pp ON pp.project_participant_id=a.decided_by_participant_id
+                WHERE a.contribution_input_id=? AND a.record_status='CURRENT'""", (input_id,),
+        )
 
     def get_input_value(self, input_id: bytes, value_id: bytes) -> Any:
         return self._one("""SELECT value,unit,currency_code,value_role FROM contribution_input_values
@@ -2290,7 +2303,8 @@ class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
                          (source_entry_id,))
 
     def get_contribution_for_posting(self, contribution_id: bytes) -> Any:
-        return self._one("""SELECT project_id,project_participant_id,status,supersedes_contribution_id
+        return self._one("""SELECT project_id,project_participant_id,status,supersedes_contribution_id,
+                                   contribution_type_id
             FROM contributions WHERE contribution_id=?""",(contribution_id,))
 
     def list_posting_sources(self, contribution_id: bytes) -> tuple[Any,...]:
@@ -2299,9 +2313,24 @@ class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
               WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
                 AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
                   WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1),
-              i.agreement_contribution_rule_id),i.occurred_at,v.value_role
+              i.agreement_contribution_rule_id),i.occurred_at,v.value_role,
+              i.project_id,i.project_participant_id,i.contribution_type_id,
+              cs.contribution_input_id,v.contribution_input_id,source_rule.contribution_type_id,
+              source_agreement.project_id
             FROM contribution_sources cs JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
             LEFT JOIN contribution_input_values v ON v.contribution_input_value_id=cs.contribution_input_value_id
+            LEFT JOIN agreement_contribution_rules source_rule
+              ON source_rule.agreement_contribution_rule_id=COALESCE(
+                (SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+                  WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
+                    AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                      WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                  ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1),
+                i.agreement_contribution_rule_id)
+            LEFT JOIN agreement_versions source_version
+              ON source_version.agreement_version_id=source_rule.agreement_version_id
+            LEFT JOIN agreements source_agreement
+              ON source_agreement.agreement_id=source_version.agreement_id
             WHERE cs.contribution_id=? ORDER BY cs.contribution_source_id""",(contribution_id,)))
 
     def list_active_valuations_for_posting(self, contribution_id: bytes, unit: str) -> tuple[Any,...]:

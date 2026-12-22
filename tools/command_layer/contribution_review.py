@@ -162,6 +162,12 @@ class DecideAcceptance:
         verification = context.repositories.reviews.get_current_verification_result(input_id)
         if verification is None or verification[0] != "VERIFIED":
             raise CommandError("DOMAIN_INVARIANT", "a current VERIFIED VerificationRecord is required before Acceptance")
+        if (verification[3] != context.project_id or verification[4] != context.project_id
+                or verification[5] != verification[1] or verification[6] != verification[2]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "current Verification actor must belong to the source Input Project and match its recorded user",
+            )
         parameters = payload.get("parameters", {})
         if not isinstance(parameters, dict):
             raise CommandError("INVALID_REQUEST", "parameters must be an object")

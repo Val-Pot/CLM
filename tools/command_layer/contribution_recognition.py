@@ -207,6 +207,12 @@ class RecognizeContribution:
                 acceptance = contribution_repo.get_current_acceptance(input_id)
                 if acceptance is None or acceptance[0] != "ACCEPTED":
                     raise CommandError("DOMAIN_INVARIANT", "required positive current Acceptance is missing")
+                if (acceptance[3] != context.project_id or acceptance[4] != context.project_id
+                        or acceptance[5] != acceptance[1] or acceptance[6] != acceptance[2]):
+                    raise CommandError(
+                        "DOMAIN_INVARIANT",
+                        "current Acceptance actor must belong to the source Input Project and match its recorded user",
+                    )
 
             value = None
             if value_id is not None:

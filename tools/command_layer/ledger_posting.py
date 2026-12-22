@@ -321,13 +321,22 @@ class LedgerPostingService:
         sources = ledger_repo.list_posting_sources(contribution_id)
         if not sources:
             raise CommandError("DOMAIN_INVARIANT", "posting requires ContributionSources")
+        for source in sources:
+            if (source[6] != context.project_id or source[7] != contribution[1]
+                    or source[8] != contribution[4]
+                    or (source[10] is not None and source[10] != source[9])
+                    or source[11] != source[8] or source[12] != context.project_id):
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "every posting source Input, value and Agreement rule must match its Contribution Project, participant and type",
+                )
         rule_ids = {row[3] for row in sources}
         if None in rule_ids:
             raise CommandError("DOMAIN_INVARIANT", "every source requires an AgreementContributionRule")
         batch_id = self._new_id()
         groups = {}
         valuation_cache = None
-        for source_id, allocation, source_unit, rule_id, occurred_at, source_value_role in sources:
+        for source_id, allocation, source_unit, rule_id, occurred_at, source_value_role in (source[:6] for source in sources):
             rule = self.config.rules.get(rule_id)
             if rule is None:
                 raise CommandError("DOMAIN_INVARIANT", "server posting configuration is missing for an AgreementContributionRule")
