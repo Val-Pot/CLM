@@ -25,15 +25,13 @@ def read_project_review_records(repo, actor, project_id, filters):
         item = {
             "id": _hex(r[1]), "contribution_input_id": _hex(r[2]),
             "status": r[4], "reviewer_participant_id": _hex(r[5]),
-            "reviewer_user_id": _hex(r[6]), "occurred_at": r[7],
-            "comment": r[8], "supersedes_id": _hex(r[9]),
+            "occurred_at": r[7], "supersedes_id": _hex(r[9]),
         }
         if r[0] == "VERIFICATION":
             item["result"] = r[3]
             verification.append(item)
         else:
             item["decision"] = r[3]
-            item["parameters_json"] = r[10]
             acceptance.append(item)
     return ReadModel({"verification_records": tuple(verification), "acceptances": tuple(acceptance)})
 
@@ -44,7 +42,7 @@ def read_project_measurements(repo, actor, project_id, filters):
         "id": _hex(r[0]), "contribution_input_id": _hex(r[1]),
         "method_version_id": _hex(r[2]), "measured_value": r[3],
         "unit": r[4], "measured_at": r[5], "recorded_at": r[6],
-        "status": r[7], "created_by_user_id": _hex(r[8]),
+        "status": r[7],
         "supersedes_id": _hex(r[9]),
     } for r in rows)})
 
@@ -117,7 +115,7 @@ def read_project_contributions(repo, actor, project_id, filters):
             "id": _hex(r[0]), "amount": r[2], "currency_or_unit": r[3],
             "valuation_basis": r[4], "valued_at": r[5],
             "agreement_version_id": _hex(r[6]),
-            "created_by_user_id": _hex(r[7]), "status": r[8],
+            "status": r[8],
             "supersedes_id": _hex(r[9]),
         })
     return ReadModel({"items": tuple({

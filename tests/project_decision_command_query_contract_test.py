@@ -356,11 +356,12 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
         self.assertEqual(len(result.data["items"]), 1)
         item = result.data["items"][0]
         self.assertEqual(item["id"], decision_id)
+        self.assertNotIn("recorded_by_user_id", item)
         self.assertEqual(
             {
                 key: item[key]
                 for key in (
-                    "title", "decision_text", "rationale", "recorded_by_user_id",
+                    "title", "decision_text", "rationale",
                     "recorded_at", "status", "supersedes_decision_id",
                 )
             },
@@ -368,7 +369,6 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
                 "title": "Decision title",
                 "decision_text": "Approved approach",
                 "rationale": "Recorded rationale",
-                "recorded_by_user_id": self.actor_id,
                 "recorded_at": NOW,
                 "status": "RECORDED",
                 "supersedes_decision_id": None,
