@@ -807,8 +807,16 @@ def DecimalExpected(value):
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
-class OnboardingAgreementLifecycleE2ETests(ContractLifecycleE2ETests):
+class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
+    # Reuse only the shared fixture helpers; do not inherit the unrelated
+    # pre-existing contract lifecycle tests.
     prepare_agreement = False
+    setUp = ContractLifecycleE2ETests.setUp
+    tearDown = ContractLifecycleE2ETests.tearDown
+    authorize = ContractLifecycleE2ETests.authorize
+    call_as = ContractLifecycleE2ETests.call_as
+    founder = ContractLifecycleE2ETests.founder
+    executor = ContractLifecycleE2ETests.executor
 
     def _grant_onboarding(self):
         self.grants[self.founder_user].update({
