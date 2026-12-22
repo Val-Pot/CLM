@@ -47,7 +47,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 - `tests/agreement_draft_application_contract_test.py`
 - `tests/project_decision_application_contract_test.py`
 - `tests/project_decision_command_query_contract_test.py`
-- `tests/mcp/test_mcp_measurement_review_security_e2e.py` (foreign-project Measurement/Review object checks and bounded process output)
+- `tests/mcp/test_mcp_measurement_review_security_e2e.py` (foreign-project Measurement/Review object checks, bounded process output, and all 11 MCP QueryEndpoint routes denied before handlers for foreign Project and inactive membership)
 - `tests/contribution_input_create_own_contract_test.py` (foreign Project request)
 - `tests/contribution_recognition_command_contract_test.py` (foreign Contribution valuation)
 - `tests/evidence_registration_contract_test.py` (foreign Project upload)
@@ -55,6 +55,6 @@ The inventory includes three separate CI composition surfaces: Contribution life
 
 ## Remaining work
 
-All 26 registered CI operations have an explicit isolation entry or authorization-gate rationale. The new Measurement and Review operations have targeted authenticated MCP cross-Project coverage. This does not mean the full per-operation negative matrix is complete: denial-before-handler, inactive-membership and output-visibility integration checks are still incomplete across the entire catalogue. The matrix remains SQLite CI evidence, not production MCP transport or deployment isolation.
+All 26 registered CI operations have an explicit isolation entry or authorization-gate rationale. The new Measurement and Review operations have targeted authenticated MCP cross-Project object coverage. All 11 MCP QueryEndpoint routes now have authenticated denial-before-handler checks for foreign Project requests and inactive membership. This does not mean the full per-operation negative matrix is complete: object-level cross-Project and output-visibility integration checks remain incomplete across the entire command and query catalogue. The matrix remains SQLite CI evidence, not production MCP transport or deployment isolation.
 
 The SQLite CI reference is the only active test target in this stage. No MySQL/InnoDB conclusion is implied.
