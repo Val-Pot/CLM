@@ -1274,10 +1274,11 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             raise CommandError("INVALID_REQUEST", "agreement_id filter is required")
         return tuple(self._all(
             """SELECT wi.work_item_id,wi.title,wi.description,wi.status,
-                      COUNT(DISTINCT wl.work_log_id),
+                      COUNT(DISTINCT CASE WHEN ci.contribution_input_id IS NOT NULL THEN wl.work_log_id END),
                       COUNT(DISTINCT CASE WHEN ci.status='ACCEPTED' THEN wl.contribution_input_id END),
                       COUNT(DISTINCT CASE WHEN wl.work_log_id IS NOT NULL
-                        AND work_participant.project_participant_id IS NULL THEN wl.work_log_id END)
+                        AND (ci.contribution_input_id IS NULL
+                             OR work_participant.project_participant_id IS NULL) THEN wl.work_log_id END)
                FROM work_items wi
                JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
