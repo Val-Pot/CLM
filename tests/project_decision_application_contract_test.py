@@ -394,6 +394,54 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
             1,
         )
 
+    def test_acknowledgement_rejects_response_history_from_another_decision(self):
+        self.command_grants[self.other_id].add(CREATE)
+        self.command_grants[self.actor_id].add(ACKNOWLEDGE)
+        first_decision, second_decision = uid(201), uid(202)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(first_decision)), self.actor
+        )
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(second_decision)), self.other_actor
+        )
+        participant_row = self.db.execute(
+            "SELECT project_decision_participant_id FROM project_decision_participants "
+            "WHERE project_decision_id=? AND project_participant_id=?",
+            (first_decision, self.actor_pp),
+        ).fetchone()[0]
+        # The schema's composite FKs independently validate Project and participant row,
+        # but do not require response.decision_id to be the decision owning that row.
+        self.db.execute(
+            """INSERT INTO project_decision_participant_responses
+               (response_id,project_id,project_decision_id,project_decision_participant_id,
+                outcome,comment,responded_by_user_id,occurred_at,supersedes_response_id)
+               VALUES(?,?,?,?,?,?,?,?,NULL)""",
+            (uid(203),self.project,second_decision,participant_row,
+             "ACKNOWLEDGED",None,self.actor_id,NOW),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError) as failure:
+            self.app.command_endpoint.handle(
+                CommandRequest(ACKNOWLEDGE,self.project,{
+                    "participant_row_id":participant_row,"outcome":"ACKNOWLEDGED","comment":None,
+                }),self.actor,
+            )
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT acknowledgement_status FROM project_decision_participants "
+                "WHERE project_decision_participant_id=?",(participant_row,),
+            ).fetchone()[0],
+            "PENDING",
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM project_decision_participant_responses "
+                "WHERE project_decision_participant_id=?",(participant_row,),
+            ).fetchone()[0],
+            1,
+        )
+
     def test_disagreement_requires_comment_and_not_required_is_terminal(self):
         self.command_grants[self.actor_id].add(ACKNOWLEDGE)
         decision_id = uid(62)

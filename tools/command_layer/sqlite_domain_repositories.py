@@ -204,7 +204,8 @@ class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
 
     def get_latest_response_event(self, project_id: bytes, participant_row_id: bytes) -> Any:
         return self._one(
-            """SELECT response_id FROM project_decision_participant_responses
+            """SELECT response_id,project_decision_id,project_decision_participant_id,project_id
+               FROM project_decision_participant_responses
                WHERE project_id=? AND project_decision_participant_id=?
                ORDER BY occurred_at DESC,response_id DESC LIMIT 1""",
             (project_id, participant_row_id),

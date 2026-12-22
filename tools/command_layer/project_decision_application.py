@@ -148,6 +148,15 @@ class AcknowledgeProjectDecision:
         if changed != 1:
             raise CommandError("STATE_CONFLICT", "acknowledgement state changed before update")
         previous = repo.get_latest_response_event(context.project_id, row_id)
+        if previous is not None and (
+            previous[1] != row[1]
+            or previous[2] != row_id
+            or previous[3] != context.project_id
+        ):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ProjectDecision response history must remain bound to its decision and participant row",
+            )
         repo.append_response_event({
             "id": canonical_uuid_bytes(self._id_factory()),
             "project_id": context.project_id,
