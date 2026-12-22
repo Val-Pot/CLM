@@ -1197,6 +1197,24 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                          AND wl.contribution_input_id=ci.contribution_input_id
                           AND wl.project_participant_id=ci.project_participant_id
                          AND cia.agreement_version_id=?),
+                      (SELECT COUNT(*) FROM verification_records v
+                         WHERE v.contribution_input_id=ci.contribution_input_id
+                           AND v.record_status='CURRENT' AND v.result='VERIFIED'),
+                      (SELECT COUNT(*) FROM agreement_contribution_rules source_rule
+                         WHERE source_rule.agreement_version_id=?
+                           AND source_rule.contribution_type_id=ci.contribution_type_id
+                           AND source_rule.agreement_contribution_rule_id=COALESCE(
+                             ci.agreement_contribution_rule_id,
+                             (SELECT ra.agreement_contribution_rule_id
+                                FROM contribution_input_rule_assignments ra
+                               WHERE ra.project_id=ci.project_id
+                                 AND ra.contribution_input_id=ci.contribution_input_id
+                                 AND NOT EXISTS (
+                                   SELECT 1 FROM contribution_input_rule_assignments nx
+                                    WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
+                                 )
+                               ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
+                           )),
                       (SELECT COUNT(*) FROM (
                          SELECT v.verified_by_participant_id AS participant_id,
                                 v.verified_by_user_id AS user_id
@@ -1216,7 +1234,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                           OR reviewer.user_id<>review_actor.user_id)
                FROM contribution_inputs ci
                WHERE ci.project_id=? AND ci.contribution_input_id=?""",
-            (agreement_version_id, project_id, input_id),
+            (agreement_version_id, agreement_version_id, project_id, input_id),
         )
 
     def count_open_work_items(self, project_id: bytes, agreement_id: bytes) -> int:
