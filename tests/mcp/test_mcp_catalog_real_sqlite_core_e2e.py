@@ -728,6 +728,14 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             decision = listed_decisions.structured_content["items"][0]
             self.assertNotIn("recorded_by_user_id", decision)
             self.assertEqual(decision["id"], uuid_text(decision_id))
+            core_decisions = self.unified_application.query_endpoint.handle(
+                QueryRequest("project.decision.list", PROJECT_ID, {}),
+                ActorContext(ACTOR_ID),
+            )
+            self.assertEqual(len(core_decisions.data["items"]), 1)
+            self.assertNotIn(
+                "recorded_by_user_id", core_decisions.data["items"][0],
+            )
 
     async def test_measurement_verification_acceptance_process_runs_entirely_through_mcp(self):
         self.contribution_grants.update({
