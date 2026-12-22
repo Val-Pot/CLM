@@ -1395,7 +1395,7 @@ def _contract_work_consult(repo, actor, project_id, filters):
     if item is None:
         raise CommandError("NOT_FOUND", "WorkItem was not found")
     logs = repo.work.list_work_logs_for_work_item(project_id, work_item_id)
-    if any(row[11] != project_id or row[12] != row[1] for row in logs):
+    if any(row[11] != project_id or row[12] != row[1] or row[13] != row[1] for row in logs):
         raise CommandError(
             "DOMAIN_INVARIANT",
             "WorkLog participant must belong to the WorkItem Project",

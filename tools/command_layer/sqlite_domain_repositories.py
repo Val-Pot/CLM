@@ -1171,6 +1171,9 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             """SELECT 1 FROM work_logs wl JOIN work_item_agreements cia
                  ON cia.work_item_id=wl.work_item_id
                JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
+               JOIN contribution_inputs ci ON ci.project_id=wl.project_id
+                 AND ci.contribution_input_id=wl.contribution_input_id
+                 AND ci.project_participant_id=wl.project_participant_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
                JOIN agreements a ON a.project_id=wi.project_id AND a.agreement_id=av.agreement_id
                WHERE wl.project_id=? AND wl.contribution_input_id=?
@@ -1269,7 +1272,8 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
         return tuple(self._all(
             """SELECT wl.work_log_id,wl.project_participant_id,wl.contribution_input_id,
                       wl.started_at,wl.ended_at,wl.quantity,wl.unit,wl.description,wl.status,
-                      ci.description,ci.status,pp.project_id,pp.project_participant_id
+                      ci.description,ci.status,pp.project_id,pp.project_participant_id,
+                       ci.project_participant_id
                FROM work_logs wl
                JOIN contribution_inputs ci
                  ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id

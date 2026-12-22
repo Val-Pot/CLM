@@ -928,6 +928,26 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         ).fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM obligation_sources").fetchone()[0],0)
 
+        # WorkLog actor provenance must also match the source Input owner.
+        self.db.execute(
+            "UPDATE contributions SET project_participant_id=? WHERE contribution_id=(SELECT contribution_id FROM contribution_sources WHERE contribution_input_id=? LIMIT 1)",
+            (self.executor_pp,self.inputs[0]),
+        )
+        self.db.execute(
+            "UPDATE work_logs SET project_participant_id=? WHERE contribution_input_id=?",
+            (self.executor_two_pp,self.inputs[0]),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError):
+            self.founder(OBLIGATION_CREATE, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+                "obligation_id": uid(773), "executor_participant_id": self.executor_pp,
+                "source_contribution_input_ids": [self.inputs[0]],
+            })
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM compensation_obligations WHERE project_id=?", (self.project,),
+        ).fetchone()[0], 0)
+
     def test_consultant_has_no_implicit_work_or_economic_access(self):
         user_id, participant_id = uid(730), uid(731)
         role_id, assignment_id = uid(732), uid(733)
