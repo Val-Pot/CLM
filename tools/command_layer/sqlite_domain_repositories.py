@@ -1148,6 +1148,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             """SELECT COUNT(*),COALESCE(SUM(CASE WHEN ci.status<>'ACCEPTED' THEN 1 ELSE 0 END),0)
                FROM work_logs wl JOIN contribution_inputs ci
                  ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
+                 AND ci.project_participant_id=wl.project_participant_id
                WHERE wl.project_id=? AND wl.work_item_id=?""",
             (project_id, work_item_id),
         )
@@ -1194,6 +1195,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                        JOIN agreements a ON a.project_id=wi.project_id AND a.agreement_id=av.agreement_id
                        WHERE wl.project_id=ci.project_id
                          AND wl.contribution_input_id=ci.contribution_input_id
+                          AND wl.project_participant_id=ci.project_participant_id
                          AND cia.agreement_version_id=?),
                       (SELECT COUNT(*) FROM (
                          SELECT v.verified_by_participant_id AS participant_id,
@@ -1253,6 +1255,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                  AND (? IS NULL OR wl.project_participant_id=?)
                LEFT JOIN contribution_inputs ci
                  ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
+                 AND ci.project_participant_id=wl.project_participant_id
                LEFT JOIN project_participants work_participant
                  ON work_participant.project_id=wl.project_id
                 AND work_participant.project_participant_id=wl.project_participant_id
@@ -1277,6 +1280,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                FROM work_logs wl
                JOIN contribution_inputs ci
                  ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
+                 AND ci.project_participant_id=wl.project_participant_id
                LEFT JOIN project_participants pp
                  ON pp.project_id=wl.project_id
                 AND pp.project_participant_id=wl.project_participant_id
@@ -1790,6 +1794,7 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
         return self._one("""SELECT wi.work_item_id,ci.project_participant_id
             FROM contribution_inputs ci
             JOIN work_logs wl ON wl.project_id=ci.project_id AND wl.contribution_input_id=ci.contribution_input_id
+                          AND wl.project_participant_id=ci.project_participant_id
             JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
             JOIN work_item_agreements wia ON wia.work_item_id=wi.work_item_id
             JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id
@@ -1833,6 +1838,7 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
             FROM contract_work_reviewer_assignments a
             JOIN contribution_inputs ci ON ci.project_id=a.project_id AND ci.contribution_input_id=a.contribution_input_id
             JOIN work_logs wl ON wl.project_id=ci.project_id AND wl.contribution_input_id=ci.contribution_input_id
+                          AND wl.project_participant_id=ci.project_participant_id
             JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
             JOIN work_item_agreements wia ON wia.work_item_id=wi.work_item_id
             JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id
