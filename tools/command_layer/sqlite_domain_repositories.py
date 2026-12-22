@@ -503,7 +503,7 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
                 WHERE project_id=? AND contribution_input_id=? AND valid_to IS NULL""",
             (at,project_id,input_id),
         )
-        if changed != 1:
+        if changed.rowcount != 1:
             raise CommandError("STATE_CONFLICT", "exactly one current profile assignment is required")
         self.assign_process_profile({
             "id":assignment_id,"project_id":project_id,"input_id":input_id,
