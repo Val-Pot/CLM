@@ -1,4 +1,4 @@
-"""MCP-to-real-SQLite Core integration for the fixed 23-operation catalogue.
+"""MCP-to-real-SQLite Core integration for the fixed 25-tool catalogue (26 CI operations, excluding the server-created Evidence upload registration capability).
 
 The three application surfaces are composed from their real builders and backed
 by file-backed SQLite databases. No fake CommandEndpoint/QueryEndpoint is used.
