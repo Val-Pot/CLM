@@ -7,6 +7,7 @@ from tools.command_layer.lifecycle_queries import (
     read_project_review_records, read_project_measurements,
     read_project_contributions, read_own_ledger_entries,
     read_project_ledger_entries, read_own_balances, read_project_balances,
+    read_contribution_input_review_process,
 )
 
 
@@ -57,6 +58,15 @@ class Repo:
                LEFT JOIN acceptances previous ON previous.acceptance_id=a.supersedes_acceptance_id
                LEFT JOIN contribution_inputs previous_input ON previous_input.contribution_input_id=previous.contribution_input_id
                WHERE i.project_id=? ORDER BY 8,2""", (project_id, project_id)).fetchall())
+
+    def get_review_process_facts(self, project_id, input_id):
+        return (
+            "ACTIVE","ACTIVE",None,None,0,0,None,None,None,None,None,None,
+            uid(12),uid(12),project_id,
+        )
+
+    def list_measurement_chain(self, project_id, input_id):
+        return ()
 
     def list_project_measurements(self, project_id, filters):
         return tuple(self.connection.execute(
@@ -389,6 +399,27 @@ class LifecycleReadModelTests(unittest.TestCase):
         )
         with self.assertRaises(CommandError) as failure:
             read_project_review_records(self.repo,None,self.project,{})
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+
+    def test_review_process_rejects_foreign_input_review_supersession(self):
+        foreign_project, foreign_input, foreign_review = uid(96), uid(97), uid(98)
+        self.db.execute(
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?,?)",
+            (foreign_input,foreign_project,self.participant_b,uid(12),None),
+        )
+        self.db.execute(
+            "INSERT INTO verification_records VALUES(?,?,?,?,?,?,?,?,?)",
+            (foreign_review,foreign_input,"VERIFIED","SUPERSEDED",self.participant_b,
+             self.user_b,"2026-12-20T09:10:00.000000Z",None,None),
+        )
+        self.db.execute(
+            "UPDATE verification_records SET supersedes_verification_id=? WHERE verification_record_id=?",
+            (foreign_review,uid(8)),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_contribution_input_review_process(
+                self.repo,None,self.project,{"contribution_input_id":self.input_id},
+            )
         self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
 
     def test_review_query_rejects_foreign_input_acceptance_supersession(self):
