@@ -98,7 +98,7 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
     def test_approval_register_and_manifest_status_remain_fail_closed(self):
         self.assertEqual(MANIFEST["manifest_status"], "candidate")
         self.assertIs(MANIFEST["effective_seed_generation"], False)
-        self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 144)
+        self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 145)
         self.assertEqual(
             MANIFEST["approval_policy"]["candidate_base_seed_mapping_count"], 37,
         )

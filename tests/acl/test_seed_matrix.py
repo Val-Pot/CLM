@@ -167,9 +167,9 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_pending_mapping_counts_are_separated(self):
         policy = self.manifest["approval_policy"]
-        self.assertEqual(policy["pending_mapping_count"], 144)
+        self.assertEqual(policy["pending_mapping_count"], 145)
         self.assertEqual(policy["candidate_base_seed_mapping_count"], 35)
-        self.assertEqual(policy["candidate_explicit_mapping_count"], 109)
+        self.assertEqual(policy["candidate_explicit_mapping_count"], 110)
 
     def test_validator_rejects_seed_generation_enablement(self):
         manifest = copy.deepcopy(self.manifest)
