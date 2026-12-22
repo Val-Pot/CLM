@@ -8,6 +8,7 @@ from tools.command_layer.core import (
     ActorContext, AuthorizationFacts, CommandError, CommandRequest, LockBackend,
 )
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.query import QueryRequest
 from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
@@ -233,12 +234,12 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             ActorContext(self.founder_user),
         )
         self.assertEqual(result.data["work_items"], [])
-        finance = self.app.query_endpoint.handle(
-            QueryRequest("contract.compensation.summary", self.project,
-                         {"agreement_id": foreign_agreement}),
-            ActorContext(self.founder_user),
-        )
-        self.assertEqual(finance.data["obligations"], [])
+        with SQLiteReadOnlySessionFactory(self.path).open() as session:
+            repositories = SQLiteDomainRepositoryBundleFactory().for_read(session)
+            obligations = repositories.compensation.list_agreement_obligations(
+                self.project, foreign_agreement,
+            )
+        self.assertEqual(obligations, ())
 
     def test_executor_work_list_isolated_between_multiple_executor_parties(self):
         self.grants[self.founder_user].add(WORK_ITEM_CREATE)
