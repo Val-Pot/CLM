@@ -1636,9 +1636,19 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
                 WHERE ra.project_id=ci.project_id AND ra.contribution_input_id=ci.contribution_input_id
                   AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
                     WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
-                LIMIT 1))
+                LIMIT 1)),
+            ci.contribution_type_id,r.contribution_type_id,a.project_id
             FROM contribution_inputs ci JOIN project_participants pp
               ON pp.project_id=ci.project_id AND pp.project_participant_id=ci.project_participant_id
+            LEFT JOIN agreement_contribution_rules r
+              ON r.agreement_contribution_rule_id=COALESCE(ci.agreement_contribution_rule_id,(
+                SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+                WHERE ra.project_id=ci.project_id AND ra.contribution_input_id=ci.contribution_input_id
+                  AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                    WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                LIMIT 1))
+            LEFT JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+            LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
             WHERE ci.project_id=? AND ci.contribution_input_id=?""",(project_id,input_id))
 
     def get_active_reviewer_participant(self, project_id: bytes, user_id: bytes) -> Any:
@@ -1759,7 +1769,8 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
                         ORDER BY a.decided_at DESC,a.acceptance_id DESC LIMIT 1),
                       (SELECT a.decision FROM acceptances a
                         WHERE a.contribution_input_id=i.contribution_input_id AND a.record_status='CURRENT'
-                        ORDER BY a.decided_at DESC,a.acceptance_id DESC LIMIT 1)
+                        ORDER BY a.decided_at DESC,a.acceptance_id DESC LIMIT 1),
+                      i.contribution_type_id,r.contribution_type_id,agreement.project_id
                  FROM contribution_inputs i
                  JOIN project_participants pp
                    ON pp.project_id=i.project_id AND pp.project_participant_id=i.project_participant_id
@@ -1770,6 +1781,8 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
                         AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
                           WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
                       ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1))
+                 LEFT JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+                 LEFT JOIN agreements agreement ON agreement.agreement_id=av.agreement_id
                 WHERE i.project_id=? AND i.contribution_input_id=?""",
             (project_id,input_id),
         )
@@ -2380,7 +2393,8 @@ class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
 
     def get_measurement_context(self, project_id: bytes, input_id: bytes) -> Any:
         return self._one(
-            """SELECT i.project_id,i.status,r.method_version_id,r.measurement_required
+            """SELECT i.project_id,i.status,r.method_version_id,r.measurement_required,
+                      i.contribution_type_id,r.contribution_type_id,a.project_id
                FROM contribution_inputs i
                LEFT JOIN agreement_contribution_rules r
                  ON r.agreement_contribution_rule_id=COALESCE(i.agreement_contribution_rule_id,(
@@ -2391,6 +2405,8 @@ class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
                          WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
                      ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1
                  ))
+               LEFT JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+               LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
                WHERE i.project_id=? AND i.contribution_input_id=?""",
             (project_id, input_id),
         )

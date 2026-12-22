@@ -135,6 +135,62 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+    async def test_foreign_project_agreement_rule_cannot_drive_project_a_operations_or_queries(self):
+        f = self.fixture
+        f.contribution_grants.update({
+            "measurement.create", "contribution_input.verify",
+            "acceptance.decide", "contribution.review.view",
+        })
+        # A Project-A Input is deliberately pointed at a real Project-B rule.
+        # SQLite's single-column FK permits the reference; Core must revalidate
+        # the rule's Project and ContributionType at each consuming boundary.
+        f.contribution_db.execute(
+            "UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+            (self.foreign_rule, f.process_input),
+        )
+        foreign_verification = uid(419)
+        f.contribution_db.execute(
+            """INSERT INTO verification_records
+               (verification_record_id,contribution_input_id,result,record_status,
+                verified_by_participant_id,verified_by_user_id,verified_at,comment,
+                supersedes_verification_id)
+               VALUES(?,?,'VERIFIED','CURRENT',?,?,?,NULL,NULL)""",
+            (foreign_verification, f.process_input, f.contribution_actor_pp, ACTOR_ID, NOW),
+        )
+        f.contribution_db.commit()
+
+        before = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("measurement_records", "verification_records", "acceptances", "audit_events")
+        }
+        async with f.client() as client:
+            measurement = await f.call(client, "measurement.record", {
+                "contribution_input_id": uuid_text(f.process_input),
+                "method_version_id": uuid_text(f.measurement_method_version),
+                "measured_value": "5.0000", "unit": "UNIT", "measured_at": NOW,
+            })
+            self.assertTrue(measurement.is_error, measurement.content)
+            verification = await f.call(client, "contribution_input.verify", {
+                "contribution_input_id": uuid_text(f.process_input),
+                "result": "VERIFIED", "comment": "Foreign rule must be rejected",
+            })
+            self.assertTrue(verification.is_error, verification.content)
+            acceptance = await f.call(client, "acceptance.decide", {
+                "contribution_input_id": uuid_text(f.process_input),
+                "decision": "ACCEPTED", "comment": "Foreign rule must be rejected",
+            })
+            self.assertTrue(acceptance.is_error, acceptance.content)
+            process = await f.call(client, "contribution_input.review_process", {
+                "contribution_input_id": uuid_text(f.process_input),
+            }, query=True)
+            self.assertTrue(process.is_error, process.content)
+
+        after = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in before
+        }
+        self.assertEqual(after, before)
+
     async def test_foreign_agreement_and_measurement_objects_are_rejected_over_authenticated_mcp(self):
         f = self.fixture
         f.contribution_grants.update({

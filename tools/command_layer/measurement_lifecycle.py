@@ -62,6 +62,8 @@ class RecordMeasurement:
         repo=context.repositories.measurements
         subject=repo.get_measurement_context(context.project_id,input_id)
         if subject is None: raise CommandError("NOT_FOUND","ContributionInput was not found in this Project")
+        if subject[6] != subject[4] or subject[7] != context.project_id:
+            raise CommandError("DOMAIN_INVARIANT","Measurement Agreement rule must match the Input type and Project")
         if subject[1] not in {"SUBMITTED","IN_REVIEW","VERIFIED"}: raise CommandError("STATE_CONFLICT","ContributionInput is not in a measurable state")
         if subject[3]!=1 or subject[2] is None: raise CommandError("DOMAIN_INVARIANT","Agreement rule does not require a configured measurement")
         if subject[2]!=method_id: raise CommandError("DOMAIN_INVARIANT","method version differs from the version fixed by the Agreement rule")

@@ -9,19 +9,19 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | Registered operation | Project isolation evidence | Status |
 |---|---|---|
 | `contribution_input.create_own` | Actor targeting a Project where they have no active membership is denied before insert/audit | Tested |
-| `contribution_input.verify` | Cross-Project ContributionInput and foreign `supersedes_record_id` are rejected; authenticated MCP E2E uses a persisted Project-B VerificationRecord as a supersession target for a Project-A input | Tested (Core + MCP) |
-| `acceptance.decide` | Cross-Project ContributionInput and foreign `supersedes_record_id` are rejected; authenticated MCP E2E uses a persisted Project-B Acceptance as a supersession target for a Project-A input | Tested (Core + MCP) |
+| `contribution_input.verify` | Cross-Project ContributionInput, foreign `supersedes_record_id`, and a Project-A Input referencing a persisted Project-B AgreementContributionRule are rejected | Tested (Core + MCP) |
+| `acceptance.decide` | Cross-Project ContributionInput, foreign `supersedes_record_id`, and a Project-A Input referencing a persisted Project-B AgreementContributionRule are rejected | Tested (Core + MCP) |
 | `contribution.recognize` | Authenticated MCP E2E rejects foreign Project-B source inputs, nested `contribution_input_value_id`, `shared_result_allocation_line_id`, `initial_valuation.agreement_version_id`, and `supersedes_contribution_id`; relevant Contribution, Source, Valuation, Ledger and audit row counts remain unchanged | Tested (Core + MCP) |
 | `valuation.create` | Foreign Contribution, foreign `agreement_version_id`, foreign `supersedes_valuation_id`, and a persisted foreign-Project source Input are rejected; a same-Project AgreementVersion is accepted per physical specification | Tested (Core + MCP) |
 | `evidence.attach_own` | Cross-Project attachment cases through authenticated MCP reject both a Project-B ContributionInput with Project-A Evidence and a Project-A ContributionInput with a real Project-B Evidence object; attachment and audit row counts remain unchanged | Tested (Core + MCP) |
 | `evidence.upload.register` | Upload into a Project where actor has no membership is denied; staged object is cleaned | Tested |
 | `measurement.evidence.attach` | Authenticated MCP E2E rejects both a Project-B MeasurementRecord with Project-A Evidence and a Project-A MeasurementRecord with a persisted Project-B Evidence object; association and audit row counts remain unchanged | Tested (Core + MCP) |
-| `measurement.record` | An actor with Project-A `measurement.create` cannot target a Project-B ContributionInput or use a persisted Project-B MeasurementRecord as the supersession target for a Project-A input | Tested (MCP) |
+| `measurement.record` | An actor with Project-A `measurement.create` cannot target a Project-B ContributionInput, foreign supersession target, or a Project-A Input referencing a persisted Project-B AgreementContributionRule | Tested (MCP) |
 | `ledger.adjust` | Core contract rejects foreign LedgerEntry identifiers; authenticated MCP E2E now attempts a foreign LedgerEntry under Project-A grants and asserts no correction or audit side effects | Tested (Core + MCP) |
 | `contribution_input.list_own` | Foreign Project request denied by query access; own visibility is actor-scoped | Tested |
 | `contribution_input.list_project` | Foreign Project request denied by query access | Tested |
 | `review.list_project` | Foreign-project verification and acceptance rows excluded from returned model | Tested |
-| `contribution_input.review_process` | An actor with Project-A review visibility cannot read the process model for a Project-B ContributionInput through MCP | Tested |
+| `contribution_input.review_process` | An actor with Project-A review visibility cannot read a Project-B Input or a Project-A Input whose persisted AgreementContributionRule belongs to Project B | Tested |
 | `measurement.list_project` | Foreign-project measurement rows excluded | Tested |
 | `contribution.list_project` | Foreign-project contributions and valuations excluded; a persisted source Input from another Project or with mismatched participant/type causes a domain-invariant failure instead of exposing its identifier | Tested |
 | `ledger.list_own` | Foreign-project ledger rows excluded; actor participant filter retained | Tested |

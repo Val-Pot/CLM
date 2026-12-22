@@ -44,6 +44,11 @@ def _validate_common(context, payload, allowed_fields):
         raise CommandError("STATE_CONFLICT", "ContributionInput owner is no longer an active ProjectParticipant")
     if row[2] == context.actor.actor_user_id:
         raise CommandError("FORBIDDEN", "self-review is forbidden")
+    if row[5] is not None and (row[6] != row[7] or row[8] != context.project_id):
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "ContributionInput Agreement rule must match the Input type and Project",
+        )
     return input_id, row[5]
 
 def _create_version(
