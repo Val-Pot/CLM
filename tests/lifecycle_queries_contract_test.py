@@ -112,7 +112,8 @@ class Repo:
                       m.created_by_user_id,m.supersedes_measurement_record_id,
                       i.project_id,i.contribution_input_id,mv.method_version_id,
                       previous.project_id,previous.contribution_input_id,
-                      required_rule.method_version_id,required_agreement.project_id
+                      required_rule.method_version_id,required_agreement.project_id,
+                      required_rule.contribution_type_id,i.contribution_type_id
                FROM measurement_records m
                LEFT JOIN contribution_inputs i
                  ON i.project_id=m.project_id AND i.contribution_input_id=m.contribution_input_id
@@ -762,6 +763,15 @@ class LifecycleReadModelTests(unittest.TestCase):
             read_contribution_input_review_process(
                 self.repo,None,self.project,{"contribution_input_id":self.input_id},
             )
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+
+    def test_measurement_query_rejects_rule_for_another_contribution_type(self):
+        self.db.execute(
+            "UPDATE agreement_contribution_rules SET contribution_type_id=? WHERE agreement_contribution_rule_id=?",
+            (uid(115),uid(25)),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_project_measurements(self.repo,None,self.project,{})
         self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
 
     def test_measurement_query_rejects_missing_input_rule(self):

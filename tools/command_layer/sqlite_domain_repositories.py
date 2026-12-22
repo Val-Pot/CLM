@@ -2563,7 +2563,8 @@ class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
                       m.created_by_user_id,m.supersedes_measurement_record_id,
                       i.project_id,i.contribution_input_id,mv.method_version_id,
                       previous.project_id,previous.contribution_input_id,
-                      required_rule.method_version_id,required_agreement.project_id
+                      required_rule.method_version_id,required_agreement.project_id,
+                      required_rule.contribution_type_id,i.contribution_type_id
                FROM measurement_records m
                LEFT JOIN contribution_inputs i
                  ON i.project_id=m.project_id AND i.contribution_input_id=m.contribution_input_id
@@ -2639,7 +2640,8 @@ class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
                       m.supersedes_measurement_record_id,mv.measurement_method_id,
                       mv.version_no,mm.code,mm.name
                       ,previous.project_id,previous.contribution_input_id,
-                      required_rule.method_version_id,required_agreement.project_id
+                      required_rule.method_version_id,required_agreement.project_id,
+                      required_rule.contribution_type_id,i.contribution_type_id
                FROM measurement_records m
                JOIN method_versions mv ON mv.method_version_id=m.method_version_id
                JOIN measurement_methods mm ON mm.measurement_method_id=mv.measurement_method_id

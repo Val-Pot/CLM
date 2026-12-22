@@ -62,7 +62,8 @@ def read_project_measurements(repo, actor, project_id, filters):
                 "DOMAIN_INVARIANT",
                 "Measurement Input, method version and supersession references must be valid within the Project",
             )
-        if row[15] is None or row[2] != row[15] or row[16] != project_id:
+        if (row[15] is None or row[2] != row[15] or row[16] != project_id
+                or row[17] is None or row[17] != row[18]):
             raise CommandError(
                 "DOMAIN_INVARIANT",
                 "Measurement method version must match the source Input rule in the same Project",
@@ -124,7 +125,8 @@ def read_contribution_input_review_process(repo, actor, project_id, filters):
                 "DOMAIN_INVARIANT",
                 "Measurement supersession must remain within the same Input Project and lineage",
             )
-        if row[15] is None or row[1] != row[15] or row[16] != project_id:
+        if (row[15] is None or row[1] != row[15] or row[16] != project_id
+                or row[17] is None or row[17] != row[18]):
             raise CommandError(
                 "DOMAIN_INVARIANT",
                 "Measurement history method version must match the source Input rule in the same Project",
