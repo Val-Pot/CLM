@@ -122,8 +122,8 @@ def _agreement_version(repositories, project_id, agreement_id, version_id):
 
 
 class ConfirmAgreementVersion:
-    def __init__(self, clock):
-        self.clock = clock
+    def __init__(self, clock, id_factory=None):
+        self.clock, self.id_factory = clock, id_factory
 
     def __call__(self, context, payload):
         if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "agreement_version_id"}:
@@ -154,6 +154,9 @@ class ConfirmAgreementVersion:
             (context.project_id, agreement_id, version_id),
         ).fetchone()
         if case is not None:
+            case_status = context.unit_of_work.execute(
+                "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case[0],),
+            ).fetchone()[0]
             party_count = context.unit_of_work.execute(
                 "SELECT COUNT(*) FROM agreement_parties WHERE agreement_id=?", (agreement_id,),
             ).fetchone()[0]
@@ -161,11 +164,19 @@ class ConfirmAgreementVersion:
                 "SELECT COUNT(*) FROM agreement_version_confirmations WHERE agreement_version_id=?",
                 (version_id,),
             ).fetchone()[0]
-            if party_count > 0 and confirmation_count == party_count:
+            next_status = "ACTIVATION_READY" if party_count > 0 and confirmation_count == party_count else case_status
+            if next_status != case_status:
                 context.unit_of_work.execute(
                     """UPDATE onboarding_cases SET status='ACTIVATION_READY',updated_at=?
                        WHERE onboarding_case_id=? AND status='AWAITING_ACCEPTANCE'""",
                     (self.clock(), case[0]),
+                )
+            if self.id_factory is not None:
+                _case_event(
+                    context, case_id=case[0], from_status=case_status, to_status=next_status,
+                    event_type="PARTY_ACCEPTED_VERSION", event_id_factory=self.id_factory,
+                    clock=self.clock, payload_json={"agreement_version_id": version_id.hex(),
+                    "agreement_party_id": party[0].hex(), "party_role": party[1]},
                 )
         return ContractMutation(AGREEMENT_CONFIRM, "AGREEMENT_VERSION", version_id, agreement_id)
 
@@ -1096,8 +1107,16 @@ class ActivateOnboardingCase:
                WHERE ap.project_id=? AND ap.agreement_id=? AND ap.party_role='EXECUTOR'""",
             (context.project_id, case[2]),
         ).fetchall()
-        if len(executor) != 1 or executor[0][0] != candidate[0]:
-            raise CommandError("DOMAIN_INVARIANT", "linked Candidate User must be the Agreement Executor")
+        total_parties = context.unit_of_work.execute(
+            "SELECT COUNT(*) FROM agreement_parties WHERE project_id=? AND agreement_id=?",
+            (context.project_id, case[2]),
+        ).fetchone()[0]
+        founders = context.unit_of_work.execute(
+            "SELECT COUNT(*) FROM agreement_parties WHERE project_id=? AND agreement_id=? AND party_role='FOUNDER'",
+            (context.project_id, case[2]),
+        ).fetchone()[0]
+        if total_parties != 2 or founders != 1 or len(executor) != 1 or executor[0][0] != candidate[0]:
+            raise CommandError("DOMAIN_INVARIANT", "activation requires exactly one Founder and one Executor matching the linked Candidate User")
         version = _agreement_version(context.repositories, context.project_id, case[2], case[3])
         if version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only the submitted draft version can activate")
@@ -1134,6 +1153,7 @@ class ExpireOnboardingCase:
         if not isinstance(payload, Mapping) or set(payload) != {"onboarding_case_id"}:
             raise CommandError("INVALID_REQUEST", "invalid expiry payload")
         case_id = _id(payload, "onboarding_case_id")
+        _case_manager_required(context, self.clock())
         case = context.unit_of_work.execute(
             """SELECT status,expires_at FROM onboarding_cases
                WHERE project_id=? AND onboarding_case_id=?""",
@@ -1553,7 +1573,7 @@ def build_contract_lifecycle_application(
         id_factory=id_factory, clock=clock,
     )
     commands = (
-        CommandDefinition(AGREEMENT_CONFIRM, AGREEMENT_CONFIRM, _version_lock, ConfirmAgreementVersion(clock)),
+        CommandDefinition(AGREEMENT_CONFIRM, AGREEMENT_CONFIRM, _version_lock, ConfirmAgreementVersion(clock, id_factory=id_factory)),
         CommandDefinition(AGREEMENT_PUBLISH, AGREEMENT_PUBLISH, _version_lock, PublishAgreementVersion(id_factory=id_factory, clock=clock)),
         CommandDefinition(REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _version_lock, ConfigureRepaymentPolicy(clock)),
         CommandDefinition(AGREEMENT_RULE_CREATE, AGREEMENT_RULE_CREATE, _version_lock, CreateAgreementContributionRule()),
