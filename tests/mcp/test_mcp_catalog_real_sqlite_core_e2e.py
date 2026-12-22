@@ -143,7 +143,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             """INSERT INTO project_process_profile_versions
                (project_process_profile_version_id,project_id,version_no,profile_code,
                 specification_revision,valid_from,created_by_user_id,created_at,reason)
-               VALUES(?,?,1,'BASIC','CI-1',?,?,?,?)""",
+               VALUES(?,?,1,'FULL','CI-1',?,?,?,?)""",
             (profile_id, PROJECT_ID, NOW, ACTOR_ID, NOW, "MCP E2E fixture"),
         )
         self.owner_user = uid(43)
@@ -163,7 +163,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         self.balance_type = uid(57)
         self.contribution_db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)", (self.owner_user, "ACTIVE", NOW))
         self.contribution_db.execute("INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at,left_at) VALUES(?,?,?,'ACTIVE',?,NULL)", (self.owner_pp, PROJECT_ID, self.owner_user, NOW))
-        self.contribution_db.execute("UPDATE project_process_profile_versions SET profile_code='FULL' WHERE project_process_profile_version_id=?", (profile_id,))
+        # Profile versions are immutable; seed the intended profile at creation.
         self.contribution_db.execute("INSERT INTO agreements(agreement_id,project_id,agreement_type,status,created_at,created_by_user_id) VALUES(?,?,'COLLABORATION','ACTIVE',?,?)", (self.owner_agreement, PROJECT_ID, NOW, ACTOR_ID))
         self.contribution_db.execute("INSERT INTO agreement_versions(agreement_version_id,agreement_id,version_no,status,valid_from,raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id) VALUES(?,?,1,'ACTIVE','2026-01-01','MCP E2E','{}',?,?)", (self.owner_agreement_version, self.owner_agreement, NOW, ACTOR_ID))
         self.contribution_db.execute("INSERT INTO agreement_contribution_rules(agreement_contribution_rule_id,agreement_version_id,contribution_type_id,method_version_id,measurement_required,acceptance_required,valuation_required) VALUES(?,?,?,NULL,0,1,1)", (self.owner_rule, self.owner_agreement_version, self.contribution_type))
