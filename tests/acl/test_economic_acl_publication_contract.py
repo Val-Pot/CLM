@@ -150,7 +150,7 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
             row["decision"] == (
                 "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
                 if row["permission_code"] in onboarding_codes
-                else "FOUNDER-ACL-APPROVAL-2026-12-21"
+                else ("FOUNDER-ACL-APPROVAL-2026-12-22" if row["permission_code"].startswith("project.process_profile.") else "FOUNDER-ACL-APPROVAL-2026-12-21")
             )
             for row in approval["approved_grants"]
             if row["permission_code"] != "evidence.view"

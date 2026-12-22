@@ -100,10 +100,10 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
         self.assertIs(MANIFEST["effective_seed_generation"], False)
         self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 145)
         self.assertEqual(
-            MANIFEST["approval_policy"]["candidate_base_seed_mapping_count"], 37,
+            MANIFEST["approval_policy"]["candidate_base_seed_mapping_count"], 35,
         )
         self.assertEqual(
-            MANIFEST["approval_policy"]["candidate_explicit_mapping_count"], 115,
+            MANIFEST["approval_policy"]["candidate_explicit_mapping_count"], 110,
         )
         self.assertEqual(
             self.approved,

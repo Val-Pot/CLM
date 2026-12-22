@@ -372,6 +372,9 @@ class DelegatedContributionInputCommandTests(unittest.TestCase):
         self.assertEqual(assigned_version, effective_version)
 
     def test_missing_effective_profile_rejects_input_without_partial_writes(self):
+        # Construct an impossible legacy state only inside this isolated fixture:
+        # immutable profile versions cannot be deleted through normal application SQL.
+        self.db.execute("DROP TRIGGER trg_project_process_profile_version_immutable_delete")
         self.db.execute(
             "DELETE FROM project_process_profile_versions WHERE project_process_profile_version_id=?",
             (self.profile_version,),
