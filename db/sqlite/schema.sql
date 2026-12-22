@@ -2090,3 +2090,110 @@ BEGIN
        AND ag.project_id=NEW.project_id
   ) THEN RAISE(ABORT,'obligation AgreementVersion must belong to its project') END;
 END;
+
+-- Project onboarding and Agreement execution handoff lifecycle (SQLite CI scope).
+CREATE TABLE IF NOT EXISTS project_candidates (
+  candidate_id BLOB NOT NULL CHECK(typeof(candidate_id)='blob' AND length(candidate_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  display_label TEXT NOT NULL CHECK(length(trim(display_label)) BETWEEN 1 AND 200),
+  contact_reference TEXT,
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('OPEN','LINKED','WITHDRAWN','REJECTED')),
+  linked_user_id BLOB CHECK(linked_user_id IS NULL OR (typeof(linked_user_id)='blob' AND length(linked_user_id)=16)),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL,
+  linked_at TEXT,
+  PRIMARY KEY(candidate_id),
+  UNIQUE(project_id,candidate_id),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(linked_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  CHECK((status='LINKED' AND linked_user_id IS NOT NULL AND linked_at IS NOT NULL)
+     OR (status<>'LINKED' AND linked_user_id IS NULL AND linked_at IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS onboarding_cases (
+  onboarding_case_id BLOB NOT NULL CHECK(typeof(onboarding_case_id)='blob' AND length(onboarding_case_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  candidate_id BLOB NOT NULL CHECK(typeof(candidate_id)='blob' AND length(candidate_id)=16),
+  agreement_id BLOB CHECK(agreement_id IS NULL OR (typeof(agreement_id)='blob' AND length(agreement_id)=16)),
+  current_version_id BLOB CHECK(current_version_id IS NULL OR (typeof(current_version_id)='blob' AND length(current_version_id)=16)),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('OPEN','NEGOTIATING','TERMS_READY','AWAITING_ACCEPTANCE','ACTIVATION_READY','ACTIVATED','REJECTED','WITHDRAWN','EXPIRED','CANCELLED','TERMINATION_PENDING','TERMINATED','CLOSED')),
+  initiated_by_user_id BLOB NOT NULL CHECK(typeof(initiated_by_user_id)='blob' AND length(initiated_by_user_id)=16),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  terminal_reason TEXT,
+  PRIMARY KEY(onboarding_case_id),
+  UNIQUE(project_id,onboarding_case_id),
+  FOREIGN KEY(project_id,candidate_id) REFERENCES project_candidates(project_id,candidate_id),
+  FOREIGN KEY(project_id,agreement_id) REFERENCES agreements(project_id,agreement_id),
+  FOREIGN KEY(agreement_id,current_version_id) REFERENCES agreement_versions(agreement_id,agreement_version_id),
+  FOREIGN KEY(initiated_by_user_id) REFERENCES users(user_id),
+  CHECK(current_version_id IS NULL OR agreement_id IS NOT NULL)
+);
+
+CREATE TABLE IF NOT EXISTS onboarding_case_events (
+  onboarding_case_event_id BLOB NOT NULL CHECK(typeof(onboarding_case_event_id)='blob' AND length(onboarding_case_event_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  onboarding_case_id BLOB NOT NULL CHECK(typeof(onboarding_case_id)='blob' AND length(onboarding_case_id)=16),
+  from_status TEXT,
+  to_status TEXT NOT NULL,
+  event_type TEXT COLLATE BINARY NOT NULL,
+  actor_user_id BLOB NOT NULL CHECK(typeof(actor_user_id)='blob' AND length(actor_user_id)=16),
+  occurred_at TEXT NOT NULL,
+  reason TEXT,
+  payload_json TEXT CHECK(payload_json IS NULL OR (json_valid(payload_json) AND json_type(payload_json)='object')),
+  PRIMARY KEY(onboarding_case_event_id),
+  FOREIGN KEY(project_id,onboarding_case_id) REFERENCES onboarding_cases(project_id,onboarding_case_id),
+  FOREIGN KEY(actor_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS execution_handoffs (
+  execution_handoff_id BLOB NOT NULL CHECK(typeof(execution_handoff_id)='blob' AND length(execution_handoff_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  onboarding_case_id BLOB NOT NULL CHECK(typeof(onboarding_case_id)='blob' AND length(onboarding_case_id)=16),
+  agreement_id BLOB NOT NULL CHECK(typeof(agreement_id)='blob' AND length(agreement_id)=16),
+  agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('READY','ACCEPTED','CANCELLED')),
+  created_at TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  PRIMARY KEY(execution_handoff_id),
+  UNIQUE(agreement_version_id),
+  FOREIGN KEY(project_id,onboarding_case_id) REFERENCES onboarding_cases(project_id,onboarding_case_id),
+  FOREIGN KEY(project_id,agreement_id) REFERENCES agreements(project_id,agreement_id),
+  FOREIGN KEY(agreement_id,agreement_version_id) REFERENCES agreement_versions(agreement_id,agreement_version_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_onboarding_case_events_no_update
+BEFORE UPDATE ON onboarding_case_events BEGIN
+  SELECT RAISE(ABORT,'onboarding case events are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_onboarding_case_events_no_delete
+BEFORE DELETE ON onboarding_case_events BEGIN
+  SELECT RAISE(ABORT,'onboarding case events are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_accepted_agreement_version_terms_immutable
+BEFORE UPDATE ON agreement_versions
+WHEN EXISTS (SELECT 1 FROM agreement_version_confirmations c
+             WHERE c.agreement_version_id=OLD.agreement_version_id)
+ AND (NEW.agreement_id IS NOT OLD.agreement_id
+   OR NEW.version_no IS NOT OLD.version_no
+   OR NEW.valid_from IS NOT OLD.valid_from
+   OR NEW.valid_to IS NOT OLD.valid_to
+   OR NEW.raw_agreed_text IS NOT OLD.raw_agreed_text
+   OR NEW.parameterized_agreed_text IS NOT OLD.parameterized_agreed_text
+   OR NEW.raw_text_hash IS NOT OLD.raw_text_hash
+   OR NEW.parameterized_text_hash IS NOT OLD.parameterized_text_hash
+   OR NEW.created_at IS NOT OLD.created_at
+   OR NEW.created_by_user_id IS NOT OLD.created_by_user_id
+   OR NEW.change_reason IS NOT OLD.change_reason)
+BEGIN
+  SELECT RAISE(ABORT,'confirmed AgreementVersion terms are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_confirmed_agreement_version_no_delete
+BEFORE DELETE ON agreement_versions
+WHEN EXISTS (SELECT 1 FROM agreement_version_confirmations c
+             WHERE c.agreement_version_id=OLD.agreement_version_id)
+BEGIN
+  SELECT RAISE(ABORT,'confirmed AgreementVersion cannot be deleted');
+END;
