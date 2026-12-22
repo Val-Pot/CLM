@@ -233,7 +233,8 @@ class RecognizeContribution:
                 line = contribution_repo.get_allocation_line(line_id)
                 if (line is None or line[0] != context.project_id or line[1] != row[1]
                         or line[2] != input_id or line[3] != value_id or line[6] != "CONFIRMED"
-                        or line[7] != row[3] or line[5] != unit or allocation > Decimal(line[4])):
+                        or line[7] != row[3] or line[8] != context.project_id
+                        or line[5] != unit or allocation > Decimal(line[4])):
                     raise CommandError("DOMAIN_INVARIANT", "source does not match a confirmed shared-result allocation line")
             rows.append((row[1], row[2], row[3], row[8], input_id, value_id,
                          allocation, unit, source_role, line_id))

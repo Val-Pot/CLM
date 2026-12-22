@@ -2109,7 +2109,8 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
 
     def get_allocation_line(self, line_id: bytes) -> Any:
         return self._one("""SELECT l.project_id,l.project_participant_id,l.contribution_input_id,
-            l.contribution_input_value_id,l.allocated_value,l.unit_or_currency,a.status,a.agreement_contribution_rule_id
+            l.contribution_input_value_id,l.allocated_value,l.unit_or_currency,a.status,a.agreement_contribution_rule_id,
+            a.project_id
             FROM shared_result_allocation_lines l JOIN shared_result_allocations a
               ON a.shared_result_allocation_id=l.shared_result_allocation_id
             WHERE l.shared_result_allocation_line_id=?""",(line_id,))
