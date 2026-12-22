@@ -84,6 +84,37 @@ class DomainRepositoryPortTests(unittest.TestCase):
             self.assertEqual(len(methods), len(set(methods)), name)
             self.assertTrue(all(method.isidentifier() for method in methods), name)
 
+
+    def test_contribution_input_port_catalogue_covers_read_and_write_surface(self):
+        methods = set(PORT_CATALOGUE["contribution_input"])
+        required = {
+            "get_input_in_project", "list_own_inputs", "list_project_inputs",
+            "list_input_values", "list_process_profile_versions",
+            "list_process_profile_assignments", "get_active_contribution_type",
+            "get_effective_process_profile_version", "get_value_role_and_unit_code",
+            "create_input", "add_input_values", "assign_process_profile",
+            "create_process_profile_version", "get_process_profile_version",
+            "get_current_process_profile_assignment", "reassign_process_profile",
+            "get_contract_input", "set_contract_input_rule", "set_contract_input_status",
+            "get_own_input_owner", "list_current_rule_assignments",
+            "get_rule_assignment_context", "get_profile_code_at_submission",
+            "get_rule_assignment_flags", "has_rule_assignment_downstream",
+            "create_rule_assignment",
+        }
+        self.assertEqual(methods, required)
+
+    def test_contribution_input_read_port_exposes_process_profile_history(self):
+        from tools.command_layer.domain_ports import ContributionInputReadRepository
+        self.assertTrue(hasattr(ContributionInputReadRepository, "list_process_profile_versions"))
+        self.assertTrue(hasattr(ContributionInputReadRepository, "list_process_profile_assignments"))
+
+    def test_generic_contribution_input_composition_has_no_sqlite_adapter_dependency(self):
+        import inspect
+        from tools.command_layer.contribution_input_application import build_contribution_input_application
+        source = inspect.getsource(build_contribution_input_application)
+        self.assertNotIn("SQLite", source)
+        self.assertNotIn("sqlite3", source)
+
     def test_repository_bundle_factory_is_a_runtime_checkable_port(self):
         self.assertIsInstance(_PortsFactory(), RepositoryBundleFactory)
 

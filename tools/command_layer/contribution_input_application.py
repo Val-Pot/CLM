@@ -25,7 +25,6 @@ from .contribution_input_query import (
 )
 from .query import QueryAccessFacts, QueryDefinition
 from .persistence import UnitOfWorkFactory, ReadOnlySessionFactory
-from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
 
 OWN_QUERY = "contribution_input.list_own"
@@ -43,10 +42,11 @@ def _assignment_lock_plan(payload, actor, project_id):
     return LockPlan.build([project_id], {"ContributionInput": [input_id]})
 
 
-def build_contribution_input_ci_application(
+def build_contribution_input_application(
     *,
     unit_of_work_factory: UnitOfWorkFactory,
     read_only_session_factory: ReadOnlySessionFactory,
+    repository_bundle_factory,
     authorization_resolver,
     query_access_resolver,
     lock_backend_factory,
@@ -54,19 +54,22 @@ def build_contribution_input_ci_application(
     id_factory,
     clock,
 ) -> CIApplication:
-    """Compose create-own, assign-rule and read-own/read-project operations.
+    """Compose ContributionInput use cases against domain repository ports.
 
-    authorization_resolver is the existing command-layer trusted resolver.
-    query_access_resolver(actor, project_id, permission_code) must resolve
-    current user/membership/grant facts from trusted server-side records and
-    return QueryAccessFacts. It is called before any read-model SQL.
+    This composition owns no database adapter. The supplied bundle factory
+    creates transaction-scoped write repositories and session-scoped read
+    repositories. It is therefore suitable for adapter contract tests and for
+    future runtime composition, but does not itself authorize production use.
     """
+    from .domain_ports import RepositoryBundleFactory
+
+    if not isinstance(repository_bundle_factory, RepositoryBundleFactory):
+        raise ValueError("a RepositoryBundleFactory implementation is required")
     if not callable(query_access_resolver):
         raise ValueError("query_access_resolver is required")
     if not callable(audit_event_id_factory):
         raise ValueError("audit_event_id_factory is required")
 
-    repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
     create_own_handler = CreateContributionInputForSelf(
         id_factory=id_factory,
         clock=clock,
@@ -95,14 +98,10 @@ def build_contribution_input_ci_application(
         )
 
     def own_access(actor, project_id, filters):
-        return query_access_resolver(
-            actor, project_id, "contribution_input.view_own"
-        )
+        return query_access_resolver(actor, project_id, "contribution_input.view_own")
 
     def project_access(actor, project_id, filters):
-        return query_access_resolver(
-            actor, project_id, "contribution_input.view_project"
-        )
+        return query_access_resolver(actor, project_id, "contribution_input.view_project")
 
     command = CommandDefinition(
         name=CREATE_OWN,
@@ -123,16 +122,8 @@ def build_contribution_input_ci_application(
         handler=assign_rule_handler,
     )
     queries = (
-        QueryDefinition(
-            name=OWN_QUERY,
-            access_resolver=own_access,
-            handler=read_own_contribution_inputs,
-        ),
-        QueryDefinition(
-            name=PROJECT_QUERY,
-            access_resolver=project_access,
-            handler=read_project_contribution_inputs,
-        ),
+        QueryDefinition(name=OWN_QUERY, access_resolver=own_access, handler=read_own_contribution_inputs),
+        QueryDefinition(name=PROJECT_QUERY, access_resolver=project_access, handler=read_project_contribution_inputs),
     )
     return build_ci_application(
         command_definitions=(command, assign_rule),
@@ -143,4 +134,31 @@ def build_contribution_input_ci_application(
         lock_backend_factory=lock_backend_factory,
         audit_writer=audit_writer,
         repository_bundle_factory=repository_bundle_factory,
+    )
+
+
+def build_contribution_input_ci_application(
+    *,
+    unit_of_work_factory: UnitOfWorkFactory,
+    read_only_session_factory: ReadOnlySessionFactory,
+    authorization_resolver,
+    query_access_resolver,
+    lock_backend_factory,
+    audit_event_id_factory,
+    id_factory,
+    clock,
+) -> CIApplication:
+    """SQLite CI convenience composition; never a production runtime root."""
+    from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
+
+    return build_contribution_input_application(
+        unit_of_work_factory=unit_of_work_factory,
+        read_only_session_factory=read_only_session_factory,
+        repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
+        authorization_resolver=authorization_resolver,
+        query_access_resolver=query_access_resolver,
+        lock_backend_factory=lock_backend_factory,
+        audit_event_id_factory=audit_event_id_factory,
+        id_factory=id_factory,
+        clock=clock,
     )

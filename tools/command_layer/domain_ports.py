@@ -30,10 +30,14 @@ class MembershipRepository(Protocol):
 
 @runtime_checkable
 class ContributionInputReadRepository(Protocol):
+    """Read-only ContributionInput projections; implementations must use a read session."""
+
     def get_input_in_project(self, project_id: bytes, input_id: bytes) -> Any: ...
     def list_own_inputs(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any, ...]: ...
     def list_project_inputs(self, project_id: bytes, filters: Any) -> tuple[Any, ...]: ...
     def list_input_values(self, input_ids: tuple[bytes, ...]) -> tuple[Any, ...]: ...
+    def list_process_profile_versions(self, project_id: bytes) -> tuple[Any, ...]: ...
+    def list_process_profile_assignments(self, project_id: bytes) -> tuple[Any, ...]: ...
 
 
 @runtime_checkable
@@ -464,7 +468,19 @@ PORT_CATALOGUE = {
     "project": ("get_workspace_id", "get_project", "get_status", "append_status_transition"),
     "project_decisions": ("get_active_participant", "get_active_participant_in_project", "get_decision_in_project", "decision_id_exists", "get_decision_participant_for_response", "has_successor", "list_active_participant_ids", "update_acknowledgement", "get_latest_response_event", "append_response_event", "list_response_history", "create_successor_decision", "mark_decision_superseded", "list_project_decisions", "list_decision_participants", "create_decision", "create_decision_participant"),
     "membership": ("get_active_participant", "get_participant", "is_active_member"),
-    "contribution_input": ("get_contract_input", "set_contract_input_rule", "set_contract_input_status", "get_own_input_owner", "list_current_rule_assignments", "get_rule_assignment_context", "get_profile_code_at_submission", "get_rule_assignment_flags", "has_rule_assignment_downstream", "create_rule_assignment", "create_input", "add_input_values", "assign_process_profile", "get_input_in_project", "list_own_inputs", "list_project_inputs"),
+    "contribution_input": (
+        "get_input_in_project", "list_own_inputs", "list_project_inputs",
+        "list_input_values", "list_process_profile_versions", "list_process_profile_assignments",
+        "get_contract_input", "set_contract_input_rule", "set_contract_input_status",
+        "get_own_input_owner", "list_current_rule_assignments", "get_rule_assignment_context",
+        "get_profile_code_at_submission", "get_rule_assignment_flags",
+        "has_rule_assignment_downstream", "create_rule_assignment",
+        "get_active_contribution_type", "get_effective_process_profile_version",
+        "get_value_role_and_unit_code", "create_input", "add_input_values",
+        "assign_process_profile", "create_process_profile_version",
+        "get_process_profile_version", "get_current_process_profile_assignment",
+        "reassign_process_profile",
+    ),
     "evidence": ("register_evidence", "find_registered_storage_object", "get_evidence_in_project", "get_attached_storage_locator", "has_input_attachment", "has_measurement_attachment", "attach_to_contribution_input", "attach_to_measurement", "list_evidence_for_input"),
     "measurement": ("get_measurement_in_project", "list_project_measurements"),
     "review": ("get_current_verification_result", "get_review_subject", "get_active_reviewer_participant", "get_acceptance_required", "list_current_review_ids", "create_verification", "create_acceptance", "supersede_current_review", "list_project_reviews", "get_contract_work_review_subject", "get_active_contract_work_reviewer_assignment", "create_contract_work_reviewer_assignment", "revoke_contract_work_reviewer_assignment", "get_contract_work_reviewer_assignment", "list_active_contract_work_reviewer_assignments"),
