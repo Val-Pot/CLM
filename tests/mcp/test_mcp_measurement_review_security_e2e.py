@@ -5,6 +5,7 @@ from unittest import mock
 
 from tests.mcp.test_mcp_catalog_real_sqlite_core_e2e import (
     ACTOR_ID,
+    PROJECT_ID,
     CatalogRealSQLiteMCPTests,
     NOW,
     uid,
