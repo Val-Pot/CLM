@@ -15,3 +15,8 @@
 - Command: `project.process_profile.reassign` — `contribution_input_id`, `profile_version_id`, `reason`.
 
 These capabilities run through the shared command pipeline, project/resource locks and transactional audit writer. They are SQLite CI reference capabilities, not production MCP publication.
+
+## Shared Core integration
+- The profile application is registered as a component of `compose_unified_core_application`; its commands and query are dispatched by the same shared Core endpoints as the other Project components.
+- The real SQLite Core E2E test covers version publication, automatic assignment of new ContributionInputs, preservation of existing assignments, explicit reassignment, downstream-record rejection, read-model history and transactional audit events.
+- These operations are intentionally not added to the current CI MCP business-tool catalogue or production MCP allow-list. Core integration does not imply external tool publication.

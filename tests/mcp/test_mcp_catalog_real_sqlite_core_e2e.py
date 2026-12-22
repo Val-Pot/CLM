@@ -29,6 +29,10 @@ from tools.command_layer.project_decision_application import (
     CREATE as PROJECT_DECISION_CREATE, VIEW_PERMISSION,
     build_project_decision_ci_application,
 )
+from tools.command_layer.project_process_profile import (
+    PROFILE_CREATE, PROFILE_LIST, PROFILE_REASSIGN,
+    build_project_process_profile_ci_application,
+)
 from tools.command_layer.unified_application import compose_unified_core_application
 from tools.command_layer.evidence_registration import EvidenceUploadAuthorizer
 from tools.command_layer.evidence_upload import EvidenceUploadCoordinator
@@ -38,7 +42,7 @@ from tools.mcp_server.evidence_upload_runtime import (
     mount_durable_evidence_upload_runtime,
 )
 from tools.command_layer.ledger_posting import EntryTypeDefinition, LedgerPostingConfig, LedgerPostingRule, LedgerPostingService
-from tools.command_layer.query import QueryAccessFacts
+from tools.command_layer.query import QueryAccessFacts, QueryRequest
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.catalog_business_server import create_ci_authenticated_catalog_business_app
@@ -278,6 +282,25 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             id_factory=counter.__next__,
             clock=lambda: NOW,
         )
+        self.profile_clock = [NOW]
+
+        def profile_query_access(actor, project_id, permission):
+            base = query_access(actor, project_id, permission)
+            return QueryAccessFacts(
+                base.user_active, base.participant_active, base.participant_user_id,
+                base.participant_project_id, permission in self.contribution_grants,
+            )
+
+        self.process_profile_app = build_project_process_profile_ci_application(
+            unit_of_work_factory=self.contribution_uow_factory,
+            read_only_session_factory=self.read_only_factory,
+            authorization_resolver=authorize,
+            query_access_resolver=profile_query_access,
+            lock_backend_factory=self.lock_backend_factory,
+            audit_event_id_factory=counter.__next__,
+            id_factory=counter.__next__,
+            clock=lambda: self.profile_clock[0],
+        )
         self.agreement = SimpleNamespace(
             actor_pp=self.contribution_actor_pp, other_pp=self.owner_pp,
         )
@@ -288,6 +311,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             "clm_contribution_lifecycle_ci": self.contribution_app,
             "agreement_draft_ci": self.agreement_app,
             "project_decision_ci": self.project_decision_app,
+            "project_process_profile_ci": self.process_profile_app,
         }
         self.unified_application = compose_unified_core_application(
             applications=self.applications,
@@ -362,12 +386,109 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "review.list_project", "measurement.list_project",
                 "contribution.list_project", "ledger.list_own", "ledger.list_project",
                 "ledger.balance_own", "ledger.balance_project", "project.decision.list",
+                PROFILE_LIST,
             },
         )
         with self.assertRaises(CommandError):
             self.unified_application.command_registry.get("not.registered")
         with self.assertRaises(CommandError):
             self.unified_application.query_registry.get("not.registered")
+
+
+    async def test_project_process_profile_lifecycle_runs_through_shared_core(self):
+        self.contribution_grants.update({
+            CREATE_OWN, "project.process_profile.manage", "project.process_profile.view",
+        })
+        actor = ActorContext(ACTOR_ID)
+
+        # Version publication is immediate and does not rewrite historical assignments.
+        created = self.unified_application.command_endpoint.handle(
+            CommandRequest(PROFILE_CREATE, PROJECT_ID, {
+                "profile_code": "EXTENDED",
+                "specification_revision": "PROFILE-2",
+                "profile_config": {"evidence_required": True, "scoring": {"mode": "weighted"}},
+                "reason": "Enable evidence and weighted scoring",
+            }), actor,
+        )
+        self.assertIsInstance(created["project_process_profile_version_id"], bytes)
+        self.assertEqual(len(created["project_process_profile_version_id"]), 16)
+        self.assertEqual(created["version_no"], 2)
+        self.assertEqual(created["profile_code"], "EXTENDED")
+
+        # A newly submitted input captures the currently effective version.
+        new_input = self.unified_application.command_endpoint.handle(
+            CommandRequest(CREATE_OWN, PROJECT_ID, {
+                "contribution_type_id": self.contribution_type,
+                "input_kind": "WORK_RESULT",
+                "description": "Created after profile version 2 publication",
+            }), actor,
+        )
+        input_id = new_input.contribution_input_id
+        initial_assignment = self.contribution_db.execute(
+            "SELECT project_process_profile_version_id,valid_to FROM contribution_input_profile_assignments WHERE contribution_input_id=?",
+            (input_id,),
+        ).fetchone()
+        self.assertEqual(initial_assignment, (created["project_process_profile_version_id"], None))
+
+        # A third version is published. Existing inputs retain their assigned version.
+        self.unified_application.command_endpoint.handle(
+            CommandRequest(PROFILE_CREATE, PROJECT_ID, {
+                "profile_code": "FULL",
+                "specification_revision": "PROFILE-3",
+                "profile_config": {"verification_required": True},
+                "reason": "Enable full verification workflow",
+            }), actor,
+        )
+        retained_assignment = self.contribution_db.execute(
+            "SELECT project_process_profile_version_id FROM contribution_input_profile_assignments WHERE contribution_input_id=? AND valid_to IS NULL",
+            (self.owner_input,),
+        ).fetchone()
+        self.assertEqual(retained_assignment[0], uid(42))
+        current_before_reassignment = self.contribution_db.execute(
+            "SELECT project_process_profile_version_id FROM contribution_input_profile_assignments WHERE contribution_input_id=? AND valid_to IS NULL",
+            (input_id,),
+        ).fetchone()
+        self.assertEqual(current_before_reassignment[0], created["project_process_profile_version_id"])
+        self.profile_clock[0] = "2026-12-21T10:05:00.000000Z"
+        reassigned = self.unified_application.command_endpoint.handle(
+            CommandRequest(PROFILE_REASSIGN, PROJECT_ID, {
+                "contribution_input_id": input_id,
+                "profile_version_id": uid(42),
+                "reason": "Keep this input on the EXTENDED workflow",
+            }), actor,
+        )
+        self.assertEqual(reassigned["from_profile_version_id"], self.contribution_db.execute(
+            "SELECT project_process_profile_version_id FROM contribution_input_profile_assignments WHERE contribution_input_id=? AND valid_to IS NOT NULL",
+            (input_id,),
+        ).fetchone()[0])
+
+        # The existing owner input has downstream acceptance and measurement records;
+        # reassignment must be rejected and leave its assignment untouched.
+        with self.assertRaises(CommandError):
+            self.unified_application.command_endpoint.handle(
+                CommandRequest(PROFILE_REASSIGN, PROJECT_ID, {
+                    "contribution_input_id": self.owner_input,
+                    "profile_version_id": created["project_process_profile_version_id"],
+                    "reason": "Must be rejected after downstream records",
+                }), actor,
+            )
+
+        listed = self.unified_application.query_endpoint.handle(
+            QueryRequest(PROFILE_LIST, PROJECT_ID, {}), actor,
+        )
+        self.assertEqual([item["version_no"] for item in listed.data["versions"]], [3, 2, 1])
+        history = [item for item in listed.data["assignment_history"] if item["contribution_input_id"] == input_id]
+        self.assertEqual(len(history), 2)
+        self.assertIsNotNone(history[0]["valid_to"])
+        self.assertIsNone(history[1]["valid_to"])
+        self.assertEqual(history[1]["profile_version_id"], uid(42))
+
+        audit_codes = [row[0] for row in self.contribution_db.execute(
+            "SELECT action_code FROM audit_events WHERE project_id=? ORDER BY occurred_at,audit_event_id",
+            (PROJECT_ID,),
+        ).fetchall()]
+        self.assertIn("PROJECT_PROCESS_PROFILE_VERSION_CREATED", audit_codes)
+        self.assertIn("CONTRIBUTION_INPUT_PROCESS_PROFILE_REASSIGNED", audit_codes)
 
     async def test_upload_register_and_attach_share_the_catalog_core_endpoint(self):
         self.contribution_grants.update({CREATE_OWN, "evidence.upload", "evidence.attach_own"})

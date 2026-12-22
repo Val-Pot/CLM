@@ -503,7 +503,7 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
                 WHERE project_id=? AND contribution_input_id=? AND valid_to IS NULL""",
             (at,project_id,input_id),
         )
-        if changed != 1:
+        if changed.rowcount != 1:
             raise CommandError("STATE_CONFLICT", "exactly one current profile assignment is required")
         self.assign_process_profile({
             "id":assignment_id,"project_id":project_id,"input_id":input_id,
@@ -1536,6 +1536,26 @@ class SQLiteReadAgreementRepository(_ReadBase):
 
 
 class SQLiteReadContributionInputRepository(_ReadBase):
+    def list_process_profile_versions(self, project_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT project_process_profile_version_id,version_no,profile_code,
+                      specification_revision,profile_config_json,valid_from,
+                      created_by_user_id,created_at,reason
+                 FROM project_process_profile_versions
+                WHERE project_id=? ORDER BY version_no DESC""",
+            (project_id,),
+        ))
+
+    def list_process_profile_assignments(self, project_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT contribution_input_profile_assignment_id,contribution_input_id,
+                      project_process_profile_version_id,valid_from,valid_to,
+                      assigned_by_user_id,reason
+                 FROM contribution_input_profile_assignments
+                WHERE project_id=? ORDER BY contribution_input_id,valid_from""",
+            (project_id,),
+        ))
+
     def list_own_inputs(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any, ...]:
         if filters:
             raise CommandError("INVALID_REQUEST", "unsupported ContributionInput query filters")
