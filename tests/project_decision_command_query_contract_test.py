@@ -247,7 +247,7 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
     def read_decisions(repo, actor, project_id, filters):
         rows = repo.fetch_all(
             """SELECT project_decision_id,title,decision_text,rationale,
-                      recorded_by_user_id,recorded_at,status,supersedes_decision_id
+                      recorded_at,status,supersedes_decision_id
                FROM project_decisions WHERE project_id=?
                ORDER BY recorded_at,project_decision_id""",
             (project_id,),
@@ -276,10 +276,9 @@ class ProjectDecisionCommandQueryTests(unittest.TestCase):
             "title": row[1],
             "decision_text": row[2],
             "rationale": row[3],
-            "recorded_by_user_id": row[4],
-            "recorded_at": row[5],
-            "status": row[6],
-            "supersedes_decision_id": row[7],
+            "recorded_at": row[4],
+            "status": row[5],
+            "supersedes_decision_id": row[6],
             "participants": tuple(participants_by_decision.get(row[0], ())),
         } for row in rows)})
 
