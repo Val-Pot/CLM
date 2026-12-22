@@ -112,6 +112,14 @@ class CreateVerificationRecord:
         )
         if not self._parent_visible(context, input_id):
             raise CommandError("FORBIDDEN", "ContributionInput is not visible to this reviewer")
+        repo = context.repositories.reviews
+        facts = repo.get_review_process_facts(context.project_id, input_id)
+        if facts is None:
+            raise CommandError("NOT_FOUND", "ContributionInput was not found in this Project")
+        if bool(facts[4]) and context.repositories.measurements.get_current_measurement(context.project_id, input_id) is None:
+            raise CommandError("DOMAIN_INVARIANT", "required current MeasurementRecord must exist before Verification")
+        if payload.get("supersedes_record_id") is not None and repo.list_current_review_ids("ACCEPTANCE", input_id):
+            raise CommandError("STATE_CONFLICT", "Verification cannot be revised after an Acceptance decision; use the downstream correction lifecycle")
         return _create_version(
             context, payload=payload, input_id=input_id, record_kind="VERIFICATION",
             result_code=payload.get("result"),
@@ -146,6 +154,9 @@ class DecideAcceptance:
                 raise CommandError("DOMAIN_INVARIANT", "ContributionInput Agreement rule is missing")
             if not bool(rule[0]):
                 raise CommandError("DOMAIN_INVARIANT", "Acceptance is not required by the applicable Agreement rule")
+        verification = context.repositories.reviews.get_current_verification_result(input_id)
+        if verification is None or verification[0] != "VERIFIED":
+            raise CommandError("DOMAIN_INVARIANT", "a current VERIFIED VerificationRecord is required before Acceptance")
         parameters = payload.get("parameters", {})
         if not isinstance(parameters, dict):
             raise CommandError("INVALID_REQUEST", "parameters must be an object")

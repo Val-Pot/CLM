@@ -189,7 +189,12 @@ class ReviewCommandTests(unittest.TestCase):
             })
         self.assertEqual(failure.exception.code, "NOT_FOUND")
 
-    def _attach_agreement_rule(self, acceptance_required):
+    def _verify_first(self):
+        return self.dispatch("contribution_input.verify", {
+            "contribution_input_id": self.input_id, "result": "VERIFIED",
+        })
+
+    def _attach_agreement_rule(self, acceptance_required, measurement_required=False, method_version_id=None):
         agreement_id, version_id, rule_id = uid(13), uid(14), uid(15)
         self.db.execute("""INSERT INTO agreements
             (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
@@ -201,10 +206,10 @@ class ReviewCommandTests(unittest.TestCase):
             VALUES(?,?,1,'ACTIVE','2026-01-01','raw','{}',?,?)""",
             (version_id, agreement_id, NOW, self.owner_user))
         self.db.execute("""INSERT INTO agreement_contribution_rules
-            (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+            (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,method_version_id,
              measurement_required,acceptance_required,valuation_required)
-            VALUES(?,?,?,0,?,0)""",
-            (rule_id, version_id, self.type_id, int(acceptance_required)))
+            VALUES(?,?,?,?,?,?,0)""",
+            (rule_id, version_id, self.type_id, method_version_id, int(measurement_required), int(acceptance_required)))
         self.db.execute("UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
                         (rule_id, self.input_id))
         self.db.commit()
@@ -220,6 +225,7 @@ class ReviewCommandTests(unittest.TestCase):
 
     def test_acceptance_is_allowed_when_linked_agreement_requires_it(self):
         self._attach_agreement_rule(True)
+        self._verify_first()
         result = self.dispatch("acceptance.decide", {
             "contribution_input_id": self.input_id, "decision": "ACCEPTED",
         })
@@ -254,6 +260,7 @@ class ReviewCommandTests(unittest.TestCase):
         self.assertEqual(second.superseded_record_id, first.record_id)
 
     def test_wrong_or_stale_supersede_target_is_rejected(self):
+        self._verify_first()
         first = self.dispatch("acceptance.decide", {
             "contribution_input_id": self.input_id, "decision": "REJECTED",
         })
@@ -266,6 +273,7 @@ class ReviewCommandTests(unittest.TestCase):
                                          (first.record_id,)).fetchone()[0], "CURRENT")
 
     def test_audit_failure_rolls_back_new_record_and_supersede(self):
+        self._verify_first()
         first = self.dispatch("acceptance.decide", {
             "contribution_input_id": self.input_id, "decision": "REJECTED",
         })
@@ -277,7 +285,15 @@ class ReviewCommandTests(unittest.TestCase):
             })
         rows = self.db.execute("SELECT decision,record_status FROM acceptances").fetchall()
         self.assertEqual(rows, [("REJECTED", "CURRENT")])
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 2)
+
+    def test_acceptance_requires_current_positive_verification(self):
+        with self.assertRaises(CommandError) as failure:
+            self.dispatch("acceptance.decide", {
+                "contribution_input_id": self.input_id, "decision": "ACCEPTED",
+            })
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM acceptances").fetchone()[0], 0)
 
     def test_payload_cannot_override_actor_or_project_fields(self):
         with self.assertRaises(CommandError) as failure:

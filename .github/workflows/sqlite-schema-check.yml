@@ -16,6 +16,7 @@ on:
       - 'tests/contribution_recognition_command_contract_test.py'
       - 'tools/project_lifecycle.py'
       - 'tools/command_layer/**'
+      - 'tests/contribution_process_application_e2e_test.py'
       - 'tests/command_layer/**'
       - 'tests/command_layer/**'
       - 'tools/mcp_server/**'
@@ -209,6 +210,8 @@ jobs:
         run: PYTHONPATH=. python3 tests/measurement_evidence_contract_test.py -v
       - name: Run MeasurementRecord lifecycle application E2E
         run: PYTHONPATH=. python3 -m unittest tests.measurement_lifecycle_e2e_test -v
+      - name: Run integrated Measurement, Verification and Acceptance process E2E
+        run: PYTHONPATH=. python3 -m unittest tests.contribution_review_command_contract_test tests.contribution_process_application_e2e_test -v
       - name: Run integrated Evidence and Measurement application lifecycle
         run: PYTHONPATH=. python3 -m unittest tests.evidence_measurement_composition_e2e_test -v
       - name: Run ProjectDecision mutation CI reference contracts

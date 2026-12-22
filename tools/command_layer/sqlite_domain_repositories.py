@@ -1735,6 +1735,45 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
     def get_acceptance_required(self, rule_id: bytes) -> Any:
         return self._one("SELECT acceptance_required FROM agreement_contribution_rules WHERE agreement_contribution_rule_id=?",(rule_id,))
 
+    def get_review_process_facts(self, project_id: bytes, input_id: bytes) -> Any:
+        return self._one(
+            """SELECT i.status,pp.status,pp.left_at,
+                      COALESCE(i.agreement_contribution_rule_id,(
+                        SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+                         WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
+                           AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                             WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                         ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)),
+                      COALESCE(r.measurement_required,0),COALESCE(r.acceptance_required,0),r.method_version_id,
+                      (SELECT m.measurement_record_id FROM measurement_records m
+                        WHERE m.project_id=i.project_id AND m.contribution_input_id=i.contribution_input_id
+                          AND m.status='CURRENT' ORDER BY m.recorded_at DESC,m.measurement_record_id DESC LIMIT 1),
+                      (SELECT v.verification_record_id FROM verification_records v
+                        WHERE v.contribution_input_id=i.contribution_input_id AND v.record_status='CURRENT'
+                        ORDER BY v.verified_at DESC,v.verification_record_id DESC LIMIT 1),
+                      (SELECT v.result FROM verification_records v
+                        WHERE v.contribution_input_id=i.contribution_input_id AND v.record_status='CURRENT'
+                        ORDER BY v.verified_at DESC,v.verification_record_id DESC LIMIT 1),
+                      (SELECT a.acceptance_id FROM acceptances a
+                        WHERE a.contribution_input_id=i.contribution_input_id AND a.record_status='CURRENT'
+                        ORDER BY a.decided_at DESC,a.acceptance_id DESC LIMIT 1),
+                      (SELECT a.decision FROM acceptances a
+                        WHERE a.contribution_input_id=i.contribution_input_id AND a.record_status='CURRENT'
+                        ORDER BY a.decided_at DESC,a.acceptance_id DESC LIMIT 1)
+                 FROM contribution_inputs i
+                 JOIN project_participants pp
+                   ON pp.project_id=i.project_id AND pp.project_participant_id=i.project_participant_id
+                 LEFT JOIN agreement_contribution_rules r
+                   ON r.agreement_contribution_rule_id=COALESCE(i.agreement_contribution_rule_id,(
+                     SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+                      WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
+                        AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                          WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                      ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1))
+                WHERE i.project_id=? AND i.contribution_input_id=?""",
+            (project_id,input_id),
+        )
+
     def list_current_review_ids(self, record_type: str, input_id: bytes) -> tuple[Any,...]:
         mapping={"VERIFICATION":("verification_records","verification_record_id"),
                  "ACCEPTANCE":("acceptances","acceptance_id")}
@@ -2090,6 +2129,7 @@ class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
 
 class SQLiteReadReviewRepository(_ReadBase):
     list_project_reviews = SQLiteReviewRepository.list_project_reviews
+    get_review_process_facts = SQLiteReviewRepository.get_review_process_facts
     get_active_reviewer_participant = SQLiteReviewRepository.get_active_reviewer_participant
     list_active_contract_work_reviewer_assignments = SQLiteReviewRepository.list_active_contract_work_reviewer_assignments
     get_active_contract_work_consultant_assignment = SQLiteReviewRepository.get_active_contract_work_consultant_assignment
