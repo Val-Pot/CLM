@@ -495,8 +495,11 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                         self.assertFalse(result.is_error, operation)
                         rendered = str(result.structured_content)
                         for sentinel in (
-                            "internal_actor_user_id", "storage_key",
-                            "permission_code", "PRIVATE_STORAGE_SENTINEL",
+                            "internal_actor_user_id", "actor_user_id",
+                            "reviewer_user_id", "created_by_user_id",
+                            "recorded_by_user_id", "storage_key",
+                            "permission_code", "parameters_json",
+                            "internal_acl_snapshot", "PRIVATE_STORAGE_SENTINEL",
                             "PRIVATE_PERMISSION_SENTINEL",
                             "NESTED_PRIVATE_STORAGE_SENTINEL",
                             "NESTED_PRIVATE_PERMISSION_SENTINEL",
