@@ -11,13 +11,13 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | `contribution_input.create_own` | Actor targeting a Project where they have no active membership is denied before insert/audit | Tested |
 | `contribution_input.verify` | Cross-Project ContributionInput is not found by review command contract | Tested |
 | `acceptance.decide` | Cross-Project ContributionInput is not found by review command contract; MCP transport test also exercises a foreign-project input under a valid Project-A grant | Tested |
-| `contribution.recognize` | Recognition rejects cross-Project source inputs and mixed-participant sources | Tested |
-| `valuation.create` | Foreign Contribution identifier under an otherwise authorized Project request is rejected as NOT_FOUND | Tested |
-| `evidence.attach_own` | Evidence from another Project cannot be attached | Tested |
+| `contribution.recognize` | Core contract rejects cross-Project source inputs; authenticated MCP E2E now also submits a foreign Project-B source under Project-A grants and asserts no Contribution, LedgerEntry or audit side effects | Tested (Core + MCP) |
+| `valuation.create` | Foreign Contribution identifier is rejected by Core; authenticated MCP E2E now exercises a foreign Contribution identifier under Project-A grants and asserts no valuation or audit side effects | Tested (Core + MCP) |
+| `evidence.attach_own` | Foreign Project-B ContributionInput cannot accept Project-A Evidence through authenticated MCP; attachment and audit row counts remain unchanged | Tested (Core + MCP) |
 | `evidence.upload.register` | Upload into a Project where actor has no membership is denied; staged object is cleaned | Tested |
 | `measurement.evidence.attach` | Cross-Project measurement parent and evidence are rejected | Tested |
 | `measurement.record` | An actor with Project-A `measurement.create` cannot record a Measurement against a ContributionInput belonging to Project B through MCP | Tested |
-| `ledger.adjust` | Foreign LedgerEntry identifier under an otherwise authorized Project request is rejected as NOT_FOUND | Tested |
+| `ledger.adjust` | Core contract rejects foreign LedgerEntry identifiers; authenticated MCP E2E now attempts a foreign LedgerEntry under Project-A grants and asserts no correction or audit side effects | Tested (Core + MCP) |
 | `contribution_input.list_own` | Foreign Project request denied by query access; own visibility is actor-scoped | Tested |
 | `contribution_input.list_project` | Foreign Project request denied by query access | Tested |
 | `review.list_project` | Foreign-project verification and acceptance rows excluded from returned model | Tested |
@@ -30,7 +30,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | `ledger.balance_project` | Foreign-project ledger rows excluded from project balance aggregation | Tested |
 | `agreement.create` | Request Project membership/permission gate; no client-supplied Project field | Authorization gate covered; object case not applicable |
 | `agreement.party.add` | Foreign Agreement identifier rejected; foreign participant rejected | Tested |
-| `agreement.party.remove` | Foreign Agreement and Party identifiers rejected | Tested |
+| `agreement.party.remove` | Authenticated MCP E2E rejects a foreign Project-B Agreement/Party identifier under Project-A grants and preserves AgreementParty and audit row counts | Tested (Core + MCP) |
 | `agreement.version.create_draft` | Foreign Agreement identifier rejected | Tested |
 | `project.decision.create` | Foreign ProjectParticipant in the submitted snapshot is rejected and decision/audit rows roll back | Tested |
 | `project.decision.list` | Foreign ProjectDecision and participant snapshot rows are excluded; request Project mismatch is denied | Tested |
@@ -55,7 +55,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 
 ## Additional authenticated MCP object-boundary coverage
 
-The authenticated MCP/real-SQLite suite also exercises foreign Project-B identifiers for AgreementParty addition, Agreement draft version creation, and MeasurementEvidence attachment while the caller is an active, authorized Project-A Founder. The tests assert denial and unchanged Agreement, MeasurementEvidence-link, and audit row counts. Together with the existing Measurement/Review test, this gives direct MCP object-boundary evidence for Agreement, ContributionInput, MeasurementRecord, Verification, Acceptance, and review-process query paths. Other command families retain their domain-level contract tests; they are not represented as having full MCP object-level coverage.
+The authenticated MCP/real-SQLite suite exercises foreign Project-B identifiers for AgreementParty addition/removal, Agreement draft version creation, MeasurementEvidence attachment, Evidence attachment to ContributionInput, Contribution recognition, Valuation creation, and Ledger correction while the caller has the required Project-A grants. Each denied mutation is checked for unchanged domain and audit row counts. Together with the existing Measurement/Review scenarios, direct transport-level object-boundary evidence now spans Agreement, ContributionInput, MeasurementRecord, Verification, Acceptance, Contribution, Valuation, Evidence, and LedgerEntry command families. This remains targeted coverage, not a claim that every identifier position in every command has a complete adversarial matrix.
 
 ## Authenticated MCP output projection coverage
 
