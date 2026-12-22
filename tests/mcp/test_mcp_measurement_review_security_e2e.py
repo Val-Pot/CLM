@@ -423,6 +423,45 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertEqual(after, before)
 
+    async def test_contribution_recognition_rejects_foreign_nested_agreement_version(self):
+        f = self.fixture
+        f.contribution_grants.add("contribution.recognize")
+
+        # owner_input is governed by a Project-A rule that requires valuation.
+        # The nested AgreementVersion identifier below is a persisted Project-B
+        # object, so the request must fail before Contribution/Valuation/Ledger
+        # or audit rows can be written.
+        before = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in (
+                "contributions", "contribution_sources", "contribution_valuations",
+                "contribution_ledger_entries", "audit_events",
+            )
+        }
+        async with f.client() as client:
+            result = await f.call(client, "contribution.recognize", {
+                "sources": [{
+                    "contribution_input_id": uuid_text(f.owner_input),
+                    "contribution_input_value_id": uuid_text(f.owner_input_value),
+                    "allocated_value": "2.0000",
+                    "unit": "UNIT",
+                    "source_role": "PRIMARY",
+                }],
+                "initial_valuation": {
+                    "amount": "75.00",
+                    "currency_or_unit": "EUR",
+                    "valuation_basis": "Foreign AgreementVersion isolation test",
+                    "agreement_version_id": uuid_text(self.foreign_version),
+                },
+            })
+            self.assertTrue(result.is_error, result.content)
+
+        after = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in before
+        }
+        self.assertEqual(after, before)
+
     async def test_project_decision_rejects_foreign_participant_over_authenticated_mcp(self):
         f = self.fixture
         f.contribution_grants.add("project.decision.create")
