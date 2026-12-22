@@ -71,7 +71,7 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             SETTLEMENT_CONFIRM,
         })
         self.fixture.grants[self.fixture.executor_user].update({
-            AGREEMENT_CONFIRM, WORK_LOG_RECORD, SETTLEMENT_CONFIRM, AGREEMENT_CLOSE,
+            AGREEMENT_CONFIRM, WORK_LOG_RECORD, SETTLEMENT_CONFIRM,
         })
 
     async def asyncTearDown(self):
