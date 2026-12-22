@@ -365,6 +365,16 @@ class LifecycleReadModelTests(unittest.TestCase):
         )
         self.db.execute("INSERT INTO measurement_methods VALUES(?)",(uid(22),))
         self.db.execute("INSERT INTO method_versions VALUES(?,?)",(uid(11),uid(22)))
+        self.db.execute("INSERT INTO agreements VALUES(?,?)",(uid(23),self.project))
+        self.db.execute("INSERT INTO agreement_versions VALUES(?,?)",(uid(24),uid(23)))
+        self.db.execute(
+            "INSERT INTO agreement_contribution_rules VALUES(?,?,?,?)",
+            (uid(25),uid(24),uid(12),uid(11)),
+        )
+        self.db.execute(
+            "UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+            (uid(25),self.input_id),
+        )
         self.db.execute(
             "INSERT INTO measurement_records VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (uid(10),self.project,self.input_id,uid(11),"3.5","hours",
@@ -721,6 +731,15 @@ class LifecycleReadModelTests(unittest.TestCase):
         with self.assertRaises(CommandError) as failure:
             read_project_ledger_entries(self.repo, None, self.project, {})
         self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+
+    def test_measurement_query_rejects_missing_input_rule(self):
+        self.db.execute(
+            "UPDATE contribution_inputs SET agreement_contribution_rule_id=NULL WHERE contribution_input_id=?",
+            (self.input_id,),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_project_measurements(self.repo,None,self.project,{})
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
 
     def test_measurement_query_rejects_method_version_outside_input_rule(self):
         agreement, version, rule = uid(110), uid(111), uid(112)
