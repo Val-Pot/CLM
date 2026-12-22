@@ -42,6 +42,18 @@ EXPECTED_TOOLS = {
     "clm.project_income.record",
     "clm.repayment.allocate_and_settle",
     "clm.settlement.confirm",
+    "clm.onboarding.case.create",
+    "clm.onboarding.candidate.link_user",
+    "clm.onboarding.case.link_agreement",
+    "clm.onboarding.case.submit_version",
+    "clm.onboarding.case.activate",
+    "clm.onboarding.case.withdraw",
+    "clm.onboarding.case.reject",
+    "clm.onboarding.case.cancel",
+    "clm.onboarding.case.request_termination",
+    "clm.onboarding.case.confirm_termination",
+    "clm.onboarding.case.closeout",
+    "clm.onboarding.case.expire",
 }
 
 

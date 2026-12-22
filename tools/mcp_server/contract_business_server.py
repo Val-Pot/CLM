@@ -26,6 +26,10 @@ from tools.command_layer.contract_lifecycle_application import (
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     CONSULTANT_ASSIGN, CONSULTANT_REVOKE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
+    ONBOARDING_CASE_CREATE, ONBOARDING_CANDIDATE_LINK, ONBOARDING_AGREEMENT_LINK,
+    ONBOARDING_VERSION_SUBMIT, ONBOARDING_ACTIVATE, ONBOARDING_WITHDRAW,
+    ONBOARDING_REJECT, ONBOARDING_CANCEL, ONBOARDING_TERMINATION_REQUEST,
+    ONBOARDING_TERMINATION_CONFIRM, ONBOARDING_CLOSEOUT,
 )
 
 
@@ -59,7 +63,19 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.compensation.create_obligation": "compensation_obligation.create",
     "clm.project_income.record": "project_income.record",
     "clm.repayment.allocate_and_settle": "repayment.allocate_and_settle",
-    "clm.settlement.confirm": "settlement.confirm"
+    "clm.settlement.confirm": "settlement.confirm",
+    "clm.onboarding.case.create": "onboarding.case.create",
+    "clm.onboarding.candidate.link_user": "onboarding.candidate.link_user",
+    "clm.onboarding.case.link_agreement": "onboarding.case.link_agreement",
+    "clm.onboarding.case.submit_version": "onboarding.case.submit_version",
+    "clm.onboarding.case.activate": "onboarding.case.activate",
+    "clm.onboarding.case.withdraw": "onboarding.case.withdraw",
+    "clm.onboarding.case.reject": "onboarding.case.reject",
+    "clm.onboarding.case.cancel": "onboarding.case.cancel",
+    "clm.onboarding.case.request_termination": "onboarding.case.request_termination",
+    "clm.onboarding.case.confirm_termination": "onboarding.case.confirm_termination",
+    "clm.onboarding.case.closeout": "onboarding.case.closeout",
+    "clm.onboarding.case.expire": "onboarding.case.expire"
 }
 CONTRACT_TOOL_NAMES = frozenset(CONTRACT_TOOL_OPERATIONS)
 CONTRACT_QUERY_OPERATIONS = frozenset({
@@ -107,6 +123,38 @@ class AgreementVersionDraftInput(StrictInput):
 
 class AgreementCloseInput(StrictInput):
     agreement_id: Uuid7
+
+
+class OnboardingCaseCreateInput(StrictInput):
+    onboarding_case_id: Uuid7
+    candidate_id: Uuid7
+    display_label: Annotated[str, Field(min_length=1, max_length=200)]
+    contact_reference: Annotated[str | None, Field(max_length=500)]
+    expires_at: Annotated[str | None, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$", max_length=27)]
+
+
+class CandidateLinkInput(StrictInput):
+    candidate_id: Uuid7
+    user_id: Uuid7
+
+
+class OnboardingAgreementLinkInput(StrictInput):
+    onboarding_case_id: Uuid7
+    agreement_id: Uuid7
+
+
+class OnboardingVersionSubmitInput(StrictInput):
+    onboarding_case_id: Uuid7
+    agreement_version_id: Uuid7
+
+
+class OnboardingCaseInput(StrictInput):
+    onboarding_case_id: Uuid7
+
+
+class OnboardingCaseReasonInput(StrictInput):
+    onboarding_case_id: Uuid7
+    reason: Annotated[str, Field(min_length=1, max_length=2000)]
 
 
 class AgreementConfirmInput(StrictInput):
@@ -543,6 +591,56 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @register_tool(name="clm.settlement.list", description="List bounded Settlement status and bilateral confirmation state for an Agreement.")
     def settlement_list(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> SettlementListResult:
         return invoke_query("contract.settlements.list", project_id, filters, ctx)
+
+
+    @register_tool(name="clm.onboarding.case.create", description="Create a Project-scoped Candidate and OnboardingCase for a prospective Executor.")
+    def onboarding_case_create(project_id: Uuid7, payload: OnboardingCaseCreateInput, ctx: Context) -> MutationResult:
+        return invoke(ONBOARDING_CASE_CREATE, project_id, payload, ctx)
+
+    @register_tool(name="clm.onboarding.candidate.link_user", description="Link an open Candidate to an existing active Project participant User.")
+    def onboarding_candidate_link(project_id: Uuid7, payload: CandidateLinkInput, ctx: Context) -> MutationResult:
+        return invoke(ONBOARDING_CANDIDATE_LINK, project_id, payload, ctx)
+
+    @register_tool(name="clm.onboarding.case.link_agreement", description="Link an OnboardingCase to its draft Agreement.")
+    def onboarding_agreement_link(project_id: Uuid7, payload: OnboardingAgreementLinkInput, ctx: Context) -> MutationResult:
+        return invoke(ONBOARDING_AGREEMENT_LINK, project_id, payload, ctx)
+
+    @register_tool(name="clm.onboarding.case.submit_version", description="Submit one exact draft AgreementVersion for bilateral acceptance.")
+    def onboarding_version_submit(project_id: Uuid7, payload: OnboardingVersionSubmitInput, ctx: Context) -> MutationResult:
+        return invoke(ONBOARDING_VERSION_SUBMIT, project_id, payload, ctx)
+
+    @register_tool(name="clm.onboarding.case.activate", description="Activate an accepted onboarding case and create its immutable execution handoff.")
+    def onboarding_activate(project_id: Uuid7, payload: OnboardingCaseInput, ctx: Context) -> MutationResult:
+        return invoke(ONBOARDING_ACTIVATE, project_id, payload, ctx)
+
+    @register_tool(name="clm.onboarding.case.withdraw", description="Withdraw a pre-activation onboarding case as its linked Candidate User.")
+    def onboarding_withdraw(project_id: Uuid7, payload: OnboardingCaseReasonInput, ctx: Context) -> MutationResult:
+        return invoke(ONBOARDING_WITHDRAW, project_id, payload, ctx)
+
+    @register_tool(name="clm.onboarding.case.reject", description="Reject a pre-activation onboarding case as an authorized Project manager.")
+    def onboarding_reject(project_id: Uuid7, payload: OnboardingCaseReasonInput, ctx: Context) -> MutationResult:
+        return invoke(ONBOARDING_REJECT, project_id, payload, ctx)
+
+    @register_tool(name="clm.onboarding.case.cancel", description="Cancel a pre-activation onboarding case as an authorized Project manager.")
+    def onboarding_cancel(project_id: Uuid7, payload: OnboardingCaseReasonInput, ctx: Context) -> MutationResult:
+        return invoke(ONBOARDING_CANCEL, project_id, payload, ctx)
+
+    @register_tool(name="clm.onboarding.case.request_termination", description="Request bilateral termination of an activated Agreement relationship.")
+    def onboarding_termination_request(project_id: Uuid7, payload: OnboardingCaseReasonInput, ctx: Context) -> MutationResult:
+        return invoke(ONBOARDING_TERMINATION_REQUEST, project_id, payload, ctx)
+
+    @register_tool(name="clm.onboarding.case.confirm_termination", description="Confirm a pending termination request as the other Agreement party.")
+    def onboarding_termination_confirm(project_id: Uuid7, payload: OnboardingCaseReasonInput, ctx: Context) -> MutationResult:
+        return invoke(ONBOARDING_TERMINATION_CONFIRM, project_id, payload, ctx)
+
+
+    @register_tool(name="clm.onboarding.case.expire", description="Expire a pre-activation onboarding case after its explicit deadline has elapsed.")
+    def onboarding_expire(project_id: Uuid7, payload: OnboardingCaseInput, ctx: Context) -> MutationResult:
+        return invoke("onboarding.case.expire", project_id, payload, ctx)
+
+    @register_tool(name="clm.onboarding.case.closeout", description="Close a terminated onboarding case only after the Agreement economic closeout guard succeeds.")
+    def onboarding_closeout(project_id: Uuid7, payload: OnboardingCaseInput, ctx: Context) -> MutationResult:
+        return invoke(ONBOARDING_CLOSEOUT, project_id, payload, ctx)
 
     @register_tool(name="clm.agreement.create", description="Create a draft Agreement in the authenticated Project.")
     def agreement_create(project_id: Uuid7, payload: AgreementCreateInput, ctx: Context) -> MutationResult:

@@ -1542,8 +1542,8 @@ def build_contract_lifecycle_application(
         CommandDefinition("onboarding.case.expire", AGREEMENT_EDIT_DRAFT, _agreement_lock, ExpireOnboardingCase(clock=clock, id_factory=id_factory)),
         CommandDefinition(ONBOARDING_REJECT, AGREEMENT_EDIT_DRAFT, _agreement_lock, RejectOnboardingCase(clock=clock, id_factory=id_factory)),
         CommandDefinition(ONBOARDING_CANCEL, AGREEMENT_EDIT_DRAFT, _agreement_lock, CancelOnboardingCase(clock=clock, id_factory=id_factory)),
-        CommandDefinition(ONBOARDING_TERMINATION_REQUEST, AGREEMENT_CLOSE, _agreement_lock, RequestAgreementTermination(clock=clock, id_factory=id_factory)),
-        CommandDefinition(ONBOARDING_TERMINATION_CONFIRM, AGREEMENT_CLOSE, _agreement_lock, ConfirmAgreementTermination(clock=clock, id_factory=id_factory)),
+        CommandDefinition(ONBOARDING_TERMINATION_REQUEST, AGREEMENT_CONFIRM, _agreement_lock, RequestAgreementTermination(clock=clock, id_factory=id_factory)),
+        CommandDefinition(ONBOARDING_TERMINATION_CONFIRM, AGREEMENT_CONFIRM, _agreement_lock, ConfirmAgreementTermination(clock=clock, id_factory=id_factory)),
         CommandDefinition(ONBOARDING_CLOSEOUT, AGREEMENT_CLOSE, _agreement_lock, CloseoutOnboardingCase(clock=clock, id_factory=id_factory)),
     )
 

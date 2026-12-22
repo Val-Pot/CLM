@@ -12,6 +12,9 @@ from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
+    ONBOARDING_CASE_CREATE, ONBOARDING_CANDIDATE_LINK, ONBOARDING_AGREEMENT_LINK,
+    ONBOARDING_VERSION_SUBMIT, ONBOARDING_ACTIVATE,
+    ONBOARDING_TERMINATION_REQUEST, ONBOARDING_TERMINATION_CONFIRM, ONBOARDING_CLOSEOUT,
 )
 from tools.command_layer.core import ActorContext
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
@@ -102,6 +105,8 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
         work_item = str(uuid.UUID(bytes=self.fixture.work_item))
         work_item_two = str(uuid.UUID(bytes=self.fixture.work_item_two))
         obligation = str(uuid.UUID(bytes=self.fixture.obligation))
+        onboarding_case = str(uuid.UUID(bytes=uid(700)))
+        candidate = str(uuid.UUID(bytes=uid(701)))
         async with AsyncExitStack() as stack:
             founder = await stack.enter_async_context(self.client("founder"))
             executor = await stack.enter_async_context(self.client("executor"))
@@ -131,6 +136,17 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(result.is_error, f"{name}: {result.content}")
                 return result.structured_content
 
+            await call(founder, "clm.onboarding.case.create", {
+                "onboarding_case_id": onboarding_case,
+                "candidate_id": candidate,
+                "display_label": "Executor Candidate",
+                "contact_reference": "candidate-ref-001",
+                "expires_at": None,
+            })
+            await call(founder, "clm.onboarding.candidate.link_user", {
+                "candidate_id": candidate,
+                "user_id": str(uuid.UUID(bytes=self.fixture.executor_user)),
+            })
             await call(founder, "clm.agreement.create", {
                 "agreement_id": agreement, "agreement_type": "SERVICE",
             })
@@ -165,15 +181,22 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                 "allocation_unit_or_currency": None, "allocation_value_role": None,
                 "full_allocation_required": False, "rule_parameters": {},
             })
+            await call(founder, "clm.onboarding.case.link_agreement", {
+                "onboarding_case_id": onboarding_case, "agreement_id": agreement,
+            })
+            await call(founder, "clm.onboarding.case.submit_version", {
+                "onboarding_case_id": onboarding_case, "agreement_version_id": version,
+            })
             await call(founder, "clm.agreement.confirm_version", {
                 "agreement_id": agreement, "agreement_version_id": version,
             })
             await call(executor, "clm.agreement.confirm_version", {
                 "agreement_id": agreement, "agreement_version_id": version,
             })
-            await call(founder, "clm.agreement.publish_version", {
-                "agreement_id": agreement, "agreement_version_id": version,
+            handoff = await call(founder, "clm.onboarding.case.activate", {
+                "onboarding_case_id": onboarding_case,
             })
+            self.assertEqual(handoff["object_type"], "EXECUTION_HANDOFF")
             summary = await call(founder, "clm.agreement.get_summary", {"agreement_id": agreement}, query=True)
             self.assertEqual(summary["data"]["status"], "ACTIVE")
             self.assertEqual(summary["data"]["version_status"], "PUBLISHED")
@@ -285,9 +308,46 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all(item["status"] == "PAID"
                                 and item["founder_confirmed"] and item["executor_confirmed"]
                                 for item in settlements["settlements"]))
-            await call(founder, "clm.agreement.close", {"agreement_id": agreement})
+            await call(founder, "clm.onboarding.case.request_termination", {
+                "onboarding_case_id": onboarding_case,
+                "reason": "All agreed work and repayment obligations have been completed.",
+            })
+            await call(executor, "clm.onboarding.case.confirm_termination", {
+                "onboarding_case_id": onboarding_case,
+                "reason": "I confirm termination after full settlement.",
+            })
+            await call(founder, "clm.onboarding.case.closeout", {
+                "onboarding_case_id": onboarding_case,
+            })
             closed = await call(founder, "clm.agreement.get_summary", {"agreement_id": agreement}, query=True)
             self.assertEqual(closed["data"]["status"], "CLOSED")
+            candidate_row = self.fixture.db.execute(
+                "SELECT status,linked_user_id FROM project_candidates WHERE candidate_id=?",
+                (uid(701),),
+            ).fetchone()
+            self.assertEqual(candidate_row, ("LINKED", self.fixture.executor_user))
+            case_row = self.fixture.db.execute(
+                "SELECT status,agreement_id,current_version_id FROM onboarding_cases WHERE onboarding_case_id=?",
+                (uid(700),),
+            ).fetchone()
+            self.assertEqual(case_row, ("CLOSED", self.fixture.agreement, self.fixture.version))
+            handoff = self.fixture.db.execute(
+                """SELECT agreement_version_id,status FROM execution_handoffs
+                   WHERE onboarding_case_id=?""",
+                (uid(700),),
+            ).fetchone()
+            self.assertEqual(handoff, (self.fixture.version, "READY"))
+            event_types = tuple(row[0] for row in self.fixture.db.execute(
+                """SELECT event_type FROM onboarding_case_events
+                   WHERE onboarding_case_id=? ORDER BY occurred_at,onboarding_case_event_id""",
+                (uid(700),),
+            ).fetchall())
+            self.assertEqual(event_types, (
+                "CASE_CREATED", "CANDIDATE_LINKED_TO_USER", "AGREEMENT_LINKED",
+                "VERSION_SUBMITTED", "PARTY_ACCEPTED_VERSION",
+                "PARTY_ACCEPTED_VERSION", "ACTIVATED_AND_HANDED_OFF",
+                "TERMINATION_REQUESTED", "TERMINATION_CONFIRMED", "CLOSEOUT_COMPLETED",
+            ))
 
             # Independent reconciliation against persisted source records,
             # not only the public compensation read model.

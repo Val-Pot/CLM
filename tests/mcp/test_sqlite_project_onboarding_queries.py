@@ -166,5 +166,81 @@ class SQLiteProjectOnboardingQueryTests(unittest.TestCase):
         self.assertEqual(denied.exception.code, "FORBIDDEN")
 
 
+    def test_candidate_and_onboarding_case_read_models_are_project_scoped(self):
+        candidate_id, case_id = uid(900), uid(901)
+        self.fixture.db.execute(
+            """INSERT INTO project_candidates
+               (candidate_id,project_id,display_label,contact_reference,status,
+                linked_user_id,created_by_user_id,created_at,linked_at)
+               VALUES(?,?,?,'contact-ref','OPEN',NULL,?,?,NULL)""",
+            (candidate_id,self.project,"Candidate A",self.fixture.founder,self.fixture.current_time),
+        )
+        self.fixture.db.execute(
+            """INSERT INTO onboarding_cases
+               (onboarding_case_id,project_id,candidate_id,agreement_id,current_version_id,
+                status,expires_at,initiated_by_user_id,created_at,updated_at,terminal_reason)
+               VALUES(?,?,?,NULL,NULL,'NEGOTIATING',NULL,?,?,?,NULL)""",
+            (case_id,self.project,candidate_id,self.fixture.founder,
+             self.fixture.current_time,self.fixture.current_time),
+        )
+        self.fixture.db.execute(
+            """INSERT INTO onboarding_case_events
+               (onboarding_case_event_id,project_id,onboarding_case_id,from_status,to_status,
+                event_type,actor_user_id,occurred_at,reason,payload_json)
+               VALUES(?,?,?,'OPEN','NEGOTIATING','TERMS_DISCUSSION',?,?,NULL,'{}')""",
+            (uid(902),self.project,case_id,self.fixture.founder,self.fixture.current_time),
+        )
+        self.fixture.db.commit()
+        candidates = self.queries.handle(
+            self.request(SQLiteProjectOnboardingQueries.CANDIDATE_LIST), self.founder,
+        )
+        self.assertEqual(candidates.data["items"][0]["candidate_id"], candidate_id.hex())
+        cases = self.queries.handle(
+            self.request(SQLiteProjectOnboardingQueries.CASE_LIST, {"status":"NEGOTIATING"}),
+            self.founder,
+        )
+        self.assertEqual(cases.data["items"][0]["onboarding_case_id"], case_id.hex())
+        detail = self.queries.handle(
+            self.request(SQLiteProjectOnboardingQueries.CASE_GET, {
+                "onboarding_case_id": str(uuid.UUID(bytes=case_id)),
+            }), self.founder,
+        )
+        self.assertEqual(detail.data["case"]["events"][0]["event_type"], "TERMS_DISCUSSION")
+
+    def test_agreement_read_model_returns_versions_and_party_roles(self):
+        agreement_id, version_id = uid(910), uid(911)
+        self.fixture.db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'ACTIVE',?,?)""",
+            (agreement_id,self.project,"SERVICE",self.fixture.current_time,self.fixture.founder),
+        )
+        self.fixture.db.execute(
+            """INSERT INTO agreement_parties
+               (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
+               VALUES(?,?,?,?,'FOUNDER')""",
+            (uid(912),self.project,agreement_id,self.fixture.founder_participant),
+        )
+        self.fixture.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+                raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'ACTIVE','2026-12-21',NULL,'Terms','{}',?,?)""",
+            (version_id,agreement_id,self.fixture.current_time,self.fixture.founder),
+        )
+        self.fixture.db.commit()
+        listed = self.queries.handle(
+            self.request(SQLiteProjectOnboardingQueries.AGREEMENT_LIST), self.founder,
+        )
+        self.assertEqual(listed.data["items"][0]["agreement_id"], agreement_id.hex())
+        detail = self.queries.handle(
+            self.request(SQLiteProjectOnboardingQueries.AGREEMENT_GET, {
+                "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+            }), self.founder,
+        )
+        self.assertEqual(detail.data["agreement"]["versions"][0]["version_no"], 1)
+        self.assertEqual(detail.data["agreement"]["parties"][0]["party_role"], "FOUNDER")
+
+
 if __name__ == "__main__":
     unittest.main()

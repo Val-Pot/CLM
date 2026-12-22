@@ -155,6 +155,88 @@
       "roles": {
         "FOUNDER": "EXPLICIT"
       }
+    },
+    "onboarding.case.create": {
+      "permission_code": "agreement.create",
+      "roles": {
+        "FOUNDER": "AUTO",
+        "PROJECT_MANAGER": "EXPLICIT"
+      }
+    },
+    "onboarding.candidate.link_user": {
+      "permission_code": "agreement.edit_draft",
+      "roles": {
+        "FOUNDER": "AUTO",
+        "PROJECT_MANAGER": "EXPLICIT"
+      }
+    },
+    "onboarding.case.link_agreement": {
+      "permission_code": "agreement.edit_draft",
+      "roles": {
+        "FOUNDER": "AUTO",
+        "PROJECT_MANAGER": "EXPLICIT"
+      }
+    },
+    "onboarding.case.submit_version": {
+      "permission_code": "agreement.edit_draft",
+      "roles": {
+        "FOUNDER": "AUTO",
+        "PROJECT_MANAGER": "EXPLICIT"
+      }
+    },
+    "onboarding.case.activate": {
+      "permission_code": "agreement.version.publish",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "onboarding.case.withdraw": {
+      "permission_code": "agreement.version.confirm",
+      "roles": {
+        "FOUNDER": "EXPLICIT",
+        "CONTRIBUTOR": "EXPLICIT"
+      }
+    },
+    "onboarding.case.expire": {
+      "permission_code": "agreement.edit_draft",
+      "roles": {
+        "FOUNDER": "AUTO",
+        "PROJECT_MANAGER": "EXPLICIT"
+      }
+    },
+    "onboarding.case.reject": {
+      "permission_code": "agreement.edit_draft",
+      "roles": {
+        "FOUNDER": "AUTO",
+        "PROJECT_MANAGER": "EXPLICIT"
+      }
+    },
+    "onboarding.case.cancel": {
+      "permission_code": "agreement.edit_draft",
+      "roles": {
+        "FOUNDER": "AUTO",
+        "PROJECT_MANAGER": "EXPLICIT"
+      }
+    },
+    "onboarding.case.request_termination": {
+      "permission_code": "agreement.version.confirm",
+      "roles": {
+        "FOUNDER": "EXPLICIT",
+        "CONTRIBUTOR": "EXPLICIT"
+      }
+    },
+    "onboarding.case.confirm_termination": {
+      "permission_code": "agreement.version.confirm",
+      "roles": {
+        "FOUNDER": "EXPLICIT",
+        "CONTRIBUTOR": "EXPLICIT"
+      }
+    },
+    "onboarding.case.closeout": {
+      "permission_code": "agreement.close",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
     }
   },
   "query_permissions": {
