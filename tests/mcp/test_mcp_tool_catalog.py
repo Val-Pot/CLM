@@ -14,7 +14,7 @@ class MCPToolCatalogTests(unittest.TestCase):
         cls.catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
         cls.inventory = json.loads(INVENTORY.read_text(encoding="utf-8"))
 
-    def test_catalog_covers_exactly_the_24_registered_ci_operations(self):
+    def test_catalog_covers_exactly_the_28_registered_ci_operations(self):
         expected = {}
         for surface in self.inventory["application_surfaces"]:
             for operation in surface["commands"]:
@@ -38,8 +38,8 @@ class MCPToolCatalogTests(unittest.TestCase):
         }
         self.assertEqual(actual, expected)
         self.assertEqual(self.catalog["counts"]["operations"], 28)
-        self.assertEqual(self.catalog["counts"]["commands"], 14)
-        self.assertEqual(self.catalog["counts"]["queries"], 10)
+        self.assertEqual(self.catalog["counts"]["commands"], 15)
+        self.assertEqual(self.catalog["counts"]["queries"], 13)
 
     def test_tool_names_are_unique_and_fixed(self):
         names = [item["tool_name"] for item in self.catalog["operations"]]
