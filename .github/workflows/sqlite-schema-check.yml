@@ -24,11 +24,13 @@ on:
       - 'tests/command_layer_core_test.py'
       - 'tests/command_layer_persistence_contract_test.py'
       - 'tests/command_layer_repository_contract_test.py'
+      - 'tests/lifecycle_queries_contract_test.py'
       - 'tests/sqlite_lifecycle_repository_adapter_contract_test.py'
       - 'tests/contribution_review_command_contract_test.py'
       - 'tests/contribution_recognition_command_contract_test.py'
       - 'tests/ledger_posting_correction_contract_test.py'
       - 'tests/command_layer_query_contract_test.py'
+      - 'tests/lifecycle_queries_contract_test.py'
       - 'tests/command_query_boundary_contract_test.py'
       - 'tests/command_layer_adapter_boundary_test.py'
       - 'tests/project_decision_command_query_contract_test.py'
@@ -166,6 +168,8 @@ jobs:
         run: PYTHONPATH=. python3 tests/command_layer_repository_contract_test.py -v
       - name: Run Command Layer Query contract tests
         run: PYTHONPATH=. python3 tests/command_layer_query_contract_test.py -v
+      - name: Run lifecycle query read-model isolation contracts
+        run: PYTHONPATH=. python3 -m unittest tests.lifecycle_queries_contract_test -v
       - name: Run Command and Query boundary contract tests
         run: PYTHONPATH=. python3 tests/command_query_boundary_contract_test.py -v
       - name: Run Web and MCP adapter boundary fixtures
