@@ -53,6 +53,10 @@ The inventory includes three separate CI composition surfaces: Contribution life
 - `tests/evidence_registration_contract_test.py` (foreign Project upload)
 - `tests/ledger_posting_correction_contract_test.py` (foreign LedgerEntry correction)
 
+## Additional authenticated MCP object-boundary coverage
+
+The authenticated MCP/real-SQLite suite also exercises foreign Project-B identifiers for AgreementParty addition, Agreement draft version creation, and MeasurementEvidence attachment while the caller is an active, authorized Project-A Founder. The tests assert denial and unchanged Agreement, MeasurementEvidence-link, and audit row counts. Together with the existing Measurement/Review test, this gives direct MCP object-boundary evidence for Agreement, ContributionInput, MeasurementRecord, Verification, Acceptance, and review-process query paths. Other command families retain their domain-level contract tests; they are not represented as having full MCP object-level coverage.
+
 ## Remaining work
 
 All 26 registered CI operations have an explicit isolation entry or authorization-gate rationale. The new Measurement and Review operations have targeted authenticated MCP cross-Project object coverage. All 14 client-callable MCP CommandEndpoint routes now have authenticated denial-before-handler checks when grants are absent. All 11 MCP QueryEndpoint routes have authenticated denial-before-handler checks for foreign Project requests and inactive membership. This does not mean the full per-operation negative matrix is complete: object-level cross-Project and output-visibility integration checks remain incomplete across the entire command and query catalogue. The matrix remains SQLite CI evidence, not production MCP transport or deployment isolation.

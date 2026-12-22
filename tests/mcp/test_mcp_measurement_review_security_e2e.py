@@ -115,6 +115,62 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+    async def test_foreign_agreement_and_measurement_objects_are_rejected_over_authenticated_mcp(self):
+        f = self.fixture
+        f.contribution_grants.update({
+            "agreement.edit_draft",
+            "measurement.evidence.attach",
+        })
+        foreign_measurement = uid(407)
+        f.contribution_db.execute(
+            """INSERT INTO measurement_records
+               (measurement_record_id,project_id,contribution_input_id,method_version_id,
+                measured_value,unit,measured_at,recorded_at,status,created_by_user_id)
+               VALUES(?,?,?,?,?,'UNIT',?,?,'RECORDED',?)""",
+            (foreign_measurement, f.contribution_other_project, self.foreign_input,
+             f.measurement_method_version, "5.0000", NOW, NOW, self.foreign_user),
+        )
+        f.contribution_db.commit()
+
+        before = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("agreement_parties", "agreement_versions",
+                          "measurement_evidence", "audit_events")
+        }
+        async with f.client() as client:
+            calls = (
+                ("agreement.party.add", {
+                    "agreement_id": uuid_text(self.foreign_agreement),
+                    "agreement_party_id": uuid_text(uid(408)),
+                    "project_participant_id": uuid_text(self.foreign_participant),
+                    "party_role": "EXECUTOR",
+                }),
+                ("agreement.version.create_draft", {
+                    "agreement_id": uuid_text(self.foreign_agreement),
+                    "agreement_version_id": uuid_text(uid(409)),
+                    "valid_from": "2026-12-21", "valid_to": None,
+                    "raw_agreed_text": "Must not be visible from Project A",
+                    "parameterized_agreed_text": "{}", "change_reason": None,
+                }),
+                ("measurement.evidence.attach", {
+                    "measurement_record_id": uuid_text(foreign_measurement),
+                    "evidence_id": uuid_text(f.measurement_evidence),
+                    "relation_description": "Foreign measurement must be rejected",
+                }),
+            )
+            for operation, payload in calls:
+                result = await f.call(client, operation, payload)
+                self.assertTrue(result.is_error, operation)
+
+        after = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in before
+        }
+        self.assertEqual(after, before)
+
+
+
+
     async def test_all_14_client_callable_mcp_commands_deny_before_handlers_without_grants(self):
         f = self.fixture
         f.contribution_grants.clear()
