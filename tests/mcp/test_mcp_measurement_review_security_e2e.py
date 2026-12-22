@@ -23,6 +23,7 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
         self.foreign_participant = uid(402)
         self.foreign_agreement = uid(403)
         self.foreign_version = uid(404)
+        self.foreign_party = uid(413)
         self.foreign_rule = uid(405)
         self.foreign_input = uid(406)
 
@@ -41,6 +42,13 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
                VALUES(?,?,'COLLABORATION','ACTIVE',?,?)""",
             (self.foreign_agreement, f.contribution_other_project, NOW, self.foreign_user),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO agreement_parties
+               (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
+               VALUES(?,?,?,?,?)""",
+            (self.foreign_party, f.contribution_other_project,
+             self.foreign_agreement, self.foreign_participant, "CONTRIBUTOR"),
         )
         f.contribution_db.execute(
             """INSERT INTO agreement_versions
@@ -235,7 +243,7 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                 }),
                 ("agreement.party.remove", {
                     "agreement_id": uuid_text(self.foreign_agreement),
-                    "agreement_party_id": uuid_text(uid(412)),
+                    "agreement_party_id": uuid_text(self.foreign_party),
                 }),
             )
             for operation, payload in calls:
