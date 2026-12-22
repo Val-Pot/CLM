@@ -2,7 +2,7 @@
 
 **Status:** DESIGN_APPROVED — decisions D1–D12 approved by project owner  
 **Date:** 2026-12-22  
-**Target baseline:** `main` at `9558bcc6470d28d299bafb8ce05f60e964f9f50f`  
+**Target baseline:** `main` after PR #57 at `eb7d2e52149fbccf3a5e5df0c978ce92785fbaa9`  
 **Database scope:** SQLite only  
 **Purpose:** Define the complete business lifecycle from candidate intake through agreement activation, amendment and termination before implementation.
 
@@ -30,17 +30,18 @@ Out of scope:
 - production identity-provider provisioning;
 - MySQL DDL, migrations or engine tests.
 
-## 2. Existing baseline and integration warning
+## 2. Existing baseline and integration status
 
-The current `main` head is the target baseline for this design. The SQLite invitation/claim lifecycle, onboarding read models and resilience E2E work represented by PRs #52–#55 were merged into their stacked feature lineage, not into `main`. The compare against `main` shows that the corresponding commits are not ancestors of `main`.
+The approved implementation baseline is current `main` after PR #57:
+`eb7d2e52149fbccf3a5e5df0c978ce92785fbaa9`.
 
-Therefore:
-1. Do not assume those PR implementations are available to code on `main`.
-2. Treat their documented behavior and CI results as evidence from their feature lineage, not as integrated `main` functionality.
-3. Before implementation, reconcile that lineage with current `main` as a separate integration gate. Do not blindly merge a large stacked history or overwrite newer main changes.
-4. This document is a design proposal; it does not claim the full onboarding lifecycle is implemented.
+PRs #52–#55 were developed as a stacked feature lineage and their final SQLite onboarding functionality was selectively integrated into `main` through PR #57. The old stacked branch history is not an ancestor of current `main`; this is intentional. Do not merge that divergent history or replay its full commit sequence.
 
-The existing provider-neutral identity boundary remains an application seam. Its CI test doubles do not establish production token verification or production identity assurance.
+The current `main` already contains the governed Project invitation/claim lifecycle, identity mapping boundary, onboarding read models, lifecycle E2E coverage, and SQLite failure/concurrency tests. The corresponding Python Command Layer CI and SQLite schema validation passed on the integration head. These are the reusable onboarding/identity foundations for this Agreement lifecycle implementation.
+
+The remaining work in this design is the contractual lifecycle: OnboardingCase-to-Agreement linkage, immutable proposed versions, explicit bilateral acceptance, atomic activation and execution handoff, amendment, termination, and closeout. This document does not claim those contractual lifecycle capabilities are already implemented.
+
+The provider-neutral identity boundary remains an application seam. CI test doubles do not establish production token verification or production identity assurance.
 
 ## 3. Domain concepts
 
@@ -388,7 +389,7 @@ The following invariants are approved as binding implementation constraints:
 
 ## 16. Implementation sequence
 
-1. **Integration baseline:** reconcile the #52–#55 feature lineage with current `main`; preserve newer main changes and rerun both SQLite workflows.
+1. **Integration baseline:** reuse the onboarding/identity implementation already integrated by PR #57; do not replay the divergent #52–#55 branch history. Verify current-main tests before extending it.
 2. **Domain contract:** freeze state machines, party model, version semantics, acceptance and termination rules.
 3. **ACL and command/query contracts:** define exact operation schemas and approved permission tuples; keep production MCP allow-lists empty.
 4. **SQLite persistence/application:** implement repository ports, transactional lifecycle commands, read models, audit and idempotency.
