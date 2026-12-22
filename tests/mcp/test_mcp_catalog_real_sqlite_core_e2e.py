@@ -522,7 +522,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 contribution_type_id,input_kind,description,occurred_at,submitted_at,submitted_by_user_id,
                 status,parameters_json)
                VALUES(?,?,?,?,?,'WORK','MCP full process E2E',NULL,?,?,'SUBMITTED','{}')""",
-            (input_id, PROJECT_ID, self.contribution_actor_pp, rule_id, self.contribution_type, NOW, ACTOR_ID),
+            (input_id, PROJECT_ID, self.owner_pp, rule_id, self.contribution_type, NOW, self.owner_user),
         )
         self.contribution_db.execute(
             """INSERT INTO contribution_input_profile_assignments
