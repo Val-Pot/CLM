@@ -132,8 +132,8 @@ class ConfirmAgreementVersion:
         version_id = _id(payload, "agreement_version_id")
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
-        if version[0] != "DRAFT" or version[1] != "DRAFT":
-            raise CommandError("DOMAIN_INVARIANT", "only a draft AgreementVersion can be confirmed")
+        if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
+            raise CommandError("DOMAIN_INVARIANT", "only a current draft AgreementVersion can be confirmed")
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         existing = repositories.agreements.get_version_confirmation(version_id, party[0])
         if existing is not None:
@@ -158,7 +158,7 @@ class PublishAgreementVersion:
         version_id = _id(payload, "agreement_version_id")
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
-        if version[0] != "DRAFT" or version[1] != "DRAFT":
+        if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only the current draft AgreementVersion can be published")
         publisher = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if publisher[1] != "FOUNDER":
