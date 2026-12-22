@@ -615,7 +615,7 @@ OPERATION_SURFACES = {
         "acceptance.decide", "contribution.recognize", "valuation.create",
         "evidence.attach_own", "evidence.upload.register",
         "measurement.evidence.attach", "ledger.adjust",
-        "contribution_input.list_own", "contribution_input.list_project",
+        "contribution_input.review_process", "contribution_input.list_own", "contribution_input.list_project",
         "review.list_project", "measurement.list_project",
         "contribution.list_project", "ledger.list_own", "ledger.list_project",
         "ledger.balance_own", "ledger.balance_project",
