@@ -8,6 +8,7 @@ sys.path.insert(0, str(ROOT / "tools/command_layer"))
 
 from tools.command_layer.core import CommandError
 from tools.command_layer.delegation_policy import DelegationPolicy, DelegationRequest
+from tools.command_layer.economic_acl import load_economic_acl_manifest
 
 NOW = "2026-12-19T12:00:00.000000Z"
 START = "2026-12-19T12:00:00.000000Z"
@@ -22,8 +23,9 @@ OBJECT_B = bytes.fromhex("018f0000000070008000000000000005")
 class DelegationPolicyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        manifest = json.loads(
-            (ROOT / "config/acl/acl-manifest.v1.json").read_text(encoding="utf-8")
+        manifest = load_economic_acl_manifest(
+            ROOT / "config/acl/acl-manifest.v1.json",
+            ROOT / "config/acl/economic-application-acl-extension.v1.json",
         )
         cls.policy = DelegationPolicy(manifest)
 
@@ -46,7 +48,7 @@ class DelegationPolicyTests(unittest.TestCase):
             self.policy.validate(request, now=NOW)
         self.assertEqual(caught.exception.code, code)
 
-    def test_manifest_allows_only_contribution_input_create_for_other(self):
+    def test_manifest_allows_only_explicit_narrow_delegation_permissions(self):
         self.assertEqual(
             self.policy._transferable,
             frozenset({"contribution_input.create_for_other"}),
