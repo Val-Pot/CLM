@@ -67,6 +67,13 @@ class AgreementDraftApplicationTests(unittest.TestCase):
                    VALUES(?,?,?,?,?,NULL)""",
                 (pp_id, project_id, user_id, "ACTIVE", NOW),
             )
+        founder_role_id, founder_assignment_id = uid(50), uid(51)
+        self.db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'FOUNDER','Founder')",
+                        (founder_role_id,))
+        self.db.execute("""INSERT INTO project_role_assignments
+            (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+            VALUES(?,?,?,?,NULL,?)""",
+            (founder_assignment_id,self.actor_pp,founder_role_id,NOW,self.actor_id))
         self.db.commit()
         self.actor = ActorContext(self.actor_id)
         self.grants = {self.actor_id: {AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT}}
