@@ -50,7 +50,7 @@ Parent visibility is rechecked after Project-level query authorization. The quer
 
 ## Verification
 
-The SQLite E2E test executes the complete sequence:
+The SQLite application E2E test executes the complete sequence. The official MCP SDK E2E test `tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py` also traverses the authenticated Streamable HTTP boundary, fixed MCP tool catalogue, unified Core endpoints and real SQLite repositories for the complete sequence:
 1. missing measurement blocks verification;
 2. recording the required measurement advances the process;
 3. positive verification advances it to acceptance;
@@ -59,4 +59,4 @@ The SQLite E2E test executes the complete sequence:
 6. verification supersession after acceptance is rejected;
 7. historical records remain current when blocked operations fail.
 
-No MySQL DDL, migrations, MySQL tests, or production MCP publication are included.
+The MCP adapter remains CI-only. No production MCP tool is published or approved. No MySQL DDL, migrations, or MySQL tests are included.

@@ -72,6 +72,8 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.contract_lifecycle_application_e2e_test -v
       - name: Validate authenticated identity through real SQLite Core Command and Query endpoints
         run: PYTHONPATH=. python -m unittest tests.mcp.test_mcp_application_composition -v
+      - name: Validate Measurement and Review lifecycle through authenticated MCP and real SQLite Core
+        run: PYTHONPATH=. python -m unittest tests.mcp.test_mcp_catalog_real_sqlite_core_e2e -v
       - name: Validate MCP authentication spoofing guardrails
         run: PYTHONPATH=. python -m unittest tests.mcp.test_mcp_auth_spoofing tests.mcp.test_mcp_auth_boundary -v
       - name: Validate SQLite identity mapping resolver
