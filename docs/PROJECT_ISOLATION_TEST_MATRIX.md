@@ -21,7 +21,7 @@ The table also retains several supplemental application read paths that are not 
 | `measurement.record` | An actor with Project-A `measurement.create` cannot target a Project-B ContributionInput, foreign supersession target, or a Project-A Input referencing a persisted Project-B AgreementContributionRule | Tested (MCP) |
 | `ledger.adjust` | Core contract rejects foreign LedgerEntry identifiers; authenticated MCP E2E now attempts a foreign LedgerEntry under Project-A grants and asserts no correction or audit side effects | Tested (Core + MCP) |
 | `contribution_input.list_own` | Foreign Project request denied by query access; own visibility is actor-scoped | Tested |
-| `contribution_input.list_project` | Foreign Project request denied by query access | Tested |
+| `contribution_input.list_project` | Foreign Project request denied by query access; each returned Input's participant must resolve to the same Project | Tested (query contract) |
 | `review.list_project` | Foreign-project verification and acceptance rows excluded from returned model | Tested |
 | `contribution_input.review_process` | An actor with Project-A review visibility cannot read a Project-B Input or a Project-A Input whose persisted AgreementContributionRule belongs to Project B | Tested |
 | `review.list_project` | A persisted Verification/Acceptance reviewer participant and reviewer user must both belong to the same Project as the referenced Input | Tested (MCP) |

@@ -207,6 +207,30 @@ class ContributionInputQueryContractTests(unittest.TestCase):
         self.assertNotIn("uri_or_storage_key", str(items))
         self.assertNotIn("private://internal", str(items))
 
+    def test_project_query_rejects_foreign_participant_reference_on_input(self):
+        other_project, foreign_participant = uid(50), uid(51)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (other_project,self.workspace,"Foreign participant project","ACTIVE",NOW),
+        )
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            (foreign_participant,other_project,self.user_b,NOW),
+        )
+        self.db.execute(
+            "UPDATE contribution_inputs SET project_participant_id=? WHERE contribution_input_id=?",
+            (foreign_participant,self.input_b),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError) as failure:
+            self.dispatcher.dispatch(
+                QueryRequest("contribution_input.list_project",self.project,{}),
+                self.actor_a,
+            )
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+
     def test_own_query_does_not_allow_actor_or_participant_filter_override(self):
         with self.assertRaises(CommandError) as failure:
             self.dispatcher.dispatch(

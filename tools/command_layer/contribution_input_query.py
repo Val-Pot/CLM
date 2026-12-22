@@ -14,6 +14,12 @@ def _read_inputs(repositories, project_id, *, actor_user_id=None):
         if participant is None:
             raise CommandError("FORBIDDEN", "active own ProjectParticipant is required")
         rows = repositories.contribution_inputs.list_own_inputs(project_id, participant[0], {})
+    for row in rows:
+        if row[9] != project_id or row[10] != row[1]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionInput participant must belong to the same Project",
+            )
     input_ids = tuple(row[0] for row in rows)
     evidence_by_input, values_by_input = {}, {}
     for row in repositories.evidence.list_evidence_for_input(project_id, input_ids):
