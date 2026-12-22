@@ -121,6 +121,9 @@ class FakeQueryEndpoint:
         name = request.query_name
         if name == "contribution_input.review_process":
             return ReadModel({
+                "internal_actor_user_id": ALICE_ID,
+                "storage_key": "PRIVATE_STORAGE_SENTINEL",
+                "permission_code": "PRIVATE_PERMISSION_SENTINEL",
                 "contribution_input_id": INPUT_ID, "input_status": "SUBMITTED",
                 "agreement_contribution_rule_id": DECISION_ID, "measurement_required": True,
                 "acceptance_required": True, "required_method_version_id": PARTICIPANT_ID,
@@ -138,17 +141,22 @@ class FakeQueryEndpoint:
             key = "balances" if name.startswith("ledger.balance") else (
                 "entries" if name.startswith("ledger.list") else "items"
             )
-            return ReadModel({key: ()})
+            return ReadModel({key: (), "internal_actor_user_id": ALICE_ID, "storage_key": "PRIVATE_STORAGE_SENTINEL", "permission_code": "PRIVATE_PERMISSION_SENTINEL"})
         if name == "review.list_project":
-            return ReadModel({"verification_records": (), "acceptances": ()})
+            return ReadModel({"verification_records": (), "acceptances": (), "internal_actor_user_id": ALICE_ID, "storage_key": "PRIVATE_STORAGE_SENTINEL", "permission_code": "PRIVATE_PERMISSION_SENTINEL"})
         if name == "project.decision.list":
             return ReadModel({
+                "internal_actor_user_id": ALICE_ID,
+                "storage_key": "PRIVATE_STORAGE_SENTINEL",
+                "permission_code": "PRIVATE_PERMISSION_SENTINEL",
                 "items": ({
                     "id": DECISION_ID,
                     "title": "Fixture decision",
                     "decision_text": "A bounded test decision",
                     "rationale": None,
                     "recorded_by_user_id": ALICE_ID,
+                    "storage_key": "NESTED_PRIVATE_STORAGE_SENTINEL",
+                    "internal_acl_snapshot": {"permission_code": "NESTED_PRIVATE_PERMISSION_SENTINEL"},
                     "recorded_at": "2026-12-21T09:00:00.000000Z",
                     "status": "RECORDED",
                     "supersedes_decision_id": None,
@@ -360,6 +368,42 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                 recorded = [call for call, actor in self.query_endpoints[surface].calls
                             if call.query_name == operation and actor == ActorContext(ALICE_ID)]
             self.assertEqual(len(recorded), 1, operation)
+
+    async def test_every_query_route_projects_only_approved_public_fields(self):
+        query_names = [
+            name for name, endpoint in OPERATION_ENDPOINTS.items()
+            if endpoint == "QueryEndpoint"
+        ]
+        async with self.app.router.lifespan_context(self.app):
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=self.app),
+                base_url="http://127.0.0.1:8765",
+                headers={"Authorization": "Bearer alice"},
+            ) as http_client:
+                transport = streamable_http_client(
+                    "http://127.0.0.1:8765/mcp", http_client=http_client,
+                )
+                async with Client(transport) as client:
+                    for operation in query_names:
+                        filters = (
+                            {"contribution_input_id": str(uuid.UUID(bytes=INPUT_ID))}
+                            if operation == "contribution_input.review_process" else {}
+                        )
+                        result = await client.call_tool(
+                            "clm." + operation,
+                            {"project_id": PROJECT_ID, "filters": filters},
+                        )
+                        self.assertFalse(result.is_error, operation)
+                        rendered = str(result.structured_content)
+                        for sentinel in (
+                            "internal_actor_user_id", "storage_key",
+                            "permission_code", "PRIVATE_STORAGE_SENTINEL",
+                            "PRIVATE_PERMISSION_SENTINEL",
+                            "NESTED_PRIVATE_STORAGE_SENTINEL",
+                            "NESTED_PRIVATE_PERMISSION_SENTINEL",
+                        ):
+                            self.assertNotIn(sentinel, rendered, operation)
+        self.assertEqual(len(query_names), 11)
 
     async def test_client_cannot_override_actor_or_add_query_filters(self):
         async with self.app.router.lifespan_context(self.app):
