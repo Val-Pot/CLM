@@ -2107,8 +2107,8 @@ CREATE TABLE IF NOT EXISTS project_candidates (
   FOREIGN KEY(project_id) REFERENCES projects(project_id),
   FOREIGN KEY(linked_user_id) REFERENCES users(user_id),
   FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
-  CHECK((status='LINKED' AND linked_user_id IS NOT NULL AND linked_at IS NOT NULL)
-     OR (status<>'LINKED' AND linked_user_id IS NULL AND linked_at IS NULL))
+  CHECK((status IN ('LINKED','WITHDRAWN') AND linked_user_id IS NOT NULL AND linked_at IS NOT NULL)
+     OR (status IN ('OPEN','REJECTED') AND linked_user_id IS NULL AND linked_at IS NULL))
 );
 
 CREATE TABLE IF NOT EXISTS onboarding_cases (
