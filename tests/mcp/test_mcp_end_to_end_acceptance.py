@@ -356,7 +356,7 @@ class MCPProductionCatalogAcceptanceTests(unittest.TestCase):
             (ROOT / "docs" / "mcp_tool_catalog.v1.json").read_text(encoding="utf-8")
         )
         self.assertEqual(catalog["counts"]["operations"], 28)
-        self.assertEqual(catalog["counts"]["blocked"], 24)
+        self.assertEqual(catalog["counts"]["blocked"], 28)
         self.assertEqual(catalog["counts"]["approved"], 0)
         self.assertEqual(catalog["policy"]["production_mcp_allowlist"], [])
         self.assertTrue(
