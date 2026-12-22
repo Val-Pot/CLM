@@ -119,6 +119,14 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
                 ("project.role.assign", "PROJECT_ADMIN", "AUTO"),
                 ("project.view", "FOUNDER", "AUTO"),
                 ("project.view", "PROJECT_ADMIN", "AUTO"),
+                ("project.process_profile.manage", "FOUNDER", "AUTO"),
+                ("project.process_profile.manage", "PROJECT_MANAGER", "EXPLICIT"),
+                ("project.process_profile.view", "FOUNDER", "AUTO"),
+                ("project.process_profile.view", "PROJECT_MANAGER", "EXPLICIT"),
+                ("project.process_profile.view", "PROJECT_ADMIN", "EXPLICIT"),
+                ("project.process_profile.view", "CONTRIBUTOR", "EXPLICIT"),
+                ("project.process_profile.view", "REVIEWER", "EXPLICIT"),
+                ("project.process_profile.view", "OBSERVER", "EXPLICIT"),
             },
         )
 
