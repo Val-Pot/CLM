@@ -1060,35 +1060,23 @@ class ActivateOnboardingCase:
         if case[2] is None or case[3] is None:
             raise CommandError("DOMAIN_INVARIANT", "OnboardingCase has no AgreementVersion")
         if case[4] == "ACTIVATED":
-            existing = context.unit_of_work.execute(
-                "SELECT execution_handoff_id FROM execution_handoffs WHERE onboarding_case_id=? AND agreement_version_id=?",
-                (case_id, case[3]),
-            ).fetchone()
+            existing = context.repositories.onboarding.get_execution_handoff(case_id, case[3])
             if existing is not None:
                 return ContractMutation(ONBOARDING_ACTIVATE, "EXECUTION_HANDOFF", existing[0], case[2])
         if case[4] not in {"AWAITING_ACCEPTANCE", "ACTIVATION_READY"}:
             raise CommandError("DOMAIN_INVARIANT", "OnboardingCase is not awaiting activation")
-        candidate = context.unit_of_work.execute(
-            "SELECT linked_user_id,status FROM project_candidates WHERE project_id=? AND candidate_id=?",
-            (context.project_id, case[1]),
-        ).fetchone()
+        candidate = context.repositories.onboarding.get_candidate(context.project_id, case[1])
         if candidate is None or candidate[0] is None or candidate[1] != "LINKED":
             raise CommandError("DOMAIN_INVARIANT", "Candidate must be explicitly linked to an internal User")
-        executor = context.unit_of_work.execute(
-            """SELECT pp.user_id FROM agreement_parties ap
-               JOIN project_participants pp ON pp.project_id=ap.project_id
-                 AND pp.project_participant_id=ap.project_participant_id
-               WHERE ap.project_id=? AND ap.agreement_id=? AND ap.party_role='EXECUTOR'""",
-            (context.project_id, case[2]),
-        ).fetchall()
-        total_parties = context.unit_of_work.execute(
-            "SELECT COUNT(*) FROM agreement_parties WHERE project_id=? AND agreement_id=?",
-            (context.project_id, case[2]),
-        ).fetchone()[0]
-        founders = context.unit_of_work.execute(
-            "SELECT COUNT(*) FROM agreement_parties WHERE project_id=? AND agreement_id=? AND party_role='FOUNDER'",
-            (context.project_id, case[2]),
-        ).fetchone()[0]
+        executor = context.repositories.onboarding.list_executor_user_ids(
+            context.project_id, case[2],
+        )
+        total_parties = context.repositories.onboarding.count_agreement_parties(
+            context.project_id, case[2],
+        )
+        founders = context.repositories.onboarding.count_agreement_parties_by_role(
+            context.project_id, case[2], "FOUNDER",
+        )
         if total_parties != 2 or founders != 1 or len(executor) != 1 or executor[0][0] != candidate[0]:
             raise CommandError("DOMAIN_INVARIANT", "activation requires exactly one Founder and one Executor matching the linked Candidate User")
         version = _agreement_version(context.repositories, context.project_id, case[2], case[3])
@@ -1100,17 +1088,14 @@ class ActivateOnboardingCase:
         )
         handoff_id = self.id_factory()
         now = self.clock()
-        context.unit_of_work.execute(
-            """INSERT INTO execution_handoffs
-               (execution_handoff_id,project_id,onboarding_case_id,agreement_id,
-                agreement_version_id,status,created_at,created_by_user_id)
-               VALUES(?,?,?,?,?,'READY',?,?)""",
-            (handoff_id, context.project_id, case_id, case[2], case[3], now, context.actor.actor_user_id),
-        )
-        context.unit_of_work.execute(
-            """UPDATE onboarding_cases SET status='ACTIVATED',updated_at=?
-               WHERE project_id=? AND onboarding_case_id=? AND status IN ('AWAITING_ACCEPTANCE','ACTIVATION_READY')""",
-            (now, context.project_id, case_id),
+        context.repositories.onboarding.create_execution_handoff({
+            "id": handoff_id, "project_id": context.project_id,
+            "case_id": case_id, "agreement_id": case[2],
+            "version_id": case[3], "created_at": now,
+            "created_by_user_id": context.actor.actor_user_id,
+        })
+        context.repositories.onboarding.set_case_status(
+            context.project_id, case_id, case[4], "ACTIVATED", now,
         )
         _case_event(context, case_id=case_id, from_status=case[4], to_status="ACTIVATED",
                     event_type="ACTIVATED_AND_HANDED_OFF", event_id_factory=self.id_factory,
