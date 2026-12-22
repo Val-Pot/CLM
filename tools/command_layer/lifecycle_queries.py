@@ -102,8 +102,16 @@ def read_project_contributions(repo, actor, project_id, filters):
     ids = tuple(row[0] for row in contributions)
     source_rows = repo.contributions.list_sources(project_id, ids)
     valuation_rows = repo.valuations.list_contribution_valuations(project_id, ids)
+    contribution_context = {row[0]: (row[1], row[2]) for row in contributions}
     sources_by_contribution, valuations_by_contribution = {}, {}
     for r in source_rows:
+        expected_participant_type = contribution_context.get(r[1])
+        if (r[8] != project_id or expected_participant_type is None
+                or (r[9], r[10]) != expected_participant_type):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionSource Input must match its Contribution Project, participant and type",
+            )
         sources_by_contribution.setdefault(r[1], []).append({
             "contribution_input_id": _hex(r[2]),
             "contribution_input_value_id": _hex(r[3]),

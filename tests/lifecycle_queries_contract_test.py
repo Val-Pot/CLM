@@ -2,6 +2,7 @@ import sqlite3
 import unittest
 from types import SimpleNamespace
 
+from tools.command_layer.core import CommandError
 from tools.command_layer.lifecycle_queries import (
     read_project_review_records, read_project_measurements,
     read_project_contributions, read_own_ledger_entries,
@@ -56,8 +57,10 @@ class Repo:
         marks=",".join("?" for _ in contribution_ids)
         return tuple(self.connection.execute(
             f"""SELECT cs.contribution_source_id,cs.contribution_id,cs.contribution_input_id,cs.contribution_input_value_id,
-                       cs.allocated_value,cs.unit,cs.source_role,cs.shared_result_allocation_line_id
+                       cs.allocated_value,cs.unit,cs.source_role,cs.shared_result_allocation_line_id,
+                       i.project_id,i.project_participant_id,i.contribution_type_id
                 FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
+                JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
                 WHERE c.project_id=? AND cs.contribution_id IN ({marks}) ORDER BY cs.contribution_id,cs.contribution_source_id""",
             (project_id,*contribution_ids)).fetchall())
 
@@ -275,6 +278,26 @@ class LifecycleReadModelTests(unittest.TestCase):
             result.data["balances"][0]["total"],
             "123456789012345678901234567892.623456789012345678",
         )
+
+    def test_project_contribution_query_rejects_foreign_project_source_input(self):
+        foreign_project, foreign_input = uid(30), uid(31)
+        self.db.execute(
+            "INSERT INTO contribution_inputs(contribution_input_id,project_id) VALUES(?,?)",
+            (foreign_input, foreign_project),
+        )
+        self.db.execute(
+            """INSERT INTO contribution_sources
+               (contribution_source_id,contribution_id,contribution_input_id,
+                contribution_input_value_id,allocated_value,unit,source_role,
+                shared_result_allocation_line_id)
+               VALUES(?,?,?,NULL,NULL,NULL,'SECONDARY',NULL)""",
+            (uid(32), self.contribution_id, foreign_input),
+        )
+        self.db.commit()
+
+        with self.assertRaises(CommandError) as failure:
+            read_project_contributions(self.repo, None, self.project, {})
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
 
     def test_project_balances_are_separate_by_participant_and_dimension(self):
         definitions = {"EARN": SimpleNamespace(direction=1),
