@@ -299,7 +299,8 @@ class LifecycleReadModelTests(unittest.TestCase):
         );
         CREATE TABLE agreement_contribution_rules (
             agreement_contribution_rule_id BLOB PRIMARY KEY,
-            agreement_version_id BLOB, contribution_type_id BLOB
+            agreement_version_id BLOB, contribution_type_id BLOB,
+            method_version_id BLOB
         );
         CREATE TABLE contribution_input_rule_assignments (
             contribution_input_rule_assignment_id BLOB PRIMARY KEY,
@@ -444,7 +445,7 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.db.execute("INSERT INTO agreements VALUES(?,?)",(agreement,self.project))
         self.db.execute("INSERT INTO agreement_versions VALUES(?,?)",(version,agreement))
         self.db.execute(
-            "INSERT INTO agreement_contribution_rules VALUES(?,?,?)",
+            "INSERT INTO agreement_contribution_rules VALUES(?,?,?,?)",
             (rule,version,uid(12)),
         )
         predecessor = uid(104)
@@ -600,8 +601,8 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.db.execute("INSERT INTO agreements VALUES(?,?)",(foreign_agreement,foreign_project))
         self.db.execute("INSERT INTO agreement_versions VALUES(?,?)",(foreign_version,foreign_agreement))
         self.db.execute(
-            "INSERT INTO agreement_contribution_rules VALUES(?,?,?)",
-            (foreign_rule,foreign_version,uid(12)),
+            "INSERT INTO agreement_contribution_rules VALUES(?,?,?,?)",
+            (foreign_rule,foreign_version,uid(12),None),
         )
         self.db.execute(
             "UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
@@ -617,8 +618,8 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.db.execute("INSERT INTO agreements VALUES(?,?)",(project_agreement,self.project))
         self.db.execute("INSERT INTO agreement_versions VALUES(?,?)",(project_version,project_agreement))
         self.db.execute(
-            "INSERT INTO agreement_contribution_rules VALUES(?,?,?)",
-            (project_rule,project_version,uid(12)),
+            "INSERT INTO agreement_contribution_rules VALUES(?,?,?,?)",
+            (project_rule,project_version,uid(12),uid(11)),
         )
         predecessor = uid(85)
         self.db.execute(
@@ -650,7 +651,7 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.db.execute("INSERT INTO agreements VALUES(?,?)",(foreign_agreement,foreign_project))
         self.db.execute("INSERT INTO agreement_versions VALUES(?,?)",(foreign_version,foreign_agreement))
         self.db.execute(
-            "INSERT INTO agreement_contribution_rules VALUES(?,?,?)",
+            "INSERT INTO agreement_contribution_rules VALUES(?,?,?,?)",
             (foreign_rule,foreign_version,uid(12)),
         )
         self.db.execute(
@@ -720,6 +721,31 @@ class LifecycleReadModelTests(unittest.TestCase):
         with self.assertRaises(CommandError) as failure:
             read_project_ledger_entries(self.repo, None, self.project, {})
         self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+
+    def test_measurement_query_rejects_method_version_outside_input_rule(self):
+        agreement, version, rule = uid(110), uid(111), uid(112)
+        other_method_version = uid(113)
+        self.db.execute("INSERT INTO agreements VALUES(?,?)",(agreement,self.project))
+        self.db.execute("INSERT INTO agreement_versions VALUES(?,?)",(version,agreement))
+        self.db.execute(
+            "INSERT INTO method_versions VALUES(?,?)",
+            (other_method_version,uid(22)),
+        )
+        self.db.execute(
+            "INSERT INTO agreement_contribution_rules VALUES(?,?,?,?)",
+            (rule,version,uid(12),uid(11)),
+        )
+        self.db.execute(
+            "UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+            (rule,self.input_id),
+        )
+        self.db.execute(
+            "UPDATE measurement_records SET method_version_id=? WHERE measurement_record_id=?",
+            (other_method_version,uid(10)),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_project_measurements(self.repo,None,self.project,{})
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
 
     def test_project_measurement_query_rejects_foreign_input_supersession(self):
         foreign_project, foreign_input = uid(40), uid(41)
