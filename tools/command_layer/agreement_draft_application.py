@@ -200,7 +200,10 @@ class CreateAgreementDraftVersion:
         agreement = repo.get_agreement_in_project(context.project_id, agreement_id)
         if agreement is None or agreement[2] not in {"DRAFT", "ACTIVE"}:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion requires a draft Agreement or an active Agreement amendment")
-        if agreement[2] == "ACTIVE" and repo.has_non_draft_version(agreement_id):
+        if agreement[2] == "ACTIVE" and context.unit_of_work.execute(
+            "SELECT 1 FROM agreement_versions WHERE agreement_id=? AND status='DRAFT' LIMIT 1",
+            (agreement_id,),
+        ).fetchone() is not None:
             raise CommandError("DOMAIN_INVARIANT", "an active Agreement can have only one pending amendment draft")
         if agreement[2] == "DRAFT" and repo.has_non_draft_version(agreement_id):
             raise CommandError("DOMAIN_INVARIANT", "initial Agreement draft already has a non-draft version")
