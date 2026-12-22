@@ -1298,7 +1298,6 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                FROM work_logs wl
                JOIN contribution_inputs ci
                  ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
-                 AND ci.project_participant_id=wl.project_participant_id
                LEFT JOIN project_participants pp
                  ON pp.project_id=wl.project_id
                 AND pp.project_participant_id=wl.project_participant_id

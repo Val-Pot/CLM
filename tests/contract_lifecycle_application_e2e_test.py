@@ -933,11 +933,14 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "UPDATE contributions SET project_participant_id=? WHERE contribution_id=(SELECT contribution_id FROM contribution_sources WHERE contribution_input_id=? LIMIT 1)",
             (self.executor_pp,self.inputs[0]),
         )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
         self.db.execute(
             "UPDATE work_logs SET project_participant_id=? WHERE contribution_input_id=?",
             (self.executor_two_pp,self.inputs[0]),
         )
         self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=ON")
         with self.assertRaises(CommandError):
             self.founder(OBLIGATION_CREATE, {
                 "agreement_id": self.agreement, "agreement_version_id": self.version,
