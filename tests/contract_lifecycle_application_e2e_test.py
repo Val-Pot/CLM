@@ -881,6 +881,9 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                VALUES(?,?,?,'ACTIVE',?,NULL)""",
             (foreign_participant,foreign_project,self.founder_user,NOW),
         )
+        # Deliberately bypass the production immutability trigger only inside
+        # this corruption fixture; production schema and runtime triggers remain intact.
+        self.db.execute("DROP TRIGGER trg_acceptances_status_only")
         self.db.execute(
             "UPDATE acceptances SET decided_by_participant_id=? WHERE contribution_input_id=?",
             (foreign_participant,self.inputs[0]),
