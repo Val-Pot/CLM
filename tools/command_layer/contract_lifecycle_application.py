@@ -1113,11 +1113,7 @@ class ExpireOnboardingCase:
             raise CommandError("INVALID_REQUEST", "invalid expiry payload")
         case_id = _id(payload, "onboarding_case_id")
         _case_manager_required(context, self.clock())
-        case = context.unit_of_work.execute(
-            """SELECT status,expires_at FROM onboarding_cases
-               WHERE project_id=? AND onboarding_case_id=?""",
-            (context.project_id, case_id),
-        ).fetchone()
+        case = context.repositories.onboarding.get_case(context.project_id, case_id)
         if case is None:
             raise CommandError("NOT_FOUND", "OnboardingCase was not found in this Project")
         if case[0] == "EXPIRED":
@@ -1126,9 +1122,9 @@ class ExpireOnboardingCase:
             raise CommandError("DOMAIN_INVARIANT", "only a pre-activation case can expire")
         if case[1] is None or case[1] > self.clock():
             raise CommandError("DOMAIN_INVARIANT", "OnboardingCase has no elapsed explicit expiry deadline")
-        context.unit_of_work.execute(
-            "UPDATE onboarding_cases SET status='EXPIRED',terminal_reason='Explicit deadline elapsed',updated_at=? WHERE onboarding_case_id=?",
-            (self.clock(), case_id),
+        context.repositories.onboarding.set_case_status(
+            context.project_id, case_id, case[4], "EXPIRED",
+            self.clock(), "Explicit deadline elapsed",
         )
         _case_event(context, case_id=case_id, from_status=case[0], to_status="EXPIRED",
                     event_type="CASE_EXPIRED", event_id_factory=self.id_factory, clock=self.clock,
@@ -1145,21 +1141,16 @@ class WithdrawOnboardingCase:
             raise CommandError("INVALID_REQUEST", "invalid withdrawal payload")
         case_id, reason = _id(payload, "onboarding_case_id"), _text(payload["reason"], "reason", 2000)
         case = _case_row(context, case_id)
-        candidate = context.unit_of_work.execute(
-            "SELECT linked_user_id FROM project_candidates WHERE project_id=? AND candidate_id=?",
-            (context.project_id, case[1]),
-        ).fetchone()
+        candidate = context.repositories.onboarding.get_candidate(context.project_id, case[1])
         if candidate is None or candidate[0] != context.actor.actor_user_id:
             raise CommandError("FORBIDDEN", "only the linked Candidate User can withdraw this case")
         if case[4] not in {"OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE"}:
             raise CommandError("DOMAIN_INVARIANT", "withdrawal is allowed only before activation")
-        context.unit_of_work.execute(
-            "UPDATE onboarding_cases SET status='WITHDRAWN',terminal_reason=?,updated_at=? WHERE onboarding_case_id=?",
-            (reason, self.clock(), case_id),
+        context.repositories.onboarding.set_case_status(
+            context.project_id, case_id, case[4], "WITHDRAWN", self.clock(), reason,
         )
-        context.unit_of_work.execute(
-            "UPDATE project_candidates SET status='WITHDRAWN' WHERE candidate_id=? AND status='LINKED'",
-            (case[1],),
+        context.repositories.onboarding.set_candidate_status(
+            context.project_id, case[1], "WITHDRAWN",
         )
         _case_event(context, case_id=case_id, from_status=case[4], to_status="WITHDRAWN",
                     event_type="CANDIDATE_WITHDREW", event_id_factory=self.id_factory,
@@ -1179,9 +1170,8 @@ class RejectOnboardingCase:
         case = _case_row(context, case_id)
         if case[4] not in {"OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE"}:
             raise CommandError("DOMAIN_INVARIANT", "only a pre-activation case can be rejected")
-        context.unit_of_work.execute(
-            "UPDATE onboarding_cases SET status='REJECTED',terminal_reason=?,updated_at=? WHERE onboarding_case_id=?",
-            (reason, self.clock(), case_id),
+        context.repositories.onboarding.set_case_status(
+            context.project_id, case_id, case[4], "REJECTED", self.clock(), reason,
         )
         _case_event(context, case_id=case_id, from_status=case[4], to_status="REJECTED",
                     event_type="CASE_REJECTED", event_id_factory=self.id_factory, clock=self.clock, reason=reason)
@@ -1200,9 +1190,8 @@ class CancelOnboardingCase:
         case = _case_row(context, case_id)
         if case[4] not in {"OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE"}:
             raise CommandError("DOMAIN_INVARIANT", "only a pre-activation case can be cancelled")
-        context.unit_of_work.execute(
-            "UPDATE onboarding_cases SET status='CANCELLED',terminal_reason=?,updated_at=? WHERE onboarding_case_id=?",
-            (reason, self.clock(), case_id),
+        context.repositories.onboarding.set_case_status(
+            context.project_id, case_id, case[4], "CANCELLED", self.clock(), reason,
         )
         _case_event(context, case_id=case_id, from_status=case[4], to_status="CANCELLED",
                     event_type="CASE_CANCELLED", event_id_factory=self.id_factory, clock=self.clock, reason=reason)
@@ -1221,9 +1210,8 @@ class RequestAgreementTermination:
         if case[2] is None or case[4] != "ACTIVATED":
             raise CommandError("DOMAIN_INVARIANT", "only an activated Agreement can enter termination")
         _actor_party(context.repositories, context.actor, context.project_id, case[2])
-        context.unit_of_work.execute(
-            "UPDATE onboarding_cases SET status='TERMINATION_PENDING',terminal_reason=?,updated_at=? WHERE onboarding_case_id=? AND status='ACTIVATED'",
-            (reason, self.clock(), case_id),
+        context.repositories.onboarding.set_case_status(
+            context.project_id, case_id, "ACTIVATED", "TERMINATION_PENDING", self.clock(), reason,
         )
         _case_event(context, case_id=case_id, from_status="ACTIVATED", to_status="TERMINATION_PENDING",
                     event_type="TERMINATION_REQUESTED", event_id_factory=self.id_factory,
@@ -1243,17 +1231,12 @@ class ConfirmAgreementTermination:
         if case[2] is None or case[4] != "TERMINATION_PENDING":
             raise CommandError("DOMAIN_INVARIANT", "there is no pending termination request")
         party = _actor_party(context.repositories, context.actor, context.project_id, case[2])
-        request = context.unit_of_work.execute(
-            """SELECT actor_user_id FROM onboarding_case_events
-               WHERE onboarding_case_id=? AND event_type='TERMINATION_REQUESTED'
-               ORDER BY occurred_at DESC,onboarding_case_event_id DESC LIMIT 1""",
-            (case_id,),
-        ).fetchone()
+        request = context.repositories.onboarding.get_latest_termination_request_actor(case_id)
         if request is None or request[0] == context.actor.actor_user_id:
             raise CommandError("FORBIDDEN", "termination must be confirmed by the other Agreement party")
-        context.unit_of_work.execute(
-            "UPDATE onboarding_cases SET status='TERMINATED',terminal_reason=?,updated_at=? WHERE onboarding_case_id=? AND status='TERMINATION_PENDING'",
-            (reason, self.clock(), case_id),
+        context.repositories.onboarding.set_case_status(
+            context.project_id, case_id, "TERMINATION_PENDING", "TERMINATED",
+            self.clock(), reason,
         )
         _case_event(context, case_id=case_id, from_status="TERMINATION_PENDING", to_status="TERMINATED",
                     event_type="TERMINATION_CONFIRMED", event_id_factory=self.id_factory,
@@ -1276,9 +1259,8 @@ class CloseoutOnboardingCase:
         # Existing economic closeout guard remains authoritative: no unresolved work,
         # unpaid settlements or unresolved allocations may be bypassed here.
         CloseContractAgreement()(context, {"agreement_id": case[2]})
-        context.unit_of_work.execute(
-            "UPDATE onboarding_cases SET status='CLOSED',updated_at=? WHERE onboarding_case_id=? AND status='TERMINATED'",
-            (self.clock(), case_id),
+        context.repositories.onboarding.set_case_status(
+            context.project_id, case_id, "TERMINATED", "CLOSED", self.clock(),
         )
         _case_event(context, case_id=case_id, from_status="TERMINATED", to_status="CLOSED",
                     event_type="CLOSEOUT_COMPLETED", event_id_factory=self.id_factory, clock=self.clock)
