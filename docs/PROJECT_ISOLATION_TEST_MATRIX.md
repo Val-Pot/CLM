@@ -47,7 +47,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 - `tests/agreement_draft_application_contract_test.py`
 - `tests/project_decision_application_contract_test.py`
 - `tests/project_decision_command_query_contract_test.py`
-- `tests/mcp/test_mcp_measurement_review_security_e2e.py` (foreign-project Measurement/Review object checks, bounded process output, and all 11 MCP QueryEndpoint routes denied before handlers for foreign Project and inactive membership)
+- `tests/mcp/test_mcp_measurement_review_security_e2e.py` (authenticated foreign-object checks for Measurement, Review, Agreement, Contribution, Valuation, Evidence, Ledger, ProjectDecision and nested allocation/AgreementVersion references; all 11 query routes deny foreign Project and inactive membership)
 - `tests/contribution_input_create_own_contract_test.py` (foreign Project request)
 - `tests/contribution_recognition_command_contract_test.py` (foreign Contribution valuation)
 - `tests/evidence_registration_contract_test.py` (foreign Project upload)
