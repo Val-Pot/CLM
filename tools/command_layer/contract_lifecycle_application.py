@@ -147,29 +147,20 @@ class ConfirmAgreementVersion:
         })
         # When every AgreementParty has accepted this exact immutable version,
         # move its linked onboarding case to the explicit activation-ready state.
-        case = context.unit_of_work.execute(
-            """SELECT onboarding_case_id FROM onboarding_cases
-               WHERE project_id=? AND agreement_id=? AND current_version_id=?
-                 AND status='AWAITING_ACCEPTANCE'""",
-            (context.project_id, agreement_id, version_id),
-        ).fetchone()
+        case = repositories.onboarding.get_case_for_version(
+            context.project_id, agreement_id, version_id, "AWAITING_ACCEPTANCE",
+        )
         if case is not None:
-            case_status = context.unit_of_work.execute(
-                "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case[0],),
-            ).fetchone()[0]
-            party_count = context.unit_of_work.execute(
-                "SELECT COUNT(*) FROM agreement_parties WHERE agreement_id=?", (agreement_id,),
-            ).fetchone()[0]
-            confirmation_count = context.unit_of_work.execute(
-                "SELECT COUNT(*) FROM agreement_version_confirmations WHERE agreement_version_id=?",
-                (version_id,),
-            ).fetchone()[0]
+            case_status = case[1]
+            party_count = repositories.onboarding.count_agreement_parties(
+                context.project_id, agreement_id,
+            )
+            confirmation_count = repositories.onboarding.count_version_confirmations(version_id)
             next_status = "ACTIVATION_READY" if party_count > 0 and confirmation_count == party_count else case_status
             if next_status != case_status:
-                context.unit_of_work.execute(
-                    """UPDATE onboarding_cases SET status='ACTIVATION_READY',updated_at=?
-                       WHERE onboarding_case_id=? AND status='AWAITING_ACCEPTANCE'""",
-                    (self.clock(), case[0]),
+                repositories.onboarding.set_case_status(
+                    context.project_id, case[0], "AWAITING_ACCEPTANCE",
+                    "ACTIVATION_READY", self.clock(),
                 )
             if self.id_factory is not None:
                 _case_event(
@@ -215,27 +206,21 @@ class PublishAgreementVersion:
                 raise CommandError("DOMAIN_INVARIANT", "AgreementVersion confirmations do not match the current version")
         repositories.agreements.publish_version(context.project_id, agreement_id, version_id)
         if version[0] == "ACTIVE" and self.id_factory is not None and self.clock is not None:
-            case = context.unit_of_work.execute(
-                """SELECT onboarding_case_id FROM onboarding_cases
-                   WHERE project_id=? AND agreement_id=? AND status='ACTIVATED'""",
-                (context.project_id, agreement_id),
-            ).fetchone()
+            case = context.repositories.onboarding.get_active_case_for_agreement(
+                context.project_id, agreement_id,
+            )
             if case is not None:
                 handoff_id = self.id_factory()
                 now = self.clock()
-                context.unit_of_work.execute(
-                    """UPDATE onboarding_cases SET current_version_id=?,updated_at=?
-                       WHERE onboarding_case_id=? AND status='ACTIVATED'""",
-                    (version_id, now, case[0]),
+                context.repositories.onboarding.set_case_current_version(
+                    context.project_id, case[0], version_id, now,
                 )
-                context.unit_of_work.execute(
-                    """INSERT INTO execution_handoffs
-                       (execution_handoff_id,project_id,onboarding_case_id,agreement_id,
-                        agreement_version_id,status,created_at,created_by_user_id)
-                       VALUES(?,?,?,?,?,'READY',?,?)""",
-                    (handoff_id, context.project_id, case[0], agreement_id, version_id,
-                     now, context.actor.actor_user_id),
-                )
+                context.repositories.onboarding.create_execution_handoff({
+                    "id": handoff_id, "project_id": context.project_id,
+                    "case_id": case[0], "agreement_id": agreement_id,
+                    "version_id": version_id, "created_at": now,
+                    "created_by_user_id": context.actor.actor_user_id,
+                })
                 _case_event(
                     context, case_id=case[0], from_status="ACTIVATED", to_status="ACTIVATED",
                     event_type="AMENDMENT_PUBLISHED", event_id_factory=self.id_factory,
