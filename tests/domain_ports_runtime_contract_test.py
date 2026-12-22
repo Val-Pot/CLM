@@ -115,6 +115,16 @@ class DomainRepositoryPortTests(unittest.TestCase):
         self.assertNotIn("SQLite", source)
         self.assertNotIn("sqlite3", source)
 
+    def test_sqlite_write_adapter_implements_every_inherited_contribution_input_read_method(self):
+        from tools.command_layer.sqlite_domain_repositories import SQLiteContributionInputRepository
+        required = (
+            "get_input_in_project", "list_own_inputs", "list_project_inputs",
+            "list_input_values", "list_process_profile_versions",
+            "list_process_profile_assignments",
+        )
+        for method in required:
+            self.assertIn(method, SQLiteContributionInputRepository.__dict__, method)
+
     def test_repository_bundle_factory_is_a_runtime_checkable_port(self):
         self.assertIsInstance(_PortsFactory(), RepositoryBundleFactory)
 
