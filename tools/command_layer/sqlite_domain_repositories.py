@@ -481,6 +481,16 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
             (project_id,),
         ))
 
+    def list_process_profile_assignments(self, project_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT contribution_input_profile_assignment_id,contribution_input_id,
+                      project_process_profile_version_id,valid_from,valid_to,
+                      assigned_by_user_id,reason
+                 FROM contribution_input_profile_assignments
+                WHERE project_id=? ORDER BY contribution_input_id,valid_from""",
+            (project_id,),
+        ))
+
     def get_process_profile_version(self, project_id: bytes, version_id: bytes) -> Any:
         return self._one(
             """SELECT project_process_profile_version_id,version_no,profile_code,valid_from

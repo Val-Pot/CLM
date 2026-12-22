@@ -3,6 +3,7 @@ import unittest
 
 from tools.command_layer.contribution_input_application import (
     CREATE_OWN, OWN_QUERY, PROJECT_QUERY,
+    build_contribution_input_application,
     build_contribution_input_ci_application,
 )
 from tools.command_layer.core import AuthorizationFacts, CommandError
@@ -10,6 +11,7 @@ from tools.command_layer.query import QueryAccessFacts, QueryRequest
 from tools.command_layer.sqlite_adapters import (
     SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory,
 )
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
 from contribution_input_create_own_contract_test import (
     CreateOwnContributionInputTests,
@@ -22,6 +24,21 @@ class _NoopLocks:
 
     def lock_resource(self, resource_type, resource_id):
         pass
+
+
+class _CountingRepositoryBundleFactory:
+    def __init__(self):
+        self.delegate = SQLiteDomainRepositoryBundleFactory()
+        self.write_calls = 0
+        self.read_calls = 0
+
+    def for_write(self, unit_of_work):
+        self.write_calls += 1
+        return self.delegate.for_write(unit_of_work)
+
+    def for_read(self, session):
+        self.read_calls += 1
+        return self.delegate.for_read(session)
 
 
 class ContributionInputCompositionE2ETests(unittest.TestCase):
@@ -96,6 +113,33 @@ class ContributionInputCompositionE2ETests(unittest.TestCase):
 
     def tearDown(self):
         self.fixture.tearDown()
+
+    def test_adapter_neutral_composition_uses_injected_repository_factory(self):
+        f = self.fixture
+        repository_factory = _CountingRepositoryBundleFactory()
+        app = build_contribution_input_application(
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda: f.db),
+            read_only_session_factory=SQLiteReadOnlySessionFactory(f.db.execute(
+                "PRAGMA database_list"
+            ).fetchone()[2]),
+            repository_bundle_factory=repository_factory,
+            authorization_resolver=lambda *args: self._authorization_facts(f, *args),
+            query_access_resolver=lambda actor, project, permission: QueryAccessFacts(
+                True, True, actor.actor_user_id, project, True
+            ),
+            lock_backend_factory=lambda uow: _NoopLocks(),
+            audit_event_id_factory=lambda: f.audit_id,
+            id_factory=iter((f.input_id, f.assignment_id, bytes.fromhex("0000000000007000800000000000000c"))).__next__,
+            clock=lambda: "2026-12-20T09:00:00.000000Z",
+        )
+
+        created = app.command_endpoint.handle(f.request(), f.actor)
+        own = app.query_endpoint.handle(QueryRequest(OWN_QUERY, f.project, {}), f.actor)
+
+        self.assertEqual(created.contribution_input_id, f.input_id)
+        self.assertEqual(own.data["items"][0]["id"], f.input_id.hex())
+        self.assertGreaterEqual(repository_factory.write_calls, 2)
+        self.assertGreaterEqual(repository_factory.read_calls, 1)
 
     def test_create_audit_and_both_read_models_work_through_composition(self):
         f = self.fixture
