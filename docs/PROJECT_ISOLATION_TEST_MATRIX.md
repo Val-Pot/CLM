@@ -22,6 +22,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | `contribution_input.list_project` | Foreign Project request denied by query access | Tested |
 | `review.list_project` | Foreign-project verification and acceptance rows excluded from returned model | Tested |
 | `contribution_input.review_process` | An actor with Project-A review visibility cannot read a Project-B Input or a Project-A Input whose persisted AgreementContributionRule belongs to Project B | Tested |
+| `review.list_project` | A persisted Verification/Acceptance reviewer participant and reviewer user must both belong to the same Project as the referenced Input | Tested (MCP) |
 | `measurement.list_project` | Foreign-project measurement rows excluded | Tested |
 | `contribution.list_project` | Foreign-project Contributions excluded; persisted foreign source Inputs, AgreementVersions, or valuation supersession targets fail closed instead of exposing their identifiers | Tested |
 | `agreement.get` | A persisted AgreementVersion confirmation referencing an AgreementParty from another Agreement/Project, or a mismatched party role, fails closed | Tested |

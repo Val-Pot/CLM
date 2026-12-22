@@ -135,6 +135,33 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+    async def test_project_review_query_rejects_foreign_reviewer_participant_reference(self):
+        f = self.fixture
+        f.contribution_grants.add("contribution.review.view")
+        foreign_verification = uid(421)
+        f.contribution_db.execute(
+            """INSERT INTO verification_records
+               (verification_record_id,contribution_input_id,result,record_status,
+                verified_by_participant_id,verified_by_user_id,verified_at,comment,
+                supersedes_verification_id)
+               VALUES(?,?,'VERIFIED','CURRENT',?,?,?,NULL,NULL)""",
+            (foreign_verification, f.process_input, self.foreign_participant,
+             self.foreign_user, NOW),
+        )
+        f.contribution_db.commit()
+        before_audit = f.contribution_db.execute(
+            "SELECT COUNT(*) FROM audit_events"
+        ).fetchone()[0]
+
+        async with f.client() as client:
+            result = await f.call(client, "review.list_project", query=True)
+
+        self.assertTrue(result.is_error, result.content)
+        self.assertEqual(
+            f.contribution_db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0],
+            before_audit,
+        )
+
     async def test_foreign_project_agreement_rule_cannot_drive_project_a_operations_or_queries(self):
         f = self.fixture
         f.contribution_grants.update({

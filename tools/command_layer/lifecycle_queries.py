@@ -22,6 +22,11 @@ def read_project_review_records(repo, actor, project_id, filters):
     records = repo.reviews.list_project_reviews(project_id, filters)
     verification, acceptance = [], []
     for r in records:
+        if r[11] != project_id or r[12] != r[5] or r[13] != r[6]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Review actor participant and user must belong to the Input Project",
+            )
         item = {
             "id": _hex(r[1]), "contribution_input_id": _hex(r[2]),
             "status": r[4], "reviewer_participant_id": _hex(r[5]),
