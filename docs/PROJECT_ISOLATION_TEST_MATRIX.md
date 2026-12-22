@@ -15,7 +15,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | `valuation.create` | Foreign Contribution identifier is rejected by Core; authenticated MCP E2E now exercises a foreign Contribution identifier under Project-A grants and asserts no valuation or audit side effects | Tested (Core + MCP) |
 | `evidence.attach_own` | Cross-Project attachment cases through authenticated MCP reject both a Project-B ContributionInput with Project-A Evidence and a Project-A ContributionInput with a real Project-B Evidence object; attachment and audit row counts remain unchanged | Tested (Core + MCP) |
 | `evidence.upload.register` | Upload into a Project where actor has no membership is denied; staged object is cleaned | Tested |
-| `measurement.evidence.attach` | Cross-Project measurement parent and evidence are rejected | Tested |
+| `measurement.evidence.attach` | Authenticated MCP E2E rejects both a Project-B MeasurementRecord with Project-A Evidence and a Project-A MeasurementRecord with a persisted Project-B Evidence object; association and audit row counts remain unchanged | Tested (Core + MCP) |
 | `measurement.record` | An actor with Project-A `measurement.create` cannot record a Measurement against a ContributionInput belonging to Project B through MCP | Tested |
 | `ledger.adjust` | Core contract rejects foreign LedgerEntry identifiers; authenticated MCP E2E now attempts a foreign LedgerEntry under Project-A grants and asserts no correction or audit side effects | Tested (Core + MCP) |
 | `contribution_input.list_own` | Foreign Project request denied by query access; own visibility is actor-scoped | Tested |
