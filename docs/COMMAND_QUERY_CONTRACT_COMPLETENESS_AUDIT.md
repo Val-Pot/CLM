@@ -21,7 +21,7 @@ Every registered operation has at least one named executable contract-test modul
 | Surface / operation family | Contract evidence |
 |---|---|
 | ContributionInput create-own | Trusted actor, own active participant, exact permission, immutable request fields, foreign Project denial, audit rollback |
-| ContributionInput own/project queries | Independent read permissions, actor/participant filter protection, active membership, own visibility, project scoping |
+| ContributionInput own/project queries | Independent read permissions, actor/participant filter protection, active membership, own visibility, project scoping, and defensive same-Project participant provenance for every returned Input |
 | MeasurementRecord creation and review process | `measurement.record` validates the Input's required Agreement rule, exact MethodVersion, project, supersession and downstream lifecycle gates; `contribution_input.review_process` validates nested measurement/review histories and effective rule-assignment lineage |\n| Verification and Acceptance | Exact permissions, parent visibility, self-review/self-acceptance exclusion, Agreement rule gates, explicit supersession, immutable history, audit rollback |
 | Contribution recognition | Exact permission, acceptance/measurement gates, Project and participant identity, InputValue ownership, exact Decimal allocation cap, supersession and withdrawal |
 | Valuation | FULL historical profile, Agreement rule consistency, Project scope, basis continuity, supersession/withdrawal and audit rollback |
