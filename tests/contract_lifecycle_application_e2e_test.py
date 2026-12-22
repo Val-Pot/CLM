@@ -851,6 +851,34 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             }),ActorContext(consultant_user),
         )
         self.assertEqual(replacement_visible.data["work_item"]["work_item_id"],self.work_item.hex())
+        foreign_project, foreign_participant = uid(751), uid(752)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project,self.workspace,"Consultant foreign participant",NOW),
+        )
+        self.db.execute(
+            "INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at,left_at) VALUES(?,?,?,'ACTIVE',?,NULL)",
+            (foreign_participant,foreign_project,self.executor_user,NOW),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            """INSERT INTO work_logs
+               (work_log_id,project_id,work_item_id,project_participant_id,contribution_input_id,
+                created_by_user_id,started_at,ended_at,quantity,unit,description,created_at,status)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE')""",
+            (uid(753),self.project,self.work_item,foreign_participant,self.inputs[0],
+             self.executor_user,NOW,NOW,"1.00","DELIVERABLE","foreign consultant log",NOW),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=ON")
+        with self.assertRaises(CommandError) as consult_failure:
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.consult",self.project,{
+                    "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":replacement,
+                }),ActorContext(consultant_user),
+            )
+        self.assertEqual(consult_failure.exception.code,"DOMAIN_INVARIANT")
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(
                 QueryRequest("contract.work.consult",self.project,{

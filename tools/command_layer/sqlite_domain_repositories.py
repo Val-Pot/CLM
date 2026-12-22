@@ -1249,10 +1249,13 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
         return tuple(self._all(
             """SELECT wl.work_log_id,wl.project_participant_id,wl.contribution_input_id,
                       wl.started_at,wl.ended_at,wl.quantity,wl.unit,wl.description,wl.status,
-                      ci.description,ci.status
+                      ci.description,ci.status,pp.project_id,pp.project_participant_id
                FROM work_logs wl
                JOIN contribution_inputs ci
                  ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
+               LEFT JOIN project_participants pp
+                 ON pp.project_id=wl.project_id
+                AND pp.project_participant_id=wl.project_participant_id
                WHERE wl.project_id=? AND wl.work_item_id=? AND wl.status='ACTIVE'
                ORDER BY wl.created_at,wl.work_log_id LIMIT 200""",
             (project_id,work_item_id),
