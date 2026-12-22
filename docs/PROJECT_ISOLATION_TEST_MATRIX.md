@@ -9,14 +9,14 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | Registered operation | Project isolation evidence | Status |
 |---|---|---|
 | `contribution_input.create_own` | Actor targeting a Project where they have no active membership is denied before insert/audit | Tested |
-| `contribution_input.verify` | Cross-Project ContributionInput is not found by review command contract | Tested |
-| `acceptance.decide` | Cross-Project ContributionInput is not found by review command contract; MCP transport test also exercises a foreign-project input under a valid Project-A grant | Tested |
-| `contribution.recognize` | Core contract rejects cross-Project source inputs; authenticated MCP E2E now also submits a foreign Project-B source under Project-A grants and asserts no Contribution, LedgerEntry or audit side effects | Tested (Core + MCP) |
-| `valuation.create` | Foreign Contribution identifier is rejected by Core; authenticated MCP E2E now exercises a foreign Contribution identifier under Project-A grants and asserts no valuation or audit side effects | Tested (Core + MCP) |
+| `contribution_input.verify` | Cross-Project ContributionInput and foreign `supersedes_record_id` are rejected; authenticated MCP E2E uses a persisted Project-B VerificationRecord as a supersession target for a Project-A input | Tested (Core + MCP) |
+| `acceptance.decide` | Cross-Project ContributionInput and foreign `supersedes_record_id` are rejected; authenticated MCP E2E uses a persisted Project-B Acceptance as a supersession target for a Project-A input | Tested (Core + MCP) |
+| `contribution.recognize` | Core contract rejects cross-Project source inputs; authenticated MCP E2E also rejects a foreign Project-B source and a persisted foreign Project-B `supersedes_contribution_id`, asserting no Contribution, LedgerEntry or audit side effects | Tested (Core + MCP) |
+| `valuation.create` | Foreign Contribution identifier and persisted foreign Project-B `supersedes_valuation_id` are rejected under Project-A grants; valuation and audit row counts remain unchanged | Tested (Core + MCP) |
 | `evidence.attach_own` | Cross-Project attachment cases through authenticated MCP reject both a Project-B ContributionInput with Project-A Evidence and a Project-A ContributionInput with a real Project-B Evidence object; attachment and audit row counts remain unchanged | Tested (Core + MCP) |
 | `evidence.upload.register` | Upload into a Project where actor has no membership is denied; staged object is cleaned | Tested |
 | `measurement.evidence.attach` | Authenticated MCP E2E rejects both a Project-B MeasurementRecord with Project-A Evidence and a Project-A MeasurementRecord with a persisted Project-B Evidence object; association and audit row counts remain unchanged | Tested (Core + MCP) |
-| `measurement.record` | An actor with Project-A `measurement.create` cannot record a Measurement against a ContributionInput belonging to Project B through MCP | Tested |
+| `measurement.record` | An actor with Project-A `measurement.create` cannot target a Project-B ContributionInput or use a persisted Project-B MeasurementRecord as the supersession target for a Project-A input | Tested (MCP) |
 | `ledger.adjust` | Core contract rejects foreign LedgerEntry identifiers; authenticated MCP E2E now attempts a foreign LedgerEntry under Project-A grants and asserts no correction or audit side effects | Tested (Core + MCP) |
 | `contribution_input.list_own` | Foreign Project request denied by query access; own visibility is actor-scoped | Tested |
 | `contribution_input.list_project` | Foreign Project request denied by query access | Tested |
@@ -55,7 +55,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 
 ## Additional authenticated MCP object-boundary coverage
 
-The authenticated MCP/real-SQLite suite exercises foreign Project-B identifiers for AgreementParty addition/removal, Agreement draft version creation, MeasurementEvidence attachment, Evidence attachment to ContributionInput, Contribution recognition, Valuation creation, and Ledger correction while the caller has the required Project-A grants. Each denied mutation is checked for unchanged domain and audit row counts. Together with the existing Measurement/Review scenarios, direct transport-level object-boundary evidence now spans Agreement, ContributionInput, MeasurementRecord, Verification, Acceptance, Contribution, Valuation, Evidence, and LedgerEntry command families. This remains targeted coverage, not a claim that every identifier position in every command has a complete adversarial matrix.
+The authenticated MCP/real-SQLite suite exercises foreign Project-B identifiers for AgreementParty addition/removal, Agreement draft version creation, MeasurementEvidence attachment, Evidence attachment to ContributionInput, Contribution recognition, Valuation creation, and Ledger correction while the caller has the required Project-A grants. Each denied mutation is checked for unchanged domain and audit row counts. It also exercises persisted foreign supersession targets for Verification, Acceptance, MeasurementRecord, Contribution and Valuation commands. Together with the existing Measurement/Review scenarios, direct transport-level object-boundary evidence now spans Agreement, ContributionInput, MeasurementRecord, Verification, Acceptance, Contribution, Valuation, Evidence, and LedgerEntry command families. This remains targeted coverage, not a claim that every identifier position in every command has a complete adversarial matrix.
 
 ## Authenticated MCP output projection coverage
 
