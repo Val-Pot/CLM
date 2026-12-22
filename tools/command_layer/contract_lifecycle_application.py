@@ -145,6 +145,28 @@ class ConfirmAgreementVersion:
             "raw_text_hash": version[2], "parameterized_text_hash": version[3],
             "confirmed_by_user_id": context.actor.actor_user_id, "confirmed_at": self.clock(),
         })
+        # When every AgreementParty has accepted this exact immutable version,
+        # move its linked onboarding case to the explicit activation-ready state.
+        case = context.unit_of_work.execute(
+            """SELECT onboarding_case_id FROM onboarding_cases
+               WHERE project_id=? AND agreement_id=? AND current_version_id=?
+                 AND status='AWAITING_ACCEPTANCE'""",
+            (context.project_id, agreement_id, version_id),
+        ).fetchone()
+        if case is not None:
+            party_count = context.unit_of_work.execute(
+                "SELECT COUNT(*) FROM agreement_parties WHERE agreement_id=?", (agreement_id,),
+            ).fetchone()[0]
+            confirmation_count = context.unit_of_work.execute(
+                "SELECT COUNT(*) FROM agreement_version_confirmations WHERE agreement_version_id=?",
+                (version_id,),
+            ).fetchone()[0]
+            if party_count > 0 and confirmation_count == party_count:
+                context.unit_of_work.execute(
+                    """UPDATE onboarding_cases SET status='ACTIVATION_READY',updated_at=?
+                       WHERE onboarding_case_id=? AND status='AWAITING_ACCEPTANCE'""",
+                    (self.clock(), case[0]),
+                )
         return ContractMutation(AGREEMENT_CONFIRM, "AGREEMENT_VERSION", version_id, agreement_id)
 
 
