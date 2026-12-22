@@ -112,6 +112,73 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertEqual(after, before)
 
+
+    async def test_all_mcp_query_routes_deny_foreign_project_and_inactive_membership_before_handlers(self):
+        f = self.fixture
+        f.contribution_grants.update({
+            "contribution_input.view_own",
+            "contribution_input.view_project",
+            "contribution.review.view",
+            "measurement.view",
+            "ledger.view_own",
+            "ledger.view_project",
+            "project.decision.view",
+        })
+        contribution_queries = (
+            "contribution_input.list_own",
+            "contribution_input.list_project",
+            "review.list_project",
+            "measurement.list_project",
+            "contribution.list_project",
+            "ledger.list_own",
+            "ledger.list_project",
+            "ledger.balance_own",
+            "ledger.balance_project",
+            "contribution_input.review_process",
+        )
+        query_spies = {}
+        for operation in contribution_queries:
+            definition = f.contribution_app.query_registry.get(operation)
+            spy = mock.Mock(wraps=definition.handler)
+            object.__setattr__(definition, "handler", spy)
+            query_spies[operation] = spy
+        decision_query = f.project_decision_app.query_registry.get("project.decision.list")
+        decision_spy = unittest.mock.Mock(wraps=decision_query.handler)
+        object.__setattr__(decision_query, "handler", decision_spy)
+        query_spies["project.decision.list"] = decision_spy
+
+        before_audit = f.contribution_db.execute(
+            "SELECT COUNT(*) FROM audit_events"
+        ).fetchone()[0]
+        async with f.client() as client:
+            for operation in query_spies:
+                result = await f.call(
+                    client, operation, query=True,
+                    project=f.contribution_other_project,
+                )
+                self.assertTrue(result.is_error, operation)
+
+        for operation, spy in query_spies.items():
+            spy.assert_not_called()
+
+        f.contribution_db.execute(
+            "UPDATE project_participants SET status='INACTIVE',left_at=? "
+            "WHERE project_participant_id=?",
+            (NOW, f.contribution_actor_pp),
+        )
+        f.contribution_db.commit()
+        async with f.client() as client:
+            for operation in query_spies:
+                result = await f.call(client, operation, query=True)
+                self.assertTrue(result.is_error, operation)
+
+        for operation, spy in query_spies.items():
+            spy.assert_not_called()
+        after_audit = f.contribution_db.execute(
+            "SELECT COUNT(*) FROM audit_events"
+        ).fetchone()[0]
+        self.assertEqual(after_audit, before_audit)
+
     async def test_review_process_output_is_bounded_and_has_no_internal_storage_or_actor_fields(self):
         f = self.fixture
         f.contribution_grants.add("contribution.review.view")
