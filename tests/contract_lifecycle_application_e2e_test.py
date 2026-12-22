@@ -201,6 +201,15 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "INSERT INTO work_item_agreements(work_item_id,agreement_version_id) VALUES(?,?)",
             (work_item_id, foreign_version),
         )
+        # The obligation table's independent foreign keys also permit an
+        # A-project obligation to reference a B-project AgreementVersion.
+        self.db.execute(
+            """INSERT INTO compensation_obligations
+               (obligation_id,project_id,agreement_version_id,executor_participant_id,
+                currency,principal,paid)
+               VALUES(?,?,?,?,?,'100.00','0.00')""",
+            (uid(776), self.project, foreign_version, self.executor_pp, "TST"),
+        )
         self.db.commit()
         manager_role = uid(774)
         self.db.execute(
@@ -220,6 +229,12 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             ActorContext(self.founder_user),
         )
         self.assertEqual(result.data["work_items"], ())
+        finance = self.app.query_endpoint.handle(
+            QueryRequest("contract.compensation.summary", self.project,
+                         {"agreement_id": foreign_agreement}),
+            ActorContext(self.founder_user),
+        )
+        self.assertEqual(finance.data["obligations"], ())
 
     def test_executor_work_list_isolated_between_multiple_executor_parties(self):
         self.grants[self.founder_user].add(WORK_ITEM_CREATE)
