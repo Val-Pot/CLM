@@ -248,18 +248,6 @@ class SQLiteProjectOnboardingQueryTests(unittest.TestCase):
                VALUES(?,?,1,'ACTIVE','2026-12-21','Terms','{}',?,?)""",
             (version_a, agreement_a, self.fixture.current_time, self.fixture.founder),
         )
-        # The individual foreign keys permit a confirmation to combine a
-        # Project-A AgreementVersion with a Project-B AgreementParty.
-        self.fixture.db.execute(
-            """INSERT INTO agreement_version_confirmations
-               (agreement_version_id,agreement_party_id,party_role,raw_text_hash,
-                parameterized_text_hash,confirmed_by_user_id,confirmed_at)
-               VALUES(?,?,'FOUNDER',?,?,?,?)""",
-            (version_a, party_b, b"r" * 32, b"p" * 32,
-             self.fixture.founder, self.fixture.current_time),
-        )
-        self.fixture.db.commit()
-
         # The canonical SQLite schema has a trigger that rejects this
         # cross-Agreement confirmation at write time. Keep this regression
         # test at the physical boundary; the query handler also validates
