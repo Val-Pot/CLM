@@ -155,8 +155,12 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
 
         async with f.client() as client:
             result = await f.call(client, "review.list_project", query=True)
+            process = await f.call(client, "contribution_input.review_process", {
+                "contribution_input_id": uuid_text(f.process_input),
+            }, query=True)
 
         self.assertTrue(result.is_error, result.content)
+        self.assertTrue(process.is_error, process.content)
         self.assertEqual(
             f.contribution_db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0],
             before_audit,

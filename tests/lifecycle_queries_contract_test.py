@@ -54,11 +54,18 @@ class Repo:
 
     def list_project_measurements(self, project_id, filters):
         return tuple(self.connection.execute(
-            """SELECT measurement_record_id,contribution_input_id,method_version_id,
-                      measured_value,unit,measured_at,recorded_at,status,
-                      created_by_user_id,supersedes_measurement_record_id
-               FROM measurement_records WHERE project_id=?
-               ORDER BY measured_at,recorded_at,measurement_record_id""",
+            """SELECT m.measurement_record_id,m.contribution_input_id,m.method_version_id,
+                      m.measured_value,m.unit,m.measured_at,m.recorded_at,m.status,
+                      m.created_by_user_id,m.supersedes_measurement_record_id,
+                      i.project_id,i.contribution_input_id,mv.method_version_id,
+                      previous.project_id,previous.contribution_input_id
+               FROM measurement_records m
+               LEFT JOIN contribution_inputs i
+                 ON i.project_id=m.project_id AND i.contribution_input_id=m.contribution_input_id
+               LEFT JOIN method_versions mv ON mv.method_version_id=m.method_version_id
+               LEFT JOIN measurement_records previous
+                 ON previous.measurement_record_id=m.supersedes_measurement_record_id
+               WHERE m.project_id=? ORDER BY m.measured_at,m.recorded_at,m.measurement_record_id""",
             (project_id,)).fetchall())
 
     def list_project_contributions(self, project_id, filters):
@@ -131,6 +138,12 @@ class LifecycleReadModelTests(unittest.TestCase):
             decided_by_user_id BLOB, decided_at TEXT, comment TEXT,
             supersedes_acceptance_id BLOB, parameters_json TEXT
         );
+        CREATE TABLE measurement_methods (
+            measurement_method_id BLOB PRIMARY KEY
+        );
+        CREATE TABLE method_versions (
+            method_version_id BLOB PRIMARY KEY, measurement_method_id BLOB
+        );
         CREATE TABLE measurement_records (
             measurement_record_id BLOB PRIMARY KEY, project_id BLOB,
             contribution_input_id BLOB, method_version_id BLOB,
@@ -194,6 +207,8 @@ class LifecycleReadModelTests(unittest.TestCase):
             (uid(9),self.input_id,"ACCEPTED","CURRENT",self.participant_b,
              self.user_b,"2026-12-20T09:01:00.000000Z",None,None,"{}"),
         )
+        self.db.execute("INSERT INTO measurement_methods VALUES(?)",(uid(22),))
+        self.db.execute("INSERT INTO method_versions VALUES(?,?)",(uid(11),uid(22)))
         self.db.execute(
             "INSERT INTO measurement_records VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (uid(10),self.project,self.input_id,uid(11),"3.5","hours",

@@ -16,17 +16,21 @@ def _hex(value):
     return value.hex() if value is not None else None
 
 
+def _validate_review_actor(row, project_id):
+    if row[11] != project_id or row[12] != row[5] or row[13] != row[6]:
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "Review actor participant and user must belong to the Input Project",
+        )
+
+
 def read_project_review_records(repo, actor, project_id, filters):
     """Project-scoped immutable Verification and Acceptance history via Review port."""
     _no_filters(filters)
     records = repo.reviews.list_project_reviews(project_id, filters)
     verification, acceptance = [], []
     for r in records:
-        if r[11] != project_id or r[12] != r[5] or r[13] != r[6]:
-            raise CommandError(
-                "DOMAIN_INVARIANT",
-                "Review actor participant and user must belong to the Input Project",
-            )
+        _validate_review_actor(r, project_id)
         item = {
             "id": _hex(r[1]), "contribution_input_id": _hex(r[2]),
             "status": r[4], "reviewer_participant_id": _hex(r[5]),
@@ -43,6 +47,17 @@ def read_project_review_records(repo, actor, project_id, filters):
 def read_project_measurements(repo, actor, project_id, filters):
     _no_filters(filters)
     rows = repo.measurements.list_project_measurements(project_id, filters)
+    for row in rows:
+        if row[10] != project_id or row[11] != row[1] or row[12] != row[2]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Measurement Input, method version and supersession references must be valid within the Project",
+            )
+        if row[9] is not None and (row[13] != project_id or row[14] != row[1]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Measurement supersession must remain within the same Input Project and lineage",
+            )
     return ReadModel({"items": tuple({
         "id": _hex(r[0]), "contribution_input_id": _hex(r[1]),
         "method_version_id": _hex(r[2]), "measured_value": r[3],
@@ -81,6 +96,14 @@ def read_contribution_input_review_process(repo, actor, project_id, filters):
         state, next_action = "READY_FOR_RECOGNITION", None
     measurements = repo.measurements.list_measurement_chain(project_id, input_id)
     reviews = tuple(row for row in repo.reviews.list_project_reviews(project_id, {}) if row[2] == input_id)
+    for row in reviews:
+        _validate_review_actor(row, project_id)
+    for row in measurements:
+        if row[8] is not None and (row[13] != project_id or row[14] != input_id):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Measurement supersession must remain within the same Input Project and lineage",
+            )
     return ReadModel({
         "contribution_input_id": _hex(input_id), "input_status": facts[0],
         "agreement_contribution_rule_id": _hex(facts[3]),
