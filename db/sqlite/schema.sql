@@ -2198,3 +2198,27 @@ WHEN EXISTS (SELECT 1 FROM agreement_version_confirmations c
 BEGIN
   SELECT RAISE(ABORT,'confirmed AgreementVersion cannot be deleted');
 END;
+
+CREATE TRIGGER IF NOT EXISTS trg_agreement_version_confirmations_no_update
+BEFORE UPDATE ON agreement_version_confirmations BEGIN
+  SELECT RAISE(ABORT,'AgreementVersion confirmation evidence is immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_agreement_version_confirmations_no_delete
+BEFORE DELETE ON agreement_version_confirmations BEGIN
+  SELECT RAISE(ABORT,'AgreementVersion confirmation evidence is immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_execution_handoff_identity_immutable
+BEFORE UPDATE ON execution_handoffs
+WHEN NEW.project_id IS NOT OLD.project_id
+  OR NEW.onboarding_case_id IS NOT OLD.onboarding_case_id
+  OR NEW.agreement_id IS NOT OLD.agreement_id
+  OR NEW.agreement_version_id IS NOT OLD.agreement_version_id
+  OR NEW.created_at IS NOT OLD.created_at
+  OR NEW.created_by_user_id IS NOT OLD.created_by_user_id
+BEGIN
+  SELECT RAISE(ABORT,'ExecutionHandoff identity is immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_execution_handoff_no_delete
+BEFORE DELETE ON execution_handoffs BEGIN
+  SELECT RAISE(ABORT,'ExecutionHandoff cannot be deleted');
+END;
