@@ -456,7 +456,7 @@
       "field allow-list output minimization"
     ],
     "limitations": [
-      "Full-catalogue MCP-to-real-Core denial-before-handler, cross-Project, inactive-membership and output-visibility integration tests remain incomplete; targeted cross-Project and output-visibility checks for measurement.record, contribution_input.verify, acceptance.decide and contribution_input.review_process are covered by tests/mcp/test_mcp_measurement_review_security_e2e.py.",
+      "Full-catalogue operation-specific object-level cross-Project and output-visibility integration coverage remains incomplete. The authenticated MCP suite now verifies foreign-project object rejection for measurement.record, contribution_input.verify, acceptance.decide and contribution_input.review_process, and verifies denial-before-handler for all 11 QueryEndpoint operations when the actor requests another Project or has inactive membership.",
       "Production token verifier, identity resolver, runtime and allow-list remain unapproved."
     ],
     "production_mcp_exposure": false,
