@@ -70,6 +70,7 @@ class EvidenceReadRepository(Protocol):
     def get_evidence_in_project(self, project_id: bytes, evidence_id: bytes) -> Any: ...
     def get_attached_storage_locator(self, project_id: bytes, parent_kind: str, parent_id: bytes, evidence_id: bytes) -> Any: ...
     def list_evidence_for_input(self, project_id: bytes, input_ids: tuple[bytes, ...]) -> tuple[Any, ...]: ...
+    def list_evidence_for_measurement(self, project_id: bytes, measurement_id: bytes) -> tuple[Any, ...]: ...
 
 
 @runtime_checkable
@@ -481,7 +482,7 @@ PORT_CATALOGUE = {
         "get_process_profile_version", "get_current_process_profile_assignment",
         "reassign_process_profile",
     ),
-    "evidence": ("register_evidence", "find_registered_storage_object", "get_evidence_in_project", "get_attached_storage_locator", "has_input_attachment", "has_measurement_attachment", "attach_to_contribution_input", "attach_to_measurement", "list_evidence_for_input"),
+    "evidence": ("register_evidence", "find_registered_storage_object", "get_evidence_in_project", "get_attached_storage_locator", "has_input_attachment", "has_measurement_attachment", "attach_to_contribution_input", "attach_to_measurement", "list_evidence_for_input", "list_evidence_for_measurement"),
     "measurement": ("get_measurement_in_project", "list_project_measurements"),
     "review": ("get_current_verification_result", "get_review_subject", "get_active_reviewer_participant", "get_acceptance_required", "list_current_review_ids", "create_verification", "create_acceptance", "supersede_current_review", "list_project_reviews", "get_contract_work_review_subject", "get_active_contract_work_reviewer_assignment", "create_contract_work_reviewer_assignment", "revoke_contract_work_reviewer_assignment", "get_contract_work_reviewer_assignment", "list_active_contract_work_reviewer_assignments"),
     "onboarding": ("create_candidate", "create_case", "get_case", "get_case_for_version", "get_active_case_for_agreement", "get_candidate", "link_candidate_user", "set_candidate_status", "list_candidate_cases", "link_case_agreement", "submit_case_version", "set_case_status", "set_case_current_version", "append_case_event", "count_agreement_parties", "count_agreement_parties_by_role", "list_executor_user_ids", "count_version_confirmations", "get_execution_handoff", "create_execution_handoff", "get_latest_termination_request_actor"),

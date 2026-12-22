@@ -651,6 +651,17 @@ class SQLiteEvidenceRepository(_WriteBase, EvidenceRepository):
                 ORDER BY cie.contribution_input_id,e.created_at,e.evidence_id""",
             (project_id, *input_ids),
         ))
+    def list_evidence_for_measurement(self, project_id: bytes, measurement_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT me.measurement_record_id,e.evidence_id,e.evidence_type,e.filename,
+                      e.mime_type,e.size_bytes,e.description,e.created_at
+                 FROM measurement_evidence me JOIN evidence e
+                   ON e.project_id=me.project_id AND e.evidence_id=me.evidence_id
+                WHERE me.project_id=? AND me.measurement_record_id=?
+                ORDER BY e.created_at,e.evidence_id""",
+            (project_id, measurement_id),
+        ))
+
 
 
 class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
@@ -2296,6 +2307,7 @@ class _ReadEvidenceRepository(_ReadBase):
     get_evidence_in_project = SQLiteEvidenceRepository.get_evidence_in_project
     get_attached_storage_locator = SQLiteEvidenceRepository.get_attached_storage_locator
     list_evidence_for_input = SQLiteEvidenceRepository.list_evidence_for_input
+    list_evidence_for_measurement = SQLiteEvidenceRepository.list_evidence_for_measurement
 
 
 class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
