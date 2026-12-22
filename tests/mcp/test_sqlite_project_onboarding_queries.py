@@ -248,6 +248,7 @@ class SQLiteProjectOnboardingQueryTests(unittest.TestCase):
                VALUES(?,?,1,'ACTIVE','2026-12-21','Terms','{}',?,?)""",
             (version_a, agreement_a, self.fixture.current_time, self.fixture.founder),
         )
+        self.fixture.db.commit()
         # The canonical SQLite schema has a trigger that rejects this
         # cross-Agreement confirmation at write time. Keep this regression
         # test at the physical boundary; the query handler also validates
