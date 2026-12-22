@@ -69,8 +69,13 @@ class Repo:
         marks=",".join("?" for _ in contribution_ids)
         return tuple(self.connection.execute(
             f"""SELECT v.contribution_valuation_id,v.contribution_id,v.amount,v.currency_or_unit,v.valuation_basis,
-                       v.valued_at,v.agreement_version_id,v.created_by_user_id,v.status,v.supersedes_valuation_id
+                       v.valued_at,v.agreement_version_id,v.created_by_user_id,v.status,v.supersedes_valuation_id,
+                       a.project_id,previous_c.project_id,previous_v.contribution_id
                 FROM contribution_valuations v JOIN contributions c ON c.contribution_id=v.contribution_id
+                LEFT JOIN agreement_versions av ON av.agreement_version_id=v.agreement_version_id
+                LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
+                LEFT JOIN contribution_valuations previous_v ON previous_v.contribution_valuation_id=v.supersedes_valuation_id
+                LEFT JOIN contributions previous_c ON previous_c.contribution_id=previous_v.contribution_id
                 WHERE c.project_id=? AND v.contribution_id IN ({marks}) ORDER BY v.valued_at,v.contribution_valuation_id""",
             (project_id,*contribution_ids)).fetchall())
 
@@ -128,6 +133,12 @@ class LifecycleReadModelTests(unittest.TestCase):
             contribution_input_id BLOB, contribution_input_value_id BLOB,
             allocated_value TEXT, unit TEXT, source_role TEXT,
             shared_result_allocation_line_id BLOB
+        );
+        CREATE TABLE agreements (
+            agreement_id BLOB PRIMARY KEY, project_id BLOB
+        );
+        CREATE TABLE agreement_versions (
+            agreement_version_id BLOB PRIMARY KEY, agreement_id BLOB
         );
         CREATE TABLE contribution_valuations (
             contribution_valuation_id BLOB PRIMARY KEY, contribution_id BLOB,
@@ -298,6 +309,43 @@ class LifecycleReadModelTests(unittest.TestCase):
         with self.assertRaises(CommandError) as failure:
             read_project_contributions(self.repo, None, self.project, {})
         self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+
+    def test_project_contribution_query_rejects_foreign_valuation_references(self):
+        foreign_project, foreign_agreement, foreign_version = uid(40), uid(41), uid(42)
+        foreign_contribution, foreign_valuation = uid(43), uid(44)
+        self.db.execute("INSERT INTO agreements VALUES(?,?)", (foreign_agreement, foreign_project))
+        self.db.execute("INSERT INTO agreement_versions VALUES(?,?)", (foreign_version, foreign_agreement))
+        self.db.execute(
+            "UPDATE contribution_valuations SET agreement_version_id=? WHERE contribution_valuation_id=?",
+            (foreign_version, uid(15)),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError) as agreement_failure:
+            read_project_contributions(self.repo, None, self.project, {})
+        self.assertEqual(agreement_failure.exception.code, "DOMAIN_INVARIANT")
+
+        self.db.execute(
+            "UPDATE contribution_valuations SET agreement_version_id=NULL WHERE contribution_valuation_id=?",
+            (uid(15),),
+        )
+        self.db.execute(
+            "INSERT INTO contributions VALUES(?,?,?,?,?,?,?,?)",
+            (foreign_contribution, foreign_project, self.participant_b, uid(12),
+             "2026-12-20T09:02:00.000000Z", "ACTIVE", "2026-12-20T09:02:00.000000Z", None),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_valuations VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (foreign_valuation, foreign_contribution, "50", "USD", "AGREED",
+             "2026-12-20T09:03:00.000000Z", None, self.user_b, "ACTIVE", None),
+        )
+        self.db.execute(
+            "UPDATE contribution_valuations SET supersedes_valuation_id=? WHERE contribution_valuation_id=?",
+            (foreign_valuation, uid(15)),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError) as lineage_failure:
+            read_project_contributions(self.repo, None, self.project, {})
+        self.assertEqual(lineage_failure.exception.code, "DOMAIN_INVARIANT")
 
     def test_project_balances_are_separate_by_participant_and_dimension(self):
         definitions = {"EARN": SimpleNamespace(direction=1),

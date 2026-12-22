@@ -2027,8 +2027,13 @@ class SQLiteValuationRepository(_WriteBase, ValuationRepository):
         if not contribution_ids: return ()
         marks=",".join("?" for _ in contribution_ids)
         return tuple(self._all(f"""SELECT v.contribution_valuation_id,v.contribution_id,v.amount,v.currency_or_unit,
-            v.valuation_basis,v.valued_at,v.agreement_version_id,v.created_by_user_id,v.status,v.supersedes_valuation_id
+            v.valuation_basis,v.valued_at,v.agreement_version_id,v.created_by_user_id,v.status,v.supersedes_valuation_id,
+            a.project_id,previous_c.project_id,previous_v.contribution_id
             FROM contribution_valuations v JOIN contributions c ON c.contribution_id=v.contribution_id
+            LEFT JOIN agreement_versions av ON av.agreement_version_id=v.agreement_version_id
+            LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
+            LEFT JOIN contribution_valuations previous_v ON previous_v.contribution_valuation_id=v.supersedes_valuation_id
+            LEFT JOIN contributions previous_c ON previous_c.contribution_id=previous_v.contribution_id
             WHERE c.project_id=? AND v.contribution_id IN ({marks}) ORDER BY v.valued_at,v.contribution_valuation_id""",
             (project_id,*contribution_ids)))
 

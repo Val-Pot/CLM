@@ -124,6 +124,20 @@ def read_project_contributions(repo, actor, project_id, filters):
             "shared_result_allocation_line_id": _hex(r[7]),
         })
     for r in valuation_rows:
+        contribution = next((row for row in contributions if row[0] == r[1]), None)
+        if contribution is None:
+            raise CommandError("DOMAIN_INVARIANT", "Valuation Contribution is outside the requested Project")
+        if r[6] is not None and r[10] != project_id:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionValuation AgreementVersion must belong to the Contribution Project",
+            )
+        if r[9] is not None and (
+                r[11] != project_id or r[12] not in (r[1], contribution[6])):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionValuation supersession must remain within the Contribution lineage",
+            )
         valuations_by_contribution.setdefault(r[1], []).append({
             "id": _hex(r[0]), "amount": r[2], "currency_or_unit": r[3],
             "valuation_basis": r[4], "valued_at": r[5],

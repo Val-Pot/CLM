@@ -23,7 +23,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | `review.list_project` | Foreign-project verification and acceptance rows excluded from returned model | Tested |
 | `contribution_input.review_process` | An actor with Project-A review visibility cannot read a Project-B Input or a Project-A Input whose persisted AgreementContributionRule belongs to Project B | Tested |
 | `measurement.list_project` | Foreign-project measurement rows excluded | Tested |
-| `contribution.list_project` | Foreign-project contributions and valuations excluded; a persisted source Input from another Project or with mismatched participant/type causes a domain-invariant failure instead of exposing its identifier | Tested |
+| `contribution.list_project` | Foreign-project Contributions excluded; persisted foreign source Inputs, AgreementVersions, or valuation supersession targets fail closed instead of exposing their identifiers | Tested |
 | `ledger.list_own` | Foreign-project ledger rows excluded; actor participant filter retained | Tested |
 | `ledger.list_project` | Foreign-project ledger rows excluded | Tested |
 | `ledger.balance_own` | Foreign-project ledger rows excluded from own balance aggregation | Tested |
