@@ -1,6 +1,6 @@
-"""SQLite CI-only persistence adapter for the narrow contract repayment slice.
+"""Canonical SQLite persistence adapter for contract repayment records.
 
-The adapter deliberately uses separate ci_* tables from the canonical schema.
+The adapter deliberately uses separate * tables from the canonical schema.
 It is a test reference only; it is not a production adapter and does not
 implement or imply MySQL persistence/concurrency semantics.
 """
@@ -46,7 +46,7 @@ class SQLiteContractEconomicsRepository:
         except (EconomicRuleError, ValueError) as exc:
             raise _domain_error(exc) from exc
         self._uow.execute(
-            """INSERT INTO ci_project_income_events
+            """INSERT INTO project_income_events
                (income_event_id,project_id,currency,income_amount,eligible_expenses,
                 occurred_at,source_reference,created_by_user_id)
                VALUES(?,?,?,?,?,?,?,?)""",
@@ -68,7 +68,7 @@ class SQLiteContractEconomicsRepository:
         except (EconomicRuleError, ValueError) as exc:
             raise _domain_error(exc) from exc
         self._uow.execute(
-            """INSERT INTO ci_compensation_obligations
+            """INSERT INTO compensation_obligations
                (obligation_id,project_id,agreement_version_id,executor_participant_id,
                 currency,principal,paid) VALUES(?,?,?,?,?,?,?)""",
             (*values, currency, str(obligation.principal), "0.00"),
@@ -81,11 +81,11 @@ class SQLiteContractEconomicsRepository:
         obligation_id = canonical_uuid_bytes(obligation_id)
         event_row = self._one(
             """SELECT project_id,currency,income_amount,eligible_expenses
-               FROM ci_project_income_events WHERE income_event_id=?""", (event_id,)
+               FROM project_income_events WHERE income_event_id=?""", (event_id,)
         )
         obligation_row = self._one(
             """SELECT project_id,currency,principal,paid
-               FROM ci_compensation_obligations WHERE obligation_id=?""", (obligation_id,)
+               FROM compensation_obligations WHERE obligation_id=?""", (obligation_id,)
         )
         if event_row is None or obligation_row is None:
             raise CommandError("NOT_FOUND", "income event or obligation was not found")
@@ -100,14 +100,14 @@ class SQLiteContractEconomicsRepository:
                 "ci-executor", obligation_row[1], money(obligation_row[2]), money(obligation_row[3])
             )
             already_rows = self._uow.execute(
-                "SELECT amount FROM ci_repayment_allocations WHERE income_event_id=?",
+                "SELECT amount FROM repayment_allocations WHERE income_event_id=?",
                 (event_id,),
             ).fetchall()
             already = sum((money(row[0]) for row in already_rows), Decimal("0.00"))
             amount = calculate_repayment_allocation(policy, event, already_allocated=already)
             reserved_rows = self._uow.execute(
-                """SELECT a.amount FROM ci_repayment_allocations a
-                   LEFT JOIN ci_settlements s ON s.allocation_id=a.allocation_id
+                """SELECT a.amount FROM repayment_allocations a
+                   LEFT JOIN settlements s ON s.allocation_id=a.allocation_id
                    WHERE a.obligation_id=? AND (s.settlement_id IS NULL OR s.status='PENDING')""",
                 (obligation_id,),
             ).fetchall()
@@ -124,7 +124,7 @@ class SQLiteContractEconomicsRepository:
         except (EconomicRuleError, ValueError) as exc:
             raise _domain_error(exc) from exc
         self._uow.execute(
-            """INSERT INTO ci_repayment_allocations
+            """INSERT INTO repayment_allocations
                (allocation_id,income_event_id,obligation_id,project_id,currency,amount)
                VALUES(?,?,?,?,?,?)""",
             (allocation_id, event_id, obligation_id, event_row[0], event.currency, str(amount)),
@@ -137,7 +137,7 @@ class SQLiteContractEconomicsRepository:
         row = self._one(
             """SELECT a.obligation_id,a.currency,a.amount,o.project_id,o.agreement_version_id,
                       o.executor_participant_id,o.principal,o.paid
-               FROM ci_repayment_allocations a JOIN ci_compensation_obligations o
+               FROM repayment_allocations a JOIN compensation_obligations o
                  ON o.obligation_id=a.obligation_id
                WHERE a.allocation_id=?""", (allocation_id,)
         )
@@ -149,7 +149,7 @@ class SQLiteContractEconomicsRepository:
                 row[1], money(row[6]), money(row[7]),
             )
             allocation_row = self._one(
-                "SELECT income_event_id,currency,amount FROM ci_repayment_allocations WHERE allocation_id=?",
+                "SELECT income_event_id,currency,amount FROM repayment_allocations WHERE allocation_id=?",
                 (allocation_id,),
             )
             allocation = RepaymentAllocation(
@@ -163,7 +163,7 @@ class SQLiteContractEconomicsRepository:
         except (EconomicRuleError, ValueError) as exc:
             raise _domain_error(exc) from exc
         self._uow.execute(
-            """INSERT INTO ci_settlements
+            """INSERT INTO settlements
                (settlement_id,allocation_id,obligation_id,currency,amount,status)
                VALUES(?,?,?,?,?,'PENDING')""",
             (settlement_id, allocation_id, row[0], settlement.currency, str(settlement.amount)),
@@ -178,7 +178,7 @@ class SQLiteContractEconomicsRepository:
         row = self._one(
             """SELECT s.obligation_id,s.currency,s.amount,s.status,o.project_id,
                       o.agreement_version_id,o.executor_participant_id,o.principal,o.paid
-               FROM ci_settlements s JOIN ci_compensation_obligations o
+               FROM settlements s JOIN compensation_obligations o
                  ON o.obligation_id=s.obligation_id WHERE s.settlement_id=?""",
             (settlement_id,),
         )
@@ -191,11 +191,11 @@ class SQLiteContractEconomicsRepository:
                 settlement_id.hex(), row[0].hex(), "ci-allocation",
                 row[1], money(row[2]),
                 founder_confirmed=self._one(
-                    "SELECT 1 FROM ci_settlement_confirmations WHERE settlement_id=? AND party_role='FOUNDER'",
+                    "SELECT 1 FROM settlement_confirmations WHERE settlement_id=? AND party_role='FOUNDER'",
                     (settlement_id,),
                 ) is not None,
                 executor_confirmed=self._one(
-                    "SELECT 1 FROM ci_settlement_confirmations WHERE settlement_id=? AND party_role='EXECUTOR'",
+                    "SELECT 1 FROM settlement_confirmations WHERE settlement_id=? AND party_role='EXECUTOR'",
                     (settlement_id,),
                 ) is not None,
             )
@@ -203,16 +203,16 @@ class SQLiteContractEconomicsRepository:
         except (EconomicRuleError, ValueError) as exc:
             raise _domain_error(exc) from exc
         self._uow.execute(
-            """INSERT OR IGNORE INTO ci_settlement_confirmations
+            """INSERT OR IGNORE INTO settlement_confirmations
                (settlement_id,party_role,confirmed_by_user_id,confirmed_at) VALUES(?,?,?,?)""",
             (settlement_id, party_role, actor_user_id, confirmed_at),
         )
         founder = self._one(
-            "SELECT 1 FROM ci_settlement_confirmations WHERE settlement_id=? AND party_role='FOUNDER'",
+            "SELECT 1 FROM settlement_confirmations WHERE settlement_id=? AND party_role='FOUNDER'",
             (settlement_id,),
         ) is not None
         executor = self._one(
-            "SELECT 1 FROM ci_settlement_confirmations WHERE settlement_id=? AND party_role='EXECUTOR'",
+            "SELECT 1 FROM settlement_confirmations WHERE settlement_id=? AND party_role='EXECUTOR'",
             (settlement_id,),
         ) is not None
         if founder and executor:
@@ -226,11 +226,11 @@ class SQLiteContractEconomicsRepository:
                            row[1], money(row[2]), True, True),
             )
             self._uow.execute(
-                "UPDATE ci_compensation_obligations SET paid=? WHERE obligation_id=?",
+                "UPDATE compensation_obligations SET paid=? WHERE obligation_id=?",
                 (str(paid.paid), row[0]),
             )
             self._uow.execute(
-                "UPDATE ci_settlements SET status='PAID' WHERE settlement_id=?",
+                "UPDATE settlements SET status='PAID' WHERE settlement_id=?",
                 (settlement_id,),
             )
         return {"status": "PAID" if founder and executor else "PENDING",
@@ -239,7 +239,7 @@ class SQLiteContractEconomicsRepository:
     def get_balance(self, obligation_id):
         obligation_id = canonical_uuid_bytes(obligation_id)
         row = self._one(
-            "SELECT principal,paid FROM ci_compensation_obligations WHERE obligation_id=?",
+            "SELECT principal,paid FROM compensation_obligations WHERE obligation_id=?",
             (obligation_id,),
         )
         if row is None:
