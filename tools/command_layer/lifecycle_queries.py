@@ -192,12 +192,27 @@ def read_project_contributions(repo, actor, project_id, filters):
         "valuations": tuple(valuations_by_contribution.get(r[0], ())),
     } for r in contributions)})
 
+def _validate_ledger_rows(rows, project_id):
+    for row in rows:
+        if row[15] != project_id or row[16] != row[1]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "LedgerEntry participant must belong to the Ledger Project",
+            )
+        if row[2] is not None and (row[17] != project_id or row[18] != row[2]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "LedgerEntry Contribution must belong to the Ledger Project",
+            )
+
+
 def _read_ledger(repo, project_id, *, actor_user_id=None):
     if actor_user_id is None:
         rows = repo.ledger.list_project_entries(project_id, {})
     else:
         participant = repo.memberships.get_active_participant(project_id, actor_user_id)
         rows = () if participant is None else repo.ledger.list_own_entries(project_id, participant[0], {})
+    _validate_ledger_rows(rows, project_id)
     return ReadModel({"entries": tuple({
         "id": _hex(r[0]), "project_participant_id": _hex(r[1]),
         "contribution_id": _hex(r[2]), "entry_type": r[3],
@@ -225,6 +240,7 @@ def _read_balances(repo, project_id, entry_type_definitions, *, actor_user_id=No
     else:
         participant = repo.memberships.get_active_participant(project_id, actor_user_id)
         rows = () if participant is None else repo.ledger.list_own_entries(project_id, participant[0], {})
+    _validate_ledger_rows(rows, project_id)
     totals = {}
     with localcontext() as decimal_context:
         decimal_context.prec = 256

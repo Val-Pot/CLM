@@ -108,8 +108,13 @@ class Repo:
 
     def _ledger_rows(self, project_id, participant_id=None):
         sql="""SELECT e.ledger_entry_id,e.project_participant_id,e.contribution_id,e.entry_type,e.balance_type_id,
-                      e.quantity,e.unit,e.amount,e.currency,e.occurred_at,e.recorded_at,e.source_reference,e.reason,bt.code,bt.name
+                      e.quantity,e.unit,e.amount,e.currency,e.occurred_at,e.recorded_at,e.source_reference,e.reason,bt.code,bt.name,
+                      pp.project_id,pp.project_participant_id,c.project_id,c.contribution_id
                FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id
+               LEFT JOIN project_participants pp
+                 ON pp.project_id=e.project_id AND pp.project_participant_id=e.project_participant_id
+               LEFT JOIN contributions c
+                 ON c.project_id=e.project_id AND c.contribution_id=e.contribution_id
                WHERE e.project_id=?"""
         params=(project_id,)
         if participant_id is not None:
@@ -382,6 +387,22 @@ class LifecycleReadModelTests(unittest.TestCase):
         )
         with self.assertRaises(CommandError) as failure:
             read_project_contributions(self.repo, None, self.project, {})
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+
+    def test_project_ledger_query_rejects_foreign_contribution_reference(self):
+        foreign_project, foreign_contribution = uid(60), uid(61)
+        self.db.execute(
+            "INSERT INTO contributions VALUES(?,?,?,?,?,?,?,?)",
+            (foreign_contribution, foreign_project, self.participant_b, uid(12),
+             "2026-12-20T09:02:00.000000Z", "ACTIVE",
+             "2026-12-20T09:02:00.000000Z", None),
+        )
+        self.db.execute(
+            "UPDATE contribution_ledger_entries SET contribution_id=? WHERE ledger_entry_id=?",
+            (foreign_contribution, uid(17)),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_project_ledger_entries(self.repo, None, self.project, {})
         self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
 
     def test_project_measurement_query_rejects_foreign_input_supersession(self):

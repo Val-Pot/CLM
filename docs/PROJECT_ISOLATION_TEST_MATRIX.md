@@ -26,6 +26,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | `contribution_input.review_process` | Review history applies the same reviewer participant/user provenance check as the project review list; Measurement supersession references remain within the same Input lineage | Tested (MCP) |
 | `measurement.list_project` | Every measurement's Input and method version resolve, and any supersession target belongs to the same Project and Input | Tested (query contract) |
 | `project.decision.list` | Decision supersession and every participant snapshot reference remain within the listed Project | Tested (query application) |
+| `ledger.list_project` / `ledger.balance_project` | Ledger participant and optional Contribution references resolve to the same Project as the entry | Tested (query contract) |
 | `contract.work.list` / `contract.work.consult` / `contract.compensation.summary` | WorkItem and CompensationObligation AgreementVersion links must resolve to an Agreement in the same Project; work-log counts join Inputs by Project as well as ID | Tested (application query) |
 | `measurement.list_project` | Foreign-project measurement rows excluded | Tested |
 | `contribution.list_project` | Foreign-project Contributions excluded; persisted foreign source Inputs, AgreementVersions, or valuation supersession targets fail closed instead of exposing their identifiers | Tested |

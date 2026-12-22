@@ -2175,13 +2175,25 @@ class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
     def list_project_entries(self, project_id: bytes, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported Ledger filters")
         return tuple(self._all("""SELECT e.ledger_entry_id,e.project_participant_id,e.contribution_id,e.entry_type,
-            e.balance_type_id,e.quantity,e.unit,e.amount,e.currency,e.occurred_at,e.recorded_at,e.source_reference,e.reason,bt.code,bt.name
-            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id WHERE e.project_id=? ORDER BY e.occurred_at,e.recorded_at,e.ledger_entry_id""",(project_id,)))
+            e.balance_type_id,e.quantity,e.unit,e.amount,e.currency,e.occurred_at,e.recorded_at,e.source_reference,e.reason,bt.code,bt.name,
+            pp.project_id,pp.project_participant_id,c.project_id,c.contribution_id
+            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id
+            LEFT JOIN project_participants pp
+              ON pp.project_id=e.project_id AND pp.project_participant_id=e.project_participant_id
+            LEFT JOIN contributions c
+              ON c.project_id=e.project_id AND c.contribution_id=e.contribution_id
+            WHERE e.project_id=? ORDER BY e.occurred_at,e.recorded_at,e.ledger_entry_id""",(project_id,)))
     def list_own_entries(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported Ledger filters")
         return tuple(self._all("""SELECT e.ledger_entry_id,e.project_participant_id,e.contribution_id,e.entry_type,
-            e.balance_type_id,e.quantity,e.unit,e.amount,e.currency,e.occurred_at,e.recorded_at,e.source_reference,e.reason,bt.code,bt.name
-            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id WHERE e.project_id=? AND e.project_participant_id=?
+            e.balance_type_id,e.quantity,e.unit,e.amount,e.currency,e.occurred_at,e.recorded_at,e.source_reference,e.reason,bt.code,bt.name,
+            pp.project_id,pp.project_participant_id,c.project_id,c.contribution_id
+            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id
+            LEFT JOIN project_participants pp
+              ON pp.project_id=e.project_id AND pp.project_participant_id=e.project_participant_id
+            LEFT JOIN contributions c
+              ON c.project_id=e.project_id AND c.contribution_id=e.contribution_id
+            WHERE e.project_id=? AND e.project_participant_id=?
             ORDER BY e.occurred_at,e.recorded_at,e.ledger_entry_id""",(project_id,participant_id)))
     def calculate_balances(self, project_id: bytes, participant_id: bytes | None, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported balance filters")
