@@ -32,7 +32,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | `agreement.party.add` | Foreign Agreement identifier rejected; foreign participant rejected | Tested |
 | `agreement.party.remove` | Authenticated MCP E2E rejects a foreign Project-B Agreement/Party identifier under Project-A grants and preserves AgreementParty and audit row counts | Tested (Core + MCP) |
 | `agreement.version.create_draft` | Foreign Agreement identifier rejected | Tested |
-| `project.decision.create` | Foreign ProjectParticipant in the submitted snapshot is rejected and decision/audit rows roll back | Tested |
+| `project.decision.create` | Core contract rejects a foreign ProjectParticipant in the submitted snapshot; authenticated MCP E2E now repeats this under a valid Project-A grant and asserts no decision, participant-snapshot, or audit rows are added | Tested (Core + MCP) |
 | `project.decision.list` | Foreign ProjectDecision and participant snapshot rows are excluded; request Project mismatch is denied | Tested |
 
 ## Test artifacts
