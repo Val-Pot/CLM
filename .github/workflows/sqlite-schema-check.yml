@@ -206,6 +206,8 @@ jobs:
         run: PYTHONPATH=. python3 tests/evidence_registration_contract_test.py -v
       - name: Run Measurement Evidence attachment and binary access contracts
         run: PYTHONPATH=. python3 tests/measurement_evidence_contract_test.py -v
+      - name: Run integrated Evidence and Measurement application lifecycle
+        run: PYTHONPATH=. python3 -m unittest tests.evidence_measurement_composition_e2e_test -v
       - name: Run ProjectDecision mutation CI reference contracts
         run: PYTHONPATH=. python3 tests/project_decision_mutation_reference_test.py -v
       - name: Run Project lifecycle command tests
