@@ -41,6 +41,7 @@ Added `tools/command_layer/contribution_recognition.py`.
 - Rejects delegated execution in this CI reference.
 - Requires an ACTIVE Contribution with source Inputs.
 - Checks every source Input's historical ProfileAssignment; every source must resolve to FULL.
+- Revalidates persisted source ancestry before valuation: every source Input must match the Contribution's Project, participant and ContributionType; its AgreementContributionRule must match the Input type and belong to the same Project; its historical ProfileVersion must also belong to that Project. This is necessary because the SQLite physical derivative's ContributionSource foreign keys are single-column and do not themselves enforce Project equality.
 - Checks that all source AgreementContributionRules agree on `valuation_required`, and that the agreed value is true. The CI reference does not infer optional/voluntary valuation where the rule does not require it.
 - Validates an optional AgreementVersion against the current Project. The physical specification does not require equality with the source rules' AgreementVersion; the atomic `contribution.recognize.initial_valuation` path has its own stricter common-source-version rule.
 - Stores amount as a decimal string and validates it with Python Decimal; no floating-point arithmetic is used.
