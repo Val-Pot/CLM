@@ -249,6 +249,41 @@ class RecognitionValuationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contributions").fetchone()[0],0)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contribution_ledger_entries").fetchone()[0],0)
 
+    def test_foreign_contribution_source_does_not_consume_input_value_capacity(self):
+        foreign_project, foreign_participant, foreign_user = uid(921), uid(922), uid(923)
+        foreign_contribution, foreign_source = uid(924), uid(925)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project,self.workspace,"Foreign source project",NOW),
+        )
+        self.db.execute("INSERT INTO users VALUES(?,?,?)",(foreign_user,"ACTIVE",NOW))
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            (foreign_participant,foreign_project,foreign_user,NOW),
+        )
+        self.db.execute(
+            """INSERT INTO contributions
+               (contribution_id,project_id,project_participant_id,contribution_type_id,
+                recognized_at,status,created_at,supersedes_contribution_id)
+               VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
+            (foreign_contribution,foreign_project,foreign_participant,self.type_id,NOW,NOW),
+        )
+        self.db.execute(
+            """INSERT INTO contribution_sources
+               (contribution_source_id,contribution_id,contribution_input_id,
+                contribution_input_value_id,allocated_value,unit,source_role)
+               VALUES(?,?,?,?,?,'UNIT','PRIMARY')""",
+            (foreign_source,foreign_contribution,self.input1,self.value1,"9.0000"),
+        )
+        self.db.commit()
+        result = self.recognize()
+        self.assertEqual(result.source_count,1)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM contributions WHERE project_id=?", (self.project,),
+        ).fetchone()[0],1)
+
     def test_recognition_requires_accepted_source_when_rule_requires_acceptance(self):
         with self.assertRaises(CommandError) as failure:
             self.recognize([{

@@ -2121,7 +2121,14 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
     def active_allocated_value_rows(self, value_id: bytes) -> tuple[Any,...]:
         return tuple(self._all("""SELECT cs.allocated_value FROM contribution_sources cs
             JOIN contributions c ON c.contribution_id=cs.contribution_id
-            WHERE cs.contribution_input_value_id=? AND c.status='ACTIVE'""",(value_id,)))
+            JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+            JOIN contribution_input_values v
+              ON v.contribution_input_value_id=cs.contribution_input_value_id
+             AND v.contribution_input_id=i.contribution_input_id
+            WHERE cs.contribution_input_value_id=? AND c.status='ACTIVE'
+              AND c.project_id=i.project_id
+              AND c.project_participant_id=i.project_participant_id
+              AND c.contribution_type_id=i.contribution_type_id""",(value_id,)))
 
     def get_input_value_amount(self, value_id: bytes) -> Any:
         return self._one("SELECT value FROM contribution_input_values WHERE contribution_input_value_id=?",(value_id,))
@@ -2129,7 +2136,17 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
     def active_allocation_line_rows(self, line_id: bytes) -> tuple[Any,...]:
         return tuple(self._all("""SELECT cs.allocated_value FROM contribution_sources cs
             JOIN contributions c ON c.contribution_id=cs.contribution_id
-            WHERE cs.shared_result_allocation_line_id=? AND c.status='ACTIVE'""",(line_id,)))
+            JOIN shared_result_allocation_lines l
+              ON l.shared_result_allocation_line_id=cs.shared_result_allocation_line_id
+            JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+            WHERE cs.shared_result_allocation_line_id=? AND c.status='ACTIVE'
+              AND c.project_id=l.project_id
+              AND c.project_participant_id=l.project_participant_id
+              AND c.contribution_type_id=i.contribution_type_id
+              AND i.project_id=l.project_id
+              AND i.project_participant_id=l.project_participant_id
+              AND i.contribution_input_id=l.contribution_input_id
+              AND cs.contribution_input_value_id=l.contribution_input_value_id""",(line_id,)))
 
     def get_allocation_line_amount(self, line_id: bytes) -> Any:
         return self._one("SELECT allocated_value FROM shared_result_allocation_lines WHERE shared_result_allocation_line_id=?",(line_id,))
