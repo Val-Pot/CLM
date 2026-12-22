@@ -355,7 +355,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
 
     async def call(self, client, operation, payload=None, *, query=False, project=PROJECT_ID):
         args = {"project_id": uuid_text(project)}
-        args["filters" if query else "payload"] = {} if query else payload
+        args["filters" if query else "payload"] = (payload or {}) if query else payload
         return await client.call_tool("clm." + operation, args)
 
     async def test_unified_core_surface_exposes_each_component_command_once(self):
@@ -383,7 +383,8 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             set(self.unified_application.query_registry.definitions),
             {
                 "contribution_input.list_own", "contribution_input.list_project",
-                "review.list_project", "measurement.list_project",
+                "review.list_project", "measurement.list_project", "contribution_input.review_process",
+                "evidence.list_for_input", "evidence.list_for_measurement",
                 "contribution.list_project", "ledger.list_own", "ledger.list_project",
                 "ledger.balance_own", "ledger.balance_project", "project.decision.list",
                 PROFILE_LIST,
