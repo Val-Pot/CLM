@@ -401,6 +401,92 @@ class RecognitionValuationTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(stored[0], self.version2_id)
 
+    def test_valuation_rejects_persisted_foreign_project_source_input(self):
+        contribution = self.recognize()
+        other_project, other_participant = uid(810), uid(811)
+        other_agreement, other_version, other_rule = uid(812), uid(813), uid(814)
+        other_profile, other_input, foreign_source = uid(815), uid(816), uid(817)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (other_project, self.workspace, "Foreign source project", "ACTIVE", NOW),
+        )
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            (other_participant, other_project, self.owner_user, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?,'FOREIGN','ACTIVE',?,?)""",
+            (other_agreement, other_project, NOW, self.actor_user),
+        )
+        self.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,raw_agreed_text,
+                parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'ACTIVE','2026-01-01','raw','{}',?,?)""",
+            (other_version, other_agreement, NOW, self.actor_user),
+        )
+        self.db.execute(
+            """INSERT INTO agreement_contribution_rules
+               (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+                method_version_id,measurement_required,acceptance_required,valuation_required)
+               VALUES(?,?,?,NULL,0,1,1)""",
+            (other_rule, other_version, self.type_id),
+        )
+        self.db.execute(
+            """INSERT INTO project_process_profile_versions
+               (project_process_profile_version_id,project_id,version_no,profile_code,
+                specification_revision,valid_from,created_by_user_id,created_at,reason)
+               VALUES(?,?,1,'FULL','CI',?,?,?,'foreign fixture')""",
+            (other_profile, other_project, NOW, self.actor_user, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO contribution_inputs
+               (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+                contribution_type_id,input_kind,description,occurred_at,submitted_at,
+                submitted_by_user_id,status,parameters_json)
+               VALUES(?,?,?,?,?,'WORK','foreign source',NULL,?,?,'SUBMITTED','{}')""",
+            (other_input, other_project, other_participant, other_rule, self.type_id, NOW, self.owner_user),
+        )
+        self.db.execute(
+            """INSERT INTO contribution_input_profile_assignments
+               (contribution_input_profile_assignment_id,project_id,contribution_input_id,
+                project_process_profile_version_id,valid_from,valid_to,assigned_by_user_id,reason)
+               VALUES(?,?,?,?,?,NULL,?,'foreign fixture')""",
+            (uid(818), other_project, other_input, other_profile, NOW, self.actor_user),
+        )
+        # The current SQLite physical schema has single-column FKs for these
+        # links, so a direct persisted cross-Project source can exist. The
+        # application command must independently reject it.
+        self.db.execute(
+            """INSERT INTO contribution_sources
+               (contribution_source_id,contribution_id,contribution_input_id,
+                contribution_input_value_id,allocated_value,unit,source_role,
+                shared_result_allocation_line_id)
+               VALUES(?,?,?,NULL,NULL,NULL,'SECONDARY',NULL)""",
+            (foreign_source, contribution.contribution_id, other_input),
+        )
+        self.db.commit()
+
+        with self.assertRaises(CommandError) as failure:
+            self.dispatch("valuation.create", {
+                "contribution_id": contribution.contribution_id,
+                "amount": "12.50",
+                "currency_or_unit": "USD",
+                "valuation_basis": "AGREED",
+            })
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM contribution_valuations WHERE contribution_id=?",
+                (contribution.contribution_id,),
+            ).fetchone()[0],
+            0,
+        )
+
     def test_valuation_rejects_contribution_identifier_from_another_project(self):
         other_project = uid(80)
         other_participant = uid(81)

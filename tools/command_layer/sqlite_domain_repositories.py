@@ -1906,13 +1906,15 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
             FROM contributions WHERE contribution_id=?""",(contribution_id,))
 
     def list_valuation_source_rules(self, contribution_id: bytes) -> tuple[Any,...]:
-        return tuple(self._all("""SELECT i.contribution_input_id,i.submitted_at,
+        return tuple(self._all("""SELECT i.project_id,i.project_participant_id,i.contribution_type_id,
+            i.contribution_input_id,i.submitted_at,
             COALESCE(i.agreement_contribution_rule_id,(
                 SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
                 WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
                   AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
                     WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1)),
-            r.valuation_required,r.agreement_version_id,p.profile_code,pa.valid_from,pa.valid_to
+            r.contribution_type_id,r.valuation_required,r.agreement_version_id,
+            p.profile_code,pa.valid_from,pa.valid_to,a.project_id,p.project_id
             FROM contribution_sources cs JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
             LEFT JOIN agreement_contribution_rules r ON r.agreement_contribution_rule_id=
                 COALESCE(i.agreement_contribution_rule_id,(
@@ -1920,6 +1922,8 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
                     WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
                       AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
                         WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1))
+            LEFT JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+            LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
             LEFT JOIN contribution_input_profile_assignments pa ON pa.contribution_input_id=i.contribution_input_id
               AND pa.valid_from<=i.submitted_at AND (pa.valid_to IS NULL OR pa.valid_to>i.submitted_at)
             LEFT JOIN project_process_profile_versions p ON p.project_process_profile_version_id=pa.project_process_profile_version_id

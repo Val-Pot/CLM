@@ -428,9 +428,28 @@ class CreateContributionValuation:
             raise CommandError("DOMAIN_INVARIANT", "Contribution has no source Inputs")
         required_flags = set()
         rule_versions = set()
-        for input_id, submitted_at, rule_id, required, rule_version, profile, valid_from, valid_to in sources:
+        for (input_project_id, input_participant_id, input_type_id, input_id, submitted_at,
+             rule_id, rule_type_id, required, rule_version, profile, valid_from, valid_to,
+             rule_project_id, profile_project_id) in sources:
+            if (input_project_id != context.project_id
+                    or input_participant_id != contribution[1]
+                    or input_type_id != contribution[2]):
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "every Contribution source Input must match its Contribution Project, participant and type",
+                )
             if rule_id is None or required is None:
                 raise CommandError("DOMAIN_INVARIANT", "every source requires an AgreementContributionRule")
+            if rule_type_id != input_type_id or rule_project_id != context.project_id:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "every source AgreementContributionRule must match the Input type and Project",
+                )
+            if profile_project_id != context.project_id:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "every source ProfileAssignment must reference a profile version in this Project",
+                )
             required_flags.add(bool(required))
             rule_versions.add(rule_version)
             if not (profile == "FULL" and valid_from <= submitted_at and (valid_to is None or valid_to > submitted_at)):
