@@ -556,6 +556,48 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertEqual(after, before)
 
+    async def test_valuation_create_rejects_foreign_agreement_version(self):
+        f = self.fixture
+        f.contribution_grants.add("valuation.create")
+        contribution_id = uid(440)
+        source_id = uid(441)
+        f.contribution_db.execute(
+            """INSERT INTO contributions
+               (contribution_id,project_id,project_participant_id,contribution_type_id,
+                recognized_at,status,created_at,supersedes_contribution_id)
+               VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
+            (contribution_id, PROJECT_ID, f.owner_pp, f.contribution_type, NOW, NOW),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO contribution_sources
+               (contribution_source_id,contribution_id,contribution_input_id,
+                contribution_input_value_id,allocated_value,unit,source_role,
+                shared_result_allocation_line_id)
+               VALUES(?,?,?,?,?,'UNIT','PRIMARY',NULL)""",
+            (source_id, contribution_id, f.owner_input, f.owner_input_value, "2.0000"),
+        )
+        f.contribution_db.commit()
+
+        before = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("contribution_valuations", "audit_events")
+        }
+        async with f.client() as client:
+            result = await f.call(client, "valuation.create", {
+                "contribution_id": uuid_text(contribution_id),
+                "amount": "75.00",
+                "currency_or_unit": "UNIT",
+                "valuation_basis": "Foreign AgreementVersion isolation test",
+                "agreement_version_id": uuid_text(self.foreign_version),
+            })
+            self.assertTrue(result.is_error, result.content)
+
+        after = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in before
+        }
+        self.assertEqual(after, before)
+
     async def test_project_decision_rejects_foreign_participant_over_authenticated_mcp(self):
         f = self.fixture
         f.contribution_grants.add("project.decision.create")
