@@ -1433,6 +1433,11 @@ def _contract_work_list(repo, actor, project_id, filters):
                                                for row in assignments]})
     participant_id = party[5] if party is not None and party[4] == "EXECUTOR" else None
     rows = repo.work.list_work_items(project_id, filters, participant_id=participant_id)
+    if any(row[6] for row in rows):
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "WorkLog participant must belong to the WorkItem Project",
+        )
     return ReadModel({"agreement_id": filters["agreement_id"].hex(),
                       "work_items": [{"work_item_id": row[0].hex(), "title": row[1],
                                       "description": row[2], "status": row[3],
@@ -1451,6 +1456,11 @@ def _contract_compensation_summary(repo, actor, project_id, filters):
     obligations = []
     totals = {}
     for row in rows:
+        if row[5] != project_id or row[6] != row[4]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "CompensationObligation executor participant must belong to the same Project",
+            )
         principal, paid = money(row[2]), money(row[3])
         obligations.append({"obligation_id": row[0].hex(), "currency": row[1],
                             "principal": str(principal), "paid": str(paid),
@@ -1475,6 +1485,12 @@ def _contract_settlement_list(repo, actor, project_id, filters):
     rows = repo.settlements.list_agreement_settlements(
         project_id, filters["agreement_id"], executor_participant_id=participant_id,
     )
+    for row in rows:
+        if row[7] != project_id or row[8] != row[6]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Settlement obligation executor participant must belong to the same Project",
+            )
     return ReadModel({
         "agreement_id": filters["agreement_id"].hex(),
         "settlements": [{"settlement_id": row[0].hex(), "currency": row[1],

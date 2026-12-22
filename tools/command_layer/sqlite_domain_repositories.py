@@ -1219,7 +1219,9 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
         return tuple(self._all(
             """SELECT wi.work_item_id,wi.title,wi.description,wi.status,
                       COUNT(DISTINCT wl.work_log_id),
-                      COUNT(DISTINCT CASE WHEN ci.status='ACCEPTED' THEN wl.contribution_input_id END)
+                      COUNT(DISTINCT CASE WHEN ci.status='ACCEPTED' THEN wl.contribution_input_id END),
+                      COUNT(DISTINCT CASE WHEN wl.work_log_id IS NOT NULL
+                        AND work_participant.project_participant_id IS NULL THEN wl.work_log_id END)
                FROM work_items wi
                JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
@@ -1228,6 +1230,9 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                  AND (? IS NULL OR wl.project_participant_id=?)
                LEFT JOIN contribution_inputs ci
                  ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
+               LEFT JOIN project_participants work_participant
+                 ON work_participant.project_id=wl.project_id
+                AND work_participant.project_participant_id=wl.project_participant_id
                WHERE wi.project_id=? AND a.project_id=? AND av.agreement_id=?
                  AND (? IS NULL OR EXISTS(
                      SELECT 1 FROM work_logs own_wl
@@ -1365,10 +1370,14 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
 
     def list_agreement_obligations(self, project_id: bytes, agreement_id: bytes, *, executor_participant_id: bytes | None = None) -> tuple[Any, ...]:
         return tuple(self._all(
-            """SELECT o.obligation_id,o.currency,o.principal,o.paid
+            """SELECT o.obligation_id,o.currency,o.principal,o.paid,
+                      o.executor_participant_id,pp.project_id,pp.project_participant_id
                FROM compensation_obligations o
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
                JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
+               LEFT JOIN project_participants pp
+                 ON pp.project_id=o.project_id
+                AND pp.project_participant_id=o.executor_participant_id
                WHERE o.project_id=? AND v.agreement_id=?
                  AND (? IS NULL OR o.executor_participant_id=?)
                ORDER BY o.obligation_id""",
@@ -1453,11 +1462,15 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
                       EXISTS(SELECT 1 FROM settlement_confirmations c
                              WHERE c.settlement_id=s.settlement_id AND c.party_role='FOUNDER'),
                       EXISTS(SELECT 1 FROM settlement_confirmations c
-                             WHERE c.settlement_id=s.settlement_id AND c.party_role='EXECUTOR')
+                             WHERE c.settlement_id=s.settlement_id AND c.party_role='EXECUTOR'),
+                      o.executor_participant_id,pp.project_id,pp.project_participant_id
                FROM settlements s
                JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
                JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
+               LEFT JOIN project_participants pp
+                 ON pp.project_id=o.project_id
+                AND pp.project_participant_id=o.executor_participant_id
                WHERE o.project_id=? AND v.agreement_id=?
                  AND (? IS NULL OR o.executor_participant_id=?)
                ORDER BY s.settlement_id LIMIT 200""",

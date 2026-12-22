@@ -170,6 +170,53 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.executor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
 
+    def test_work_and_compensation_queries_reject_foreign_participant_references(self):
+        self.grants[self.founder_user].add(WORK_ITEM_CREATE)
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "work_item_id": self.work_item, "title": "Participant provenance test",
+            "description": "WorkLog and obligation participant references must be local",
+        })
+        foreign_project, foreign_participant = uid(780), uid(781)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project,self.workspace,"Foreign participant project",NOW),
+        )
+        self.db.execute(
+            "INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at,left_at) VALUES(?,?,?,'ACTIVE',?,NULL)",
+            (foreign_participant,foreign_project,self.executor_user,NOW),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            """INSERT INTO work_logs
+               (work_log_id,project_id,work_item_id,project_participant_id,contribution_input_id,
+                created_by_user_id,started_at,ended_at,quantity,unit,description,created_at,status)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE')""",
+            (uid(782),self.project,self.work_item,foreign_participant,self.inputs[0],
+             self.executor_user,NOW,NOW,"1.00","DELIVERABLE","foreign participant log",NOW),
+        )
+        self.db.execute(
+            """INSERT INTO compensation_obligations
+               (obligation_id,project_id,agreement_version_id,executor_participant_id,currency,principal,paid)
+               VALUES(?,?,?,?,?,'100.00','0.00')""",
+            (uid(783),self.project,self.version,foreign_participant,"TST"),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=ON")
+        with self.assertRaises(CommandError) as work_failure:
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
+                ActorContext(self.founder_user),
+            )
+        self.assertEqual(work_failure.exception.code,"DOMAIN_INVARIANT")
+        with self.assertRaises(CommandError) as compensation_failure:
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.compensation.summary",self.project,{"agreement_id":self.agreement}),
+                ActorContext(self.founder_user),
+            )
+        self.assertEqual(compensation_failure.exception.code,"DOMAIN_INVARIANT")
+
     def test_project_manager_work_list_rejects_foreign_agreement_version_link(self):
         self.grants[self.founder_user].add(WORK_ITEM_CREATE)
         work_item_id = uid(770)
