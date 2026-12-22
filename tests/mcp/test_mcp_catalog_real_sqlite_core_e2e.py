@@ -402,7 +402,6 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         actor = ActorContext(ACTOR_ID)
 
         # Version publication is immediate and does not rewrite historical assignments.
-        version_two = uid(250)
         created = self.unified_application.command_endpoint.handle(
             CommandRequest(PROFILE_CREATE, PROJECT_ID, {
                 "profile_code": "EXTENDED",
@@ -411,7 +410,8 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "reason": "Enable evidence and weighted scoring",
             }), actor,
         )
-        self.assertEqual(created["project_process_profile_version_id"], version_two if created["project_process_profile_version_id"] == version_two else created["project_process_profile_version_id"])
+        self.assertIsInstance(created["project_process_profile_version_id"], bytes)
+        self.assertEqual(len(created["project_process_profile_version_id"]), 16)
         self.assertEqual(created["version_no"], 2)
         self.assertEqual(created["profile_code"], "EXTENDED")
 
@@ -439,6 +439,11 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "reason": "Enable full verification workflow",
             }), actor,
         )
+        retained_assignment = self.contribution_db.execute(
+            "SELECT project_process_profile_version_id FROM contribution_input_profile_assignments WHERE contribution_input_id=? AND valid_to IS NULL",
+            (self.owner_input,),
+        ).fetchone()
+        self.assertEqual(retained_assignment[0], uid(42))
         self.profile_clock[0] = "2026-12-21T10:05:00.000000Z"
         reassigned = self.unified_application.command_endpoint.handle(
             CommandRequest(PROFILE_REASSIGN, PROJECT_ID, {
