@@ -382,6 +382,28 @@ class RecognitionValuationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT status FROM contribution_valuations WHERE contribution_valuation_id=?",
                                          (valuation.contribution_valuation_id,)).fetchone()[0], "ACTIVE")
 
+    def test_valuation_rejects_same_project_agreement_version_unrelated_to_source_rules(self):
+        contribution = self.recognize()
+        # version2_id belongs to this same Project, but the Contribution source
+        # is governed by rule_id/version_id. Project ownership alone is not a
+        # sufficient basis for attaching an unrelated AgreementVersion.
+        with self.assertRaises(CommandError) as failure:
+            self.dispatch("valuation.create", {
+                "contribution_id": contribution.contribution_id,
+                "amount": "12.50",
+                "currency_or_unit": "USD",
+                "valuation_basis": "AGREED",
+                "agreement_version_id": self.version2_id,
+            })
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM contribution_valuations WHERE contribution_id=?",
+                (contribution.contribution_id,),
+            ).fetchone()[0],
+            0,
+        )
+
     def test_valuation_rejects_contribution_identifier_from_another_project(self):
         other_project = uid(80)
         other_participant = uid(81)
