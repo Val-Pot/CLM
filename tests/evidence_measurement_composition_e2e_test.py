@@ -66,7 +66,7 @@ class EvidenceMeasurementCompositionTests(unittest.TestCase):
             (self.input_id,self.project,self.participant_id,type_id,NOW,self.actor_id))
         self.db.execute("INSERT INTO measurement_methods(measurement_method_id,code,name,status) VALUES(?,?,?,'ACTIVE')",(self.method_id,"CI_METHOD","CI Method"))
         self.db.execute("""INSERT INTO method_versions(method_version_id,measurement_method_id,version_no,status,definition,valid_from,created_at,created_by_user_id)
-            VALUES(?,?,1,'ACTIVE','{}',?,?,?)""",(self.method_version,self.method_id,NOW,NOW,self.actor_id))
+            VALUES(?,?,1,'ACTIVE','{}','2026-01-01',?,?)""",(self.method_version,self.method_id,NOW,self.actor_id))
         self.db.execute("""INSERT INTO measurement_records
             (measurement_record_id,project_id,contribution_input_id,method_version_id,measured_value,unit,measured_at,recorded_at,status,created_by_user_id)
             VALUES(?,?,?,?,?,'unit',?,?, 'RECORDED',?)""",
