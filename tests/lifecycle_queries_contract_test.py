@@ -211,12 +211,6 @@ class LifecycleReadModelTests(unittest.TestCase):
         CREATE TABLE contribution_input_values (
             contribution_input_value_id BLOB PRIMARY KEY, contribution_input_id BLOB
         );
-        CREATE TABLE agreements (
-            agreement_id BLOB PRIMARY KEY, project_id BLOB
-        );
-        CREATE TABLE agreement_versions (
-            agreement_version_id BLOB PRIMARY KEY, agreement_id BLOB
-        );
         CREATE TABLE agreement_contribution_rules (
             agreement_contribution_rule_id BLOB PRIMARY KEY,
             agreement_version_id BLOB, contribution_type_id BLOB
