@@ -2315,8 +2315,8 @@ class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
                   WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1),
               i.agreement_contribution_rule_id),i.occurred_at,v.value_role,
               i.project_id,i.project_participant_id,i.contribution_type_id,
-              cs.contribution_input_id,v.contribution_input_id,source_rule.contribution_type_id,
-              source_agreement.project_id
+              cs.contribution_input_id,cs.contribution_input_value_id,v.contribution_input_id,
+              source_rule.contribution_type_id,source_agreement.project_id
             FROM contribution_sources cs JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
             LEFT JOIN contribution_input_values v ON v.contribution_input_value_id=cs.contribution_input_value_id
             LEFT JOIN agreement_contribution_rules source_rule
