@@ -770,6 +770,73 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             (assignment_id,),
         ).fetchone()[1],"Review completed")
 
+    def test_reviewer_read_fails_closed_on_corrupt_cross_project_agreement_links(self):
+        reviewer_user, reviewer_pp = uid(760), uid(761)
+        reviewer_role, reviewer_role_assignment = uid(762), uid(763)
+        self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+                        (reviewer_user,NOW))
+        self.db.execute("""INSERT INTO project_participants
+            (project_participant_id,project_id,user_id,status,joined_at,left_at)
+            VALUES(?,?,?,'ACTIVE',?,NULL)""",(reviewer_pp,self.project,reviewer_user,NOW))
+        self.db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'REVIEWER','Reviewer')",
+                        (reviewer_role,))
+        self.db.execute("""INSERT INTO project_role_assignments
+            (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+            VALUES(?,?,?,?,NULL,?)""",
+            (reviewer_role_assignment,reviewer_pp,reviewer_role,NOW,self.founder_user))
+        self.db.commit()
+
+        self.grants[self.founder_user].update({WORK_ITEM_CREATE,REVIEWER_ASSIGN})
+        self.grants[self.executor_user].add(WORK_LOG_RECORD)
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id":self.agreement,"agreement_version_id":self.version,
+            "work_item_id":self.work_item,"title":"Isolation fixture","description":"Reviewer boundary",
+        })
+        self.executor(WORK_LOG_RECORD, {
+            "agreement_id":self.agreement,"work_item_id":self.work_item,
+            "work_log_id":uid(764),"contribution_input_id":self.inputs[0],
+            "started_at":NOW,"ended_at":NOW,"quantity":"1","unit":"ITEM","description":"Private work",
+        })
+        assigned=self.founder(REVIEWER_ASSIGN,{
+            "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],
+            "reviewer_project_participant_id":reviewer_pp,"reason":"Isolation fixture",
+        })
+        foreign_project,foreign_agreement,foreign_version=uid(765),uid(766),uid(767)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project,self.workspace,"Foreign Agreement Project",NOW),
+        )
+        self.db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?, 'SERVICE','ACTIVE',?,?)""",
+            (foreign_agreement,foreign_project,NOW,self.founder_user),
+        )
+        self.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,
+                raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'PUBLISHED','2026-12-20','foreign','{}',?,?)""",
+            (foreign_version,foreign_agreement,NOW,self.founder_user),
+        )
+        self.db.commit()
+        # Simulate already-persisted corruption beyond the normal composite FKs.
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            "UPDATE work_item_agreements SET agreement_version_id=? WHERE work_item_id=?",
+            (foreign_version,self.work_item),
+        )
+        self.db.execute(
+            "UPDATE contract_work_reviewer_assignments SET agreement_id=? WHERE contract_work_reviewer_assignment_id=?",
+            (foreign_agreement,assigned.object_id),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.list",self.project,{"agreement_id":foreign_agreement}),
+                ActorContext(reviewer_user),
+            )
+
     def test_consultant_has_no_implicit_work_or_economic_access(self):
         user_id, participant_id = uid(730), uid(731)
         role_id, assignment_id = uid(732), uid(733)
