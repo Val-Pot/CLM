@@ -2343,7 +2343,7 @@ class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
                      WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
                        AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
                          WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
-                     ORDER BY ra.valid_from DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1
+                     ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1
                  ))
                WHERE i.project_id=? AND i.contribution_input_id=?""",
             (project_id, input_id),
