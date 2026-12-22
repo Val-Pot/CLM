@@ -493,7 +493,30 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                             {"project_id": PROJECT_ID, "filters": filters},
                         )
                         self.assertFalse(result.is_error, operation)
-                        rendered = str(result.structured_content)
+                        data = result.structured_content
+                        if operation in {"contribution_input.list_own", "contribution_input.list_project"}:
+                            self.assertTrue(data["items"], operation)
+                            self.assertTrue(data["items"][0]["values"], operation)
+                            self.assertTrue(data["items"][0]["evidence"], operation)
+                        elif operation == "contribution_input.review_process":
+                            self.assertTrue(data["measurement_history"], operation)
+                            self.assertTrue(data["review_history"], operation)
+                        elif operation == "review.list_project":
+                            self.assertTrue(data["verification_records"], operation)
+                            self.assertTrue(data["acceptances"], operation)
+                        elif operation in {"measurement.list_project", "contribution.list_project"}:
+                            self.assertTrue(data["items"], operation)
+                            if operation == "contribution.list_project":
+                                self.assertTrue(data["items"][0]["sources"], operation)
+                                self.assertTrue(data["items"][0]["valuations"], operation)
+                        elif operation in {"ledger.list_own", "ledger.list_project"}:
+                            self.assertTrue(data["entries"], operation)
+                        elif operation in {"ledger.balance_own", "ledger.balance_project"}:
+                            self.assertTrue(data["balances"], operation)
+                        elif operation == "project.decision.list":
+                            self.assertTrue(data["items"], operation)
+                            self.assertTrue(data["items"][0]["participants"], operation)
+                        rendered = str(data)
                         for sentinel in (
                             "internal_actor_user_id", "actor_user_id",
                             "reviewer_user_id", "created_by_user_id",
