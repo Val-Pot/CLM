@@ -125,6 +125,14 @@ class DomainRepositoryPortTests(unittest.TestCase):
         for method in required:
             self.assertIn(method, SQLiteContributionInputRepository.__dict__, method)
 
+    def test_evidence_read_port_and_sqlite_adapter_include_measurement_projection(self):
+        from tools.command_layer.domain_ports import EvidenceReadRepository
+        from tools.command_layer.sqlite_domain_repositories import _ReadEvidenceRepository, SQLiteEvidenceRepository
+        self.assertTrue(hasattr(EvidenceReadRepository, "list_evidence_for_measurement"))
+        self.assertIn("list_evidence_for_measurement", SQLiteEvidenceRepository.__dict__)
+        self.assertIn("list_evidence_for_measurement", _ReadEvidenceRepository.__dict__)
+        self.assertIn("list_evidence_for_measurement", PORT_CATALOGUE["evidence"])
+
     def test_repository_bundle_factory_is_a_runtime_checkable_port(self):
         self.assertIsInstance(_PortsFactory(), RepositoryBundleFactory)
 
