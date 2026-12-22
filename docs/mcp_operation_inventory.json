@@ -411,7 +411,8 @@
     "tests": [
       "tests/mcp/test_mcp_operation_dto_contracts.py",
       "tests/mcp/test_mcp_catalog_business_server.py",
-      "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py"
+      "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py",
+      "tests/mcp/test_mcp_measurement_review_security_e2e.py"
     ],
     "operations": [
       "contribution_input.create_own",
@@ -455,7 +456,7 @@
       "field allow-list output minimization"
     ],
     "limitations": [
-      "Per-operation MCP-to-real-Core denial-before-handler, cross-Project, inactive membership and output-visibility integration tests remain incomplete.",
+      "Full-catalogue MCP-to-real-Core denial-before-handler, cross-Project, inactive-membership and output-visibility integration tests remain incomplete; targeted cross-Project and output-visibility checks for measurement.record, contribution_input.verify, acceptance.decide and contribution_input.review_process are covered by tests/mcp/test_mcp_measurement_review_security_e2e.py.",
       "Production token verifier, identity resolver, runtime and allow-list remain unapproved."
     ],
     "production_mcp_exposure": false,
