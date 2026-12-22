@@ -173,6 +173,9 @@ class ConfirmAgreementVersion:
 
 
 class PublishAgreementVersion:
+    def __init__(self, *, id_factory=None, clock=None):
+        self.id_factory, self.clock = id_factory, clock
+
     def __call__(self, context, payload):
         if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "agreement_version_id"}:
             raise CommandError("INVALID_REQUEST", "invalid agreement publication payload")
@@ -200,6 +203,34 @@ class PublishAgreementVersion:
             if row is None or row[1] != role or row[2] != version[2] or row[3] != version[3]:
                 raise CommandError("DOMAIN_INVARIANT", "AgreementVersion confirmations do not match the current version")
         repositories.agreements.publish_version(context.project_id, agreement_id, version_id)
+        if version[0] == "ACTIVE" and self.id_factory is not None and self.clock is not None:
+            case = context.unit_of_work.execute(
+                """SELECT onboarding_case_id FROM onboarding_cases
+                   WHERE project_id=? AND agreement_id=? AND status='ACTIVATED'""",
+                (context.project_id, agreement_id),
+            ).fetchone()
+            if case is not None:
+                handoff_id = self.id_factory()
+                now = self.clock()
+                context.unit_of_work.execute(
+                    """UPDATE onboarding_cases SET current_version_id=?,updated_at=?
+                       WHERE onboarding_case_id=? AND status='ACTIVATED'""",
+                    (version_id, now, case[0]),
+                )
+                context.unit_of_work.execute(
+                    """INSERT INTO execution_handoffs
+                       (execution_handoff_id,project_id,onboarding_case_id,agreement_id,
+                        agreement_version_id,status,created_at,created_by_user_id)
+                       VALUES(?,?,?,?,?,'READY',?,?)""",
+                    (handoff_id, context.project_id, case[0], agreement_id, version_id,
+                     now, context.actor.actor_user_id),
+                )
+                _case_event(
+                    context, case_id=case[0], from_status="ACTIVATED", to_status="ACTIVATED",
+                    event_type="AMENDMENT_PUBLISHED", event_id_factory=self.id_factory,
+                    clock=self.clock, payload_json={"agreement_version_id": version_id.hex(),
+                    "execution_handoff_id": handoff_id.hex()},
+                )
         return ContractMutation(AGREEMENT_PUBLISH, "AGREEMENT_VERSION", version_id, agreement_id)
 
 
@@ -1071,7 +1102,9 @@ class ActivateOnboardingCase:
         if version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only the submitted draft version can activate")
         # Reuses the existing bilateral hash verification and immutable repayment-policy gate.
-        PublishAgreementVersion()(context, {"agreement_id": case[2], "agreement_version_id": case[3]})
+        PublishAgreementVersion(id_factory=self.id_factory, clock=self.clock)(
+            context, {"agreement_id": case[2], "agreement_version_id": case[3]},
+        )
         handoff_id = self.id_factory()
         now = self.clock()
         context.unit_of_work.execute(
@@ -1521,7 +1554,7 @@ def build_contract_lifecycle_application(
     )
     commands = (
         CommandDefinition(AGREEMENT_CONFIRM, AGREEMENT_CONFIRM, _version_lock, ConfirmAgreementVersion(clock)),
-        CommandDefinition(AGREEMENT_PUBLISH, AGREEMENT_PUBLISH, _version_lock, PublishAgreementVersion()),
+        CommandDefinition(AGREEMENT_PUBLISH, AGREEMENT_PUBLISH, _version_lock, PublishAgreementVersion(id_factory=id_factory, clock=clock)),
         CommandDefinition(REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _version_lock, ConfigureRepaymentPolicy(clock)),
         CommandDefinition(AGREEMENT_RULE_CREATE, AGREEMENT_RULE_CREATE, _version_lock, CreateAgreementContributionRule()),
         CommandDefinition(WORK_ITEM_CREATE, WORK_ITEM_CREATE, _version_lock, CreateContractWorkItem(clock)),
