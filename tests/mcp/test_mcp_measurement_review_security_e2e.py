@@ -171,6 +171,62 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+    async def test_foreign_contribution_evidence_valuation_and_ledger_objects_are_rejected_over_authenticated_mcp(self):
+        f = self.fixture
+        f.contribution_grants.update({
+            "evidence.attach_own",
+            "contribution.recognize",
+            "valuation.create",
+            "ledger.adjust",
+            "agreement.edit_draft",
+        })
+        before = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in (
+                "contribution_input_evidence", "contributions",
+                "contribution_valuations", "contribution_ledger_entries",
+                "agreement_parties", "audit_events",
+            )
+        }
+        async with f.client() as client:
+            calls = (
+                ("evidence.attach_own", {
+                    "contribution_input_id": uuid_text(self.foreign_input),
+                    "evidence_id": uuid_text(f.own_evidence),
+                    "relation_description": "Foreign input must not accept this evidence",
+                }),
+                ("contribution.recognize", {
+                    "sources": [{
+                        "contribution_input_id": uuid_text(self.foreign_input),
+                        "source_role": "PRIMARY",
+                    }],
+                }),
+                ("valuation.create", {
+                    "contribution_id": uuid_text(uid(410)),
+                    "amount": "125.50",
+                    "currency_or_unit": "EUR",
+                    "valuation_basis": "Foreign contribution must not be visible",
+                }),
+                ("ledger.adjust", {
+                    "source_entry_id": uuid_text(uid(411)),
+                    "reason": "Foreign ledger entry must not be addressable",
+                }),
+                ("agreement.party.remove", {
+                    "agreement_id": uuid_text(self.foreign_agreement),
+                    "agreement_party_id": uuid_text(uid(412)),
+                }),
+            )
+            for operation, payload in calls:
+                result = await f.call(client, operation, payload)
+                self.assertTrue(result.is_error, operation)
+
+        after = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in before
+        }
+        self.assertEqual(after, before)
+
+
     async def test_all_14_client_callable_mcp_commands_deny_before_handlers_without_grants(self):
         f = self.fixture
         f.contribution_grants.clear()
