@@ -111,7 +111,8 @@ class Repo:
                       m.measured_value,m.unit,m.measured_at,m.recorded_at,m.status,
                       m.created_by_user_id,m.supersedes_measurement_record_id,
                       i.project_id,i.contribution_input_id,mv.method_version_id,
-                      previous.project_id,previous.contribution_input_id
+                      previous.project_id,previous.contribution_input_id,
+                      required_rule.method_version_id,required_agreement.project_id
                FROM measurement_records m
                LEFT JOIN contribution_inputs i
                  ON i.project_id=m.project_id AND i.contribution_input_id=m.contribution_input_id
