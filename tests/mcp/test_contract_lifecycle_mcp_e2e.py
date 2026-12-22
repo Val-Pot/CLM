@@ -321,16 +321,32 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             })
             closed = await call(founder, "clm.agreement.get_summary", {"agreement_id": agreement}, query=True)
             self.assertEqual(closed["data"]["status"], "CLOSED")
+            candidate_row = self.fixture.db.execute(
+                "SELECT status,linked_user_id FROM project_candidates WHERE candidate_id=?",
+                (uid(701),),
+            ).fetchone()
+            self.assertEqual(candidate_row, ("LINKED", self.fixture.executor_user))
             case_row = self.fixture.db.execute(
-                "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?",
+                "SELECT status,agreement_id,current_version_id FROM onboarding_cases WHERE onboarding_case_id=?",
                 (uid(700),),
             ).fetchone()
-            self.assertEqual(case_row, ("CLOSED",))
-            handoff_rows = self.fixture.db.execute(
-                "SELECT COUNT(*) FROM execution_handoffs WHERE onboarding_case_id=?",
+            self.assertEqual(case_row, ("CLOSED", self.fixture.agreement, self.fixture.version))
+            handoff = self.fixture.db.execute(
+                """SELECT agreement_version_id,status FROM execution_handoffs
+                   WHERE onboarding_case_id=?""",
                 (uid(700),),
-            ).fetchone()[0]
-            self.assertEqual(handoff_rows, 1)
+            ).fetchone()
+            self.assertEqual(handoff, (self.fixture.version, "READY"))
+            event_types = tuple(row[0] for row in self.fixture.db.execute(
+                """SELECT event_type FROM onboarding_case_events
+                   WHERE onboarding_case_id=? ORDER BY occurred_at,onboarding_case_event_id""",
+                (uid(700),),
+            ).fetchall())
+            self.assertEqual(event_types, (
+                "CASE_CREATED", "CANDIDATE_LINKED_TO_USER", "AGREEMENT_LINKED",
+                "VERSION_SUBMITTED", "ACTIVATED_AND_HANDED_OFF",
+                "TERMINATION_REQUESTED", "TERMINATION_CONFIRMED", "CLOSEOUT_COMPLETED",
+            ))
 
             # Independent reconciliation against persisted source records,
             # not only the public compensation read model.
