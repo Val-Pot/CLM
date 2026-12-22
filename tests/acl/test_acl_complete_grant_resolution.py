@@ -30,9 +30,11 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.resolver = ApprovedRolePermissionResolver(MANIFEST)
+        base_codes = {item["code"] for item in MANIFEST["permissions"]}
         cls.approved = {
             (row["permission_code"], row["role_code"], row["grant_type"])
             for row in MANIFEST["approval_policy"]["approved_grants"]
+            if row["permission_code"] in base_codes
         }
         cls.role_codes = (
             MANIFEST["role_codes"]["workspace_roles"]
@@ -91,22 +93,60 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
                         self.assertTrue(result.own_only)
                     elif expected is not None:
                         self.assertFalse(result.own_only)
-        self.assertEqual(checked, 160)
+        self.assertEqual(checked, 163)
 
     def test_approval_register_and_manifest_status_remain_fail_closed(self):
         self.assertEqual(MANIFEST["manifest_status"], "candidate")
         self.assertIs(MANIFEST["effective_seed_generation"], False)
-        self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 159)
+        self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 152)
         self.assertEqual(
-            MANIFEST["approval_policy"]["candidate_base_seed_mapping_count"], 42,
+            MANIFEST["approval_policy"]["candidate_base_seed_mapping_count"], 37,
         )
         self.assertEqual(
-            MANIFEST["approval_policy"]["candidate_explicit_mapping_count"], 117,
+            MANIFEST["approval_policy"]["candidate_explicit_mapping_count"], 115,
         )
         self.assertEqual(
             self.approved,
-            {("evidence.view", "CONTRIBUTOR", "OWN")},
+            {
+                ("evidence.view", "CONTRIBUTOR", "OWN"),
+                ("agreement.create", "FOUNDER", "AUTO"),
+                ("agreement.create", "PROJECT_MANAGER", "EXPLICIT"),
+                ("agreement.edit_draft", "FOUNDER", "AUTO"),
+                ("agreement.edit_draft", "PROJECT_MANAGER", "EXPLICIT"),
+                ("project.participant.manage", "FOUNDER", "AUTO"),
+                ("project.participant.manage", "PROJECT_ADMIN", "AUTO"),
+                ("project.role.assign", "FOUNDER", "AUTO"),
+                ("project.role.assign", "PROJECT_ADMIN", "AUTO"),
+                ("project.view", "FOUNDER", "AUTO"),
+                ("project.view", "PROJECT_ADMIN", "AUTO"),
+            },
         )
+
+    def test_project_manager_precedence_blocks_contributor_economic_grants(self):
+        assignments = (
+            RoleAssignment("PROJECT_MANAGER", "PROJECT", PROJECT, VALID_FROM),
+            RoleAssignment("CONTRIBUTOR", "PROJECT", PROJECT, VALID_FROM),
+        )
+        def resolve_with_roles(permission_code):
+            return self.resolver.resolve(
+                actor=ActorContext(USER),
+                project_id=PROJECT,
+                workspace_id=WORKSPACE,
+                participant_id=PARTICIPANT,
+                participant_user_id=USER,
+                participant_project_id=PROJECT,
+                user_active=True,
+                participant_active=True,
+                workspace_member_active=True,
+                permission_code=permission_code,
+                assignments=assignments,
+                now=NOW,
+            )
+        self.assertIsNone(resolve_with_roles("work_log.record"))
+        self.assertIsNone(resolve_with_roles("settlement.confirm"))
+        allowed = resolve_with_roles("agreement.create")
+        self.assertIsNotNone(allowed)
+        self.assertEqual(allowed.source_role_codes, ("PROJECT_MANAGER",))
 
     def test_elevated_permissions_are_denied_for_every_normative_role(self):
         elevated = (
