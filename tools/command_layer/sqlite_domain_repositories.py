@@ -755,14 +755,30 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
         )
 
     def publish_version(self, project_id: bytes, agreement_id: bytes, version_id: bytes) -> None:
-        self._write(
-            """UPDATE agreement_versions SET status='PUBLISHED'
-               WHERE agreement_version_id=? AND status='DRAFT'""",
-            (version_id,),
+        agreement = self._one(
+            "SELECT status FROM agreements WHERE agreement_id=? AND project_id=?",
+            (agreement_id, project_id),
         )
+        if agreement is None or agreement[0] not in {"DRAFT", "ACTIVE"}:
+            raise CommandError("DOMAIN_INVARIANT", "only a draft or active Agreement can publish a version")
+        if agreement[0] == "ACTIVE":
+            # The old accepted version remains authoritative until this transaction
+            # publishes the fully confirmed successor version.
+            self._write(
+                """UPDATE agreement_versions SET status='SUPERSEDED'
+                   WHERE agreement_id=? AND status='PUBLISHED'""",
+                (agreement_id,),
+            )
+        cursor = self._write(
+            """UPDATE agreement_versions SET status='PUBLISHED'
+               WHERE agreement_version_id=? AND agreement_id=? AND status='DRAFT'""",
+            (version_id, agreement_id),
+        )
+        if cursor.rowcount != 1:
+            raise CommandError("STATE_CONFLICT", "AgreementVersion changed before publication")
         self._write(
             """UPDATE agreements SET status='ACTIVE'
-               WHERE agreement_id=? AND project_id=? AND status='DRAFT'""",
+               WHERE agreement_id=? AND project_id=? AND status IN ('DRAFT','ACTIVE')""",
             (agreement_id, project_id),
         )
 
