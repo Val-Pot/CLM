@@ -24,6 +24,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | `contribution_input.review_process` | An actor with Project-A review visibility cannot read a Project-B Input or a Project-A Input whose persisted AgreementContributionRule belongs to Project B | Tested |
 | `measurement.list_project` | Foreign-project measurement rows excluded | Tested |
 | `contribution.list_project` | Foreign-project Contributions excluded; persisted foreign source Inputs, AgreementVersions, or valuation supersession targets fail closed instead of exposing their identifiers | Tested |
+| `agreement.get` | A persisted AgreementVersion confirmation referencing an AgreementParty from another Agreement/Project, or a mismatched party role, fails closed | Tested |
 | `ledger.list_own` | Foreign-project ledger rows excluded; actor participant filter retained | Tested |
 | `ledger.list_project` | Foreign-project ledger rows excluded | Tested |
 | `ledger.balance_own` | Foreign-project ledger rows excluded from own balance aggregation | Tested |

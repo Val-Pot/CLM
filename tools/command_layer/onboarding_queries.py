@@ -430,11 +430,20 @@ class SQLiteProjectOnboardingQueries:
         version_items = []
         for v in versions:
             confirmations = repo.fetch_all(
-                """SELECT agreement_party_id,party_role,confirmed_by_user_id,confirmed_at
-                     FROM agreement_version_confirmations
-                    WHERE agreement_version_id=? ORDER BY party_role,agreement_party_id""",
+                """SELECT c.agreement_party_id,c.party_role,c.confirmed_by_user_id,c.confirmed_at,
+                          ap.agreement_id,ap.party_role
+                     FROM agreement_version_confirmations c
+                     LEFT JOIN agreement_parties ap
+                       ON ap.agreement_party_id=c.agreement_party_id
+                    WHERE c.agreement_version_id=? ORDER BY c.party_role,c.agreement_party_id""",
                 (v[0],),
             )
+            for confirmation in confirmations:
+                if confirmation[4] != agreement_id or confirmation[1] != confirmation[5]:
+                    raise CommandError(
+                        "DOMAIN_INVARIANT",
+                        "AgreementVersion confirmation must reference a party of the same Agreement with a matching role",
+                    )
             version_items.append({
                 "agreement_version_id": self._hex(v[0]), "version_no": v[1],
                 "status": v[2], "valid_from": v[3], "valid_to": v[4],
