@@ -906,7 +906,7 @@ class CreateOnboardingCase:
         self.id_factory, self.clock = id_factory, clock
 
     def __call__(self, context, payload):
-        required = {"onboarding_case_id", "candidate_id", "display_label", "contact_reference"}
+        required = {"onboarding_case_id", "candidate_id", "display_label", "contact_reference", "expires_at"}
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid onboarding case creation payload")
         case_id = _id(payload, "onboarding_case_id")
@@ -915,6 +915,12 @@ class CreateOnboardingCase:
         contact_reference = payload["contact_reference"]
         if contact_reference is not None and (not isinstance(contact_reference, str) or len(contact_reference) > 500):
             raise CommandError("INVALID_REQUEST", "contact_reference must be text up to 500 characters or null")
+        expires_at = payload["expires_at"]
+        if expires_at is not None and (
+            not isinstance(expires_at, str) or len(expires_at) != 27
+            or expires_at[10:11] != "T" or expires_at[-1:] != "Z"
+        ):
+            raise CommandError("INVALID_REQUEST", "expires_at must be a canonical UTC timestamp or null")
         _case_manager_required(context, self.clock())
         now = self.clock()
         context.unit_of_work.execute(
@@ -928,9 +934,10 @@ class CreateOnboardingCase:
         context.unit_of_work.execute(
             """INSERT INTO onboarding_cases
                (onboarding_case_id,project_id,candidate_id,agreement_id,current_version_id,
-                status,initiated_by_user_id,created_at,updated_at,terminal_reason)
-               VALUES(?,?,?,NULL,NULL,'OPEN',?,?,?,NULL)""",
-            (case_id, context.project_id, candidate_id, context.actor.actor_user_id, now, now),
+                status,expires_at,initiated_by_user_id,created_at,updated_at,terminal_reason)
+               VALUES(?,?,?,NULL,NULL,'OPEN',?,?,?, ?,NULL)""",
+            (case_id, context.project_id, candidate_id, expires_at,
+             context.actor.actor_user_id, now, now),
         )
         _case_event(context, case_id=case_id, from_status=None, to_status="OPEN",
                     event_type="CASE_CREATED", event_id_factory=self.id_factory, clock=self.clock)
@@ -1084,6 +1091,37 @@ class ActivateOnboardingCase:
                     clock=self.clock, payload_json={"agreement_id": case[2].hex(),
                     "agreement_version_id": case[3].hex(), "execution_handoff_id": handoff_id.hex()})
         return ContractMutation(ONBOARDING_ACTIVATE, "EXECUTION_HANDOFF", handoff_id, case[2])
+
+
+class ExpireOnboardingCase:
+    def __init__(self, *, clock, id_factory):
+        self.clock, self.id_factory = clock, id_factory
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"onboarding_case_id"}:
+            raise CommandError("INVALID_REQUEST", "invalid expiry payload")
+        case_id = _id(payload, "onboarding_case_id")
+        case = context.unit_of_work.execute(
+            """SELECT status,expires_at FROM onboarding_cases
+               WHERE project_id=? AND onboarding_case_id=?""",
+            (context.project_id, case_id),
+        ).fetchone()
+        if case is None:
+            raise CommandError("NOT_FOUND", "OnboardingCase was not found in this Project")
+        if case[0] == "EXPIRED":
+            return ContractMutation("onboarding.case.expire", "ONBOARDING_CASE", case_id, case_id)
+        if case[0] not in {"OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE"}:
+            raise CommandError("DOMAIN_INVARIANT", "only a pre-activation case can expire")
+        if case[1] is None or case[1] > self.clock():
+            raise CommandError("DOMAIN_INVARIANT", "OnboardingCase has no elapsed explicit expiry deadline")
+        context.unit_of_work.execute(
+            "UPDATE onboarding_cases SET status='EXPIRED',terminal_reason='Explicit deadline elapsed',updated_at=? WHERE onboarding_case_id=?",
+            (self.clock(), case_id),
+        )
+        _case_event(context, case_id=case_id, from_status=case[0], to_status="EXPIRED",
+                    event_type="CASE_EXPIRED", event_id_factory=self.id_factory, clock=self.clock,
+                    reason="Explicit deadline elapsed")
+        return ContractMutation("onboarding.case.expire", "ONBOARDING_CASE", case_id, case_id)
 
 
 class WithdrawOnboardingCase:
@@ -1507,6 +1545,7 @@ def build_contract_lifecycle_application(
         CommandDefinition(ONBOARDING_VERSION_SUBMIT, AGREEMENT_EDIT_DRAFT, _agreement_lock, SubmitOnboardingVersion(clock=clock, id_factory=id_factory)),
         CommandDefinition(ONBOARDING_ACTIVATE, AGREEMENT_PUBLISH, _agreement_lock, ActivateOnboardingCase(id_factory=id_factory, clock=clock)),
         CommandDefinition(ONBOARDING_WITHDRAW, AGREEMENT_EDIT_DRAFT, _agreement_lock, WithdrawOnboardingCase(clock=clock, id_factory=id_factory)),
+        CommandDefinition("onboarding.case.expire", AGREEMENT_EDIT_DRAFT, _agreement_lock, ExpireOnboardingCase(clock=clock, id_factory=id_factory)),
         CommandDefinition(ONBOARDING_REJECT, AGREEMENT_EDIT_DRAFT, _agreement_lock, RejectOnboardingCase(clock=clock, id_factory=id_factory)),
         CommandDefinition(ONBOARDING_CANCEL, AGREEMENT_EDIT_DRAFT, _agreement_lock, CancelOnboardingCase(clock=clock, id_factory=id_factory)),
         CommandDefinition(ONBOARDING_TERMINATION_REQUEST, AGREEMENT_CLOSE, _agreement_lock, RequestAgreementTermination(clock=clock, id_factory=id_factory)),
