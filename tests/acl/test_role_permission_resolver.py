@@ -63,6 +63,22 @@ class ApprovedRolePermissionResolverTests(unittest.TestCase):
                                     "2026-12-01T00:00:00.000000Z")
         self.assertIsNone(self.resolve([assignment], "project.decision.create"))
 
+    def test_founder_and_project_admin_receive_only_approved_onboarding_permissions(self):
+        for role in ("FOUNDER", "PROJECT_ADMIN"):
+            assignment = RoleAssignment(role, "PROJECT", PROJECT,
+                                        "2026-12-01T00:00:00.000000Z")
+            for permission in ("project.view", "project.participant.manage", "project.role.assign"):
+                with self.subTest(role=role, permission=permission):
+                    self.assertIsNotNone(self.resolve([assignment], permission))
+
+    def test_project_admin_has_no_economic_or_operational_authority(self):
+        assignment = RoleAssignment("PROJECT_ADMIN", "PROJECT", PROJECT,
+                                    "2026-12-01T00:00:00.000000Z")
+        for permission in ("agreement.create", "work_item.create", "ledger.adjust",
+                           "repayment.allocate_and_settle"):
+            with self.subTest(permission=permission):
+                self.assertIsNone(self.resolve([assignment], permission))
+
     def test_workspace_candidate_mapping_is_not_activated(self):
         assignment = RoleAssignment("WORKSPACE_ADMINISTRATOR", "WORKSPACE", WORKSPACE,
                                     "2026-12-01T00:00:00.000000Z")
