@@ -60,9 +60,46 @@ class Repo:
                WHERE i.project_id=? ORDER BY 8,2""", (project_id, project_id)).fetchall())
 
     def get_review_process_facts(self, project_id, input_id):
+        input_row = self.connection.execute(
+            "SELECT contribution_type_id FROM contribution_inputs WHERE project_id=? AND contribution_input_id=?",
+            (project_id,input_id),
+        ).fetchone()
+        valid = input_row is not None
+        if input_row is not None:
+            assignments = self.connection.execute(
+                """SELECT contribution_input_rule_assignment_id,agreement_contribution_rule_id,
+                          supersedes_assignment_id
+                   FROM contribution_input_rule_assignments
+                   WHERE project_id=? AND contribution_input_id=?""",
+                (project_id,input_id),
+            ).fetchall()
+            for assignment_id, rule_id, predecessor_id in assignments:
+                rule = self.connection.execute(
+                    """SELECT r.contribution_type_id,ag.project_id
+                       FROM agreement_contribution_rules r
+                       JOIN agreement_versions v ON v.agreement_version_id=r.agreement_version_id
+                       JOIN agreements ag ON ag.agreement_id=v.agreement_id
+                       WHERE r.agreement_contribution_rule_id=?""",
+                    (rule_id,),
+                ).fetchone()
+                if rule is None or rule[0] != input_row[0] or rule[1] != project_id:
+                    valid = False
+                if predecessor_id is not None:
+                    predecessor = self.connection.execute(
+                        "SELECT project_id,contribution_input_id FROM contribution_input_rule_assignments WHERE contribution_input_rule_assignment_id=?",
+                        (predecessor_id,),
+                    ).fetchone()
+                    if predecessor is None or predecessor != (project_id,input_id):
+                        valid = False
+                successors = self.connection.execute(
+                    "SELECT project_id,contribution_input_id FROM contribution_input_rule_assignments WHERE supersedes_assignment_id=?",
+                    (assignment_id,),
+                ).fetchall()
+                if any(successor != (project_id,input_id) for successor in successors):
+                    valid = False
         return (
             "ACTIVE","ACTIVE",None,None,0,0,None,None,None,None,None,None,
-            uid(12),uid(12),project_id,
+            uid(12),uid(12),project_id,int(valid),
         )
 
     def list_measurement_chain(self, project_id, input_id):
@@ -399,6 +436,30 @@ class LifecycleReadModelTests(unittest.TestCase):
         )
         with self.assertRaises(CommandError) as failure:
             read_project_review_records(self.repo,None,self.project,{})
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+
+    def test_review_process_rejects_foreign_rule_assignment_successor(self):
+        foreign_project, foreign_input = uid(99), uid(100)
+        agreement, version, rule = uid(101), uid(102), uid(103)
+        self.db.execute("INSERT INTO agreements VALUES(?,?)",(agreement,self.project))
+        self.db.execute("INSERT INTO agreement_versions VALUES(?,?)",(version,agreement))
+        self.db.execute(
+            "INSERT INTO agreement_contribution_rules VALUES(?,?,?)",
+            (rule,version,uid(12)),
+        )
+        predecessor = uid(104)
+        self.db.execute(
+            "INSERT INTO contribution_input_rule_assignments VALUES(?,?,?,?,?,?)",
+            (predecessor,self.project,self.input_id,rule,None,"2026-12-20T09:11:00.000000Z"),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_input_rule_assignments VALUES(?,?,?,?,?,?)",
+            (uid(105),foreign_project,foreign_input,rule,predecessor,"2026-12-20T09:12:00.000000Z"),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_contribution_input_review_process(
+                self.repo,None,self.project,{"contribution_input_id":self.input_id},
+            )
         self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
 
     def test_review_process_rejects_foreign_input_review_supersession(self):

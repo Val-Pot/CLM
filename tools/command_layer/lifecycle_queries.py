@@ -84,6 +84,11 @@ def read_contribution_input_review_process(repo, actor, project_id, filters):
     facts = repo.reviews.get_review_process_facts(project_id, input_id)
     if facts is None:
         raise CommandError("NOT_FOUND", "ContributionInput was not found in this Project")
+    if facts[15] != 1:
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "ContributionInput rule assignment lineage must remain within the same Project and Input",
+        )
     if facts[3] is not None and (facts[12] != facts[13] or facts[14] != project_id):
         raise CommandError(
             "DOMAIN_INVARIANT",
