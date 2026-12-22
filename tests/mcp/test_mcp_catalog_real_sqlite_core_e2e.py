@@ -444,11 +444,16 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             (self.owner_input,),
         ).fetchone()
         self.assertEqual(retained_assignment[0], uid(42))
+        current_before_reassignment = self.contribution_db.execute(
+            "SELECT project_process_profile_version_id FROM contribution_input_profile_assignments WHERE contribution_input_id=? AND valid_to IS NULL",
+            (input_id,),
+        ).fetchone()
+        self.assertEqual(current_before_reassignment[0], created["project_process_profile_version_id"])
         self.profile_clock[0] = "2026-12-21T10:05:00.000000Z"
         reassigned = self.unified_application.command_endpoint.handle(
             CommandRequest(PROFILE_REASSIGN, PROJECT_ID, {
                 "contribution_input_id": input_id,
-                "profile_version_id": created["project_process_profile_version_id"],
+                "profile_version_id": uid(42),
                 "reason": "Keep this input on the EXTENDED workflow",
             }), actor,
         )
@@ -476,7 +481,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(history), 2)
         self.assertIsNotNone(history[0]["valid_to"])
         self.assertIsNone(history[1]["valid_to"])
-        self.assertEqual(history[1]["profile_version_id"], created["project_process_profile_version_id"])
+        self.assertEqual(history[1]["profile_version_id"], uid(42))
 
         audit_codes = [row[0] for row in self.contribution_db.execute(
             "SELECT action_code FROM audit_events WHERE project_id=? ORDER BY occurred_at,audit_event_id",
