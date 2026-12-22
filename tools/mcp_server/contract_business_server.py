@@ -74,7 +74,8 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.onboarding.case.cancel": "onboarding.case.cancel",
     "clm.onboarding.case.request_termination": "onboarding.case.request_termination",
     "clm.onboarding.case.confirm_termination": "onboarding.case.confirm_termination",
-    "clm.onboarding.case.closeout": "onboarding.case.closeout"
+    "clm.onboarding.case.closeout": "onboarding.case.closeout",
+    "clm.onboarding.case.expire": "onboarding.case.expire"
 }
 CONTRACT_TOOL_NAMES = frozenset(CONTRACT_TOOL_OPERATIONS)
 CONTRACT_QUERY_OPERATIONS = frozenset({
@@ -631,6 +632,11 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @register_tool(name="clm.onboarding.case.confirm_termination", description="Confirm a pending termination request as the other Agreement party.")
     def onboarding_termination_confirm(project_id: Uuid7, payload: OnboardingCaseReasonInput, ctx: Context) -> MutationResult:
         return invoke(ONBOARDING_TERMINATION_CONFIRM, project_id, payload, ctx)
+
+
+    @register_tool(name="clm.onboarding.case.expire", description="Expire a pre-activation onboarding case after its explicit deadline has elapsed.")
+    def onboarding_expire(project_id: Uuid7, payload: OnboardingCaseInput, ctx: Context) -> MutationResult:
+        return invoke("onboarding.case.expire", project_id, payload, ctx)
 
     @register_tool(name="clm.onboarding.case.closeout", description="Close a terminated onboarding case only after the Agreement economic closeout guard succeeds.")
     def onboarding_closeout(project_id: Uuid7, payload: OnboardingCaseInput, ctx: Context) -> MutationResult:
