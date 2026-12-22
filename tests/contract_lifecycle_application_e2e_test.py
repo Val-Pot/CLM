@@ -199,13 +199,14 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         # Drop the canonical write-time guard only in this adversarial fixture
         # so the read model is tested against an already-corrupt persisted row.
         self.db.execute("DROP TRIGGER trg_work_item_agreement_project")
+        self.db.execute("DROP TRIGGER trg_obligation_agreement_project")
         self.db.execute("PRAGMA foreign_keys=OFF")
         self.db.execute(
             "UPDATE work_item_agreements SET agreement_version_id=? WHERE work_item_id=?",
             (foreign_version, work_item_id),
         )
-        # The obligation table's independent foreign keys also permit an
-        # A-project obligation to reference a B-project AgreementVersion.
+        # Drop its write-time guard above so the query is tested against
+        # an already-corrupt A-project obligation referencing Project B.
         self.db.execute(
             """INSERT INTO compensation_obligations
                (obligation_id,project_id,agreement_version_id,executor_participant_id,
