@@ -280,6 +280,9 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
             table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             for table in ("project_decisions", "project_decision_participants", "audit_events")
         }
+        definition = f.project_decision_app.command_registry.get("project.decision.create")
+        handler_spy = mock.Mock(wraps=definition.handler)
+        object.__setattr__(definition, "handler", handler_spy)
 
         async with f.client() as client:
             result = await f.call(client, "project.decision.create", {
@@ -294,6 +297,7 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
             })
             self.assertTrue(result.is_error)
 
+        handler_spy.assert_called_once()
         after = {
             table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             for table in before
