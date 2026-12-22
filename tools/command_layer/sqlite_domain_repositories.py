@@ -1817,7 +1817,20 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
             JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id
             JOIN agreements ag ON ag.agreement_id=av.agreement_id
                                AND ag.project_id=wi.project_id
-            WHERE av.agreement_id=? AND ci.project_id=? AND ci.contribution_input_id=? AND av.status='PUBLISHED'
+            AND EXISTS (SELECT 1 FROM agreement_contribution_rules source_rule
+                         WHERE source_rule.agreement_version_id=av.agreement_version_id
+                           AND source_rule.contribution_type_id=ci.contribution_type_id
+                           AND source_rule.agreement_contribution_rule_id=COALESCE(
+                             ci.agreement_contribution_rule_id,
+                             (SELECT ra.agreement_contribution_rule_id
+                                FROM contribution_input_rule_assignments ra
+                               WHERE ra.project_id=ci.project_id
+                                 AND ra.contribution_input_id=ci.contribution_input_id
+                                 AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                                   WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                               ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
+                           ))
+             WHERE av.agreement_id=? AND ci.project_id=? AND ci.contribution_input_id=? AND av.status='PUBLISHED'
             LIMIT 1""",(agreement_id,project_id,input_id))
 
     def get_active_contract_work_reviewer_assignment(self, project_id: bytes, agreement_id: bytes, input_id: bytes, reviewer_participant_id: bytes | None) -> Any:
@@ -1862,6 +1875,19 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
               AND av.agreement_id=a.agreement_id AND av.status='PUBLISHED'
             JOIN agreements ag ON ag.agreement_id=av.agreement_id
               AND ag.project_id=wi.project_id AND ag.project_id=a.project_id
+            AND EXISTS (SELECT 1 FROM agreement_contribution_rules source_rule
+                         WHERE source_rule.agreement_version_id=av.agreement_version_id
+                           AND source_rule.contribution_type_id=ci.contribution_type_id
+                           AND source_rule.agreement_contribution_rule_id=COALESCE(
+                             ci.agreement_contribution_rule_id,
+                             (SELECT ra.agreement_contribution_rule_id
+                                FROM contribution_input_rule_assignments ra
+                               WHERE ra.project_id=ci.project_id
+                                 AND ra.contribution_input_id=ci.contribution_input_id
+                                 AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                                   WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                               ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
+                           ))
             WHERE a.project_id=? AND a.agreement_id=? AND a.reviewer_project_participant_id=?
               AND a.revoked_at IS NULL AND a.assigned_at<=?
             ORDER BY wi.work_item_id,a.contribution_input_id,wl.started_at""",
