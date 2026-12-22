@@ -2313,8 +2313,10 @@ class _ReadEvidenceRepository(_ReadBase):
 class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
     def get_measurement_in_project(self, project_id: bytes, measurement_id: bytes) -> Any:
         return self._one(
-            """SELECT project_id FROM measurement_records
-               WHERE project_id=? AND measurement_record_id=?""",
+            """SELECT project_id,measurement_record_id,contribution_input_id,method_version_id,
+                      measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+                      supersedes_measurement_record_id
+               FROM measurement_records WHERE project_id=? AND measurement_record_id=?""",
             (project_id, measurement_id),
         )
 
@@ -2330,16 +2332,108 @@ class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
             (project_id,),
         ))
 
+    def get_measurement_context(self, project_id: bytes, input_id: bytes) -> Any:
+        return self._one(
+            """SELECT i.project_id,i.status,r.method_version_id,r.measurement_required
+               FROM contribution_inputs i
+               LEFT JOIN agreement_contribution_rules r
+                 ON r.agreement_contribution_rule_id=COALESCE(i.agreement_contribution_rule_id,(
+                    SELECT ra.agreement_contribution_rule_id
+                      FROM contribution_input_rule_assignments ra
+                     WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
+                       AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                         WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                     ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1
+                 ))
+               WHERE i.project_id=? AND i.contribution_input_id=?""",
+            (project_id, input_id),
+        )
+
+    def get_method_version(self, method_version_id: bytes) -> Any:
+        return self._one(
+            """SELECT mv.measurement_method_id,mv.version_no,mv.status,mv.valid_from,
+                      mv.valid_to,mv.definition,mm.status
+               FROM method_versions mv
+               JOIN measurement_methods mm ON mm.measurement_method_id=mv.measurement_method_id
+               WHERE mv.method_version_id=?""",
+            (method_version_id,),
+        )
+
+    def get_current_measurement(self, project_id: bytes, input_id: bytes) -> Any:
+        return self._one(
+            """SELECT measurement_record_id,method_version_id,measured_value,unit,
+                      measured_at,recorded_at,status,supersedes_measurement_record_id
+               FROM measurement_records
+               WHERE project_id=? AND contribution_input_id=? AND status='CURRENT'""",
+            (project_id, input_id),
+        )
+
+    def list_measurement_chain(self, project_id: bytes, input_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT m.measurement_record_id,m.method_version_id,m.measured_value,m.unit,
+                      m.measured_at,m.recorded_at,m.status,m.created_by_user_id,
+                      m.supersedes_measurement_record_id,mv.measurement_method_id,
+                      mv.version_no,mm.code,mm.name
+               FROM measurement_records m
+               JOIN method_versions mv ON mv.method_version_id=m.method_version_id
+               JOIN measurement_methods mm ON mm.measurement_method_id=mv.measurement_method_id
+               WHERE m.project_id=? AND m.contribution_input_id=?
+               ORDER BY m.recorded_at,m.measurement_record_id""",
+            (project_id, input_id),
+        ))
+
+    def has_measurement_downstream(self, project_id: bytes, input_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 WHERE
+               EXISTS (SELECT 1 FROM verification_records vr
+                        WHERE vr.contribution_input_id=? AND vr.record_status='CURRENT')
+               OR EXISTS (SELECT 1 FROM acceptances a
+                           WHERE a.contribution_input_id=? AND a.record_status='CURRENT')
+               OR EXISTS (SELECT 1 FROM contribution_sources cs
+                           JOIN contributions c ON c.contribution_id=cs.contribution_id
+                          WHERE cs.contribution_input_id=? AND c.project_id=?)""",
+            (input_id,input_id,input_id,project_id),
+        ) is not None
+
+    def create_measurement(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO measurement_records
+               (measurement_record_id,project_id,contribution_input_id,method_version_id,
+                measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+                supersedes_measurement_record_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (record["id"],record["project_id"],record["contribution_input_id"],
+             record["method_version_id"],record["measured_value"],record["unit"],
+             record["measured_at"],record["recorded_at"],"CURRENT",record["created_by_user_id"],
+             record["supersedes_measurement_record_id"]),
+        )
+
+    def supersede_measurement(self, project_id: bytes, input_id: bytes, measurement_id: bytes) -> int:
+        cursor = self._write(
+            """UPDATE measurement_records SET status='SUPERSEDED'
+               WHERE project_id=? AND contribution_input_id=?
+                 AND measurement_record_id=? AND status='CURRENT'""",
+            (project_id,input_id,measurement_id),
+        )
+        return cursor.rowcount
+
 
 class _ReadMeasurementRepository(_ReadBase, MeasurementReadRepository):
     def get_measurement_in_project(self, project_id: bytes, measurement_id: bytes) -> Any:
         return self._one(
-            """SELECT project_id FROM measurement_records
-               WHERE project_id=? AND measurement_record_id=?""",
+            """SELECT project_id,measurement_record_id,contribution_input_id,method_version_id,
+                      measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+                      supersedes_measurement_record_id
+               FROM measurement_records WHERE project_id=? AND measurement_record_id=?""",
             (project_id, measurement_id),
         )
 
     list_project_measurements = SQLiteMeasurementRepository.list_project_measurements
+    get_measurement_context = SQLiteMeasurementRepository.get_measurement_context
+    get_method_version = SQLiteMeasurementRepository.get_method_version
+    get_current_measurement = SQLiteMeasurementRepository.get_current_measurement
+    list_measurement_chain = SQLiteMeasurementRepository.list_measurement_chain
+    has_measurement_downstream = SQLiteMeasurementRepository.has_measurement_downstream
 
 
 class SQLiteDomainRepositoryBundleFactory:

@@ -6,6 +6,7 @@ on:
     paths:
       - 'tools/command_layer/**'
       - 'tests/command_layer/**'
+      - 'tests/measurement_lifecycle_e2e_test.py'
       - 'tests/evidence_measurement_composition_e2e_test.py'
       - 'tests/domain_ports_runtime_contract_test.py'
       - 'tests/production_economic_application_contract_test.py'
@@ -53,6 +54,8 @@ jobs:
         run: python -m unittest discover -s tests/command_layer -p 'test_*.py' -v
       - name: Validate composed Evidence and Measurement domain lifecycle
         run: PYTHONPATH=. python -m unittest tests.evidence_measurement_composition_e2e_test tests.domain_ports_runtime_contract_test -v
+      - name: Validate MeasurementRecord lifecycle application E2E
+        run: PYTHONPATH=. python -m unittest tests.measurement_lifecycle_e2e_test -v
       - name: Validate server-side Evidence upload capabilities
         run: PYTHONPATH=. python -m unittest tests.mcp.test_upload_capability -v
       - name: Validate production MCP economic ACL deny-by-default E2E
