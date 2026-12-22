@@ -70,7 +70,15 @@ class Repo:
 
     def list_project_contributions(self, project_id, filters):
         return tuple(self.connection.execute(
-            "SELECT contribution_id,project_participant_id,contribution_type_id,recognized_at,status,created_at,supersedes_contribution_id FROM contributions WHERE project_id=? ORDER BY recognized_at,contribution_id",
+            """SELECT c.contribution_id,c.project_participant_id,c.contribution_type_id,
+                      c.recognized_at,c.status,c.created_at,c.supersedes_contribution_id,
+                      pp.project_id,pp.project_participant_id,previous.project_id,previous.contribution_id
+               FROM contributions c
+               LEFT JOIN project_participants pp
+                 ON pp.project_id=c.project_id AND pp.project_participant_id=c.project_participant_id
+               LEFT JOIN contributions previous
+                 ON previous.contribution_id=c.supersedes_contribution_id
+               WHERE c.project_id=? ORDER BY c.recognized_at,c.contribution_id""",
             (project_id,)).fetchall())
 
     def list_sources(self, project_id, contribution_ids):
@@ -344,6 +352,34 @@ class LifecycleReadModelTests(unittest.TestCase):
             result.data["balances"][0]["total"],
             "123456789012345678901234567892.623456789012345678",
         )
+
+    def test_project_contribution_query_rejects_foreign_participant_and_supersession(self):
+        foreign_project, foreign_participant, foreign_contribution = uid(62), uid(63), uid(64)
+        self.db.execute(
+            "INSERT INTO project_participants VALUES(?,?,?,?,?)",
+            (foreign_participant, foreign_project, self.user_b, "ACTIVE", None),
+        )
+        self.db.execute(
+            "INSERT INTO contributions VALUES(?,?,?,?,?,?,?,?)",
+            (foreign_contribution, foreign_project, foreign_participant, uid(12),
+             "2026-12-20T09:04:00.000000Z", "ACTIVE",
+             "2026-12-20T09:04:00.000000Z", None),
+        )
+        self.db.execute(
+            "UPDATE contributions SET project_participant_id=? WHERE contribution_id=?",
+            (foreign_participant, self.contribution_id),
+        )
+        with self.assertRaises(CommandError) as participant_failure:
+            read_project_contributions(self.repo, None, self.project, {})
+        self.assertEqual(participant_failure.exception.code, "DOMAIN_INVARIANT")
+
+        self.db.execute(
+            "UPDATE contributions SET project_participant_id=?,supersedes_contribution_id=? WHERE contribution_id=?",
+            (self.participant_a, foreign_contribution, self.contribution_id),
+        )
+        with self.assertRaises(CommandError) as supersession_failure:
+            read_project_contributions(self.repo, None, self.project, {})
+        self.assertEqual(supersession_failure.exception.code, "DOMAIN_INVARIANT")
 
     def test_project_contribution_query_rejects_foreign_input_value_reference(self):
         foreign_project, foreign_input, foreign_value = uid(45), uid(46), uid(47)

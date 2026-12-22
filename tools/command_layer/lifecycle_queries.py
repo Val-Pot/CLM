@@ -135,6 +135,17 @@ def read_project_contributions(repo, actor, project_id, filters):
     ids = tuple(row[0] for row in contributions)
     source_rows = repo.contributions.list_sources(project_id, ids)
     valuation_rows = repo.valuations.list_contribution_valuations(project_id, ids)
+    for row in contributions:
+        if row[7] != project_id or row[8] != row[1]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Contribution participant must belong to the Contribution Project",
+            )
+        if row[6] is not None and (row[9] != project_id or row[10] != row[6]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Contribution supersession must remain within the same Project",
+            )
     contribution_context = {row[0]: (row[1], row[2], row[6]) for row in contributions}
     sources_by_contribution, valuations_by_contribution = {}, {}
     for r in source_rows:

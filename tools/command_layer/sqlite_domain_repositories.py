@@ -2007,9 +2007,15 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
         return self._write("UPDATE contributions SET status='WITHDRAWN' WHERE contribution_id=? AND status='ACTIVE'",(contribution_id,)).rowcount
     def list_project_contributions(self, project_id: bytes, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported Contribution filters")
-        return tuple(self._all("""SELECT contribution_id,project_participant_id,contribution_type_id,
-            recognized_at,status,created_at,supersedes_contribution_id FROM contributions WHERE project_id=?
-            ORDER BY recognized_at,contribution_id""",(project_id,)))
+        return tuple(self._all("""SELECT c.contribution_id,c.project_participant_id,c.contribution_type_id,
+            c.recognized_at,c.status,c.created_at,c.supersedes_contribution_id,
+            pp.project_id,pp.project_participant_id,previous.project_id,previous.contribution_id
+            FROM contributions c
+            LEFT JOIN project_participants pp
+              ON pp.project_id=c.project_id AND pp.project_participant_id=c.project_participant_id
+            LEFT JOIN contributions previous
+              ON previous.contribution_id=c.supersedes_contribution_id
+            WHERE c.project_id=? ORDER BY c.recognized_at,c.contribution_id""",(project_id,)))
     def list_sources(self, project_id: bytes, contribution_ids: tuple[bytes,...]) -> tuple[Any,...]:
         if not contribution_ids: return ()
         marks=",".join("?" for _ in contribution_ids)
