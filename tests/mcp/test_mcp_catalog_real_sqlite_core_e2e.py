@@ -1,4 +1,4 @@
-"""MCP-to-real-SQLite Core integration for the fixed 23-operation catalogue.
+"""MCP-to-real-SQLite Core integration for the fixed 28-operation catalogue.
 
 The three application surfaces are composed from their real builders and backed
 by file-backed SQLite databases. No fake CommandEndpoint/QueryEndpoint is used.
@@ -490,8 +490,116 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("PROJECT_PROCESS_PROFILE_VERSION_CREATED", audit_codes)
         self.assertIn("CONTRIBUTION_INPUT_PROCESS_PROFILE_REASSIGNED", audit_codes)
 
+    async def test_measurement_verification_acceptance_process_runs_through_real_mcp_and_sqlite_core(self):
+        self.contribution_grants.update({
+            "measurement.create", "contribution_input.verify", "acceptance.decide",
+            "contribution_input.view_project",
+        })
+        agreement_id, agreement_version_id = uid(70), uid(71)
+        rule_id, input_id, profile_assignment_id = uid(72), uid(73), uid(74)
+        self.contribution_db.execute(
+            "INSERT INTO agreements(agreement_id,project_id,agreement_type,status,created_at,created_by_user_id) VALUES(?,?,'COLLABORATION','ACTIVE',?,?)",
+            (agreement_id, PROJECT_ID, NOW, ACTOR_ID),
+        )
+        self.contribution_db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,raw_agreed_text,
+                parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'ACTIVE','2026-01-01','MCP process E2E','{}',?,?)""",
+            (agreement_version_id, agreement_id, NOW, ACTOR_ID),
+        )
+        self.contribution_db.execute(
+            """INSERT INTO agreement_contribution_rules
+               (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,method_version_id,
+                measurement_required,acceptance_required,valuation_required)
+               VALUES(?,?,?,?,1,1,0)""",
+            (rule_id, agreement_version_id, self.contribution_type, self.measurement_method_version),
+        )
+        self.contribution_db.execute(
+            """INSERT INTO contribution_inputs
+               (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+                contribution_type_id,input_kind,description,occurred_at,submitted_at,submitted_by_user_id,
+                status,parameters_json)
+               VALUES(?,?,?,?,?,'WORK','MCP full process E2E',NULL,?,?,'SUBMITTED','{}')""",
+            (input_id, PROJECT_ID, self.contribution_actor_pp, rule_id, self.contribution_type, NOW, ACTOR_ID),
+        )
+        self.contribution_db.execute(
+            """INSERT INTO contribution_input_profile_assignments
+               (contribution_input_profile_assignment_id,project_id,contribution_input_id,
+                project_process_profile_version_id,valid_from,valid_to,assigned_by_user_id,reason)
+               VALUES(?,?,?,?,?,NULL,?,'MCP full process E2E')""",
+            (profile_assignment_id, PROJECT_ID, input_id, uid(42), NOW, ACTOR_ID),
+        )
+        self.contribution_db.commit()
+        async with self.client() as client:
+            initial = await self.call(client, "contribution_input.review_process", {
+                "contribution_input_id": uuid_text(input_id),
+            }, query=True)
+            self.assertFalse(initial.is_error, initial.content)
+            self.assertEqual(initial.structured_content["process_state"], "MEASUREMENT_REQUIRED")
+            self.assertEqual(initial.structured_content["next_action"], "measurement.record")
+            measured = await self.call(client, "measurement.record", {
+                "contribution_input_id": uuid_text(input_id),
+                "method_version_id": uuid_text(self.measurement_method_version),
+                "measured_value": "7.5000", "unit": "UNIT",
+                "measured_at": "2026-12-22T10:00:00.000000Z",
+            })
+            self.assertFalse(measured.is_error, measured.content)
+            measurement_id = measured.structured_content["measurement_record_id"]
+            after_measurement = await self.call(client, "contribution_input.review_process", {
+                "contribution_input_id": uuid_text(input_id),
+            }, query=True)
+            self.assertEqual(after_measurement.structured_content["process_state"], "VERIFICATION_REQUIRED")
+            self.assertEqual(after_measurement.structured_content["current_measurement_record_id"], measurement_id)
+            verified = await self.call(client, "contribution_input.verify", {
+                "contribution_input_id": uuid_text(input_id), "result": "VERIFIED",
+                "comment": "MCP process E2E verification",
+            })
+            self.assertFalse(verified.is_error, verified.content)
+            verification_id = verified.structured_content["verification_record_id"]
+            after_verification = await self.call(client, "contribution_input.review_process", {
+                "contribution_input_id": uuid_text(input_id),
+            }, query=True)
+            self.assertEqual(after_verification.structured_content["process_state"], "ACCEPTANCE_REQUIRED")
+            self.assertEqual(after_verification.structured_content["current_verification_record_id"], verification_id)
+            accepted = await self.call(client, "acceptance.decide", {
+                "contribution_input_id": uuid_text(input_id), "decision": "ACCEPTED",
+                "comment": "MCP process E2E acceptance",
+            })
+            self.assertFalse(accepted.is_error, accepted.content)
+            final = await self.call(client, "contribution_input.review_process", {
+                "contribution_input_id": uuid_text(input_id),
+            }, query=True)
+            self.assertFalse(final.is_error, final.content)
+            self.assertEqual(final.structured_content["process_state"], "READY_FOR_RECOGNITION")
+            self.assertTrue(final.structured_content["recognition_ready"])
+            self.assertEqual(final.structured_content["current_acceptance_id"], accepted.structured_content["acceptance_id"])
+            self.assertEqual(len(final.structured_content["measurement_history"]), 1)
+            self.assertEqual(len(final.structured_content["review_history"]), 2)
+            blocked_measurement_correction = await self.call(client, "measurement.record", {
+                "contribution_input_id": uuid_text(input_id),
+                "method_version_id": uuid_text(self.measurement_method_version),
+                "measured_value": "8.0000", "unit": "UNIT",
+                "measured_at": "2026-12-22T10:05:00.000000Z",
+                "supersedes_measurement_record_id": measurement_id,
+            })
+            self.assertTrue(blocked_measurement_correction.is_error)
+            blocked_verification_correction = await self.call(client, "contribution_input.verify", {
+                "contribution_input_id": uuid_text(input_id), "result": "NOT_VERIFIED",
+                "supersedes_record_id": verification_id,
+            })
+            self.assertTrue(blocked_verification_correction.is_error)
+        self.assertEqual(
+            self.contribution_db.execute("SELECT status FROM measurement_records WHERE measurement_record_id=?",
+                (uuid.UUID(measurement_id).bytes,)).fetchone()[0], "CURRENT",
+        )
+        self.assertEqual(
+            self.contribution_db.execute("SELECT record_status FROM verification_records WHERE verification_record_id=?",
+                (uuid.UUID(verification_id).bytes,)).fetchone()[0], "CURRENT",
+        )
+
     async def test_upload_register_and_attach_share_the_catalog_core_endpoint(self):
-        self.contribution_grants.update({CREATE_OWN, "evidence.upload", "evidence.attach_own"})
+        self.contribution_grants.update({CREATE_OWN, "evidence.upload", "evidence.attach_own", "evidence.view"})
         async with self.client() as client:
             created = await self.call(client, "contribution_input.create_own", {
                 "contribution_type_id": uuid_text(self.contribution_type),
@@ -526,6 +634,11 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "relation_description": "Uploaded and registered in the same Core application",
             })
             self.assertFalse(attached.is_error, attached.content)
+            evidence_list = await self.call(client, "evidence.list_for_input", {
+                "contribution_input_id": input_id,
+            }, query=True)
+            self.assertFalse(evidence_list.is_error, evidence_list.content)
+            self.assertEqual(evidence_list.structured_content["items"][0]["id"], evidence_id)
 
             row = self.contribution_db.execute(
                 "SELECT project_id,owner_user_id,filename,storage_provider,uri_or_storage_key "
@@ -551,10 +664,10 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_core_success_paths_cover_all_query_routes_and_mutation_surfaces(self):
         async with self.client() as client:
             listed = await client.list_tools()
-            self.assertEqual(len(listed.tools), 23)
+            self.assertEqual(len(listed.tools), 27)
 
             self.contribution_grants.update({
-                "contribution_input.verify", "acceptance.decide",
+                "contribution_input.verify", "acceptance.decide", "evidence.view",
                 "contribution.recognize", "valuation.create",
                 "evidence.attach_own", "measurement.evidence.attach", "ledger.adjust",
             })
@@ -579,6 +692,12 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "relation_description": "MCP measurement evidence",
             })
             self.assertFalse(measured.is_error, measured.content)
+            measurement_evidence = await self.call(client, "evidence.list_for_measurement", {
+                "measurement_record_id": uuid_text(self.measurement_record),
+            }, query=True)
+            self.assertFalse(measurement_evidence.is_error, measurement_evidence.content)
+            self.assertEqual(measurement_evidence.structured_content["items"][0]["id"],
+                             uuid_text(self.measurement_evidence))
 
             verified = await self.call(client, "contribution_input.verify", {
                 "contribution_input_id": uuid_text(self.owner_input),

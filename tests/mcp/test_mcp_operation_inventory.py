@@ -30,8 +30,8 @@ class MCPOperationInventoryTests(unittest.TestCase):
             for surface in surfaces
             for operation in surface["queries"]
         ]
-        self.assertEqual(len(commands), 14)
-        self.assertEqual(len(queries), 10)
+        self.assertEqual(len(commands), 15)
+        self.assertEqual(len(queries), 13)
         self.assertEqual(len(commands), len(set(commands)))
         self.assertEqual(len(queries), len(set(queries)))
         self.assertEqual(
@@ -51,7 +51,7 @@ class MCPOperationInventoryTests(unittest.TestCase):
         )
         self.assertEqual(
             isolation["per_operation_negative_tests"],
-            "covered_for_all_24_ci_operations_or_explicitly_not_applicable",
+            "partial_per_operation_coverage; see contract_coverage and mcp_adapter_coverage limitations",
         )
 
 
@@ -74,14 +74,14 @@ class MCPOperationInventoryTests(unittest.TestCase):
         adapter = self.inventory["mcp_adapter_coverage"]
         operations = set(self.inventory["contract_coverage"]["operations"])
         self.assertEqual(adapter["status"], "ci_only_adapter_level_dispatch")
-        self.assertEqual(adapter["registered_tool_count"], 23)
+        self.assertEqual(adapter["registered_tool_count"], 27)
         self.assertEqual(set(adapter["operations"]), operations - {"evidence.upload.register"})
         self.assertEqual(
             adapter["excluded_operations"]["evidence.upload.register"],
             "Requires server-created UploadReceipt capability; no client input schema or MCP tool is registered.",
         )
         self.assertIn("tests/mcp/test_mcp_catalog_business_server.py", adapter["tests"])
-        self.assertFalse(adapter["real_sqlite_mcp_core_e2e_for_all_23"])
+        self.assertFalse(adapter["real_sqlite_mcp_core_e2e_for_all_27"])
         self.assertFalse(adapter["production_mcp_exposure"])
         self.assertFalse(self.inventory["production_mcp"]["implemented"])
         self.assertEqual(self.inventory["production_mcp"]["allowlist"], [])

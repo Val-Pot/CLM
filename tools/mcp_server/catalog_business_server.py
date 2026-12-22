@@ -1,6 +1,6 @@
-"""CI-only MCP adapter for the fixed 24-operation catalogue.
+"""CI-only MCP adapter for the fixed 28-operation catalogue.
 
-The server registers 23 client-callable tools. Evidence upload registration is
+The server registers 27 client-callable tools. Evidence upload registration is
 intentionally withheld because its current Core handler requires a trusted,
 server-created UploadReceipt capability. This module never changes production
 MCP registration or the production allow-list.
@@ -32,6 +32,10 @@ from tools.mcp_server.operation_dto_contracts import (
     EvidenceReadDTO,
     ReviewRecordReadDTO,
     MeasurementReadDTO,
+    MeasurementHistoryReadDTO,
+    ReviewHistoryReadDTO,
+    ContributionProcessResult,
+    EvidenceItemsResult,
     ContributionReadDTO,
     ContributionSourceReadDTO,
     ValuationReadDTO,
@@ -140,6 +144,15 @@ def _command_output(operation: str, result):
             "contribution_input_id": _uuid_text(result.contribution_input_id),
             "project_participant_id": _uuid_text(result.project_participant_id),
         }
+    elif operation == "measurement.record":
+        fields = {
+            "ok": True,
+            "measurement_record_id": _uuid_text(result.measurement_record_id),
+            "contribution_input_id": _uuid_text(result.contribution_input_id),
+            "method_version_id": _uuid_text(result.method_version_id),
+            "superseded_measurement_record_id": _uuid_text(result.superseded_measurement_record_id)
+                if result.superseded_measurement_record_id is not None else None,
+        }
     elif operation == "contribution_input.verify":
         fields = {
             "ok": True, "verification_record_id": _uuid_text(result.record_id),
@@ -228,6 +241,15 @@ def _query_output(operation: str, result):
             ]
             items.append(normalized)
         fields = {"ok": True, "items": items}
+    elif operation == "contribution_input.review_process":
+        fields = {
+            "ok": True,
+            **_pick(ContributionProcessResult, data),
+            "measurement_history": [_pick(MeasurementHistoryReadDTO, item) for item in data.get("measurement_history", [])],
+            "review_history": [_pick(ReviewHistoryReadDTO, item) for item in data.get("review_history", [])],
+        }
+    elif operation in {"evidence.list_for_input", "evidence.list_for_measurement"}:
+        fields = {"ok": True, "items": [_pick(EvidenceReadDTO, item) for item in data.get("items", [])]}
     elif operation == "review.list_project":
         fields = {
             "ok": True,
@@ -326,7 +348,7 @@ def _register_closed_tool(server: MCPServer, *, handler, name: str, description:
 
 
 def create_ci_catalog_business_server(*, application=None, applications: Mapping[str, object] | None = None) -> MCPServer:
-    """Register the fixed 23-tool catalogue against one unified or legacy CI surface."""
+    """Register the fixed 27-tool catalogue against one unified or legacy CI surface."""
     if (application is None) == (applications is None):
         raise CommandError("INVALID_REQUEST", "provide exactly one unified application or component mapping")
     if application is not None:

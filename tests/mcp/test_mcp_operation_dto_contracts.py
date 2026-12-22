@@ -1,4 +1,4 @@
-"""Contract tests for the 24 blocked MCP business-operation DTOs."""
+"""Contract tests for the 28 blocked MCP business-operation DTOs."""
 import json
 import unittest
 from pathlib import Path
@@ -28,7 +28,8 @@ FORBIDDEN_INPUT_FIELDS = {
 }
 QUERY_OPERATIONS = {
     "contribution_input.list_own", "contribution_input.list_project",
-    "review.list_project", "measurement.list_project",
+    "review.list_project", "measurement.list_project", "contribution_input.review_process",
+    "evidence.list_for_input", "evidence.list_for_measurement",
     "contribution.list_project", "ledger.list_own", "ledger.list_project",
     "ledger.balance_own", "ledger.balance_project", "project.decision.list",
 }
@@ -51,9 +52,9 @@ class MCPOperationDTOContractTests(unittest.TestCase):
 
     def test_registry_covers_exact_catalog_and_endpoint_split(self):
         catalog_names = {item["operation"] for item in self.catalog["operations"]}
-        self.assertEqual(len(catalog_names), 24)
+        self.assertEqual(len(catalog_names), 28)
         self.assertEqual(set(OPERATION_DTO_CONTRACTS), catalog_names)
-        self.assertEqual(len(OPERATION_DTO_CONTRACTS), 24)
+        self.assertEqual(len(OPERATION_DTO_CONTRACTS), 28)
         self.assertEqual(
             {name for name, endpoint in OPERATION_ENDPOINTS.items() if endpoint == "QueryEndpoint"},
             QUERY_OPERATIONS,
@@ -107,7 +108,7 @@ class MCPOperationDTOContractTests(unittest.TestCase):
 
     def test_catalog_remains_deny_by_default(self):
         self.assertEqual(self.catalog["counts"]["approved"], 0)
-        self.assertEqual(self.catalog["counts"]["blocked"], 24)
+        self.assertEqual(self.catalog["counts"]["blocked"], 28)
         self.assertEqual(self.catalog["policy"]["production_mcp_allowlist"], [])
         for item in self.catalog["operations"]:
             self.assertEqual(item["exposure"], "blocked")

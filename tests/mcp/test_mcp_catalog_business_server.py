@@ -1,4 +1,4 @@
-"""CI-only real MCP SDK bridge tests for the fixed 24-operation catalogue."""
+"""CI-only real MCP SDK bridge tests for the fixed 28-operation catalogue."""
 import unittest
 import uuid
 from types import SimpleNamespace
@@ -53,6 +53,9 @@ class FakeCommandEndpoint:
         if not isinstance(request, CommandRequest):
             raise AssertionError("CommandRequest required")
         name = request.command_name
+        if name == "measurement.record":
+            return SimpleNamespace(measurement_record_id=DECISION_ID, contribution_input_id=INPUT_ID,
+                method_version_id=PARTICIPANT_ID, superseded_measurement_record_id=None)
         if name == "contribution_input.create_own":
             return SimpleNamespace(
                 contribution_input_id=INPUT_ID,
@@ -122,6 +125,22 @@ class FakeQueryEndpoint:
                 "entries" if name.startswith("ledger.list") else "items"
             )
             return ReadModel({key: ()})
+        if name == "contribution_input.review_process":
+            return ReadModel({
+                "contribution_input_id": INPUT_ID.hex(), "input_status": "SUBMITTED",
+                "agreement_contribution_rule_id": DECISION_ID.hex(),
+                "measurement_required": True, "acceptance_required": True,
+                "required_method_version_id": PARTICIPANT_ID.hex(),
+                "current_measurement_record_id": DECISION_ID.hex(),
+                "current_verification_record_id": None, "current_verification_result": None,
+                "current_acceptance_id": None, "current_acceptance_decision": None,
+                "measurement_ready": True, "verification_ready": False,
+                "acceptance_ready": False, "recognition_ready": False,
+                "process_state": "VERIFICATION_REQUIRED", "next_action": "contribution_input.verify",
+                "measurement_history": (), "review_history": (),
+            })
+        if name in {"evidence.list_for_input", "evidence.list_for_measurement"}:
+            return ReadModel({"items": ()})
         if name == "review.list_project":
             return ReadModel({"verification_records": (), "acceptances": ()})
         if name == "project.decision.list":
@@ -188,7 +207,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
             identity_resolver=FakeResolver(),
         )
 
-    async def test_sdk_registers_exactly_23_fixed_tools_and_omits_upload_capability(self):
+    async def test_sdk_registers_exactly_27_fixed_tools_and_omits_upload_capability(self):
         async with self.app.router.lifespan_context(self.app):
             async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=self.app),
@@ -207,7 +226,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
             if name != "evidence.upload.register"
         }
         self.assertEqual(names, expected)
-        self.assertEqual(len(names), 23)
+        self.assertEqual(len(names), 27)
         self.assertNotIn("clm.evidence.upload.register", names)
         for tool in listed.tools:
             self.assertIn("project_id", tool.input_schema["properties"])
@@ -269,11 +288,13 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(query_request.filters, {})
         self.assertEqual(query_actor, ActorContext(ALICE_ID))
 
-    async def test_all_23_registered_operations_dispatch_through_fixed_endpoints(self):
+    async def test_all_27_registered_operations_dispatch_through_fixed_endpoints(self):
         ids = [str(uuid.UUID(f"018f0000-0000-7000-8000-{index:012x}"))
                for index in range(1, 10)]
         payloads = {
             "contribution_input.create_own": {"contribution_type_id": ids[0], "input_kind": "WORK"},
+            "measurement.record": {"contribution_input_id": ids[1], "method_version_id": ids[2],
+                "measured_value": "1.000", "unit": "UNIT", "measured_at": "2026-12-22T10:00:00.000000Z"},
             "contribution_input.verify": {"contribution_input_id": ids[1], "result": "VERIFIED"},
             "acceptance.decide": {"contribution_input_id": ids[1], "decision": "ACCEPTED"},
             "contribution.recognize": {"sources": [{"contribution_input_id": ids[1], "source_role": "LABOUR"}]},
@@ -290,6 +311,9 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                 "raw_agreed_text": "Agreement text", "parameterized_agreed_text": "Structured terms",
                 "change_reason": None,
             },
+            "contribution_input.review_process": {"contribution_input_id": ids[1]},
+            "evidence.list_for_input": {"contribution_input_id": ids[1]},
+            "evidence.list_for_measurement": {"measurement_record_id": ids[2]},
             "project.decision.create": {
                 "decision_id": ids[8], "title": "Decision", "decision_text": "Record a decision",
                 "rationale": None, "participants": [ids[8]],
@@ -313,7 +337,12 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                             dto = input_model.model_validate(payloads[operation]).model_dump(mode="json")
                             arguments = {"project_id": PROJECT_ID, "payload": dto}
                         else:
-                            dto = input_model.model_validate({}).model_dump(mode="json")
+                            query_payloads = {
+                                "contribution_input.review_process": {"contribution_input_id": ids[1]},
+                                "evidence.list_for_input": {"contribution_input_id": ids[1]},
+                                "evidence.list_for_measurement": {"measurement_record_id": ids[2]},
+                            }
+                            dto = input_model.model_validate(query_payloads.get(operation, {})).model_dump(mode="json")
                             arguments = {"project_id": PROJECT_ID, "filters": dto}
                         result = await client.call_tool("clm." + operation, arguments)
                         self.assertFalse(result.is_error, operation)

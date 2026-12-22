@@ -18,14 +18,14 @@
     "error_policy": "FORBIDDEN, INVALID_REQUEST, STATE_CONFLICT; all other failures INTERNAL_ERROR",
     "approval_gate": "A tool can move to approved only after input schema, output DTO, ACL tests, cross-project tests and actual Core endpoint integration are verified.",
     "dto_contracts": "CI-only candidate DTOs are defined in tools/mcp_server/operation_dto_contracts.py; this does not register or approve any production tool.",
-    "ci_adapter": "A fixed CI-only MCP adapter registers 23 operations through the named CommandEndpoint/QueryEndpoint surfaces; evidence.upload.register remains withheld. This is not production runtime approval."
+    "ci_adapter": "A fixed CI-only MCP adapter registers 27 client-callable operations through the named CommandEndpoint/QueryEndpoint surfaces; evidence.upload.register remains withheld. Measurement → Verification → Acceptance and Evidence upload/attachment/read paths are exercised through the official MCP SDK and real SQLite Core. This is not production runtime approval."
   },
   "counts": {
-    "operations": 24,
-    "commands": 14,
-    "queries": 10,
+    "operations": 28,
+    "commands": 15,
+    "queries": 13,
     "approved": 0,
-    "blocked": 24
+    "blocked": 28
   },
   "operations": [
     {
@@ -485,6 +485,85 @@
         "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.measurement.record",
+      "operation": "measurement.record",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "measurement.create",
+      "subject_scope": "project",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production application composition and provider-backed identity mapping not implemented",
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.contribution_input.review_process",
+      "operation": "contribution_input.review_process",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "contribution_input.view_project",
+      "visibility": "project",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production application composition and provider-backed identity mapping not implemented",
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py",
+      "subject_scope": "project"
+    },
+    {
+      "tool_name": "clm.evidence.list_for_input",
+      "operation": "evidence.list_for_input",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "evidence.view",
+      "visibility": "project",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production application composition and provider-backed identity mapping not implemented",
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py",
+      "subject_scope": "project"
+    },
+    {
+      "tool_name": "clm.evidence.list_for_measurement",
+      "operation": "evidence.list_for_measurement",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "permission": "evidence.view",
+      "visibility": "project",
+      "input_contract": "project_id + operation-specific filters",
+      "output_contract": "minimized operation-specific ReadModel DTO",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production application composition and provider-backed identity mapping not implemented",
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py",
+      "subject_scope": "project"
     }
   ]
 }

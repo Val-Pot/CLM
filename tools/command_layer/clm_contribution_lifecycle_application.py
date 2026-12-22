@@ -14,6 +14,13 @@ from .contribution_review import (
     CreateVerificationRecord, DecideAcceptance, ReviewRecordCreated,
     write_review_record_audit,
 )
+from .measurement_lifecycle import (
+    RecordMeasurement, MeasurementRecordCreated, measurement_lock_plan,
+    write_measurement_audit,
+)
+from .contribution_process_application import (
+    RECORD_MEASUREMENT, build_contribution_process_query_definition,
+)
 from .contribution_recognition import (
     RecognizeContribution, CreateContributionValuation,
     ContributionRecognized, ContributionWithdrawn,
@@ -46,7 +53,7 @@ from .lifecycle_queries import (
     read_project_contributions, read_own_ledger_entries, read_project_ledger_entries,
     read_own_balances, read_project_balances,
 )
-from .query import QueryDefinition
+from .query import QueryDefinition, ReadModel
 from .contribution_input_application import (
     CREATE_OWN, OWN_QUERY, PROJECT_QUERY,
     build_contribution_input_ci_application,
@@ -103,6 +110,41 @@ def _measurement_evidence_lock(payload, actor, project_id):
     )
 
 
+
+EVIDENCE_INPUT_QUERY = "evidence.list_for_input"
+EVIDENCE_MEASUREMENT_QUERY = "evidence.list_for_measurement"
+
+def _read_evidence_item(row):
+    return {"id": row[1].hex(), "evidence_type": row[2], "filename": row[3],
+            "mime_type": row[4], "size_bytes": row[5], "description": row[6], "created_at": row[7]}
+
+def _evidence_input_query(query_access_resolver):
+    def access(actor, project_id, filters):
+        return query_access_resolver(actor, project_id, "evidence.view")
+    def read(repo, actor, project_id, filters):
+        if not isinstance(filters, Mapping) or set(filters) != {"contribution_input_id"}:
+            raise CommandError("INVALID_REQUEST", "contribution_input_id is required")
+        parent_id = _required_id(filters, "contribution_input_id")
+        if repo.contribution_inputs.get_input_in_project(project_id, parent_id) is None:
+            raise CommandError("NOT_FOUND", "ContributionInput was not found in this Project")
+        rows = repo.evidence.list_evidence_for_input(project_id, (parent_id,))
+        return ReadModel({"items": tuple(_read_evidence_item(row) for row in rows)})
+    return QueryDefinition(EVIDENCE_INPUT_QUERY, access, read)
+
+def _evidence_measurement_query(query_access_resolver):
+    def access(actor, project_id, filters):
+        return query_access_resolver(actor, project_id, "evidence.view")
+    def read(repo, actor, project_id, filters):
+        if not isinstance(filters, Mapping) or set(filters) != {"measurement_record_id"}:
+            raise CommandError("INVALID_REQUEST", "measurement_record_id is required")
+        parent_id = _required_id(filters, "measurement_record_id")
+        if repo.measurements.get_measurement_in_project(project_id, parent_id) is None:
+            raise CommandError("NOT_FOUND", "MeasurementRecord was not found in this Project")
+        rows = repo.evidence.list_evidence_for_measurement(project_id, parent_id)
+        return ReadModel({"items": tuple(_read_evidence_item(row) for row in rows)})
+    return QueryDefinition(EVIDENCE_MEASUREMENT_QUERY, access, read)
+
+
 def build_clm_contribution_lifecycle_ci_application(
     *,
     unit_of_work_factory,
@@ -141,6 +183,7 @@ def build_clm_contribution_lifecycle_ci_application(
     review_accept = DecideAcceptance(
         id_factory=id_factory, clock=clock, parent_visible=parent_visible,
     )
+    record_measurement = RecordMeasurement(id_factory=id_factory, clock=clock)
     recognize = RecognizeContribution(
         id_factory=id_factory, clock=clock, posting_service=ledger_posting_service,
     )
@@ -174,6 +217,10 @@ def build_clm_contribution_lifecycle_ci_application(
             return write_review_record_audit(
                 context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
             )
+        if isinstance(result, MeasurementRecordCreated):
+            return write_measurement_audit(
+                context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
+            )
         if isinstance(result, (ContributionRecognized, ContributionWithdrawn)):
             return write_recognition_audit(
                 context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
@@ -201,6 +248,10 @@ def build_clm_contribution_lifecycle_ci_application(
         raise CommandError("INTERNAL_ERROR", "no audit writer for command result type")
 
     commands = (
+        CommandDefinition(
+            name=RECORD_MEASUREMENT, permission_code="measurement.create",
+            lock_plan_resolver=measurement_lock_plan, handler=record_measurement,
+        ),
         CommandDefinition(
             name=VERIFY, permission_code=VERIFY,
             lock_plan_resolver=_input_lock, handler=review_verify,
@@ -276,6 +327,9 @@ def build_clm_contribution_lifecycle_ci_application(
         base.query_registry.get(PROJECT_QUERY),
         QueryDefinition(REVIEW_QUERY, query_access("contribution.review.view"), read_project_review_records),
         QueryDefinition(MEASUREMENT_QUERY, query_access("measurement.view"), read_project_measurements),
+        build_contribution_process_query_definition(query_access_resolver),
+        _evidence_input_query(query_access_resolver),
+        _evidence_measurement_query(query_access_resolver),
         QueryDefinition(CONTRIBUTION_QUERY, query_access("contribution.review.view"), read_project_contributions),
         QueryDefinition(LEDGER_OWN_QUERY, query_access("ledger.view_own"), read_own_ledger_entries),
         QueryDefinition(LEDGER_PROJECT_QUERY, query_access("ledger.view_project"), read_project_ledger_entries),

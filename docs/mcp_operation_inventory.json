@@ -57,6 +57,11 @@
           "name": "ledger.adjust",
           "permission": "ledger.adjust",
           "subject_scope": "project"
+        },
+        {
+          "name": "measurement.record",
+          "permission": "measurement.create",
+          "subject_scope": "project"
         }
       ],
       "queries": [
@@ -103,6 +108,21 @@
         {
           "name": "ledger.balance_project",
           "permission": "ledger.view_project",
+          "visibility": "project"
+        },
+        {
+          "name": "contribution_input.review_process",
+          "permission": "contribution_input.view_project",
+          "visibility": "project"
+        },
+        {
+          "name": "evidence.list_for_input",
+          "permission": "evidence.view",
+          "visibility": "project"
+        },
+        {
+          "name": "evidence.list_for_measurement",
+          "permission": "evidence.view",
           "visibility": "project"
         }
       ]
@@ -159,7 +179,7 @@
     "command_authorization": "server_resolved_project_membership_and_grants",
     "query_authorization": "server_resolved_query_access_before_read_only_session",
     "cross_project_operation_matrix": "covered_by_docs/PROJECT_ISOLATION_TEST_MATRIX.md",
-    "per_operation_negative_tests": "covered_for_all_24_ci_operations_or_explicitly_not_applicable",
+    "per_operation_negative_tests": "partial_per_operation_coverage; see contract_coverage and mcp_adapter_coverage limitations",
     "notes": [
       "The inventory describes CI composition surfaces, not production MCP tools.",
       "A registered operation is not considered exhaustively cross-project tested merely because its handler contains a project predicate.",
@@ -169,8 +189,8 @@
     ]
   },
   "counts": {
-    "ci_command_operations": 14,
-    "ci_query_operations": 10,
+    "ci_command_operations": 15,
+    "ci_query_operations": 13,
     "production_mcp_tools": 0
   },
   "adapter_error_contract": {
@@ -372,6 +392,34 @@
           "tests/project_decision_command_query_contract_test.py"
         ],
         "status": "tested"
+      },
+      "measurement.record": {
+        "tests": [
+          "tests/measurement_lifecycle_e2e_test.py",
+          "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "contribution_input.review_process": {
+        "tests": [
+          "tests/contribution_process_application_e2e_test.py",
+          "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "evidence.list_for_input": {
+        "tests": [
+          "tests/evidence_measurement_composition_e2e_test.py",
+          "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "evidence.list_for_measurement": {
+        "tests": [
+          "tests/evidence_measurement_composition_e2e_test.py",
+          "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py"
+        ],
+        "status": "tested"
       }
     },
     "audit_document": "docs/COMMAND_QUERY_CONTRACT_COMPLETENESS_AUDIT.md",
@@ -410,15 +458,19 @@
       "agreement.party.remove",
       "agreement.version.create_draft",
       "project.decision.create",
-      "project.decision.list"
+      "project.decision.list",
+      "measurement.record",
+      "contribution_input.review_process",
+      "evidence.list_for_input",
+      "evidence.list_for_measurement"
     ],
-    "registered_tool_count": 23,
+    "registered_tool_count": 27,
     "excluded_operations": {
       "evidence.upload.register": "Requires server-created UploadReceipt capability; no client input schema or MCP tool is registered."
     },
     "coverage": [
       "exact fixed tool discovery through official MCP SDK",
-      "all 23 operations route to their fixed CommandEndpoint or QueryEndpoint surface",
+      "all 27 operations route to their fixed CommandEndpoint or QueryEndpoint surface",
       "all 23 candidate output DTO mappings validate against deterministic endpoint fixtures",
       "trusted request-scope ActorContext propagation",
       "UUIDv7 string to Core byte conversion and ReadModel byte/hex to UUIDv7 serialization",
@@ -427,12 +479,13 @@
       "field allow-list output minimization"
     ],
     "limitations": [
-      "Adapter-level dispatch tests use deterministic fake endpoint fixtures; they are not real SQLite Core end-to-end tests for all 23 operations.",
+      "A full real-SQLite MCP E2E now covers MeasurementRecord creation, Verification, Acceptance, process-state reads, Evidence upload/attachment/read paths and downstream correction guards. It does not cover every registered operation end-to-end.",
+      "Adapter-level dispatch tests use deterministic fake endpoint fixtures for the remaining operations; they are not real SQLite Core end-to-end tests for all 27 tools.",
       "Existing per-operation Core contract tests remain the evidence for business-handler behavior.",
       "Per-operation MCP-to-real-Core denial-before-handler, cross-Project, inactive membership and output-visibility integration tests remain incomplete.",
       "Production token verifier, identity resolver, runtime and allow-list remain unapproved."
     ],
-    "real_sqlite_mcp_core_e2e_for_all_23": false,
-    "production_mcp_exposure": false
+    "production_mcp_exposure": false,
+    "real_sqlite_mcp_core_e2e_for_all_27": false
   }
 }

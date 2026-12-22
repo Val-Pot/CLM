@@ -1,4 +1,4 @@
-"""Strict, CI-only transport DTO contracts for the 24 catalogued CLM operations.
+"""Strict, CI-only transport DTO contracts for the 28 catalogued CLM operations.
 
 These schemas are design/validation contracts only. They do not register tools,
 approve production exposure, or replace Core authorization and visibility.
@@ -372,6 +372,76 @@ class MeasurementListResult(StrictDTO):
     items: list[MeasurementReadDTO] = Field(max_length=500)
 
 
+
+class MeasurementRecordInput(StrictDTO):
+    contribution_input_id: UUID7
+    method_version_id: UUID7
+    measured_value: DecimalText
+    unit: ShortText
+    measured_at: UTCInstant
+    supersedes_measurement_record_id: UUID7 | None = None
+
+class MeasurementRecordResult(StrictDTO):
+    ok: Literal[True] = True
+    measurement_record_id: UUID7
+    contribution_input_id: UUID7
+    method_version_id: UUID7
+    superseded_measurement_record_id: UUID7 | None = None
+
+class ContributionProcessQueryInput(StrictDTO):
+    contribution_input_id: UUID7
+
+class MeasurementHistoryReadDTO(StrictDTO):
+    measurement_record_id: UUID7
+    method_version_id: UUID7
+    measured_value: DecimalText
+    unit: ShortText
+    measured_at: UTCInstant
+    recorded_at: UTCInstant
+    status: ShortText
+    supersedes_measurement_record_id: UUID7 | None = None
+
+class ReviewHistoryReadDTO(StrictDTO):
+    record_kind: Literal["VERIFICATION", "ACCEPTANCE"]
+    record_id: UUID7
+    result: ShortText
+    status: ShortText
+    recorded_at: UTCInstant
+    supersedes_record_id: UUID7 | None = None
+
+class ContributionProcessResult(StrictDTO):
+    ok: Literal[True] = True
+    contribution_input_id: UUID7
+    input_status: ShortText
+    agreement_contribution_rule_id: UUID7 | None = None
+    measurement_required: bool
+    acceptance_required: bool
+    required_method_version_id: UUID7 | None = None
+    current_measurement_record_id: UUID7 | None = None
+    current_verification_record_id: UUID7 | None = None
+    current_verification_result: ShortText | None = None
+    current_acceptance_id: UUID7 | None = None
+    current_acceptance_decision: ShortText | None = None
+    measurement_ready: bool
+    verification_ready: bool
+    acceptance_ready: bool
+    recognition_ready: bool
+    process_state: Literal["MEASUREMENT_REQUIRED", "VERIFICATION_REQUIRED", "ACCEPTANCE_REQUIRED", "READY_FOR_RECOGNITION"]
+    next_action: Literal["measurement.record", "contribution_input.verify", "acceptance.decide"] | None = None
+    measurement_history: list[MeasurementHistoryReadDTO] = Field(max_length=500)
+    review_history: list[ReviewHistoryReadDTO] = Field(max_length=500)
+
+class EvidenceForInputQuery(StrictDTO):
+    contribution_input_id: UUID7
+
+class EvidenceForMeasurementQuery(StrictDTO):
+    measurement_record_id: UUID7
+
+class EvidenceItemsResult(StrictDTO):
+    ok: Literal[True] = True
+    items: list[EvidenceReadDTO] = Field(max_length=500)
+
+
 class ContributionSourceReadDTO(StrictDTO):
     contribution_input_id: UUID7
     contribution_input_value_id: UUID7 | None = None
@@ -487,6 +557,7 @@ class ProjectDecisionListResult(StrictDTO):
 # (UploadReceipt) that must never be fabricated by an MCP client.
 OPERATION_DTO_CONTRACTS = {
     "contribution_input.create_own": (ContributionInputCreateOwnInput, ContributionInputCreatedResult),
+    "measurement.record": (MeasurementRecordInput, MeasurementRecordResult),
     "contribution_input.verify": (VerificationInput, VerificationResult),
     "acceptance.decide": (AcceptanceInput, AcceptanceResult),
     "contribution.recognize": (ContributionRecognizeInput, ContributionRecognizedResult),
@@ -499,6 +570,9 @@ OPERATION_DTO_CONTRACTS = {
     "contribution_input.list_project": (EmptyFilters, ContributionInputListResult),
     "review.list_project": (EmptyFilters, ReviewListResult),
     "measurement.list_project": (EmptyFilters, MeasurementListResult),
+    "contribution_input.review_process": (ContributionProcessQueryInput, ContributionProcessResult),
+    "evidence.list_for_input": (EvidenceForInputQuery, EvidenceItemsResult),
+    "evidence.list_for_measurement": (EvidenceForMeasurementQuery, EvidenceItemsResult),
     "contribution.list_project": (EmptyFilters, ContributionListResult),
     "ledger.list_own": (EmptyFilters, LedgerListResult),
     "ledger.list_project": (EmptyFilters, LedgerListResult),
@@ -516,13 +590,15 @@ OPERATION_ENDPOINTS = {
     **{name: "CommandEndpoint" for name, (input_model, _) in OPERATION_DTO_CONTRACTS.items()
        if name not in {
            "contribution_input.list_own", "contribution_input.list_project",
-           "review.list_project", "measurement.list_project", "contribution.list_project",
+           "review.list_project", "measurement.list_project", "contribution_input.review_process",
+           "evidence.list_for_input", "evidence.list_for_measurement", "contribution.list_project",
            "ledger.list_own", "ledger.list_project", "ledger.balance_own",
            "ledger.balance_project", "project.decision.list",
        }},
     **{name: "QueryEndpoint" for name in {
         "contribution_input.list_own", "contribution_input.list_project",
-        "review.list_project", "measurement.list_project", "contribution.list_project",
+        "review.list_project", "measurement.list_project", "contribution_input.review_process",
+        "evidence.list_for_input", "evidence.list_for_measurement", "contribution.list_project",
         "ledger.list_own", "ledger.list_project", "ledger.balance_own",
         "ledger.balance_project", "project.decision.list",
     }},
@@ -550,12 +626,13 @@ def operation_output_schema(operation: str) -> dict:
 
 OPERATION_SURFACES = {
     **{name: "clm_contribution_lifecycle_ci" for name in {
-        "contribution_input.create_own", "contribution_input.verify",
+        "contribution_input.create_own", "measurement.record", "contribution_input.verify",
         "acceptance.decide", "contribution.recognize", "valuation.create",
         "evidence.attach_own", "evidence.upload.register",
         "measurement.evidence.attach", "ledger.adjust",
         "contribution_input.list_own", "contribution_input.list_project",
-        "review.list_project", "measurement.list_project",
+        "review.list_project", "measurement.list_project", "contribution_input.review_process",
+        "evidence.list_for_input", "evidence.list_for_measurement",
         "contribution.list_project", "ledger.list_own", "ledger.list_project",
         "ledger.balance_own", "ledger.balance_project",
     }},

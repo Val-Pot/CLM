@@ -23,6 +23,66 @@ def _review_lock_plan(payload,actor,project_id):
 
 def _hex(value): return value.hex() if isinstance(value,bytes) else None
 
+
+def build_contribution_process_query_definition(query_access_resolver, query_parent_visible=None):
+    """Create the project-scoped process read model used by the MCP business surface."""
+    def access(actor, project, filters):
+        return query_access_resolver(actor, project, "contribution_input.view_project")
+    def read_process(repositories, actor, project, filters):
+        if not isinstance(filters, Mapping) or set(filters) != {"contribution_input_id"}:
+            raise CommandError("INVALID_REQUEST", "contribution_input_id is required")
+        input_id = filters["contribution_input_id"]
+        if not isinstance(input_id, bytes) or len(input_id) != 16:
+            raise CommandError("INVALID_REQUEST", "ContributionInput ID is invalid")
+        facts = repositories.reviews.get_review_process_facts(project, input_id)
+        if facts is None:
+            raise CommandError("NOT_FOUND", "ContributionInput was not found in this Project")
+        if query_parent_visible is not None and not query_parent_visible(actor, project, input_id):
+            raise CommandError("FORBIDDEN", "ContributionInput is not visible")
+        measurement_required, acceptance_required = bool(facts[4]), bool(facts[5])
+        measurement_id, verification_result, acceptance_decision = facts[7], facts[9], facts[11]
+        measurement_ready = (not measurement_required) or measurement_id is not None
+        verification_ready = verification_result == "VERIFIED"
+        acceptance_ready = (not acceptance_required) or acceptance_decision == "ACCEPTED"
+        recognition_ready = measurement_ready and acceptance_ready
+        if not measurement_ready:
+            state, next_action = "MEASUREMENT_REQUIRED", RECORD_MEASUREMENT
+        elif acceptance_required and not verification_ready:
+            state, next_action = "VERIFICATION_REQUIRED", VERIFY_INPUT
+        elif acceptance_required and not acceptance_ready:
+            state, next_action = "ACCEPTANCE_REQUIRED", DECIDE_ACCEPTANCE
+        else:
+            state, next_action = "READY_FOR_RECOGNITION", None
+        measurement_history = repositories.measurements.list_measurement_chain(project, input_id)
+        review_history = tuple(row for row in repositories.reviews.list_project_reviews(project, {}) if row[2] == input_id)
+        return ReadModel({
+            "contribution_input_id": input_id.hex(), "input_status": facts[0],
+            "agreement_contribution_rule_id": _hex(facts[3]),
+            "measurement_required": measurement_required, "acceptance_required": acceptance_required,
+            "required_method_version_id": _hex(facts[6]),
+            "current_measurement_record_id": _hex(measurement_id),
+            "current_verification_record_id": _hex(facts[8]),
+            "current_verification_result": verification_result,
+            "current_acceptance_id": _hex(facts[10]),
+            "current_acceptance_decision": acceptance_decision,
+            "measurement_ready": measurement_ready, "verification_ready": verification_ready,
+            "acceptance_ready": acceptance_ready, "recognition_ready": recognition_ready,
+            "process_state": state, "next_action": next_action,
+            "measurement_history": tuple({
+                "measurement_record_id": row[0].hex(), "method_version_id": row[1].hex(),
+                "measured_value": row[2], "unit": row[3], "measured_at": row[4],
+                "recorded_at": row[5], "status": row[6],
+                "supersedes_measurement_record_id": _hex(row[8]),
+            } for row in measurement_history),
+            "review_history": tuple({
+                "record_kind": row[0], "record_id": row[1].hex(), "result": row[3],
+                "status": row[4], "recorded_at": row[7],
+                "supersedes_record_id": _hex(row[9]),
+            } for row in review_history),
+        })
+    return QueryDefinition(name=GET_REVIEW_PROCESS, access_resolver=access, handler=read_process)
+
+
 def build_contribution_process_application(*,unit_of_work_factory:UnitOfWorkFactory,
     read_only_session_factory:ReadOnlySessionFactory,repository_bundle_factory:RepositoryBundleFactory,
     authorization_resolver,query_access_resolver:Callable,lock_backend_factory,
