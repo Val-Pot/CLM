@@ -1347,9 +1347,11 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
 
     def get_obligation_in_project(self, project_id: bytes, obligation_id: bytes) -> Any:
         return self._one(
-            """SELECT agreement_version_id,currency,principal,paid,executor_participant_id
-               FROM compensation_obligations
-               WHERE project_id=? AND obligation_id=?""",
+            """SELECT o.agreement_version_id,o.currency,o.principal,o.paid,o.executor_participant_id
+               FROM compensation_obligations o
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
+               WHERE o.project_id=? AND o.obligation_id=?""",
             (project_id, obligation_id),
         )
 
@@ -1358,6 +1360,7 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
             """SELECT o.obligation_id,o.currency,o.principal,o.paid
                FROM compensation_obligations o
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
                WHERE o.project_id=? AND v.agreement_id=?
                  AND (? IS NULL OR o.executor_participant_id=?)
                ORDER BY o.obligation_id""",
@@ -1370,6 +1373,7 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
                       o.executor_participant_id,o.currency,o.principal,o.paid
                FROM compensation_obligations o
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
                WHERE o.project_id=? AND v.agreement_id=?""",
             (project_id, agreement_id),
         ))
@@ -1402,7 +1406,9 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
             """SELECT ap.party_role FROM settlements s
                JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
-               JOIN agreement_parties ap ON ap.agreement_id=v.agreement_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
+               JOIN agreement_parties ap ON ap.project_id=o.project_id
+                 AND ap.agreement_id=v.agreement_id
                  AND ap.project_participant_id=?
                WHERE s.settlement_id=?""",
             (party_participant_id, settlement_id),
@@ -1427,6 +1433,8 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
                       o.agreement_version_id
                FROM settlements s JOIN compensation_obligations o
                  ON o.obligation_id=s.obligation_id
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
                WHERE o.project_id=? AND s.settlement_id=?""",
             (project_id, settlement_id),
         )
@@ -1441,6 +1449,7 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
                FROM settlements s
                JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
                WHERE o.project_id=? AND v.agreement_id=?
                  AND (? IS NULL OR o.executor_participant_id=?)
                ORDER BY s.settlement_id LIMIT 200""",
@@ -1452,6 +1461,7 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
             """SELECT COUNT(*) FROM settlements s
                JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
                WHERE o.project_id=? AND v.agreement_id=? AND s.status<>'PAID'""",
             (project_id, agreement_id),
         )
@@ -1462,6 +1472,7 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
             """SELECT COUNT(*) FROM repayment_allocations a
                JOIN compensation_obligations o ON o.obligation_id=a.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
                LEFT JOIN settlements s ON s.allocation_id=a.allocation_id
                WHERE o.project_id=? AND v.agreement_id=?
                  AND (s.settlement_id IS NULL OR s.status<>'PAID')""",
@@ -1482,8 +1493,10 @@ class SQLiteReadCompensationRepository(_ReadBase, CompensationReadRepository):
 
     def calculate_outstanding(self, project_id: bytes, obligation_id: bytes) -> Any:
         row = self._one(
-            """SELECT principal,paid FROM compensation_obligations
-               WHERE project_id=? AND obligation_id=?""",
+            """SELECT o.principal,o.paid FROM compensation_obligations o
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
+               WHERE o.project_id=? AND o.obligation_id=?""",
             (project_id, obligation_id),
         )
         if row is None:
