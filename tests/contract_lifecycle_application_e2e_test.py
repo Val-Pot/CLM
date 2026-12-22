@@ -201,8 +201,8 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.db.execute("DROP TRIGGER trg_work_item_agreement_project")
         self.db.execute("PRAGMA foreign_keys=OFF")
         self.db.execute(
-            "INSERT INTO work_item_agreements(work_item_id,agreement_version_id) VALUES(?,?)",
-            (work_item_id, foreign_version),
+            "UPDATE work_item_agreements SET agreement_version_id=? WHERE work_item_id=?",
+            (foreign_version, work_item_id),
         )
         # The obligation table's independent foreign keys also permit an
         # A-project obligation to reference a B-project AgreementVersion.
