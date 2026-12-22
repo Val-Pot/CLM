@@ -979,11 +979,11 @@ class LinkCandidateUser:
         row = context.repositories.onboarding.get_candidate(context.project_id, candidate_id)
         if row is None:
             raise CommandError("NOT_FOUND", "Candidate was not found in this Project")
-        if row[0] == "LINKED":
-            if row[1] == user_id:
+        if row[1] == "LINKED":
+            if row[0] == user_id:
                 return ContractMutation(ONBOARDING_CANDIDATE_LINK, "CANDIDATE", candidate_id, candidate_id)
             raise CommandError("STATE_CONFLICT", "Candidate is already linked to another User")
-        if row[0] != "OPEN":
+        if row[1] != "OPEN":
             raise CommandError("DOMAIN_INVARIANT", "only an open Candidate can be linked")
         context.repositories.onboarding.link_candidate_user(
             context.project_id, candidate_id, user_id, self.clock(),
@@ -1116,17 +1116,17 @@ class ExpireOnboardingCase:
         case = context.repositories.onboarding.get_case(context.project_id, case_id)
         if case is None:
             raise CommandError("NOT_FOUND", "OnboardingCase was not found in this Project")
-        if case[0] == "EXPIRED":
+        if case[4] == "EXPIRED":
             return ContractMutation("onboarding.case.expire", "ONBOARDING_CASE", case_id, case_id)
-        if case[0] not in {"OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE"}:
+        if case[4] not in {"OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE"}:
             raise CommandError("DOMAIN_INVARIANT", "only a pre-activation case can expire")
-        if case[1] is None or case[1] > self.clock():
+        if case[5] is None or case[5] > self.clock():
             raise CommandError("DOMAIN_INVARIANT", "OnboardingCase has no elapsed explicit expiry deadline")
         context.repositories.onboarding.set_case_status(
             context.project_id, case_id, case[4], "EXPIRED",
             self.clock(), "Explicit deadline elapsed",
         )
-        _case_event(context, case_id=case_id, from_status=case[0], to_status="EXPIRED",
+        _case_event(context, case_id=case_id, from_status=case[4], to_status="EXPIRED",
                     event_type="CASE_EXPIRED", event_id_factory=self.id_factory, clock=self.clock,
                     reason="Explicit deadline elapsed")
         return ContractMutation("onboarding.case.expire", "ONBOARDING_CASE", case_id, case_id)
