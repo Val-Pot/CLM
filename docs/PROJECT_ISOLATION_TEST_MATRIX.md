@@ -10,16 +10,18 @@ The inventory includes three separate CI composition surfaces: Contribution life
 |---|---|---|
 | `contribution_input.create_own` | Actor targeting a Project where they have no active membership is denied before insert/audit | Tested |
 | `contribution_input.verify` | Cross-Project ContributionInput is not found by review command contract | Tested |
-| `acceptance.decide` | Cross-Project ContributionInput is not found by review command contract | Tested |
+| `acceptance.decide` | Cross-Project ContributionInput is not found by review command contract; MCP transport test also exercises a foreign-project input under a valid Project-A grant | Tested |
 | `contribution.recognize` | Recognition rejects cross-Project source inputs and mixed-participant sources | Tested |
 | `valuation.create` | Foreign Contribution identifier under an otherwise authorized Project request is rejected as NOT_FOUND | Tested |
 | `evidence.attach_own` | Evidence from another Project cannot be attached | Tested |
 | `evidence.upload.register` | Upload into a Project where actor has no membership is denied; staged object is cleaned | Tested |
 | `measurement.evidence.attach` | Cross-Project measurement parent and evidence are rejected | Tested |
+| `measurement.record` | An actor with Project-A `measurement.create` cannot record a Measurement against a ContributionInput belonging to Project B through MCP | Tested |
 | `ledger.adjust` | Foreign LedgerEntry identifier under an otherwise authorized Project request is rejected as NOT_FOUND | Tested |
 | `contribution_input.list_own` | Foreign Project request denied by query access; own visibility is actor-scoped | Tested |
 | `contribution_input.list_project` | Foreign Project request denied by query access | Tested |
 | `review.list_project` | Foreign-project verification and acceptance rows excluded from returned model | Tested |
+| `contribution_input.review_process` | An actor with Project-A review visibility cannot read the process model for a Project-B ContributionInput through MCP | Tested |
 | `measurement.list_project` | Foreign-project measurement rows excluded | Tested |
 | `contribution.list_project` | Foreign-project contributions, sources and valuations excluded | Tested |
 | `ledger.list_own` | Foreign-project ledger rows excluded; actor participant filter retained | Tested |
@@ -45,6 +47,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 - `tests/agreement_draft_application_contract_test.py`
 - `tests/project_decision_application_contract_test.py`
 - `tests/project_decision_command_query_contract_test.py`
+- `tests/mcp/test_mcp_measurement_review_security_e2e.py` (foreign-project Measurement/Review object checks, bounded process output, and all 11 MCP QueryEndpoint routes denied before handlers for foreign Project and inactive membership)
 - `tests/contribution_input_create_own_contract_test.py` (foreign Project request)
 - `tests/contribution_recognition_command_contract_test.py` (foreign Contribution valuation)
 - `tests/evidence_registration_contract_test.py` (foreign Project upload)
@@ -52,6 +55,6 @@ The inventory includes three separate CI composition surfaces: Contribution life
 
 ## Remaining work
 
-All 24 registered CI operations now have explicit isolation evidence or an explicit authorization-gate rationale. The three previously missing command cases have been added. This closes the current SQLite CI operation matrix, but does not prove production MCP transport or deployment isolation.
+All 26 registered CI operations have an explicit isolation entry or authorization-gate rationale. The new Measurement and Review operations have targeted authenticated MCP cross-Project object coverage. All 14 client-callable MCP CommandEndpoint routes now have authenticated denial-before-handler checks when grants are absent. All 11 MCP QueryEndpoint routes have authenticated denial-before-handler checks for foreign Project requests and inactive membership. This does not mean the full per-operation negative matrix is complete: object-level cross-Project and output-visibility integration checks remain incomplete across the entire command and query catalogue. The matrix remains SQLite CI evidence, not production MCP transport or deployment isolation.
 
 The SQLite CI reference is the only active test target in this stage. No MySQL/InnoDB conclusion is implied.

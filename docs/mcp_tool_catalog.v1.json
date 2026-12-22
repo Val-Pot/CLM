@@ -18,14 +18,14 @@
     "error_policy": "FORBIDDEN, INVALID_REQUEST, STATE_CONFLICT; all other failures INTERNAL_ERROR",
     "approval_gate": "A tool can move to approved only after input schema, output DTO, ACL tests, cross-project tests and actual Core endpoint integration are verified.",
     "dto_contracts": "CI-only candidate DTOs are defined in tools/mcp_server/operation_dto_contracts.py; this does not register or approve any production tool.",
-    "ci_adapter": "A fixed CI-only MCP adapter registers 23 operations through the named CommandEndpoint/QueryEndpoint surfaces; evidence.upload.register remains withheld. This is not production runtime approval."
+    "ci_adapter": "A fixed CI-only MCP adapter registers 25 client-callable tools across 26 catalogued operations; evidence.upload.register remains withheld. This is not production runtime approval."
   },
   "counts": {
-    "operations": 24,
-    "commands": 14,
-    "queries": 10,
+    "operations": 26,
+    "commands": 15,
+    "queries": 11,
     "approved": 0,
-    "blocked": 24
+    "blocked": 26
   },
   "operations": [
     {
@@ -43,7 +43,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -62,7 +62,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -81,7 +81,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -100,7 +100,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -119,7 +119,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -138,7 +138,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -158,7 +158,7 @@
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
         "UploadReceipt is a server-created capability; no client-supplied receipt schema is permitted",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete",
+        "The server-created UploadReceipt capability is covered through authenticated upload HTTP-to-Core tests; this operation is intentionally not a client-callable MCP tool. The broader command/query MCP denial matrix does not apply to this withheld operation.",
         "No public MCP tool is registered for this operation until a server-side staged-upload capability resolver exists"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
@@ -178,7 +178,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -197,7 +197,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -216,7 +216,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -235,7 +235,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -254,7 +254,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -273,7 +273,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -292,7 +292,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -311,7 +311,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -330,7 +330,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -349,7 +349,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -368,7 +368,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -387,7 +387,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -406,7 +406,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -425,7 +425,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -444,7 +444,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -463,7 +463,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -482,9 +482,47 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter exists, but operation-specific Core success, denial-before-handler, cross-Project and field-visibility tests are incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production application composition and provider-backed identity mapping not implemented",
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py",
+      "tool_name": "clm.measurement.record",
+      "operation": "measurement.record",
+      "endpoint": "CommandEndpoint",
+      "permission": "measurement.create",
+      "subject_scope": "project"
+    },
+    {
+      "application_surface": "clm_contribution_lifecycle_ci",
+      "input_contract": "project_id + operation-specific payload",
+      "output_contract": "operation-specific bounded result DTO",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production application composition and provider-backed identity mapping not implemented",
+        "public output encoding, field visibility and bounded error behavior require operation-level review",
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 11 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py",
+      "tool_name": "clm.contribution_input.review_process",
+      "operation": "contribution_input.review_process",
+      "endpoint": "QueryEndpoint",
+      "permission": "contribution.review.view",
+      "subject_scope": "project"
     }
   ]
 }

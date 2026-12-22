@@ -31,6 +31,10 @@ from .measurement_evidence import (
     AttachEvidenceToMeasurement, MeasurementEvidenceAttached,
     write_measurement_evidence_attach_audit,
 )
+from .measurement_lifecycle import (
+    RecordMeasurement, MeasurementRecordCreated, measurement_lock_plan,
+    write_measurement_audit,
+)
 from .ledger_posting import (
     LedgerPostingService, LedgerCorrectionResult,
     ledger_correction_lock_plan, write_ledger_correction_audit,
@@ -45,6 +49,7 @@ from .lifecycle_queries import (
     read_project_review_records, read_project_measurements,
     read_project_contributions, read_own_ledger_entries, read_project_ledger_entries,
     read_own_balances, read_project_balances,
+    read_contribution_input_review_process,
 )
 from .query import QueryDefinition
 from .contribution_input_application import (
@@ -69,6 +74,8 @@ LEDGER_PROJECT_QUERY = "ledger.list_project"
 BALANCE_OWN_QUERY = "ledger.balance_own"
 BALANCE_PROJECT_QUERY = "ledger.balance_project"
 RULE_ASSIGN = "contribution_input.assign_rule"
+MEASUREMENT_RECORD = "measurement.record"
+REVIEW_PROCESS_QUERY = "contribution_input.review_process"
 
 
 def _required_id(payload, field):
@@ -135,6 +142,7 @@ def build_clm_contribution_lifecycle_ci_application(
     if not isinstance(ledger_posting_service, LedgerPostingService):
         raise ValueError("reviewed LedgerPostingService is required")
 
+    measurement_record = RecordMeasurement(id_factory=id_factory, clock=clock)
     review_verify = CreateVerificationRecord(
         id_factory=id_factory, clock=clock, parent_visible=parent_visible,
     )
@@ -170,6 +178,10 @@ def build_clm_contribution_lifecycle_ci_application(
             return write_contribution_input_rule_assignment_audit(
                 context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
             )
+        if isinstance(result, MeasurementRecordCreated):
+            return write_measurement_audit(
+                context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
+            )
         if isinstance(result, ReviewRecordCreated):
             return write_review_record_audit(
                 context, result, audit_event_id_factory=audit_event_id_factory, clock=clock,
@@ -201,6 +213,10 @@ def build_clm_contribution_lifecycle_ci_application(
         raise CommandError("INTERNAL_ERROR", "no audit writer for command result type")
 
     commands = (
+        CommandDefinition(
+            name=MEASUREMENT_RECORD, permission_code="measurement.create",
+            lock_plan_resolver=measurement_lock_plan, handler=measurement_record,
+        ),
         CommandDefinition(
             name=VERIFY, permission_code=VERIFY,
             lock_plan_resolver=_input_lock, handler=review_verify,
@@ -275,6 +291,7 @@ def build_clm_contribution_lifecycle_ci_application(
         base.query_registry.get(OWN_QUERY),
         base.query_registry.get(PROJECT_QUERY),
         QueryDefinition(REVIEW_QUERY, query_access("contribution.review.view"), read_project_review_records),
+        QueryDefinition(REVIEW_PROCESS_QUERY, query_access("contribution.review.view"), read_contribution_input_review_process),
         QueryDefinition(MEASUREMENT_QUERY, query_access("measurement.view"), read_project_measurements),
         QueryDefinition(CONTRIBUTION_QUERY, query_access("contribution.review.view"), read_project_contributions),
         QueryDefinition(LEDGER_OWN_QUERY, query_access("ledger.view_own"), read_own_ledger_entries),
