@@ -1,6 +1,7 @@
 """Real MCP/SQLite cross-Project security checks for Measurement and Review."""
 
 import unittest
+from unittest import mock
 
 from tests.mcp.test_mcp_catalog_real_sqlite_core_e2e import (
     CatalogRealSQLiteMCPTests,
