@@ -697,7 +697,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_measurement_verification_acceptance_process_runs_entirely_through_mcp(self):
         self.contribution_grants.update({
-            "measurement.create", "contribution_input.view_project",
+            "measurement.create", "contribution.review.view",
             "contribution_input.verify", "acceptance.decide",
         })
         async with self.client() as client:

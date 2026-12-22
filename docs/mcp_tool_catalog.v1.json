@@ -521,7 +521,7 @@
       "tool_name": "clm.contribution_input.review_process",
       "operation": "contribution_input.review_process",
       "endpoint": "QueryEndpoint",
-      "permission": "contribution_input.view_project",
+      "permission": "contribution.review.view",
       "subject_scope": "project"
     }
   ]

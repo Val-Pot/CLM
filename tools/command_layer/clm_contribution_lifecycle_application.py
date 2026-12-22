@@ -291,7 +291,7 @@ def build_clm_contribution_lifecycle_ci_application(
         base.query_registry.get(OWN_QUERY),
         base.query_registry.get(PROJECT_QUERY),
         QueryDefinition(REVIEW_QUERY, query_access("contribution.review.view"), read_project_review_records),
-        QueryDefinition(REVIEW_PROCESS_QUERY, query_access("contribution_input.view_project"), read_contribution_input_review_process),
+        QueryDefinition(REVIEW_PROCESS_QUERY, query_access("contribution.review.view"), read_contribution_input_review_process),
         QueryDefinition(MEASUREMENT_QUERY, query_access("measurement.view"), read_project_measurements),
         QueryDefinition(CONTRIBUTION_QUERY, query_access("contribution.review.view"), read_project_contributions),
         QueryDefinition(LEDGER_OWN_QUERY, query_access("ledger.view_own"), read_own_ledger_entries),

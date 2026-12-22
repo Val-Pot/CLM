@@ -401,7 +401,7 @@ def create_ci_catalog_business_server(*, application=None, applications: Mapping
                 request = QueryRequest(
                     query_name=operation,
                     project_id=_uuid_bytes(project_id),
-                    filters=parsed.model_dump(mode="python"),
+                    filters=_core_value(parsed.model_dump(mode="python")),
                 )
                 result = application.query_endpoint.handle(request, actor)
                 return _query_output(operation, result)

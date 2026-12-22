@@ -112,7 +112,7 @@
         },
         {
           "name": "contribution_input.review_process",
-          "permission": "contribution_input.view_project",
+          "permission": "contribution.review.view",
           "visibility": "project"
         }
       ]
