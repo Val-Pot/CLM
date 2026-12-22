@@ -1066,7 +1066,7 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
     def count_agreement_parties(self, project_id: bytes, agreement_id: bytes) -> int:
         row = self._one(
             "SELECT COUNT(*) FROM agreement_parties WHERE project_id=? AND agreement_id=?",
-            (project_id, project_id, agreement_id),
+            (project_id, agreement_id),
         )
         return int(row[0])
 
