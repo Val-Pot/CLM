@@ -443,11 +443,6 @@ class CreateContributionValuation:
             agreement = contribution_repo.get_agreement_project(agreement_version_id)
             if agreement is None or agreement[0] != context.project_id:
                 raise CommandError("DOMAIN_INVARIANT", "valuation AgreementVersion must belong to this Project")
-            if len(rule_versions) != 1 or agreement_version_id != next(iter(rule_versions)):
-                raise CommandError(
-                    "DOMAIN_INVARIANT",
-                    "valuation AgreementVersion must match the common AgreementVersion of its source rules",
-                )
         elif len(rule_versions) == 1:
             agreement_version_id = next(iter(rule_versions))
 
