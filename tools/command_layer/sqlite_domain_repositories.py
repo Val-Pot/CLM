@@ -2487,11 +2487,15 @@ class SQLiteReadDelegationRepository(_ReadBase):
         return """SELECT d.delegation_id,d.delegator_participant_id,pp.user_id,
                          d.delegate_user_id,d.permission_code,d.object_type,d.object_id,
                          d.valid_from,d.valid_to,d.status,d.created_at,d.revoked_at,
-                         d.reason,d.created_by_user_id
+                         d.reason,d.created_by_user_id,
+                         wi.project_id,wi.work_item_id
                     FROM delegations d
                     JOIN project_participants pp
                       ON pp.project_id=d.project_id
-                     AND pp.project_participant_id=d.delegator_participant_id"""
+                     AND pp.project_participant_id=d.delegator_participant_id
+                    LEFT JOIN work_items wi
+                      ON wi.project_id=d.project_id
+                     AND wi.work_item_id=d.object_id"""
 
     def get_delegation_query_access(self, project_id: bytes, user_id: bytes):
         return self._one(

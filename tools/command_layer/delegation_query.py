@@ -63,6 +63,11 @@ def _access(read_only_session_factory, read_repository_bundle_factory, actor, pr
 
 
 def _serialize(row):
+    if row[5] == "WORK_ITEM" and (row[14] is None or row[15] != row[6]):
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "object-scoped Delegation target must belong to the same Project",
+        )
     return {
         "delegation_id": row[0].hex(),
         "delegator_participant_id": row[1].hex(),
