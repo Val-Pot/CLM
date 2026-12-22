@@ -21,6 +21,7 @@ class Repo:
         self.session = self
         self.memberships = self
         self.reviews = self
+        self.measurements = self
         self.contributions = self
         self.valuations = self
         self.ledger = self
@@ -46,6 +47,15 @@ class Repo:
                       a.supersedes_acceptance_id,a.parameters_json
                FROM acceptances a JOIN contribution_inputs i ON i.contribution_input_id=a.contribution_input_id
                WHERE i.project_id=? ORDER BY 8,2""", (project_id, project_id)).fetchall())
+
+    def list_project_measurements(self, project_id, filters):
+        return tuple(self.connection.execute(
+            """SELECT measurement_record_id,contribution_input_id,method_version_id,
+                      measured_value,unit,measured_at,recorded_at,status,
+                      created_by_user_id,supersedes_measurement_record_id
+               FROM measurement_records WHERE project_id=?
+               ORDER BY measured_at,recorded_at,measurement_record_id""",
+            (project_id,)).fetchall())
 
     def list_project_contributions(self, project_id, filters):
         return tuple(self.connection.execute(
@@ -369,8 +379,8 @@ class LifecycleReadModelTests(unittest.TestCase):
         other_user = uid(54)
         other_balance_type = uid(55)
         self.db.execute(
-            "INSERT INTO contribution_inputs VALUES(?,?)",
-            (other_input, other_project),
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?)",
+            (other_input, other_project, other_participant, uid(12)),
         )
         self.db.execute(
             "INSERT INTO verification_records VALUES(?,?,?,?,?,?,?,?,?)",
