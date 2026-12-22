@@ -150,7 +150,7 @@ class SQLiteRoleAssignmentReaderIntegrationTests(unittest.TestCase):
         manifest = json.loads(
             (ROOT / "config/acl/acl-manifest.v1.json").read_text(encoding="utf-8")
         )
-        project_roles = ("FOUNDER", "PROJECT_MANAGER", "CONTRIBUTOR",
+        project_roles = ("FOUNDER", "PROJECT_MANAGER", "PROJECT_ADMIN", "CONTRIBUTOR",
                          "REVIEWER", "OBSERVER", "CONSULTANT")
         checked = 0
         for role_code in project_roles:
