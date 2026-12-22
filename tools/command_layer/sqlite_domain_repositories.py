@@ -1289,10 +1289,14 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
         if filters:
             raise CommandError("INVALID_REQUEST", "unsupported WorkLog query filters")
         return tuple(self._all(
-            """SELECT work_log_id,work_item_id,contribution_input_id,started_at,ended_at,
-                      quantity,unit,description,status
-               FROM work_logs WHERE project_id=? AND project_participant_id=?
-               ORDER BY created_at,work_log_id LIMIT 200""",
+            """SELECT wl.work_log_id,wl.work_item_id,wl.contribution_input_id,wl.started_at,wl.ended_at,
+                      wl.quantity,wl.unit,wl.description,wl.status
+               FROM work_logs wl
+               JOIN contribution_inputs ci ON ci.project_id=wl.project_id
+                 AND ci.contribution_input_id=wl.contribution_input_id
+                 AND ci.project_participant_id=wl.project_participant_id
+               WHERE wl.project_id=? AND wl.project_participant_id=?
+               ORDER BY wl.created_at,wl.work_log_id LIMIT 200""",
             (project_id, participant_id),
         ))
 
