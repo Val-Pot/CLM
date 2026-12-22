@@ -116,6 +116,24 @@ class Repo:
                LEFT JOIN contribution_inputs i
                  ON i.project_id=m.project_id AND i.contribution_input_id=m.contribution_input_id
                LEFT JOIN method_versions mv ON mv.method_version_id=m.method_version_id
+               LEFT JOIN agreement_contribution_rules required_rule
+                 ON required_rule.agreement_contribution_rule_id=COALESCE(
+                   i.agreement_contribution_rule_id,
+                   (SELECT assignment.agreement_contribution_rule_id
+                      FROM contribution_input_rule_assignments assignment
+                     WHERE assignment.project_id=i.project_id
+                       AND assignment.contribution_input_id=i.contribution_input_id
+                       AND NOT EXISTS (
+                         SELECT 1 FROM contribution_input_rule_assignments successor
+                          WHERE successor.supersedes_assignment_id=assignment.contribution_input_rule_assignment_id
+                       )
+                     ORDER BY assignment.assigned_at DESC,
+                              assignment.contribution_input_rule_assignment_id DESC LIMIT 1)
+                 )
+               LEFT JOIN agreement_versions required_version
+                 ON required_version.agreement_version_id=required_rule.agreement_version_id
+               LEFT JOIN agreements required_agreement
+                 ON required_agreement.agreement_id=required_version.agreement_id
                LEFT JOIN measurement_records previous
                  ON previous.measurement_record_id=m.supersedes_measurement_record_id
                WHERE m.project_id=? ORDER BY m.measured_at,m.recorded_at,m.measurement_record_id""",
@@ -456,7 +474,7 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.db.execute("INSERT INTO agreement_versions VALUES(?,?)",(version,agreement))
         self.db.execute(
             "INSERT INTO agreement_contribution_rules VALUES(?,?,?,?)",
-            (rule,version,uid(12)),
+            (rule,version,uid(12),uid(11)),
         )
         predecessor = uid(104)
         self.db.execute(
@@ -662,7 +680,7 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.db.execute("INSERT INTO agreement_versions VALUES(?,?)",(foreign_version,foreign_agreement))
         self.db.execute(
             "INSERT INTO agreement_contribution_rules VALUES(?,?,?,?)",
-            (foreign_rule,foreign_version,uid(12)),
+            (foreign_rule,foreign_version,uid(12),None),
         )
         self.db.execute(
             "INSERT INTO contribution_input_rule_assignments VALUES(?,?,?,?,?,?)",
