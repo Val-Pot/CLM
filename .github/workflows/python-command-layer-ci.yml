@@ -8,6 +8,7 @@ on:
       - 'tests/command_layer/**'
       - 'tests/production_economic_application_contract_test.py'
       - 'tests/contract_economics_persistence_test.py'
+      - 'tests/contract_lifecycle_application_e2e_test.py'
       - 'config/acl/**'
       - 'tests/acl/**'
       - 'tools/mcp_server/**'
@@ -19,6 +20,7 @@ on:
   pull_request:
     paths:
       - 'tests/contract_economics_persistence_test.py'
+      - 'tests/contract_lifecycle_application_e2e_test.py'
       - 'tools/command_layer/**'
       - 'tests/command_layer/**'
       - 'tests/production_economic_application_contract_test.py'
@@ -55,6 +57,8 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.production_economic_application_contract_test tests.mcp.test_production_contract_publication tests.mcp.test_contract_lifecycle_mcp_e2e -v
       - name: Validate SQLite contract economics persistence guardrails
         run: PYTHONPATH=. python -m unittest tests.contract_economics_persistence_test -v
+      - name: Validate complete SQLite onboarding and Agreement lifecycle E2E
+        run: PYTHONPATH=. python -m unittest tests.contract_lifecycle_application_e2e_test -v
       - name: Validate authenticated identity through real SQLite Core Command and Query endpoints
         run: PYTHONPATH=. python -m unittest tests.mcp.test_mcp_application_composition -v
       - name: Validate MCP authentication spoofing guardrails

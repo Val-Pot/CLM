@@ -806,3 +806,182 @@ def DecimalExpected(value):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
+    # Reuse only the shared fixture helpers; do not inherit the unrelated
+    # pre-existing contract lifecycle tests.
+    prepare_agreement = False
+    setUp = ContractLifecycleE2ETests.setUp
+    tearDown = ContractLifecycleE2ETests.tearDown
+    authorize = ContractLifecycleE2ETests.authorize
+    call_as = ContractLifecycleE2ETests.call_as
+    founder = ContractLifecycleE2ETests.founder
+    executor = ContractLifecycleE2ETests.executor
+
+    def _grant_onboarding(self):
+        self.grants[self.founder_user].update({
+            AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM,
+            AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_CLOSE,
+        })
+        self.grants[self.executor_user].update({
+            AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_CLOSE,
+        })
+        self.grants[self.executor_two_user].update({AGREEMENT_EDIT_DRAFT})
+
+    def _create_case(self, case_id, candidate_id, label, expires_at=None):
+        self.founder("onboarding.case.create", {
+            "onboarding_case_id": case_id,
+            "candidate_id": candidate_id,
+            "display_label": label,
+            "contact_reference": None,
+            "expires_at": expires_at,
+        })
+
+    def test_bilateral_activation_amendment_handoff_and_termination(self):
+        self._grant_onboarding()
+        case_id, candidate_id = uid(70), uid(71)
+        self._create_case(case_id, candidate_id, "Executor candidate")
+        self.founder("onboarding.candidate.link_user", {
+            "candidate_id": candidate_id, "user_id": self.executor_user,
+        })
+        self.founder(AGREEMENT_CREATE, {
+            "agreement_id": self.agreement, "agreement_type": "SERVICE",
+        })
+        self.founder("agreement.party.add", {
+            "agreement_id": self.agreement, "agreement_party_id": uid(72),
+            "project_participant_id": self.founder_pp, "party_role": "FOUNDER",
+        })
+        self.founder("agreement.party.add", {
+            "agreement_id": self.agreement, "agreement_party_id": uid(73),
+            "project_participant_id": self.executor_pp, "party_role": "EXECUTOR",
+        })
+        self.founder("agreement.version.create_draft", {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "valid_from": "2026-12-20", "valid_to": None,
+            "raw_agreed_text": "Initial service agreement.",
+            "parameterized_agreed_text": "Principal=1000 TST; allocation=0.50.",
+            "change_reason": None,
+        })
+        self.founder(REPAYMENT_POLICY_CONFIGURE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
+        })
+        self.founder("onboarding.case.link_agreement", {
+            "onboarding_case_id": case_id, "agreement_id": self.agreement,
+        })
+        self.founder("onboarding.case.submit_version", {
+            "onboarding_case_id": case_id, "agreement_version_id": self.version,
+        })
+        self.founder(AGREEMENT_CONFIRM, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case_id,),
+        ).fetchone()[0], "AWAITING_ACCEPTANCE")
+        self.executor(AGREEMENT_CONFIRM, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case_id,),
+        ).fetchone()[0], "ACTIVATION_READY")
+        self.founder("onboarding.case.activate", {"onboarding_case_id": case_id})
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM agreements WHERE agreement_id=?", (self.agreement,),
+        ).fetchone()[0], "ACTIVE")
+        self.assertEqual(self.db.execute(
+            "SELECT status,agreement_version_id FROM execution_handoffs WHERE onboarding_case_id=?",
+            (case_id,),
+        ).fetchone(), ("READY", self.version))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "UPDATE agreement_versions SET raw_agreed_text='tampered' WHERE agreement_version_id=?",
+                (self.version,),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "DELETE FROM agreement_version_confirmations WHERE agreement_version_id=?",
+                (self.version,),
+            )
+        self.db.rollback()
+
+        amendment = uid(74)
+        self.founder("agreement.version.create_draft", {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
+            "valid_from": "2026-12-21", "valid_to": None,
+            "raw_agreed_text": "Amended service agreement.",
+            "parameterized_agreed_text": "Principal=1200 TST; allocation=0.50.",
+            "change_reason": "Increase agreed scope.",
+        })
+        self.founder(REPAYMENT_POLICY_CONFIGURE, {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
+            "currency": "TST", "principal": "1200.00", "allocation_rate": "0.50",
+        })
+        self.executor(AGREEMENT_CONFIRM, {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
+        })
+        self.founder(AGREEMENT_CONFIRM, {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
+        })
+        self.founder(AGREEMENT_PUBLISH, {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM agreement_versions WHERE agreement_version_id=?", (self.version,),
+        ).fetchone()[0], "SUPERSEDED")
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM agreement_versions WHERE agreement_version_id=?", (amendment,),
+        ).fetchone()[0], "PUBLISHED")
+        self.assertEqual(self.db.execute(
+            "SELECT current_version_id FROM onboarding_cases WHERE onboarding_case_id=?", (case_id,),
+        ).fetchone()[0], amendment)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM execution_handoffs WHERE onboarding_case_id=?", (case_id,),
+        ).fetchone()[0], 2)
+
+        self.executor("onboarding.case.request_termination", {
+            "onboarding_case_id": case_id, "reason": "Executor requests termination.",
+        })
+        with self.assertRaises(CommandError):
+            self.executor("onboarding.case.confirm_termination", {
+                "onboarding_case_id": case_id, "reason": "Self-confirmation is forbidden.",
+            })
+        self.founder("onboarding.case.confirm_termination", {
+            "onboarding_case_id": case_id, "reason": "Termination mutually confirmed.",
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case_id,),
+        ).fetchone()[0], "TERMINATED")
+        # Termination does not silently close outstanding work or economic obligations.
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM agreements WHERE agreement_id=?", (self.agreement,),
+        ).fetchone()[0], "ACTIVE")
+        with self.assertRaises(CommandError):
+            self.founder("onboarding.case.closeout", {"onboarding_case_id": case_id})
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case_id,),
+        ).fetchone()[0], "TERMINATED")
+
+    def test_explicit_expiry_and_candidate_withdrawal(self):
+        self._grant_onboarding()
+        expired_case, expired_candidate = uid(80), uid(81)
+        self._create_case(
+            expired_case, expired_candidate, "Expired candidate",
+            expires_at="2026-12-20T11:00:00.000000Z",
+        )
+        self.founder("onboarding.case.expire", {"onboarding_case_id": expired_case})
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (expired_case,),
+        ).fetchone()[0], "EXPIRED")
+
+        withdraw_case, withdraw_candidate = uid(82), uid(83)
+        self._create_case(withdraw_case, withdraw_candidate, "Withdrawing candidate")
+        self.founder("onboarding.candidate.link_user", {
+            "candidate_id": withdraw_candidate, "user_id": self.executor_two_user,
+        })
+        self.call_as(self.executor_two_user, "onboarding.case.withdraw", {
+            "onboarding_case_id": withdraw_case, "reason": "Candidate withdrew before activation.",
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (withdraw_case,),
+        ).fetchone()[0], "WITHDRAWN")
+
