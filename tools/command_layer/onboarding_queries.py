@@ -72,6 +72,11 @@ class SQLiteProjectOnboardingQueries:
     INVITATION_LIST = "project.onboarding.invitations.list"
     INVITATION_GET = "project.onboarding.invitations.get"
     PARTICIPANT_LIST = "project.onboarding.participants.list"
+    CANDIDATE_LIST = "project.onboarding.candidates.list"
+    CASE_LIST = "project.onboarding.cases.list"
+    CASE_GET = "project.onboarding.cases.get"
+    AGREEMENT_LIST = "project.agreements.list"
+    AGREEMENT_GET = "project.agreements.get"
 
     def __init__(self, *, session_factory, acl_resolver: ApprovedRolePermissionResolver,
                  clock: Callable[[], str] = _utc_now):
@@ -263,12 +268,218 @@ class SQLiteProjectOnboardingQueries:
         return ReadModel({"items": items, "limit": limit, "offset": offset,
                           "has_more": len(rows) > limit})
 
+    @staticmethod
+    def _hex(value):
+        return bytes(value).hex() if value is not None else None
+
+    def _list_candidates(self, repo, actor, project_id, filters):
+        _validate_filters(filters, {"status", "limit", "offset"})
+        status = filters.get("status")
+        if status is not None and status not in {"OPEN", "LINKED", "WITHDRAWN", "REJECTED"}:
+            raise CommandError("INVALID_REQUEST", "candidate status is invalid")
+        limit, offset = _page(filters)
+        sql = """SELECT candidate_id,display_label,contact_reference,status,
+                        linked_user_id,created_by_user_id,created_at,linked_at
+                   FROM project_candidates WHERE project_id=?"""
+        params = [project_id]
+        if status is not None:
+            sql += " AND status=?"
+            params.append(status)
+        sql += " ORDER BY created_at DESC,candidate_id DESC LIMIT ? OFFSET ?"
+        params.extend([limit + 1, offset])
+        rows = repo.fetch_all(sql, tuple(params))
+        items = [{
+            "candidate_id": self._hex(r[0]), "display_label": r[1],
+            "contact_reference": r[2], "status": r[3],
+            "linked_user_id": self._hex(r[4]), "created_by_user_id": self._hex(r[5]),
+            "created_at": r[6], "linked_at": r[7],
+        } for r in rows[:limit]]
+        return ReadModel({"items": items, "limit": limit, "offset": offset,
+                          "has_more": len(rows) > limit})
+
+    def _list_cases(self, repo, actor, project_id, filters):
+        _validate_filters(filters, {"status", "candidate_id", "limit", "offset"})
+        status = filters.get("status")
+        if status is not None and status not in {
+            "OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE",
+            "ACTIVATION_READY", "ACTIVATED", "REJECTED", "WITHDRAWN",
+            "EXPIRED", "CANCELLED", "TERMINATION_PENDING", "TERMINATED", "CLOSED",
+        }:
+            raise CommandError("INVALID_REQUEST", "onboarding case status is invalid")
+        candidate_id = filters.get("candidate_id")
+        candidate_bytes = _uuid7_filter(candidate_id, "candidate_id") if candidate_id is not None else None
+        limit, offset = _page(filters)
+        sql = """SELECT c.onboarding_case_id,c.candidate_id,pc.display_label,
+                        c.agreement_id,c.current_version_id,c.status,c.expires_at,
+                        c.initiated_by_user_id,c.created_at,c.updated_at,c.terminal_reason
+                   FROM onboarding_cases c
+                   JOIN project_candidates pc
+                     ON pc.project_id=c.project_id AND pc.candidate_id=c.candidate_id
+                  WHERE c.project_id=?"""
+        params = [project_id]
+        if status is not None:
+            sql += " AND c.status=?"
+            params.append(status)
+        if candidate_bytes is not None:
+            sql += " AND c.candidate_id=?"
+            params.append(candidate_bytes)
+        sql += " ORDER BY c.updated_at DESC,c.onboarding_case_id DESC LIMIT ? OFFSET ?"
+        params.extend([limit + 1, offset])
+        rows = repo.fetch_all(sql, tuple(params))
+        items = [{
+            "onboarding_case_id": self._hex(r[0]), "candidate_id": self._hex(r[1]),
+            "candidate_label": r[2], "agreement_id": self._hex(r[3]),
+            "current_version_id": self._hex(r[4]), "status": r[5],
+            "expires_at": r[6], "initiated_by_user_id": self._hex(r[7]),
+            "created_at": r[8], "updated_at": r[9], "terminal_reason": r[10],
+        } for r in rows[:limit]]
+        return ReadModel({"items": items, "limit": limit, "offset": offset,
+                          "has_more": len(rows) > limit})
+
+    def _get_case(self, repo, actor, project_id, filters):
+        _validate_filters(filters, {"onboarding_case_id"})
+        case_id = _uuid7_filter(filters.get("onboarding_case_id"), "onboarding_case_id")
+        row = repo.fetch_one(
+            """SELECT c.onboarding_case_id,c.candidate_id,pc.display_label,
+                      c.agreement_id,c.current_version_id,c.status,c.expires_at,
+                      c.initiated_by_user_id,c.created_at,c.updated_at,c.terminal_reason
+                 FROM onboarding_cases c
+                 JOIN project_candidates pc
+                   ON pc.project_id=c.project_id AND pc.candidate_id=c.candidate_id
+                WHERE c.project_id=? AND c.onboarding_case_id=?""",
+            (project_id, case_id),
+        )
+        if row is None:
+            raise CommandError("NOT_FOUND", "Onboarding case was not found")
+        events = repo.fetch_all(
+            """SELECT event_type,from_status,to_status,actor_user_id,occurred_at,reason
+                 FROM onboarding_case_events
+                WHERE project_id=? AND onboarding_case_id=?
+                ORDER BY occurred_at,onboarding_case_event_id""",
+            (project_id, case_id),
+        )
+        return ReadModel({"case": {
+            "onboarding_case_id": self._hex(row[0]), "candidate_id": self._hex(row[1]),
+            "candidate_label": row[2], "agreement_id": self._hex(row[3]),
+            "current_version_id": self._hex(row[4]), "status": row[5],
+            "expires_at": row[6], "initiated_by_user_id": self._hex(row[7]),
+            "created_at": row[8], "updated_at": row[9], "terminal_reason": row[10],
+            "events": tuple({
+                "event_type": e[0], "from_status": e[1], "to_status": e[2],
+                "actor_user_id": self._hex(e[3]), "occurred_at": e[4], "reason": e[5],
+            } for e in events),
+        }})
+
+    def _list_agreements(self, repo, actor, project_id, filters):
+        _validate_filters(filters, {"status", "limit", "offset"})
+        status = filters.get("status")
+        if status is not None and status not in {"DRAFT", "ACTIVE", "TERMINATED", "CLOSED"}:
+            raise CommandError("INVALID_REQUEST", "agreement status is invalid")
+        limit, offset = _page(filters)
+        sql = """SELECT a.agreement_id,a.agreement_type,a.status,a.created_at,
+                        (SELECT av.agreement_version_id FROM agreement_versions av
+                          WHERE av.agreement_id=a.agreement_id
+                          ORDER BY av.version_no DESC LIMIT 1),
+                        (SELECT av.version_no FROM agreement_versions av
+                          WHERE av.agreement_id=a.agreement_id
+                          ORDER BY av.version_no DESC LIMIT 1)
+                   FROM agreements a WHERE a.project_id=?"""
+        params = [project_id]
+        if status is not None:
+            sql += " AND a.status=?"
+            params.append(status)
+        sql += " ORDER BY a.created_at DESC,a.agreement_id DESC LIMIT ? OFFSET ?"
+        params.extend([limit + 1, offset])
+        rows = repo.fetch_all(sql, tuple(params))
+        items = [{
+            "agreement_id": self._hex(r[0]), "agreement_type": r[1],
+            "status": r[2], "created_at": r[3],
+            "latest_version_id": self._hex(r[4]), "latest_version_no": r[5],
+        } for r in rows[:limit]]
+        return ReadModel({"items": items, "limit": limit, "offset": offset,
+                          "has_more": len(rows) > limit})
+
+    def _get_agreement(self, repo, actor, project_id, filters):
+        _validate_filters(filters, {"agreement_id"})
+        agreement_id = _uuid7_filter(filters.get("agreement_id"), "agreement_id")
+        agreement = repo.fetch_one(
+            """SELECT agreement_id,agreement_type,status,created_at,created_by_user_id
+                 FROM agreements WHERE project_id=? AND agreement_id=?""",
+            (project_id, agreement_id),
+        )
+        if agreement is None:
+            raise CommandError("NOT_FOUND", "Agreement was not found")
+        parties = repo.fetch_all(
+            """SELECT ap.agreement_party_id,ap.project_participant_id,ap.party_role,
+                      pp.user_id
+                 FROM agreement_parties ap
+                 JOIN project_participants pp
+                   ON pp.project_id=ap.project_id
+                  AND pp.project_participant_id=ap.project_participant_id
+                WHERE ap.project_id=? AND ap.agreement_id=?
+                ORDER BY ap.party_role,ap.agreement_party_id""",
+            (project_id, agreement_id),
+        )
+        versions = repo.fetch_all(
+            """SELECT agreement_version_id,version_no,status,valid_from,valid_to,
+                      raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id
+                 FROM agreement_versions WHERE agreement_id=?
+                ORDER BY version_no""",
+            (agreement_id,),
+        )
+        version_items = []
+        for v in versions:
+            confirmations = repo.fetch_all(
+                """SELECT agreement_party_id,party_role,confirmed_by_user_id,confirmed_at
+                     FROM agreement_version_confirmations
+                    WHERE agreement_version_id=? ORDER BY party_role,agreement_party_id""",
+                (v[0],),
+            )
+            version_items.append({
+                "agreement_version_id": self._hex(v[0]), "version_no": v[1],
+                "status": v[2], "valid_from": v[3], "valid_to": v[4],
+                "raw_agreed_text": v[5], "parameterized_agreed_text": v[6],
+                "created_at": v[7], "created_by_user_id": self._hex(v[8]),
+                "confirmations": tuple({
+                    "agreement_party_id": self._hex(c[0]), "party_role": c[1],
+                    "confirmed_by_user_id": self._hex(c[2]), "confirmed_at": c[3],
+                } for c in confirmations),
+            })
+        handoffs = repo.fetch_all(
+            """SELECT execution_handoff_id,agreement_version_id,status,created_at,created_by_user_id
+                 FROM execution_handoffs
+                WHERE project_id=? AND agreement_id=?
+                ORDER BY created_at,execution_handoff_id""",
+            (project_id, agreement_id),
+        )
+        return ReadModel({"agreement": {
+            "agreement_id": self._hex(agreement[0]), "agreement_type": agreement[1],
+            "status": agreement[2], "created_at": agreement[3],
+            "created_by_user_id": self._hex(agreement[4]),
+            "parties": tuple({
+                "agreement_party_id": self._hex(p[0]),
+                "project_participant_id": self._hex(p[1]),
+                "party_role": p[2], "user_id": self._hex(p[3]),
+            } for p in parties),
+            "versions": tuple(version_items),
+            "execution_handoffs": tuple({
+                "execution_handoff_id": self._hex(h[0]),
+                "agreement_version_id": self._hex(h[1]), "status": h[2],
+                "created_at": h[3], "created_by_user_id": self._hex(h[4]),
+            } for h in handoffs),
+        }})
+
     def build_endpoint(self) -> QueryEndpoint:
         registry = QueryRegistry()
         for name, handler in (
             (self.INVITATION_LIST, self._list_invitations),
             (self.INVITATION_GET, self._get_invitation),
             (self.PARTICIPANT_LIST, self._list_participants),
+            (self.CANDIDATE_LIST, self._list_candidates),
+            (self.CASE_LIST, self._list_cases),
+            (self.CASE_GET, self._get_case),
+            (self.AGREEMENT_LIST, self._list_agreements),
+            (self.AGREEMENT_GET, self._get_agreement),
         ):
             registry.register(QueryDefinition(
                 name=name,
