@@ -4,7 +4,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.command_layer.application import build_application
 from tools.command_layer.evidence_application import (
     ATTACH_MEASUREMENT, ATTACH_OWN_INPUT, LIST_FOR_INPUT, LIST_FOR_MEASUREMENT,
     build_evidence_measurement_application,
@@ -14,9 +13,7 @@ from tools.command_layer.query import QueryAccessFacts, QueryRequest
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.evidence_upload import EvidenceUploadCoordinator, InMemoryEvidenceStorage
-from tests.evidence_attach_own_contract_test import AttachOwnEvidenceTests
-from tests.measurement_evidence_contract_test import MeasurementEvidenceTests
-from tests.evidence_registration_contract_test import EvidenceRegistrationTests
+from tools.command_layer.evidence_registration import EvidenceUploadAuthorizer
 
 ROOT = Path(__file__).resolve().parents[1]
 DDL = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
@@ -89,6 +86,11 @@ class EvidenceMeasurementCompositionTests(unittest.TestCase):
             return AuthorizationFacts(bool(user and user[0]=="ACTIVE"), bool(participant and participant[1]=="ACTIVE" and participant[2] is None),
                 participant[0] if participant else self.participant_id,actor.actor_user_id,project_id,
                 direct_grant_valid=self.allowed,grant_project_id=project_id,grant_permission_code=permission)
+        self.auth_resolver=auth
+        self.upload_authorizer=EvidenceUploadAuthorizer(
+            unit_of_work_factory=SQLiteUnitOfWorkFactory(lambda:self.db),
+            authorization_resolver=auth, lock_backend_factory=lambda uow:_NoopLocks(),
+        )
         def query_access(actor, project, permission):
             return QueryAccessFacts(True,True,actor.actor_user_id,project,self.allowed)
         self.app=build_evidence_measurement_application(
@@ -112,7 +114,7 @@ class EvidenceMeasurementCompositionTests(unittest.TestCase):
     def register_upload(self):
         return self.uploader.upload(
             actor=self.actor,project_id=self.project,filename="proof.pdf",content=b"%PDF-1.7\nproof",
-            authorize=lambda actor,project:None,
+            authorize=self.upload_authorizer,
             register=lambda actor,project,receipt:self.app.command_endpoint.handle(
                 CommandRequest("evidence.register_upload",project,{"upload_receipt":receipt}),actor,
             ),
