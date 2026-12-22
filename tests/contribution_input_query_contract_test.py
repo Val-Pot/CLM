@@ -219,6 +219,7 @@ class ContributionInputQueryContractTests(unittest.TestCase):
                VALUES(?,?,?,'ACTIVE',?)""",
             (foreign_participant,other_project,self.user_b,NOW),
         )
+        self.db.commit()
         self.db.execute("PRAGMA foreign_keys=OFF")
         self.db.execute(
             "UPDATE contribution_inputs SET project_participant_id=? WHERE contribution_input_id=?",
