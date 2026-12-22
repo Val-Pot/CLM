@@ -1,4 +1,4 @@
-"""Full Founder/Executor contract scenario through operation-specific MCP tools."""
+"""Full Founder/Executor contract scenario through authenticated production MCP gates."""
 from contextlib import AsyncExitStack, asynccontextmanager
 import unittest
 import uuid
@@ -15,9 +15,10 @@ from tools.command_layer.contract_lifecycle_application import (
 )
 from tools.command_layer.core import ActorContext
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
-from tools.mcp_server.contract_business_application import create_ci_authenticated_contract_business_app
+from tools.command_layer.economic_application import build_sqlite_economic_application
+from tools.mcp_server.contract_business_server import CONTRACT_TOOL_OPERATIONS, CONTRACT_QUERY_OPERATIONS
+from tools.mcp_server.production_contract_application import create_authenticated_contract_business_app
 from tests.contract_lifecycle_application_e2e_test import ContractLifecycleE2ETests, uid
-from tools.command_layer.unified_application import compose_unified_core_application
 
 
 class ContractVerifier:
@@ -47,8 +48,18 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
         self.fixture = ContractLifecycleE2ETests()
         self.fixture.prepare_agreement = False
         self.fixture.setUp()
-        self.unified_application = compose_unified_core_application(
-            applications={"contract_lifecycle": self.fixture.app},
+        self.economic_application = build_sqlite_economic_application(
+            unit_of_work_factory=self.fixture.app.unit_of_work_factory,
+            read_only_session_factory=self.fixture.app.read_only_session_factory,
+            authorization_resolver=self.fixture.app.authorization_resolver,
+            lock_backend_factory=self.fixture.app.lock_backend_factory,
+            audit_event_id_factory=iter(uid(3000 + i) for i in range(1000)).__next__,
+            id_factory=iter(uid(5000 + i) for i in range(1000)).__next__,
+            clock=lambda: "2026-12-21T10:00:00.000000Z",
+            command_allowlist=frozenset(
+                set(CONTRACT_TOOL_OPERATIONS.values()) - set(CONTRACT_QUERY_OPERATIONS)
+            ),
+            query_allowlist=CONTRACT_QUERY_OPERATIONS,
         )
         self.fixture.grants[self.fixture.founder_user].update({
             AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH,
@@ -65,13 +76,13 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
 
     @asynccontextmanager
     async def client(self, token):
-        app = create_ci_authenticated_contract_business_app(
-            command_endpoint=self.unified_application.command_endpoint,
-            query_endpoint=self.unified_application.query_endpoint,
+        app = create_authenticated_contract_business_app(
+            economic_application=self.economic_application,
             token_verifier=ContractVerifier(),
             identity_resolver=ContractResolver(
                 self.fixture.founder_user, self.fixture.executor_user,
             ),
+            tool_allowlist=frozenset(CONTRACT_TOOL_OPERATIONS),
         )
         async with app.router.lifespan_context(app):
             async with httpx2.AsyncClient(
@@ -95,23 +106,22 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             founder = await stack.enter_async_context(self.client("founder"))
             executor = await stack.enter_async_context(self.client("executor"))
 
-            # The MCP adapter must use the newly composed Core dispatcher, not
-            # the component endpoint directly. The complete business scenario
-            # below therefore traverses MCP -> unified dispatcher -> Core UoW
-            # -> the same file-backed SQLite database.
-            self.assertIsNot(self.unified_application.command_endpoint,
+            # The production MCP adapter must use the allow-listed economic
+            # application, not the CI endpoint directly. This traverses MCP ->
+            # authenticated identity -> publication gate -> Core -> SQLite.
+            self.assertIsNot(self.economic_application.command_endpoint,
                              self.fixture.app.command_endpoint)
-            self.assertIsNot(self.unified_application.query_endpoint,
+            self.assertIsNot(self.economic_application.query_endpoint,
                              self.fixture.app.query_endpoint)
-            self.assertIs(self.unified_application.unit_of_work_factory,
+            self.assertIs(self.economic_application.core_application.unit_of_work_factory,
                           self.fixture.app.unit_of_work_factory)
             self.assertIn(AGREEMENT_CONFIRM,
-                          self.unified_application.command_registry.definitions)
+                          self.economic_application.core_application.command_registry.definitions)
             self.assertIn(REPAYMENT_ALLOCATE,
-                          self.unified_application.command_registry.definitions)
+                          self.economic_application.core_application.command_registry.definitions)
             self.assertEqual(
-                set(self.unified_application.query_registry.definitions),
-                {"contract.agreement.summary", "contract.work.list",
+                set(self.economic_application.core_application.query_registry.definitions),
+                {"contract.agreement.summary", "contract.work.list", "contract.work.consult",
                  "contract.compensation.summary", "contract.settlements.list"},
             )
 
@@ -282,33 +292,33 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             # Independent reconciliation against persisted source records,
             # not only the public compensation read model.
             obligation_row = self.fixture.db.execute(
-                "SELECT principal,paid FROM ci_compensation_obligations WHERE obligation_id=?",
+                "SELECT principal,paid FROM compensation_obligations WHERE obligation_id=?",
                 (self.fixture.obligation,),
             ).fetchone()
             self.assertEqual(obligation_row, ("1000.00", "1000.00"))
             income_totals = self.fixture.db.execute(
                 """SELECT COUNT(*),SUM(CAST(income_amount AS NUMERIC)),
                           SUM(CAST(eligible_expenses AS NUMERIC))
-                   FROM ci_project_income_events WHERE project_id=?""",
+                   FROM project_income_events WHERE project_id=?""",
                 (self.fixture.project,),
             ).fetchone()
             self.assertEqual(income_totals, (4, 2400, 400))
             allocation_totals = self.fixture.db.execute(
                 """SELECT COUNT(*),SUM(CAST(amount AS NUMERIC))
-                   FROM ci_repayment_allocations WHERE obligation_id=?""",
+                   FROM repayment_allocations WHERE obligation_id=?""",
                 (self.fixture.obligation,),
             ).fetchone()
             self.assertEqual(allocation_totals, (4, 1000))
             settlement_totals = self.fixture.db.execute(
                 """SELECT COUNT(*),SUM(CAST(amount AS NUMERIC)),
                           SUM(CASE WHEN status='PAID' THEN 1 ELSE 0 END)
-                   FROM ci_settlements WHERE obligation_id=?""",
+                   FROM settlements WHERE obligation_id=?""",
                 (self.fixture.obligation,),
             ).fetchone()
             self.assertEqual(settlement_totals, (4, 1000, 4))
             confirmation_count = self.fixture.db.execute(
-                """SELECT COUNT(*) FROM ci_settlement_confirmations sc
-                   JOIN ci_settlements s ON s.settlement_id=sc.settlement_id
+                """SELECT COUNT(*) FROM settlement_confirmations sc
+                   JOIN settlements s ON s.settlement_id=sc.settlement_id
                    WHERE s.obligation_id=?""",
                 (self.fixture.obligation,),
             ).fetchone()[0]
