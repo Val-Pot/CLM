@@ -175,6 +175,11 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                     "evidence_id": uuid_text(f.measurement_evidence),
                     "relation_description": "Foreign measurement must be rejected",
                 }),
+                ("measurement.evidence.attach", {
+                    "measurement_record_id": uuid_text(f.measurement_record),
+                    "evidence_id": uuid_text(self.foreign_evidence),
+                    "relation_description": "Project A measurement must not accept Project B evidence",
+                }),
             )
             for operation, payload in calls:
                 result = await f.call(client, operation, payload)
