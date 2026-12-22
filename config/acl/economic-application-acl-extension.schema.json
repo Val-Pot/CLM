@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CLM Economic Application ACL Extension",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "extension_id",
+    "extension_version",
+    "parent_manifest",
+    "parent_manifest_version",
+    "status",
+    "effective_authorization",
+    "permissions",
+    "object_scoped_delegation_permissions"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "extension_id": {
+      "const": "clm-economic-application-acl"
+    },
+    "extension_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "parent_manifest": {
+      "const": "config/acl/acl-manifest.v1.json"
+    },
+    "parent_manifest_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "status": {
+      "const": "CANDIDATE_NOT_APPROVED"
+    },
+    "effective_authorization": {
+      "const": false
+    },
+    "permissions": {
+      "type": "array",
+      "minItems": 20,
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "scope",
+          "role_grants"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$"
+          },
+          "scope": {
+            "const": "PROJECT"
+          },
+          "role_grants": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "FOUNDER",
+                "PROJECT_MANAGER",
+                "CONTRIBUTOR",
+                "REVIEWER",
+                "OBSERVER",
+                "CONSULTANT"
+              ]
+            },
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "grant_type",
+                "approval_status"
+              ],
+              "properties": {
+                "grant_type": {
+                  "enum": [
+                    "AUTO",
+                    "OWN",
+                    "EXPLICIT"
+                  ]
+                },
+                "approval_status": {
+                  "const": "candidate"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "object_scoped_delegation_permissions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "WORK_ITEM"
+        ]
+      }
+    }
+  }
+}
