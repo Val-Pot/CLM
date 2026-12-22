@@ -884,6 +884,17 @@ class OnboardingAgreementLifecycleE2ETests(ContractLifecycleE2ETests):
             "SELECT status,agreement_version_id FROM execution_handoffs WHERE onboarding_case_id=?",
             (case_id,),
         ).fetchone(), ("READY", self.version))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "UPDATE agreement_versions SET raw_agreed_text='tampered' WHERE agreement_version_id=?",
+                (self.version,),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "DELETE FROM agreement_version_confirmations WHERE agreement_version_id=?",
+                (self.version,),
+            )
+        self.db.rollback()
 
         amendment = uid(74)
         self.founder("agreement.version.create_draft", {
@@ -936,6 +947,11 @@ class OnboardingAgreementLifecycleE2ETests(ContractLifecycleE2ETests):
         self.assertEqual(self.db.execute(
             "SELECT status FROM agreements WHERE agreement_id=?", (self.agreement,),
         ).fetchone()[0], "ACTIVE")
+        with self.assertRaises(CommandError):
+            self.founder("onboarding.case.closeout", {"onboarding_case_id": case_id})
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case_id,),
+        ).fetchone()[0], "TERMINATED")
 
     def test_explicit_expiry_and_candidate_withdrawal(self):
         self._grant_onboarding()
