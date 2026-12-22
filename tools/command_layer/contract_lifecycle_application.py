@@ -832,6 +832,370 @@ class CloseContractAgreement:
 
 
 
+
+# Project onboarding lifecycle commands. All writes run in the same Command Layer
+# Unit of Work as their audit event and therefore commit or roll back together.
+ONBOARDING_CASE_CREATE = "onboarding.case.create"
+ONBOARDING_CANDIDATE_LINK = "onboarding.candidate.link_user"
+ONBOARDING_AGREEMENT_LINK = "onboarding.case.link_agreement"
+ONBOARDING_VERSION_SUBMIT = "onboarding.case.submit_version"
+ONBOARDING_ACTIVATE = "onboarding.case.activate"
+ONBOARDING_WITHDRAW = "onboarding.case.withdraw"
+ONBOARDING_REJECT = "onboarding.case.reject"
+ONBOARDING_CANCEL = "onboarding.case.cancel"
+ONBOARDING_TERMINATION_REQUEST = "onboarding.case.request_termination"
+ONBOARDING_TERMINATION_CONFIRM = "onboarding.case.confirm_termination"
+ONBOARDING_CLOSEOUT = "onboarding.case.closeout"
+
+
+def _case_row(context, case_id):
+    row = context.unit_of_work.execute(
+        """SELECT onboarding_case_id,candidate_id,agreement_id,current_version_id,status
+           FROM onboarding_cases WHERE project_id=? AND onboarding_case_id=?""",
+        (context.project_id, case_id),
+    ).fetchone()
+    if row is None:
+        raise CommandError("NOT_FOUND", "OnboardingCase was not found in this Project")
+    return row
+
+
+def _case_event(context, *, case_id, from_status, to_status, event_type,
+                event_id_factory, clock, reason=None, payload_json=None):
+    import json
+    context.unit_of_work.execute(
+        """INSERT INTO onboarding_case_events
+           (onboarding_case_event_id,project_id,onboarding_case_id,from_status,
+            to_status,event_type,actor_user_id,occurred_at,reason,payload_json)
+           VALUES(?,?,?,?,?,?,?,?,?,?)""",
+        (event_id_factory(), context.project_id, case_id, from_status, to_status,
+         event_type, context.actor.actor_user_id, clock(), reason,
+         None if payload_json is None else json.dumps(payload_json, sort_keys=True, separators=(",", ":"))),
+    )
+
+
+def _case_manager_required(context, now):
+    if not (_is_active_project_founder(context.repositories, context.actor, context.project_id, now)
+            or _is_active_project_manager(context.repositories, context.actor, context.project_id, now)):
+        raise CommandError("FORBIDDEN", "active Project Founder or Project Manager role is required")
+
+
+class CreateOnboardingCase:
+    def __init__(self, *, id_factory, clock):
+        self.id_factory, self.clock = id_factory, clock
+
+    def __call__(self, context, payload):
+        required = {"onboarding_case_id", "candidate_id", "display_label", "contact_reference"}
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST", "invalid onboarding case creation payload")
+        case_id = _id(payload, "onboarding_case_id")
+        candidate_id = _id(payload, "candidate_id")
+        display_label = _text(payload["display_label"], "display_label", 200)
+        contact_reference = payload["contact_reference"]
+        if contact_reference is not None and (not isinstance(contact_reference, str) or len(contact_reference) > 500):
+            raise CommandError("INVALID_REQUEST", "contact_reference must be text up to 500 characters or null")
+        _case_manager_required(context, self.clock())
+        now = self.clock()
+        context.unit_of_work.execute(
+            """INSERT INTO project_candidates
+               (candidate_id,project_id,display_label,contact_reference,status,
+                linked_user_id,created_by_user_id,created_at,linked_at)
+               VALUES(?,?,?,?,'OPEN',NULL,?,?,NULL)""",
+            (candidate_id, context.project_id, display_label, contact_reference,
+             context.actor.actor_user_id, now),
+        )
+        context.unit_of_work.execute(
+            """INSERT INTO onboarding_cases
+               (onboarding_case_id,project_id,candidate_id,agreement_id,current_version_id,
+                status,initiated_by_user_id,created_at,updated_at,terminal_reason)
+               VALUES(?,?,?,NULL,NULL,'OPEN',?,?,?,NULL)""",
+            (case_id, context.project_id, candidate_id, context.actor.actor_user_id, now, now),
+        )
+        _case_event(context, case_id=case_id, from_status=None, to_status="OPEN",
+                    event_type="CASE_CREATED", event_id_factory=self.id_factory, clock=self.clock)
+        return ContractMutation(ONBOARDING_CASE_CREATE, "ONBOARDING_CASE", case_id, case_id)
+
+
+class LinkCandidateUser:
+    def __init__(self, *, clock):
+        self.clock = clock
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"candidate_id", "user_id"}:
+            raise CommandError("INVALID_REQUEST", "invalid Candidate identity-link payload")
+        candidate_id, user_id = _id(payload, "candidate_id"), _id(payload, "user_id")
+        _case_manager_required(context, self.clock())
+        if not context.repositories.memberships.is_active_member(context.project_id, context.repositories.memberships.get_active_participant(context.project_id, user_id)[0] if context.repositories.memberships.get_active_participant(context.project_id, user_id) else b""):
+            raise CommandError("DOMAIN_INVARIANT", "linked User must already be an active participant in this Project")
+        row = context.unit_of_work.execute(
+            "SELECT status,linked_user_id FROM project_candidates WHERE project_id=? AND candidate_id=?",
+            (context.project_id, candidate_id),
+        ).fetchone()
+        if row is None:
+            raise CommandError("NOT_FOUND", "Candidate was not found in this Project")
+        if row[0] == "LINKED":
+            if row[1] == user_id:
+                return ContractMutation(ONBOARDING_CANDIDATE_LINK, "CANDIDATE", candidate_id, candidate_id)
+            raise CommandError("STATE_CONFLICT", "Candidate is already linked to another User")
+        if row[0] != "OPEN":
+            raise CommandError("DOMAIN_INVARIANT", "only an open Candidate can be linked")
+        context.unit_of_work.execute(
+            """UPDATE project_candidates SET status='LINKED',linked_user_id=?,linked_at=?
+               WHERE project_id=? AND candidate_id=? AND status='OPEN'""",
+            (user_id, self.clock(), context.project_id, candidate_id),
+        )
+        return ContractMutation(ONBOARDING_CANDIDATE_LINK, "CANDIDATE", candidate_id, candidate_id)
+
+
+class LinkOnboardingAgreement:
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"onboarding_case_id", "agreement_id"}:
+            raise CommandError("INVALID_REQUEST", "invalid OnboardingCase Agreement link payload")
+        case_id, agreement_id = _id(payload, "onboarding_case_id"), _id(payload, "agreement_id")
+        _case_manager_required(context, "9999-12-31T23:59:59.999999Z")
+        case = _case_row(context, case_id)
+        agreement = context.repositories.agreements.get_agreement_in_project(context.project_id, agreement_id)
+        if agreement is None or agreement[2] != "DRAFT":
+            raise CommandError("DOMAIN_INVARIANT", "OnboardingCase can link only to a draft Agreement")
+        if case[4] not in {"OPEN", "NEGOTIATING", "TERMS_READY"}:
+            raise CommandError("DOMAIN_INVARIANT", "Agreement can only be linked before acceptance")
+        if case[2] is not None and case[2] != agreement_id:
+            raise CommandError("STATE_CONFLICT", "OnboardingCase is already linked to another Agreement")
+        context.unit_of_work.execute(
+            """UPDATE onboarding_cases SET agreement_id=?,status='NEGOTIATING',updated_at=?
+               WHERE project_id=? AND onboarding_case_id=?""",
+            (agreement_id, "9999-12-31T23:59:59.999999Z", context.project_id, case_id),
+        )
+        _case_event(context, case_id=case_id, from_status=case[4], to_status="NEGOTIATING",
+                    event_type="AGREEMENT_LINKED", event_id_factory=lambda: __import__("uuid").uuid7().bytes,
+                    clock=lambda: "9999-12-31T23:59:59.999999Z")
+        return ContractMutation(ONBOARDING_AGREEMENT_LINK, "ONBOARDING_CASE", case_id, agreement_id)
+
+
+class SubmitOnboardingVersion:
+    def __init__(self, *, clock, id_factory):
+        self.clock, self.id_factory = clock, id_factory
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"onboarding_case_id", "agreement_version_id"}:
+            raise CommandError("INVALID_REQUEST", "invalid OnboardingCase version submission payload")
+        case_id, version_id = _id(payload, "onboarding_case_id"), _id(payload, "agreement_version_id")
+        case = _case_row(context, case_id)
+        if case[2] is None or case[4] not in {"NEGOTIATING", "TERMS_READY"}:
+            raise CommandError("DOMAIN_INVARIANT", "OnboardingCase is not ready to submit Agreement terms")
+        version = _agreement_version(context.repositories, context.project_id, case[2], version_id)
+        if version[1] != "DRAFT":
+            raise CommandError("DOMAIN_INVARIANT", "only a draft AgreementVersion can be submitted")
+        context.unit_of_work.execute(
+            """UPDATE onboarding_cases SET current_version_id=?,status='AWAITING_ACCEPTANCE',updated_at=?
+               WHERE project_id=? AND onboarding_case_id=?""",
+            (version_id, self.clock(), context.project_id, case_id),
+        )
+        _case_event(context, case_id=case_id, from_status=case[4], to_status="AWAITING_ACCEPTANCE",
+                    event_type="VERSION_SUBMITTED", event_id_factory=self.id_factory, clock=self.clock,
+                    payload_json={"agreement_version_id": version_id.hex()})
+        return ContractMutation(ONBOARDING_VERSION_SUBMIT, "AGREEMENT_VERSION", version_id, case[2])
+
+
+class ActivateOnboardingCase:
+    def __init__(self, *, id_factory, clock):
+        self.id_factory, self.clock = id_factory, clock
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"onboarding_case_id"}:
+            raise CommandError("INVALID_REQUEST", "invalid OnboardingCase activation payload")
+        case_id = _id(payload, "onboarding_case_id")
+        case = _case_row(context, case_id)
+        if case[2] is None or case[3] is None:
+            raise CommandError("DOMAIN_INVARIANT", "OnboardingCase has no AgreementVersion")
+        if case[4] == "ACTIVATED":
+            existing = context.unit_of_work.execute(
+                "SELECT execution_handoff_id FROM execution_handoffs WHERE onboarding_case_id=? AND agreement_version_id=?",
+                (case_id, case[3]),
+            ).fetchone()
+            if existing is not None:
+                return ContractMutation(ONBOARDING_ACTIVATE, "EXECUTION_HANDOFF", existing[0], case[2])
+        if case[4] not in {"AWAITING_ACCEPTANCE", "ACTIVATION_READY"}:
+            raise CommandError("DOMAIN_INVARIANT", "OnboardingCase is not awaiting activation")
+        candidate = context.unit_of_work.execute(
+            "SELECT linked_user_id,status FROM project_candidates WHERE project_id=? AND candidate_id=?",
+            (context.project_id, case[1]),
+        ).fetchone()
+        if candidate is None or candidate[0] is None or candidate[1] != "LINKED":
+            raise CommandError("DOMAIN_INVARIANT", "Candidate must be explicitly linked to an internal User")
+        executor = context.unit_of_work.execute(
+            """SELECT pp.user_id FROM agreement_parties ap
+               JOIN project_participants pp ON pp.project_id=ap.project_id
+                 AND pp.project_participant_id=ap.project_participant_id
+               WHERE ap.project_id=? AND ap.agreement_id=? AND ap.party_role='EXECUTOR'""",
+            (context.project_id, case[2]),
+        ).fetchall()
+        if len(executor) != 1 or executor[0][0] != candidate[0]:
+            raise CommandError("DOMAIN_INVARIANT", "linked Candidate User must be the Agreement Executor")
+        version = _agreement_version(context.repositories, context.project_id, case[2], case[3])
+        if version[1] != "DRAFT":
+            raise CommandError("DOMAIN_INVARIANT", "only the submitted draft version can activate")
+        # Reuses the existing bilateral hash verification and immutable repayment-policy gate.
+        PublishAgreementVersion()(context, {"agreement_id": case[2], "agreement_version_id": case[3]})
+        handoff_id = self.id_factory()
+        now = self.clock()
+        context.unit_of_work.execute(
+            """INSERT INTO execution_handoffs
+               (execution_handoff_id,project_id,onboarding_case_id,agreement_id,
+                agreement_version_id,status,created_at,created_by_user_id)
+               VALUES(?,?,?,?,?,'READY',?,?)""",
+            (handoff_id, context.project_id, case_id, case[2], case[3], now, context.actor.actor_user_id),
+        )
+        context.unit_of_work.execute(
+            """UPDATE onboarding_cases SET status='ACTIVATED',updated_at=?
+               WHERE project_id=? AND onboarding_case_id=? AND status IN ('AWAITING_ACCEPTANCE','ACTIVATION_READY')""",
+            (now, context.project_id, case_id),
+        )
+        _case_event(context, case_id=case_id, from_status=case[4], to_status="ACTIVATED",
+                    event_type="ACTIVATED_AND_HANDED_OFF", event_id_factory=self.id_factory,
+                    clock=self.clock, payload_json={"agreement_id": case[2].hex(),
+                    "agreement_version_id": case[3].hex(), "execution_handoff_id": handoff_id.hex()})
+        return ContractMutation(ONBOARDING_ACTIVATE, "EXECUTION_HANDOFF", handoff_id, case[2])
+
+
+class WithdrawOnboardingCase:
+    def __init__(self, *, clock, id_factory):
+        self.clock, self.id_factory = clock, id_factory
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"onboarding_case_id", "reason"}:
+            raise CommandError("INVALID_REQUEST", "invalid withdrawal payload")
+        case_id, reason = _id(payload, "onboarding_case_id"), _text(payload["reason"], "reason", 2000)
+        case = _case_row(context, case_id)
+        candidate = context.unit_of_work.execute(
+            "SELECT linked_user_id FROM project_candidates WHERE project_id=? AND candidate_id=?",
+            (context.project_id, case[1]),
+        ).fetchone()
+        if candidate is None or candidate[0] != context.actor.actor_user_id:
+            raise CommandError("FORBIDDEN", "only the linked Candidate User can withdraw this case")
+        if case[4] not in {"OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE"}:
+            raise CommandError("DOMAIN_INVARIANT", "withdrawal is allowed only before activation")
+        context.unit_of_work.execute(
+            "UPDATE onboarding_cases SET status='WITHDRAWN',terminal_reason=?,updated_at=? WHERE onboarding_case_id=?",
+            (reason, self.clock(), case_id),
+        )
+        context.unit_of_work.execute(
+            "UPDATE project_candidates SET status='WITHDRAWN' WHERE candidate_id=? AND status='LINKED'",
+            (case[1],),
+        )
+        _case_event(context, case_id=case_id, from_status=case[4], to_status="WITHDRAWN",
+                    event_type="CANDIDATE_WITHDREW", event_id_factory=self.id_factory,
+                    clock=self.clock, reason=reason)
+        return ContractMutation(ONBOARDING_WITHDRAW, "ONBOARDING_CASE", case_id, case[2] or case_id)
+
+
+class RejectOnboardingCase:
+    def __init__(self, *, clock, id_factory):
+        self.clock, self.id_factory = clock, id_factory
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"onboarding_case_id", "reason"}:
+            raise CommandError("INVALID_REQUEST", "invalid rejection payload")
+        case_id, reason = _id(payload, "onboarding_case_id"), _text(payload["reason"], "reason", 2000)
+        _case_manager_required(context, self.clock())
+        case = _case_row(context, case_id)
+        if case[4] not in {"OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE"}:
+            raise CommandError("DOMAIN_INVARIANT", "only a pre-activation case can be rejected")
+        context.unit_of_work.execute(
+            "UPDATE onboarding_cases SET status='REJECTED',terminal_reason=?,updated_at=? WHERE onboarding_case_id=?",
+            (reason, self.clock(), case_id),
+        )
+        _case_event(context, case_id=case_id, from_status=case[4], to_status="REJECTED",
+                    event_type="CASE_REJECTED", event_id_factory=self.id_factory, clock=self.clock, reason=reason)
+        return ContractMutation(ONBOARDING_REJECT, "ONBOARDING_CASE", case_id, case[2] or case_id)
+
+
+class CancelOnboardingCase(RejectOnboardingCase):
+    def __call__(self, context, payload):
+        result = super().__call__(context, payload)
+        context.unit_of_work.execute(
+            "UPDATE onboarding_cases SET status='CANCELLED' WHERE onboarding_case_id=?",
+            (result.object_id,),
+        )
+        return ContractMutation(ONBOARDING_CANCEL, "ONBOARDING_CASE", result.object_id, result.agreement_id)
+
+
+class RequestAgreementTermination:
+    def __init__(self, *, clock, id_factory):
+        self.clock, self.id_factory = clock, id_factory
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"onboarding_case_id", "reason"}:
+            raise CommandError("INVALID_REQUEST", "invalid termination request payload")
+        case_id, reason = _id(payload, "onboarding_case_id"), _text(payload["reason"], "reason", 2000)
+        case = _case_row(context, case_id)
+        if case[2] is None or case[4] != "ACTIVATED":
+            raise CommandError("DOMAIN_INVARIANT", "only an activated Agreement can enter termination")
+        _actor_party(context.repositories, context.actor, context.project_id, case[2])
+        context.unit_of_work.execute(
+            "UPDATE onboarding_cases SET status='TERMINATION_PENDING',terminal_reason=?,updated_at=? WHERE onboarding_case_id=? AND status='ACTIVATED'",
+            (reason, self.clock(), case_id),
+        )
+        _case_event(context, case_id=case_id, from_status="ACTIVATED", to_status="TERMINATION_PENDING",
+                    event_type="TERMINATION_REQUESTED", event_id_factory=self.id_factory,
+                    clock=self.clock, reason=reason)
+        return ContractMutation(ONBOARDING_TERMINATION_REQUEST, "ONBOARDING_CASE", case_id, case[2])
+
+
+class ConfirmAgreementTermination:
+    def __init__(self, *, clock, id_factory):
+        self.clock, self.id_factory = clock, id_factory
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"onboarding_case_id", "reason"}:
+            raise CommandError("INVALID_REQUEST", "invalid termination confirmation payload")
+        case_id, reason = _id(payload, "onboarding_case_id"), _text(payload["reason"], "reason", 2000)
+        case = _case_row(context, case_id)
+        if case[2] is None or case[4] != "TERMINATION_PENDING":
+            raise CommandError("DOMAIN_INVARIANT", "there is no pending termination request")
+        party = _actor_party(context.repositories, context.actor, context.project_id, case[2])
+        request = context.unit_of_work.execute(
+            """SELECT actor_user_id FROM onboarding_case_events
+               WHERE onboarding_case_id=? AND event_type='TERMINATION_REQUESTED'
+               ORDER BY occurred_at DESC,onboarding_case_event_id DESC LIMIT 1""",
+            (case_id,),
+        ).fetchone()
+        if request is None or request[0] == context.actor.actor_user_id:
+            raise CommandError("FORBIDDEN", "termination must be confirmed by the other Agreement party")
+        context.unit_of_work.execute(
+            "UPDATE onboarding_cases SET status='TERMINATED',terminal_reason=?,updated_at=? WHERE onboarding_case_id=? AND status='TERMINATION_PENDING'",
+            (reason, self.clock(), case_id),
+        )
+        _case_event(context, case_id=case_id, from_status="TERMINATION_PENDING", to_status="TERMINATED",
+                    event_type="TERMINATION_CONFIRMED", event_id_factory=self.id_factory,
+                    clock=self.clock, reason=reason,
+                    payload_json={"confirming_party_role": party[1]})
+        return ContractMutation(ONBOARDING_TERMINATION_CONFIRM, "ONBOARDING_CASE", case_id, case[2])
+
+
+class CloseoutOnboardingCase:
+    def __init__(self, *, clock, id_factory):
+        self.clock, self.id_factory = clock, id_factory
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"onboarding_case_id"}:
+            raise CommandError("INVALID_REQUEST", "invalid closeout payload")
+        case_id = _id(payload, "onboarding_case_id")
+        case = _case_row(context, case_id)
+        if case[4] != "TERMINATED" or case[2] is None:
+            raise CommandError("DOMAIN_INVARIANT", "closeout requires a terminated Agreement relationship")
+        # Existing economic closeout guard remains authoritative: no unresolved work,
+        # unpaid settlements or unresolved allocations may be bypassed here.
+        CloseContractAgreement()(context, {"agreement_id": case[2]})
+        context.unit_of_work.execute(
+            "UPDATE onboarding_cases SET status='CLOSED',updated_at=? WHERE onboarding_case_id=? AND status='TERMINATED'",
+            (self.clock(), case_id),
+        )
+        _case_event(context, case_id=case_id, from_status="TERMINATED", to_status="CLOSED",
+                    event_type="CLOSEOUT_COMPLETED", event_id_factory=self.id_factory, clock=self.clock)
+        return ContractMutation(ONBOARDING_CLOSEOUT, "ONBOARDING_CASE", case_id, case[2])
+
+
+
 def _project_lock(payload, actor, project_id):
     return LockPlan.build([project_id])
 
