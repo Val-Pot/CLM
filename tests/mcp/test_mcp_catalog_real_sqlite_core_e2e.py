@@ -361,7 +361,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
 
     async def call(self, client, operation, payload=None, *, query=False, project=PROJECT_ID):
         args = {"project_id": uuid_text(project)}
-        args["filters" if query else "payload"] = {} if query else payload
+        args["filters" if query else "payload"] = (payload if payload is not None else {}) if query else payload
         return await client.call_tool("clm." + operation, args)
 
     async def test_unified_core_surface_exposes_each_component_command_once(self):
@@ -392,7 +392,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "review.list_project", "measurement.list_project",
                 "contribution.list_project", "ledger.list_own", "ledger.list_project",
                 "ledger.balance_own", "ledger.balance_project", "project.decision.list",
-                PROFILE_LIST,
+                "contribution_input.review_process", PROFILE_LIST,
             },
         )
         with self.assertRaises(CommandError):

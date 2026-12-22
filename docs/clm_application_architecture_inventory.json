@@ -5,9 +5,9 @@
   "overall_status": "BLOCKED_FOR_PRODUCTION_INTEGRATION",
   "production_mcp_allowlist": [],
   "ci_application_operations": {
-    "commands": 14,
-    "queries": 10,
-    "total": 24,
+    "commands": 15,
+    "queries": 11,
+    "total": 26,
     "inventory": "docs/mcp_operation_inventory.json"
   },
   "components": [
