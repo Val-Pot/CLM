@@ -34,7 +34,7 @@ The canonical method inventory is `PORT_CATALOGUE["contribution_input"]`. The ru
 1. A write repository is bound to the active UnitOfWork supplied by the command pipeline.
 2. All writes for one command, including audit, are atomic.
 3. A read repository is bound to a read-only session; no write method is exposed by the read port.
-4. The handler never receives a raw connection or SQL statement capability through the domain repository interface.
+4. ContributionInput handlers and queries do not issue SQL directly; they use named domain repository methods. The transaction-scoped UnitOfWork is used by composition to bind the write bundle and is not part of the repository port surface.
 5. Project scope is included in reads and conditional updates where applicable.
 6. Profile assignment history is queried through the read port, not through a generic SQL session or write repository.
 7. Rule reassignment is explicit and rejected once downstream measurement, verification, acceptance or contribution-source records exist.
