@@ -180,12 +180,34 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
             "ledger.adjust",
             "agreement.edit_draft",
         })
+        foreign_contribution = uid(410)
+        foreign_ledger_entry = uid(411)
+        f.contribution_db.execute(
+            """INSERT INTO contributions
+               (contribution_id,project_id,project_participant_id,contribution_type_id,
+                recognized_at,status,created_at,supersedes_contribution_id)
+               VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
+            (foreign_contribution, f.contribution_other_project,
+             self.foreign_participant, f.contribution_type, NOW, NOW),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO contribution_ledger_entries
+               (ledger_entry_id,project_id,project_participant_id,contribution_id,
+                entry_type,balance_type_id,quantity,unit,amount,currency,
+                occurred_at,recorded_at,source_reference,reason,created_by_user_id)
+               VALUES(?,?,?,?,?,?,? ,?,NULL,NULL,?,?,?,NULL,?)""",
+            (foreign_ledger_entry, f.contribution_other_project,
+             self.foreign_participant, foreign_contribution, "EARNED",
+             f.balance_type, "1.0000", "UNIT", NOW, NOW,
+             "foreign-project-entry", self.foreign_user),
+        )
+        f.contribution_db.commit()
         before = {
             table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             for table in (
                 "contribution_input_evidence", "contributions",
                 "contribution_valuations", "contribution_ledger_entries",
-                "agreement_parties", "audit_events",
+                "contribution_ledger_corrections", "agreement_parties", "audit_events",
             )
         }
         async with f.client() as client:
@@ -202,13 +224,13 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                     }],
                 }),
                 ("valuation.create", {
-                    "contribution_id": uuid_text(uid(410)),
+                    "contribution_id": uuid_text(foreign_contribution),
                     "amount": "125.50",
                     "currency_or_unit": "EUR",
                     "valuation_basis": "Foreign contribution must not be visible",
                 }),
                 ("ledger.adjust", {
-                    "source_entry_id": uuid_text(uid(411)),
+                    "source_entry_id": uuid_text(foreign_ledger_entry),
                     "reason": "Foreign ledger entry must not be addressable",
                 }),
                 ("agreement.party.remove", {
