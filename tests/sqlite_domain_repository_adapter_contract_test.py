@@ -435,7 +435,8 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                VALUES(?,?,?,'fixture','OPEN',?,?)""",
             (work_item,self.project,"Local work item",NOW,self.user),
         )
-        # Both referenced rows exist, but the mapping crosses Project boundaries.
+        # Simulate a corrupted persisted relation beyond the normal schema trigger.
+        self.db.execute("DROP TRIGGER trg_work_item_agreement_project")
         self.db.execute(
             "INSERT INTO work_item_agreements(work_item_id,agreement_version_id) VALUES(?,?)",
             (work_item,foreign_version),
