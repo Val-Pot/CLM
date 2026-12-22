@@ -776,6 +776,8 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
                JOIN agreement_contribution_rules r
                  ON r.agreement_contribution_rule_id=ci.agreement_contribution_rule_id
                JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=av.agreement_id
+                                  AND ag.project_id=ci.project_id
                WHERE ci.project_id=? AND ci.contribution_input_id=?""",
             (project_id, input_id),
         )
@@ -1763,6 +1765,8 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
             JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
             JOIN work_item_agreements wia ON wia.work_item_id=wi.work_item_id
             JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id
+            JOIN agreements ag ON ag.agreement_id=av.agreement_id
+                               AND ag.project_id=wi.project_id
             WHERE av.agreement_id=? AND ci.project_id=? AND ci.contribution_input_id=? AND av.status='PUBLISHED'
             LIMIT 1""",(agreement_id,project_id,input_id))
 
