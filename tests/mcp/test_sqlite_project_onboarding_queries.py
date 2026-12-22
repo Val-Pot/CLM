@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import unittest
 import uuid
 from pathlib import Path
@@ -259,14 +260,28 @@ class SQLiteProjectOnboardingQueryTests(unittest.TestCase):
         )
         self.fixture.db.commit()
 
-        with self.assertRaises(CommandError) as failure:
-            self.queries.handle(
-                self.request(SQLiteProjectOnboardingQueries.AGREEMENT_GET, {
-                    "agreement_id": str(uuid.UUID(bytes=agreement_a)),
-                }),
-                self.founder,
+        # The canonical SQLite schema has a trigger that rejects this
+        # cross-Agreement confirmation at write time. Keep this regression
+        # test at the physical boundary; the query handler also validates
+        # ownership defensively for databases without that trigger.
+        with self.assertRaises(sqlite3.IntegrityError) as failure:
+            self.fixture.db.execute(
+                """INSERT INTO agreement_version_confirmations
+                   (agreement_version_id,agreement_party_id,party_role,raw_text_hash,
+                    parameterized_text_hash,confirmed_by_user_id,confirmed_at)
+                   VALUES(?,?,'FOUNDER',?,?,?,?)""",
+                (version_a, party_b, b"r" * 32, b"p" * 32,
+                 self.fixture.founder, self.fixture.current_time),
             )
-        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+        self.assertIn("matching agreement party", str(failure.exception))
+        self.fixture.db.rollback()
+        detail = self.queries.handle(
+            self.request(SQLiteProjectOnboardingQueries.AGREEMENT_GET, {
+                "agreement_id": str(uuid.UUID(bytes=agreement_a)),
+            }),
+            self.founder,
+        )
+        self.assertEqual(detail.data["agreement"]["versions"][0]["confirmations"], ())
 
     def test_agreement_read_model_returns_versions_and_party_roles(self):
         agreement_id, version_id = uid(910), uid(911)
