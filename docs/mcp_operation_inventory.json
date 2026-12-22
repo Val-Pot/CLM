@@ -456,7 +456,7 @@
       "field allow-list output minimization"
     ],
     "limitations": [
-      "Full-catalogue operation-specific object-level cross-Project and output-visibility integration coverage remains incomplete. The authenticated MCP suite now verifies foreign-project object rejection for measurement.record, contribution_input.verify, acceptance.decide and contribution_input.review_process, and verifies denial-before-handler for all 11 QueryEndpoint operations when the actor requests another Project or has inactive membership.",
+      "Full operation-specific object-level cross-Project and output-visibility integration coverage remains incomplete. The authenticated MCP suite verifies all 14 client-callable CommandEndpoint operations deny before handlers when grants are absent; all 11 QueryEndpoint operations deny before handlers for foreign-Project requests and inactive membership; and foreign-project object rejection for measurement.record, contribution_input.verify, acceptance.decide and contribution_input.review_process.",
       "Production token verifier, identity resolver, runtime and allow-list remain unapproved."
     ],
     "production_mcp_exposure": false,
