@@ -25,7 +25,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | `review.list_project` | A persisted Verification/Acceptance reviewer participant and reviewer user must both belong to the same Project as the referenced Input | Tested (MCP) |
 | `measurement.list_project` | Foreign-project measurement rows excluded | Tested |
 | `contribution.list_project` | Foreign-project Contributions excluded; persisted foreign source Inputs, AgreementVersions, or valuation supersession targets fail closed instead of exposing their identifiers | Tested |
-| `agreement.get` | A persisted AgreementVersion confirmation referencing an AgreementParty from another Agreement/Project, or a mismatched party role, fails closed | Tested |
+| `agreement.get` | AgreementVersion confirmation references are checked against the owning Agreement and party role; canonical SQLite trigger rejects a cross-Agreement confirmation at write time | Tested (SQLite trigger + defensive query validation) |
 | `ledger.list_own` | Foreign-project ledger rows excluded; actor participant filter retained | Tested |
 | `ledger.list_project` | Foreign-project ledger rows excluded | Tested |
 | `ledger.balance_own` | Foreign-project ledger rows excluded from own balance aggregation | Tested |
