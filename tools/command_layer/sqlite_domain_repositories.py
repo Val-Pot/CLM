@@ -1194,7 +1194,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                JOIN agreements a ON a.agreement_id=v.agreement_id AND a.project_id=wi.project_id
                WHERE wi.project_id=? AND a.project_id=? AND v.agreement_id=?
                  AND wi.status NOT IN ('COMPLETED','CANCELLED')""",
-            (project_id, agreement_id),
+            (project_id, project_id, agreement_id),
         )
         return int(row[0])
 
