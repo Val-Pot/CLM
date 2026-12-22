@@ -1619,20 +1619,28 @@ class SQLiteReadContributionInputRepository(_ReadBase):
         if filters:
             raise CommandError("INVALID_REQUEST", "unsupported ContributionInput query filters")
         return tuple(self._all(
-            """SELECT contribution_input_id,project_participant_id,contribution_type_id,
-                      input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status
-               FROM contribution_inputs WHERE project_id=? AND project_participant_id=?
-               ORDER BY submitted_at,contribution_input_id""", (project_id, participant_id),
+            """SELECT i.contribution_input_id,i.project_participant_id,i.contribution_type_id,
+                      i.input_kind,i.description,i.occurred_at,i.submitted_at,i.submitted_by_user_id,i.status,
+                      pp.project_id,pp.project_participant_id
+               FROM contribution_inputs i
+               LEFT JOIN project_participants pp
+                 ON pp.project_participant_id=i.project_participant_id
+               WHERE i.project_id=? AND i.project_participant_id=?
+               ORDER BY i.submitted_at,i.contribution_input_id""", (project_id, participant_id),
         ))
 
     def list_project_inputs(self, project_id: bytes, filters: Any) -> tuple[Any, ...]:
         if filters:
             raise CommandError("INVALID_REQUEST", "unsupported ContributionInput query filters")
         return tuple(self._all(
-            """SELECT contribution_input_id,project_participant_id,contribution_type_id,
-                      input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status
-               FROM contribution_inputs WHERE project_id=?
-               ORDER BY submitted_at,contribution_input_id""", (project_id,),
+            """SELECT i.contribution_input_id,i.project_participant_id,i.contribution_type_id,
+                      i.input_kind,i.description,i.occurred_at,i.submitted_at,i.submitted_by_user_id,i.status,
+                      pp.project_id,pp.project_participant_id
+               FROM contribution_inputs i
+               LEFT JOIN project_participants pp
+                 ON pp.project_participant_id=i.project_participant_id
+               WHERE i.project_id=?
+               ORDER BY i.submitted_at,i.contribution_input_id""", (project_id,),
         ))
 
     def get_input_in_project(self, project_id: bytes, input_id: bytes) -> Any:
