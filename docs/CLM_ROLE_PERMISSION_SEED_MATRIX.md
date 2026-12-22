@@ -39,7 +39,7 @@
 | `contribution.review.view` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | AUTO | — | — | — | Reviewer sees correction review dependency closure; author own correction status отдельно. |
 | `contribution.review.work` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | AUTO | — | — | — | Не заменяет stage-specific permissions; CO-02 guard. |
 | `contribution.review.close` | PROJECT | — | EXPLICIT | EXPLICIT | — | — | AUTO | — | — | — | Не заменяет stage-specific permissions; независимый Reviewer. |
-| `project.process_profile.view` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Чтение профиля; остальные роли — только при явном назначении. |
+| `project.process_profile.view` | PROJECT | — | AUTO | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Чтение профиля; Project Admin включён по утверждённому ACL-пакету. |
 | `project.process_profile.manage` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | — | Founder baseline; PM только explicit operational grant. |
 | `project.decision.create` | PROJECT | — | AUTO | EXPLICIT | — | — | — | — | — | — | Обычные ProjectDecision; коллективные решения не подменять Governance. |
 | `project.decision.view` | PROJECT | — | AUTO | EXPLICIT | — | EXPLICIT | EXPLICIT | EXPLICIT | — | — | Founder baseline; остальные роли — при явном Project read grant. |

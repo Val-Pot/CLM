@@ -25,6 +25,8 @@ PROJECT_MANAGER_COMMAND_ALLOWLIST = frozenset({
     "agreement.edit_draft",
     "work_item.create",
     "work_item.complete",
+    "project.process_profile.view",
+    "project.process_profile.manage",
 })
 
 

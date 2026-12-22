@@ -93,17 +93,17 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
                         self.assertTrue(result.own_only)
                     elif expected is not None:
                         self.assertFalse(result.own_only)
-        self.assertEqual(checked, 163)
+        self.assertEqual(checked, 164)
 
     def test_approval_register_and_manifest_status_remain_fail_closed(self):
         self.assertEqual(MANIFEST["manifest_status"], "candidate")
         self.assertIs(MANIFEST["effective_seed_generation"], False)
-        self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 152)
+        self.assertEqual(MANIFEST["approval_policy"]["pending_mapping_count"], 145)
         self.assertEqual(
-            MANIFEST["approval_policy"]["candidate_base_seed_mapping_count"], 37,
+            MANIFEST["approval_policy"]["candidate_base_seed_mapping_count"], 35,
         )
         self.assertEqual(
-            MANIFEST["approval_policy"]["candidate_explicit_mapping_count"], 115,
+            MANIFEST["approval_policy"]["candidate_explicit_mapping_count"], 110,
         )
         self.assertEqual(
             self.approved,
@@ -119,6 +119,14 @@ class CompleteApprovedGrantResolutionTests(unittest.TestCase):
                 ("project.role.assign", "PROJECT_ADMIN", "AUTO"),
                 ("project.view", "FOUNDER", "AUTO"),
                 ("project.view", "PROJECT_ADMIN", "AUTO"),
+                ("project.process_profile.manage", "FOUNDER", "AUTO"),
+                ("project.process_profile.manage", "PROJECT_MANAGER", "EXPLICIT"),
+                ("project.process_profile.view", "FOUNDER", "AUTO"),
+                ("project.process_profile.view", "PROJECT_MANAGER", "EXPLICIT"),
+                ("project.process_profile.view", "PROJECT_ADMIN", "EXPLICIT"),
+                ("project.process_profile.view", "CONTRIBUTOR", "EXPLICIT"),
+                ("project.process_profile.view", "REVIEWER", "EXPLICIT"),
+                ("project.process_profile.view", "OBSERVER", "EXPLICIT"),
             },
         )
 

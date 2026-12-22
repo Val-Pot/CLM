@@ -1045,6 +1045,7 @@ CREATE TABLE IF NOT EXISTS project_process_profile_versions (
   version_no INTEGER NOT NULL CHECK (version_no>0 AND version_no<=4294967295),
   profile_code TEXT COLLATE BINARY NOT NULL CHECK (profile_code IS NULL OR length(profile_code)<=16) CHECK (profile_code IS NULL OR profile_code NOT GLOB '*[^ -~]*'),
   specification_revision TEXT COLLATE BINARY NOT NULL CHECK (specification_revision IS NULL OR length(specification_revision)<=32) CHECK (specification_revision IS NULL OR specification_revision NOT GLOB '*[^ -~]*'),
+  profile_config_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(profile_config_json)),
   valid_from TEXT NOT NULL CHECK (valid_from IS NULL OR (length(valid_from)=27 AND valid_from GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(valid_from,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(valid_from,1,19))=substr(valid_from,1,19))),
   created_by_user_id BLOB NOT NULL CHECK (created_by_user_id IS NULL OR (typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16)),
   created_at TEXT NOT NULL CHECK (created_at IS NULL OR (length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19))),
@@ -1073,6 +1074,35 @@ CREATE TABLE IF NOT EXISTS contribution_input_profile_assignments (
   FOREIGN KEY (assigned_by_user_id) REFERENCES users (user_id),
   CHECK (valid_to IS NULL OR valid_to > valid_from)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contribution_input_profile_assignment_current
+  ON contribution_input_profile_assignments(project_id, contribution_input_id)
+  WHERE valid_to IS NULL;
+
+CREATE TRIGGER IF NOT EXISTS trg_project_process_profile_version_immutable_update
+BEFORE UPDATE ON project_process_profile_versions
+BEGIN
+  SELECT RAISE(ABORT, 'ProjectProcessProfileVersion is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_project_process_profile_version_immutable_delete
+BEFORE DELETE ON project_process_profile_versions
+BEGIN
+  SELECT RAISE(ABORT, 'ProjectProcessProfileVersion is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_contribution_input_profile_assignment_no_overlap_insert
+BEFORE INSERT ON contribution_input_profile_assignments
+WHEN EXISTS (
+  SELECT 1 FROM contribution_input_profile_assignments existing
+   WHERE existing.project_id=NEW.project_id
+     AND existing.contribution_input_id=NEW.contribution_input_id
+     AND COALESCE(existing.valid_to,'9999-12-31T23:59:59.999999Z') > NEW.valid_from
+     AND COALESCE(NEW.valid_to,'9999-12-31T23:59:59.999999Z') > existing.valid_from
+)
+BEGIN
+  SELECT RAISE(ABORT, 'ContributionInput profile assignment intervals cannot overlap');
+END;
 
 CREATE TABLE IF NOT EXISTS evidence (
   evidence_id BLOB NOT NULL CHECK (evidence_id IS NULL OR (typeof(evidence_id)='blob' AND length(evidence_id)=16)),
