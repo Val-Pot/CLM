@@ -1,39 +1,70 @@
-# CLM SQLite Project Onboarding and Agreement Read Models
+# CLM — Complete Project onboarding-to-settlement MCP reference block
 
-## Scope
+**Date:** 2026-12-22  
+**Target:** one integrated SQLite CI/reference block.  
+**Status:** implementation and CI acceptance pending.
 
-This block adds read-only QueryEndpoint contracts for the Project-scoped onboarding and Agreement lifecycle. It does not add command capabilities, publish MCP tools, alter ACL grants, or change the production MCP allow-list.
+## Functional path
 
-## Query contracts
+The block joins Project onboarding, Agreement lifecycle, execution and economic closeout into one scenario that crosses the authenticated MCP boundary and the real SQLite Core application.
 
-| Query | Purpose | Supported filters |
-|---|---|---|
-| `project.onboarding.candidates.list` | Candidate register, linked identity status and timestamps | `status`, `limit`, `offset` |
-| `project.onboarding.cases.list` | Onboarding cases with candidate label and current Agreement/version pointers | `status`, `candidate_id`, `limit`, `offset` |
-| `project.onboarding.cases.get` | One case and its immutable ordered lifecycle events | `onboarding_case_id` |
-| `project.agreements.list` | Agreement register and latest version pointer | `status`, `limit`, `offset` |
-| `project.agreements.get` | Agreement parties, version history, exact-version confirmations and execution handoffs | `agreement_id` |
+1. Founder creates a Candidate and OnboardingCase.
+2. Founder links the Candidate to an existing active Project User.
+3. Founder creates a draft Agreement and assigns the Founder and Executor parties.
+4. Founder creates the immutable draft AgreementVersion and configures the repayment policy and contribution rule.
+5. Founder links the Agreement to the OnboardingCase and submits that exact version.
+6. Founder and Executor independently confirm the exact AgreementVersion.
+7. Founder activates the OnboardingCase. The application publishes the accepted version and creates exactly one ExecutionHandoff.
+8. Executor records work against two WorkItems. Founder verifies, accepts and recognizes both results.
+9. Founder creates a 1,000 TST obligation. Four income events each have 600 TST gross income and 100 TST eligible expenses; 50% of the 500 TST net amount is allocated to each Settlement.
+10. Founder and Executor separately confirm each Settlement. Paid and outstanding totals are checked after each bilateral confirmation.
+11. After full repayment, Founder requests termination, Executor confirms as the other party, and Founder performs guarded closeout. The Agreement and OnboardingCase become closed.
 
-Existing invitation and participant queries remain unchanged.
+TST is a deterministic test unit, not a production currency.
 
-## Security and consistency
+## MCP surface
 
-- All reads execute through the existing read-only session factory and QueryEndpoint.
-- Project access is resolved through the existing approved `project.view` ACL path before a handler runs.
-- Every entity lookup is constrained by `project_id`; Agreement and case identifiers are not treated as globally sufficient authorization.
-- List queries use bounded pagination (1–100 rows) and deterministic ordering.
-- Case history is read from immutable `onboarding_case_events`.
-- Confirmations are grouped under the exact immutable AgreementVersion; no confirmation is inferred from Agreement status.
-- Candidate and Agreement identifiers are validated as UUIDv7 input.
-- No invitation tokens, token hashes, external identity issuer/subject values, or write operations are returned.
+The CI-only fixed contract server now includes explicit tools for the OnboardingCase lifecycle:
 
-## Deliberate boundaries
+- create Candidate and OnboardingCase;
+- link Candidate to an existing User;
+- link Agreement and submit an exact version;
+- activate and create the ExecutionHandoff;
+- withdraw, reject, cancel or expire a pre-activation case;
+- request and confirm bilateral termination;
+- close out a terminated case.
 
-- These are application QueryEndpoint contracts, not published production MCP tools.
-- No OAuth issuer/provider decision is made here.
-- No production ACL grants or allow-list entries are added.
-- SQLite is the only test target in this block. No MySQL DDL, migration, or engine test is introduced.
+Every tool has a fixed Core command mapping and a strict input model. The client cannot select a Core command name or provide actor, role, grant or permission fields. Core remains responsible for authorization, domain invariants, transaction and audit behavior.
 
-## E2E settlement coverage
+The existing read-only QueryEndpoint work is included in this same branch: Candidate list, OnboardingCase list/detail with immutable event history, Agreement list/detail, exact-version confirmations and handoff projections. It remains Project-scoped and protected by the existing approved `project.view` query access path.
 
-The existing positive economic lifecycle test is `test_full_founder_executor_contract_and_four_repayments` in `tests/contract_lifecycle_application_e2e_test.py`. This block reuses that coverage and adds read-model tests rather than duplicating the four-repayment scenario.
+## ACL mapping
+
+The onboarding commands reuse existing approved permission codes; no new permission code or role grant is introduced.
+
+| Onboarding command | Existing permission |
+|---|---|
+| case create | `agreement.create` |
+| candidate link, Agreement link, version submit, expire, reject, cancel | `agreement.edit_draft` |
+| activate | `agreement.version.publish` |
+| Candidate withdrawal, termination request and confirmation | `agreement.version.confirm` |
+| guarded closeout | `agreement.close` |
+
+The party-level handlers still enforce the linked Candidate User or exact AgreementParty, and termination confirmation must be performed by the other party. Closeout remains Founder-only and still calls the existing economic close guard. Production allow-lists remain empty.
+
+## Acceptance evidence required
+
+- Strict MCP tool schemas and exact fixed tool inventory.
+- Authenticated MCP-to-Core E2E covering the entire path above.
+- Independent SQLite persisted-record reconciliation for Candidate, case events, handoff, work, income, allocations, Settlements and confirmations.
+- ACL matrix tests proving each onboarding operation maps to the intended existing permission and party restrictions.
+- Read-model tests for Project scope, pagination, validation, immutable case history and Agreement version confirmations.
+- Python Command Layer CI and SQLite schema validation success.
+
+## Boundaries
+
+- CI/reference MCP only; this does not publish production business tools.
+- No production identity provider or OAuth issuer is selected.
+- No new ACL grants are approved or activated.
+- SQLite only. No MySQL DDL, migrations or engine tests.
+- No merge into `main` without separate approval.
