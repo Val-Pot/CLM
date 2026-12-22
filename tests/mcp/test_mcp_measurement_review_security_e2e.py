@@ -113,6 +113,118 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(after, before)
 
 
+
+    async def test_all_14_client_callable_mcp_commands_deny_before_handlers_without_grants(self):
+        f = self.fixture
+        f.contribution_grants.clear()
+        contribution_payloads = {
+            "contribution_input.create_own": {
+                "contribution_type_id": uuid_text(f.contribution_type),
+                "input_kind": "WORK_RESULT", "description": "Denied command fixture",
+            },
+            "contribution_input.verify": {
+                "contribution_input_id": uuid_text(f.process_input),
+                "result": "VERIFIED", "comment": "Denied command fixture",
+            },
+            "acceptance.decide": {
+                "contribution_input_id": uuid_text(f.process_input),
+                "decision": "ACCEPTED", "comment": "Denied command fixture",
+            },
+            "contribution.recognize": {
+                "sources": [{
+                    "contribution_input_id": uuid_text(f.owner_input),
+                    "contribution_input_value_id": uuid_text(f.owner_input_value),
+                    "allocated_value": "1.0000", "unit": "UNIT",
+                    "source_role": "PRIMARY",
+                }],
+            },
+            "valuation.create": {
+                "contribution_id": uuid_text(uid(450)),
+                "amount": "1.00", "currency_or_unit": "EUR",
+                "valuation_basis": "Denied command fixture",
+            },
+            "evidence.attach_own": {
+                "contribution_input_id": uuid_text(f.owner_input),
+                "evidence_id": uuid_text(f.own_evidence),
+                "relation_description": "Denied command fixture",
+            },
+            "measurement.evidence.attach": {
+                "measurement_record_id": uuid_text(f.measurement_record),
+                "evidence_id": uuid_text(f.measurement_evidence),
+                "relation_description": "Denied command fixture",
+            },
+            "ledger.adjust": {
+                "source_entry_id": uuid_text(uid(451)),
+                "reason": "Denied command fixture",
+            },
+            "measurement.record": {
+                "contribution_input_id": uuid_text(f.process_input),
+                "method_version_id": uuid_text(f.measurement_method_version),
+                "measured_value": "1.00", "unit": "UNIT", "measured_at": NOW,
+            },
+        }
+        agreement_payloads = {
+            "agreement.create": {
+                "agreement_id": uuid_text(uid(452)),
+                "agreement_type": "COLLABORATION",
+            },
+            "agreement.party.add": {
+                "agreement_id": uuid_text(f.owner_agreement),
+                "agreement_party_id": uuid_text(uid(453)),
+                "project_participant_id": uuid_text(f.owner_pp),
+                "party_role": "EXECUTOR",
+            },
+            "agreement.party.remove": {
+                "agreement_id": uuid_text(f.owner_agreement),
+                "agreement_party_id": uuid_text(uid(454)),
+            },
+            "agreement.version.create_draft": {
+                "agreement_id": uuid_text(f.owner_agreement),
+                "agreement_version_id": uuid_text(uid(455)),
+                "valid_from": "2026-12-21", "valid_to": None,
+                "raw_agreed_text": "Denied command fixture",
+                "parameterized_agreed_text": "{}", "change_reason": None,
+            },
+        }
+        decision_payloads = {
+            "project.decision.create": {
+                "decision_id": uuid_text(uid(456)),
+                "title": "Denied command fixture",
+                "decision_text": "This command must be rejected before its handler",
+                "rationale": None,
+                "participants": [uuid_text(f.contribution_actor_pp)],
+            },
+        }
+        payloads = {**contribution_payloads, **agreement_payloads, **decision_payloads}
+        self.assertEqual(len(payloads), 14)
+
+        command_apps = {
+            **{name: f.contribution_app for name in contribution_payloads},
+            **{name: f.agreement_app for name in agreement_payloads},
+            **{name: f.project_decision_app for name in decision_payloads},
+        }
+        spies = {}
+        for operation, app in command_apps.items():
+            definition = app.command_registry.get(operation)
+            spy = mock.Mock(wraps=definition.handler)
+            object.__setattr__(definition, "handler", spy)
+            spies[operation] = spy
+
+        before_audit = f.contribution_db.execute(
+            "SELECT COUNT(*) FROM audit_events"
+        ).fetchone()[0]
+        async with f.client() as client:
+            for operation, payload in payloads.items():
+                result = await f.call(client, operation, payload)
+                self.assertTrue(result.is_error, operation)
+
+        for operation, spy in spies.items():
+            spy.assert_not_called()
+        after_audit = f.contribution_db.execute(
+            "SELECT COUNT(*) FROM audit_events"
+        ).fetchone()[0]
+        self.assertEqual(after_audit, before_audit)
+
     async def test_all_mcp_query_routes_deny_foreign_project_and_inactive_membership_before_handlers(self):
         f = self.fixture
         f.contribution_grants.update({
