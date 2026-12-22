@@ -285,7 +285,7 @@ class ReviewCommandTests(unittest.TestCase):
             })
         rows = self.db.execute("SELECT decision,record_status FROM acceptances").fetchall()
         self.assertEqual(rows, [("REJECTED", "CURRENT")])
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], 2)
 
     def test_acceptance_requires_current_positive_verification(self):
         with self.assertRaises(CommandError) as failure:
