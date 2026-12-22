@@ -232,13 +232,13 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             QueryRequest("contract.work.list", self.project, {"agreement_id": foreign_agreement}),
             ActorContext(self.founder_user),
         )
-        self.assertEqual(result.data["work_items"], ())
+        self.assertEqual(result.data["work_items"], [])
         finance = self.app.query_endpoint.handle(
             QueryRequest("contract.compensation.summary", self.project,
                          {"agreement_id": foreign_agreement}),
             ActorContext(self.founder_user),
         )
-        self.assertEqual(finance.data["obligations"], ())
+        self.assertEqual(finance.data["obligations"], [])
 
     def test_executor_work_list_isolated_between_multiple_executor_parties(self):
         self.grants[self.founder_user].add(WORK_ITEM_CREATE)
