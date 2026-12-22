@@ -14,6 +14,7 @@ from tools.command_layer.contract_lifecycle_application import (
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
     ONBOARDING_CASE_CREATE, ONBOARDING_CANDIDATE_LINK, ONBOARDING_AGREEMENT_LINK,
     ONBOARDING_VERSION_SUBMIT, ONBOARDING_ACTIVATE,
+    ONBOARDING_TERMINATION_REQUEST, ONBOARDING_TERMINATION_CONFIRM, ONBOARDING_CLOSEOUT,
 )
 from tools.command_layer.core import ActorContext
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
@@ -70,7 +71,7 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             SETTLEMENT_CONFIRM,
         })
         self.fixture.grants[self.fixture.executor_user].update({
-            AGREEMENT_CONFIRM, WORK_LOG_RECORD, SETTLEMENT_CONFIRM,
+            AGREEMENT_CONFIRM, WORK_LOG_RECORD, SETTLEMENT_CONFIRM, AGREEMENT_CLOSE,
         })
 
     async def asyncTearDown(self):
@@ -307,9 +308,29 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all(item["status"] == "PAID"
                                 and item["founder_confirmed"] and item["executor_confirmed"]
                                 for item in settlements["settlements"]))
-            await call(founder, "clm.agreement.close", {"agreement_id": agreement})
+            await call(founder, "clm.onboarding.case.request_termination", {
+                "onboarding_case_id": onboarding_case,
+                "reason": "All agreed work and repayment obligations have been completed.",
+            })
+            await call(executor, "clm.onboarding.case.confirm_termination", {
+                "onboarding_case_id": onboarding_case,
+                "reason": "I confirm termination after full settlement.",
+            })
+            await call(founder, "clm.onboarding.case.closeout", {
+                "onboarding_case_id": onboarding_case,
+            })
             closed = await call(founder, "clm.agreement.get_summary", {"agreement_id": agreement}, query=True)
             self.assertEqual(closed["data"]["status"], "CLOSED")
+            case_row = self.fixture.db.execute(
+                "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?",
+                (uid(700),),
+            ).fetchone()
+            self.assertEqual(case_row, ("CLOSED",))
+            handoff_rows = self.fixture.db.execute(
+                "SELECT COUNT(*) FROM execution_handoffs WHERE onboarding_case_id=?",
+                (uid(700),),
+            ).fetchone()[0]
+            self.assertEqual(handoff_rows, 1)
 
             # Independent reconciliation against persisted source records,
             # not only the public compensation read model.
