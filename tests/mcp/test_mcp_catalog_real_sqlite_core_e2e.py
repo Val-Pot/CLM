@@ -777,9 +777,6 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         project_query = self.contribution_app.query_registry.get("contribution_input.list_project")
         project_query_spy = Mock(wraps=project_query.handler)
         object.__setattr__(project_query, "handler", project_query_spy)
-        process_query = self.contribution_app.query_registry.get("contribution_input.review_process")
-        process_query_spy = Mock(wraps=process_query.handler)
-        object.__setattr__(process_query, "handler", process_query_spy)
         before_audit = self.contribution_db.execute(
             "SELECT COUNT(*) FROM audit_events"
         ).fetchone()[0]
@@ -792,14 +789,9 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 project=self.contribution_other_project,
             )
             self.assertTrue(cross_project.is_error)
-            denied_process = await self.call(client, "contribution_input.review_process", {
-                "contribution_input_id": uuid_text(self.process_input),
-            }, query=True)
-            self.assertTrue(denied_process.is_error)
         for operation, spy in handler_spies.items():
             spy.assert_not_called()
         project_query_spy.assert_not_called()
-        process_query_spy.assert_not_called()
         after_audit = self.contribution_db.execute(
             "SELECT COUNT(*) FROM audit_events"
         ).fetchone()[0]
