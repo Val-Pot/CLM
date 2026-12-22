@@ -30,7 +30,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | `contract.work.list` / `contract.work.consult` / `contract.compensation.summary` | WorkItem and CompensationObligation AgreementVersion links must resolve to an Agreement in the same Project; work-log counts join Inputs by Project as well as ID | Tested (application query) |
 | `measurement.list_project` | Foreign-project measurement rows excluded | Tested |
 | `contribution.list_project` | Foreign-project Contributions excluded; persisted foreign source Inputs, AgreementVersions, or valuation supersession targets fail closed instead of exposing their identifiers | Tested |
-| `contribution.list_project` | Contribution participant and supersession references stay in the Contribution Project; each source InputValue and SharedResultAllocationLine belongs to the exact source Input and Project | Tested (query contract) |
+| `contribution.list_project` | Contribution participant and supersession references stay in the Contribution Project; each source InputValue and SharedResultAllocationLine belongs to the exact source Input and Project; direct and assigned source AgreementContributionRules resolve to an Agreement in the same Project and match the Input type | Tested (query contract) |
 | `agreement.get` | AgreementVersion confirmation references are checked against the owning Agreement and party role; canonical SQLite trigger rejects a cross-Agreement confirmation at write time | Tested (SQLite trigger + defensive query validation) |
 | `ledger.list_own` | Foreign-project ledger rows excluded; actor participant filter retained | Tested |
 | `ledger.list_project` | Foreign-project ledger rows excluded | Tested |

@@ -167,6 +167,12 @@ def read_project_contributions(repo, actor, project_id, filters):
                 "DOMAIN_INVARIANT",
                 "ContributionSource allocation line must match its source Project, Input and InputValue",
             )
+        if r[15] is not None and (
+                r[16] != r[10] or r[17] != project_id):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionSource Input rule must match its source type and Project",
+            )
         sources_by_contribution.setdefault(r[1], []).append({
             "contribution_input_id": _hex(r[2]),
             "contribution_input_value_id": _hex(r[3]),

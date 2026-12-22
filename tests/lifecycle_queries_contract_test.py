@@ -89,13 +89,33 @@ class Repo:
                        cs.allocated_value,cs.unit,cs.source_role,cs.shared_result_allocation_line_id,
                        i.project_id,i.project_participant_id,i.contribution_type_id,
                        iv.contribution_input_id,allocation_line.project_id,
-                       allocation_line.contribution_input_id,allocation_line.contribution_input_value_id
+                       allocation_line.contribution_input_id,allocation_line.contribution_input_value_id,
+                       source_rule.agreement_contribution_rule_id,source_rule.contribution_type_id,
+                       source_agreement.project_id
                 FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
                 JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
                 LEFT JOIN contribution_input_values iv
                   ON iv.contribution_input_value_id=cs.contribution_input_value_id
                 LEFT JOIN shared_result_allocation_lines allocation_line
                   ON allocation_line.shared_result_allocation_line_id=cs.shared_result_allocation_line_id
+                LEFT JOIN agreement_contribution_rules source_rule
+                  ON source_rule.agreement_contribution_rule_id=COALESCE(
+                    i.agreement_contribution_rule_id,
+                    (SELECT assignment.agreement_contribution_rule_id
+                       FROM contribution_input_rule_assignments assignment
+                      WHERE assignment.project_id=i.project_id
+                        AND assignment.contribution_input_id=i.contribution_input_id
+                        AND NOT EXISTS (
+                          SELECT 1 FROM contribution_input_rule_assignments successor
+                           WHERE successor.supersedes_assignment_id=assignment.contribution_input_rule_assignment_id
+                        )
+                      ORDER BY assignment.assigned_at DESC,
+                               assignment.contribution_input_rule_assignment_id DESC LIMIT 1)
+                  )
+                LEFT JOIN agreement_versions source_version
+                  ON source_version.agreement_version_id=source_rule.agreement_version_id
+                LEFT JOIN agreements source_agreement
+                  ON source_agreement.agreement_id=source_version.agreement_id
                 WHERE c.project_id=? AND cs.contribution_id IN ({marks}) ORDER BY cs.contribution_id,cs.contribution_source_id""",
             (project_id,*contribution_ids)).fetchall())
 
@@ -143,7 +163,8 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.db.executescript("""
         CREATE TABLE contribution_inputs (
             contribution_input_id BLOB PRIMARY KEY, project_id BLOB NOT NULL,
-            project_participant_id BLOB, contribution_type_id BLOB
+            project_participant_id BLOB, contribution_type_id BLOB,
+            agreement_contribution_rule_id BLOB
         );
         CREATE TABLE verification_records (
             verification_record_id BLOB PRIMARY KEY, contribution_input_id BLOB,
@@ -177,6 +198,22 @@ class LifecycleReadModelTests(unittest.TestCase):
         );
         CREATE TABLE contribution_input_values (
             contribution_input_value_id BLOB PRIMARY KEY, contribution_input_id BLOB
+        );
+        CREATE TABLE agreements (
+            agreement_id BLOB PRIMARY KEY, project_id BLOB
+        );
+        CREATE TABLE agreement_versions (
+            agreement_version_id BLOB PRIMARY KEY, agreement_id BLOB
+        );
+        CREATE TABLE agreement_contribution_rules (
+            agreement_contribution_rule_id BLOB PRIMARY KEY,
+            agreement_version_id BLOB, contribution_type_id BLOB
+        );
+        CREATE TABLE contribution_input_rule_assignments (
+            contribution_input_rule_assignment_id BLOB PRIMARY KEY,
+            project_id BLOB, contribution_input_id BLOB,
+            agreement_contribution_rule_id BLOB, supersedes_assignment_id BLOB,
+            assigned_at TEXT
         );
         CREATE TABLE shared_result_allocation_lines (
             shared_result_allocation_line_id BLOB PRIMARY KEY, project_id BLOB,
@@ -380,6 +417,42 @@ class LifecycleReadModelTests(unittest.TestCase):
         with self.assertRaises(CommandError) as supersession_failure:
             read_project_contributions(self.repo, None, self.project, {})
         self.assertEqual(supersession_failure.exception.code, "DOMAIN_INVARIANT")
+
+    def test_project_contribution_query_rejects_foreign_direct_input_rule(self):
+        foreign_project, foreign_agreement, foreign_version, foreign_rule = (
+            uid(70), uid(71), uid(72), uid(73),
+        )
+        self.db.execute("INSERT INTO agreements VALUES(?,?)",(foreign_agreement,foreign_project))
+        self.db.execute("INSERT INTO agreement_versions VALUES(?,?)",(foreign_version,foreign_agreement))
+        self.db.execute(
+            "INSERT INTO agreement_contribution_rules VALUES(?,?,?)",
+            (foreign_rule,foreign_version,uid(12)),
+        )
+        self.db.execute(
+            "UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+            (foreign_rule,self.input_id),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_project_contributions(self.repo,None,self.project,{})
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+
+    def test_project_contribution_query_rejects_foreign_assigned_input_rule(self):
+        foreign_project, foreign_agreement, foreign_version, foreign_rule = (
+            uid(74), uid(75), uid(76), uid(77),
+        )
+        self.db.execute("INSERT INTO agreements VALUES(?,?)",(foreign_agreement,foreign_project))
+        self.db.execute("INSERT INTO agreement_versions VALUES(?,?)",(foreign_version,foreign_agreement))
+        self.db.execute(
+            "INSERT INTO agreement_contribution_rules VALUES(?,?,?)",
+            (foreign_rule,foreign_version,uid(12)),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_input_rule_assignments VALUES(?,?,?,?,?,?)",
+            (uid(78),self.project,self.input_id,foreign_rule,None,"2026-12-20T09:05:00.000000Z"),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_project_contributions(self.repo,None,self.project,{})
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
 
     def test_project_contribution_query_rejects_foreign_input_value_reference(self):
         foreign_project, foreign_input, foreign_value = uid(45), uid(46), uid(47)
