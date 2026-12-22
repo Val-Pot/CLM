@@ -15,6 +15,7 @@ ROLE_COLUMNS = (
     "Workspace Administrator",
     "Founder",
     "Project Manager",
+    "Project Admin",
     "Contributor",
     "Reviewer",
     "Observer",
@@ -25,6 +26,7 @@ ROLE_CODES = {
     "WORKSPACE_ADMINISTRATOR",
     "FOUNDER",
     "PROJECT_MANAGER",
+    "PROJECT_ADMIN",
     "CONTRIBUTOR",
     "REVIEWER",
     "OBSERVER",
@@ -66,15 +68,15 @@ def parse_matrix(source: str) -> list[dict[str, str]]:
         tail = [cell.strip() for cell in match.group("tail").split("|")]
         # tail begins with Workspace Administrator and ends with a trailing
         # separator after the rationale cell.
-        if len(tail) < 9:
+        if len(tail) < 10:
             raise ValueError(f"Malformed permission row: {line}")
-        role_values = tail[:8]
-        if len(role_values) != 8:
-            raise ValueError(f"Expected 8 role/principal cells: {line}")
+        role_values = tail[:9]
+        if len(role_values) != 9:
+            raise ValueError(f"Expected 9 role/principal cells: {line}")
         rows.append({
             "code": match.group("code"),
             "scope": match.group("scope"),
-            **{f"role_{i}": role_values[i] for i in range(8)},
+            **{f"role_{i}": role_values[i] for i in range(9)},
         })
     return rows
 
@@ -103,7 +105,12 @@ def read_manifest_schema(root: Path) -> dict[str, object]:
     return json.loads(schema_path.read_text(encoding="utf-8"))
 
 
-def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], catalog_codes: list[str]) -> list[str]:
+def read_acl_extension(root: Path) -> dict[str, object]:
+    extension_path = root / "config/acl/economic-application-acl-extension.v1.json"
+    return json.loads(extension_path.read_text(encoding="utf-8"))
+
+
+def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], catalog_codes: list[str], extension: dict[str, object] | None = None) -> list[str]:
     errors: list[str] = []
     if manifest.get("$schema") != "./acl-manifest.schema.json":
         errors.append("Manifest must reference the checked-in JSON schema")
@@ -132,11 +139,12 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
         0: "WORKSPACE_ADMINISTRATOR",
         1: "FOUNDER",
         2: "PROJECT_MANAGER",
-        3: "CONTRIBUTOR",
-        4: "REVIEWER",
-        5: "OBSERVER",
-        6: "CONSULTANT",
-        7: "PLATFORM_OPERATOR",
+        3: "PROJECT_ADMIN",
+        4: "CONTRIBUTOR",
+        5: "REVIEWER",
+        6: "OBSERVER",
+        7: "CONSULTANT",
+        8: "PLATFORM_OPERATOR",
     }
     candidate_count = 0
     candidate_base_count = 0
@@ -196,6 +204,34 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
     if approval_policy.get("candidate_explicit_mapping_count") != candidate_explicit_count:
         errors.append("approval_policy.candidate_explicit_mapping_count does not match manifest")
     approved_declared = approval_policy.get("approved_grants", [])
+    if extension is not None:
+        extension_permissions = extension.get("permissions", [])
+        if not isinstance(extension_permissions, list):
+            errors.append("Economic ACL extension permissions must be an array")
+            extension_permissions = []
+        for permission in extension_permissions:
+            if not isinstance(permission, dict) or permission.get("scope") != "PROJECT":
+                errors.append("Economic ACL extension contains an invalid permission row")
+                continue
+            role_grants = permission.get("role_grants", {})
+            if not isinstance(role_grants, dict):
+                errors.append(f"{permission.get('code')}: extension role_grants must be an object")
+                continue
+            for role_code, grant in role_grants.items():
+                if not isinstance(grant, dict) or grant.get("approval_status") != "candidate":
+                    errors.append(f"{permission.get('code')}: extension source rows must remain candidate")
+                    continue
+                key = (permission.get("code"), role_code, grant.get("grant_type"))
+                if any(
+                    isinstance(row, dict)
+                    and (row.get("permission_code"), row.get("role_code"), row.get("grant_type")) == key
+                    for row in approved_declared
+                ):
+                    approved_grants.append({
+                        "permission_code": permission["code"],
+                        "role_code": role_code,
+                        "grant_type": grant["grant_type"],
+                    })
     approved_actual = sorted(approved_grants, key=lambda x: (x["permission_code"], x["role_code"]))
     approved_expected = sorted(
         [
@@ -208,12 +244,13 @@ def validate_manifest(manifest: dict[str, object], rows: list[dict[str, str]], c
         errors.append("approval_policy.approved_grants does not match approved role mappings")
 
     role_codes = manifest.get("role_codes", {})
-    if not isinstance(role_codes, dict) or set(role_codes.get("workspace_roles", [])) != {"WORKSPACE_ADMINISTRATOR"} or set(role_codes.get("project_roles", [])) != {"FOUNDER", "PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"} or set(role_codes.get("technical_principals", [])) != {"PLATFORM_OPERATOR"}:
+    if not isinstance(role_codes, dict) or set(role_codes.get("workspace_roles", [])) != {"WORKSPACE_ADMINISTRATOR"} or set(role_codes.get("project_roles", [])) != {"FOUNDER", "PROJECT_MANAGER", "PROJECT_ADMIN", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"} or set(role_codes.get("technical_principals", [])) != {"PLATFORM_OPERATOR"}:
         errors.append("Manifest normative role codes are incomplete or unexpected")
     allowlists = manifest.get("role_assignment_allowlists", {})
     expected_allowlists = {
-        "FOUNDER": ["PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"],
+        "FOUNDER": ["PROJECT_MANAGER", "PROJECT_ADMIN", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"],
         "PROJECT_MANAGER": ["CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"],
+        "PROJECT_ADMIN": ["PROJECT_MANAGER", "CONTRIBUTOR", "REVIEWER", "OBSERVER", "CONSULTANT"],
         "REVIEWER": [], "CONTRIBUTOR": [], "OBSERVER": [], "CONSULTANT": [],
     }
     if allowlists != expected_allowlists:
@@ -275,7 +312,8 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
     rows = parse_matrix(matrix_text)
     catalog_codes = parse_catalog(catalog_text)
     manifest = read_manifest(root)
-    errors.extend(validate_manifest(manifest, rows, catalog_codes))
+    extension = read_acl_extension(root)
+    errors.extend(validate_manifest(manifest, rows, catalog_codes, extension))
     codes = [row["code"] for row in rows]
     by_code = {row["code"]: row for row in rows}
 
@@ -297,7 +335,7 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
         )
 
     for row in rows:
-        for i in range(8):
+        for i in range(9):
             value = row[f"role_{i}"]
             if value not in CELL_VALUES:
                 errors.append(f"{row['code']}: invalid cell value {value!r}")
@@ -305,7 +343,7 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
         ws_value = row["role_0"]
         if row["scope"] == "PROJECT" and ws_value != "—":
             errors.append(f"{row['code']}: Workspace Administrator cannot receive a Project-scope grant")
-        for i in range(1, 7):
+        for i in range(1, 8):
             value = row[f"role_{i}"]
             if row["scope"] == "WORKSPACE" and value != "—":
                 errors.append(f"{row['code']}: ProjectRole column {i} cannot receive a Workspace-scope grant")
@@ -315,11 +353,11 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
             if any(row[f"role_{i}"] in {"AUTO", "OWN"} for i in range(8)):
                 errors.append("audit.view/BOTH must never be a base AUTO/OWN grant")
 
-    # Platform Operator is column 7; it is a technical principal, not a role.
-    if any(row["role_7"] != "—" for row in rows):
+    # Platform Operator is column 8; it is a technical principal, not a role.
+    if any(row["role_8"] != "—" for row in rows):
         errors.append("Platform Operator has a business grant in the matrix")
-    # Consultant is column 6 and receives no base grants.
-    if any(row["role_6"] in {"AUTO", "OWN"} for row in rows):
+    # Consultant is column 7 and receives no base grants.
+    if any(row["role_7"] in {"AUTO", "OWN"} for row in rows):
         errors.append("Consultant has an AUTO/OWN base grant")
     # PM is column 2: project.view is the only base grant.
     pm_base = {
@@ -333,19 +371,19 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
         errors.append("Founder inherits OWN grants; require Contributor role or explicit grant")
     # Approved CON-01: Contributor receives OWN evidence.view, guarded at runtime by owner/parent/project/membership checks.
     evidence_view = by_code.get("evidence.view")
-    if evidence_view and evidence_view["role_3"] != "OWN":
+    if evidence_view and evidence_view["role_4"] != "OWN":
         errors.append("evidence.view must grant Contributor OWN per approved CON-01")
     # Access Model requires explicit work_log.view_project for Observer.
     observer_worklog = by_code.get("work_log.view_project")
-    if observer_worklog and observer_worklog["role_5"] != "EXPLICIT":
+    if observer_worklog and observer_worklog["role_6"] != "EXPLICIT":
         errors.append("Observer work_log.view_project must be EXPLICIT per Access Model")
     # Access Model role table marks these project-wide reads as conditional.
     conditional_reads = {
-        "contribution_input.view_project": (4, 5),
-        "measurement.view": (4, 5),
-        "ledger.view_project": (4, 5),
-        "project.decision.view": (3, 4, 5),
-        "governance.decision.view": (3, 4, 5),
+        "contribution_input.view_project": (5, 6),
+        "measurement.view": (5, 6),
+        "ledger.view_project": (5, 6),
+        "project.decision.view": (4, 5, 6),
+        "governance.decision.view": (4, 5, 6),
     }
     for code, role_indices in conditional_reads.items():
         row = by_code.get(code)
@@ -361,7 +399,7 @@ def validate(root: Path) -> tuple[list[str], dict[str, object]]:
             errors.append(f"{code} must not have AUTO/OWN base grants")
 
     if not ROLE_CODES.issubset(set(re.findall(r"\b[A-Z][A-Z_]{2,}\b", matrix_text))):
-        errors.append("Matrix does not state all seven normative role codes")
+        errors.append("Matrix does not state all eight normative role codes")
     test_ids = sorted(set(TEST_ID.findall(tests_text)))
     if test_ids != [f"{i:03d}" for i in range(1, 94)]:
         errors.append(f"Expected ACL-SEED-001..093; found {test_ids}")
