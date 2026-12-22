@@ -924,7 +924,12 @@ class LinkCandidateUser:
             raise CommandError("INVALID_REQUEST", "invalid Candidate identity-link payload")
         candidate_id, user_id = _id(payload, "candidate_id"), _id(payload, "user_id")
         _case_manager_required(context, self.clock())
-        if not context.repositories.memberships.is_active_member(context.project_id, context.repositories.memberships.get_active_participant(context.project_id, user_id)[0] if context.repositories.memberships.get_active_participant(context.project_id, user_id) else b""):
+        active = context.unit_of_work.execute(
+            """SELECT 1 FROM project_participants
+               WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL""",
+            (context.project_id, user_id),
+        ).fetchone()
+        if active is None:
             raise CommandError("DOMAIN_INVARIANT", "linked User must already be an active participant in this Project")
         row = context.unit_of_work.execute(
             "SELECT status,linked_user_id FROM project_candidates WHERE project_id=? AND candidate_id=?",
@@ -947,11 +952,14 @@ class LinkCandidateUser:
 
 
 class LinkOnboardingAgreement:
+    def __init__(self, *, clock, id_factory):
+        self.clock, self.id_factory = clock, id_factory
+
     def __call__(self, context, payload):
         if not isinstance(payload, Mapping) or set(payload) != {"onboarding_case_id", "agreement_id"}:
             raise CommandError("INVALID_REQUEST", "invalid OnboardingCase Agreement link payload")
         case_id, agreement_id = _id(payload, "onboarding_case_id"), _id(payload, "agreement_id")
-        _case_manager_required(context, "9999-12-31T23:59:59.999999Z")
+        _case_manager_required(context, self.clock())
         case = _case_row(context, case_id)
         agreement = context.repositories.agreements.get_agreement_in_project(context.project_id, agreement_id)
         if agreement is None or agreement[2] != "DRAFT":
@@ -963,11 +971,10 @@ class LinkOnboardingAgreement:
         context.unit_of_work.execute(
             """UPDATE onboarding_cases SET agreement_id=?,status='NEGOTIATING',updated_at=?
                WHERE project_id=? AND onboarding_case_id=?""",
-            (agreement_id, "9999-12-31T23:59:59.999999Z", context.project_id, case_id),
+            (agreement_id, self.clock(), context.project_id, case_id),
         )
         _case_event(context, case_id=case_id, from_status=case[4], to_status="NEGOTIATING",
-                    event_type="AGREEMENT_LINKED", event_id_factory=lambda: __import__("uuid").uuid7().bytes,
-                    clock=lambda: "9999-12-31T23:59:59.999999Z")
+                    event_type="AGREEMENT_LINKED", event_id_factory=self.id_factory, clock=self.clock)
         return ContractMutation(ONBOARDING_AGREEMENT_LINK, "ONBOARDING_CASE", case_id, agreement_id)
 
 
@@ -1109,14 +1116,25 @@ class RejectOnboardingCase:
         return ContractMutation(ONBOARDING_REJECT, "ONBOARDING_CASE", case_id, case[2] or case_id)
 
 
-class CancelOnboardingCase(RejectOnboardingCase):
+class CancelOnboardingCase:
+    def __init__(self, *, clock, id_factory):
+        self.clock, self.id_factory = clock, id_factory
+
     def __call__(self, context, payload):
-        result = super().__call__(context, payload)
+        if not isinstance(payload, Mapping) or set(payload) != {"onboarding_case_id", "reason"}:
+            raise CommandError("INVALID_REQUEST", "invalid cancellation payload")
+        case_id, reason = _id(payload, "onboarding_case_id"), _text(payload["reason"], "reason", 2000)
+        _case_manager_required(context, self.clock())
+        case = _case_row(context, case_id)
+        if case[4] not in {"OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE"}:
+            raise CommandError("DOMAIN_INVARIANT", "only a pre-activation case can be cancelled")
         context.unit_of_work.execute(
-            "UPDATE onboarding_cases SET status='CANCELLED' WHERE onboarding_case_id=?",
-            (result.object_id,),
+            "UPDATE onboarding_cases SET status='CANCELLED',terminal_reason=?,updated_at=? WHERE onboarding_case_id=?",
+            (reason, self.clock(), case_id),
         )
-        return ContractMutation(ONBOARDING_CANCEL, "ONBOARDING_CASE", result.object_id, result.agreement_id)
+        _case_event(context, case_id=case_id, from_status=case[4], to_status="CANCELLED",
+                    event_type="CASE_CANCELLED", event_id_factory=self.id_factory, clock=self.clock, reason=reason)
+        return ContractMutation(ONBOARDING_CANCEL, "ONBOARDING_CASE", case_id, case[2] or case_id)
 
 
 class RequestAgreementTermination:
@@ -1461,6 +1479,17 @@ def build_contract_lifecycle_application(
         CommandDefinition(REPAYMENT_ALLOCATE, REPAYMENT_ALLOCATE, _agreement_lock, AllocateRepaymentAndCreateSettlement()),
         CommandDefinition(SETTLEMENT_CONFIRM, SETTLEMENT_CONFIRM, _agreement_lock, ConfirmContractSettlement(clock)),
         CommandDefinition(AGREEMENT_CLOSE, AGREEMENT_CLOSE, _agreement_lock, CloseContractAgreement()),
+        CommandDefinition(ONBOARDING_CASE_CREATE, AGREEMENT_CREATE, _project_lock, CreateOnboardingCase(id_factory=id_factory, clock=clock)),
+        CommandDefinition(ONBOARDING_CANDIDATE_LINK, AGREEMENT_EDIT_DRAFT, _project_lock, LinkCandidateUser(clock=clock)),
+        CommandDefinition(ONBOARDING_AGREEMENT_LINK, AGREEMENT_EDIT_DRAFT, _agreement_lock, LinkOnboardingAgreement(clock=clock, id_factory=id_factory)),
+        CommandDefinition(ONBOARDING_VERSION_SUBMIT, AGREEMENT_EDIT_DRAFT, _agreement_lock, SubmitOnboardingVersion(clock=clock, id_factory=id_factory)),
+        CommandDefinition(ONBOARDING_ACTIVATE, AGREEMENT_PUBLISH, _agreement_lock, ActivateOnboardingCase(id_factory=id_factory, clock=clock)),
+        CommandDefinition(ONBOARDING_WITHDRAW, AGREEMENT_EDIT_DRAFT, _agreement_lock, WithdrawOnboardingCase(clock=clock, id_factory=id_factory)),
+        CommandDefinition(ONBOARDING_REJECT, AGREEMENT_EDIT_DRAFT, _agreement_lock, RejectOnboardingCase(clock=clock, id_factory=id_factory)),
+        CommandDefinition(ONBOARDING_CANCEL, AGREEMENT_EDIT_DRAFT, _agreement_lock, CancelOnboardingCase(clock=clock, id_factory=id_factory)),
+        CommandDefinition(ONBOARDING_TERMINATION_REQUEST, AGREEMENT_CLOSE, _agreement_lock, RequestAgreementTermination(clock=clock, id_factory=id_factory)),
+        CommandDefinition(ONBOARDING_TERMINATION_CONFIRM, AGREEMENT_CLOSE, _agreement_lock, ConfirmAgreementTermination(clock=clock, id_factory=id_factory)),
+        CommandDefinition(ONBOARDING_CLOSEOUT, AGREEMENT_CLOSE, _agreement_lock, CloseoutOnboardingCase(clock=clock, id_factory=id_factory)),
     )
 
     def audit_writer(context, result):
