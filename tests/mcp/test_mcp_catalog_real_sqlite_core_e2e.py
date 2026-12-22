@@ -642,14 +642,24 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "review.list_project", "measurement.list_project",
                 "contribution.list_project", "ledger.list_own",
                 "ledger.list_project", "ledger.balance_own", "ledger.balance_project",
+                "project.decision.list",
             ):
                 result = await self.call(client, operation, query=True)
                 self.assertFalse(result.is_error, f"{operation}: {result.content}")
                 visible = str(result.structured_content)
-                for private_field in ("actor_user_id", "recorded_by_user_id", "reviewer_user_id",
-                                      "storage_key", "uri_or_storage_key", "checksum",
-                                      "parameters_json", "audit_event_id", "permission_code"):
+                core_result = self.unified_application.query_endpoint.handle(
+                    QueryRequest(operation, PROJECT_ID, {}),
+                    ActorContext(ACTOR_ID),
+                )
+                core_visible = str(core_result.data)
+                for private_field in (
+                    "actor_user_id", "recorded_by_user_id", "reviewer_user_id",
+                    "created_by_user_id", "submitted_by_user_id", "storage_key",
+                    "uri_or_storage_key", "checksum", "parameters_json", "comment",
+                    "audit_event_id", "permission_code",
+                ):
                     self.assertNotIn(private_field, visible, operation)
+                    self.assertNotIn(private_field, core_visible, f"{operation} Core read model")
 
             economic = await self.call(client, "contribution.list_project", query=True)
             self.assertFalse(economic.is_error, economic.content)
@@ -768,6 +778,19 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(ready.structured_content["recognition_ready"])
             self.assertEqual(len(ready.structured_content["measurement_history"]), 1)
             self.assertEqual(len(ready.structured_content["review_history"]), 2)
+            core_ready = self.unified_application.query_endpoint.handle(
+                QueryRequest(
+                    "contribution_input.review_process", PROJECT_ID,
+                    {"contribution_input_id": self.process_input},
+                ),
+                ActorContext(ACTOR_ID),
+            )
+            for private_field in (
+                "actor_user_id", "reviewer_user_id", "created_by_user_id",
+                "submitted_by_user_id", "comment", "parameters_json",
+                "storage_key", "permission_code", "audit_event_id",
+            ):
+                self.assertNotIn(private_field, str(core_ready.data), "review_process Core read model")
         self.assertEqual(self.contribution_db.execute(
             "SELECT status,method_version_id,measured_value FROM measurement_records WHERE measurement_record_id=?",
             (uuid.UUID(measurement_id).bytes,),
