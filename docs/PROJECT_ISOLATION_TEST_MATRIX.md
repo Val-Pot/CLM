@@ -23,6 +23,7 @@ The inventory includes three separate CI composition surfaces: Contribution life
 | `review.list_project` | Foreign-project verification and acceptance rows excluded from returned model | Tested |
 | `contribution_input.review_process` | An actor with Project-A review visibility cannot read a Project-B Input or a Project-A Input whose persisted AgreementContributionRule belongs to Project B | Tested |
 | `review.list_project` | A persisted Verification/Acceptance reviewer participant and reviewer user must both belong to the same Project as the referenced Input | Tested (MCP) |
+| `review.list_project` / `contribution_input.review_process` | Verification and Acceptance supersession references resolve to the same Input and Project as the current review record | Tested (query contract) |
 | `contribution_input.review_process` | Review history applies the same reviewer participant/user provenance check as the project review list; Measurement supersession references remain within the same Input lineage | Tested (MCP) |
 | `measurement.list_project` | Every measurement's Input and method version resolve, and any supersession target belongs to the same Project and Input | Tested (query contract) |
 | `project.decision.list` | Decision supersession and every participant snapshot reference remain within the listed Project | Tested (query application) |

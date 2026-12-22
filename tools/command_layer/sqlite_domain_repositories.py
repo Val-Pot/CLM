@@ -1855,19 +1855,29 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
         if filters: raise CommandError("INVALID_REQUEST","unsupported Review filters")
         v=self._all("""SELECT 'VERIFICATION',v.verification_record_id,v.contribution_input_id,v.result,
             v.record_status,v.verified_by_participant_id,v.verified_by_user_id,v.verified_at,v.comment,
-            v.supersedes_verification_id,NULL,pp.project_id,pp.project_participant_id,pp.user_id
+            v.supersedes_verification_id,NULL,pp.project_id,pp.project_participant_id,pp.user_id,
+            previous_input.project_id,previous.contribution_input_id
             FROM verification_records v JOIN contribution_inputs i
               ON i.contribution_input_id=v.contribution_input_id
             LEFT JOIN project_participants pp
               ON pp.project_participant_id=v.verified_by_participant_id
+            LEFT JOIN verification_records previous
+              ON previous.verification_record_id=v.supersedes_verification_id
+            LEFT JOIN contribution_inputs previous_input
+              ON previous_input.contribution_input_id=previous.contribution_input_id
             WHERE i.project_id=?""",(project_id,))
         a=self._all("""SELECT 'ACCEPTANCE',a.acceptance_id,a.contribution_input_id,a.decision,
             a.record_status,a.decided_by_participant_id,a.decided_by_user_id,a.decided_at,a.comment,
-            a.supersedes_acceptance_id,a.parameters_json,pp.project_id,pp.project_participant_id,pp.user_id
+            a.supersedes_acceptance_id,a.parameters_json,pp.project_id,pp.project_participant_id,pp.user_id,
+            previous_input.project_id,previous.contribution_input_id
             FROM acceptances a JOIN contribution_inputs i
               ON i.contribution_input_id=a.contribution_input_id
             LEFT JOIN project_participants pp
               ON pp.project_participant_id=a.decided_by_participant_id
+            LEFT JOIN acceptances previous
+              ON previous.acceptance_id=a.supersedes_acceptance_id
+            LEFT JOIN contribution_inputs previous_input
+              ON previous_input.contribution_input_id=previous.contribution_input_id
             WHERE i.project_id=?""",(project_id,))
         return tuple(sorted((*v,*a),key=lambda r:(r[7],r[1])))
 

@@ -39,17 +39,23 @@ class Repo:
             """SELECT 'VERIFICATION',v.verification_record_id,v.contribution_input_id,v.result,
                       v.record_status,v.verified_by_participant_id,v.verified_by_user_id,v.verified_at,
                       v.comment,v.supersedes_verification_id,NULL,pp.project_id,
-                      pp.project_participant_id,pp.user_id
+                      pp.project_participant_id,pp.user_id,
+                      previous_input.project_id,previous.contribution_input_id
                FROM verification_records v JOIN contribution_inputs i ON i.contribution_input_id=v.contribution_input_id
                LEFT JOIN project_participants pp ON pp.project_participant_id=v.verified_by_participant_id
+               LEFT JOIN verification_records previous ON previous.verification_record_id=v.supersedes_verification_id
+               LEFT JOIN contribution_inputs previous_input ON previous_input.contribution_input_id=previous.contribution_input_id
                WHERE i.project_id=?
                UNION ALL
                SELECT 'ACCEPTANCE',a.acceptance_id,a.contribution_input_id,a.decision,a.record_status,
                       a.decided_by_participant_id,a.decided_by_user_id,a.decided_at,a.comment,
                       a.supersedes_acceptance_id,a.parameters_json,pp.project_id,
-                      pp.project_participant_id,pp.user_id
+                      pp.project_participant_id,pp.user_id,
+                      previous_input.project_id,previous.contribution_input_id
                FROM acceptances a JOIN contribution_inputs i ON i.contribution_input_id=a.contribution_input_id
                LEFT JOIN project_participants pp ON pp.project_participant_id=a.decided_by_participant_id
+               LEFT JOIN acceptances previous ON previous.acceptance_id=a.supersedes_acceptance_id
+               LEFT JOIN contribution_inputs previous_input ON previous_input.contribution_input_id=previous.contribution_input_id
                WHERE i.project_id=? ORDER BY 8,2""", (project_id, project_id)).fetchall())
 
     def list_project_measurements(self, project_id, filters):
@@ -365,6 +371,44 @@ class LifecycleReadModelTests(unittest.TestCase):
 
     def tearDown(self):
         self.db.close()
+
+    def test_review_query_rejects_foreign_input_verification_supersession(self):
+        foreign_project, foreign_input, foreign_review = uid(90), uid(91), uid(92)
+        self.db.execute(
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?,?)",
+            (foreign_input,foreign_project,self.participant_b,uid(12),None),
+        )
+        self.db.execute(
+            "INSERT INTO verification_records VALUES(?,?,?,?,?,?,?,?,?)",
+            (foreign_review,foreign_input,"VERIFIED","SUPERSEDED",self.participant_b,
+             self.user_b,"2026-12-20T09:08:00.000000Z",None,None),
+        )
+        self.db.execute(
+            "UPDATE verification_records SET supersedes_verification_id=? WHERE verification_record_id=?",
+            (foreign_review,uid(8)),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_project_review_records(self.repo,None,self.project,{})
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+
+    def test_review_query_rejects_foreign_input_acceptance_supersession(self):
+        foreign_project, foreign_input, foreign_acceptance = uid(93), uid(94), uid(95)
+        self.db.execute(
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?,?)",
+            (foreign_input,foreign_project,self.participant_b,uid(12),None),
+        )
+        self.db.execute(
+            "INSERT INTO acceptances VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (foreign_acceptance,foreign_input,"ACCEPTED","SUPERSEDED",self.participant_b,
+             self.user_b,"2026-12-20T09:09:00.000000Z",None,None,"{}"),
+        )
+        self.db.execute(
+            "UPDATE acceptances SET supersedes_acceptance_id=? WHERE acceptance_id=?",
+            (foreign_acceptance,uid(9)),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_project_review_records(self.repo,None,self.project,{})
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
 
     def test_review_query_returns_immutable_verification_and_acceptance_history(self):
         result = read_project_review_records(self.repo, None, self.project, {})

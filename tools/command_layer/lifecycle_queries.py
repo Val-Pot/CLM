@@ -24,6 +24,14 @@ def _validate_review_actor(row, project_id):
         )
 
 
+def _validate_review_lineage(row, project_id):
+    if row[9] is not None and (row[14] != project_id or row[15] != row[2]):
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "Review supersession must remain within the same Input Project and lineage",
+        )
+
+
 def read_project_review_records(repo, actor, project_id, filters):
     """Project-scoped immutable Verification and Acceptance history via Review port."""
     _no_filters(filters)
@@ -31,6 +39,7 @@ def read_project_review_records(repo, actor, project_id, filters):
     verification, acceptance = [], []
     for r in records:
         _validate_review_actor(r, project_id)
+        _validate_review_lineage(r, project_id)
         item = {
             "id": _hex(r[1]), "contribution_input_id": _hex(r[2]),
             "status": r[4], "reviewer_participant_id": _hex(r[5]),
@@ -98,6 +107,7 @@ def read_contribution_input_review_process(repo, actor, project_id, filters):
     reviews = tuple(row for row in repo.reviews.list_project_reviews(project_id, {}) if row[2] == input_id)
     for row in reviews:
         _validate_review_actor(row, project_id)
+        _validate_review_lineage(row, project_id)
     for row in measurements:
         if row[8] is not None and (row[13] != project_id or row[14] != input_id):
             raise CommandError(
