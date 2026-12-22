@@ -323,6 +323,29 @@ class LifecycleReadModelTests(unittest.TestCase):
             "123456789012345678901234567892.623456789012345678",
         )
 
+    def test_project_measurement_query_rejects_foreign_input_supersession(self):
+        foreign_project, foreign_input = uid(40), uid(41)
+        foreign_measurement, current_measurement = uid(42), uid(43)
+        self.db.execute(
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?)",
+            (foreign_input, foreign_project, self.participant_b, uid(12)),
+        )
+        self.db.execute(
+            "INSERT INTO measurement_records VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (foreign_measurement, foreign_project, foreign_input, uid(11),
+             "2", "hours", "2026-12-20T07:00:00.000000Z",
+             "2026-12-20T07:01:00.000000Z", "SUPERSEDED", self.user_b, None),
+        )
+        self.db.execute(
+            "INSERT INTO measurement_records VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (current_measurement, self.project, self.input_id, uid(11),
+             "4", "hours", "2026-12-20T08:00:00.000000Z",
+             "2026-12-20T08:01:00.000000Z", "CURRENT", self.user_a, foreign_measurement),
+        )
+        with self.assertRaises(CommandError) as failure:
+            read_project_measurements(self.repo, None, self.project, {})
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+
     def test_project_contribution_query_rejects_foreign_project_source_input(self):
         foreign_project, foreign_input = uid(30), uid(31)
         self.db.execute(

@@ -241,6 +241,51 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
         )
         self.assertEqual(result.data["items"], ())
 
+    def test_query_rejects_project_decision_participant_from_another_project(self):
+        decision_id = uid(56)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(decision_id)), self.actor
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            """UPDATE project_decision_participants SET project_participant_id=?
+               WHERE project_decision_id=? AND project_participant_id=?""",
+            (self.outsider_pp, decision_id, self.other_pp),
+        )
+        self.db.commit()
+        self.query_grants[self.actor_id].add(VIEW_PERMISSION)
+
+        with self.assertRaises(CommandError) as failure:
+            self.app.query_endpoint.handle(QueryRequest(LIST, self.project, {}), self.actor)
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+
+    def test_query_rejects_project_decision_supersession_to_another_project(self):
+        decision_id, foreign_decision_id = uid(57), uid(58)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(decision_id)), self.actor
+        )
+        self.db.execute(
+            """INSERT INTO project_decisions
+               (project_decision_id,project_id,title,decision_text,rationale,
+                recorded_by_user_id,recorded_at,status,supersedes_decision_id)
+               VALUES(?,?,?,?,?,?,?,'RECORDED',NULL)""",
+            (foreign_decision_id, self.other_project, "Foreign decision",
+             "Foreign project decision", None, self.outsider_id, NOW),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            "UPDATE project_decisions SET supersedes_decision_id=? WHERE project_decision_id=?",
+            (foreign_decision_id, decision_id),
+        )
+        self.db.commit()
+        self.query_grants[self.actor_id].add(VIEW_PERMISSION)
+
+        with self.assertRaises(CommandError) as failure:
+            self.app.query_endpoint.handle(QueryRequest(LIST, self.project, {}), self.actor)
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+
     def test_acknowledgement_is_own_subject_only_and_idempotent_for_same_current_state(self):
         self.command_grants[self.actor_id].add(ACKNOWLEDGE)
         decision_id = uid(61)

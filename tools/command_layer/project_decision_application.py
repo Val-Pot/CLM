@@ -280,9 +280,21 @@ def read_project_decisions(repo, actor, project_id, filters):
     if filters:
         raise CommandError("INVALID_REQUEST", "ProjectDecision list does not accept filters")
     rows = repo.project_decisions.list_project_decisions(project_id)
+    decision_ids = {row[0] for row in rows}
+    for row in rows:
+        if row[7] is not None and (row[8] != project_id or row[9] != row[7]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ProjectDecision supersession must reference a decision in the same Project",
+            )
     participant_rows = repo.project_decisions.list_decision_participants(project_id)
     by_decision = {}
     for row in participant_rows:
+        if row[0] not in decision_ids or row[6] != project_id or row[7] != row[2]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ProjectDecision participant must belong to the same Project as its decision",
+            )
         by_decision.setdefault(row[0], []).append({
             "participant_row_id": row[1],
             "project_participant_id": row[2],

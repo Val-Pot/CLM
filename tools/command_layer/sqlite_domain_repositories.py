@@ -121,10 +121,14 @@ class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
 
     def list_project_decisions(self, project_id: bytes) -> tuple[Any, ...]:
         return tuple(self._all(
-            """SELECT project_decision_id,title,decision_text,rationale,
-                      recorded_by_user_id,recorded_at,status,supersedes_decision_id
-               FROM project_decisions WHERE project_id=?
-               ORDER BY recorded_at,project_decision_id""",
+            """SELECT pd.project_decision_id,pd.title,pd.decision_text,pd.rationale,
+                      pd.recorded_by_user_id,pd.recorded_at,pd.status,pd.supersedes_decision_id,
+                      previous.project_id,previous.project_decision_id
+               FROM project_decisions pd
+               LEFT JOIN project_decisions previous
+                 ON previous.project_decision_id=pd.supersedes_decision_id
+               WHERE pd.project_id=?
+               ORDER BY pd.recorded_at,pd.project_decision_id""",
             (project_id,),
         ))
 
@@ -132,9 +136,13 @@ class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
         return tuple(self._all(
             """SELECT pdp.project_decision_id,pdp.project_decision_participant_id,
                       pdp.project_participant_id,pdp.participation_role,
-                      pdp.acknowledgement_status,pdp.acknowledged_at
+                      pdp.acknowledgement_status,pdp.acknowledged_at,
+                      pp.project_id,pp.project_participant_id
                FROM project_decision_participants pdp
                JOIN project_decisions pd ON pd.project_decision_id=pdp.project_decision_id
+               LEFT JOIN project_participants pp
+                 ON pp.project_id=pdp.project_id
+                AND pp.project_participant_id=pdp.project_participant_id
                WHERE pd.project_id=?
                ORDER BY pdp.project_decision_id,pdp.project_decision_participant_id""",
             (project_id,),
