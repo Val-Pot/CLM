@@ -898,11 +898,7 @@ ONBOARDING_CLOSEOUT = "onboarding.case.closeout"
 
 
 def _case_row(context, case_id):
-    row = context.unit_of_work.execute(
-        """SELECT onboarding_case_id,candidate_id,agreement_id,current_version_id,status
-           FROM onboarding_cases WHERE project_id=? AND onboarding_case_id=?""",
-        (context.project_id, case_id),
-    ).fetchone()
+    row = context.repositories.onboarding.get_case(context.project_id, case_id)
     if row is None:
         raise CommandError("NOT_FOUND", "OnboardingCase was not found in this Project")
     return row
@@ -911,15 +907,15 @@ def _case_row(context, case_id):
 def _case_event(context, *, case_id, from_status, to_status, event_type,
                 event_id_factory, clock, reason=None, payload_json=None):
     import json
-    context.unit_of_work.execute(
-        """INSERT INTO onboarding_case_events
-           (onboarding_case_event_id,project_id,onboarding_case_id,from_status,
-            to_status,event_type,actor_user_id,occurred_at,reason,payload_json)
-           VALUES(?,?,?,?,?,?,?,?,?,?)""",
-        (event_id_factory(), context.project_id, case_id, from_status, to_status,
-         event_type, context.actor.actor_user_id, clock(), reason,
-         None if payload_json is None else json.dumps(payload_json, sort_keys=True, separators=(",", ":"))),
-    )
+    context.repositories.onboarding.append_case_event({
+        "id": event_id_factory(), "project_id": context.project_id,
+        "case_id": case_id, "from_status": from_status, "to_status": to_status,
+        "event_type": event_type, "actor_user_id": context.actor.actor_user_id,
+        "occurred_at": clock(), "reason": reason,
+        "payload_json": None if payload_json is None else json.dumps(
+            payload_json, sort_keys=True, separators=(",", ":"),
+        ),
+    })
 
 
 def _case_manager_required(context, now):
