@@ -175,6 +175,7 @@ class ContributionInputQueryContractTests(unittest.TestCase):
             "value_role": "EFFORT", "currency_code": None,
         },))
         self.assertNotIn("parameters_json", item)
+        self.assertNotIn("submitted_by_user_id", item)
         self.assertNotIn("secret", str(item))
         self.assertNotIn("actor_user_id", item)
         self.assertNotIn("permission", item)

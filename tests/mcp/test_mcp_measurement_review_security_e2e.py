@@ -4,6 +4,8 @@ import unittest
 from unittest import mock
 
 from tests.mcp.test_mcp_catalog_real_sqlite_core_e2e import (
+    ACTOR_ID,
+    PROJECT_ID,
     CatalogRealSQLiteMCPTests,
     NOW,
     uid,
@@ -23,8 +25,10 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
         self.foreign_participant = uid(402)
         self.foreign_agreement = uid(403)
         self.foreign_version = uid(404)
+        self.foreign_party = uid(413)
         self.foreign_rule = uid(405)
         self.foreign_input = uid(406)
+        self.foreign_evidence = uid(414)
 
         f.contribution_db.execute(
             "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
@@ -41,6 +45,13 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
                VALUES(?,?,'COLLABORATION','ACTIVE',?,?)""",
             (self.foreign_agreement, f.contribution_other_project, NOW, self.foreign_user),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO agreement_parties
+               (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
+               VALUES(?,?,?,?,?)""",
+            (self.foreign_party, f.contribution_other_project,
+             self.foreign_agreement, self.foreign_participant, "CONTRIBUTOR"),
         )
         f.contribution_db.execute(
             """INSERT INTO agreement_versions
@@ -65,6 +76,15 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                VALUES(?,?,?,?,?,'WORK','Foreign project input',NULL,?,?,'SUBMITTED','{}')""",
             (self.foreign_input, f.contribution_other_project, self.foreign_participant,
              self.foreign_rule, f.process_type, NOW, self.foreign_user),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO evidence
+               (evidence_id,project_id,owner_user_id,evidence_type,storage_provider,
+                uri_or_storage_key,filename,mime_type,size_bytes,created_at,checksum)
+               VALUES(?,?,?,'DOCUMENT','CI_PRIVATE',?,'foreign.pdf',
+                      'application/pdf','64',?,?)""",
+            (self.foreign_evidence, f.contribution_other_project,
+             self.foreign_user, "evidence/" + "f" * 32, NOW, b"f" * 32),
         )
         f.contribution_db.commit()
 
@@ -114,6 +134,333 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(after, before)
 
 
+
+    async def test_foreign_agreement_and_measurement_objects_are_rejected_over_authenticated_mcp(self):
+        f = self.fixture
+        f.contribution_grants.update({
+            "agreement.edit_draft",
+            "measurement.evidence.attach",
+        })
+        foreign_measurement = uid(407)
+        f.contribution_db.execute(
+            """INSERT INTO measurement_records
+               (measurement_record_id,project_id,contribution_input_id,method_version_id,
+                measured_value,unit,measured_at,recorded_at,status,created_by_user_id)
+               VALUES(?,?,?,?,?,'UNIT',?,?,'RECORDED',?)""",
+            (foreign_measurement, f.contribution_other_project, self.foreign_input,
+             f.measurement_method_version, "5.0000", NOW, NOW, self.foreign_user),
+        )
+        f.contribution_db.commit()
+
+        before = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("agreement_parties", "agreement_versions",
+                          "measurement_evidence", "audit_events")
+        }
+        async with f.client() as client:
+            calls = (
+                ("agreement.party.add", {
+                    "agreement_id": uuid_text(self.foreign_agreement),
+                    "agreement_party_id": uuid_text(uid(408)),
+                    "project_participant_id": uuid_text(self.foreign_participant),
+                    "party_role": "EXECUTOR",
+                }),
+                ("agreement.version.create_draft", {
+                    "agreement_id": uuid_text(self.foreign_agreement),
+                    "agreement_version_id": uuid_text(uid(409)),
+                    "valid_from": "2026-12-21", "valid_to": None,
+                    "raw_agreed_text": "Must not be visible from Project A",
+                    "parameterized_agreed_text": "{}", "change_reason": None,
+                }),
+                ("measurement.evidence.attach", {
+                    "measurement_record_id": uuid_text(foreign_measurement),
+                    "evidence_id": uuid_text(f.measurement_evidence),
+                    "relation_description": "Foreign measurement must be rejected",
+                }),
+                ("measurement.evidence.attach", {
+                    "measurement_record_id": uuid_text(f.measurement_record),
+                    "evidence_id": uuid_text(self.foreign_evidence),
+                    "relation_description": "Project A measurement must not accept Project B evidence",
+                }),
+            )
+            for operation, payload in calls:
+                result = await f.call(client, operation, payload)
+                self.assertTrue(result.is_error, operation)
+
+        after = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in before
+        }
+        self.assertEqual(after, before)
+
+
+
+
+    async def test_foreign_contribution_evidence_valuation_and_ledger_objects_are_rejected_over_authenticated_mcp(self):
+        f = self.fixture
+        f.contribution_grants.update({
+            "evidence.attach_own",
+            "contribution.recognize",
+            "valuation.create",
+            "ledger.adjust",
+            "agreement.edit_draft",
+        })
+        foreign_contribution = uid(410)
+        foreign_ledger_entry = uid(411)
+        f.contribution_db.execute(
+            """INSERT INTO contributions
+               (contribution_id,project_id,project_participant_id,contribution_type_id,
+                recognized_at,status,created_at,supersedes_contribution_id)
+               VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
+            (foreign_contribution, f.contribution_other_project,
+             self.foreign_participant, f.contribution_type, NOW, NOW),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO contribution_ledger_entries
+               (ledger_entry_id,project_id,project_participant_id,contribution_id,
+                entry_type,balance_type_id,quantity,unit,amount,currency,
+                occurred_at,recorded_at,source_reference,reason,created_by_user_id)
+               VALUES(?,?,?,?,?,?,? ,?,NULL,NULL,?,?,?,NULL,?)""",
+            (foreign_ledger_entry, f.contribution_other_project,
+             self.foreign_participant, foreign_contribution, "EARNED",
+             f.balance_type, "1.0000", "UNIT", NOW, NOW,
+             "foreign-project-entry", self.foreign_user),
+        )
+        f.contribution_db.commit()
+        before = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in (
+                "contribution_input_evidence", "contributions",
+                "contribution_valuations", "contribution_ledger_entries",
+                "contribution_ledger_corrections", "agreement_parties", "audit_events",
+            )
+        }
+        async with f.client() as client:
+            calls = (
+                ("evidence.attach_own", {
+                    "contribution_input_id": uuid_text(self.foreign_input),
+                    "evidence_id": uuid_text(f.own_evidence),
+                    "relation_description": "Foreign input must not accept this evidence",
+                }),
+                ("evidence.attach_own", {
+                    "contribution_input_id": uuid_text(f.owner_input),
+                    "evidence_id": uuid_text(self.foreign_evidence),
+                    "relation_description": "Project A input must not accept Project B evidence",
+                }),
+                ("contribution.recognize", {
+                    "sources": [{
+                        "contribution_input_id": uuid_text(self.foreign_input),
+                        "source_role": "PRIMARY",
+                    }],
+                }),
+                ("valuation.create", {
+                    "contribution_id": uuid_text(foreign_contribution),
+                    "amount": "125.50",
+                    "currency_or_unit": "EUR",
+                    "valuation_basis": "Foreign contribution must not be visible",
+                }),
+                ("ledger.adjust", {
+                    "source_entry_id": uuid_text(foreign_ledger_entry),
+                    "reason": "Foreign ledger entry must not be addressable",
+                }),
+                ("agreement.party.remove", {
+                    "agreement_id": uuid_text(self.foreign_agreement),
+                    "agreement_party_id": uuid_text(self.foreign_party),
+                }),
+            )
+            for operation, payload in calls:
+                result = await f.call(client, operation, payload)
+                self.assertTrue(result.is_error, operation)
+
+        after = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in before
+        }
+        self.assertEqual(after, before)
+
+
+    async def test_foreign_supersession_targets_are_rejected_over_authenticated_mcp(self):
+        f = self.fixture
+        f.contribution_grants.update({
+            "measurement.create", "contribution_input.verify",
+            "acceptance.decide", "contribution.recognize", "valuation.create",
+        })
+
+        foreign_verification = uid(420)
+        foreign_acceptance = uid(421)
+        foreign_measurement = uid(422)
+        foreign_contribution = uid(423)
+        foreign_valuation = uid(424)
+        own_contribution = uid(425)
+        own_verification = uid(426)
+        foreign_input_value = uid(427)
+
+        # Seed a valid Project-A verification so the recognition attempt reaches
+        # the superseded-contribution boundary rather than failing an earlier gate.
+        f.contribution_db.execute(
+            """INSERT INTO verification_records
+               (verification_record_id,contribution_input_id,result,record_status,
+                verified_by_participant_id,verified_by_user_id,verified_at,comment,
+                supersedes_verification_id)
+               VALUES(?,?,'VERIFIED','CURRENT',?,?,?,NULL,NULL)""",
+            (own_verification, f.owner_input, f.contribution_actor_pp, ACTOR_ID, NOW),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO verification_records
+               (verification_record_id,contribution_input_id,result,record_status,
+                verified_by_participant_id,verified_by_user_id,verified_at,comment,
+                supersedes_verification_id)
+               VALUES(?,?,'VERIFIED','CURRENT',?,?,?,NULL,NULL)""",
+            (foreign_verification, self.foreign_input, self.foreign_participant,
+             self.foreign_user, NOW),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO acceptances
+               (acceptance_id,contribution_input_id,decision,record_status,
+                decided_by_participant_id,decided_by_user_id,decided_at,comment,
+                supersedes_acceptance_id,parameters_json)
+               VALUES(?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",
+            (foreign_acceptance, self.foreign_input, self.foreign_participant,
+             self.foreign_user, NOW),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO measurement_records
+               (measurement_record_id,project_id,contribution_input_id,method_version_id,
+                measured_value,unit,measured_at,recorded_at,status,created_by_user_id)
+               VALUES(?,?,?,?,?,'UNIT',?,?,'RECORDED',?)""",
+            (foreign_measurement, f.contribution_other_project, self.foreign_input,
+             f.measurement_method_version, "4.0000", NOW, NOW, self.foreign_user),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO contribution_input_values
+               (contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code)
+               VALUES(?,?,?,'UNIT','QUANTITY',NULL)""",
+            (foreign_input_value, self.foreign_input, "3.0000"),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO contributions
+               (contribution_id,project_id,project_participant_id,contribution_type_id,
+                recognized_at,status,created_at,supersedes_contribution_id)
+               VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
+            (foreign_contribution, f.contribution_other_project,
+             self.foreign_participant, f.contribution_type, NOW, NOW),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO contributions
+               (contribution_id,project_id,project_participant_id,contribution_type_id,
+                recognized_at,status,created_at,supersedes_contribution_id)
+               VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
+            (own_contribution, PROJECT_ID, f.owner_pp,
+             f.contribution_type, NOW, NOW),
+        )
+        f.contribution_db.execute(
+            """INSERT INTO contribution_valuations
+               (contribution_valuation_id,contribution_id,amount,currency_or_unit,
+                valuation_basis,valued_at,agreement_version_id,created_by_user_id,
+                status,supersedes_valuation_id)
+               VALUES(?,?,?,'EUR','Foreign valuation',?,NULL,?,'ACTIVE',NULL)""",
+            (foreign_valuation, foreign_contribution, "50.00", NOW, self.foreign_user),
+        )
+        f.contribution_db.commit()
+
+        before = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in (
+                "verification_records", "acceptances", "measurement_records",
+                "contribution_input_values", "contributions", "contribution_valuations",
+                "contribution_ledger_entries", "audit_events",
+            )
+        }
+        async with f.client() as client:
+            calls = (
+                ("contribution_input.verify", {
+                    "contribution_input_id": uuid_text(f.owner_input),
+                    "result": "VERIFIED",
+                    "supersedes_record_id": uuid_text(foreign_verification),
+                }),
+                ("acceptance.decide", {
+                    "contribution_input_id": uuid_text(f.owner_input),
+                    "decision": "ACCEPTED",
+                    "supersedes_record_id": uuid_text(foreign_acceptance),
+                }),
+                ("measurement.record", {
+                    "contribution_input_id": uuid_text(f.process_input),
+                    "method_version_id": uuid_text(f.measurement_method_version),
+                    "measured_value": "8.0000", "unit": "UNIT", "measured_at": NOW,
+                    "supersedes_measurement_record_id": uuid_text(foreign_measurement),
+                }),
+                ("contribution.recognize", {
+                    "sources": [{
+                        "contribution_input_id": uuid_text(f.owner_input),
+                        "contribution_input_value_id": uuid_text(f.owner_input_value),
+                        "allocated_value": "2.0000", "unit": "UNIT",
+                        "source_role": "PRIMARY",
+                    }],
+                    "supersedes_contribution_id": uuid_text(foreign_contribution),
+                }),
+                ("contribution.recognize", {
+                    "sources": [{
+                        "contribution_input_id": uuid_text(f.owner_input),
+                        "contribution_input_value_id": uuid_text(foreign_input_value),
+                        "allocated_value": "1.0000", "unit": "UNIT",
+                        "source_role": "PRIMARY",
+                    }],
+                }),
+                ("valuation.create", {
+                    "contribution_id": uuid_text(own_contribution),
+                    "amount": "75.00", "currency_or_unit": "EUR",
+                    "valuation_basis": "Must not supersede foreign valuation",
+                    "supersedes_valuation_id": uuid_text(foreign_valuation),
+                }),
+            )
+            for operation, payload in calls:
+                result = await f.call(client, operation, payload)
+                self.assertTrue(result.is_error, operation)
+
+        after = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in before
+        }
+        self.assertEqual(after, before)
+
+    async def test_project_decision_rejects_foreign_participant_over_authenticated_mcp(self):
+        f = self.fixture
+        f.contribution_grants.add("project.decision.create")
+        decision_id = uid(415)
+        before = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("project_decisions", "project_decision_participants", "audit_events")
+        }
+        definition = f.project_decision_app.command_registry.get("project.decision.create")
+        handler_spy = mock.Mock(wraps=definition.handler)
+        object.__setattr__(definition, "handler", handler_spy)
+
+        async with f.client() as client:
+            result = await f.call(client, "project.decision.create", {
+                "decision_id": uuid_text(decision_id),
+                "title": "Cross-project participant must be rejected",
+                "decision_text": "Project A cannot include a Project B participant",
+                "rationale": None,
+                "participants": [
+                    uuid_text(f.contribution_actor_pp),
+                    uuid_text(self.foreign_participant),
+                ],
+            })
+            self.assertTrue(result.is_error)
+
+        handler_spy.assert_called_once()
+        after = {
+            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in before
+        }
+        self.assertEqual(after, before)
+        self.assertEqual(
+            f.contribution_db.execute(
+                "SELECT COUNT(*) FROM project_decisions WHERE project_decision_id=?",
+                (decision_id,),
+            ).fetchone()[0],
+            0,
+        )
 
     async def test_all_14_client_callable_mcp_commands_deny_before_handlers_without_grants(self):
         f = self.fixture

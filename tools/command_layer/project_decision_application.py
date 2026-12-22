@@ -292,7 +292,7 @@ def read_project_decisions(repo, actor, project_id, filters):
         })
     return ReadModel({"items": tuple({
         "id": row[0], "title": row[1], "decision_text": row[2],
-        "rationale": row[3], "recorded_by_user_id": row[4],
+        "rationale": row[3],
         "recorded_at": row[5], "status": row[6],
         "supersedes_decision_id": row[7],
         "participants": tuple(by_decision.get(row[0], ())),

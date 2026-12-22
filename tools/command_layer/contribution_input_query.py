@@ -30,7 +30,7 @@ def _read_inputs(repositories, project_id, *, actor_user_id=None):
         "id": _uuid_hex(row[0]), "project_participant_id": _uuid_hex(row[1]),
         "contribution_type_id": _uuid_hex(row[2]), "input_kind": row[3],
         "description": row[4], "occurred_at": row[5], "submitted_at": row[6],
-        "submitted_by_user_id": _uuid_hex(row[7]), "status": row[8],
+        "status": row[8],
         "values": tuple(values_by_input.get(row[0], ())),
         "evidence": tuple(evidence_by_input.get(row[0], ())),
     } for row in rows)})

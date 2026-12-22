@@ -642,14 +642,127 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "review.list_project", "measurement.list_project",
                 "contribution.list_project", "ledger.list_own",
                 "ledger.list_project", "ledger.balance_own", "ledger.balance_project",
+                "project.decision.list",
             ):
                 result = await self.call(client, operation, query=True)
                 self.assertFalse(result.is_error, f"{operation}: {result.content}")
                 visible = str(result.structured_content)
-                for private_field in ("actor_user_id", "recorded_by_user_id", "reviewer_user_id",
-                                      "storage_key", "uri_or_storage_key", "checksum",
-                                      "parameters_json", "audit_event_id", "permission_code"):
+                core_result = self.unified_application.query_endpoint.handle(
+                    QueryRequest(operation, PROJECT_ID, {}),
+                    ActorContext(ACTOR_ID),
+                )
+                core_visible = str(core_result.data)
+                expected_root_fields = {
+                    "contribution_input.list_own": {"items"},
+                    "contribution_input.list_project": {"items"},
+                    "review.list_project": {"verification_records", "acceptances"},
+                    "measurement.list_project": {"items"},
+                    "contribution.list_project": {"items"},
+                    "ledger.list_own": {"entries"},
+                    "ledger.list_project": {"entries"},
+                    "ledger.balance_own": {"balances"},
+                    "ledger.balance_project": {"balances"},
+                    "project.decision.list": {"items"},
+                }
+                self.assertEqual(
+                    set(core_result.data), expected_root_fields[operation],
+                    f"{operation} Core root allowlist",
+                )
+                if operation in {"contribution_input.list_own", "contribution_input.list_project"}:
+                    for item in core_result.data["items"]:
+                        self.assertEqual(set(item), {
+                            "id", "project_participant_id", "contribution_type_id",
+                            "input_kind", "description", "occurred_at", "submitted_at",
+                            "status", "values", "evidence",
+                        })
+                        for value in item["values"]:
+                            self.assertEqual(set(value), {
+                                "id", "value", "unit", "value_role", "currency_code",
+                            })
+                        for evidence in item["evidence"]:
+                            self.assertEqual(set(evidence), {
+                                "id", "evidence_type", "filename", "mime_type",
+                                "size_bytes", "description", "created_at",
+                            })
+                elif operation == "review.list_project":
+                    for item in core_result.data["verification_records"]:
+                        self.assertEqual(set(item), {
+                            "id", "contribution_input_id", "status",
+                            "reviewer_participant_id", "occurred_at",
+                            "supersedes_id", "result",
+                        })
+                    for item in core_result.data["acceptances"]:
+                        self.assertEqual(set(item), {
+                            "id", "contribution_input_id", "status",
+                            "reviewer_participant_id", "occurred_at",
+                            "supersedes_id", "decision",
+                        })
+                elif operation == "measurement.list_project":
+                    for item in core_result.data["items"]:
+                        self.assertEqual(set(item), {
+                            "id", "contribution_input_id", "method_version_id",
+                            "measured_value", "unit", "measured_at", "recorded_at",
+                            "status", "supersedes_id",
+                        })
+                elif operation == "contribution.list_project":
+                    for item in core_result.data["items"]:
+                        self.assertEqual(set(item), {
+                            "id", "project_participant_id", "contribution_type_id",
+                            "recognized_at", "status", "created_at", "supersedes_id",
+                            "sources", "valuations",
+                        })
+                        for source in item["sources"]:
+                            self.assertEqual(set(source), {
+                                "contribution_input_id", "contribution_input_value_id",
+                                "allocated_value", "unit", "source_role",
+                                "shared_result_allocation_line_id",
+                            })
+                        for valuation in item["valuations"]:
+                            self.assertEqual(set(valuation), {
+                                "id", "amount", "currency_or_unit", "valuation_basis",
+                                "valued_at", "agreement_version_id", "status", "supersedes_id",
+                            })
+                elif operation in {"ledger.list_own", "ledger.list_project"}:
+                    for entry in core_result.data["entries"]:
+                        self.assertEqual(set(entry), {
+                            "id", "project_participant_id", "contribution_id",
+                            "entry_type", "balance_type_code", "balance_type_name",
+                            "quantity", "unit", "amount", "currency", "occurred_at",
+                            "recorded_at", "source_reference", "reason",
+                        })
+                elif operation in {"ledger.balance_own", "ledger.balance_project"}:
+                    for balance in core_result.data["balances"]:
+                        self.assertEqual(set(balance), {
+                            "project_participant_id", "balance_type_code",
+                            "balance_type_name", "value_kind", "unit_or_currency", "total",
+                        })
+                for private_field in (
+                    "actor_user_id", "recorded_by_user_id", "reviewer_user_id",
+                    "created_by_user_id", "submitted_by_user_id", "storage_key",
+                    "uri_or_storage_key", "checksum", "parameters_json", "comment",
+                    "audit_event_id", "permission_code",
+                ):
                     self.assertNotIn(private_field, visible, operation)
+                    self.assertNotIn(private_field, core_visible, f"{operation} Core read model")
+
+            economic = await self.call(client, "contribution.list_project", query=True)
+            self.assertFalse(economic.is_error, economic.content)
+            self.assertTrue(economic.structured_content["items"])
+            self.assertTrue(economic.structured_content["items"][0]["valuations"])
+            ledger = await self.call(client, "ledger.list_project", query=True)
+            self.assertFalse(ledger.is_error, ledger.content)
+            self.assertTrue(ledger.structured_content["entries"])
+            for entry in ledger.structured_content["entries"]:
+                self.assertIn("balance_type_code", entry)
+                self.assertNotIn("actor_user_id", entry)
+                self.assertNotIn("storage_key", entry)
+                self.assertNotIn("audit_event_id", entry)
+            balances = await self.call(client, "ledger.balance_project", query=True)
+            self.assertFalse(balances.is_error, balances.content)
+            for balance in balances.structured_content["balances"]:
+                self.assertIn("balance_type_code", balance)
+                self.assertIn("total", balance)
+                self.assertNotIn("permission_code", balance)
 
             agreement_id, party_one, party_two, version_id = uid(200), uid(201), uid(202), uid(203)
             result = await self.call(client, "agreement.create", {
@@ -699,6 +812,28 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             decision = listed_decisions.structured_content["items"][0]
             self.assertNotIn("recorded_by_user_id", decision)
             self.assertEqual(decision["id"], uuid_text(decision_id))
+            core_decisions = self.unified_application.query_endpoint.handle(
+                QueryRequest("project.decision.list", PROJECT_ID, {}),
+                ActorContext(ACTOR_ID),
+            )
+            self.assertEqual(len(core_decisions.data["items"]), 1)
+            self.assertNotIn(
+                "recorded_by_user_id", core_decisions.data["items"][0],
+            )
+            self.assertEqual(
+                set(core_decisions.data["items"][0]),
+                {
+                    "id", "title", "decision_text", "rationale", "recorded_at",
+                    "status", "supersedes_decision_id", "participants",
+                },
+            )
+            self.assertEqual(
+                set(core_decisions.data["items"][0]["participants"][0]),
+                {
+                    "participant_row_id", "project_participant_id",
+                    "participation_role", "acknowledgement_status", "acknowledged_at",
+                },
+            )
 
     async def test_measurement_verification_acceptance_process_runs_entirely_through_mcp(self):
         self.contribution_grants.update({
@@ -749,6 +884,43 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(ready.structured_content["recognition_ready"])
             self.assertEqual(len(ready.structured_content["measurement_history"]), 1)
             self.assertEqual(len(ready.structured_content["review_history"]), 2)
+            core_ready = self.unified_application.query_endpoint.handle(
+                QueryRequest(
+                    "contribution_input.review_process", PROJECT_ID,
+                    {"contribution_input_id": self.process_input},
+                ),
+                ActorContext(ACTOR_ID),
+            )
+            self.assertEqual(
+                set(core_ready.data),
+                {
+                    "contribution_input_id", "input_status",
+                    "agreement_contribution_rule_id", "measurement_required",
+                    "acceptance_required", "required_method_version_id",
+                    "current_measurement_record_id", "current_verification_record_id",
+                    "current_verification_result", "current_acceptance_id",
+                    "current_acceptance_decision", "measurement_ready",
+                    "verification_ready", "acceptance_ready", "recognition_ready",
+                    "process_state", "next_action", "measurement_history", "review_history",
+                },
+            )
+            for item in core_ready.data["measurement_history"]:
+                self.assertEqual(set(item), {
+                    "measurement_record_id", "method_version_id", "measured_value",
+                    "unit", "measured_at", "recorded_at", "status",
+                    "supersedes_measurement_record_id",
+                })
+            for item in core_ready.data["review_history"]:
+                self.assertEqual(set(item), {
+                    "record_kind", "record_id", "result", "status",
+                    "recorded_at", "supersedes_record_id",
+                })
+            for private_field in (
+                "actor_user_id", "reviewer_user_id", "created_by_user_id",
+                "submitted_by_user_id", "comment", "parameters_json",
+                "storage_key", "permission_code", "audit_event_id",
+            ):
+                self.assertNotIn(private_field, str(core_ready.data), "review_process Core read model")
         self.assertEqual(self.contribution_db.execute(
             "SELECT status,method_version_id,measured_value FROM measurement_records WHERE measurement_record_id=?",
             (uuid.UUID(measurement_id).bytes,),

@@ -31,6 +31,7 @@ from tools.mcp_server.operation_dto_contracts import (
     InputValueReadDTO,
     EvidenceReadDTO,
     ReviewRecordReadDTO,
+    ReviewProcessHistoryItem,
     MeasurementReadDTO,
     ContributionReadDTO,
     ContributionSourceReadDTO,
@@ -239,6 +240,14 @@ def _query_output(operation: str, result):
         fields = {"ok": True, "items": items}
     elif operation == "contribution_input.review_process":
         fields = _pick(OPERATION_DTO_CONTRACTS[operation][1], data)
+        fields["measurement_history"] = [
+            _pick(ReviewProcessHistoryItem, item)
+            for item in data.get("measurement_history", [])
+        ]
+        fields["review_history"] = [
+            _pick(ReviewProcessHistoryItem, item)
+            for item in data.get("review_history", [])
+        ]
     elif operation == "review.list_project":
         fields = {
             "ok": True,

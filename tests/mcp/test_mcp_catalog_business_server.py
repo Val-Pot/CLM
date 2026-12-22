@@ -119,8 +119,15 @@ class FakeQueryEndpoint:
         if not isinstance(request, QueryRequest):
             raise AssertionError("QueryRequest required")
         name = request.query_name
+        private = {
+            "storage_key": "PRIVATE_STORAGE_SENTINEL",
+            "permission_code": "PRIVATE_PERMISSION_SENTINEL",
+            "internal_acl_snapshot": {"permission_code": "NESTED_PRIVATE_PERMISSION_SENTINEL"},
+        }
         if name == "contribution_input.review_process":
             return ReadModel({
+                **private,
+                "internal_actor_user_id": ALICE_ID,
                 "contribution_input_id": INPUT_ID, "input_status": "SUBMITTED",
                 "agreement_contribution_rule_id": DECISION_ID, "measurement_required": True,
                 "acceptance_required": True, "required_method_version_id": PARTICIPANT_ID,
@@ -129,26 +136,124 @@ class FakeQueryEndpoint:
                 "current_acceptance_decision": None, "measurement_ready": False,
                 "verification_ready": False, "acceptance_ready": False, "recognition_ready": False,
                 "process_state": "MEASUREMENT_REQUIRED", "next_action": "measurement.record",
-                "measurement_history": (), "review_history": (),
+                "measurement_history": ({
+                    "measurement_record_id": DECISION_ID, "method_version_id": PARTICIPANT_ID,
+                    "measured_value": "2.5000", "unit": "UNIT", "measured_at": "2026-12-21T09:00:00.000000Z",
+                    "recorded_at": "2026-12-21T09:00:00.000000Z", "status": "RECORDED",
+                    "supersedes_measurement_record_id": None, **private,
+                },),
+                "review_history": ({
+                    "record_kind": "VERIFICATION", "record_id": DECISION_ID, "result": "VERIFIED",
+                    "status": "CURRENT", "recorded_at": "2026-12-21T09:00:00.000000Z",
+                    "supersedes_record_id": None, **private,
+                },),
             })
-        if name in {"contribution_input.list_own", "contribution_input.list_project",
-                    "measurement.list_project", "contribution.list_project",
-                    "ledger.list_own", "ledger.list_project",
-                    "ledger.balance_own", "ledger.balance_project"}:
-            key = "balances" if name.startswith("ledger.balance") else (
-                "entries" if name.startswith("ledger.list") else "items"
-            )
-            return ReadModel({key: ()})
+        if name in {"contribution_input.list_own", "contribution_input.list_project"}:
+            return ReadModel({
+                "internal_actor_user_id": ALICE_ID, **private,
+                "items": ({
+                    "id": INPUT_ID, "project_participant_id": PARTICIPANT_ID,
+                    "contribution_type_id": CONTRIBUTION_TYPE_ID, "input_kind": "WORK",
+                    "description": "Fixture input", "occurred_at": None,
+                    "submitted_at": "2026-12-21T09:00:00.000000Z", "status": "SUBMITTED",
+                    **private,
+                    "values": ({
+                        "id": DECISION_ID, "value": "1.0000", "unit": "UNIT",
+                        "value_role": "QUANTITY", "currency_code": None, **private,
+                    },),
+                    "evidence": ({
+                        "id": PARTICIPANT_ROW_ID, "evidence_type": "DOCUMENT",
+                        "filename": "fixture.pdf", "mime_type": "application/pdf",
+                        "size_bytes": 64, "description": None,
+                        "created_at": "2026-12-21T09:00:00.000000Z", **private,
+                    },),
+                },),
+            })
         if name == "review.list_project":
-            return ReadModel({"verification_records": (), "acceptances": ()})
+            return ReadModel({
+                "internal_actor_user_id": ALICE_ID, **private,
+                "verification_records": ({
+                    "id": DECISION_ID, "contribution_input_id": INPUT_ID,
+                    "status": "CURRENT", "reviewer_participant_id": PARTICIPANT_ID,
+                    "reviewer_user_id": ALICE_ID, "occurred_at": "2026-12-21T09:00:00.000000Z",
+                    "comment": "Fixture review", "supersedes_id": None,
+                    "result": "VERIFIED", **private,
+                },),
+                "acceptances": ({
+                    "id": PARTICIPANT_ROW_ID, "contribution_input_id": INPUT_ID,
+                    "status": "CURRENT", "reviewer_participant_id": PARTICIPANT_ID,
+                    "reviewer_user_id": ALICE_ID, "occurred_at": "2026-12-21T09:00:00.000000Z",
+                    "comment": "Fixture acceptance", "supersedes_id": None,
+                    "decision": "ACCEPTED", "parameters_json": "{\"private\":true}", **private,
+                },),
+            })
+        if name == "measurement.list_project":
+            return ReadModel({
+                "internal_actor_user_id": ALICE_ID, **private,
+                "items": ({
+                    "id": DECISION_ID, "contribution_input_id": INPUT_ID,
+                    "method_version_id": PARTICIPANT_ID, "measured_value": "1.0000",
+                    "unit": "UNIT", "measured_at": "2026-12-21T09:00:00.000000Z",
+                    "recorded_at": "2026-12-21T09:00:00.000000Z", "status": "RECORDED",
+                    "created_by_user_id": ALICE_ID, "supersedes_id": None, **private,
+                },),
+            })
+        if name == "contribution.list_project":
+            return ReadModel({
+                "internal_actor_user_id": ALICE_ID, **private,
+                "items": ({
+                    "id": DECISION_ID, "project_participant_id": PARTICIPANT_ID,
+                    "contribution_type_id": CONTRIBUTION_TYPE_ID,
+                    "recognized_at": "2026-12-21T09:00:00.000000Z",
+                    "status": "ACTIVE", "created_at": "2026-12-21T09:00:00.000000Z",
+                    "supersedes_id": None, **private,
+                    "sources": ({
+                        "contribution_input_id": INPUT_ID, "contribution_input_value_id": PARTICIPANT_ROW_ID,
+                        "allocated_value": "1.0000", "unit": "UNIT", "source_role": "PRIMARY",
+                        "shared_result_allocation_line_id": None, **private,
+                    },),
+                    "valuations": ({
+                        "id": PARTICIPANT_ROW_ID, "amount": "10.00", "currency_or_unit": "EUR",
+                        "valuation_basis": "Fixture basis", "valued_at": "2026-12-21T09:00:00.000000Z",
+                        "agreement_version_id": None, "created_by_user_id": ALICE_ID,
+                        "status": "ACTIVE", "supersedes_id": None, **private,
+                    },),
+                },),
+            })
+        if name in {"ledger.list_own", "ledger.list_project"}:
+            return ReadModel({
+                "internal_actor_user_id": ALICE_ID, **private,
+                "entries": ({
+                    "id": DECISION_ID, "project_participant_id": PARTICIPANT_ID,
+                    "contribution_id": INPUT_ID, "entry_type": "EARNED",
+                    "balance_type_code": "LABOR", "balance_type_name": "Labor",
+                    "quantity": "1.0000", "unit": "UNIT", "amount": None, "currency": None,
+                    "occurred_at": "2026-12-21T09:00:00.000000Z",
+                    "recorded_at": "2026-12-21T09:00:00.000000Z",
+                    "source_reference": None, "reason": None,
+                    "actor_user_id": ALICE_ID, **private,
+                },),
+            })
+        if name in {"ledger.balance_own", "ledger.balance_project"}:
+            return ReadModel({
+                "internal_actor_user_id": ALICE_ID, **private,
+                "balances": ({
+                    "project_participant_id": PARTICIPANT_ID, "balance_type_code": "LABOR",
+                    "balance_type_name": "Labor", "value_kind": "QUANTITY",
+                    "unit_or_currency": "UNIT", "total": "1.0000", **private,
+                },),
+            })
         if name == "project.decision.list":
             return ReadModel({
+                "internal_actor_user_id": ALICE_ID, **private,
                 "items": ({
                     "id": DECISION_ID,
                     "title": "Fixture decision",
                     "decision_text": "A bounded test decision",
                     "rationale": None,
                     "recorded_by_user_id": ALICE_ID,
+                    "storage_key": "NESTED_PRIVATE_STORAGE_SENTINEL",
+                    "internal_acl_snapshot": {"permission_code": "NESTED_PRIVATE_PERMISSION_SENTINEL"},
                     "recorded_at": "2026-12-21T09:00:00.000000Z",
                     "status": "RECORDED",
                     "supersedes_decision_id": None,
@@ -158,10 +263,12 @@ class FakeQueryEndpoint:
                         "participation_role": "AUTHOR",
                         "acknowledgement_status": "PENDING",
                         "acknowledged_at": None,
+                        **private,
                     },),
                 },),
             })
         raise AssertionError(f"unexpected query {name}")
+
 
 
 class FakeCommandRegistry:
@@ -360,6 +467,68 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                 recorded = [call for call, actor in self.query_endpoints[surface].calls
                             if call.query_name == operation and actor == ActorContext(ALICE_ID)]
             self.assertEqual(len(recorded), 1, operation)
+
+    async def test_every_query_route_projects_only_approved_public_fields(self):
+        query_names = [
+            name for name, endpoint in OPERATION_ENDPOINTS.items()
+            if endpoint == "QueryEndpoint"
+        ]
+        async with self.app.router.lifespan_context(self.app):
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=self.app),
+                base_url="http://127.0.0.1:8765",
+                headers={"Authorization": "Bearer alice"},
+            ) as http_client:
+                transport = streamable_http_client(
+                    "http://127.0.0.1:8765/mcp", http_client=http_client,
+                )
+                async with Client(transport) as client:
+                    for operation in query_names:
+                        filters = (
+                            {"contribution_input_id": str(uuid.UUID(bytes=INPUT_ID))}
+                            if operation == "contribution_input.review_process" else {}
+                        )
+                        result = await client.call_tool(
+                            "clm." + operation,
+                            {"project_id": PROJECT_ID, "filters": filters},
+                        )
+                        self.assertFalse(result.is_error, operation)
+                        data = result.structured_content
+                        if operation in {"contribution_input.list_own", "contribution_input.list_project"}:
+                            self.assertTrue(data["items"], operation)
+                            self.assertTrue(data["items"][0]["values"], operation)
+                            self.assertTrue(data["items"][0]["evidence"], operation)
+                        elif operation == "contribution_input.review_process":
+                            self.assertTrue(data["measurement_history"], operation)
+                            self.assertTrue(data["review_history"], operation)
+                        elif operation == "review.list_project":
+                            self.assertTrue(data["verification_records"], operation)
+                            self.assertTrue(data["acceptances"], operation)
+                        elif operation in {"measurement.list_project", "contribution.list_project"}:
+                            self.assertTrue(data["items"], operation)
+                            if operation == "contribution.list_project":
+                                self.assertTrue(data["items"][0]["sources"], operation)
+                                self.assertTrue(data["items"][0]["valuations"], operation)
+                        elif operation in {"ledger.list_own", "ledger.list_project"}:
+                            self.assertTrue(data["entries"], operation)
+                        elif operation in {"ledger.balance_own", "ledger.balance_project"}:
+                            self.assertTrue(data["balances"], operation)
+                        elif operation == "project.decision.list":
+                            self.assertTrue(data["items"], operation)
+                            self.assertTrue(data["items"][0]["participants"], operation)
+                        rendered = str(data)
+                        for sentinel in (
+                            "internal_actor_user_id", "actor_user_id",
+                            "reviewer_user_id", "created_by_user_id",
+                            "recorded_by_user_id", "storage_key",
+                            "permission_code", "parameters_json",
+                            "internal_acl_snapshot", "PRIVATE_STORAGE_SENTINEL",
+                            "PRIVATE_PERMISSION_SENTINEL",
+                            "NESTED_PRIVATE_STORAGE_SENTINEL",
+                            "NESTED_PRIVATE_PERMISSION_SENTINEL",
+                        ):
+                            self.assertNotIn(sentinel, rendered, operation)
+        self.assertEqual(len(query_names), 11)
 
     async def test_client_cannot_override_actor_or_add_query_filters(self):
         async with self.app.router.lifespan_context(self.app):

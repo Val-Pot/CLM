@@ -218,11 +218,15 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.assertEqual(len(result.data["verification_records"]), 1)
         self.assertEqual(result.data["verification_records"][0]["result"], "VERIFIED")
         self.assertEqual(result.data["acceptances"][0]["decision"], "ACCEPTED")
+        for item in (*result.data["verification_records"], *result.data["acceptances"]):
+            for private_field in ("reviewer_user_id", "comment", "parameters_json"):
+                self.assertNotIn(private_field, item)
 
     def test_measurement_query_returns_project_measurements(self):
         result = read_project_measurements(self.repo, None, self.project, {})
         self.assertEqual(len(result.data["items"]), 1)
         self.assertEqual(result.data["items"][0]["measured_value"], "3.5")
+        self.assertNotIn("created_by_user_id", result.data["items"][0])
 
     def test_contribution_query_returns_sources_and_valuation_history(self):
         result = read_project_contributions(self.repo, None, self.project, {})
@@ -230,6 +234,7 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.assertEqual(item["id"], self.contribution_id.hex())
         self.assertEqual(item["sources"][0]["source_role"], "LABOR")
         self.assertEqual(item["valuations"][0]["amount"], "100")
+        self.assertNotIn("created_by_user_id", item["valuations"][0])
 
     def test_own_ledger_query_is_scoped_to_active_actor_participation(self):
         class Actor:
