@@ -5,6 +5,8 @@ on:
     branches: [physical/mysql-design, ci/python-command-layer-harness]
     paths:
       - 'tools/command_layer/**'
+      - 'tests/contribution_review_command_contract_test.py'
+      - 'tests/contribution_process_application_e2e_test.py'
       - 'tests/command_layer/**'
       - 'tests/measurement_lifecycle_e2e_test.py'
       - 'tests/evidence_measurement_composition_e2e_test.py'
@@ -56,6 +58,8 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.evidence_measurement_composition_e2e_test tests.domain_ports_runtime_contract_test -v
       - name: Validate MeasurementRecord lifecycle application E2E
         run: PYTHONPATH=. python -m unittest tests.measurement_lifecycle_e2e_test -v
+      - name: Validate integrated Measurement, Verification and Acceptance process
+        run: PYTHONPATH=. python -m unittest tests.contribution_review_command_contract_test tests.contribution_process_application_e2e_test -v
       - name: Validate server-side Evidence upload capabilities
         run: PYTHONPATH=. python -m unittest tests.mcp.test_upload_capability -v
       - name: Validate production MCP economic ACL deny-by-default E2E
