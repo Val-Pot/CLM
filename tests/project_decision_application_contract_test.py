@@ -409,8 +409,9 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
             "WHERE project_decision_id=? AND project_participant_id=?",
             (first_decision, self.actor_pp),
         ).fetchone()[0]
-        # The schema's composite FKs independently validate Project and participant row,
-        # but do not require response.decision_id to be the decision owning that row.
+        # Bypass the write-time scope trigger to exercise the defensive command check
+        # against an already-corrupt persisted response. Composite FKs remain enabled.
+        self.db.execute("DROP TRIGGER trg_project_decision_response_scope_insert")
         self.db.execute(
             """INSERT INTO project_decision_participant_responses
                (response_id,project_id,project_decision_id,project_decision_participant_id,
