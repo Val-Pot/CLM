@@ -54,6 +54,43 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         self.assertEqual(mapped.intersection(CONTRACT_QUERY_OPERATIONS), queries)
         self.assertTrue(mapped.issubset(commands | queries))
 
+
+    def test_onboarding_lifecycle_uses_existing_approved_party_and_project_permissions(self):
+        expected = {
+            "onboarding.case.create": "agreement.create",
+            "onboarding.candidate.link_user": "agreement.edit_draft",
+            "onboarding.case.link_agreement": "agreement.edit_draft",
+            "onboarding.case.submit_version": "agreement.edit_draft",
+            "onboarding.case.activate": "agreement.version.publish",
+            "onboarding.case.withdraw": "agreement.version.confirm",
+            "onboarding.case.expire": "agreement.edit_draft",
+            "onboarding.case.reject": "agreement.edit_draft",
+            "onboarding.case.cancel": "agreement.edit_draft",
+            "onboarding.case.request_termination": "agreement.version.confirm",
+            "onboarding.case.confirm_termination": "agreement.version.confirm",
+            "onboarding.case.closeout": "agreement.close",
+        }
+        for operation, permission_code in expected.items():
+            with self.subTest(operation=operation):
+                self.assertEqual(
+                    self.policy["command_permissions"][operation]["permission_code"],
+                    permission_code,
+                )
+        party_permissions = {
+            "onboarding.case.withdraw",
+            "onboarding.case.request_termination",
+            "onboarding.case.confirm_termination",
+        }
+        for operation in party_permissions:
+            self.assertEqual(
+                set(self.policy["command_permissions"][operation]["roles"]),
+                {"FOUNDER", "CONTRIBUTOR"},
+            )
+        self.assertEqual(
+            set(self.policy["command_permissions"]["onboarding.case.closeout"]["roles"]),
+            {"FOUNDER"},
+        )
+
     def test_all_four_economic_queries_have_party_scoped_visibility(self):
         expected = {
             "contract.agreement.summary",
