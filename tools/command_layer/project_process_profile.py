@@ -79,12 +79,8 @@ class ReassignContributionInputProcessProfile:
 
 def read_project_process_profiles(repository, actor, project_id, filters):
     if filters: raise CommandError("INVALID_REQUEST", "process profile list does not accept filters")
-    versions = repository.fetch_all("""SELECT project_process_profile_version_id,version_no,profile_code,
-        specification_revision,profile_config_json,valid_from,created_by_user_id,created_at,reason
-        FROM project_process_profile_versions WHERE project_id=? ORDER BY version_no DESC""", (project_id,))
-    history = repository.fetch_all("""SELECT contribution_input_profile_assignment_id,contribution_input_id,
-        project_process_profile_version_id,valid_from,valid_to,assigned_by_user_id,reason
-        FROM contribution_input_profile_assignments WHERE project_id=? ORDER BY contribution_input_id,valid_from""", (project_id,))
+    versions = repository.contribution_inputs.list_process_profile_versions(project_id)
+    history = repository.contribution_inputs.list_process_profile_assignments(project_id)
     return ReadModel({"project_id": project_id, "versions": tuple({"id": r[0], "version_no": r[1],
         "profile_code": r[2], "specification_revision": r[3], "profile_config": json.loads(r[4]),
         "valid_from": r[5], "created_by_user_id": r[6], "created_at": r[7], "reason": r[8]} for r in versions),
