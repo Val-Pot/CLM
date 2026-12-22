@@ -1177,6 +1177,19 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                  AND ci.project_participant_id=wl.project_participant_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
                JOIN agreements a ON a.project_id=wi.project_id AND a.agreement_id=av.agreement_id
+               AND EXISTS (SELECT 1 FROM agreement_contribution_rules source_rule
+                            WHERE source_rule.agreement_version_id=av.agreement_version_id
+                              AND source_rule.contribution_type_id=ci.contribution_type_id
+                              AND source_rule.agreement_contribution_rule_id=COALESCE(
+                                ci.agreement_contribution_rule_id,
+                                (SELECT ra.agreement_contribution_rule_id
+                                   FROM contribution_input_rule_assignments ra
+                                  WHERE ra.project_id=ci.project_id
+                                    AND ra.contribution_input_id=ci.contribution_input_id
+                                    AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                                      WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                                  ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
+                              ))
                WHERE wl.project_id=? AND wl.contribution_input_id=?
                  AND av.agreement_id=? AND av.status='PUBLISHED' LIMIT 1""",
             (project_id, input_id, agreement_id),
