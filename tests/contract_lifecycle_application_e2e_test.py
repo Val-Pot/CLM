@@ -837,6 +837,69 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                 ActorContext(reviewer_user),
             )
 
+    def test_obligation_creation_rejects_accepted_review_with_foreign_actor(self):
+        self.grants[self.founder_user].update({
+            WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_VERIFY, WORK_ACCEPT,
+            WORK_RECOGNIZE, OBLIGATION_CREATE,
+        })
+        self.grants[self.executor_user].add(WORK_LOG_RECORD)
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "work_item_id": self.work_item, "title": "Review provenance",
+            "description": "Compensation source isolation",
+        })
+        self.executor(WORK_LOG_RECORD, {
+            "agreement_id": self.agreement, "work_item_id": self.work_item,
+            "work_log_id": uid(768), "contribution_input_id": self.inputs[0],
+            "started_at": NOW, "ended_at": NOW, "quantity": "1.00",
+            "unit": "DELIVERABLE", "description": "Accepted deliverable",
+        })
+        self.founder(WORK_VERIFY, {
+            "agreement_id": self.agreement, "contribution_input_id": self.inputs[0],
+            "comment": "Verified",
+        })
+        self.founder(WORK_ACCEPT, {
+            "agreement_id": self.agreement, "contribution_input_id": self.inputs[0],
+            "comment": "Accepted",
+        })
+        self.founder(WORK_RECOGNIZE, {
+            "agreement_id": self.agreement,
+            "sources": [{"contribution_input_id": self.inputs[0], "source_role": "DELIVERABLE"}],
+        })
+        self.founder(WORK_ITEM_COMPLETE, {
+            "agreement_id": self.agreement, "work_item_id": self.work_item,
+        })
+
+        foreign_project, foreign_participant = uid(769), uid(770)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project,self.workspace,"Foreign Review Project",NOW),
+        )
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at,left_at)
+               VALUES(?,?,?,'ACTIVE',?,NULL)""",
+            (foreign_participant,foreign_project,self.founder_user,NOW),
+        )
+        self.db.execute(
+            "UPDATE acceptances SET decided_by_participant_id=? WHERE contribution_input_id=?",
+            (foreign_participant,self.inputs[0]),
+        )
+        self.db.commit()
+
+        with self.assertRaises(CommandError):
+            self.founder(OBLIGATION_CREATE, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+                "obligation_id": uid(771), "executor_participant_id": self.executor_pp,
+                "source_contribution_input_ids": [self.inputs[0]],
+            })
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM compensation_obligations WHERE project_id=?", (self.project,),
+        ).fetchone()[0], 0)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM obligation_sources",
+        ).fetchone()[0], 0)
+
     def test_consultant_has_no_implicit_work_or_economic_access(self):
         user_id, participant_id = uid(730), uid(731)
         role_id, assignment_id = uid(732), uid(733)
