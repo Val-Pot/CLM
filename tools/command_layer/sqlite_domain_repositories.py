@@ -1807,7 +1807,10 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
             JOIN work_logs wl ON wl.project_id=ci.project_id AND wl.contribution_input_id=ci.contribution_input_id
             JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
             JOIN work_item_agreements wia ON wia.work_item_id=wi.work_item_id
-            JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id AND av.agreement_id=a.agreement_id AND av.status='PUBLISHED'
+            JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id
+              AND av.agreement_id=a.agreement_id AND av.status='PUBLISHED'
+            JOIN agreements ag ON ag.agreement_id=av.agreement_id
+              AND ag.project_id=wi.project_id AND ag.project_id=a.project_id
             WHERE a.project_id=? AND a.agreement_id=? AND a.reviewer_project_participant_id=?
               AND a.revoked_at IS NULL AND a.assigned_at<=?
             ORDER BY wi.work_item_id,a.contribution_input_id,wl.started_at""",
