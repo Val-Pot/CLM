@@ -582,7 +582,7 @@ OPERATION_ENDPOINTS = {
            "ledger.balance_project", "project.decision.list",
        }},
     **{name: "QueryEndpoint" for name in {
-        "contribution_input.list_own", "contribution_input.list_project",
+        "contribution_input.review_process", "contribution_input.list_own", "contribution_input.list_project",
         "review.list_project", "measurement.list_project", "contribution.list_project",
         "ledger.list_own", "ledger.list_project", "ledger.balance_own",
         "ledger.balance_project", "project.decision.list",
