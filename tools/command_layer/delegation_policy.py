@@ -68,6 +68,13 @@ class DelegationPolicy:
         ):
             raise ValueError("malformed transferable permission list")
         self._transferable = frozenset(transferable)
+        scoped = manifest.get("object_scoped_delegation_permissions", {})
+        if not isinstance(scoped, Mapping) or any(
+            not isinstance(code, str) or object_type != "WORK_ITEM"
+            for code, object_type in scoped.items()
+        ):
+            raise ValueError("malformed object-scoped Delegation permission map")
+        self._object_scoped_permissions = dict(scoped)
         self._known_permissions = {
             row.get("code") for row in permissions if isinstance(row, dict)
         }
@@ -99,8 +106,14 @@ class DelegationPolicy:
             raise CommandError("INVALID_REQUEST", "requested object ID is invalid")
         if request.permission_code not in self._known_permissions:
             raise CommandError("FORBIDDEN", "unknown permission cannot be delegated")
-        if request.permission_code not in self._transferable:
+        scoped_object_type = self._object_scoped_permissions.get(request.permission_code)
+        if request.permission_code not in self._transferable and scoped_object_type is None:
             raise CommandError("FORBIDDEN", "permission is not transferable")
+        if scoped_object_type is not None and (
+            request.requested_object_type != scoped_object_type
+            or request.requested_object_id is None
+        ):
+            raise CommandError("FORBIDDEN", "specialized Delegation must target exactly one permitted object")
         if self._no_self and request.delegator_user_id == request.delegate_user_id:
             raise CommandError("FORBIDDEN", "self-delegation is forbidden")
         if self._no_subdelegation and request.authority_is_delegated:
