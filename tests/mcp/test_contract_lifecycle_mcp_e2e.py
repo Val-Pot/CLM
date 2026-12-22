@@ -344,7 +344,8 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             ).fetchall())
             self.assertEqual(event_types, (
                 "CASE_CREATED", "CANDIDATE_LINKED_TO_USER", "AGREEMENT_LINKED",
-                "VERSION_SUBMITTED", "ACTIVATED_AND_HANDED_OFF",
+                "VERSION_SUBMITTED", "PARTY_ACCEPTED_VERSION",
+                "PARTY_ACCEPTED_VERSION", "ACTIVATED_AND_HANDED_OFF",
                 "TERMINATION_REQUESTED", "TERMINATION_CONFIRMED", "CLOSEOUT_COMPLETED",
             ))
 
