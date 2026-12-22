@@ -102,7 +102,8 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.db.executescript("""
         CREATE TABLE contribution_inputs (
-            contribution_input_id BLOB PRIMARY KEY, project_id BLOB NOT NULL
+            contribution_input_id BLOB PRIMARY KEY, project_id BLOB NOT NULL,
+            project_participant_id BLOB, contribution_type_id BLOB
         );
         CREATE TABLE verification_records (
             verification_record_id BLOB PRIMARY KEY, contribution_input_id BLOB,
@@ -165,7 +166,10 @@ class LifecycleReadModelTests(unittest.TestCase):
         self.user_a, self.user_b = uid(2), uid(3)
         self.participant_a, self.participant_b = uid(4), uid(5)
         self.input_id, self.contribution_id = uid(6), uid(7)
-        self.db.execute("INSERT INTO contribution_inputs VALUES(?,?)", (self.input_id,self.project))
+        self.db.execute(
+            "INSERT INTO contribution_inputs VALUES(?,?,?,?)",
+            (self.input_id,self.project,self.participant_a,uid(12)),
+        )
         self.db.execute(
             "INSERT INTO verification_records VALUES(?,?,?,?,?,?,?,?,?)",
             (uid(8),self.input_id,"VERIFIED","CURRENT",self.participant_b,

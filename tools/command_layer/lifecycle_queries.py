@@ -107,12 +107,12 @@ def read_project_contributions(repo, actor, project_id, filters):
     ids = tuple(row[0] for row in contributions)
     source_rows = repo.contributions.list_sources(project_id, ids)
     valuation_rows = repo.valuations.list_contribution_valuations(project_id, ids)
-    contribution_context = {row[0]: (row[1], row[2]) for row in contributions}
+    contribution_context = {row[0]: (row[1], row[2], row[6]) for row in contributions}
     sources_by_contribution, valuations_by_contribution = {}, {}
     for r in source_rows:
         expected_participant_type = contribution_context.get(r[1])
         if (r[8] != project_id or expected_participant_type is None
-                or (r[9], r[10]) != expected_participant_type):
+                or (r[9], r[10]) != expected_participant_type[:2]):
             raise CommandError(
                 "DOMAIN_INVARIANT",
                 "ContributionSource Input must match its Contribution Project, participant and type",
@@ -124,7 +124,7 @@ def read_project_contributions(repo, actor, project_id, filters):
             "shared_result_allocation_line_id": _hex(r[7]),
         })
     for r in valuation_rows:
-        contribution = next((row for row in contributions if row[0] == r[1]), None)
+        contribution = contribution_context.get(r[1])
         if contribution is None:
             raise CommandError("DOMAIN_INVARIANT", "Valuation Contribution is outside the requested Project")
         if r[6] is not None and r[10] != project_id:
@@ -133,7 +133,7 @@ def read_project_contributions(repo, actor, project_id, filters):
                 "ContributionValuation AgreementVersion must belong to the Contribution Project",
             )
         if r[9] is not None and (
-                r[11] != project_id or r[12] not in (r[1], contribution[6])):
+                r[11] != project_id or r[12] not in (r[1], contribution[2])):
             raise CommandError(
                 "DOMAIN_INVARIANT",
                 "ContributionValuation supersession must remain within the Contribution lineage",
