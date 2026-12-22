@@ -295,6 +295,35 @@ class ReviewCommandTests(unittest.TestCase):
         self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM acceptances").fetchone()[0], 0)
 
+    def test_acceptance_rejects_current_verification_with_foreign_project_actor(self):
+        self.dispatch("contribution_input.verify", {
+            "contribution_input_id": self.input_id, "result": "VERIFIED",
+        })
+        foreign_project, foreign_participant, foreign_user = uid(911), uid(912), uid(913)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project,self.workspace,"Foreign verification project",NOW),
+        )
+        self.db.execute("INSERT INTO users VALUES(?,?,?)",(foreign_user,"ACTIVE",NOW))
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            (foreign_participant,foreign_project,foreign_user,NOW),
+        )
+        self.db.execute("DROP TRIGGER trg_verification_records_status_only")
+        self.db.execute(
+            "UPDATE verification_records SET verified_by_participant_id=?,verified_by_user_id=? WHERE contribution_input_id=?",
+            (foreign_participant,foreign_user,self.input_id),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError) as failure:
+            self.dispatch("acceptance.decide", {
+                "contribution_input_id": self.input_id, "decision": "ACCEPTED",
+            })
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM acceptances").fetchone()[0],0)
+
     def test_payload_cannot_override_actor_or_project_fields(self):
         with self.assertRaises(CommandError) as failure:
             self.dispatch("acceptance.decide", {

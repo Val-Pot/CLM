@@ -224,6 +224,31 @@ class RecognitionValuationTests(unittest.TestCase):
         self.assertEqual(failure.exception.code, "FORBIDDEN")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contributions").fetchone()[0], 0)
 
+    def test_recognition_rejects_current_acceptance_with_foreign_project_actor(self):
+        foreign_project, foreign_participant, foreign_user = uid(901), uid(902), uid(903)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project,self.workspace,"Foreign review project",NOW),
+        )
+        self.db.execute("INSERT INTO users VALUES(?,?,?)",(foreign_user,"ACTIVE",NOW))
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            (foreign_participant,foreign_project,foreign_user,NOW),
+        )
+        self.db.execute("DROP TRIGGER trg_acceptances_status_only")
+        self.db.execute(
+            "UPDATE acceptances SET decided_by_participant_id=?,decided_by_user_id=? WHERE contribution_input_id=?",
+            (foreign_participant,foreign_user,self.input1),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError) as failure:
+            self.recognize()
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contributions").fetchone()[0],0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contribution_ledger_entries").fetchone()[0],0)
+
     def test_recognition_requires_accepted_source_when_rule_requires_acceptance(self):
         with self.assertRaises(CommandError) as failure:
             self.recognize([{
