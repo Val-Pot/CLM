@@ -12,6 +12,8 @@ from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
+    ONBOARDING_CASE_CREATE, ONBOARDING_CANDIDATE_LINK, ONBOARDING_AGREEMENT_LINK,
+    ONBOARDING_VERSION_SUBMIT, ONBOARDING_ACTIVATE,
 )
 from tools.command_layer.core import ActorContext
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
@@ -102,6 +104,8 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
         work_item = str(uuid.UUID(bytes=self.fixture.work_item))
         work_item_two = str(uuid.UUID(bytes=self.fixture.work_item_two))
         obligation = str(uuid.UUID(bytes=self.fixture.obligation))
+        onboarding_case = str(uuid.UUID(bytes=uid(700)))
+        candidate = str(uuid.UUID(bytes=uid(701)))
         async with AsyncExitStack() as stack:
             founder = await stack.enter_async_context(self.client("founder"))
             executor = await stack.enter_async_context(self.client("executor"))
@@ -131,6 +135,17 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(result.is_error, f"{name}: {result.content}")
                 return result.structured_content
 
+            await call(founder, "clm.onboarding.case.create", {
+                "onboarding_case_id": onboarding_case,
+                "candidate_id": candidate,
+                "display_label": "Executor Candidate",
+                "contact_reference": "candidate-ref-001",
+                "expires_at": None,
+            })
+            await call(founder, "clm.onboarding.candidate.link_user", {
+                "candidate_id": candidate,
+                "user_id": str(uuid.UUID(bytes=self.fixture.executor_user)),
+            })
             await call(founder, "clm.agreement.create", {
                 "agreement_id": agreement, "agreement_type": "SERVICE",
             })
@@ -165,15 +180,22 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                 "allocation_unit_or_currency": None, "allocation_value_role": None,
                 "full_allocation_required": False, "rule_parameters": {},
             })
+            await call(founder, "clm.onboarding.case.link_agreement", {
+                "onboarding_case_id": onboarding_case, "agreement_id": agreement,
+            })
+            await call(founder, "clm.onboarding.case.submit_version", {
+                "onboarding_case_id": onboarding_case, "agreement_version_id": version,
+            })
             await call(founder, "clm.agreement.confirm_version", {
                 "agreement_id": agreement, "agreement_version_id": version,
             })
             await call(executor, "clm.agreement.confirm_version", {
                 "agreement_id": agreement, "agreement_version_id": version,
             })
-            await call(founder, "clm.agreement.publish_version", {
-                "agreement_id": agreement, "agreement_version_id": version,
+            handoff = await call(founder, "clm.onboarding.case.activate", {
+                "onboarding_case_id": onboarding_case,
             })
+            self.assertEqual(handoff["object_type"], "EXECUTION_HANDOFF")
             summary = await call(founder, "clm.agreement.get_summary", {"agreement_id": agreement}, query=True)
             self.assertEqual(summary["data"]["status"], "ACTIVE")
             self.assertEqual(summary["data"]["version_status"], "PUBLISHED")
