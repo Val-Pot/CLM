@@ -285,8 +285,8 @@ class ConfigureRepaymentPolicy:
         version_id = _id(payload, "agreement_version_id")
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
-        if version[0] != "DRAFT" or version[1] != "DRAFT":
-            raise CommandError("DOMAIN_INVARIANT", "repayment policy can only be configured on a draft AgreementVersion")
+        if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
+            raise CommandError("DOMAIN_INVARIANT", "repayment policy can only be configured on a current draft AgreementVersion")
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may configure repayment economics")
