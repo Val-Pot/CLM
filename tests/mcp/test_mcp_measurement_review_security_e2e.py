@@ -293,6 +293,7 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
         foreign_valuation = uid(424)
         own_contribution = uid(425)
         own_verification = uid(426)
+        foreign_input_value = uid(427)
 
         # Seed a valid Project-A verification so the recognition attempt reaches
         # the superseded-contribution boundary rather than failing an earlier gate.
@@ -331,6 +332,12 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
              f.measurement_method_version, "4.0000", NOW, NOW, self.foreign_user),
         )
         f.contribution_db.execute(
+            """INSERT INTO contribution_input_values
+               (contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code)
+               VALUES(?,?,?,'UNIT','QUANTITY',NULL)""",
+            (foreign_input_value, self.foreign_input, "3.0000"),
+        )
+        f.contribution_db.execute(
             """INSERT INTO contributions
                (contribution_id,project_id,project_participant_id,contribution_type_id,
                 recognized_at,status,created_at,supersedes_contribution_id)
@@ -360,7 +367,7 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
             table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             for table in (
                 "verification_records", "acceptances", "measurement_records",
-                "contributions", "contribution_valuations",
+                "contribution_input_values", "contributions", "contribution_valuations",
                 "contribution_ledger_entries", "audit_events",
             )
         }
@@ -390,6 +397,14 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                         "source_role": "PRIMARY",
                     }],
                     "supersedes_contribution_id": uuid_text(foreign_contribution),
+                }),
+                ("contribution.recognize", {
+                    "sources": [{
+                        "contribution_input_id": uuid_text(f.owner_input),
+                        "contribution_input_value_id": uuid_text(foreign_input_value),
+                        "allocated_value": "1.0000", "unit": "UNIT",
+                        "source_role": "PRIMARY",
+                    }],
                 }),
                 ("valuation.create", {
                     "contribution_id": uuid_text(own_contribution),
