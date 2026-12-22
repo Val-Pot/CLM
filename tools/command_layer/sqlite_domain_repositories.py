@@ -1105,11 +1105,13 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
         )
         return int(row[0])
 
-    def get_execution_handoff(self, case_id: bytes, version_id: bytes) -> Any:
+    def get_execution_handoff(self, project_id: bytes, case_id: bytes,
+                                agreement_id: bytes, version_id: bytes) -> Any:
         return self._one(
             """SELECT execution_handoff_id FROM execution_handoffs
-               WHERE onboarding_case_id=? AND agreement_version_id=?""",
-            (case_id, version_id),
+               WHERE project_id=? AND onboarding_case_id=? AND agreement_id=?
+                 AND agreement_version_id=?""",
+            (project_id, case_id, agreement_id, version_id),
         )
 
     def create_execution_handoff(self, record: Any) -> None:
@@ -1122,12 +1124,14 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
              record["version_id"], record["created_at"], record["created_by_user_id"]),
         )
 
-    def get_latest_termination_request_actor(self, case_id: bytes) -> Any:
+    def get_latest_termination_request_actor(self, project_id: bytes, case_id: bytes) -> Any:
         return self._one(
-            """SELECT actor_user_id FROM onboarding_case_events
-               WHERE onboarding_case_id=? AND event_type='TERMINATION_REQUESTED'
-               ORDER BY occurred_at DESC,onboarding_case_event_id DESC LIMIT 1""",
-            (case_id,),
+            """SELECT e.actor_user_id FROM onboarding_case_events e
+               JOIN onboarding_cases c ON c.onboarding_case_id=e.onboarding_case_id
+               WHERE c.project_id=? AND e.onboarding_case_id=?
+                 AND e.event_type='TERMINATION_REQUESTED'
+               ORDER BY e.occurred_at DESC,e.onboarding_case_event_id DESC LIMIT 1""",
+            (project_id, case_id),
         )
 
 

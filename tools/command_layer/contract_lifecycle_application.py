@@ -1072,7 +1072,7 @@ class ActivateOnboardingCase:
         if case[2] is None or case[3] is None:
             raise CommandError("DOMAIN_INVARIANT", "OnboardingCase has no AgreementVersion")
         if case[4] == "ACTIVATED":
-            existing = context.repositories.onboarding.get_execution_handoff(case_id, case[3])
+            existing = context.repositories.onboarding.get_execution_handoff(context.project_id, case_id, case[2], case[3])
             if existing is not None:
                 return ContractMutation(ONBOARDING_ACTIVATE, "EXECUTION_HANDOFF", existing[0], case[2])
         if case[4] not in {"AWAITING_ACCEPTANCE", "ACTIVATION_READY"}:
@@ -1243,7 +1243,7 @@ class ConfirmAgreementTermination:
         if case[2] is None or case[4] != "TERMINATION_PENDING":
             raise CommandError("DOMAIN_INVARIANT", "there is no pending termination request")
         party = _actor_party(context.repositories, context.actor, context.project_id, case[2])
-        request = context.repositories.onboarding.get_latest_termination_request_actor(case_id)
+        request = context.repositories.onboarding.get_latest_termination_request_actor(context.project_id, case_id)
         if request is None or request[0] == context.actor.actor_user_id:
             raise CommandError("FORBIDDEN", "termination must be confirmed by the other Agreement party")
         context.repositories.onboarding.set_case_status(
