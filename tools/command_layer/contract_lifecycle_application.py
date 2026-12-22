@@ -1017,10 +1017,8 @@ class LinkOnboardingAgreement:
             raise CommandError("DOMAIN_INVARIANT", "Agreement can only be linked before acceptance")
         if case[2] is not None and case[2] != agreement_id:
             raise CommandError("STATE_CONFLICT", "OnboardingCase is already linked to another Agreement")
-        context.unit_of_work.execute(
-            """UPDATE onboarding_cases SET agreement_id=?,status='NEGOTIATING',updated_at=?
-               WHERE project_id=? AND onboarding_case_id=?""",
-            (agreement_id, self.clock(), context.project_id, case_id),
+        context.repositories.onboarding.link_case_agreement(
+            context.project_id, case_id, agreement_id, self.clock(),
         )
         _case_event(context, case_id=case_id, from_status=case[4], to_status="NEGOTIATING",
                     event_type="AGREEMENT_LINKED", event_id_factory=self.id_factory, clock=self.clock)
@@ -1041,10 +1039,8 @@ class SubmitOnboardingVersion:
         version = _agreement_version(context.repositories, context.project_id, case[2], version_id)
         if version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a draft AgreementVersion can be submitted")
-        context.unit_of_work.execute(
-            """UPDATE onboarding_cases SET current_version_id=?,status='AWAITING_ACCEPTANCE',updated_at=?
-               WHERE project_id=? AND onboarding_case_id=?""",
-            (version_id, self.clock(), context.project_id, case_id),
+        context.repositories.onboarding.submit_case_version(
+            context.project_id, case_id, version_id, self.clock(),
         )
         _case_event(context, case_id=case_id, from_status=case[4], to_status="AWAITING_ACCEPTANCE",
                     event_type="VERSION_SUBMITTED", event_id_factory=self.id_factory, clock=self.clock,
