@@ -26,7 +26,7 @@ from .domain_ports import (
     ProjectIncomeRepository, ProjectIncomeReadRepository,
     CompensationRepository, CompensationReadRepository,
     SettlementRepository, SettlementReadRepository,
-    AuditRepository, AuthorizationRepository, LockRepository,
+    AuditRepository, AuthorizationRepository, LockRepository, OnboardingRepository,
     WriteRepositoryBundle, ReadRepositoryBundle, RepositoryBundleFactory,
 )
 from .persistence import UnitOfWork, ReadOnlySession
@@ -867,6 +867,178 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
                JOIN agreements a ON a.agreement_id=v.agreement_id
                WHERE a.project_id=? AND r.agreement_contribution_rule_id=?""",
             (project_id, rule_id),
+        )
+
+
+class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
+    """SQLite adapter for Project-scoped Candidate and OnboardingCase lifecycle."""
+
+    def create_candidate(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO project_candidates
+               (candidate_id,project_id,display_label,contact_reference,status,
+                linked_user_id,created_by_user_id,created_at,linked_at)
+               VALUES(?,?,?,?,'OPEN',NULL,?,?,NULL)""",
+            (record["candidate_id"], record["project_id"], record["display_label"],
+             record.get("contact_reference"), record["created_by_user_id"], record["created_at"]),
+        )
+
+    def create_case(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO onboarding_cases
+               (onboarding_case_id,project_id,candidate_id,agreement_id,current_version_id,
+                status,expires_at,initiated_by_user_id,created_at,updated_at,terminal_reason)
+               VALUES(?,?,?,NULL,NULL,'OPEN',?,?,?,?,NULL)""",
+            (record["case_id"], record["project_id"], record["candidate_id"],
+             record.get("expires_at"), record["initiated_by_user_id"],
+             record["created_at"], record["updated_at"]),
+        )
+
+    def get_case(self, project_id: bytes, case_id: bytes) -> Any:
+        return self._one(
+            """SELECT onboarding_case_id,candidate_id,agreement_id,current_version_id,status,expires_at
+               FROM onboarding_cases WHERE project_id=? AND onboarding_case_id=?""",
+            (project_id, case_id),
+        )
+
+    def get_case_for_version(self, project_id: bytes, agreement_id: bytes, version_id: bytes, status: str) -> Any:
+        return self._one(
+            """SELECT onboarding_case_id,status FROM onboarding_cases
+               WHERE project_id=? AND agreement_id=? AND current_version_id=? AND status=?""",
+            (project_id, agreement_id, version_id, status),
+        )
+
+    def get_active_case_for_agreement(self, project_id: bytes, agreement_id: bytes) -> Any:
+        return self._one(
+            """SELECT onboarding_case_id FROM onboarding_cases
+               WHERE project_id=? AND agreement_id=? AND status='ACTIVATED'""",
+            (project_id, agreement_id),
+        )
+
+    def get_candidate(self, project_id: bytes, candidate_id: bytes) -> Any:
+        return self._one(
+            """SELECT linked_user_id,status FROM project_candidates
+               WHERE project_id=? AND candidate_id=?""",
+            (project_id, candidate_id),
+        )
+
+    def link_candidate_user(self, project_id: bytes, candidate_id: bytes, user_id: bytes, linked_at: str) -> int:
+        return self._write(
+            """UPDATE project_candidates SET status='LINKED',linked_user_id=?,linked_at=?
+               WHERE project_id=? AND candidate_id=? AND status='OPEN'""",
+            (user_id, linked_at, project_id, candidate_id),
+        ).rowcount
+
+    def set_candidate_status(self, project_id: bytes, candidate_id: bytes, status: str) -> int:
+        return self._write(
+            "UPDATE project_candidates SET status=? WHERE project_id=? AND candidate_id=?",
+            (status, project_id, candidate_id),
+        ).rowcount
+
+    def list_candidate_cases(self, project_id: bytes, candidate_id: bytes, statuses: tuple[str, ...]) -> tuple[Any, ...]:
+        if not statuses:
+            return ()
+        placeholders = ",".join("?" for _ in statuses)
+        return tuple(self._all(
+            f"""SELECT onboarding_case_id,status FROM onboarding_cases
+                WHERE project_id=? AND candidate_id=? AND status IN ({placeholders})""",
+            (project_id, candidate_id, *statuses),
+        ))
+
+    def link_case_agreement(self, project_id: bytes, case_id: bytes, agreement_id: bytes, updated_at: str) -> int:
+        return self._write(
+            """UPDATE onboarding_cases SET agreement_id=?,status='NEGOTIATING',updated_at=?
+               WHERE project_id=? AND onboarding_case_id=?""",
+            (agreement_id, updated_at, project_id, case_id),
+        ).rowcount
+
+    def submit_case_version(self, project_id: bytes, case_id: bytes, version_id: bytes, updated_at: str) -> int:
+        return self._write(
+            """UPDATE onboarding_cases SET current_version_id=?,status='AWAITING_ACCEPTANCE',updated_at=?
+               WHERE project_id=? AND onboarding_case_id=?""",
+            (version_id, updated_at, project_id, case_id),
+        ).rowcount
+
+    def set_case_status(self, project_id: bytes, case_id: bytes, expected_status: str, status: str,
+                        updated_at: str, reason: str | None = None) -> int:
+        return self._write(
+            """UPDATE onboarding_cases SET status=?,terminal_reason=COALESCE(?,terminal_reason),updated_at=?
+               WHERE project_id=? AND onboarding_case_id=? AND status=?""",
+            (status, reason, updated_at, project_id, case_id, expected_status),
+        ).rowcount
+
+    def set_case_current_version(self, project_id: bytes, case_id: bytes, version_id: bytes, updated_at: str) -> int:
+        return self._write(
+            """UPDATE onboarding_cases SET current_version_id=?,updated_at=?
+               WHERE project_id=? AND onboarding_case_id=? AND status='ACTIVATED'""",
+            (version_id, updated_at, project_id, case_id),
+        ).rowcount
+
+    def append_case_event(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO onboarding_case_events
+               (onboarding_case_event_id,project_id,onboarding_case_id,from_status,
+                to_status,event_type,actor_user_id,occurred_at,reason,payload_json)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (record["id"], record["project_id"], record["case_id"], record.get("from_status"),
+             record["to_status"], record["event_type"], record["actor_user_id"],
+             record["occurred_at"], record.get("reason"), record.get("payload_json")),
+        )
+
+    def count_agreement_parties(self, project_id: bytes, agreement_id: bytes) -> int:
+        row = self._one(
+            "SELECT COUNT(*) FROM agreement_parties WHERE project_id=? AND agreement_id=?",
+            (project_id, agreement_id),
+        )
+        return int(row[0])
+
+    def count_agreement_parties_by_role(self, project_id: bytes, agreement_id: bytes, party_role: str) -> int:
+        row = self._one(
+            """SELECT COUNT(*) FROM agreement_parties
+               WHERE project_id=? AND agreement_id=? AND party_role=?""",
+            (project_id, agreement_id, party_role),
+        )
+        return int(row[0])
+
+    def list_executor_user_ids(self, project_id: bytes, agreement_id: bytes) -> tuple[bytes, ...]:
+        return tuple(row[0] for row in self._all(
+            """SELECT pp.user_id FROM agreement_parties ap
+               JOIN project_participants pp ON pp.project_id=ap.project_id
+                 AND pp.project_participant_id=ap.project_participant_id
+               WHERE ap.project_id=? AND ap.agreement_id=? AND ap.party_role='EXECUTOR'""",
+            (project_id, agreement_id),
+        ))
+
+    def count_version_confirmations(self, version_id: bytes) -> int:
+        row = self._one(
+            "SELECT COUNT(*) FROM agreement_version_confirmations WHERE agreement_version_id=?",
+            (version_id,),
+        )
+        return int(row[0])
+
+    def get_execution_handoff(self, case_id: bytes, version_id: bytes) -> Any:
+        return self._one(
+            """SELECT execution_handoff_id FROM execution_handoffs
+               WHERE onboarding_case_id=? AND agreement_version_id=?""",
+            (case_id, version_id),
+        )
+
+    def create_execution_handoff(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO execution_handoffs
+               (execution_handoff_id,project_id,onboarding_case_id,agreement_id,
+                agreement_version_id,status,created_at,created_by_user_id)
+               VALUES(?,?,?,?,?,'READY',?,?)""",
+            (record["id"], record["project_id"], record["case_id"], record["agreement_id"],
+             record["version_id"], record["created_at"], record["created_by_user_id"]),
+        )
+
+    def get_latest_termination_request_actor(self, case_id: bytes) -> Any:
+        return self._one(
+            """SELECT actor_user_id FROM onboarding_case_events
+               WHERE onboarding_case_id=? AND event_type='TERMINATION_REQUESTED'
+               ORDER BY occurred_at DESC,onboarding_case_event_id DESC LIMIT 1""",
+            (case_id,),
         )
 
 
@@ -1931,6 +2103,7 @@ class SQLiteWriteRepositoryBundle:
         self.evidence = SQLiteEvidenceRepository(uow)
         self.measurements = SQLiteMeasurementRepository(uow)
         self.agreements = SQLiteAgreementRepository(uow)
+        self.onboarding = SQLiteOnboardingRepository(uow)
         self.work = SQLiteWorkRepository(uow)
         self.project_income = SQLiteProjectIncomeRepository(uow)
         self.compensation = SQLiteCompensationRepository(uow)
