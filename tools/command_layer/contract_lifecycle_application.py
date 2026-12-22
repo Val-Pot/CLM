@@ -987,8 +987,8 @@ class CreateOnboardingCase:
 
 
 class LinkCandidateUser:
-    def __init__(self, *, clock):
-        self.clock = clock
+    def __init__(self, *, clock, id_factory):
+        self.clock, self.id_factory = clock, id_factory
 
     def __call__(self, context, payload):
         if not isinstance(payload, Mapping) or set(payload) != {"candidate_id", "user_id"}:
@@ -1019,6 +1019,17 @@ class LinkCandidateUser:
                WHERE project_id=? AND candidate_id=? AND status='OPEN'""",
             (user_id, self.clock(), context.project_id, candidate_id),
         )
+        cases = context.unit_of_work.execute(
+            """SELECT onboarding_case_id,status FROM onboarding_cases
+               WHERE project_id=? AND candidate_id=? AND status IN ('OPEN','NEGOTIATING')""",
+            (context.project_id, candidate_id),
+        ).fetchall()
+        for case_id, case_status in cases:
+            _case_event(
+                context, case_id=case_id, from_status=case_status, to_status=case_status,
+                event_type="CANDIDATE_LINKED_TO_USER", event_id_factory=self.id_factory,
+                clock=self.clock, payload_json={"user_id": user_id.hex()},
+            )
         return ContractMutation(ONBOARDING_CANDIDATE_LINK, "CANDIDATE", candidate_id, candidate_id)
 
 
@@ -1593,7 +1604,7 @@ def build_contract_lifecycle_application(
         CommandDefinition(SETTLEMENT_CONFIRM, SETTLEMENT_CONFIRM, _agreement_lock, ConfirmContractSettlement(clock)),
         CommandDefinition(AGREEMENT_CLOSE, AGREEMENT_CLOSE, _agreement_lock, CloseContractAgreement()),
         CommandDefinition(ONBOARDING_CASE_CREATE, AGREEMENT_CREATE, _project_lock, CreateOnboardingCase(id_factory=id_factory, clock=clock)),
-        CommandDefinition(ONBOARDING_CANDIDATE_LINK, AGREEMENT_EDIT_DRAFT, _project_lock, LinkCandidateUser(clock=clock)),
+        CommandDefinition(ONBOARDING_CANDIDATE_LINK, AGREEMENT_EDIT_DRAFT, _project_lock, LinkCandidateUser(clock=clock, id_factory=id_factory)),
         CommandDefinition(ONBOARDING_AGREEMENT_LINK, AGREEMENT_EDIT_DRAFT, _agreement_lock, LinkOnboardingAgreement(clock=clock, id_factory=id_factory)),
         CommandDefinition(ONBOARDING_VERSION_SUBMIT, AGREEMENT_EDIT_DRAFT, _agreement_lock, SubmitOnboardingVersion(clock=clock, id_factory=id_factory)),
         CommandDefinition(ONBOARDING_ACTIVATE, AGREEMENT_PUBLISH, _agreement_lock, ActivateOnboardingCase(id_factory=id_factory, clock=clock)),
