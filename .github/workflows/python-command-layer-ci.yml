@@ -20,6 +20,7 @@ on:
   pull_request:
     paths:
       - 'tests/contract_economics_persistence_test.py'
+      - 'tests/contract_lifecycle_application_e2e_test.py'
       - 'tools/command_layer/**'
       - 'tests/command_layer/**'
       - 'tests/production_economic_application_contract_test.py'
