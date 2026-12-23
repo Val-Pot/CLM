@@ -34,7 +34,7 @@ class CommandQueryInventoryContractTests(unittest.TestCase):
                             for x in inventory["global_findings"]))
         self.assertTrue(any(entry["status"] == "read_policy_gap"
                             for entry in inventory["entries"]))
-        self.assertTrue(any(entry["status"] == "policy_only_or_read_gap"
+        self.assertTrue(any(entry["status"] == "not_implemented_policy_gate"
                             for entry in inventory["entries"]))
 
 

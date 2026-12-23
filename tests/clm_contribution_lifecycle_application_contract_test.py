@@ -85,7 +85,8 @@ class CLMContributionLifecycleCompositionTests(unittest.TestCase):
         self.assertEqual(
             set(app.command_registry.definitions),
             {CREATE_OWN, RULE_ASSIGN, VERIFY, ACCEPT, RECOGNIZE, VALUATION,
-             EVIDENCE_ATTACH, EVIDENCE_UPLOAD, MEASUREMENT_EVIDENCE_ATTACH, LEDGER_ADJUST},
+             EVIDENCE_ATTACH, EVIDENCE_UPLOAD, MEASUREMENT_EVIDENCE_ATTACH, LEDGER_ADJUST,
+             "measurement.record"},
         )
         for query_name in (OWN_QUERY, PROJECT_QUERY, REVIEW_QUERY, MEASUREMENT_QUERY,
                            CONTRIBUTION_QUERY, LEDGER_OWN_QUERY, LEDGER_PROJECT_QUERY,

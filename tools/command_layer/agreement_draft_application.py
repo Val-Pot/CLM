@@ -104,7 +104,7 @@ class AddAgreementParty:
         roles = _require_project_draft_manager(repositories, context.actor, context.project_id, self.clock())
         if party_role == "FOUNDER" and "PROJECT_MANAGER" in roles:
             raise CommandError("FORBIDDEN", "Project Manager cannot assign or impersonate the Founder AgreementParty")
-        if party_role not in {"FOUNDER", "EXECUTOR"}:
+        if party_role not in {"FOUNDER", "EXECUTOR", "CONTRIBUTOR"}:
             raise CommandError("INVALID_REQUEST", "AgreementParty role must be FOUNDER or EXECUTOR")
         if "PROJECT_MANAGER" in roles and party_role == "EXECUTOR":
             actor_facts = repositories.memberships.get_query_membership_facts(
