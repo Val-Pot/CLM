@@ -267,7 +267,7 @@
     "command_authorization": "server_resolved_project_membership_and_grants",
     "query_authorization": "server_resolved_query_access_before_read_only_session",
     "cross_project_operation_matrix": "covered_by_docs/PROJECT_ISOLATION_TEST_MATRIX.md",
-    "per_operation_negative_tests": "project_anchor_denial_before_handler_complete_for_all_43_client_callable_mcp_tools; nested_object_cross_project_matrix_not_exhaustive",
+    "per_operation_negative_tests": "core_project_anchor_denial_complete_for_all_43_catalogued_client_tools; nested_object_cross_project_matrix_not_exhaustive",
     "notes": [
       "The inventory describes CI composition surfaces, not production MCP tools.",
       "A registered operation is not considered exhaustively cross-project tested merely because its handler contains a project predicate.",
@@ -275,7 +275,7 @@
       "The SQLite CI project-isolation matrix is documented in docs/PROJECT_ISOLATION_TEST_MATRIX.md; this is not evidence of production transport or deployment isolation.",
       "ProjectDecision create/list is a third independent CI composition surface; its reusable builder and contracts are included in the inventory, not production MCP.",
       "MeasurementRecord creation and the full Measurement → Verification → Acceptance process are exercised through the official MCP SDK, authenticated request boundary, fixed catalog, unified Core endpoints and real SQLite repositories.",
-      "All 43 client-callable MCP tools now have an authenticated Project-anchor negative test with all CI grants assigned in Project A and a Project-B request envelope; the server-created evidence.upload.register capability is not a client-callable MCP tool."
+      "All 43 client-callable MCP tool names are enumerated and matched to their Core endpoint operations; the 29 command and 14 query Core endpoints reject Project B for an actor active only in Project A. The server-created evidence.upload.register capability is not a client-callable MCP tool."
     ],
     "project_anchor_negative_tests": {
       "status": "implemented_sqlite_ci",
@@ -285,9 +285,13 @@
       "query_routes": 14,
       "total_client_callable_mcp_tools": 43,
       "ci_operations_including_server_created_evidence_upload_registration": 44,
-      "actor_has_all_project_a_operation_grants": true,
-      "foreign_project_envelope_rejected_before_core_handler": true,
+      "all_operation_permission_codes_enabled_in_fixture": true,
+      "actor_active_in_project_a_only": true,
+      "operation_names_verified_against_mcp_catalog": true,
+      "core_command_query_endpoints_reject_project_b_before_handler": true,
+      "command_lock_plan_reduced_to_project_anchor": true,
       "audit_row_count_unchanged": true,
+      "per_tool_mcp_transport_invocation": false,
       "nested_object_cross_project_matrix_complete": false
     }
   },
