@@ -667,6 +667,14 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                     "risk_coefficient": "1", "cash_base_percent": "100",
                     "participant_shares": [{"project_participant_id": uuid_text(foreign_participant), "share_percent": "100"}],
                 })
+                await rejected(founder, "labor_compensation.terms.configure", {
+                    "compensation_scope_id": uuid_text(uid(16036)),
+                    "agreement_version_id": uuid_text(self.fixture.version),
+                    "scope_type": "PARTICIPANT", "scope_key": "foreign-participant",
+                    "project_participant_id": uuid_text(foreign_participant),
+                    "currency": "USD", "hourly_rate": "20.00", "risk_coefficient": "1",
+                    "cash_base_percent": "100",
+                })
                 await rejected(founder, "labor_compensation.work_group.member.join", {
                     "membership_event_id": uuid_text(uid(16022)),
                     "work_group_id": uuid_text(foreign_group),
@@ -687,6 +695,16 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                     "participation_type_id": uuid_text(foreign_type),
                     "project_participant_id": uuid_text(foreign_participant), "occurred_at": "2026-12-20T09:01:00.000000Z",
                 })
+                await rejected(founder, "labor_compensation.work_group.member.join", {
+                    "membership_event_id": uuid_text(uid(16037)),
+                    "work_group_id": uuid_text(uid(16034)),
+                    "project_participant_id": uuid_text(foreign_participant), "occurred_at": "2026-12-20T09:02:00.000000Z",
+                })
+                await rejected(founder, "labor_compensation.participation_type.member.join", {
+                    "membership_event_id": uuid_text(uid(16038)),
+                    "participation_type_id": uuid_text(uid(16039)),
+                    "project_participant_id": uuid_text(foreign_participant), "occurred_at": "2026-12-20T09:02:00.000000Z",
+                })
                 await rejected(executor, "labor_compensation.cash.record", {
                     "cash_contribution_id": uuid_text(uid(16024)),
                     "project_participant_id": uuid_text(foreign_participant),
@@ -699,6 +717,18 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                     "compensation_scope_id": uuid_text(local_scope),
                     "amount": "1.00", "allocated_at": NOW,
                 })
+                await rejected(founder, "labor_compensation.cash.allocate", {
+                    "cash_base_allocation_id": uuid_text(uid(16040)),
+                    "cash_contribution_id": uuid_text(local_cash),
+                    "compensation_scope_id": uuid_text(foreign_scope),
+                    "amount": "1.00", "allocated_at": NOW,
+                })
+                await rejected(founder, "labor_compensation.cash.refund", {
+                    "cash_base_refund_id": uuid_text(uid(16041)),
+                    "cash_contribution_id": uuid_text(foreign_cash), "currency": "USD",
+                    "amount": "1.00", "refunded_at": NOW, "source_reference": "foreign-cash",
+                    "allocations": [{"cash_base_allocation_id": uuid_text(foreign_cash_allocation), "amount": "1.00"}],
+                })
                 await rejected(founder, "labor_compensation.cash.refund", {
                     "cash_base_refund_id": uuid_text(uid(16026)),
                     "cash_contribution_id": uuid_text(local_cash), "currency": "USD",
@@ -709,6 +739,11 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                     "labor_accrual_id": uuid_text(uid(16027)),
                     "contribution_id": uuid_text(foreign_contribution),
                     "compensation_scope_id": uuid_text(local_scope),
+                })
+                await rejected(founder, "labor_compensation.labor.accrue", {
+                    "labor_accrual_id": uuid_text(uid(16042)),
+                    "contribution_id": uuid_text(self.contribution_id),
+                    "compensation_scope_id": uuid_text(foreign_scope),
                 })
                 await rejected(executor, "labor_compensation.payout.request", {
                     "payout_request_id": uuid_text(uid(16028)),
