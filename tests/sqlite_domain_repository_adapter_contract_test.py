@@ -323,7 +323,7 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             with self.assertRaises(CommandError):
                 repo.apply("labor_compensation.reinvestment.record",self.project,self.user,{
                     "reinvestment_id":uid(134),"labor_accrual_id":accrual_id,
-                    "amount":"0.01","decision_reference":"decision-reinvest-002",
+                    "amount":"100.01","decision_reference":"decision-reinvest-002",
                 },lambda:uid(135),NOW)
             summary=repo.summary(self.project,self.participant,"USD")
             self.assertEqual(summary,((self.participant,"USD","300.00","160.00","0.00","40.00","300.00","100.00"),))
