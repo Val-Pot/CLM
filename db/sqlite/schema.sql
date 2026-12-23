@@ -2307,7 +2307,7 @@ CREATE TABLE IF NOT EXISTS compensation_scope_terms (
   PRIMARY KEY(compensation_scope_id),
   UNIQUE(project_id,currency,compensation_scope_id),
   UNIQUE(agreement_version_id,scope_type,scope_key),
-  FOREIGN KEY(project_id,agreement_version_id) REFERENCES agreements(project_id,agreement_id),
+  FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id),
   FOREIGN KEY(project_id,project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
   FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
   CHECK((scope_type='PARTICIPANT' AND project_participant_id IS NOT NULL)
@@ -2358,6 +2358,7 @@ CREATE TABLE IF NOT EXISTS cash_base_refunds (
   recorded_at TEXT NOT NULL,
   recorded_by_user_id BLOB NOT NULL CHECK(typeof(recorded_by_user_id)='blob' AND length(recorded_by_user_id)=16),
   PRIMARY KEY(cash_base_refund_id),
+  UNIQUE(project_id,cash_base_refund_id),
   UNIQUE(project_id,source_reference),
   FOREIGN KEY(project_id,currency,cash_contribution_id) REFERENCES cash_contributions(project_id,currency,cash_contribution_id),
   FOREIGN KEY(recorded_by_user_id) REFERENCES users(user_id)

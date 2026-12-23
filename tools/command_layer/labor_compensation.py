@@ -6,7 +6,7 @@ inside the shared Command Layer Unit of Work and persist immutable events.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation, ROUND_DOWN
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Literal
 
 CENT = Decimal("0.01")
@@ -219,7 +219,7 @@ class LaborAccrual:
         amount = money(self.amount)
         if hours <= 0 or risk <= 0:
             raise LaborCompensationError("accepted norm-hours and risk coefficient must be positive")
-        expected = (hours * rate * risk).quantize(CENT)
+        expected = (hours * rate * risk).quantize(CENT, rounding=ROUND_HALF_UP)
         if amount != expected:
             raise LaborCompensationError("accrual amount does not match its immutable terms snapshot")
         object.__setattr__(self, "accepted_norm_hours", hours)
@@ -241,7 +241,7 @@ def calculate_labor_accrual(
     hours = _decimal(accepted_norm_hours, "accepted_norm_hours")
     if hours <= 0:
         raise LaborCompensationError("accepted norm-hours must be positive")
-    amount = (hours * terms.hourly_rate * terms.risk_coefficient).quantize(CENT)
+    amount = (hours * terms.hourly_rate * terms.risk_coefficient).quantize(CENT, rounding=ROUND_HALF_UP)
     return LaborAccrual(
         accrual_id, project_id, participant_id, contribution_id,
         terms.agreement_version_id, terms.compensation_scope_id, terms.currency,
@@ -254,7 +254,7 @@ def cash_limit(net_cash_base, percent) -> Decimal:
     rate = _decimal(percent, "cash_base_percent")
     if rate < 0 or rate > 100:
         raise LaborCompensationError("cash-base percent must be within 0..100")
-    return (base * rate / Decimal("100")).quantize(CENT)
+    return (base * rate / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 @dataclass(frozen=True)
