@@ -5,7 +5,7 @@
 
 ## 1. Executive conclusion
 
-The repository has a meaningful **application-boundary reference**, but it is not yet a deployable multi-channel CLM backend. The existing Command/Query core is sufficiently separated from SQLite to support a future production adapter, and three CI application compositions expose 24 tested operations. The boundary is nevertheless incomplete at the production persistence, repository, identity, API DTO, channel, file-storage and deployment layers.
+The repository has a meaningful **application-boundary reference**, but it is not yet a deployable multi-channel CLM backend. The existing Command/Query core is sufficiently separated from SQLite to support a future production adapter, and four CI application compositions expose 44 catalogued operations, including the complete CI labor compensation lifecycle. The boundary is nevertheless incomplete at the production persistence, repository, identity, API DTO, channel, file-storage and deployment layers.
 
 The correct next implementation is not to connect a UI or MCP directly to the current SQLite fixtures. It is to establish production-neutral ports and a production composition root, then implement and test each adapter behind those ports. Production registries must remain empty until individual operations pass their release gates.
 
@@ -207,7 +207,7 @@ This order does not select a runtime language, provider, topology, messaging ven
 - [x] CI/reference evidence separated from production implementation.
 - [x] Missing Web, messaging, frontend, identity, storage and runtime components recorded.
 - [x] Driver-neutral persistence protocols distinguished from domain repository ports.
-- [x] Three CI composition surfaces and 24 operations recorded without production claims.
+- [x] Four CI composition surfaces and 44 catalogued operations recorded without production claims.
 - [x] Production MCP allow-list remains empty.
 - [x] No MySQL work performed.
 
