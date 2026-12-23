@@ -475,6 +475,9 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
         foreign_accrual = uid(16007)
         foreign_cash_allocation = uid(16008)
         foreign_payout_request = uid(16009)
+        foreign_input = uid(16015)
+        foreign_membership_event = uid(16016)
+        local_scope = uid(16017)
         local_cash = uid(16010)
         local_allocation = uid(16011)
 
@@ -517,6 +520,39 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                 currency,amount,allocated_at,allocated_by_user_id)
                VALUES(?,?,?,?,'USD','10.00',?,?)""",
             (foreign_cash_allocation, foreign_project, foreign_cash, foreign_scope, NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            """INSERT INTO project_work_group_membership_events
+               (membership_event_id,project_id,work_group_id,project_participant_id,event_type,
+                occurred_at,recorded_at,recorded_by_user_id)
+               VALUES(?,?,?,?,'JOIN',?,?,?)""",
+            (foreign_membership_event, foreign_project, foreign_group, foreign_participant,
+             NOW, NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            """INSERT INTO contribution_inputs
+               (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+                contribution_type_id,input_kind,description,occurred_at,submitted_at,submitted_by_user_id,
+                status,parameters_json)
+               VALUES(?,?,?,NULL,?,'WORK_RESULT','foreign compensation source',NULL,?,?,'ACCEPTED','{}')""",
+            (foreign_input, foreign_project, foreign_participant, self.fixture.contribution_type,
+             NOW, self.fixture.executor_two_user),
+        )
+        db.execute(
+            """INSERT INTO contribution_sources
+               (contribution_source_id,contribution_id,contribution_input_id,contribution_input_value_id,
+                allocated_value,unit,source_role,shared_result_allocation_line_id)
+               VALUES(?,?,?,NULL,NULL,NULL,'PRIMARY',NULL)""",
+            (uid(16018), foreign_contribution, foreign_input),
+        )
+        db.execute(
+            """INSERT INTO compensation_scope_terms
+               (compensation_scope_id,project_id,agreement_version_id,scope_type,scope_key,
+                project_participant_id,currency,hourly_rate,risk_coefficient,cash_base_percent,
+                created_at,created_by_user_id)
+               VALUES(?,?,?,'PARTICIPANT','local-participant',?,'USD','20.00','1','100',?,?)""",
+            (local_scope, self.fixture.project, self.fixture.version,
+             self.fixture.executor_pp, NOW, self.fixture.founder_user),
         )
         db.execute(
             """INSERT INTO contributions
@@ -627,6 +663,16 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                     "participation_type_id": uuid_text(foreign_type),
                     "project_participant_id": uuid_text(self.fixture.executor_pp), "occurred_at": NOW,
                 })
+                await rejected(founder, "labor_compensation.work_group.member.leave", {
+                    "membership_event_id": uuid_text(uid(16032)),
+                    "work_group_id": uuid_text(foreign_group),
+                    "project_participant_id": uuid_text(foreign_participant), "occurred_at": "2026-12-20T09:01:00.000000Z",
+                })
+                await rejected(founder, "labor_compensation.participation_type.member.leave", {
+                    "membership_event_id": uuid_text(uid(16033)),
+                    "participation_type_id": uuid_text(foreign_type),
+                    "project_participant_id": uuid_text(foreign_participant), "occurred_at": "2026-12-20T09:01:00.000000Z",
+                })
                 await rejected(executor, "labor_compensation.cash.record", {
                     "cash_contribution_id": uuid_text(uid(16024)),
                     "project_participant_id": uuid_text(foreign_participant),
@@ -636,7 +682,7 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                 await rejected(founder, "labor_compensation.cash.allocate", {
                     "cash_base_allocation_id": uuid_text(uid(16025)),
                     "cash_contribution_id": uuid_text(foreign_cash),
-                    "compensation_scope_id": uuid_text(uid(15000)),
+                    "compensation_scope_id": uuid_text(local_scope),
                     "amount": "1.00", "allocated_at": NOW,
                 })
                 await rejected(founder, "labor_compensation.cash.refund", {
@@ -648,7 +694,7 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                 await rejected(founder, "labor_compensation.labor.accrue", {
                     "labor_accrual_id": uuid_text(uid(16027)),
                     "contribution_id": uuid_text(foreign_contribution),
-                    "compensation_scope_id": uuid_text(uid(15000)),
+                    "compensation_scope_id": uuid_text(local_scope),
                 })
                 await rejected(executor, "labor_compensation.payout.request", {
                     "payout_request_id": uuid_text(uid(16028)),
