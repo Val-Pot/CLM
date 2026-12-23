@@ -2,7 +2,7 @@ name: Python Command Layer CI harness
 
 on:
   push:
-    branches: [physical/mysql-design, ci/python-command-layer-harness]
+    branches: [physical/mysql-design, ci/python-command-layer-harness, implementation/contract-economic-lifecycle]
     paths:
       - 'tools/command_layer/**'
       - 'tests/contribution_review_command_contract_test.py'
