@@ -4,7 +4,7 @@ This matrix separates evidence that exists from coverage that is still missing. 
 
 ## Executable coverage
 
-The inventory includes three separate CI composition surfaces: Contribution lifecycle, Agreement draft, and ProjectDecision. ProjectDecision adds one command and one query to the earlier 22-operation baseline; the later MeasurementRecord and ContributionInput review-process additions bring the current inventory to 26 operations (15 commands and 11 queries).
+The registered SQLite CI inventory contains 44 operations across four composition surfaces: 30 commands and 14 queries. The official MCP catalogue exposes 43 client-callable tools; `evidence.upload.register` is the 44th CI operation but is a server-created capability registration, not a client-callable tool. This matrix covers nested-object cross-Project isolation for every registered operation, including explicit not-applicable cases where the input contains no Project-owned object reference.
 
 The table also retains several supplemental application read paths that are not registered in the 26-operation MCP CI inventory: `agreement.get`, `contract.work.list`, `contract.work.consult`, and `contract.compensation.summary`. Their evidence is documented for their respective application query surfaces, but they are not included in the inventory count above.
 
@@ -29,8 +29,8 @@ The table also retains several supplemental application read paths that are not 
 | `review.list_project` / `contribution_input.review_process` | Verification and Acceptance supersession references resolve to the same Input and Project as the current review record | Tested (query contract) |
 | `contribution_input.review_process` | Review history applies reviewer participant/user and same-Input supersession checks; the effective AgreementContributionRule assignment lineage remains within the same Project and Input; every historical Measurement method version and ContributionType match that Input's rule | Tested (MCP + query contract) |
 | `measurement.list_project` | Every measurement's Input and method version resolve; the method version and ContributionType must match the source Input's effective AgreementContributionRule in the same Project; any supersession target belongs to the same Project and Input | Tested (query contract) |
-| `evidence.list_for_input` | Evidence metadata returned for an Input is restricted to the same Project and exact parent Input; foreign Evidence references are excluded | Tested (query contract) |
-| `evidence.list_for_measurement` | Evidence metadata returned for a MeasurementRecord is restricted to the same Project and exact parent MeasurementRecord; foreign Evidence references are excluded | Tested (query contract) |
+| `evidence.list_for_input` | A Project-B ContributionInput supplied as the parent filter is rejected in Project A; returned Evidence is restricted to the same Project and exact parent Input | Tested (authenticated MCP + query contract) |
+| `evidence.list_for_measurement` | A Project-B MeasurementRecord supplied as the parent filter is rejected in Project A; returned Evidence is restricted to the same Project and exact parent MeasurementRecord | Tested (authenticated MCP + query contract) |
 | `project.decision.list` / acknowledgement subject | Decision supersession and every participant snapshot reference remain within the listed Project; acknowledgement lookup requires the participant row's owning decision to exist in the same Project before any response mutation | Tested (query application + command corruption injection) |
 | `delegation.create` / `delegation.list` / `delegation.get` | Object-scoped `WORK_ITEM` Delegations must reference a WorkItem in the same Project; create rejects foreign/missing targets and list/detail fail closed on persisted corrupt references | Tested (handler + query contract) |
 | `ledger.list_project` / `ledger.balance_project` | Ledger participant and optional Contribution references resolve to the same Project as the entry | Tested (query contract) |
@@ -46,8 +46,8 @@ The table also retains several supplemental application read paths that are not 
 | `ledger.balance_own` | Foreign-project ledger rows excluded from own balance aggregation | Tested |
 | `ledger.balance_project` | Foreign-project ledger rows excluded from project balance aggregation | Tested |
 | `agreement.create` | Request Project membership/permission gate; no client-supplied Project field | Authorization gate covered; object case not applicable |
-| `agreement.party.add` | Foreign Agreement identifier rejected; foreign participant rejected | Tested |
-| `agreement.party.remove` | Authenticated MCP E2E rejects a foreign Project-B Agreement/Party identifier under Project-A grants and preserves AgreementParty and audit row counts | Tested (Core + MCP) |
+| `agreement.party.add` | Foreign Agreement rejected; independently, a valid Project-A draft Agreement rejects a persisted Project-B participant | Tested (authenticated MCP) |
+| `agreement.party.remove` | Foreign Agreement rejected; independently, a valid Project-A draft Agreement rejects a persisted Project-B AgreementParty identifier | Tested (authenticated MCP) |
 | `agreement.version.create_draft` | Foreign Agreement identifier rejected | Tested |
 | `project.decision.create` | Core contract rejects a foreign ProjectParticipant in the submitted snapshot; authenticated MCP E2E now repeats this under a valid Project-A grant and asserts no decision, participant-snapshot, or audit rows are added | Tested (Core + MCP) |
 | `project.decision.list` | Foreign ProjectDecision and participant snapshot rows are excluded; request Project mismatch is denied | Tested |
@@ -64,7 +64,7 @@ The table also retains several supplemental application read paths that are not 
 - `tests/agreement_draft_application_contract_test.py`
 - `tests/project_decision_application_contract_test.py`
 - `tests/project_decision_command_query_contract_test.py`
-- `tests/mcp/test_mcp_measurement_review_security_e2e.py` (authenticated foreign-object checks for Measurement, Review, Agreement, Contribution, Valuation, Evidence, Ledger, ProjectDecision and nested allocation/AgreementVersion references; all 11 query routes deny foreign Project and inactive membership)
+- `tests/mcp/test_mcp_measurement_review_security_e2e.py` (authenticated foreign-object checks for Measurement, Review, Agreement, Contribution, Valuation, Evidence, Ledger and ProjectDecision; independent AgreementParty/participant references; foreign parent filters for both Evidence query routes; supersession and nested allocation/AgreementVersion references)
 - `tests/mcp/test_labor_compensation_mcp_e2e.py` (authenticated Project-B object references across Labor Compensation commands and summary filter; denied mutations preserve domain and audit row counts)
 - `tests/contribution_input_create_own_contract_test.py` (foreign Project request)
 - `tests/contribution_recognition_command_contract_test.py` (foreign Contribution valuation)
@@ -86,6 +86,8 @@ The authenticated MCP suite also rejects a persisted, confirmed Project-B `Share
 The authenticated MCP suite also rejects a persisted Project-B `AgreementVersion` supplied as the nested `initial_valuation.agreement_version_id` for an otherwise valid Project-A Contribution recognition request. The test asserts that Contribution, ContributionSource, Valuation, LedgerEntry, and audit row counts remain unchanged. This extends nested-reference coverage beyond source `contribution_input_value_id` and supersession identifiers; it remains targeted rather than exhaustive.
 
 The Core `valuation.create` contract now independently validates persisted ContributionSource ancestry instead of assuming that earlier recognition is the only possible writer. A regression fixture inserts a Project-B ContributionInput as an additional source of a Project-A Contribution (a relation the current SQLite single-column foreign keys permit) and verifies that valuation is rejected before any valuation row is written. The same validation checks source participant/type, rule project/type, and historical profile-version project consistency.
+
+The authenticated MCP suite also exercises `evidence.list_for_input` with a persisted Project-B ContributionInput and `evidence.list_for_measurement` with a persisted Project-B MeasurementRecord as the parent filter. Both queries reject the foreign parent under Project-A query grants; the audit row count remains unchanged. AgreementParty coverage independently supplies a Project-B participant to a valid Project-A draft Agreement and a Project-B AgreementParty to a valid Project-A draft Agreement, so each nested identifier is tested without a foreign Agreement masking the result.
 
 The authenticated `tests/mcp/test_labor_compensation_mcp_e2e.py` negative matrix now seeds real Project-B objects and exercises foreign references through Project-A MCP requests across all nested-reference positions in the Labor Compensation command family: AgreementVersion, participant and participant-share IDs; WorkGroup and ParticipationType targets and members; CashContribution, CompensationScope and nested CashBaseAllocation; Contribution; LaborAccrual; and PayoutRequest. It also rejects a Project-B participant filter on the Project-A summary query. Rejected mutations are checked against before/after counts for all affected domain tables and `audit_events`. The two classification-create commands have no pre-existing object references. This closes the targeted Labor Compensation matrix only; other domains still have targeted, non-exhaustive nested-object coverage.
 
