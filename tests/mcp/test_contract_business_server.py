@@ -121,6 +121,57 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(unknown.is_error)
         self.fixture.command_endpoint.handle.assert_not_called()
 
+    async def test_project_and_version_repayment_policy_tools_have_separate_payloads(self):
+        self.fixture.command_endpoint.handle = Mock(
+            wraps=self.fixture.command_endpoint.handle
+        )
+        project_id = str(uuid.UUID(bytes=self.fixture.project_id))
+        agreement_id = str(uuid.UUID(bytes=self.fixture.project_id))
+        version_id = str(uuid.UUID(bytes=self.fixture.alice_id))
+        async with self.client() as client:
+            await client.call_tool(
+                "clm.project.configure_repayment_policy",
+                {
+                    "project_id": project_id,
+                    "payload": {"currency": "TST", "allocation_rate": "0.50"},
+                },
+            )
+        self.fixture.command_endpoint.handle.assert_called_once()
+        request = self.fixture.command_endpoint.handle.call_args.args[0]
+        self.assertEqual(request.command_name, "project.repayment_policy.configure")
+        self.assertEqual(set(request.payload), {"currency", "allocation_rate"})
+
+        self.fixture.command_endpoint.handle.reset_mock()
+        async with self.client() as client:
+            invalid_project_payload = await client.call_tool(
+                "clm.project.configure_repayment_policy",
+                {
+                    "project_id": project_id,
+                    "payload": {
+                        "currency": "TST", "allocation_rate": "0.50",
+                        "agreement_id": agreement_id,
+                    },
+                },
+            )
+        self.assertTrue(invalid_project_payload.is_error)
+        self.fixture.command_endpoint.handle.assert_not_called()
+
+        async with self.client() as client:
+            invalid_version_payload = await client.call_tool(
+                "clm.contract.configure_repayment_policy",
+                {
+                    "project_id": project_id,
+                    "payload": {
+                        "agreement_id": agreement_id,
+                        "agreement_version_id": version_id,
+                        "currency": "TST", "principal": "1000.00",
+                        "allocation_rate": "0.50",
+                    },
+                },
+            )
+        self.assertTrue(invalid_version_payload.is_error)
+        self.fixture.command_endpoint.handle.assert_not_called()
+
     async def test_client_cannot_choose_core_command_name_or_actor_role(self):
         async with self.client() as client:
             tools = await client.list_tools()
