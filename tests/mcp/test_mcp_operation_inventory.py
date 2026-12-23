@@ -51,7 +51,18 @@ class MCPOperationInventoryTests(unittest.TestCase):
         )
         self.assertEqual(
             isolation["per_operation_negative_tests"],
-            "not_complete_for_all_44_ci_operations",
+            "project_anchor_denial_before_handler_complete_for_all_43_client_callable_mcp_tools; nested_object_cross_project_matrix_not_exhaustive",
+        )
+        self.assertEqual(
+            isolation["project_anchor_negative_tests"]["status"],
+            "implemented_sqlite_ci",
+        )
+        self.assertEqual(
+            isolation["project_anchor_negative_tests"]["total_client_callable_mcp_tools"],
+            43,
+        )
+        self.assertFalse(
+            isolation["project_anchor_negative_tests"]["nested_object_cross_project_matrix_complete"]
         )
 
 
