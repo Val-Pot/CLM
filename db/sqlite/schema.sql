@@ -2320,7 +2320,7 @@ CREATE TABLE IF NOT EXISTS cash_contributions (
   project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
   currency TEXT COLLATE BINARY NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
   amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
-  received_at TEXT NOT NULL,
+  received_at TEXT NOT NULL CHECK(length(received_at)=27 AND received_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(received_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(received_at,1,19))=substr(received_at,1,19)),
   source_reference TEXT NOT NULL CHECK(length(trim(source_reference)) BETWEEN 1 AND 200),
   recorded_at TEXT NOT NULL,
   recorded_by_user_id BLOB NOT NULL CHECK(typeof(recorded_by_user_id)='blob' AND length(recorded_by_user_id)=16),

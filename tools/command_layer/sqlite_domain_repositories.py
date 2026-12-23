@@ -1620,6 +1620,9 @@ class SQLiteLaborCompensationRepository(_WriteBase):
             if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid cash contribution payload")
             cid=self._identifier(p["cash_contribution_id"],"cash_contribution_id"); participant=self._identifier(p["project_participant_id"],"project_participant_id")
             amount=self._amount(p["amount"]); currency=p["currency"]
+            if not isinstance(p["received_at"],str) or len(p["received_at"])!=27: raise CommandError("INVALID_REQUEST","received_at must be canonical UTC with six fractional digits")
+            try: datetime.strptime(p["received_at"],"%Y-%m-%dT%H:%M:%S.%fZ")
+            except ValueError: raise CommandError("INVALID_REQUEST","received_at must be a valid canonical UTC timestamp") from None
             if not isinstance(currency,str) or len(currency)!=3 or not currency.isascii() or not currency.isupper() or not currency.isalpha(): raise CommandError("INVALID_REQUEST","invalid currency")
             if not isinstance(p["source_reference"],str) or not p["source_reference"].strip() or len(p["source_reference"])>200: raise CommandError("INVALID_REQUEST","source_reference is invalid")
             self._write("""INSERT INTO cash_contributions(cash_contribution_id,project_id,project_participant_id,currency,amount,received_at,source_reference,recorded_at,recorded_by_user_id) VALUES(?,?,?,?,?,?,?,?,?)""",
