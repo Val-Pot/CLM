@@ -83,7 +83,7 @@ def has_fk(table, parent, pairs):
 
 required_fks = [
     ("compensation_scope_participant_shares", "compensation_scope_terms", {
-        ("compensation_scope_id", "compensation_scope_id")
+        ("project_id", "project_id"), ("compensation_scope_id", "compensation_scope_id")
     }),
     ("compensation_scope_participant_shares", "project_participants", {
         ("project_id", "project_id"), ("project_participant_id", "project_participant_id")

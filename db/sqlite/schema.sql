@@ -2305,6 +2305,7 @@ CREATE TABLE IF NOT EXISTS compensation_scope_terms (
   created_at TEXT NOT NULL,
   created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
   PRIMARY KEY(compensation_scope_id),
+  UNIQUE(project_id,compensation_scope_id),
   UNIQUE(project_id,currency,compensation_scope_id),
   UNIQUE(agreement_version_id,scope_type,scope_key),
   FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id),
@@ -2324,7 +2325,7 @@ CREATE TABLE IF NOT EXISTS compensation_scope_participant_shares (
   created_at TEXT NOT NULL,
   created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
   PRIMARY KEY(compensation_scope_id,project_participant_id),
-  FOREIGN KEY(compensation_scope_id) REFERENCES compensation_scope_terms(compensation_scope_id),
+  FOREIGN KEY(project_id,compensation_scope_id) REFERENCES compensation_scope_terms(project_id,compensation_scope_id),
   FOREIGN KEY(project_id,project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
   FOREIGN KEY(created_by_user_id) REFERENCES users(user_id)
 );
