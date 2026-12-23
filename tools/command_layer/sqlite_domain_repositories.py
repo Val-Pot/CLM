@@ -1557,6 +1557,9 @@ class SQLiteLaborCompensationRepository(_WriteBase):
         return row
 
     def apply(self, operation, project_id, actor_user_id, payload, id_factory, now):
+        from decimal import Decimal, ROUND_HALF_UP
+        from .labor_compensation import cash_limit
+        p = payload
         if operation in ("labor_compensation.work_group.create","labor_compensation.participation_type.create"):
             is_group=operation.endswith("work_group.create")
             id_key="work_group_id" if is_group else "participation_type_id"
@@ -1575,6 +1578,9 @@ class SQLiteLaborCompensationRepository(_WriteBase):
             event_table="project_work_group_membership_events" if is_group else "project_participation_type_membership_events"
             event_id=self._identifier(p.get("membership_event_id"),"membership_event_id"); target=self._identifier(p.get(target_key),target_key); participant=self._identifier(p.get("project_participant_id"),"project_participant_id")
             if set(p)!={"membership_event_id",target_key,"project_participant_id","occurred_at"}: raise CommandError("INVALID_REQUEST","invalid project membership event payload")
+            if not isinstance(p["occurred_at"],str) or len(p["occurred_at"])!=27: raise CommandError("INVALID_REQUEST","occurred_at must be canonical UTC with six fractional digits")
+            try: datetime.strptime(p["occurred_at"],"%Y-%m-%dT%H:%M:%S.%fZ")
+            except ValueError: raise CommandError("INVALID_REQUEST","occurred_at must be a valid canonical UTC timestamp") from None
             if self._one(f"SELECT 1 FROM {target_table} WHERE project_id=? AND {target_key}=? AND status=?",(project_id,target,"ACTIVE")) is None: raise CommandError("NOT_FOUND","active project classification was not found")
             if self._one("SELECT 1 FROM project_participants WHERE project_id=? AND project_participant_id=? AND status=?",(project_id,participant,"ACTIVE")) is None: raise CommandError("NOT_FOUND","active project participant was not found")
             previous=self._one(f"SELECT event_type,occurred_at FROM {event_table} WHERE project_id=? AND {target_key}=? AND project_participant_id=? ORDER BY occurred_at DESC,membership_event_id DESC LIMIT 1",(project_id,target,participant))
@@ -1583,9 +1589,6 @@ class SQLiteLaborCompensationRepository(_WriteBase):
             if active==is_join: raise CommandError("STATE_CONFLICT","membership event does not change current membership state")
             self._write(f"INSERT INTO {event_table}(membership_event_id,project_id,{target_key},project_participant_id,event_type,occurred_at,recorded_at,recorded_by_user_id) VALUES(?,?,?,?,?,?,?,?)",(event_id,project_id,target,participant,"JOIN" if is_join else "LEAVE",p["occurred_at"],now,actor_user_id))
             return {"action_code":operation,"object_type":"PROJECT_MEMBERSHIP_EVENT","object_id":event_id}
-        from decimal import Decimal, ROUND_HALF_UP
-        from .labor_compensation import cash_limit
-        p = payload
         if operation == "labor_compensation.terms.configure":
             required={"compensation_scope_id","agreement_version_id","scope_type","scope_key","project_participant_id","currency","hourly_rate","risk_coefficient","cash_base_percent"}
             if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid compensation terms payload")
