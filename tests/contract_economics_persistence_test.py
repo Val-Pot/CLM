@@ -221,7 +221,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
 
     def test_currency_mismatch_between_income_and_obligation_is_rejected_by_sqlite(self):
         event_id = self._create_obligation_and_income(event_currency="EUR")
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(CommandError):
             self.run_uow(lambda r: r.allocate_income_event(
                 allocation_id=uid(121), event_id=event_id,
                 obligation_id=self.obligation, rate="0.50",
