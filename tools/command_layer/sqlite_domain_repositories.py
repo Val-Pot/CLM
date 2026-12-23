@@ -1703,7 +1703,9 @@ class SQLiteLaborCompensationRepository(_WriteBase):
             scope_kind=self._one("SELECT scope_type,project_participant_id,scope_key FROM compensation_scope_terms WHERE project_id=? AND compensation_scope_id=?",(project_id,sid))
             if cash is None or cash[1]!=scope[1]: raise CommandError("DOMAIN_INVARIANT","cash contribution and compensation scope currency/project must match")
             if scope_kind[0]=="PARTICIPANT" and cash[0]!=scope_kind[1]: raise CommandError("DOMAIN_INVARIANT","participant cash can only fund that participant's compensation scope")
-            if scope_kind[0]!="PARTICIPANT" and not self._membership_active(project_id,scope_kind[0],scope_kind[2],cash[0],cash[3]): raise CommandError("DOMAIN_INVARIANT","cash contributor must belong to the compensation scope when cash was received")
+            if scope_kind[0]!="PARTICIPANT":
+                if not self._membership_active(project_id,scope_kind[0],scope_kind[2],cash[0],cash[3]): raise CommandError("DOMAIN_INVARIANT","cash contributor must belong to the compensation scope when cash was received")
+                self._share_percent(project_id,sid,cash[0])
             used=self._sum("SELECT amount FROM cash_base_allocations WHERE project_id=? AND cash_contribution_id=?",(project_id,cid))
             refunded=self._sum("""SELECT ra.amount FROM cash_base_refund_allocations ra JOIN cash_base_refunds r ON r.cash_base_refund_id=ra.cash_base_refund_id WHERE r.project_id=? AND r.cash_contribution_id=?""",(project_id,cid))
             if used+amount>Decimal(cash[2]): raise CommandError("DOMAIN_INVARIANT","cash-base allocations exceed the original contribution amount; refunded slices cannot be reallocated")
