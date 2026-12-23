@@ -1539,6 +1539,12 @@ class SQLiteLaborCompensationRepository(_WriteBase):
             raise CommandError("INVALID_REQUEST", f"{field} must be finite")
         return result
 
+    def _membership_active(self, project_id, scope_type, scope_key, participant_id, at_time):
+        if scope_type=="WORK_GROUP":
+            row=self._one("SELECT e.event_type FROM project_work_group_membership_events e JOIN project_work_groups g ON g.work_group_id=e.work_group_id WHERE e.project_id=? AND g.group_key=? AND e.project_participant_id=? AND e.occurred_at<=? ORDER BY e.occurred_at DESC,e.membership_event_id DESC LIMIT 1",(project_id,scope_key,participant_id,at_time))
+        else:
+            row=self._one("SELECT e.event_type FROM project_participation_type_membership_events e JOIN project_participation_types t ON t.participation_type_id=e.participation_type_id WHERE e.project_id=? AND t.type_key=? AND e.project_participant_id=? AND e.occurred_at<=? ORDER BY e.occurred_at DESC,e.membership_event_id DESC LIMIT 1",(project_id,scope_key,participant_id,at_time))
+        return row is not None and row[0]=="JOIN"
     def get_accrual_participant(self, project_id, accrual_id):
         row=self._one("SELECT project_participant_id FROM labor_accruals WHERE project_id=? AND labor_accrual_id=?",(project_id,accrual_id))
         return None if row is None else row[0]
@@ -1551,6 +1557,32 @@ class SQLiteLaborCompensationRepository(_WriteBase):
         return row
 
     def apply(self, operation, project_id, actor_user_id, payload, id_factory, now):
+        if operation in ("labor_compensation.work_group.create","labor_compensation.participation_type.create"):
+            is_group=operation.endswith("work_group.create")
+            id_key="work_group_id" if is_group else "participation_type_id"
+            key_name="group_key" if is_group else "type_key"
+            table="project_work_groups" if is_group else "project_participation_types"
+            ident=self._identifier(p.get(id_key),id_key)
+            if set(p)!={id_key,key_name,"display_name"}: raise CommandError("INVALID_REQUEST","invalid project classification payload")
+            key=p[key_name]; name=p["display_name"]
+            if not isinstance(key,str) or not key.strip() or len(key)>128 or not isinstance(name,str) or not name.strip() or len(name)>200: raise CommandError("INVALID_REQUEST","classification key or display name is invalid")
+            self._write(f"INSERT INTO {table}({id_key},project_id,{key_name},display_name,status,created_at,created_by_user_id) VALUES(?,?,?,?,?,?,?)",(ident,project_id,key,name,"ACTIVE",now,actor_user_id))
+            return {"action_code":operation,"object_type":"PROJECT_CLASSIFICATION","object_id":ident}
+        if operation in ("labor_compensation.work_group.member.join","labor_compensation.work_group.member.leave","labor_compensation.participation_type.member.join","labor_compensation.participation_type.member.leave"):
+            is_group="work_group" in operation; is_join=operation.endswith(".join")
+            target_key="work_group_id" if is_group else "participation_type_id"
+            target_table="project_work_groups" if is_group else "project_participation_types"
+            event_table="project_work_group_membership_events" if is_group else "project_participation_type_membership_events"
+            event_id=self._identifier(p.get("membership_event_id"),"membership_event_id"); target=self._identifier(p.get(target_key),target_key); participant=self._identifier(p.get("project_participant_id"),"project_participant_id")
+            if set(p)!={"membership_event_id",target_key,"project_participant_id","occurred_at"}: raise CommandError("INVALID_REQUEST","invalid project membership event payload")
+            if self._one(f"SELECT 1 FROM {target_table} WHERE project_id=? AND {target_key}=? AND status=?",(project_id,target,"ACTIVE")) is None: raise CommandError("NOT_FOUND","active project classification was not found")
+            if self._one("SELECT 1 FROM project_participants WHERE project_id=? AND project_participant_id=? AND status=?",(project_id,participant,"ACTIVE")) is None: raise CommandError("NOT_FOUND","active project participant was not found")
+            previous=self._one(f"SELECT event_type,occurred_at FROM {event_table} WHERE project_id=? AND {target_key}=? AND project_participant_id=? ORDER BY occurred_at DESC,membership_event_id DESC LIMIT 1",(project_id,target,participant))
+            active=previous is not None and previous[0]=="JOIN"
+            if previous is not None and p["occurred_at"]<=previous[1]: raise CommandError("STATE_CONFLICT","membership events must be appended in strictly increasing effective-time order")
+            if active==is_join: raise CommandError("STATE_CONFLICT","membership event does not change current membership state")
+            self._write(f"INSERT INTO {event_table}(membership_event_id,project_id,{target_key},project_participant_id,event_type,occurred_at,recorded_at,recorded_by_user_id) VALUES(?,?,?,?,?,?,?,?)",(event_id,project_id,target,participant,"JOIN" if is_join else "LEAVE",p["occurred_at"],now,actor_user_id))
+            return {"action_code":operation,"object_type":"PROJECT_MEMBERSHIP_EVENT","object_id":event_id}
         from decimal import Decimal, ROUND_HALF_UP
         from .labor_compensation import cash_limit
         p = payload
@@ -1561,11 +1593,16 @@ class SQLiteLaborCompensationRepository(_WriteBase):
             aid=self._identifier(p["agreement_version_id"],"agreement_version_id")
             currency=p["currency"]
             if not isinstance(currency,str) or len(currency)!=3 or not currency.isascii() or not currency.isupper(): raise CommandError("INVALID_REQUEST","currency must be uppercase ISO-style code")
-            if p["scope_type"] != "PARTICIPANT": raise CommandError("INVALID_REQUEST","WORK_GROUP and PARTICIPATION_TYPE scopes require an explicit participant-membership model, which is not present in the current schema")
+            if p["scope_type"] not in ("PARTICIPANT","WORK_GROUP","PARTICIPATION_TYPE"): raise CommandError("INVALID_REQUEST","unsupported compensation scope type")
             if not isinstance(p["scope_key"],str) or not p["scope_key"].strip() or len(p["scope_key"])>128: raise CommandError("INVALID_REQUEST","scope_key is invalid")
             participant=p["project_participant_id"]
-            if p["scope_type"]=="PARTICIPANT": self._identifier(participant,"project_participant_id")
-            elif participant is not None: raise CommandError("INVALID_REQUEST","non-participant scope must not carry project_participant_id")
+            if p["scope_type"]=="PARTICIPANT":
+                self._identifier(participant,"project_participant_id")
+                if self._one("SELECT 1 FROM project_participants WHERE project_id=? AND project_participant_id=? AND status='ACTIVE'",(project_id,participant)) is None: raise CommandError("DOMAIN_INVARIANT","participant compensation scope requires an active project participant")
+            else:
+                if participant is not None: raise CommandError("INVALID_REQUEST","group/type scope must not carry project_participant_id")
+                table,keycol = ("project_work_groups","group_key") if p["scope_type"]=="WORK_GROUP" else ("project_participation_types","type_key")
+                if self._one(f"SELECT 1 FROM {table} WHERE project_id=? AND {keycol}=? AND status='ACTIVE'",(project_id,p["scope_key"])) is None: raise CommandError("DOMAIN_INVARIANT","scope key must identify an active project group or participation type")
             rate=self._amount(p["hourly_rate"],"hourly_rate")
             risk=self._exact_decimal(p["risk_coefficient"],"risk_coefficient"); percent=self._exact_decimal(p["cash_base_percent"],"cash_base_percent")
             if not risk.is_finite() or risk<=0 or not percent.is_finite() or percent<0 or percent>100: raise CommandError("INVALID_REQUEST","risk coefficient or cash-base percent is invalid")
@@ -1591,10 +1628,11 @@ class SQLiteLaborCompensationRepository(_WriteBase):
             if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid cash-base allocation payload")
             xid=self._identifier(p["cash_base_allocation_id"],"cash_base_allocation_id"); cid=self._identifier(p["cash_contribution_id"],"cash_contribution_id"); sid=self._identifier(p["compensation_scope_id"],"compensation_scope_id"); amount=self._amount(p["amount"])
             scope=self._scope(project_id,sid)
-            cash=self._one("SELECT project_participant_id,currency,amount FROM cash_contributions WHERE project_id=? AND cash_contribution_id=?",(project_id,cid))
-            scope_kind=self._one("SELECT scope_type,project_participant_id FROM compensation_scope_terms WHERE project_id=? AND compensation_scope_id=?",(project_id,sid))
+            cash=self._one("SELECT project_participant_id,currency,amount,received_at FROM cash_contributions WHERE project_id=? AND cash_contribution_id=?",(project_id,cid))
+            scope_kind=self._one("SELECT scope_type,project_participant_id,scope_key FROM compensation_scope_terms WHERE project_id=? AND compensation_scope_id=?",(project_id,sid))
             if cash is None or cash[1]!=scope[1]: raise CommandError("DOMAIN_INVARIANT","cash contribution and compensation scope currency/project must match")
             if scope_kind[0]=="PARTICIPANT" and cash[0]!=scope_kind[1]: raise CommandError("DOMAIN_INVARIANT","participant cash can only fund that participant's compensation scope")
+            if scope_kind[0]!="PARTICIPANT" and not self._membership_active(project_id,scope_kind[0],scope_kind[2],cash[0],cash[3]): raise CommandError("DOMAIN_INVARIANT","cash contributor must belong to the compensation scope when cash was received")
             used=self._sum("SELECT amount FROM cash_base_allocations WHERE project_id=? AND cash_contribution_id=?",(project_id,cid))
             refunded=self._sum("""SELECT ra.amount FROM cash_base_refund_allocations ra JOIN cash_base_refunds r ON r.cash_base_refund_id=ra.cash_base_refund_id WHERE r.project_id=? AND r.cash_contribution_id=?""",(project_id,cid))
             if used+amount>Decimal(cash[2]): raise CommandError("DOMAIN_INVARIANT","cash-base allocations exceed the original contribution amount; refunded slices cannot be reallocated")
@@ -1638,30 +1676,26 @@ class SQLiteLaborCompensationRepository(_WriteBase):
             if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid labor accrual payload")
             aid=self._identifier(p["labor_accrual_id"],"labor_accrual_id"); cid=self._identifier(p["contribution_id"],"contribution_id"); sid=self._identifier(p["compensation_scope_id"],"compensation_scope_id")
             scope=self._scope(project_id,sid)
-            source_inputs=self._all("SELECT contribution_input_id FROM contribution_sources WHERE contribution_id=?",(cid,))
-            if len(source_inputs)!=1:
-                raise CommandError("DOMAIN_INVARIANT","labor accrual currently requires exactly one source input per recognized contribution")
-            source=self._one("""SELECT c.project_participant_id,cs.contribution_input_id,mi.measurement_record_id,mi.measured_value,mi.unit,a.acceptance_id,acr.agreement_version_id
-                FROM contributions c JOIN contribution_sources cs ON cs.contribution_id=c.contribution_id
-                JOIN contribution_inputs ci ON ci.project_id=c.project_id AND ci.contribution_input_id=cs.contribution_input_id
-                    AND ci.project_participant_id=c.project_participant_id
-                JOIN agreement_contribution_rules acr ON acr.agreement_contribution_rule_id=ci.agreement_contribution_rule_id
-                    AND acr.contribution_type_id=c.contribution_type_id
-                JOIN measurement_records mi ON mi.project_id=c.project_id AND mi.contribution_input_id=cs.contribution_input_id
-                    AND mi.method_version_id=acr.method_version_id AND mi.status='CURRENT'
-                JOIN acceptances a ON a.contribution_input_id=cs.contribution_input_id AND a.record_status='CURRENT' AND a.decision='ACCEPTED'
-                WHERE c.project_id=? AND c.contribution_id=? AND c.status='ACTIVE' AND mi.unit='NORM_HOUR'
-                ORDER BY mi.recorded_at DESC LIMIT 1""",(project_id,cid))
-            if source is None: raise CommandError("DOMAIN_INVARIANT","current active contribution, accepted work and current NORM_HOUR measurement are required")
-            if p.get("project_participant_id",source[0])!=source[0]: raise CommandError("DOMAIN_INVARIANT","contribution participant does not match")
-            if source[6]!=scope[0]: raise CommandError("DOMAIN_INVARIANT","labor accrual terms must belong to the contribution's AgreementVersion")
-            scope_kind=self._one("SELECT scope_type,project_participant_id FROM compensation_scope_terms WHERE project_id=? AND compensation_scope_id=?",(project_id,sid))
-            if scope_kind[0]=="PARTICIPANT" and scope_kind[1]!=source[0]: raise CommandError("DOMAIN_INVARIANT","participant compensation scope does not match the contribution owner")
-            hours=Decimal(str(source[3])); rate=Decimal(scope[2]); risk=Decimal(scope[3])
+            source_inputs=self._all("SELECT DISTINCT contribution_input_id FROM contribution_sources WHERE contribution_id=? ORDER BY contribution_input_id",(cid,))
+            if not source_inputs: raise CommandError("DOMAIN_INVARIANT","recognized contribution must have at least one source input")
+            source_rows=[]
+            for (input_id,) in source_inputs:
+                rows=self._all("SELECT c.project_participant_id,ci.contribution_input_id,mi.measurement_record_id,mi.measured_value,mi.unit,a.acceptance_id,acr.agreement_version_id,c.recognized_at FROM contributions c JOIN contribution_sources cs ON cs.contribution_id=c.contribution_id AND cs.contribution_input_id=? JOIN contribution_inputs ci ON ci.project_id=c.project_id AND ci.contribution_input_id=cs.contribution_input_id AND ci.project_participant_id=c.project_participant_id JOIN agreement_contribution_rules acr ON acr.agreement_contribution_rule_id=ci.agreement_contribution_rule_id AND acr.contribution_type_id=c.contribution_type_id JOIN measurement_records mi ON mi.project_id=c.project_id AND mi.contribution_input_id=cs.contribution_input_id AND mi.method_version_id=acr.method_version_id AND mi.status='CURRENT' JOIN acceptances a ON a.contribution_input_id=cs.contribution_input_id AND a.record_status='CURRENT' AND a.decision='ACCEPTED' WHERE c.project_id=? AND c.contribution_id=? AND c.status='ACTIVE' AND mi.unit='NORM_HOUR' ORDER BY mi.recorded_at DESC",(input_id,project_id,cid))
+                if len(rows)!=1: raise CommandError("DOMAIN_INVARIANT","each source input must have exactly one current accepted NORM_HOUR measurement under its agreed method version")
+                source_rows.append(rows[0])
+            source=source_rows[0]
+            if any(row[0]!=source[0] or row[6]!=scope[0] for row in source_rows): raise CommandError("DOMAIN_INVARIANT","all source inputs must belong to the same participant and AgreementVersion as the compensation terms")
+            scope_kind=self._one("SELECT scope_type,scope_key,project_participant_id FROM compensation_scope_terms WHERE project_id=? AND compensation_scope_id=?",(project_id,sid))
+            if scope_kind[0]=="PARTICIPANT":
+                if scope_kind[2]!=source[0]: raise CommandError("DOMAIN_INVARIANT","participant compensation scope does not match the contribution owner")
+            elif not self._membership_active(project_id,scope_kind[0],scope_kind[1],source[0],source[7]):
+                raise CommandError("DOMAIN_INVARIANT","contribution owner did not belong to the compensation scope when the contribution was recognized")
+            hours=sum((Decimal(str(row[3])) for row in source_rows),Decimal("0")); rate=Decimal(scope[2]); risk=Decimal(scope[3])
             if hours<=0: raise CommandError("DOMAIN_INVARIANT","accepted norm-hours must be positive")
             amount=(hours*rate*risk).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
-            self._write("""INSERT INTO labor_accruals(labor_accrual_id,project_id,contribution_id,contribution_input_id,project_participant_id,agreement_version_id,compensation_scope_id,measurement_record_id,acceptance_id,currency,accepted_norm_hours,hourly_rate_snapshot,risk_coefficient_snapshot,amount,accrued_at,accrued_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (aid,project_id,cid,source[1],source[0],scope[0],sid,source[2],source[5],scope[1],str(hours),str(rate),str(risk),str(amount),now,actor_user_id))
+            self._write("INSERT INTO labor_accruals(labor_accrual_id,project_id,contribution_id,contribution_input_id,project_participant_id,agreement_version_id,compensation_scope_id,measurement_record_id,acceptance_id,currency,accepted_norm_hours,hourly_rate_snapshot,risk_coefficient_snapshot,amount,accrued_at,accrued_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(aid,project_id,cid,source[1],source[0],scope[0],sid,source[2],source[5],scope[1],str(hours),str(rate),str(risk),str(amount),now,actor_user_id))
+            for row in source_rows:
+                self._write("INSERT INTO labor_accrual_sources(labor_accrual_source_id,project_id,labor_accrual_id,contribution_input_id,measurement_record_id,acceptance_id,accepted_norm_hours,recorded_at) VALUES(?,?,?,?,?,?,?,?)",(id_factory(),project_id,aid,row[1],row[2],row[5],str(Decimal(str(row[3]))),now))
             return {"action_code":operation,"object_type":"LABOR_ACCRUAL","object_id":aid}
 
         if operation == "labor_compensation.payout.request":
