@@ -660,7 +660,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.assertEqual(closed.data["status"], "CLOSED")
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM audit_events WHERE result='SUCCESS'",
-        ).fetchone()[0], 37)
+        ).fetchone()[0], 38)
 
     def test_project_manager_and_observer_receive_only_approved_query_surfaces(self):
         users = ((uid(700), uid(701), "PROJECT_MANAGER"),
