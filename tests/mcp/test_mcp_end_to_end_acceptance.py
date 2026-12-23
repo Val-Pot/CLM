@@ -351,12 +351,12 @@ class MCPEndToEndAcceptanceTests(unittest.IsolatedAsyncioTestCase):
 
 
 class MCPProductionCatalogAcceptanceTests(unittest.TestCase):
-    def test_all_28_business_operations_remain_blocked_and_unpublished(self):
+    def test_all_44_business_operations_remain_blocked_and_unpublished(self):
         catalog = json.loads(
             (ROOT / "docs" / "mcp_tool_catalog.v1.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(catalog["counts"]["operations"], 28)
-        self.assertEqual(catalog["counts"]["blocked"], 28)
+        self.assertEqual(catalog["counts"]["operations"], 44)
+        self.assertEqual(catalog["counts"]["blocked"], 44)
         self.assertEqual(catalog["counts"]["approved"], 0)
         self.assertEqual(catalog["policy"]["production_mcp_allowlist"], [])
         self.assertTrue(

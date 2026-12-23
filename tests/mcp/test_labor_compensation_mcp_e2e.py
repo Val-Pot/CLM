@@ -344,7 +344,7 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                         "reinvestment_id": uuid_text(uid(15017)), "labor_accrual_id": accrual_id,
                         "amount": "40.00", "decision_reference": "project-decision-001",
                     })
-                    summary = await call(founder, "labor_compensation.summary", {
+                    summary = await call(executor, "labor_compensation.summary", {
                         "participant_id": participant, "currency": "USD",
                     }, query=True)
 
