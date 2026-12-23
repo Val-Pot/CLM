@@ -137,6 +137,11 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
                 tool = tools_by_name["clm." + name]
                 arguments = schema_example(tool.input_schema)
                 arguments["project_id"] = catalog_fixture.uuid_text(f.contribution_other_project)
+                if name == "acceptance.decide":
+                    arguments["payload"] = {
+                        "contribution_input_id": catalog_fixture.uuid_text(f.process_input),
+                        "decision": "ACCEPTED",
+                    }
                 result = await client.call_tool(tool.name, arguments)
                 self.assertTrue(
                     result.is_error,
