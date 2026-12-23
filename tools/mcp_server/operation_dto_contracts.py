@@ -5,7 +5,7 @@ approve production exposure, or replace Core authorization and visibility.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 import json
 import math
@@ -554,6 +554,171 @@ class ProjectDecisionListResult(StrictDTO):
     items: list[ProjectDecisionReadDTO] = Field(max_length=500)
 
 
+
+class LaborCompensationInput(StrictDTO):
+    @model_validator(mode="after")
+    def validate_utc_instants(self):
+        for name, value in self.__dict__.items():
+            if name.endswith("_at") and value is not None:
+                try:
+                    parsed = datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ")
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"{name} must be a real canonical UTC timestamp") from exc
+                if parsed.strftime("%Y-%m-%dT%H:%M:%S.%fZ") != value:
+                    raise ValueError(f"{name} must use canonical UTC form")
+        return self
+
+
+LaborMoney = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,2})?$", max_length=16)]
+LaborPositiveDecimal = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,8})?$", max_length=20)]
+
+
+class LaborTermsConfigureInput(LaborCompensationInput):
+    compensation_scope_id: UUID7
+    agreement_version_id: UUID7
+    scope_type: Literal["PARTICIPANT", "WORK_GROUP", "PARTICIPATION_TYPE"]
+    scope_key: Annotated[str, Field(min_length=1, max_length=128)]
+    project_participant_id: UUID7 | None
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    hourly_rate: LaborMoney
+    risk_coefficient: LaborPositiveDecimal
+    cash_base_percent: LaborPositiveDecimal
+
+    @model_validator(mode="after")
+    def validate_terms(self):
+        if self.scope_type == "PARTICIPANT" and self.project_participant_id is None:
+            raise ValueError("PARTICIPANT scope requires project_participant_id")
+        if self.scope_type != "PARTICIPANT" and self.project_participant_id is not None:
+            raise ValueError("group/type scope must not include project_participant_id")
+        if Decimal(self.hourly_rate) <= 0 or Decimal(self.risk_coefficient) <= 0:
+            raise ValueError("hourly_rate and risk_coefficient must be positive")
+        if Decimal(self.cash_base_percent) < 0 or Decimal(self.cash_base_percent) > 100:
+            raise ValueError("cash_base_percent must be between 0 and 100")
+        return self
+
+
+class LaborWorkGroupCreateInput(LaborCompensationInput):
+    work_group_id: UUID7
+    group_key: Annotated[str, Field(min_length=1, max_length=128)]
+    display_name: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class LaborParticipationTypeCreateInput(LaborCompensationInput):
+    participation_type_id: UUID7
+    type_key: Annotated[str, Field(min_length=1, max_length=128)]
+    display_name: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class LaborWorkGroupMembershipInput(LaborCompensationInput):
+    membership_event_id: UUID7
+    work_group_id: UUID7
+    project_participant_id: UUID7
+    occurred_at: UTCInstant
+
+
+class LaborParticipationTypeMembershipInput(LaborCompensationInput):
+    membership_event_id: UUID7
+    participation_type_id: UUID7
+    project_participant_id: UUID7
+    occurred_at: UTCInstant
+
+
+class LaborCashRecordInput(LaborCompensationInput):
+    cash_contribution_id: UUID7
+    project_participant_id: UUID7
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    amount: LaborMoney
+    received_at: UTCInstant
+    source_reference: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class LaborCashAllocateInput(LaborCompensationInput):
+    cash_base_allocation_id: UUID7
+    cash_contribution_id: UUID7
+    compensation_scope_id: UUID7
+    amount: LaborMoney
+    allocated_at: UTCInstant
+
+
+class LaborCashRefundAllocationInput(StrictDTO):
+    cash_base_allocation_id: UUID7
+    amount: LaborMoney
+
+
+class LaborCashRefundInput(LaborCompensationInput):
+    cash_base_refund_id: UUID7
+    cash_contribution_id: UUID7
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    amount: LaborMoney
+    refunded_at: UTCInstant
+    source_reference: Annotated[str, Field(min_length=1, max_length=200)]
+    allocations: list[LaborCashRefundAllocationInput] = Field(min_length=1, max_length=100)
+
+
+class LaborAccrueInput(LaborCompensationInput):
+    labor_accrual_id: UUID7
+    contribution_id: UUID7
+    compensation_scope_id: UUID7
+
+
+class LaborPayoutRequestInput(LaborCompensationInput):
+    payout_request_id: UUID7
+    labor_accrual_id: UUID7
+    amount: LaborMoney
+
+
+class LaborPayoutExecuteInput(LaborCompensationInput):
+    payout_execution_id: UUID7
+    payout_request_id: UUID7
+    amount: LaborMoney
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    executed_at: UTCInstant
+    evidence_reference: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class LaborPayoutCancelInput(LaborCompensationInput):
+    payout_cancellation_id: UUID7
+    payout_request_id: UUID7
+    amount: LaborMoney
+    cancelled_at: UTCInstant
+    reason: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+class LaborReinvestmentRecordInput(LaborCompensationInput):
+    reinvestment_id: UUID7
+    labor_accrual_id: UUID7
+    amount: LaborMoney
+    decision_reference: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class LaborCompensationSummaryFilters(StrictDTO):
+    participant_id: UUID7 | None = None
+    currency: Annotated[str | None, Field(pattern=r"^[A-Z]{3}$")] = None
+
+
+class LaborCompensationMutationResult(StrictDTO):
+    ok: Literal[True] = True
+    action_code: ShortText
+    object_type: ShortText
+    object_id: UUID7
+
+
+class LaborCompensationSummaryItem(StrictDTO):
+    participant_id: UUID7
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    accrued: DecimalText
+    paid: DecimalText
+    reserved: DecimalText
+    reinvested: DecimalText
+    cash_limit: DecimalText
+    available: DecimalText
+
+
+class LaborCompensationSummaryResult(StrictDTO):
+    ok: Literal[True] = True
+    items: list[LaborCompensationSummaryItem] = Field(max_length=500)
+
+
 # Each catalogued operation has a fixed pair of DTO contracts. None is used
 # only where the current handler accepts a server-created capability object
 # (UploadReceipt) that must never be fabricated by an MCP client.
@@ -586,6 +751,24 @@ OPERATION_DTO_CONTRACTS = {
     "agreement.version.create_draft": (AgreementDraftVersionInput, AgreementMutationResult),
     "project.decision.create": (ProjectDecisionCreateInput, ProjectDecisionCreatedResult),
     "project.decision.list": (EmptyFilters, ProjectDecisionListResult),
+
+    "labor_compensation.terms.configure": (LaborTermsConfigureInput, LaborCompensationMutationResult),
+    "labor_compensation.work_group.create": (LaborWorkGroupCreateInput, LaborCompensationMutationResult),
+    "labor_compensation.work_group.member.join": (LaborWorkGroupMembershipInput, LaborCompensationMutationResult),
+    "labor_compensation.work_group.member.leave": (LaborWorkGroupMembershipInput, LaborCompensationMutationResult),
+    "labor_compensation.participation_type.create": (LaborParticipationTypeCreateInput, LaborCompensationMutationResult),
+    "labor_compensation.participation_type.member.join": (LaborParticipationTypeMembershipInput, LaborCompensationMutationResult),
+    "labor_compensation.participation_type.member.leave": (LaborParticipationTypeMembershipInput, LaborCompensationMutationResult),
+    "labor_compensation.cash.record": (LaborCashRecordInput, LaborCompensationMutationResult),
+    "labor_compensation.cash.allocate": (LaborCashAllocateInput, LaborCompensationMutationResult),
+    "labor_compensation.cash.refund": (LaborCashRefundInput, LaborCompensationMutationResult),
+    "labor_compensation.labor.accrue": (LaborAccrueInput, LaborCompensationMutationResult),
+    "labor_compensation.payout.request": (LaborPayoutRequestInput, LaborCompensationMutationResult),
+    "labor_compensation.payout.execute": (LaborPayoutExecuteInput, LaborCompensationMutationResult),
+    "labor_compensation.payout.cancel": (LaborPayoutCancelInput, LaborCompensationMutationResult),
+    "labor_compensation.reinvestment.record": (LaborReinvestmentRecordInput, LaborCompensationMutationResult),
+    "labor_compensation.summary": (LaborCompensationSummaryFilters, LaborCompensationSummaryResult),
+
 }
 
 OPERATION_ENDPOINTS = {
@@ -601,7 +784,7 @@ OPERATION_ENDPOINTS = {
         "contribution_input.review_process", "evidence.list_for_input", "evidence.list_for_measurement", "contribution_input.list_own", "contribution_input.list_project",
         "review.list_project", "measurement.list_project", "contribution.list_project",
         "ledger.list_own", "ledger.list_project", "ledger.balance_own",
-        "ledger.balance_project", "project.decision.list",
+        "ledger.balance_project", "project.decision.list", "labor_compensation.summary",
     }},
 }
 
@@ -639,6 +822,15 @@ OPERATION_SURFACES = {
     **{name: "agreement_draft_ci" for name in {
         "agreement.create", "agreement.party.add", "agreement.party.remove",
         "agreement.version.create_draft",
+    }},
+    **{name: "labor_compensation_ci" for name in {
+        "labor_compensation.terms.configure", "labor_compensation.work_group.create",
+        "labor_compensation.work_group.member.join", "labor_compensation.work_group.member.leave",
+        "labor_compensation.participation_type.create", "labor_compensation.participation_type.member.join",
+        "labor_compensation.participation_type.member.leave", "labor_compensation.cash.record",
+        "labor_compensation.cash.allocate", "labor_compensation.cash.refund", "labor_compensation.labor.accrue",
+        "labor_compensation.payout.request", "labor_compensation.payout.execute", "labor_compensation.payout.cancel",
+        "labor_compensation.reinvestment.record", "labor_compensation.summary",
     }},
     **{name: "project_decision_ci" for name in {
         "project.decision.create", "project.decision.list",
