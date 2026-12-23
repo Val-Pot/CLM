@@ -135,6 +135,37 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+    async def test_evidence_queries_reject_foreign_project_parent_identifiers(self):
+        f = self.fixture
+        f.contribution_grants.add("evidence.view")
+        foreign_measurement = uid(430)
+        f.contribution_db.execute(
+            """INSERT INTO measurement_records
+               (measurement_record_id,project_id,contribution_input_id,method_version_id,
+                measured_value,unit,measured_at,recorded_at,status,created_by_user_id)
+               VALUES(?,?,?,?,?,'UNIT',?,?,'RECORDED',?)""",
+            (foreign_measurement, f.contribution_other_project, self.foreign_input,
+             f.measurement_method_version, "6.0000", NOW, NOW, self.foreign_user),
+        )
+        f.contribution_db.commit()
+        before_audit = f.contribution_db.execute(
+            "SELECT COUNT(*) FROM audit_events"
+        ).fetchone()[0]
+
+        async with f.client() as client:
+            calls = (
+                ("evidence.list_for_input", {"contribution_input_id": uuid_text(self.foreign_input)}),
+                ("evidence.list_for_measurement", {"measurement_record_id": uuid_text(foreign_measurement)}),
+            )
+            for operation, filters in calls:
+                result = await f.call(client, operation, filters, query=True)
+                self.assertTrue(result.is_error, operation)
+
+        after_audit = f.contribution_db.execute(
+            "SELECT COUNT(*) FROM audit_events"
+        ).fetchone()[0]
+        self.assertEqual(after_audit, before_audit)
+
     async def test_project_review_query_rejects_foreign_reviewer_participant_reference(self):
         f = self.fixture
         f.contribution_grants.add("contribution.review.view")
