@@ -539,11 +539,33 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
              NOW, self.fixture.executor_two_user),
         )
         db.execute(
+            """INSERT INTO contributions
+               (contribution_id,project_id,project_participant_id,contribution_type_id,
+                recognized_at,status,created_at,supersedes_contribution_id)
+               VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
+            (foreign_contribution, foreign_project, foreign_participant,
+             self.fixture.contribution_type, NOW, NOW),
+        )
+        db.execute(
             """INSERT INTO contribution_sources
                (contribution_source_id,contribution_id,contribution_input_id,contribution_input_value_id,
                 allocated_value,unit,source_role,shared_result_allocation_line_id)
                VALUES(?,?,?,NULL,NULL,NULL,'PRIMARY',NULL)""",
             (uid(16018), foreign_contribution, foreign_input),
+        )
+        db.execute(
+            """INSERT INTO project_work_groups
+               (work_group_id,project_id,group_key,display_name,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'Local group','ACTIVE',?,?)""",
+            (uid(16034), self.fixture.project, "engineering", NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            """INSERT INTO project_work_group_membership_events
+               (membership_event_id,project_id,work_group_id,project_participant_id,event_type,
+                occurred_at,recorded_at,recorded_by_user_id)
+               VALUES(?,?,?,?,'JOIN',?,?,?)""",
+            (uid(16035), self.fixture.project, uid(16034), self.fixture.executor_pp,
+             NOW, NOW, self.fixture.founder_user),
         )
         db.execute(
             """INSERT INTO compensation_scope_terms
@@ -553,14 +575,6 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                VALUES(?,?,?,'PARTICIPANT','local-participant',?,'USD','20.00','1','100',?,?)""",
             (local_scope, self.fixture.project, self.fixture.version,
              self.fixture.executor_pp, NOW, self.fixture.founder_user),
-        )
-        db.execute(
-            """INSERT INTO contributions
-               (contribution_id,project_id,project_participant_id,contribution_type_id,
-                recognized_at,status,created_at,supersedes_contribution_id)
-               VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
-            (foreign_contribution, foreign_project, foreign_participant,
-             self.fixture.contribution_type, NOW, NOW),
         )
         db.execute(
             """INSERT INTO labor_accruals
@@ -593,7 +607,7 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                (cash_base_allocation_id,project_id,cash_contribution_id,compensation_scope_id,
                 currency,amount,allocated_at,allocated_by_user_id)
                VALUES(?,?,?,?,'USD','10.00',?,?)""",
-            (local_allocation, self.fixture.project, local_cash, uid(15000), NOW, self.fixture.founder_user),
+            (local_allocation, self.fixture.project, local_cash, local_scope, NOW, self.fixture.founder_user),
         )
         db.commit()
 
