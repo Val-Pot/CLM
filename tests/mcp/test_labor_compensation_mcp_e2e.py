@@ -459,5 +459,224 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
         )
 
 
+    async def test_foreign_project_nested_references_are_rejected_across_labor_compensation(self):
+        """Persisted Project-B objects must not be usable through Project-A commands."""
+        db = self.fixture.db
+        project = uuid_text(self.fixture.project)
+        foreign_project = uid(14050)
+        foreign_participant = uid(14051)
+        foreign_cash = self.foreign_cash_id
+        foreign_agreement = uid(16001)
+        foreign_version = uid(16002)
+        foreign_group = uid(16003)
+        foreign_type = uid(16004)
+        foreign_scope = uid(16005)
+        foreign_contribution = uid(16006)
+        foreign_accrual = uid(16007)
+        foreign_cash_allocation = uid(16008)
+        foreign_payout_request = uid(16009)
+        local_cash = uid(16010)
+        local_allocation = uid(16011)
+
+        db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?, 'GENERAL','ACTIVE',?,?)""",
+            (foreign_agreement, foreign_project, NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,raw_agreed_text,
+                parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'PUBLISHED','2026-12-01','foreign','{}',?,?)""",
+            (foreign_version, foreign_agreement, NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            """INSERT INTO project_work_groups
+               (work_group_id,project_id,group_key,display_name,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'Foreign group','ACTIVE',?,?)""",
+            (foreign_group, foreign_project, "foreign-group", NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            """INSERT INTO project_participation_types
+               (participation_type_id,project_id,type_key,display_name,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'Foreign type','ACTIVE',?,?)""",
+            (foreign_type, foreign_project, "foreign-type", NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            """INSERT INTO compensation_scope_terms
+               (compensation_scope_id,project_id,agreement_version_id,scope_type,scope_key,
+                project_participant_id,currency,hourly_rate,risk_coefficient,cash_base_percent,
+                created_at,created_by_user_id)
+               VALUES(?,?,?,'PARTICIPANT','foreign-participant',?,'USD','20.00','1','100',?,?)""",
+            (foreign_scope, foreign_project, foreign_version, foreign_participant, NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            """INSERT INTO cash_base_allocations
+               (cash_base_allocation_id,project_id,cash_contribution_id,compensation_scope_id,
+                currency,amount,allocated_at,allocated_by_user_id)
+               VALUES(?,?,?,?,'USD','10.00',?,?)""",
+            (foreign_cash_allocation, foreign_project, foreign_cash, foreign_scope, NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            """INSERT INTO contributions
+               (contribution_id,project_id,project_participant_id,contribution_type_id,
+                recognized_at,status,created_at,supersedes_contribution_id)
+               VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
+            (foreign_contribution, foreign_project, foreign_participant,
+             self.fixture.contribution_type, NOW, NOW),
+        )
+        db.execute(
+            """INSERT INTO labor_accruals
+               (labor_accrual_id,project_id,contribution_id,contribution_input_id,
+                project_participant_id,agreement_version_id,compensation_scope_id,
+                measurement_record_id,acceptance_id,currency,accepted_norm_hours,
+                hourly_rate_snapshot,risk_coefficient_snapshot,amount,accrued_at,accrued_by_user_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (foreign_accrual, foreign_project, foreign_contribution, uid(16012),
+             foreign_participant, foreign_version, foreign_scope, uid(16013), uid(16014),
+             "USD", "1", "20.00", "1", "20.00", NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            """INSERT INTO compensation_payout_requests
+               (payout_request_id,project_id,labor_accrual_id,project_participant_id,
+                currency,amount,confirmed_at,recorded_at)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (foreign_payout_request, foreign_project, foreign_accrual, foreign_participant,
+             "USD", "5.00", NOW, NOW),
+        )
+        db.execute(
+            """INSERT INTO cash_contributions
+               (cash_contribution_id,project_id,project_participant_id,currency,amount,
+                received_at,source_reference,recorded_at,recorded_by_user_id)
+               VALUES(?,?,?,'USD','10.00',?,'local-refund-fixture',?,?)""",
+            (local_cash, self.fixture.project, self.fixture.executor_pp, NOW, NOW, self.fixture.executor_user),
+        )
+        db.execute(
+            """INSERT INTO cash_base_allocations
+               (cash_base_allocation_id,project_id,cash_contribution_id,compensation_scope_id,
+                currency,amount,allocated_at,allocated_by_user_id)
+               VALUES(?,?,?,?,'USD','10.00',?,?)""",
+            (local_allocation, self.fixture.project, local_cash, uid(15000), NOW, self.fixture.founder_user),
+        )
+        db.commit()
+
+        tables = (
+            "compensation_scope_terms", "project_work_group_membership_events",
+            "project_participation_type_membership_events", "cash_contributions",
+            "cash_base_allocations", "cash_base_refunds", "cash_base_refund_allocations",
+            "labor_accruals", "labor_accrual_sources", "compensation_payout_requests",
+            "compensation_payout_executions", "compensation_payout_cancellations",
+            "compensation_reinvestments", "audit_events",
+        )
+        before = {
+            table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in tables
+        }
+
+        async with self.app.router.lifespan_context(self.app):
+            async with AsyncExitStack() as stack:
+                founder_http = httpx2.AsyncClient(
+                    transport=httpx2.ASGITransport(app=self.app),
+                    base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer founder"},
+                )
+                executor_http = httpx2.AsyncClient(
+                    transport=httpx2.ASGITransport(app=self.app),
+                    base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer executor"},
+                )
+                stack.push_async_callback(founder_http.aclose)
+                stack.push_async_callback(executor_http.aclose)
+                founder = await stack.enter_async_context(Client(
+                    streamable_http_client("http://127.0.0.1:8765/mcp", http_client=founder_http)
+                ))
+                executor = await stack.enter_async_context(Client(
+                    streamable_http_client("http://127.0.0.1:8765/mcp", http_client=executor_http)
+                ))
+
+                async def rejected(client, operation, payload):
+                    result = await client.call_tool("clm." + operation, {
+                        "project_id": project, "payload": payload,
+                    })
+                    self.assertTrue(result.is_error, f"{operation} accepted a Project-B object: {result.structured_content}")
+
+                await rejected(founder, "labor_compensation.terms.configure", {
+                    "compensation_scope_id": uuid_text(uid(16020)),
+                    "agreement_version_id": uuid_text(foreign_version),
+                    "scope_type": "PARTICIPANT", "scope_key": "foreign-participant",
+                    "project_participant_id": uuid_text(self.fixture.executor_pp),
+                    "currency": "USD", "hourly_rate": "20.00", "risk_coefficient": "1",
+                    "cash_base_percent": "100",
+                })
+                await rejected(founder, "labor_compensation.terms.configure", {
+                    "compensation_scope_id": uuid_text(uid(16021)),
+                    "agreement_version_id": uuid_text(self.fixture.version),
+                    "scope_type": "WORK_GROUP", "scope_key": "engineering",
+                    "project_participant_id": None, "currency": "USD", "hourly_rate": "20.00",
+                    "risk_coefficient": "1", "cash_base_percent": "100",
+                    "participant_shares": [{"project_participant_id": uuid_text(foreign_participant), "share_percent": "100"}],
+                })
+                await rejected(founder, "labor_compensation.work_group.member.join", {
+                    "membership_event_id": uuid_text(uid(16022)),
+                    "work_group_id": uuid_text(foreign_group),
+                    "project_participant_id": uuid_text(self.fixture.executor_pp), "occurred_at": NOW,
+                })
+                await rejected(founder, "labor_compensation.participation_type.member.join", {
+                    "membership_event_id": uuid_text(uid(16023)),
+                    "participation_type_id": uuid_text(foreign_type),
+                    "project_participant_id": uuid_text(self.fixture.executor_pp), "occurred_at": NOW,
+                })
+                await rejected(executor, "labor_compensation.cash.record", {
+                    "cash_contribution_id": uuid_text(uid(16024)),
+                    "project_participant_id": uuid_text(foreign_participant),
+                    "currency": "USD", "amount": "1.00", "received_at": NOW,
+                    "source_reference": "foreign-participant",
+                })
+                await rejected(founder, "labor_compensation.cash.allocate", {
+                    "cash_base_allocation_id": uuid_text(uid(16025)),
+                    "cash_contribution_id": uuid_text(foreign_cash),
+                    "compensation_scope_id": uuid_text(uid(15000)),
+                    "amount": "1.00", "allocated_at": NOW,
+                })
+                await rejected(founder, "labor_compensation.cash.refund", {
+                    "cash_base_refund_id": uuid_text(uid(16026)),
+                    "cash_contribution_id": uuid_text(local_cash), "currency": "USD",
+                    "amount": "1.00", "refunded_at": NOW, "source_reference": "foreign-slice",
+                    "allocations": [{"cash_base_allocation_id": uuid_text(foreign_cash_allocation), "amount": "1.00"}],
+                })
+                await rejected(founder, "labor_compensation.labor.accrue", {
+                    "labor_accrual_id": uuid_text(uid(16027)),
+                    "contribution_id": uuid_text(foreign_contribution),
+                    "compensation_scope_id": uuid_text(uid(15000)),
+                })
+                await rejected(executor, "labor_compensation.payout.request", {
+                    "payout_request_id": uuid_text(uid(16028)),
+                    "labor_accrual_id": uuid_text(foreign_accrual), "amount": "1.00",
+                })
+                await rejected(founder, "labor_compensation.payout.execute", {
+                    "payout_execution_id": uuid_text(uid(16029)),
+                    "payout_request_id": uuid_text(foreign_payout_request),
+                    "amount": "1.00", "currency": "USD", "executed_at": NOW,
+                    "evidence_reference": "foreign-request",
+                })
+                await rejected(founder, "labor_compensation.payout.cancel", {
+                    "payout_cancellation_id": uuid_text(uid(16030)),
+                    "payout_request_id": uuid_text(foreign_payout_request),
+                    "amount": "1.00", "cancelled_at": NOW, "reason": "foreign-request",
+                })
+                await rejected(executor, "labor_compensation.reinvestment.record", {
+                    "reinvestment_id": uuid_text(uid(16031)),
+                    "labor_accrual_id": uuid_text(foreign_accrual),
+                    "amount": "1.00", "decision_reference": "foreign-accrual",
+                })
+
+        after = {
+            table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in tables
+        }
+        self.assertEqual(after, before, "foreign-object denials must not mutate domain or audit rows")
+
+
 if __name__ == "__main__":
     unittest.main()
