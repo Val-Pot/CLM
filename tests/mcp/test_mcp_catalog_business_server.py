@@ -548,7 +548,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                             "NESTED_PRIVATE_PERMISSION_SENTINEL",
                         ):
                             self.assertNotIn(sentinel, rendered, operation)
-        self.assertEqual(len(query_names), 11)
+        self.assertEqual(len(query_names), 13)
 
     async def test_client_cannot_override_actor_or_add_query_filters(self):
         async with self.app.router.lifespan_context(self.app):
