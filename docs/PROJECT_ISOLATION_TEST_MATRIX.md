@@ -129,22 +129,22 @@ The SQLite CI reference is the only active test target in this stage. No MySQL/I
 
 The following CI-only operations are registered through the fixed catalog and tested through the authenticated MCP-to-SQLite path. Their presence here records coverage scope only; it does not approve production exposure.
 
-- `labor_compensation.terms.configure` — authenticated MCP / SQLite lifecycle E2E plus foreign AgreementVersion, participant and nested participant-share rejection.
-- `labor_compensation.work_group.create` — authenticated MCP / SQLite lifecycle E2E; creates a new classification and has no existing nested object reference.
-- `labor_compensation.work_group.member.join` / `.leave` — foreign work-group and foreign participant references are rejected.
-- `labor_compensation.participation_type.create` — authenticated MCP / SQLite lifecycle E2E; creates a new classification and has no existing nested object reference.
-- `labor_compensation.participation_type.member.join` / `.leave` — foreign participation-type and foreign participant references are rejected.
+- `labor_compensation.terms.configure` — authenticated lifecycle plus foreign AgreementVersion, participant and nested participant-share rejection.
+- `labor_compensation.work_group.create` — creates a new classification; no pre-existing nested object reference.
+- `labor_compensation.work_group.member.join` — foreign WorkGroup and foreign ProjectParticipant references are rejected.
+- `labor_compensation.work_group.member.leave` — foreign WorkGroup and foreign ProjectParticipant references are rejected.
+- `labor_compensation.participation_type.create` — creates a new classification; no pre-existing nested object reference.
+- `labor_compensation.participation_type.member.join` — foreign ParticipationType and foreign ProjectParticipant references are rejected.
+- `labor_compensation.participation_type.member.leave` — foreign ParticipationType and foreign ProjectParticipant references are rejected.
 - `labor_compensation.cash.record` — a foreign ProjectParticipant cannot be used as the recording target.
 - `labor_compensation.cash.allocate` — foreign CashContribution and foreign CompensationScope references are rejected.
-- `labor_compensation.cash.refund` — foreign CashContribution and foreign nested CashBaseAllocation references are rejected.
+- `labor_compensation.cash.refund` — foreign CashContribution and nested CashBaseAllocation references are rejected.
 - `labor_compensation.labor.accrue` — foreign Contribution and foreign CompensationScope references are rejected.
-- `labor_compensation.payout.request` / `labor_compensation.reinvestment.record` — foreign LaborAccrual references are rejected.
-- `labor_compensation.payout.execute` / `.payout.cancel` — foreign PayoutRequest references are rejected.
+- `labor_compensation.payout.request` — foreign LaborAccrual references are rejected.
+- `labor_compensation.payout.execute` — foreign PayoutRequest references are rejected.
+- `labor_compensation.payout.cancel` — foreign PayoutRequest references are rejected.
+- `labor_compensation.reinvestment.record` — foreign LaborAccrual references are rejected.
 - `labor_compensation.summary` — a Project-B participant filter is denied in the Project-A query context.
-undefined
-undefined
-undefined
-undefined
 
 ## CLM-74 collective compensation share integrity
 
