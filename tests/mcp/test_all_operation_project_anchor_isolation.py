@@ -1,10 +1,10 @@
-"""Authenticated MCP project-anchor isolation across the complete CI operation catalogue.
+"""Core Project-anchor isolation for every operation exposed by the MCP catalogue.
 
-Each operation is invoked with a Project-B envelope by an identity that has
-valid grants in Project A only. The MCP boundary must reject the request
-before the registered Core handler runs. This complements nested-object
-cross-project tests; it does not claim every nested identifier position has
-an exhaustive adversarial matrix.
+The test enumerates the 43 client-callable MCP tool names, then invokes each
+corresponding Core command/query endpoint with Project B for a trusted actor
+who is an active participant only in Project A. Command lock plans are reduced
+to the Project anchor so payload validation cannot mask authorization. This
+does not claim per-tool MCP transport calls or exhaustive nested-object tests.
 """
 import json
 import unittest
@@ -37,7 +37,7 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.fixture.asyncTearDown()
 
-    async def test_every_registered_mcp_operation_rejects_foreign_project_before_core_handler(self):
+    async def test_every_catalogued_operation_rejects_foreign_project_before_core_handler(self):
         f = self.fixture
         operations = {
             operation["name"]: operation
@@ -47,9 +47,8 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertEqual(len(operations), 44)
 
-        # Give the authenticated Project-A actor every CI permission. The
-        # rejection must therefore be caused by the foreign Project anchor,
-        # not by a missing operation grant.
+        # Enable every operation permission in the fixture. The test actor
+        # remains a Project-A participant and has no Project-B membership.
         f.contribution_grants.update(
             operation["permission"] for operation in operations.values()
         )
