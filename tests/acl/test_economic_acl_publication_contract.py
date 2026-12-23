@@ -48,7 +48,8 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
 
     def test_every_contract_mcp_operation_has_command_or_query_acl(self):
         commands = set(self.policy["command_permissions"])
-        queries = set(self.policy["query_permissions"])
+        # This policy also carries internal Command Layer queries that are not MCP tools.
+        queries = set(self.policy["query_permissions"]).intersection(CONTRACT_QUERY_OPERATIONS)
         mapped = set(CONTRACT_TOOL_OPERATIONS.values())
         self.assertEqual(mapped - CONTRACT_QUERY_OPERATIONS, mapped.intersection(commands))
         self.assertEqual(mapped.intersection(CONTRACT_QUERY_OPERATIONS), queries)
