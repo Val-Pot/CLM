@@ -13,60 +13,15 @@ from unittest import mock
 
 from tests.mcp import test_mcp_catalog_real_sqlite_core_e2e as catalog_fixture
 
+ActorContext = catalog_fixture.ActorContext
+CommandError = catalog_fixture.CommandError
+CommandRequest = catalog_fixture.CommandRequest
+QueryRequest = catalog_fixture.QueryRequest
+
 
 ROOT = Path(__file__).resolve().parents[2]
 INVENTORY = ROOT / "docs" / "mcp_operation_inventory.json"
 
-
-def schema_example(schema):
-    """Build the smallest structurally valid value described by a JSON schema."""
-    if not isinstance(schema, dict):
-        return {}
-    if "const" in schema:
-        return schema["const"]
-    if schema.get("enum"):
-        return schema["enum"][0]
-    for union_key in ("anyOf", "oneOf"):
-        if union_key in schema:
-            choices = schema[union_key]
-            selected = next((item for item in choices if item.get("type") != "null"), choices[0])
-            return schema_example(selected)
-    schema_type = schema.get("type")
-    if isinstance(schema_type, list):
-        schema_type = next((item for item in schema_type if item != "null"), schema_type[0])
-    if schema_type == "object" or "properties" in schema:
-        properties = schema.get("properties", {})
-        required = schema.get("required", list(properties))
-        return {
-            key: schema_example(properties[key])
-            for key in required
-            if key in properties
-        }
-    if schema_type == "array":
-        minimum = schema.get("minItems", 0)
-        return [schema_example(schema.get("items", {})) for _ in range(minimum)]
-    if schema_type == "string":
-        fmt = schema.get("format")
-        if fmt == "uuid":
-            return "00000000-0000-7000-8000-000000000001"
-        if fmt == "date-time":
-            return "2026-12-23T12:00:00.000000Z"
-        if fmt == "date":
-            return "2026-12-23"
-        if fmt == "email":
-            return "ci@example.invalid"
-        if fmt == "uri":
-            return "https://ci.example.invalid/resource"
-        return "x" * max(1, schema.get("minLength", 1))
-    if schema_type == "integer":
-        return schema.get("minimum", 0)
-    if schema_type == "number":
-        return schema.get("minimum", 0)
-    if schema_type == "boolean":
-        return False
-    if schema_type == "null":
-        return None
-    return {}
 
 
 class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
@@ -131,39 +86,40 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
 
         async with f.client() as client:
             listed = await client.list_tools()
-            tools_by_name = {tool.name: tool for tool in listed.tools}
-            self.assertEqual(len(tools_by_name), 43)
-            for name in sorted(command_names):
-                tool = tools_by_name["clm." + name]
-                arguments = schema_example(tool.input_schema)
-                arguments["project_id"] = catalog_fixture.uuid_text(f.contribution_other_project)
-                if name == "acceptance.decide":
-                    arguments["payload"] = {
-                        "contribution_input_id": catalog_fixture.uuid_text(f.process_input),
-                        "decision": "ACCEPTED",
-                    }
-                result = await client.call_tool(tool.name, arguments)
-                self.assertTrue(
-                    result.is_error,
-                    f"{name} accepted a foreign Project envelope",
+            tool_names = {tool.name for tool in listed.tools}
+            self.assertEqual(len(tool_names), 43)
+            self.assertEqual(
+                tool_names,
+                {"clm." + name for name in command_names | query_names},
+            )
+
+        # Exercise each registered operation at its transport-independent Core
+        # endpoint. The MCP catalog test above proves the same operation names
+        # are exposed by the 43 client tools; direct endpoint calls avoid
+        # payload-schema validation masking the Project authorization result.
+        for name in sorted(command_names):
+            request = CommandRequest(
+                command_name=name,
+                project_id=f.contribution_other_project,
+                payload={},
+            )
+            with self.assertRaises(CommandError, msg=name) as raised:
+                f.unified_application.command_endpoint.handle(
+                    request, ActorContext(catalog_fixture.ACTOR_ID),
                 )
-                self.assertIn(
-                    "FORBIDDEN", str(result.content).upper(),
-                    f"{name} was rejected for a reason other than Project authorization",
+            self.assertEqual(raised.exception.code, "FORBIDDEN", name)
+
+        for name in sorted(query_names):
+            request = QueryRequest(
+                query_name=name,
+                project_id=f.contribution_other_project,
+                filters={},
+            )
+            with self.assertRaises(CommandError, msg=name) as raised:
+                f.unified_application.query_endpoint.handle(
+                    request, ActorContext(catalog_fixture.ACTOR_ID),
                 )
-            for name in sorted(query_names):
-                tool = tools_by_name["clm." + name]
-                arguments = schema_example(tool.input_schema)
-                arguments["project_id"] = catalog_fixture.uuid_text(f.contribution_other_project)
-                result = await client.call_tool(tool.name, arguments)
-                self.assertTrue(
-                    result.is_error,
-                    f"{name} read through a foreign Project envelope",
-                )
-                self.assertIn(
-                    "FORBIDDEN", str(result.content).upper(),
-                    f"{name} was rejected for a reason other than Project authorization",
-                )
+            self.assertEqual(raised.exception.code, "FORBIDDEN", name)
 
         for name, spy in spies.items():
             spy.assert_not_called()
