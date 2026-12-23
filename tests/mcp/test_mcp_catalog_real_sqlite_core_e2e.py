@@ -501,7 +501,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("CONTRIBUTION_INPUT_PROCESS_PROFILE_REASSIGNED", audit_codes)
 
     async def test_upload_register_and_attach_share_the_catalog_core_endpoint(self):
-        self.contribution_grants.update({CREATE_OWN, "evidence.upload", "evidence.attach_own"})
+        self.contribution_grants.update({CREATE_OWN, "evidence.upload", "evidence.attach_own", "evidence.view"})
         async with self.client() as client:
             created = await self.call(client, "contribution_input.create_own", {
                 "contribution_type_id": uuid_text(self.contribution_type),
