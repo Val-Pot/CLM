@@ -109,18 +109,18 @@ Explicitly excluded from these Core read models: user-level actor/creator/submit
 
 ## Remaining work
 
-All 44 registered CI operations now have an authenticated foreign-Project envelope test through the fixed MCP catalog: 29 client-callable command routes and 14 query routes reject Project B for an actor whose grants and membership are in Project A; each registered Core handler is spied and must remain uncalled, and the audit row count must remain unchanged. `evidence.upload.register` is the 44th CI operation but is a server-created capability registration, not a client-callable MCP tool; it is excluded from the 43-tool dispatch loop. Existing targeted nested-object tests cover selected foreign identifiers, including Agreement, Contribution, Measurement, Review, Evidence, Ledger, ProjectDecision and Compensation cash allocation. This closes the project-anchor denial-before-handler gap for all 43 client tools, but does not close the exhaustive nested-object cross-Project matrix or all output-visibility integration cases. The matrix remains SQLite CI evidence, not production MCP transport or deployment isolation.
+All 44 registered CI operations are represented in the new project-anchor audit. The test enumerates the 43 client-callable MCP tool names, then invokes the corresponding 29 CommandEndpoint and 14 QueryEndpoint operations directly with Project B for a trusted actor who is an active participant only in Project A. For commands, a project-only lock plan isolates the authorization check from operation-specific payload preparation. Every registered Core handler must remain uncalled and the audit row count must remain unchanged. `evidence.upload.register` is the 44th CI operation but is a server-created capability registration, not a client-callable MCP tool; it has no MCP route. This closes the Core project-anchor denial-before-handler gap for all 43 catalogued operation names. It does not claim that all 43 MCP transport calls were individually exercised with foreign Project requests, nor does it close the exhaustive nested-object cross-Project matrix or all output-visibility integration cases. Existing targeted nested-object tests cover selected foreign identifiers, including Agreement, Contribution, Measurement, Review, Evidence, Ledger, ProjectDecision and Compensation cash allocation. The matrix remains SQLite CI evidence, not production MCP transport or deployment isolation.
 
 The SQLite CI reference is the only active test target in this stage. No MySQL/InnoDB conclusion is implied.
 
 
-## All-operation authenticated Project-anchor denial
+## All-operation Core Project-anchor denial
 
-- `tests/mcp/test_all_operation_project_anchor_isolation.py` reads the 44-operation inventory and invokes all 29 registered client-callable command routes plus all 14 query routes with a foreign Project-B envelope.
-- The actor is granted every CI operation permission in Project A, so the denial is attributable to Project membership/Project anchor validation rather than missing grants.
-- Every Core handler is wrapped with a spy and must remain uncalled; audit row count must remain unchanged.
-- `evidence.upload.register` is not an MCP tool because it requires a server-created upload capability. It is counted in the 44 CI operations but not in the 43-tool MCP dispatch loop.
-- This is envelope-level isolation evidence. It does not replace targeted negative tests for nested foreign identifiers or exhaustive output-visibility tests.
+- `tests/mcp/test_all_operation_project_anchor_isolation.py` reads the 44-operation inventory, enumerates the 43 fixed MCP tool names through the official SDK, and verifies that they map to all 29 registered command and 14 query operations.
+- Each corresponding Core endpoint is invoked with Project B for a trusted actor who is active in Project A only. All operation permission codes are enabled in the fixture; the missing Project-B membership is the denial condition.
+- Command lock plans are replaced temporarily with a Project-only plan so operation-specific payload preparation cannot mask the authorization result. Each real registered handler is spied and must remain uncalled; audit row count must remain unchanged.
+- `evidence.upload.register` is not an MCP tool because it requires a server-created upload capability. It is counted in the 44 CI operations but has no client-callable tool route.
+- This is Core endpoint project-anchor evidence, not 43 separate MCP transport invocations. It does not replace targeted negative tests for nested foreign identifiers or exhaustive output-visibility tests.
 
 ## Labor Compensation Lifecycle MCP operation coverage
 
