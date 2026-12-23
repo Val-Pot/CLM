@@ -499,7 +499,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                         filters = (
                             {"contribution_input_id": str(uuid.UUID(bytes=INPUT_ID))}
                             if operation in {"contribution_input.review_process", "evidence.list_for_input"}
-                            else {"measurement_record_id": str(uuid.UUID(bytes=uid(42)))}
+                            else {"measurement_record_id": str(uuid.UUID(bytes=DECISION_ID))}
                             if operation == "evidence.list_for_measurement" else {}
                         )
                         result = await client.call_tool(
