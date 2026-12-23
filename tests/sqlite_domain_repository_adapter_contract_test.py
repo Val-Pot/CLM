@@ -150,12 +150,12 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             uow.execute("INSERT INTO agreements(agreement_id,project_id,agreement_type,status,created_at,created_by_user_id) VALUES(?,?,'GENERAL','ACTIVE',?,?)",(agreement_id,self.project,NOW,self.user))
             uow.execute("INSERT INTO agreement_versions(agreement_version_id,agreement_id,version_no,status,valid_from,raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id) VALUES(?,?,1,'PUBLISHED','2026-01-01','agreed','{}',?,?)",(version_id,agreement_id,NOW,self.user))
             repo.apply("labor_compensation.work_group.create",self.project,self.user,{"work_group_id":group_id,"group_key":"engineering","display_name":"Engineering"},lambda:uid(154),NOW)
-            repo.apply("labor_compensation.terms.configure",self.project,self.user,{"compensation_scope_id":scope_id,"agreement_version_id":version_id,"scope_type":"WORK_GROUP","scope_key":"engineering","project_participant_id":None,"currency":"USD","hourly_rate":"10.00","risk_coefficient":"1","cash_base_percent":"100"},lambda:uid(155),NOW)
-            repo.apply("labor_compensation.cash.record",self.project,self.user,{"cash_contribution_id":uid(156),"project_participant_id":self.participant,"currency":"USD","amount":"10.00","received_at":NOW,"source_reference":"group-cash-before-membership"},lambda:uid(157),NOW)
-            with self.assertRaises(CommandError):
-                repo.apply("labor_compensation.cash.allocate",self.project,self.user,{"cash_base_allocation_id":uid(158),"cash_contribution_id":uid(156),"compensation_scope_id":scope_id,"amount":"10.00","allocated_at":NOW},lambda:uid(159),NOW)
             joined="2026-12-20T09:01:00.000000Z"
             repo.apply("labor_compensation.work_group.member.join",self.project,self.user,{"membership_event_id":uid(160),"work_group_id":group_id,"project_participant_id":self.participant,"occurred_at":joined},lambda:uid(161),NOW)
+            repo.apply("labor_compensation.terms.configure",self.project,self.user,{"compensation_scope_id":scope_id,"agreement_version_id":version_id,"scope_type":"WORK_GROUP","scope_key":"engineering","project_participant_id":None,"currency":"USD","hourly_rate":"10.00","risk_coefficient":"1","cash_base_percent":"100","participant_shares":[{"project_participant_id":self.participant,"share_percent":"100"}]},lambda:uid(155),"2026-12-20T09:02:00.000000Z")
+            repo.apply("labor_compensation.cash.record",self.project,self.user,{"cash_contribution_id":uid(156),"project_participant_id":self.participant,"currency":"USD","amount":"10.00","received_at":"2026-12-20T09:00:00.000000Z","source_reference":"group-cash-before-membership"},lambda:uid(157),NOW)
+            with self.assertRaises(CommandError):
+                repo.apply("labor_compensation.cash.allocate",self.project,self.user,{"cash_base_allocation_id":uid(158),"cash_contribution_id":uid(156),"compensation_scope_id":scope_id,"amount":"10.00","allocated_at":NOW},lambda:uid(159),NOW)
             repo.apply("labor_compensation.cash.record",self.project,self.user,{"cash_contribution_id":uid(162),"project_participant_id":self.participant,"currency":"USD","amount":"10.00","received_at":"2026-12-20T09:02:00.000000Z","source_reference":"group-cash-after-membership"},lambda:uid(163),NOW)
             repo.apply("labor_compensation.cash.allocate",self.project,self.user,{"cash_base_allocation_id":uid(164),"cash_contribution_id":uid(162),"compensation_scope_id":scope_id,"amount":"10.00","allocated_at":"2026-12-20T09:03:00.000000Z"},lambda:uid(165),NOW)
             repo.apply("labor_compensation.work_group.member.leave",self.project,self.user,{"membership_event_id":uid(166),"work_group_id":group_id,"project_participant_id":self.participant,"occurred_at":"2026-12-20T09:04:00.000000Z"},lambda:uid(167),NOW)
@@ -164,8 +164,8 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                 repo.apply("labor_compensation.cash.allocate",self.project,self.user,{"cash_base_allocation_id":uid(170),"cash_contribution_id":uid(168),"compensation_scope_id":scope_id,"amount":"10.00","allocated_at":"2026-12-20T09:06:00.000000Z"},lambda:uid(171),NOW)
             type_id, type_scope_id = uid(172), uid(173)
             repo.apply("labor_compensation.participation_type.create",self.project,self.user,{"participation_type_id":type_id,"type_key":"founding","display_name":"Founding participant"},lambda:uid(174),NOW)
-            repo.apply("labor_compensation.participation_type.member.join",self.project,self.user,{"membership_event_id":uid(175),"participation_type_id":type_id,"project_participant_id":self.participant,"occurred_at":"2026-12-20T09:07:00.000000Z"},lambda:uid(176),NOW)
-            repo.apply("labor_compensation.terms.configure",self.project,self.user,{"compensation_scope_id":type_scope_id,"agreement_version_id":version_id,"scope_type":"PARTICIPATION_TYPE","scope_key":"founding","project_participant_id":None,"currency":"USD","hourly_rate":"10.00","risk_coefficient":"1","cash_base_percent":"100"},lambda:uid(177),NOW)
+            repo.apply("labor_compensation.participation_type.member.join",self.project,self.user,{"membership_event_id":uid(175),"participation_type_id":type_id,"project_participant_id":self.participant,"occurred_at":"2026-12-20T08:07:00.000000Z"},lambda:uid(176),NOW)
+            repo.apply("labor_compensation.terms.configure",self.project,self.user,{"compensation_scope_id":type_scope_id,"agreement_version_id":version_id,"scope_type":"PARTICIPATION_TYPE","scope_key":"founding","project_participant_id":None,"currency":"USD","hourly_rate":"10.00","risk_coefficient":"1","cash_base_percent":"100","participant_shares":[{"project_participant_id":self.participant,"share_percent":"100"}]},lambda:uid(177),NOW)
             repo.apply("labor_compensation.cash.record",self.project,self.user,{"cash_contribution_id":uid(178),"project_participant_id":self.participant,"currency":"USD","amount":"10.00","received_at":"2026-12-20T09:08:00.000000Z","source_reference":"type-cash-after-membership"},lambda:uid(179),NOW)
             repo.apply("labor_compensation.cash.allocate",self.project,self.user,{"cash_base_allocation_id":uid(180),"cash_contribution_id":uid(178),"compensation_scope_id":type_scope_id,"amount":"10.00","allocated_at":"2026-12-20T09:09:00.000000Z"},lambda:uid(181),NOW)
             uow._commit()
@@ -293,11 +293,16 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             repo.apply("labor_compensation.work_group.create",self.project,self.user,{
                 "work_group_id":group_id,"group_key":"secondary","display_name":"Secondary",
             },lambda:uid(147),NOW)
+            repo.apply("labor_compensation.work_group.member.join",self.project,self.user,{
+                "membership_event_id":uid(148),"work_group_id":group_id,
+                "project_participant_id":self.participant,"occurred_at":NOW,
+            },lambda:uid(149),NOW)
             repo.apply("labor_compensation.terms.configure",self.project,self.user,{
                 "compensation_scope_id":second_scope_id,"agreement_version_id":version_id,
                 "scope_type":"WORK_GROUP","scope_key":"secondary","project_participant_id":None,
                 "currency":"USD","hourly_rate":"20.00","risk_coefficient":"1","cash_base_percent":"100",
-            },lambda:uid(148),NOW)
+                "participant_shares":[{"project_participant_id":self.participant,"share_percent":"100"}],
+            },lambda:uid(150),NOW)
             with self.assertRaises(CommandError) as duplicate_accrual:
                 repo.apply("labor_compensation.labor.accrue",self.project,self.user,{
                     "labor_accrual_id":uid(149),"contribution_id":contribution_id,

@@ -576,6 +576,17 @@ LaborMoney = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?
 LaborPositiveDecimal = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,8})?$", max_length=20)]
 
 
+class LaborParticipantShareInput(StrictDTO):
+    project_participant_id: UUID7
+    share_percent: Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,2})(\.[0-9]{1,8})?$", max_length=20)]
+
+    @model_validator(mode="after")
+    def validate_share(self):
+        if Decimal(self.share_percent) <= 0 or Decimal(self.share_percent) > 100:
+            raise ValueError("share_percent must be greater than zero and at most 100")
+        return self
+
+
 class LaborTermsConfigureInput(LaborCompensationInput):
     compensation_scope_id: UUID7
     agreement_version_id: UUID7
@@ -586,6 +597,7 @@ class LaborTermsConfigureInput(LaborCompensationInput):
     hourly_rate: LaborMoney
     risk_coefficient: LaborPositiveDecimal
     cash_base_percent: Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,8})?$", max_length=20)]
+    participant_shares: list[LaborParticipantShareInput] = Field(default_factory=list, max_length=200)
 
     @model_validator(mode="after")
     def validate_terms(self):
@@ -597,6 +609,17 @@ class LaborTermsConfigureInput(LaborCompensationInput):
             raise ValueError("hourly_rate and risk_coefficient must be positive")
         if Decimal(self.cash_base_percent) < 0 or Decimal(self.cash_base_percent) > 100:
             raise ValueError("cash_base_percent must be between 0 and 100")
+        if self.scope_type == "PARTICIPANT":
+            if self.participant_shares:
+                raise ValueError("PARTICIPANT scope has an implicit 100% share and cannot specify participant_shares")
+        else:
+            if not self.participant_shares:
+                raise ValueError("collective scope requires participant_shares")
+            ids = [item.project_participant_id for item in self.participant_shares]
+            if len(ids) != len(set(ids)):
+                raise ValueError("participant_shares must not contain duplicate participants")
+            if sum((Decimal(item.share_percent) for item in self.participant_shares), Decimal("0")) != Decimal("100"):
+                raise ValueError("participant_shares must sum to exactly 100 percent")
         return self
 
 

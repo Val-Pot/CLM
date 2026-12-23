@@ -11,8 +11,8 @@ tables = {
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
     )
 }
-if len(tables) != 97:
-    raise SystemExit(f"expected 97 SQLite tables including the 10 labor-compensation lifecycle tables and 5 group/type/source-evidence tables, onboarding Candidate, Case, event and handoff tables, external identity mappings, ContributionInput rule assignment, ProjectDecision response/idempotency, canonical contract-economics, project repayment policy snapshots, contract-work Reviewer and Consultant assignment tables, got {len(tables)}")
+if len(tables) != 98:
+    raise SystemExit(f"expected 98 SQLite tables including the 10 labor-compensation lifecycle tables, 5 group/type/source-evidence tables, and the immutable compensation participant-share snapshot table, onboarding Candidate, Case, event and handoff tables, external identity mappings, ContributionInput rule assignment, ProjectDecision response/idempotency, canonical contract-economics, project repayment policy snapshots, contract-work Reviewer and Consultant assignment tables, got {len(tables)}")
 
 def columns(table):
     return {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
@@ -23,6 +23,7 @@ required = {
     "project_work_group_membership_events": {"membership_event_id","project_id","work_group_id","project_participant_id","event_type","occurred_at","recorded_at","recorded_by_user_id"},
     "project_participation_type_membership_events": {"membership_event_id","project_id","participation_type_id","project_participant_id","event_type","occurred_at","recorded_at","recorded_by_user_id"},
     "labor_accrual_sources": {"labor_accrual_source_id","project_id","labor_accrual_id","contribution_input_id","measurement_record_id","acceptance_id","accepted_norm_hours","recorded_at"},
+    "compensation_scope_participant_shares": {"project_id","compensation_scope_id","project_participant_id","share_percent","created_at","created_by_user_id"},
     "project_invitations": {
         "invitation_id", "project_id", "token_hash", "target_role_code", "status",
         "expires_at", "created_at", "created_by_user_id", "claimed_at",
@@ -81,6 +82,12 @@ def has_fk(table, parent, pairs):
     )
 
 required_fks = [
+    ("compensation_scope_participant_shares", "compensation_scope_terms", {
+        ("project_id", "project_id"), ("compensation_scope_id", "compensation_scope_id")
+    }),
+    ("compensation_scope_participant_shares", "project_participants", {
+        ("project_id", "project_id"), ("project_participant_id", "project_participant_id")
+    }),
     ("shared_result_allocations", "work_items", {
         ("project_id", "project_id"), ("work_item_id", "work_item_id")
     }),
@@ -136,6 +143,8 @@ trigger_names = {
     )
 }
 expected_triggers = {
+    "trg_compensation_scope_shares_immutable_update",
+    "trg_compensation_scope_shares_immutable_delete",
     "trg_project_invitations_no_delete",
     "trg_project_invitations_immutable_fields",
     "trg_project_invitations_one_way_lifecycle",

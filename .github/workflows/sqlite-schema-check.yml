@@ -135,7 +135,7 @@ jobs:
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
               ORDER BY name
           """).fetchall()
-          expected = 97  # 92 existing tables + 5 compensation-scope and accrual-source tables
+          expected = 98  # 92 existing tables + 6 compensation-scope and accrual-source tables
           actual = len(tables)
           if actual != expected:
               raise SystemExit(f"Expected {expected} tables, got {actual}")

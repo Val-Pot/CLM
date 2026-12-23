@@ -2305,6 +2305,7 @@ CREATE TABLE IF NOT EXISTS compensation_scope_terms (
   created_at TEXT NOT NULL,
   created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
   PRIMARY KEY(compensation_scope_id),
+  UNIQUE(project_id,compensation_scope_id),
   UNIQUE(project_id,currency,compensation_scope_id),
   UNIQUE(agreement_version_id,scope_type,scope_key),
   FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id),
@@ -2312,6 +2313,21 @@ CREATE TABLE IF NOT EXISTS compensation_scope_terms (
   FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
   CHECK((scope_type='PARTICIPANT' AND project_participant_id IS NOT NULL)
      OR (scope_type IN ('WORK_GROUP','PARTICIPATION_TYPE') AND project_participant_id IS NULL))
+);
+
+-- Immutable participant shares snapshot for collective compensation scopes.
+-- Individual PARTICIPANT scopes have an implicit 100% share and no rows here.
+CREATE TABLE IF NOT EXISTS compensation_scope_participant_shares (
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  compensation_scope_id BLOB NOT NULL CHECK(typeof(compensation_scope_id)='blob' AND length(compensation_scope_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  share_percent TEXT NOT NULL CHECK(length(share_percent) BETWEEN 1 AND 20 AND CAST(share_percent AS NUMERIC)>0 AND CAST(share_percent AS NUMERIC)<=100),
+  created_at TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  PRIMARY KEY(compensation_scope_id,project_participant_id),
+  FOREIGN KEY(project_id,compensation_scope_id) REFERENCES compensation_scope_terms(project_id,compensation_scope_id),
+  FOREIGN KEY(project_id,project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id)
 );
 
 CREATE TABLE IF NOT EXISTS cash_contributions (
@@ -2465,6 +2481,7 @@ CREATE TABLE IF NOT EXISTS compensation_reinvestments (
 );
 
 CREATE INDEX IF NOT EXISTS ix_cash_base_allocations_scope ON cash_base_allocations(project_id,compensation_scope_id,allocated_at,cash_base_allocation_id);
+CREATE INDEX IF NOT EXISTS ix_compensation_scope_shares_participant ON compensation_scope_participant_shares(project_id,project_participant_id,compensation_scope_id);
 CREATE INDEX IF NOT EXISTS ix_cash_refunds_contribution ON cash_base_refunds(project_id,cash_contribution_id,refunded_at,cash_base_refund_id);
 CREATE INDEX IF NOT EXISTS ix_labor_accruals_participant ON labor_accruals(project_id,project_participant_id,accrued_at,labor_accrual_id);
 CREATE INDEX IF NOT EXISTS ix_payout_queue ON compensation_payout_requests(project_id,confirmed_at,payout_request_id);
@@ -2519,6 +2536,15 @@ END;
 CREATE TRIGGER IF NOT EXISTS trg_compensation_scope_terms_immutable_delete
 BEFORE DELETE ON compensation_scope_terms BEGIN
   SELECT RAISE(ABORT,'compensation scope terms are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_compensation_scope_shares_immutable_update
+BEFORE UPDATE ON compensation_scope_participant_shares BEGIN
+  SELECT RAISE(ABORT,'compensation scope participant shares are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_compensation_scope_shares_immutable_delete
+BEFORE DELETE ON compensation_scope_participant_shares BEGIN
+  SELECT RAISE(ABORT,'compensation scope participant shares are immutable');
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_cash_contributions_immutable_update
