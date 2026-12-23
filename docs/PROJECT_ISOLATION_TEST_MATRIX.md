@@ -20,7 +20,7 @@ The table also retains several supplemental application read paths that are not 
 | `measurement.evidence.attach` | Authenticated MCP E2E rejects both a Project-B MeasurementRecord with Project-A Evidence and a Project-A MeasurementRecord with a persisted Project-B Evidence object; association and audit row counts remain unchanged | Tested (Core + MCP) |
 | `measurement.record` | An actor with Project-A `measurement.create` cannot target a Project-B ContributionInput, foreign supersession target, or a Project-A Input referencing a persisted Project-B AgreementContributionRule | Tested (MCP) |
 | `ledger.adjust` | Core contract rejects foreign LedgerEntry identifiers; authenticated MCP E2E attempts a foreign LedgerEntry under Project-A grants and asserts no correction or audit side effects | Tested (Core + MCP) |
-| Ledger posting source validation | Before posting, every persisted source Input, optional InputValue, effective AgreementContributionRule and owning Agreement are revalidated against the Contribution Project, participant and ContributionType | Tested (posting contract suite) |
+| Ledger posting and reversal source validation | Before initial posting and before supersession reversal, every persisted source Input, optional InputValue, effective AgreementContributionRule and owning Agreement are revalidated against the Contribution Project, participant and ContributionType; corrupt source lineage cannot trigger reversal writes | Tested (posting/supersession contract suite) |
 | `contribution_input.list_own` | Foreign Project request denied by query access; own visibility is actor-scoped | Tested |
 | `contribution_input.list_project` | Foreign Project request denied by query access; each returned Input's participant must resolve to the same Project | Tested (query contract) |
 | `review.list_project` | Foreign-project verification and acceptance rows excluded from returned model | Tested |
@@ -66,7 +66,7 @@ The table also retains several supplemental application read paths that are not 
 - `tests/contribution_input_create_own_contract_test.py` (foreign Project request)
 - `tests/contribution_recognition_command_contract_test.py` (foreign Contribution valuation)
 - `tests/evidence_registration_contract_test.py` (foreign Project upload)
-- `tests/ledger_posting_correction_contract_test.py` (foreign LedgerEntry correction and posting source provenance)
+- `tests/ledger_posting_correction_contract_test.py` (foreign LedgerEntry correction, posting source provenance, and fail-closed supersession reversal)
 - `tests/contribution_review_command_contract_test.py` (foreign reviewer actor rejected before Acceptance)
 - `tests/contribution_recognition_command_contract_test.py` (foreign reviewer actor rejected before recognition)
 
