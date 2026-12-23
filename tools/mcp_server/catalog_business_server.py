@@ -248,6 +248,11 @@ def _query_output(operation: str, result):
             _pick(ReviewProcessHistoryItem, item)
             for item in data.get("review_history", [])
         ]
+    elif operation in {"evidence.list_for_input", "evidence.list_for_measurement"}:
+        fields = {
+            "ok": True,
+            "items": [_pick(EvidenceReadDTO, item) for item in data.get("items", [])],
+        }
     elif operation == "review.list_project":
         fields = {
             "ok": True,

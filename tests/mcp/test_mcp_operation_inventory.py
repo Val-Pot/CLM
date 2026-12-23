@@ -31,7 +31,7 @@ class MCPOperationInventoryTests(unittest.TestCase):
             for operation in surface["queries"]
         ]
         self.assertEqual(len(commands), 15)
-        self.assertEqual(len(queries), 11)
+        self.assertEqual(len(queries), 13)
         self.assertEqual(len(commands), len(set(commands)))
         self.assertEqual(len(queries), len(set(queries)))
         self.assertEqual(
@@ -51,7 +51,7 @@ class MCPOperationInventoryTests(unittest.TestCase):
         )
         self.assertEqual(
             isolation["per_operation_negative_tests"],
-            "not_complete_for_all_26_ci_operations",
+            "not_complete_for_all_28_ci_operations",
         )
 
 
@@ -74,14 +74,14 @@ class MCPOperationInventoryTests(unittest.TestCase):
         adapter = self.inventory["mcp_adapter_coverage"]
         operations = set(self.inventory["contract_coverage"]["operations"])
         self.assertEqual(adapter["status"], "ci_only_adapter_level_dispatch")
-        self.assertEqual(adapter["registered_tool_count"], 25)
+        self.assertEqual(adapter["registered_tool_count"], 27)
         self.assertEqual(set(adapter["operations"]), operations - {"evidence.upload.register"})
         self.assertEqual(
             adapter["excluded_operations"]["evidence.upload.register"],
             "Requires server-created UploadReceipt capability; no client input schema or MCP tool is registered.",
         )
         self.assertIn("tests/mcp/test_mcp_catalog_business_server.py", adapter["tests"])
-        self.assertTrue(adapter["real_sqlite_mcp_core_e2e_for_all_25"])
+        self.assertTrue(adapter["real_sqlite_mcp_core_e2e_for_all_27"])
         self.assertFalse(adapter["production_mcp_exposure"])
         self.assertFalse(self.inventory["production_mcp"]["implemented"])
         self.assertEqual(self.inventory["production_mcp"]["allowlist"], [])

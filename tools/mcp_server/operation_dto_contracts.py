@@ -374,6 +374,19 @@ class EvidenceReadDTO(StrictDTO):
     created_at: UTCInstant
 
 
+class EvidenceForInputQuery(StrictDTO):
+    contribution_input_id: UUID7
+
+
+class EvidenceForMeasurementQuery(StrictDTO):
+    measurement_record_id: UUID7
+
+
+class EvidenceItemsResult(StrictDTO):
+    ok: Literal[True] = True
+    items: list[EvidenceReadDTO] = Field(max_length=500)
+
+
 class ContributionInputReadDTO(StrictDTO):
     id: UUID7
     project_participant_id: UUID7
@@ -556,6 +569,8 @@ OPERATION_DTO_CONTRACTS = {
     "measurement.evidence.attach": (MeasurementEvidenceAttachInput, MeasurementEvidenceAttachedResult),
     "ledger.adjust": (LedgerAdjustInput, LedgerCorrectionResultDTO),
     "contribution_input.review_process": (ReviewProcessInput, ReviewProcessResult),
+    "evidence.list_for_input": (EvidenceForInputQuery, EvidenceItemsResult),
+    "evidence.list_for_measurement": (EvidenceForMeasurementQuery, EvidenceItemsResult),
     "contribution_input.list_own": (EmptyFilters, ContributionInputListResult),
     "contribution_input.list_project": (EmptyFilters, ContributionInputListResult),
     "review.list_project": (EmptyFilters, ReviewListResult),
@@ -576,13 +591,14 @@ OPERATION_DTO_CONTRACTS = {
 OPERATION_ENDPOINTS = {
     **{name: "CommandEndpoint" for name, (input_model, _) in OPERATION_DTO_CONTRACTS.items()
        if name not in {
-           "contribution_input.review_process", "contribution_input.list_own", "contribution_input.list_project",
+           "contribution_input.review_process", "evidence.list_for_input", "evidence.list_for_measurement",
+         "contribution_input.list_own", "contribution_input.list_project",
            "review.list_project", "measurement.list_project", "contribution.list_project",
            "ledger.list_own", "ledger.list_project", "ledger.balance_own",
            "ledger.balance_project", "project.decision.list",
        }},
     **{name: "QueryEndpoint" for name in {
-        "contribution_input.review_process", "contribution_input.list_own", "contribution_input.list_project",
+        "contribution_input.review_process", "evidence.list_for_input", "evidence.list_for_measurement", "contribution_input.list_own", "contribution_input.list_project",
         "review.list_project", "measurement.list_project", "contribution.list_project",
         "ledger.list_own", "ledger.list_project", "ledger.balance_own",
         "ledger.balance_project", "project.decision.list",
@@ -615,7 +631,7 @@ OPERATION_SURFACES = {
         "acceptance.decide", "contribution.recognize", "valuation.create",
         "evidence.attach_own", "evidence.upload.register",
         "measurement.evidence.attach", "ledger.adjust",
-        "contribution_input.review_process", "contribution_input.list_own", "contribution_input.list_project",
+        "contribution_input.review_process", "evidence.list_for_input", "evidence.list_for_measurement", "contribution_input.list_own", "contribution_input.list_project",
         "review.list_project", "measurement.list_project",
         "contribution.list_project", "ledger.list_own", "ledger.list_project",
         "ledger.balance_own", "ledger.balance_project",
