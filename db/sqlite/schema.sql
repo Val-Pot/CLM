@@ -1898,7 +1898,6 @@ CREATE TABLE IF NOT EXISTS repayment_policies (
   agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
   currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
   principal TEXT NOT NULL CHECK(length(principal) BETWEEN 1 AND 40 AND CAST(principal AS NUMERIC)>0),
-  allocation_rate TEXT NOT NULL CHECK(length(allocation_rate) BETWEEN 1 AND 16 AND CAST(allocation_rate AS NUMERIC)>=0 AND CAST(allocation_rate AS NUMERIC)<=1),
   configured_by_user_id BLOB NOT NULL CHECK(typeof(configured_by_user_id)='blob' AND length(configured_by_user_id)=16),
   configured_at TEXT NOT NULL,
   PRIMARY KEY(agreement_version_id),
