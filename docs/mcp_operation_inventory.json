@@ -267,7 +267,7 @@
     "command_authorization": "server_resolved_project_membership_and_grants",
     "query_authorization": "server_resolved_query_access_before_read_only_session",
     "cross_project_operation_matrix": "covered_by_docs/PROJECT_ISOLATION_TEST_MATRIX.md",
-    "per_operation_negative_tests": "core_project_anchor_denial_complete_for_all_43_catalogued_client_tools; targeted_labor_compensation_nested_object_matrix_complete; nested_object_cross_project_matrix_not_exhaustive_for_other_domains",
+    "per_operation_negative_tests": "core_project_anchor_denial_complete_for_all_43_catalogued_client_tools; nested_object_cross_project_matrix_not_exhaustive",
     "notes": [
       "The inventory describes CI composition surfaces, not production MCP tools.",
       "A registered operation is not considered exhaustively cross-project tested merely because its handler contains a project predicate.",
@@ -294,6 +294,13 @@
       "audit_row_count_unchanged": true,
       "per_tool_mcp_transport_invocation": false,
       "nested_object_cross_project_matrix_complete": false
+    },
+    "targeted_nested_object_negative_tests": {
+      "labor_compensation": "implemented_sqlite_ci",
+      "test": "tests/mcp/test_labor_compensation_mcp_e2e.py",
+      "scope": "all_nested_object_reference_positions_in_15_commands_and_summary_participant_filter",
+      "domain_and_audit_rows_unchanged": true,
+      "other_domains_exhaustive": false
     }
   },
   "counts": {
