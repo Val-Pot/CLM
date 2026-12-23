@@ -269,7 +269,7 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                     "amount":"0.01","decision_reference":"decision-reinvest-002",
                 },lambda:uid(135),NOW)
             summary=repo.summary(self.project,self.participant,"USD")
-            self.assertEqual(summary,((self.participant,"USD","200.00","160.00","0","40.00","200.00","0"),))
+            self.assertEqual(summary,((self.participant,"USD","200.00","160.00","0.00","40.00","200.00","0"),))
             uow._commit()
 
     def test_labor_compensation_schema_enforces_append_only_facts(self):
