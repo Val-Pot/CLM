@@ -171,4 +171,18 @@ The following decisions were confirmed by the product owner after the source-lev
 - Add migration-free SQLite schema/test-fixture changes only; no MySQL DDL or migration work is authorized in this block.
 - Add tests for multiple executors sharing one version principal, multiple versions sharing one project repayment pool, differing historical rates, pending reservations, deterministic ordering, and superseded-version obligations.
 
-These decisions supersede the open economic-semantics questions in CLM-ECO-001 and CLM-ECO-003 above. They do not by themselves establish that the implementation has been changed or tested.
+These decisions supersede the open economic-semantics questions in CLM-ECO-001 and CLM-ECO-003 above.
+
+## 7. Implementation status — project/version policy split
+
+The implementation branch now separates the two economic records:
+
+- `repayment_policies` stores only the immutable currency and total principal for one AgreementVersion. It no longer stores an allocation rate.
+- `project_repayment_policy_versions` stores the immutable project-wide rate history per currency.
+- `income_event_repayment_policy_snapshots` records the exact project policy version and rate applied when an income event is registered.
+- `contract.repayment_policy.configure` configures AgreementVersion principal and remains restricted to the Agreement Founder party.
+- `project.repayment_policy.configure` creates a new project policy version and is restricted to an active Project Founder. It reuses the already-approved Founder-only permission grant; it does not introduce a platform Founder role.
+- Configuring or amending AgreementVersion principal no longer creates, changes, or versions the project repayment policy.
+- Each income event uses the policy snapshot captured at registration. Later project policy changes apply only to later income events.
+
+This is the SQLite reference implementation only. The CI suite is the executable verification gate; MySQL DDL, migrations, concurrency claims and production MCP publication remain out of scope.
