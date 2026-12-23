@@ -18,14 +18,14 @@
     "error_policy": "FORBIDDEN, INVALID_REQUEST, STATE_CONFLICT; all other failures INTERNAL_ERROR",
     "approval_gate": "A tool can move to approved only after input schema, output DTO, ACL tests, cross-project tests and actual Core endpoint integration are verified.",
     "dto_contracts": "CI-only candidate DTOs are defined in tools/mcp_server/operation_dto_contracts.py; this does not register or approve any production tool.",
-    "ci_adapter": "The fixed CI-only MCP adapter registers 44 client-callable operations through four named CommandEndpoint/QueryEndpoint application surfaces; evidence.upload.register remains withheld. Labor compensation commands and summary are exercised through authenticated MCP, the shared Command Layer and real SQLite repositories. This is not production runtime approval."
+    "ci_adapter": "The fixed CI-only MCP adapter registers 43 client-callable operations through four named CommandEndpoint/QueryEndpoint application surfaces; evidence.upload.register remains withheld. Labor compensation commands and summary are exercised through authenticated MCP, the shared Command Layer and real SQLite repositories. This is not production runtime approval."
   },
   "counts": {
-    "operations": 45,
-    "commands": 31,
+    "operations": 44,
+    "commands": 30,
     "queries": 14,
     "approved": 0,
-    "blocked": 45
+    "blocked": 44
   },
   "operations": [
     {

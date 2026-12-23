@@ -267,7 +267,7 @@
     "command_authorization": "server_resolved_project_membership_and_grants",
     "query_authorization": "server_resolved_query_access_before_read_only_session",
     "cross_project_operation_matrix": "covered_by_docs/PROJECT_ISOLATION_TEST_MATRIX.md",
-    "per_operation_negative_tests": "not_complete_for_all_45_ci_operations",
+    "per_operation_negative_tests": "not_complete_for_all_44_ci_operations",
     "notes": [
       "The inventory describes CI composition surfaces, not production MCP tools.",
       "A registered operation is not considered exhaustively cross-project tested merely because its handler contains a project predicate.",
@@ -278,7 +278,7 @@
     ]
   },
   "counts": {
-    "ci_command_operations": 31,
+    "ci_command_operations": 30,
     "ci_query_operations": 14,
     "production_mcp_tools": 0
   },
@@ -684,20 +684,20 @@
       "labor_compensation.reinvestment.record",
       "labor_compensation.summary"
     ],
-    "registered_tool_count": 44,
+    "registered_tool_count": 43,
     "excluded_operations": {
       "evidence.upload.register": "Requires server-created UploadReceipt capability; no client input schema or MCP tool is registered."
     },
     "coverage": [
       "exact fixed tool discovery through official MCP SDK",
-      "all 44 client-callable operations route to their fixed CommandEndpoint or QueryEndpoint surface",
+      "all 43 client-callable operations route to their fixed CommandEndpoint or QueryEndpoint surface",
       "all 25 candidate output DTO mappings validate against deterministic endpoint fixtures",
       "trusted request-scope ActorContext propagation",
       "UUIDv7 string to Core byte conversion and ReadModel byte/hex to UUIDv7 serialization",
       "nested and top-level unknown-field rejection",
       "actor override rejection and arbitrary query-filter rejection",
       "field allow-list output minimization",
-      "All 16 labor-compensation commands and the summary query dispatch through the fixed MCP catalog into the real SQLite Command/Query application; the E2E reconciles multi-source accrual, net cash-base refund, FIFO reservations/executions/cancellation, reinvestment and summary."
+      "All 15 labor-compensation commands and the summary query dispatch through the fixed MCP catalog into the real SQLite Command/Query application; the E2E reconciles multi-source accrual, net cash-base refund, FIFO reservations/executions/cancellation, reinvestment and summary."
     ],
     "limitations": [
       "Existing denial-before-handler coverage for the original catalog is not a complete denial matrix for the new labor-compensation operations. Labor-compensation success-path integration is covered through real SQLite; candidate ACL denial, object-level cross-Project rejection and field-visibility negatives remain separate acceptance checks.",
@@ -705,6 +705,6 @@
       "Labor-compensation operations remain CI-only; their ACL extension mappings are candidate-only, production MCP exposure remains empty, and MySQL/InnoDB concurrency is not tested."
     ],
     "production_mcp_exposure": false,
-    "real_sqlite_mcp_core_e2e_for_all_44": true
+    "real_sqlite_mcp_core_e2e_for_all_43": true
   }
 }

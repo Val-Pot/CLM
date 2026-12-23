@@ -1,4 +1,4 @@
-"""Strict, CI-only transport DTO contracts for the 45 catalogued CLM operations.
+"""Strict, CI-only transport DTO contracts for the 44 catalogued CLM operations.
 
 These schemas are design/validation contracts only. They do not register tools,
 approve production exposure, or replace Core authorization and visibility.
@@ -566,11 +566,14 @@ class LaborCompensationInput(StrictDTO):
                     raise ValueError(f"{name} must be a real canonical UTC timestamp") from exc
                 if parsed.strftime("%Y-%m-%dT%H:%M:%S.%fZ") != value:
                     raise ValueError(f"{name} must use canonical UTC form")
+            if name in {"amount", "hourly_rate", "risk_coefficient"} and value is not None:
+                if Decimal(value) <= 0:
+                    raise ValueError(f"{name} must be positive")
         return self
 
 
-LaborMoney = Annotated[str, Field(pattern=r"^(?=.*[1-9])(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$", max_length=16)]
-LaborPositiveDecimal = Annotated[str, Field(pattern=r"^(?=.*[1-9])(0|[1-9][0-9]{0,11})(\.[0-9]{1,8})?$", max_length=20)]
+LaborMoney = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$", max_length=16)]
+LaborPositiveDecimal = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,8})?$", max_length=20)]
 
 
 class LaborTermsConfigureInput(LaborCompensationInput):
@@ -643,6 +646,12 @@ class LaborCashAllocateInput(LaborCompensationInput):
 class LaborCashRefundAllocationInput(StrictDTO):
     cash_base_allocation_id: UUID7
     amount: LaborMoney
+
+    @model_validator(mode="after")
+    def positive_refund_slice(self):
+        if Decimal(self.amount) <= 0:
+            raise ValueError("refund allocation amount must be positive")
+        return self
 
 
 class LaborCashRefundInput(LaborCompensationInput):

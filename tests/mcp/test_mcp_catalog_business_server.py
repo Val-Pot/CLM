@@ -349,7 +349,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
             if name != "evidence.upload.register"
         }
         self.assertEqual(names, expected)
-        self.assertEqual(len(names), 44)
+        self.assertEqual(len(names), 43)
         self.assertNotIn("clm.evidence.upload.register", names)
         for tool in listed.tools:
             self.assertIn("project_id", tool.input_schema["properties"])
@@ -411,7 +411,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(query_request.filters, {})
         self.assertEqual(query_actor, ActorContext(ALICE_ID))
 
-    async def test_all_44_registered_operations_dispatch_through_fixed_endpoints(self):
+    async def test_all_43_registered_operations_dispatch_through_fixed_endpoints(self):
         ids = [str(uuid.UUID(f"018f0000-0000-7000-8000-{index:012x}"))
                for index in range(1, 10)]
         payloads = {

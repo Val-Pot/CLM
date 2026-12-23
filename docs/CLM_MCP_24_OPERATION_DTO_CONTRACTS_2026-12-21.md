@@ -128,7 +128,7 @@ The adapter is not a production runtime. The catalogue remains `approved=0`, `bl
 
 ## 7. Labor Compensation Lifecycle DTO and MCP integration
 
-The catalogue includes 17 additional CI-only operation contracts: 16 commands and one summary query. Each command has a strict operation-specific input DTO and bounded mutation result DTO. The summary query has explicit optional participant/currency filters and a bounded summary result.
+The catalogue includes 16 additional CI-only operation contracts: 15 commands and one summary query. Each command has a strict operation-specific input DTO and bounded mutation result DTO. The summary query has explicit optional participant/currency filters and a bounded summary result.
 
 - UUIDv7 identifiers are converted to binary Core identifiers by the fixed catalog adapter.
 - Monetary and coefficient values are decimal strings; binary floating-point inputs are not accepted.

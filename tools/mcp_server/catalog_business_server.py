@@ -1,6 +1,6 @@
-"""CI-only MCP adapter for the fixed 45-operation catalogue.
+"""CI-only MCP adapter for the fixed 44-operation catalogue.
 
-The server registers 44 client-callable tools. Evidence upload registration is
+The server registers 43 client-callable tools. Evidence upload registration is
 intentionally withheld because its current Core handler requires a trusted,
 server-created UploadReceipt capability. This module never changes production
 MCP registration or the production allow-list.
