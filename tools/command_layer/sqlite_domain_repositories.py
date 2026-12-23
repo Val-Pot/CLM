@@ -3057,6 +3057,11 @@ class SQLiteWriteRepositoryBundle:
 
 
 class SQLiteReadLaborCompensationRepository(_ReadBase):
+    _scope = SQLiteLaborCompensationRepository._scope
+    _share_percent = SQLiteLaborCompensationRepository._share_percent
+    _scope_cash_limit = SQLiteLaborCompensationRepository._scope_cash_limit
+    _participant_cash_limit = SQLiteLaborCompensationRepository._participant_cash_limit
+
     def get_accrual_participant(self, project_id, accrual_id):
         row=self._one("SELECT project_participant_id FROM labor_accruals WHERE project_id=? AND labor_accrual_id=?",(project_id,accrual_id))
         return None if row is None else row[0]
@@ -3066,66 +3071,34 @@ class SQLiteReadLaborCompensationRepository(_ReadBase):
         return sum((Decimal(str(row[0])) for row in self._all(sql,params)),Decimal("0"))
 
     def summary(self, project_id, participant_id=None, currency=None):
-        from decimal import Decimal, ROUND_HALF_UP
-        groups=self._all("""SELECT DISTINCT project_participant_id,currency FROM labor_accruals
-            WHERE project_id=? AND (? IS NULL OR project_participant_id=?) AND (? IS NULL OR currency=?)
-            ORDER BY project_participant_id,currency""",(project_id,participant_id,participant_id,currency,currency))
+        from decimal import Decimal
+        groups=self._all("""SELECT DISTINCT project_participant_id,currency FROM labor_accruals WHERE project_id=? AND (? IS NULL OR project_participant_id=?) AND (? IS NULL OR currency=?) ORDER BY project_participant_id,currency""",(project_id,participant_id,participant_id,currency,currency))
         result=[]
-        for participant, code in groups:
+        for participant,code in groups:
             accruals=self._sum("SELECT amount FROM labor_accruals WHERE project_id=? AND project_participant_id=? AND currency=?",(project_id,participant,code))
-            paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e
-                JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id
-                JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
-                WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=?""",(project_id,participant,code))
+            paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=?""",(project_id,participant,code))
             reinvested=self._sum("SELECT amount FROM compensation_reinvestments WHERE project_id=? AND project_participant_id=? AND currency=?",(project_id,participant,code))
             reserved=Decimal("0")
-            requests=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r
-                JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
-                WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=?""",(project_id,participant,code))
-            for request_id, request_amount in requests:
+            requests=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=?""",(project_id,participant,code))
+            for request_id,request_amount in requests:
                 done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(request_id,))
                 cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(request_id,))
                 reserved+=Decimal(request_amount)-done-cancelled
-            cash_limit=Decimal("0")
-            available=Decimal("0")
-            scopes=self._all("""SELECT DISTINCT compensation_scope_id FROM labor_accruals
-                WHERE project_id=? AND project_participant_id=? AND currency=?""",(project_id,participant,code))
+            cash_limit=Decimal("0");available=Decimal("0")
+            scopes=self._all("SELECT DISTINCT compensation_scope_id FROM labor_accruals WHERE project_id=? AND project_participant_id=? AND currency=?",(project_id,participant,code))
             for (scope_id,) in scopes:
-                terms=self._one("SELECT cash_base_percent FROM compensation_scope_terms WHERE project_id=? AND compensation_scope_id=?",(project_id,scope_id))
-                net=self._sum("SELECT amount FROM cash_base_allocations WHERE project_id=? AND compensation_scope_id=?",(project_id,scope_id))
-                net-=self._sum("""SELECT ra.amount FROM cash_base_refund_allocations ra
-                    JOIN cash_base_allocations ba ON ba.cash_base_allocation_id=ra.cash_base_allocation_id
-                    WHERE ba.project_id=? AND ba.compensation_scope_id=?""",(project_id,scope_id))
-                scope_limit=(net*Decimal(terms[0])/Decimal("100")).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
-                cash_limit+=scope_limit
+                participant_limit=self._participant_cash_limit(project_id,scope_id,participant);cash_limit+=participant_limit
                 participant_accrued=self._sum("SELECT amount FROM labor_accruals WHERE project_id=? AND project_participant_id=? AND currency=? AND compensation_scope_id=?",(project_id,participant,code,scope_id))
-                participant_paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e
-                    JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id
-                    JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
-                    WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=? AND a.compensation_scope_id=?""",(project_id,participant,code,scope_id))
+                participant_paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=? AND a.compensation_scope_id=?""",(project_id,participant,code,scope_id))
                 participant_reinvested=self._sum("SELECT amount FROM compensation_reinvestments WHERE project_id=? AND project_participant_id=? AND currency=? AND labor_accrual_id IN (SELECT labor_accrual_id FROM labor_accruals WHERE compensation_scope_id=?)",(project_id,participant,code,scope_id))
                 participant_reserved=Decimal("0")
-                participant_requests=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r
-                    JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
-                    WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=? AND a.compensation_scope_id=?""",(project_id,participant,code,scope_id))
-                for request_id, request_amount in participant_requests:
+                participant_requests=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=? AND a.compensation_scope_id=?""",(project_id,participant,code,scope_id))
+                for request_id,request_amount in participant_requests:
                     done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(request_id,))
                     cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(request_id,))
                     participant_reserved+=Decimal(request_amount)-done-cancelled
-                scope_paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e
-                    JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id
-                    JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
-                    WHERE a.project_id=? AND a.compensation_scope_id=?""",(project_id,scope_id))
-                scope_reserved=Decimal("0")
-                scope_requests=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r
-                    JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
-                    WHERE a.project_id=? AND a.compensation_scope_id=?""",(project_id,scope_id))
-                for request_id, request_amount in scope_requests:
-                    done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(request_id,))
-                    cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(request_id,))
-                    scope_reserved+=Decimal(request_amount)-done-cancelled
                 accrual_capacity=participant_accrued-participant_paid-participant_reinvested-participant_reserved
-                cash_capacity=scope_limit-scope_paid-scope_reserved
+                cash_capacity=participant_limit-participant_paid-participant_reserved
                 available+=max(Decimal("0"),min(accrual_capacity,cash_capacity))
             result.append((participant,code,str(accruals),str(paid),str(reserved),str(reinvested),str(cash_limit),str(available)))
         return tuple(result)
