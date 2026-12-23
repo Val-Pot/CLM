@@ -912,18 +912,22 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
         )
         if project_row is None:
             raise CommandError("NOT_FOUND", "AgreementVersion project was not found")
-        next_version = self._one(
-            """SELECT COALESCE(MAX(policy_version),0)+1
-               FROM project_repayment_policy_versions WHERE project_id=? AND currency=?""",
+        # The allocation rate is project-wide. The first AgreementVersion that
+        # configures repayment may establish the initial project policy; later
+        # AgreementVersion policies must never overwrite or version that policy.
+        existing_project_policy = self._one(
+            """SELECT 1 FROM project_repayment_policy_versions
+               WHERE project_id=? AND currency=? LIMIT 1""",
             (project_row[0], record["currency"]),
-        )[0]
-        self._write(
-            """INSERT INTO project_repayment_policy_versions
-               (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
-               VALUES(?,?,?,?,?,?)""",
-            (project_row[0],record["currency"],next_version,record["allocation_rate"],
-             record["configured_by_user_id"],record["configured_at"]),
         )
+        if existing_project_policy is None:
+            self._write(
+                """INSERT INTO project_repayment_policy_versions
+                   (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
+                   VALUES(?,?,1,?,?,?)""",
+                (project_row[0],record["currency"],record["allocation_rate"],
+                 record["configured_by_user_id"],record["configured_at"]),
+            )
 
     def close_agreement(self, project_id: bytes, agreement_id: bytes) -> int:
         return self._write(

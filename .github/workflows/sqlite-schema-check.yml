@@ -132,7 +132,7 @@ jobs:
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
               ORDER BY name
           """).fetchall()
-          expected = 80  # 74 existing tables + identity/invitation tables + Candidate, OnboardingCase, events and ExecutionHandoff
+          expected = 82  # 74 existing tables + identity/invitation tables + Candidate, OnboardingCase, events and ExecutionHandoff
           actual = len(tables)
           if actual != expected:
               raise SystemExit(f"Expected {expected} tables, got {actual}")

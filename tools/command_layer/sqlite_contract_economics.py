@@ -82,6 +82,30 @@ class SQLiteContractEconomicsRepository:
             )
         except (EconomicRuleError, ValueError) as exc:
             raise _domain_error(exc) from exc
+
+        policy_row = self._one(
+            """SELECT currency,principal FROM repayment_policies
+               WHERE agreement_version_id=?""",
+            (values[2],),
+        )
+        if policy_row is None:
+            raise CommandError("DOMAIN_INVARIANT", "AgreementVersion repayment principal is not configured")
+        if policy_row[0] != currency:
+            raise CommandError("DOMAIN_INVARIANT", "obligation currency must match AgreementVersion principal currency")
+        existing_rows = self._uow.execute(
+            """SELECT principal FROM compensation_obligations
+               WHERE agreement_version_id=? AND currency=?""",
+            (values[2], currency),
+        ).fetchall()
+        allocated_principal = sum(
+            (money(row[0]) for row in existing_rows), Decimal("0.00")
+        )
+        version_principal = money(policy_row[1])
+        if allocated_principal + obligation.principal > version_principal:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "aggregate obligation principal cannot exceed AgreementVersion principal",
+            )
         self._uow.execute(
             """INSERT INTO compensation_obligations
                (obligation_id,project_id,agreement_version_id,executor_participant_id,

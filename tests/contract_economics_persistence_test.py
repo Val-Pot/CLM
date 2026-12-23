@@ -54,6 +54,14 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.db.execute("""INSERT INTO agreement_parties
             (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
             VALUES(?,?,?,?,?)""", (uid(11), self.project, agreement, self.executor, "EXECUTOR"))
+        self.db.execute("""INSERT INTO repayment_policies
+            (agreement_version_id,currency,principal,allocation_rate,configured_by_user_id,configured_at)
+            VALUES(?,'TST','1000.00','0.50',?,?)""",
+            (self.version, self.founder_user, self.now))
+        self.db.execute("""INSERT INTO project_repayment_policy_versions
+            (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
+            VALUES(?,'TST',1,'0.50',?,?)""",
+            (self.project, self.founder_user, self.now))
         self.db.commit()
 
     def tearDown(self):
@@ -233,6 +241,10 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
             (other_project, other_workspace, "Other project", "ACTIVE", self.now),
         )
+        self.db.execute("""INSERT INTO project_repayment_policy_versions
+            (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
+            VALUES(?,'TST',1,'0.50',?,?)""",
+            (other_project, self.founder_user, self.now))
         self.db.commit()
         other_event = uid(124)
         self.run_uow(lambda r: r.record_income_event(
