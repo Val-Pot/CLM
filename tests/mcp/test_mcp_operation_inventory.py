@@ -51,7 +51,7 @@ class MCPOperationInventoryTests(unittest.TestCase):
         )
         self.assertEqual(
             isolation["per_operation_negative_tests"],
-            "core_project_anchor_denial_complete_for_all_43_catalogued_client_tools; nested_object_cross_project_matrix_not_exhaustive",
+            "core_project_anchor_denial_complete_for_all_43_catalogued_client_tools; nested_object_cross_project_matrix_complete_for_all_44_ci_operations",
         )
         self.assertEqual(
             isolation["project_anchor_negative_tests"]["status"],
@@ -61,9 +61,28 @@ class MCPOperationInventoryTests(unittest.TestCase):
             isolation["project_anchor_negative_tests"]["total_client_callable_mcp_tools"],
             43,
         )
-        self.assertFalse(
+        self.assertTrue(
             isolation["project_anchor_negative_tests"]["nested_object_cross_project_matrix_complete"]
         )
+        nested = isolation["nested_object_cross_project_matrix"]
+        self.assertEqual(nested["status"], "complete_sqlite_ci")
+        self.assertEqual(nested["operation_count"], 44)
+        operations = {
+            operation["name"]
+            for surface in self.inventory["application_surfaces"]
+            for operation in surface["commands"] + surface["queries"]
+        }
+        self.assertEqual(set(nested["operations"]), operations)
+        for name, item in nested["operations"].items():
+            self.assertIn(item["status"], {"tested", "not_applicable"}, name)
+            self.assertTrue(item["basis"], name)
+            self.assertTrue(item["tests"], name)
+            for relative_path in item["tests"]:
+                self.assertTrue((ROOT / relative_path).is_file(), (name, relative_path))
+            if item["status"] == "not_applicable":
+                self.assertEqual(item["reference_positions"], [], name)
+            else:
+                self.assertTrue(item["reference_positions"], name)
 
 
     def test_every_registered_operation_is_represented_in_project_isolation_matrix(self):
