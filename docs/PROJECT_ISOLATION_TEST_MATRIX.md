@@ -4,9 +4,9 @@ This matrix separates evidence that exists from coverage that is still missing. 
 
 ## Executable coverage
 
-The inventory includes three separate CI composition surfaces: Contribution lifecycle, Agreement draft, and ProjectDecision. ProjectDecision adds one command and one query to the earlier 22-operation baseline; the later MeasurementRecord and ContributionInput review-process additions bring the current inventory to 26 operations (15 commands and 11 queries).
+The inventory includes three separate CI composition surfaces: Contribution lifecycle, Agreement draft, and ProjectDecision. ProjectDecision adds one command and one query to the earlier 22-operation baseline; the later MeasurementRecord and ContributionInput review-process additions bring the current inventory to 28 operations (15 commands and 13 queries).
 
-The table also retains several supplemental application read paths that are not registered in the 26-operation MCP CI inventory: `agreement.get`, `contract.work.list`, `contract.work.consult`, and `contract.compensation.summary`. Their evidence is documented for their respective application query surfaces, but they are not included in the inventory count above.
+The table also retains several supplemental application read paths that are not registered in the 28-operation MCP CI inventory: `agreement.get`, `contract.work.list`, `contract.work.consult`, and `contract.compensation.summary`. Their evidence is documented for their respective application query surfaces, but they are not included in the inventory count above.
 
 | Registered operation | Project isolation evidence | Status |
 |---|---|---|
@@ -16,6 +16,8 @@ The table also retains several supplemental application read paths that are not 
 | `contribution.recognize` | Authenticated MCP E2E rejects foreign Project-B source inputs, nested `contribution_input_value_id`, `shared_result_allocation_line_id`, `initial_valuation.agreement_version_id`, and `supersedes_contribution_id`; a current Acceptance whose reviewer belongs to Project B is rejected before Contribution/Source/Valuation/Ledger/audit writes | Tested (Core + MCP + corruption injection) |
 | `valuation.create` | Foreign Contribution, foreign `agreement_version_id`, foreign `supersedes_valuation_id`, and a persisted foreign-Project source Input are rejected; a same-Project AgreementVersion is accepted per physical specification | Tested (Core + MCP) |
 | `evidence.attach_own` | Cross-Project attachment cases through authenticated MCP reject both a Project-B ContributionInput with Project-A Evidence and a Project-A ContributionInput with a real Project-B Evidence object; attachment and audit row counts remain unchanged | Tested (Core + MCP) |
+| `evidence.list_for_input` | The Evidence read projection first resolves the ContributionInput inside the requested Project, then returns only Evidence attached to that exact Project/Input pair | Tested (Core + MCP) |
+| `evidence.list_for_measurement` | The Evidence read projection first resolves the MeasurementRecord inside the requested Project, then returns only Evidence attached to that exact Project/Measurement pair | Tested (Core + MCP) |
 | `evidence.upload.register` | Upload into a Project where actor has no membership is denied; staged object is cleaned | Tested |
 | `measurement.evidence.attach` | Authenticated MCP E2E rejects both a Project-B MeasurementRecord with Project-A Evidence and a Project-A MeasurementRecord with a persisted Project-B Evidence object; association and audit row counts remain unchanged | Tested (Core + MCP) |
 | `measurement.record` | An actor with Project-A `measurement.create` cannot target a Project-B ContributionInput, foreign supersession target, or a Project-A Input referencing a persisted Project-B AgreementContributionRule | Tested (MCP) |
@@ -62,6 +64,7 @@ The table also retains several supplemental application read paths that are not 
 - `tests/agreement_draft_application_contract_test.py`
 - `tests/project_decision_application_contract_test.py`
 - `tests/project_decision_command_query_contract_test.py`
+- `tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py` (authenticated MCP Evidence query success and project-scoped Evidence projections)
 - `tests/mcp/test_mcp_measurement_review_security_e2e.py` (authenticated foreign-object checks for Measurement, Review, Agreement, Contribution, Valuation, Evidence, Ledger, ProjectDecision and nested allocation/AgreementVersion references; all 11 query routes deny foreign Project and inactive membership)
 - `tests/contribution_input_create_own_contract_test.py` (foreign Project request)
 - `tests/contribution_recognition_command_contract_test.py` (foreign Contribution valuation)
@@ -90,7 +93,7 @@ The fixed MCP adapter now has a transport-level regression test over all 11 Quer
 
 ### Core read-model field visibility matrix
 
-The following is the current SQLite CI reference allowlist for the 11 registered MCP query operations. It describes fields emitted by Core query handlers before transport DTO projection; nested fields are listed with their owning collection.
+The following is the current SQLite CI reference allowlist for the 13 registered MCP query operations. It describes fields emitted by Core query handlers before transport DTO projection; nested fields are listed with their owning collection.
 
 | Query operation | Core-visible fields |
 |---|---|
@@ -100,13 +103,14 @@ The following is the current SQLite CI reference allowlist for the 11 registered
 | `contribution.list_project` | `items`: id, project_participant_id, contribution_type_id, recognized_at, status, created_at, supersedes_id; `sources`: contribution_input_id, contribution_input_value_id, allocated_value, unit, source_role, shared_result_allocation_line_id; `valuations`: id, amount, currency_or_unit, valuation_basis, valued_at, agreement_version_id, status, supersedes_id |
 | `ledger.list_own`, `ledger.list_project` | `entries`: id, project_participant_id, contribution_id, entry_type, balance_type_code, balance_type_name, quantity, unit, amount, currency, occurred_at, recorded_at, source_reference, reason |
 | `ledger.balance_own`, `ledger.balance_project` | `balances`: project_participant_id, balance_type_code, balance_type_name, value_kind, unit_or_currency, total |
+| `evidence.list_for_input`, `evidence.list_for_measurement` | `items`: id, evidence_type, filename, mime_type, size_bytes, description, created_at |
 | `contribution_input.review_process` | `contribution_input_id`, `input_status`, `agreement_contribution_rule_id`, `measurement_required`, `acceptance_required`, `required_method_version_id`, `current_measurement_record_id`, `current_verification_record_id`, `current_verification_result`, `current_acceptance_id`, `current_acceptance_decision`, `measurement_ready`, `verification_ready`, `acceptance_ready`, `recognition_ready`, `process_state`, `next_action`; `measurement_history`: measurement_record_id, method_version_id, measured_value, unit, measured_at, recorded_at, status, supersedes_measurement_record_id; `review_history`: record_kind, record_id, result, status, recorded_at, supersedes_record_id |
 | `project.decision.list` | `items`: id, title, decision_text, rationale, recorded_at, status, supersedes_decision_id; `participants`: participant_row_id, project_participant_id, participation_role, acknowledgement_status, acknowledged_at |
 
-Explicitly excluded from these Core read models: user-level actor/creator/submitter/reviewer/recorder identifiers; raw Evidence storage locators and checksums; review comments and raw acceptance parameter JSON; audit identifiers and permission/ACL internals. The real SQLite Core E2E test now asserts exact root and nested key sets for all 10 regular query routes and the separate review-process route, including populated ProjectDecision participants. This verifies the current Core output against the allowlist before MCP DTO projection. The matrix is scoped to the current 11 CI query operations, not a policy for unregistered or future query surfaces.
+Explicitly excluded from these Core read models: user-level actor/creator/submitter/reviewer/recorder identifiers; raw Evidence storage locators and checksums; review comments and raw acceptance parameter JSON; audit identifiers and permission/ACL internals. The real SQLite Core E2E test now asserts exact root and nested key sets for all 12 regular query routes and the separate review-process route, including populated ProjectDecision participants. This verifies the current Core output against the allowlist before MCP DTO projection. The matrix is scoped to the current 13 CI query operations, not a policy for unregistered or future query surfaces.
 
 ## Remaining work
 
-All 26 registered CI operations have an explicit isolation entry or authorization-gate rationale. The new Measurement and Review operations have targeted authenticated MCP cross-Project object coverage. All 14 client-callable MCP CommandEndpoint routes now have authenticated denial-before-handler checks when grants are absent. All 11 MCP QueryEndpoint routes have authenticated denial-before-handler checks for foreign Project requests and inactive membership. This does not mean the full per-operation negative matrix is complete: object-level cross-Project and output-visibility integration checks remain incomplete across the entire command and query catalogue. The matrix remains SQLite CI evidence, not production MCP transport or deployment isolation.
+All 28 registered CI operations have an explicit isolation entry or authorization-gate rationale. The new Measurement and Review operations have targeted authenticated MCP cross-Project object coverage. All 14 client-callable MCP CommandEndpoint routes now have authenticated denial-before-handler checks when grants are absent. All 11 MCP QueryEndpoint routes have authenticated denial-before-handler checks for foreign Project requests and inactive membership. This does not mean the full per-operation negative matrix is complete: object-level cross-Project and output-visibility integration checks remain incomplete across the entire command and query catalogue. The matrix remains SQLite CI evidence, not production MCP transport or deployment isolation.
 
 The SQLite CI reference is the only active test target in this stage. No MySQL/InnoDB conclusion is implied.

@@ -260,6 +260,12 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                VALUES(?,?,1,'PUBLISHED','2026-12-20','Foreign terms','{}',?,?)""",
             (foreign_version, foreign_agreement, NOW, self.founder_user),
         )
+        self.db.execute(
+            """INSERT INTO repayment_policies
+               (agreement_version_id,currency,principal,allocation_rate,configured_by_user_id,configured_at)
+               VALUES(?,?,?,?,?,?)""",
+            (foreign_version, "TST", "100.00", "0.50", self.founder_user, NOW),
+        )
         self.db.commit()
         # Drop the canonical write-time guard only in this adversarial fixture
         # so the read model is tested against an already-corrupt persisted row.
