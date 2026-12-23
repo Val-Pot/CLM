@@ -34,6 +34,7 @@ from tools.command_layer.project_process_profile import (
     build_project_process_profile_ci_application,
 )
 from tools.command_layer.unified_application import compose_unified_core_application
+from tools.command_layer.labor_compensation_application import build_labor_compensation_application
 from tools.command_layer.evidence_registration import EvidenceUploadAuthorizer
 from tools.command_layer.evidence_upload import EvidenceUploadCoordinator
 from tools.mcp_server.evidence_upload_runtime import (
@@ -294,6 +295,17 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             clock=lambda: NOW,
         )
         self.profile_clock = [NOW]
+        self.labor_compensation_app = build_labor_compensation_application(
+            unit_of_work_factory=self.contribution_uow_factory,
+            read_only_session_factory=self.read_only_factory,
+            repository_bundle_factory=self.contribution_app.repository_bundle_factory,
+            authorization_resolver=authorize,
+            query_access_resolver=query_access,
+            lock_backend_factory=self.lock_backend_factory,
+            audit_event_id_factory=counter.__next__,
+            id_factory=counter.__next__,
+            clock=lambda: NOW,
+        )
 
         def profile_query_access(actor, project_id, permission):
             base = query_access(actor, project_id, permission)
@@ -323,6 +335,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             "agreement_draft_ci": self.agreement_app,
             "project_decision_ci": self.project_decision_app,
             "project_process_profile_ci": self.process_profile_app,
+            "labor_compensation_ci": self.labor_compensation_app,
         }
         self.unified_application = compose_unified_core_application(
             applications=self.applications,
@@ -399,6 +412,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "ledger.balance_own", "ledger.balance_project", "project.decision.list",
                 "contribution_input.review_process", "evidence.list_for_input",
                 "evidence.list_for_measurement", PROFILE_LIST,
+                "labor_compensation.summary",
             },
         )
         with self.assertRaises(CommandError):
