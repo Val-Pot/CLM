@@ -6,11 +6,12 @@ This module is not part of the production MCP registry.
 """
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
+from datetime import datetime
 import logging
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
@@ -33,6 +34,18 @@ from tools.command_layer.contract_lifecycle_application import (
 )
 
 
+
+
+def _validate_utc_timestamp(value: str | None) -> str | None:
+    if value is None:
+        return value
+    try:
+        parsed = datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("timestamp must be a real UTC timestamp with six fractional digits") from exc
+    if parsed.strftime("%Y-%m-%dT%H:%M:%S.%fZ") != value:
+        raise ValueError("timestamp must use canonical UTC form")
+    return value
 
 
 CONTRACT_TOOL_OPERATIONS = {
@@ -130,7 +143,12 @@ class OnboardingCaseCreateInput(StrictInput):
     candidate_id: Uuid7
     display_label: Annotated[str, Field(min_length=1, max_length=200)]
     contact_reference: Annotated[str | None, Field(max_length=500)]
-    expires_at: Annotated[str | None, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$", max_length=27)]
+    expires_at: Annotated[str | None, Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$", max_length=27)]
+
+    @field_validator("expires_at")
+    @classmethod
+    def validate_expires_at(cls, value: str | None) -> str | None:
+        return _validate_utc_timestamp(value)
 
 
 class CandidateLinkInput(StrictInput):
@@ -206,6 +224,11 @@ class WorkLogInput(StrictInput):
     unit: Annotated[str | None, Field(max_length=40)] = None
     description: Annotated[str | None, Field(max_length=4000)] = None
 
+    @field_validator("started_at", "ended_at")
+    @classmethod
+    def validate_timestamps(cls, value: str | None) -> str | None:
+        return _validate_utc_timestamp(value)
+
 
 class WorkReviewInput(StrictInput):
     agreement_id: Uuid7
@@ -228,6 +251,7 @@ class ObligationInput(StrictInput):
     agreement_version_id: Uuid7
     obligation_id: Uuid7
     executor_participant_id: Uuid7
+    principal: Money
     source_contribution_input_ids: Annotated[list[Uuid7], Field(min_length=1, max_length=100)]
 
 
@@ -238,6 +262,11 @@ class IncomeInput(StrictInput):
     eligible_expenses: Money
     occurred_at: Annotated[str, Field(min_length=20, max_length=27)]
     source_reference: Annotated[str, Field(min_length=1, max_length=200)]
+
+    @field_validator("occurred_at")
+    @classmethod
+    def validate_timestamp(cls, value: str) -> str:
+        return _validate_utc_timestamp(value)
 
 
 class RepaymentInput(StrictInput):
@@ -276,6 +305,11 @@ class ConsultantAssignmentInput(StrictInput):
     consultant_project_participant_id: Uuid7
     valid_until: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$")
     reason: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("valid_until")
+    @classmethod
+    def validate_valid_until(cls, value: str) -> str:
+        return _validate_utc_timestamp(value)
 
 
 class ConsultantAssignmentRevokeInput(StrictInput):
@@ -352,7 +386,8 @@ class WorkListResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ok: bool
     agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
-    work_items: list[WorkItemReadDTO] = Field(max_length=100)
+    work_items: list[WorkItemReadDTO] | None = Field(default=None, max_length=100)
+    review_materials: list[dict[str, Any]] | None = Field(default=None, max_length=100)
 
 
 class ObligationReadDTO(BaseModel):

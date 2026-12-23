@@ -703,7 +703,7 @@ class CreateCompensationObligation:
 
     def __call__(self, context, payload):
         required = {"agreement_id", "agreement_version_id", "obligation_id",
-                    "executor_participant_id", "source_contribution_input_ids"}
+                    "executor_participant_id", "principal", "source_contribution_input_ids"}
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid CompensationObligation payload")
         agreement_id = _id(payload, "agreement_id")
@@ -719,8 +719,8 @@ class CreateCompensationObligation:
             raise CommandError("INVALID_REQUEST", "one or more distinct source ContributionInputs are required")
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
-        if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
-            raise CommandError("DOMAIN_INVARIANT", "obligation requires a published AgreementVersion")
+        if version[0] != "ACTIVE" or version[1] not in {"PUBLISHED", "SUPERSEDED"}:
+            raise CommandError("DOMAIN_INVARIANT", "obligation requires a published or superseded AgreementVersion")
         policy = repositories.agreements.get_repayment_policy(version_id)
         if policy is None:
             raise CommandError("DOMAIN_INVARIANT", "published AgreementVersion has no repayment policy")
@@ -736,10 +736,13 @@ class CreateCompensationObligation:
                     or row[2] != 1 or row[3] < 1 or row[4] != 1
                     or row[5] != 1 or row[6] != 0 or not recognized):
                 raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified, accepted, recognized Executor work logged under this AgreementVersion")
+        principal = _amount(payload["principal"], "principal")
+        if principal <= 0:
+            raise CommandError("DOMAIN_INVARIANT", "obligation principal allocation must be positive")
         repositories.compensation.create_obligation({
             "id": obligation_id, "project_id": context.project_id,
             "agreement_version_id": version_id, "executor_participant_id": executor_id,
-            "currency": policy[0], "principal": money(policy[1]),
+            "currency": policy[0], "principal": money(principal),
         })
         for input_id in source_ids:
             repositories.compensation.add_obligation_source({
@@ -759,9 +762,7 @@ class RecordProjectIncome:
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid ProjectIncomeEvent payload")
         now = self.clock()
-        if _is_active_project_manager(
-            context.repositories, context.actor, context.project_id, now,
-        ) or not _is_active_project_founder(
+        if not _is_active_project_founder(
             context.repositories, context.actor, context.project_id, now,
         ):
             raise CommandError("FORBIDDEN", "only an active Project Founder may register ProjectIncomeEvent")
@@ -798,8 +799,8 @@ class AllocateRepaymentAndCreateSettlement:
         if obligation is None:
             raise CommandError("NOT_FOUND", "CompensationObligation was not found")
         version = repositories.agreements.get_agreement_version_parent(context.project_id, obligation[0])
-        if version is None or version[0] != agreement_id or version[1] != "PUBLISHED":
-            raise CommandError("DOMAIN_INVARIANT", "obligation is not attached to this published Agreement")
+        if version is None or version[0] != agreement_id or version[1] not in {"PUBLISHED", "SUPERSEDED"}:
+            raise CommandError("DOMAIN_INVARIANT", "obligation is not attached to a published AgreementVersion")
         policy = repositories.agreements.get_repayment_policy(obligation[0])
         if policy is None or policy[0] != obligation[1]:
             raise CommandError("DOMAIN_INVARIANT", "repayment policy is missing or inconsistent")
@@ -860,8 +861,6 @@ class CloseContractAgreement:
         obligations = repositories.compensation.list_obligation_closure_facts(
             context.project_id, agreement_id,
         )
-        if not obligations:
-            raise CommandError("DOMAIN_INVARIANT", "Agreement has no recognized compensation obligation")
         unresolved_work = repositories.work.count_open_work_items(context.project_id, agreement_id)
         pending_settlements = repositories.settlements.count_unpaid_agreement_settlements(
             context.project_id, agreement_id,

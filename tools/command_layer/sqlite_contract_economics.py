@@ -38,6 +38,15 @@ class SQLiteContractEconomicsRepository:
         event_id = canonical_uuid_bytes(event_id)
         project_id = canonical_uuid_bytes(project_id)
         actor_user_id = canonical_uuid_bytes(actor_user_id)
+        policy_row = self._one(
+            """SELECT policy_version,allocation_rate
+               FROM project_repayment_policy_versions
+               WHERE project_id=? AND currency=?
+               ORDER BY policy_version DESC LIMIT 1""",
+            (project_id, currency),
+        )
+        if policy_row is None:
+            raise CommandError("DOMAIN_INVARIANT", "project repayment policy is not configured for income currency")
         try:
             event = ProjectIncomeEvent(
                 event_id.hex(), project_id.hex(), currency,
@@ -52,6 +61,12 @@ class SQLiteContractEconomicsRepository:
                VALUES(?,?,?,?,?,?,?,?)""",
             (event_id, project_id, event.currency, str(event.income_amount),
              str(event.eligible_expenses), occurred_at, source_reference, actor_user_id),
+        )
+        self._uow.execute(
+            """INSERT INTO income_event_repayment_policy_snapshots
+               (income_event_id,project_id,currency,policy_version,allocation_rate)
+               VALUES(?,?,?,?,?)""",
+            (event_id, project_id, currency, policy_row[0], policy_row[1]),
         )
         return event
 
@@ -80,8 +95,12 @@ class SQLiteContractEconomicsRepository:
         event_id = canonical_uuid_bytes(event_id)
         obligation_id = canonical_uuid_bytes(obligation_id)
         event_row = self._one(
-            """SELECT project_id,currency,income_amount,eligible_expenses
-               FROM project_income_events WHERE income_event_id=?""", (event_id,)
+            """SELECT e.project_id,e.currency,e.income_amount,e.eligible_expenses,
+                      s.allocation_rate
+               FROM project_income_events e
+               JOIN income_event_repayment_policy_snapshots s
+                 ON s.income_event_id=e.income_event_id
+               WHERE e.income_event_id=?""", (event_id,)
         )
         obligation_row = self._one(
             """SELECT project_id,currency,principal,paid
@@ -94,7 +113,7 @@ class SQLiteContractEconomicsRepository:
         try:
             event = ProjectIncomeEvent(event_id.hex(), event_row[0].hex(), event_row[1],
                                        money(event_row[2]), money(event_row[3]))
-            policy = RepaymentPolicy("ci-effective-version", event_row[1], Decimal(str(rate)))
+            policy = RepaymentPolicy("ci-project-policy-snapshot", event_row[1], Decimal(str(event_row[4])))
             obligation = CompensationObligation(
                 obligation_id.hex(), "ci-effective-version", obligation_row[0].hex(),
                 "ci-executor", obligation_row[1], money(obligation_row[2]), money(obligation_row[3])

@@ -904,6 +904,26 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
             (record["version_id"],record["currency"],record["principal"],
              record["allocation_rate"],record["configured_by_user_id"],record["configured_at"]),
         )
+        project_row = self._one(
+            """SELECT a.project_id FROM agreement_versions v
+               JOIN agreements a ON a.agreement_id=v.agreement_id
+               WHERE v.agreement_version_id=?""",
+            (record["version_id"],),
+        )
+        if project_row is None:
+            raise CommandError("NOT_FOUND", "AgreementVersion project was not found")
+        next_version = self._one(
+            """SELECT COALESCE(MAX(policy_version),0)+1
+               FROM project_repayment_policy_versions WHERE project_id=? AND currency=?""",
+            (project_row[0], record["currency"]),
+        )[0]
+        self._write(
+            """INSERT INTO project_repayment_policy_versions
+               (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
+               VALUES(?,?,?,?,?,?)""",
+            (project_row[0],record["currency"],next_version,record["allocation_rate"],
+             record["configured_by_user_id"],record["configured_at"]),
+        )
 
     def close_agreement(self, project_id: bytes, agreement_id: bytes) -> int:
         return self._write(

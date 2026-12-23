@@ -252,6 +252,7 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                 "agreement_id": agreement, "agreement_version_id": version,
                 "obligation_id": obligation,
                 "executor_participant_id": str(uuid.UUID(bytes=self.fixture.executor_pp)),
+                "principal": "1000.00",
                 "source_contribution_input_ids": [
                     str(uuid.UUID(bytes=input_id)) for input_id in self.fixture.inputs
                 ],

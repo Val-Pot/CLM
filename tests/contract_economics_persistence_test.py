@@ -295,5 +295,53 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.db.rollback()
 
 
+    def test_agreement_version_principal_is_a_shared_cap_across_obligations(self):
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=self.obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="700.00",
+        ))
+        with self.assertRaises(CommandError):
+            self.run_uow(lambda r: r.create_obligation(
+                obligation_id=uid(150), project_id=self.project,
+                agreement_version_id=self.version, executor_participant_id=self.executor,
+                currency="TST", principal="300.01",
+            ))
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM compensation_obligations WHERE agreement_version_id=?",
+            (self.version,),
+        ).fetchone()[0], 1)
+
+    def test_income_event_keeps_the_rate_snapshot_after_project_policy_change(self):
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=self.obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="1000.00",
+        ))
+        event_id = uid(151)
+        self.run_uow(lambda r: r.record_income_event(
+            event_id=event_id, project_id=self.project, currency="TST",
+            income_amount="600.00", eligible_expenses="100.00",
+            occurred_at=self.now, source_reference="RATE-SNAPSHOT",
+            actor_user_id=self.founder_user,
+        ))
+        self.db.execute(
+            """INSERT INTO project_repayment_policy_versions
+               (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
+               VALUES(?,'TST',2,'0.25',?,?)""",
+            (self.project, self.founder_user, self.now),
+        )
+        self.db.commit()
+        allocation = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(152), event_id=event_id,
+            obligation_id=self.obligation, rate="0.25",
+        ))
+        self.assertEqual(allocation.amount, Decimal("250.00"))
+        snapshot = self.db.execute(
+            "SELECT policy_version,allocation_rate FROM income_event_repayment_policy_snapshots WHERE income_event_id=?",
+            (event_id,),
+        ).fetchone()
+        self.assertEqual(snapshot, (1, "0.50"))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -469,6 +469,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.founder(OBLIGATION_CREATE, {
             "agreement_id": self.agreement, "agreement_version_id": self.version,
             "obligation_id": self.obligation, "executor_participant_id": self.executor_pp,
+            "principal": "1000.00",
             "source_contribution_input_ids": list(self.inputs),
         })
         for i in range(4):
@@ -894,7 +895,8 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.founder(OBLIGATION_CREATE, {
                 "agreement_id": self.agreement, "agreement_version_id": self.version,
                 "obligation_id": uid(771), "executor_participant_id": self.executor_pp,
-                "source_contribution_input_ids": [self.inputs[0]],
+                "principal": "1000.00",
+            "source_contribution_input_ids": [self.inputs[0]],
             })
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM compensation_obligations WHERE project_id=?", (self.project,),
@@ -921,7 +923,8 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.founder(OBLIGATION_CREATE, {
                 "agreement_id": self.agreement, "agreement_version_id": self.version,
                 "obligation_id": uid(772), "executor_participant_id": self.executor_pp,
-                "source_contribution_input_ids": [self.inputs[0]],
+                "principal": "1000.00",
+            "source_contribution_input_ids": [self.inputs[0]],
             })
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM compensation_obligations WHERE project_id=?", (self.project,),
@@ -945,7 +948,8 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.founder(OBLIGATION_CREATE, {
                 "agreement_id": self.agreement, "agreement_version_id": self.version,
                 "obligation_id": uid(773), "executor_participant_id": self.executor_pp,
-                "source_contribution_input_ids": [self.inputs[0]],
+                "principal": "1000.00",
+            "source_contribution_input_ids": [self.inputs[0]],
             })
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM compensation_obligations WHERE project_id=?", (self.project,),
