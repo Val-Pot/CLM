@@ -218,6 +218,49 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             (first_event, 1, "0.50"),
             (second_event, 2, "0.40"),
         ])
+
+        project_founder_user, project_founder_pp, role_assignment = uid(7410), uid(7411), uid(7412)
+        self.db.execute(
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+            (project_founder_user, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at,left_at)
+               VALUES(?,?,?,'ACTIVE',?,NULL)""",
+            (project_founder_pp, self.project, project_founder_user, NOW),
+        )
+        founder_role_id = self.db.execute(
+            "SELECT project_role_id FROM project_roles WHERE code='FOUNDER'"
+        ).fetchone()[0]
+        self.db.execute(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+               VALUES(?,?,?,?,NULL,?)""",
+            (role_assignment, project_founder_pp, founder_role_id, NOW, self.founder_user),
+        )
+        self.db.commit()
+        self.grants[project_founder_user] = {REPAYMENT_POLICY_CONFIGURE}
+        self.call_as(project_founder_user, PROJECT_REPAYMENT_POLICY_CONFIGURE, {
+            "currency": "TST", "allocation_rate": "0.45",
+        })
+        with self.assertRaises(CommandError) as version_principal_denial:
+            self.call_as(project_founder_user, REPAYMENT_POLICY_CONFIGURE, {
+                "agreement_id": self.agreement, "agreement_version_id": amendment,
+                "currency": "TST", "principal": "2100.00",
+            })
+        self.assertEqual(version_principal_denial.exception.code, "FORBIDDEN")
+        third_event = uid(7403)
+        self.founder(INCOME_RECORD, {
+            "income_event_id": third_event, "currency": "TST",
+            "income_amount": "100.00", "eligible_expenses": "0.00",
+            "occurred_at": NOW, "source_reference": "PROJECT-POLICY-V3",
+        })
+        self.assertEqual(self.db.execute(
+            """SELECT policy_version,allocation_rate
+               FROM income_event_repayment_policy_snapshots WHERE income_event_id=?""",
+            (third_event,),
+        ).fetchone(), (3, "0.45"))
         columns = {
             row[1] for row in self.db.execute("PRAGMA table_info(repayment_policies)")
         }
