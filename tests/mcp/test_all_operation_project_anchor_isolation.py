@@ -135,7 +135,7 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(tools_by_name), 43)
             for name in sorted(command_names):
                 tool = tools_by_name["clm." + name]
-                arguments = schema_example(tool.inputSchema)
+                arguments = schema_example(tool.input_schema)
                 arguments["project_id"] = catalog_fixture.uuid_text(f.contribution_other_project)
                 result = await client.call_tool(tool.name, arguments)
                 self.assertTrue(
@@ -148,7 +148,7 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
                 )
             for name in sorted(query_names):
                 tool = tools_by_name["clm." + name]
-                arguments = schema_example(tool.inputSchema)
+                arguments = schema_example(tool.input_schema)
                 arguments["project_id"] = catalog_fixture.uuid_text(f.contribution_other_project)
                 result = await client.call_tool(tool.name, arguments)
                 self.assertTrue(
