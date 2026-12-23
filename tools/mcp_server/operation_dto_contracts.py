@@ -569,8 +569,8 @@ class LaborCompensationInput(StrictDTO):
         return self
 
 
-LaborMoney = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,2})?$", max_length=16)]
-LaborPositiveDecimal = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,8})?$", max_length=20)]
+LaborMoney = Annotated[str, Field(pattern=r"^(?=.*[1-9])(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$", max_length=16)]
+LaborPositiveDecimal = Annotated[str, Field(pattern=r"^(?=.*[1-9])(0|[1-9][0-9]{0,11})(\.[0-9]{1,8})?$", max_length=20)]
 
 
 class LaborTermsConfigureInput(LaborCompensationInput):
@@ -582,7 +582,7 @@ class LaborTermsConfigureInput(LaborCompensationInput):
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
     hourly_rate: LaborMoney
     risk_coefficient: LaborPositiveDecimal
-    cash_base_percent: LaborPositiveDecimal
+    cash_base_percent: Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,8})?$", max_length=20)]
 
     @model_validator(mode="after")
     def validate_terms(self):
