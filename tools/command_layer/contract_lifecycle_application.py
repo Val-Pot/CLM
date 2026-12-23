@@ -840,7 +840,7 @@ class AllocateRepaymentAndCreateSettlement:
             raise CommandError("DOMAIN_INVARIANT", "income and obligation currencies must match")
         repositories.settlements.create_allocation({
             "id": allocation_id, "event_id": event_id,
-            "obligation_id": obligation_id, "rate": money(policy[2]),
+            "obligation_id": obligation_id,
         })
         repositories.settlements.create_settlement({
             "id": settlement_id, "allocation_id": allocation_id,

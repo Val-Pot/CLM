@@ -114,7 +114,7 @@ class SQLiteContractEconomicsRepository:
         )
         return obligation
 
-    def allocate_income_event(self, *, allocation_id, event_id, obligation_id, rate):
+    def allocate_income_event(self, *, allocation_id, event_id, obligation_id):
         allocation_id = canonical_uuid_bytes(allocation_id)
         event_id = canonical_uuid_bytes(event_id)
         obligation_id = canonical_uuid_bytes(obligation_id)

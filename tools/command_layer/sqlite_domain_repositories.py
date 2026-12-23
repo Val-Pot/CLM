@@ -1504,7 +1504,7 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
     def create_allocation(self, record: Any) -> Any:
         return self._economics.allocate_income_event(
             allocation_id=record["id"], event_id=record["event_id"],
-            obligation_id=record["obligation_id"], rate=record["rate"],
+            obligation_id=record["obligation_id"],
         )
 
     def create_settlement(self, record: Any) -> Any:

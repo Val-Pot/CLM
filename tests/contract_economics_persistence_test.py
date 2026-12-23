@@ -96,7 +96,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
                 )
                 allocation = r.allocate_income_event(
                     allocation_id=allocation_id, event_id=event_id,
-                    obligation_id=self.obligation, rate="0.50",
+                    obligation_id=self.obligation,
                 )
                 self.assertEqual(allocation.amount, Decimal("250.00"))
                 r.create_settlement(settlement_id=settlement_id, allocation_id=allocation_id)
@@ -146,7 +146,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
                 income_amount="600", eligible_expenses="100", occurred_at=self.now,
                 source_reference="CAP", actor_user_id=self.founder_user)
             r.allocate_income_event(allocation_id=allocation,event_id=event,
-                obligation_id=self.obligation,rate="0.50")
+                obligation_id=self.obligation)
             r.create_settlement(settlement_id=settlement,allocation_id=allocation)
         self.run_uow(create)
         with self.assertRaises(sqlite3.IntegrityError):
@@ -164,7 +164,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
                 income_amount="600", eligible_expenses="100", occurred_at=self.now,
                 source_reference="BILATERAL", actor_user_id=self.founder_user)
             r.allocate_income_event(allocation_id=allocation,event_id=event,
-                obligation_id=self.obligation,rate="0.50")
+                obligation_id=self.obligation)
             r.create_settlement(settlement_id=settlement,allocation_id=allocation)
         self.run_uow(create)
         self.run_uow(lambda r: r.confirm_settlement(settlement_id=settlement,
@@ -187,7 +187,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
                     income_amount="600", eligible_expenses="100", occurred_at=self.now,
                     source_reference=f"PENDING-{n}", actor_user_id=self.founder_user),
                 r.allocate_income_event(allocation_id=a, event_id=e,
-                    obligation_id=self.obligation, rate="0.50"),
+                    obligation_id=self.obligation),
             ))
         fifth_event, fifth_allocation = uid(90), uid(91)
         self.run_uow(lambda r: r.record_income_event(
@@ -198,7 +198,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         with self.assertRaises(CommandError):
             self.run_uow(lambda r: r.allocate_income_event(
                 allocation_id=fifth_allocation, event_id=fifth_event,
-                obligation_id=self.obligation, rate="0.50",
+                obligation_id=self.obligation,
             ))
         self.assertEqual(self.run_uow(lambda r: r.get_balance(self.obligation))["outstanding"],
                          Decimal("1000.00"))
@@ -224,7 +224,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         with self.assertRaises(CommandError):
             self.run_uow(lambda r: r.allocate_income_event(
                 allocation_id=uid(121), event_id=event_id,
-                obligation_id=self.obligation, rate="0.50",
+                obligation_id=self.obligation,
             ))
         self.db.rollback()
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM repayment_allocations").fetchone()[0], 0)
@@ -260,7 +260,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         with self.assertRaises(CommandError):
             self.run_uow(lambda r: r.allocate_income_event(
                 allocation_id=uid(125), event_id=other_event,
-                obligation_id=self.obligation, rate="0.50",
+                obligation_id=self.obligation,
             ))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM repayment_allocations").fetchone()[0], 0)
 
@@ -270,7 +270,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         def create(r):
             r.allocate_income_event(
                 allocation_id=allocation_id, event_id=uid(120),
-                obligation_id=self.obligation, rate="0.50",
+                obligation_id=self.obligation,
             )
             r.create_settlement(settlement_id=settlement_id, allocation_id=allocation_id)
         self.run_uow(create)
@@ -292,7 +292,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         def create(r):
             r.allocate_income_event(
                 allocation_id=allocation_id, event_id=uid(120),
-                obligation_id=self.obligation, rate="0.50",
+                obligation_id=self.obligation,
             )
             r.create_settlement(settlement_id=settlement_id, allocation_id=allocation_id)
             r.confirm_settlement(
@@ -352,19 +352,19 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         with self.assertRaises(CommandError):
             self.run_uow(lambda r: r.allocate_income_event(
                 allocation_id=uid(155), event_id=first_event,
-                obligation_id=second_obligation, rate="0.50",
+                obligation_id=second_obligation,
             ))
         first_part = self.run_uow(lambda r: r.allocate_income_event(
             allocation_id=uid(156), event_id=first_event,
-            obligation_id=self.obligation, rate="0.50",
+            obligation_id=self.obligation,
         ))
         first_remainder = self.run_uow(lambda r: r.allocate_income_event(
             allocation_id=uid(159), event_id=second_event,
-            obligation_id=self.obligation, rate="0.50",
+            obligation_id=self.obligation,
         ))
         second = self.run_uow(lambda r: r.allocate_income_event(
             allocation_id=uid(157), event_id=second_event,
-            obligation_id=second_obligation, rate="0.50",
+            obligation_id=second_obligation,
         ))
         self.assertEqual(first_part.amount + first_remainder.amount, Decimal("300.00"))
         self.assertEqual(second.amount, Decimal("200.00"))
@@ -391,7 +391,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.db.commit()
         allocation = self.run_uow(lambda r: r.allocate_income_event(
             allocation_id=uid(152), event_id=event_id,
-            obligation_id=self.obligation, rate="0.25",
+            obligation_id=self.obligation,
         ))
         self.assertEqual(allocation.amount, Decimal("250.00"))
         snapshot = self.db.execute(
