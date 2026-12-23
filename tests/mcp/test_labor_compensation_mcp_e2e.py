@@ -583,8 +583,8 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                 measurement_record_id,acceptance_id,currency,accepted_norm_hours,
                 hourly_rate_snapshot,risk_coefficient_snapshot,amount,accrued_at,accrued_by_user_id)
                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (foreign_accrual, foreign_project, foreign_contribution, uid(16012),
-             foreign_participant, foreign_version, foreign_scope, uid(16013), uid(16014),
+            (foreign_accrual, foreign_project, foreign_contribution, foreign_input,
+             foreign_participant, foreign_version, foreign_scope, uid(14020), uid(14030),
              "USD", "1", "20.00", "1", "20.00", NOW, self.fixture.founder_user),
         )
         db.execute(
