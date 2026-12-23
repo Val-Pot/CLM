@@ -65,6 +65,7 @@ The table also retains several supplemental application read paths that are not 
 - `tests/project_decision_application_contract_test.py`
 - `tests/project_decision_command_query_contract_test.py`
 - `tests/mcp/test_mcp_measurement_review_security_e2e.py` (authenticated foreign-object checks for Measurement, Review, Agreement, Contribution, Valuation, Evidence, Ledger, ProjectDecision and nested allocation/AgreementVersion references; all 11 query routes deny foreign Project and inactive membership)
+- `tests/mcp/test_labor_compensation_mcp_e2e.py` (authenticated Project-B object references across Labor Compensation commands and summary filter; denied mutations preserve domain and audit row counts)
 - `tests/contribution_input_create_own_contract_test.py` (foreign Project request)
 - `tests/contribution_recognition_command_contract_test.py` (foreign Contribution valuation)
 - `tests/evidence_registration_contract_test.py` (foreign Project upload)
@@ -109,7 +110,7 @@ Explicitly excluded from these Core read models: user-level actor/creator/submit
 
 ## Remaining work
 
-All 44 registered CI operations are represented in the new project-anchor audit. The test enumerates the 43 client-callable MCP tool names, then invokes the corresponding 29 CommandEndpoint and 14 QueryEndpoint operations directly with Project B for a trusted actor who is an active participant only in Project A. For commands, a project-only lock plan isolates the authorization check from operation-specific payload preparation. Every registered Core handler must remain uncalled and the audit row count must remain unchanged. `evidence.upload.register` is the 44th CI operation but is a server-created capability registration, not a client-callable MCP tool; it has no MCP route. This closes the Core project-anchor denial-before-handler gap for all 43 catalogued operation names. It does not claim that all 43 MCP transport calls were individually exercised with foreign Project requests, nor does it close the exhaustive nested-object cross-Project matrix or all output-visibility integration cases. Existing targeted nested-object tests cover selected foreign identifiers, including Agreement, Contribution, Measurement, Review, Evidence, Ledger, ProjectDecision and Compensation cash allocation. The matrix remains SQLite CI evidence, not production MCP transport or deployment isolation.
+All 44 registered CI operations are represented in the new project-anchor audit. The test enumerates the 43 client-callable MCP tool names, then invokes the corresponding 29 CommandEndpoint and 14 QueryEndpoint operations directly with Project B for a trusted actor who is an active participant only in Project A. For commands, a project-only lock plan isolates the authorization check from operation-specific payload preparation. Every registered Core handler must remain uncalled and the audit row count must remain unchanged. `evidence.upload.register` is the 44th CI operation but is a server-created capability registration, not a client-callable MCP tool; it has no MCP route. This closes the Core project-anchor denial-before-handler gap for all 43 catalogued operation names. It does not claim that all 43 MCP transport calls were individually exercised with foreign Project requests, nor does it close the exhaustive nested-object cross-Project matrix or all output-visibility integration cases. Existing targeted nested-object tests cover selected foreign identifiers, including Agreement, Contribution, Measurement, Review, Evidence, Ledger, ProjectDecision and Compensation cash allocation. The matrix remains SQLite CI evidence, not production MCP transport or deployment isolation. A new authenticated Labor Compensation negative matrix now covers its nested Project references (AgreementVersion, participant/share, work-group and participation-type membership, cash contribution and refund allocation, compensation scope, Contribution, labor accrual, payout request, and summary participant filter). This closes the targeted Labor Compensation reference matrix only; nested-object coverage across all other domains remains targeted rather than exhaustive.
 
 The SQLite CI reference is the only active test target in this stage. No MySQL/InnoDB conclusion is implied.
 
@@ -127,21 +128,21 @@ The SQLite CI reference is the only active test target in this stage. No MySQL/I
 The following CI-only operations are registered through the fixed catalog and tested through the authenticated MCP-to-SQLite path. Their presence here records coverage scope only; it does not approve production exposure.
 
 - `labor_compensation.terms.configure` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.work_group.create` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.work_group.member.join` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.work_group.member.leave` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.participation_type.create` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.participation_type.member.join` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.participation_type.member.leave` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.cash.record` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.cash.allocate` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.cash.refund` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.labor.accrue` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.payout.request` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.payout.execute` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.payout.cancel` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.reinvestment.record` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
-- `labor_compensation.summary` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.work_group.create` — authenticated MCP / SQLite lifecycle E2E; creates a new classification and has no existing nested object reference.
+- `labor_compensation.work_group.member.join` / `.leave` — foreign work-group and foreign participant references are rejected.
+- `labor_compensation.participation_type.create` — authenticated MCP / SQLite lifecycle E2E; creates a new classification and has no existing nested object reference.
+- `labor_compensation.participation_type.member.join` / `.leave` — foreign participation-type and foreign participant references are rejected.
+- `labor_compensation.cash.record` — a foreign ProjectParticipant cannot be used as the recording target.
+- `labor_compensation.cash.allocate` — foreign CashContribution and foreign CompensationScope references are rejected.
+- `labor_compensation.cash.refund` — foreign CashContribution and foreign nested CashBaseAllocation references are rejected.
+- `labor_compensation.labor.accrue` — foreign Contribution and foreign CompensationScope references are rejected.
+- `labor_compensation.payout.request` / `labor_compensation.reinvestment.record` — foreign LaborAccrual references are rejected.
+- `labor_compensation.payout.execute` / `.payout.cancel` — foreign PayoutRequest references are rejected.
+- `labor_compensation.summary` — a Project-B participant filter is denied in the Project-A query context.
+undefined
+undefined
+undefined
+undefined
 
 ## CLM-74 collective compensation share integrity
 
