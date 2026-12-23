@@ -62,6 +62,10 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
             VALUES(?,'TST',1,'0.50',?,?)""",
             (self.project, self.founder_user, self.now))
+        self.db.execute("""INSERT INTO project_repayment_policy_versions
+            (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
+            VALUES(?,'EUR',1,'0.50',?,?)""",
+            (self.project, self.founder_user, self.now))
         self.db.commit()
 
     def tearDown(self):
@@ -336,27 +340,33 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             agreement_version_id=self.version, executor_participant_id=self.executor,
             currency="TST", principal="700.00",
         ))
-        event_id = uid(154)
-        self.run_uow(lambda r: r.record_income_event(
-            event_id=event_id, project_id=self.project, currency="TST",
-            income_amount="600.00", eligible_expenses="100.00",
-            occurred_at=self.now, source_reference="ORDERED-ALLOCATIONS",
-            actor_user_id=self.founder_user,
-        ))
+        first_event, second_event = uid(154), uid(158)
+        for event_id, source in ((first_event, "ORDERED-ALLOCATIONS-1"),
+                                 (second_event, "ORDERED-ALLOCATIONS-2")):
+            self.run_uow(lambda r, e=event_id, s=source: r.record_income_event(
+                event_id=e, project_id=self.project, currency="TST",
+                income_amount="600.00", eligible_expenses="100.00",
+                occurred_at=self.now, source_reference=s,
+                actor_user_id=self.founder_user,
+            ))
         with self.assertRaises(CommandError):
             self.run_uow(lambda r: r.allocate_income_event(
-                allocation_id=uid(155), event_id=event_id,
+                allocation_id=uid(155), event_id=first_event,
                 obligation_id=second_obligation, rate="0.50",
             ))
-        first = self.run_uow(lambda r: r.allocate_income_event(
-            allocation_id=uid(156), event_id=event_id,
+        first_part = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(156), event_id=first_event,
+            obligation_id=self.obligation, rate="0.50",
+        ))
+        first_remainder = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(159), event_id=second_event,
             obligation_id=self.obligation, rate="0.50",
         ))
         second = self.run_uow(lambda r: r.allocate_income_event(
-            allocation_id=uid(157), event_id=event_id,
+            allocation_id=uid(157), event_id=second_event,
             obligation_id=second_obligation, rate="0.50",
         ))
-        self.assertEqual(first.amount, Decimal("300.00"))
+        self.assertEqual(first_part.amount + first_remainder.amount, Decimal("300.00"))
         self.assertEqual(second.amount, Decimal("200.00"))
 
     def test_income_event_keeps_the_rate_snapshot_after_project_policy_change(self):
