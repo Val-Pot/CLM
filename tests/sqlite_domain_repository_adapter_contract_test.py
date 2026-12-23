@@ -143,6 +143,135 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                     SQLiteLaborCompensationRepository._amount(value)
         self.assertEqual(str(SQLiteLaborCompensationRepository._amount("1.25")),"1.25")
 
+    def test_labor_compensation_accrual_fifo_payout_cancellation_and_reinvestment(self):
+        agreement_id,version_id,rule_id=uid(100),uid(101),uid(102)
+        method_id,method_version_id=uid(103),uid(104)
+        input_id,contribution_id,source_id=uid(105),uid(106),uid(107)
+        measurement_id,acceptance_id=uid(108),uid(109)
+        scope_id,cash_id,allocation_id=uid(110),uid(111),uid(112)
+        accrual_id,request_a,request_b=uid(113),uid(114),uid(115)
+        with SQLiteUnitOfWork(self.db) as uow:
+            repo=SQLiteDomainRepositoryBundleFactory().for_write(uow).labor_compensation
+            uow.execute(
+                """INSERT INTO agreements(agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+                   VALUES(?,?,'GENERAL','ACTIVE',?,?)""",
+                (agreement_id,self.project,NOW,self.user),
+            )
+            uow.execute(
+                """INSERT INTO agreement_versions(agreement_version_id,agreement_id,version_no,status,valid_from,
+                   raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+                   VALUES(?,?,1,'PUBLISHED','2026-01-01','agreed','{}',?,?)""",
+                (version_id,agreement_id,NOW,self.user),
+            )
+            uow.execute(
+                "INSERT INTO measurement_methods(measurement_method_id,code,name,status) VALUES(?,?,?,'ACTIVE')",
+                (method_id,"LABOR_COMP_TEST","Labor compensation test"),
+            )
+            uow.execute(
+                """INSERT INTO method_versions(method_version_id,measurement_method_id,version_no,status,definition,
+                   valid_from,created_at,created_by_user_id) VALUES(?,?,1,'ACTIVE','{}','2026-01-01',?,?)""",
+                (method_version_id,method_id,NOW,self.user),
+            )
+            uow.execute(
+                """INSERT INTO agreement_contribution_rules(agreement_contribution_rule_id,agreement_version_id,
+                   contribution_type_id,method_version_id,measurement_required,acceptance_required,valuation_required)
+                   VALUES(?,?,?,?,1,1,0)""",
+                (rule_id,version_id,self.type_id,method_version_id),
+            )
+            uow.execute(
+                """INSERT INTO contribution_inputs(contribution_input_id,project_id,project_participant_id,
+                   agreement_contribution_rule_id,contribution_type_id,input_kind,description,occurred_at,submitted_at,
+                   submitted_by_user_id,status,parameters_json)
+                   VALUES(?,?,?,?,?,'WORK_RESULT','accepted work',NULL,?,?,'SUBMITTED','{}')""",
+                (input_id,self.project,self.participant,rule_id,self.type_id,NOW,self.user),
+            )
+            uow.execute(
+                """INSERT INTO contributions(contribution_id,project_id,project_participant_id,contribution_type_id,
+                   recognized_at,status,created_at,supersedes_contribution_id)
+                   VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
+                (contribution_id,self.project,self.participant,self.type_id,NOW,NOW),
+            )
+            uow.execute(
+                """INSERT INTO contribution_sources(contribution_source_id,contribution_id,contribution_input_id,
+                   contribution_input_value_id,allocated_value,unit,source_role,shared_result_allocation_line_id)
+                   VALUES(?,?,?,NULL,NULL,NULL,'PRIMARY',NULL)""",
+                (source_id,contribution_id,input_id),
+            )
+            uow.execute(
+                """INSERT INTO measurement_records(measurement_record_id,project_id,contribution_input_id,
+                   method_version_id,measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+                   supersedes_measurement_record_id)
+                   VALUES(?,?,?,?,?,'NORM_HOUR',?,?,'CURRENT',?,NULL)""",
+                (measurement_id,self.project,input_id,method_version_id,"10.0",NOW,NOW,self.user),
+            )
+            uow.execute(
+                """INSERT INTO acceptances(acceptance_id,contribution_input_id,decision,record_status,
+                   decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
+                   VALUES(?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",
+                (acceptance_id,input_id,self.participant,self.user,NOW),
+            )
+            repo.apply("labor_compensation.terms.configure",self.project,self.user,{
+                "compensation_scope_id":scope_id,"agreement_version_id":version_id,
+                "scope_type":"PARTICIPANT","scope_key":"participant:"+self.participant.hex(),
+                "project_participant_id":self.participant,"currency":"USD",
+                "hourly_rate":"20.00","risk_coefficient":"1","cash_base_percent":"100",
+            },lambda:uid(116),NOW)
+            repo.apply("labor_compensation.cash.record",self.project,self.user,{
+                "cash_contribution_id":cash_id,"project_participant_id":self.participant,
+                "currency":"USD","amount":"200.00","received_at":NOW,"source_reference":"cash-e2e-001",
+            },lambda:uid(117),NOW)
+            repo.apply("labor_compensation.cash.allocate",self.project,self.user,{
+                "cash_base_allocation_id":allocation_id,"cash_contribution_id":cash_id,
+                "compensation_scope_id":scope_id,"amount":"200.00","allocated_at":NOW,
+            },lambda:uid(118),NOW)
+            accrued=repo.apply("labor_compensation.labor.accrue",self.project,self.user,{
+                "labor_accrual_id":accrual_id,"contribution_id":contribution_id,
+                "compensation_scope_id":scope_id,
+            },lambda:uid(119),NOW)
+            self.assertEqual(accrued["object_id"],accrual_id)
+            row=uow.execute("SELECT accepted_norm_hours,amount FROM labor_accruals WHERE labor_accrual_id=?",(accrual_id,)).fetchone()
+            self.assertEqual(row,("10.0","200.00"))
+            repo.apply("labor_compensation.payout.request",self.project,self.user,{
+                "payout_request_id":request_a,"labor_accrual_id":accrual_id,"amount":"100.00",
+            },lambda:uid(120),NOW)
+            repo.apply("labor_compensation.payout.request",self.project,self.user,{
+                "payout_request_id":request_b,"labor_accrual_id":accrual_id,"amount":"100.00",
+            },lambda:uid(121),NOW)
+            with self.assertRaises(CommandError):
+                repo.apply("labor_compensation.payout.execute",self.project,self.user,{
+                    "payout_execution_id":uid(122),"payout_request_id":request_b,"amount":"10.00",
+                    "currency":"USD","executed_at":NOW,"evidence_reference":"transfer-b",
+                },lambda:uid(123),NOW)
+            repo.apply("labor_compensation.payout.execute",self.project,self.user,{
+                "payout_execution_id":uid(124),"payout_request_id":request_a,"amount":"60.00",
+                "currency":"USD","executed_at":NOW,"evidence_reference":"transfer-a-1",
+            },lambda:uid(125),NOW)
+            with self.assertRaises(CommandError):
+                repo.apply("labor_compensation.payout.execute",self.project,self.user,{
+                    "payout_execution_id":uid(126),"payout_request_id":request_a,"amount":"50.00",
+                    "currency":"USD","executed_at":NOW,"evidence_reference":"transfer-a-2",
+                },lambda:uid(127),NOW)
+            repo.apply("labor_compensation.payout.cancel",self.project,self.user,{
+                "payout_cancellation_id":uid(128),"payout_request_id":request_a,
+                "amount":"40.00","cancelled_at":NOW,"reason":"remaining amount not payable",
+            },lambda:uid(129),NOW)
+            repo.apply("labor_compensation.payout.execute",self.project,self.user,{
+                "payout_execution_id":uid(130),"payout_request_id":request_b,"amount":"100.00",
+                "currency":"USD","executed_at":NOW,"evidence_reference":"transfer-b",
+            },lambda:uid(131),NOW)
+            repo.apply("labor_compensation.reinvestment.record",self.project,self.user,{
+                "reinvestment_id":uid(132),"labor_accrual_id":accrual_id,
+                "amount":"40.00","decision_reference":"decision-reinvest-001",
+            },lambda:uid(133),NOW)
+            with self.assertRaises(CommandError):
+                repo.apply("labor_compensation.reinvestment.record",self.project,self.user,{
+                    "reinvestment_id":uid(134),"labor_accrual_id":accrual_id,
+                    "amount":"0.01","decision_reference":"decision-reinvest-002",
+                },lambda:uid(135),NOW)
+            summary=repo.summary(self.project,self.participant,"USD")
+            self.assertEqual(summary,((self.participant,"USD","200.00","160.00","0","40.00","200.00","0"),))
+            uow._commit()
+
     def test_labor_compensation_schema_enforces_append_only_facts(self):
         expected={
             "trg_compensation_scope_terms_immutable_update",
