@@ -9,6 +9,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 from tools.mcp_server.contract_business_application import create_ci_authenticated_contract_business_app
+from tools.mcp_server.contract_business_server import OnboardingCaseCreateInput
 from tests.mcp.test_mcp_end_to_end_acceptance import AcceptanceResolver, AcceptanceVerifier
 from tests.acl.test_mcp_sdk_server_ci import MCPApplicationEndpointIntegrationTests
 
@@ -37,6 +38,7 @@ EXPECTED_TOOLS = {
     "clm.work_log.record",
     "clm.work.verify",
     "clm.work.accept",
+    "clm.work.reject",
     "clm.work.recognize",
     "clm.compensation.create_obligation",
     "clm.project_income.record",
@@ -119,6 +121,50 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertTrue(unknown.is_error)
         self.fixture.command_endpoint.handle.assert_not_called()
+
+    async def test_reviewer_work_list_uses_its_distinct_review_materials_dto(self):
+        self.fixture.query_endpoint.handle = Mock(return_value=ReadModel({
+            "agreement_id": self.fixture.project_id.hex(),
+            "review_materials": [{
+                "contribution_input_id": self.fixture.alice_id.hex(),
+                "work_item_id": self.fixture.project_id.hex(),
+                "description": "Reviewer-visible work",
+                "assignment_id": self.fixture.bob_id.hex(),
+                "work_log": {
+                    "started_at": "2026-12-21T09:00:00.000000Z",
+                    "ended_at": "2026-12-21T10:00:00.000000Z",
+                    "quantity": "1.00", "unit": "ITEM", "description": "Submitted item",
+                },
+            }],
+        }))
+        async with self.client() as client:
+            result = await client.call_tool(
+                "clm.work.list",
+                {
+                    "project_id": str(uuid.UUID(bytes=self.fixture.project_id)),
+                    "filters": {"agreement_id": str(uuid.UUID(bytes=self.fixture.project_id))},
+                },
+            )
+        self.assertFalse(result.is_error, result.content)
+        self.fixture.query_endpoint.handle.assert_called_once()
+
+    async def test_onboarding_expiry_dto_accepts_canonical_utc_timestamp(self):
+        valid = OnboardingCaseCreateInput.model_validate({
+            "onboarding_case_id": str(uuid.UUID("018f0000-0000-7000-8000-000000000101")),
+            "candidate_id": str(uuid.UUID("018f0000-0000-7000-8000-000000000102")),
+            "display_label": "Candidate",
+            "contact_reference": None,
+            "expires_at": "2026-12-24T09:00:00.000000Z",
+        })
+        self.assertEqual(valid.expires_at, "2026-12-24T09:00:00.000000Z")
+        with self.assertRaises(Exception):
+            OnboardingCaseCreateInput.model_validate({
+                "onboarding_case_id": str(uuid.UUID("018f0000-0000-7000-8000-000000000101")),
+                "candidate_id": str(uuid.UUID("018f0000-0000-7000-8000-000000000102")),
+                "display_label": "Candidate",
+                "contact_reference": None,
+                "expires_at": "2026-12-24",
+            })
 
     async def test_client_cannot_choose_core_command_name_or_actor_role(self):
         async with self.client() as client:

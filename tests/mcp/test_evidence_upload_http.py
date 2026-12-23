@@ -142,6 +142,29 @@ class EvidenceUploadHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(replay.status_code, 403)
         self.assertEqual(self.fixture.db.execute("SELECT COUNT(*) FROM evidence").fetchone()[0], 1)
 
+    async def test_utf8_percent_encoded_evidence_filename_is_preserved(self):
+        filename_header = "UTF-8''%D1%82%D0%B5%D1%81%D1%82-%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82.pdf"
+        staged = await self.client.post(
+            self.url,
+            headers={
+                **self.auth(),
+                "Content-Type": "application/octet-stream",
+                "X-Evidence-Filename": filename_header,
+            },
+            content=b"%PDF-1.7\nUnicode filename fixture",
+        )
+        self.assertEqual(staged.status_code, 201, staged.text)
+        registered = await self.client.post(
+            self.url + "/register", headers=self.auth(),
+            json={"capability": staged.json()["capability"]},
+        )
+        self.assertEqual(registered.status_code, 201, registered.text)
+        filename = self.fixture.db.execute(
+            "SELECT filename FROM evidence WHERE evidence_id=?",
+            (self.fixture.evidence_id,),
+        ).fetchone()[0]
+        self.assertEqual(filename, "тест-документ.pdf")
+
     async def test_wrong_actor_and_wrong_project_cannot_consume_capability(self):
         capability = await self.stage()
         wrong_actor = await self.client.post(

@@ -23,7 +23,7 @@ from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AG
 from tools.command_layer.contract_lifecycle_application import (
     ContractMutation, ReviewRecordCreated, ContributionRecognized,
     AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
-    WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
+    WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_REJECT, WORK_RECOGNIZE,
     CONSULTANT_ASSIGN, CONSULTANT_REVOKE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
     ONBOARDING_CASE_CREATE, ONBOARDING_CANDIDATE_LINK, ONBOARDING_AGREEMENT_LINK,
@@ -59,6 +59,7 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.work_log.record": "work_log.record",
     "clm.work.verify": "contract.work.verify",
     "clm.work.accept": "contract.work.accept",
+    "clm.work.reject": "contract.work.reject",
     "clm.work.recognize": "contract.work.recognize",
     "clm.compensation.create_obligation": "compensation_obligation.create",
     "clm.project_income.record": "project_income.record",
@@ -88,6 +89,7 @@ logger = logging.getLogger(__name__)
 UUID7 = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
 Uuid7 = Annotated[str, Field(pattern=UUID7)]
 Money = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$", max_length=16)]
+UTCInstant = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$", min_length=27, max_length=27)]
 
 
 class StrictInput(BaseModel):
@@ -130,7 +132,7 @@ class OnboardingCaseCreateInput(StrictInput):
     candidate_id: Uuid7
     display_label: Annotated[str, Field(min_length=1, max_length=200)]
     contact_reference: Annotated[str | None, Field(max_length=500)]
-    expires_at: Annotated[str | None, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$", max_length=27)]
+    expires_at: UTCInstant | None = None
 
 
 class CandidateLinkInput(StrictInput):
@@ -200,8 +202,8 @@ class WorkLogInput(StrictInput):
     work_item_id: Uuid7
     work_log_id: Uuid7
     contribution_input_id: Uuid7
-    started_at: Annotated[str, Field(min_length=20, max_length=27)]
-    ended_at: Annotated[str | None, Field(max_length=27)] = None
+    started_at: UTCInstant
+    ended_at: UTCInstant | None = None
     quantity: Money | None = None
     unit: Annotated[str | None, Field(max_length=40)] = None
     description: Annotated[str | None, Field(max_length=4000)] = None
@@ -228,6 +230,7 @@ class ObligationInput(StrictInput):
     agreement_version_id: Uuid7
     obligation_id: Uuid7
     executor_participant_id: Uuid7
+    principal: Money
     source_contribution_input_ids: Annotated[list[Uuid7], Field(min_length=1, max_length=100)]
 
 
@@ -236,7 +239,7 @@ class IncomeInput(StrictInput):
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
     income_amount: Money
     eligible_expenses: Money
-    occurred_at: Annotated[str, Field(min_length=20, max_length=27)]
+    occurred_at: UTCInstant
     source_reference: Annotated[str, Field(min_length=1, max_length=200)]
 
 
@@ -353,6 +356,31 @@ class WorkListResult(BaseModel):
     ok: bool
     agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     work_items: list[WorkItemReadDTO] = Field(max_length=100)
+
+
+class ReviewerWorkLogReadDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    started_at: UTCInstant
+    ended_at: UTCInstant | None
+    quantity: str | None
+    unit: str | None
+    description: str | None
+
+
+class ReviewerWorkMaterialDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    contribution_input_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    work_item_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    description: str | None
+    assignment_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    work_log: ReviewerWorkLogReadDTO
+
+
+class ReviewerWorkListResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ok: bool
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    review_materials: list[ReviewerWorkMaterialDTO] = Field(max_length=100)
 
 
 class ObligationReadDTO(BaseModel):
@@ -544,6 +572,8 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
             if query_name == "contract.agreement.summary":
                 return AgreementSummaryResult(ok=True, data=AgreementSummaryDTO.model_validate(data))
             if query_name == "contract.work.list":
+                if "review_materials" in data:
+                    return ReviewerWorkListResult(ok=True, **data)
                 return WorkListResult(ok=True, **data)
             if query_name == "contract.work.consult":
                 return ConsultantWorkResult(ok=True, **data)
@@ -561,7 +591,7 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
         return invoke_query("contract.agreement.summary", project_id, filters, ctx)
 
     @register_tool(name="clm.work.list", description="List bounded WorkItem progress and work-log counts for an Agreement.")
-    def work_list(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> WorkListResult:
+    def work_list(project_id: Uuid7, filters: AgreementQueryInput, ctx: Context) -> WorkListResult | ReviewerWorkListResult:
         return invoke_query("contract.work.list", project_id, filters, ctx)
 
     @register_tool(name="clm.work.reviewer.assign", description="Assign an active Reviewer to one exact contract ContributionInput for verification only.")
@@ -697,6 +727,10 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @register_tool(name="clm.work.accept", description="Accept verified contract work; Founder only.")
     def work_accept(project_id: Uuid7, payload: WorkReviewInput, ctx: Context) -> MutationResult:
         return invoke(WORK_ACCEPT, project_id, payload, ctx)
+
+    @register_tool(name="clm.work.reject", description="Reject verified contract work, cancel its active WorkLogs, and close WorkItems left with no active logs; Founder only.")
+    def work_reject(project_id: Uuid7, payload: WorkReviewInput, ctx: Context) -> MutationResult:
+        return invoke(WORK_REJECT, project_id, payload, ctx)
 
     @register_tool(name="clm.work.recognize", description="Recognize accepted contract contributions; Founder only.")
     def work_recognize(project_id: Uuid7, payload: RecognitionInput, ctx: Context) -> MutationResult:

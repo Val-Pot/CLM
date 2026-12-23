@@ -72,6 +72,11 @@ class _AuthenticatedMCPWithOnboarding:
         self._mcp_app = mcp_app
         self._claim_app = claim_app
 
+    @property
+    def router(self):
+        """Expose the underlying Starlette router for opt-in route/lifespan mounts."""
+        return self._mcp_app.router
+
     async def __call__(self, scope, receive, send):
         if scope.get("type") == "http" and scope.get("path") == "/onboarding/claim":
             await self._claim_app(scope, receive, send)

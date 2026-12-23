@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 import json
 
@@ -43,6 +44,7 @@ WORK_ITEM_COMPLETE = "work_item.complete"
 WORK_LOG_RECORD = "work_log.record"
 WORK_VERIFY = "contract.work.verify"
 WORK_ACCEPT = "contract.work.accept"
+WORK_REJECT = "contract.work.reject"
 WORK_RECOGNIZE = "contract.work.recognize"
 OBLIGATION_CREATE = "compensation_obligation.create"
 INCOME_RECORD = "project_income.record"
@@ -81,6 +83,18 @@ def _amount(value, field):
         return money(value)
     except Exception as exc:
         raise CommandError("INVALID_REQUEST", f"{field} must be an exact decimal amount") from exc
+
+
+def _utc_instant(value, field):
+    if not isinstance(value, str) or len(value) != 27 or not value.endswith("Z"):
+        raise CommandError("INVALID_REQUEST", f"{field} must be a canonical UTC timestamp")
+    try:
+        parsed = datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ")
+    except ValueError:
+        raise CommandError("INVALID_REQUEST", f"{field} must be a canonical UTC timestamp") from None
+    if parsed.year < 1000 or parsed.strftime("%Y-%m-%dT%H:%M:%S.%fZ") != value:
+        raise CommandError("INVALID_REQUEST", f"{field} must be a canonical UTC timestamp")
+    return value
 
 
 def _actor_party(repositories, actor, project_id, agreement_id):
@@ -433,9 +447,8 @@ class RecordContractWorkLog:
             raise CommandError("DOMAIN_INVARIANT", "ContributionInput is already governed by a different Agreement rule")
         if contribution[3] is None:
             repositories.contribution_inputs.set_contract_input_rule(context.project_id, input_id, rule[0])
-        started, ended = payload["started_at"], payload["ended_at"]
-        if not isinstance(started, str) or (ended is not None and not isinstance(ended, str)):
-            raise CommandError("INVALID_REQUEST", "WorkLog timestamps must be text")
+        started = _utc_instant(payload["started_at"], "started_at")
+        ended = None if payload["ended_at"] is None else _utc_instant(payload["ended_at"], "ended_at")
         if ended is not None and ended < started:
             raise CommandError("INVALID_REQUEST", "ended_at cannot precede started_at")
         quantity = payload["quantity"]
@@ -667,6 +680,46 @@ class AcceptContractWork:
 
 
 
+class RejectContractWork:
+    def __init__(self, review_handler):
+        self.review_handler = review_handler
+
+    def __call__(self, context, payload):
+        required = {"agreement_id", "contribution_input_id", "comment"}
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST", "invalid contract work rejection payload")
+        agreement_id = _id(payload, "agreement_id")
+        input_id = _id(payload, "contribution_input_id")
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may reject contract work")
+        if not repositories.work.has_work_log_under_agreement(context.project_id, input_id, agreement_id):
+            raise CommandError("DOMAIN_INVARIANT", "active WorkLog under this Agreement is required before rejection")
+        if repositories.contributions.has_active_contribution_for_input(context.project_id, input_id):
+            raise CommandError("STATE_CONFLICT", "recognized work cannot be rejected; use the contribution correction lifecycle")
+        current = repositories.reviews.list_current_review_ids("ACCEPTANCE", input_id)
+        if len(current) > 1:
+            raise CommandError("DOMAIN_INVARIANT", "ContributionInput has multiple current Acceptance records")
+        result = self.review_handler(context, {
+            "contribution_input_id": input_id, "decision": "REJECTED",
+            "comment": payload["comment"],
+            "supersedes_record_id": current[0][0] if current else None,
+            "parameters": {},
+        })
+        repositories.contribution_inputs.set_contract_input_status(
+            context.project_id, input_id, "REJECTED",
+        )
+        work_item_ids = repositories.work.cancel_active_work_logs_for_input(
+            context.project_id, agreement_id, input_id,
+        )
+        for work_item_id in work_item_ids:
+            repositories.work.cancel_work_item_if_no_active_logs(
+                context.project_id, work_item_id,
+            )
+        return result
+
+
 class RecognizeContractWork:
     def __init__(self, recognition_handler):
         self.recognition_handler = recognition_handler
@@ -688,8 +741,8 @@ class RecognizeContractWork:
             row = repositories.agreements.get_recognition_source_context(
                 context.project_id, source["contribution_input_id"],
             )
-            if row is None or row[1] != agreement_id or row[2] != "PUBLISHED":
-                raise CommandError("DOMAIN_INVARIANT", "recognition source must be governed by this published Agreement")
+            if row is None or row[1] != agreement_id or row[2] not in {"PUBLISHED", "SUPERSEDED"}:
+                raise CommandError("DOMAIN_INVARIANT", "recognition source must be governed by an accepted AgreementVersion")
             if not repositories.agreements.is_executor_party(context.project_id, agreement_id, row[0]):
                 raise CommandError("DOMAIN_INVARIANT", "recognition source must belong to the Agreement Executor")
         return self.recognition_handler(context, {"sources": sources})
@@ -703,7 +756,7 @@ class CreateCompensationObligation:
 
     def __call__(self, context, payload):
         required = {"agreement_id", "agreement_version_id", "obligation_id",
-                    "executor_participant_id", "source_contribution_input_ids"}
+                    "executor_participant_id", "principal", "source_contribution_input_ids"}
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid CompensationObligation payload")
         agreement_id = _id(payload, "agreement_id")
@@ -719,11 +772,14 @@ class CreateCompensationObligation:
             raise CommandError("INVALID_REQUEST", "one or more distinct source ContributionInputs are required")
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
-        if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
-            raise CommandError("DOMAIN_INVARIANT", "obligation requires a published AgreementVersion")
+        if version[0] != "ACTIVE" or version[1] not in {"PUBLISHED", "SUPERSEDED"}:
+            raise CommandError("DOMAIN_INVARIANT", "obligation requires an accepted AgreementVersion of an active Agreement")
         policy = repositories.agreements.get_repayment_policy(version_id)
         if policy is None:
-            raise CommandError("DOMAIN_INVARIANT", "published AgreementVersion has no repayment policy")
+            raise CommandError("DOMAIN_INVARIANT", "accepted AgreementVersion has no repayment policy")
+        principal = _amount(payload["principal"], "principal")
+        if principal <= 0 or principal > money(policy[1]):
+            raise CommandError("DOMAIN_INVARIANT", "obligation principal must be positive and within the AgreementVersion principal")
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may create the obligation")
@@ -736,10 +792,18 @@ class CreateCompensationObligation:
                     or row[2] != 1 or row[3] < 1 or row[4] != 1
                     or row[5] != 1 or row[6] != 0 or not recognized):
                 raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified, accepted, recognized Executor work logged under this AgreementVersion")
+        existing_principal = repositories.compensation.get_obligation_principal_total(
+            context.project_id, version_id,
+        )
+        if existing_principal + principal > money(policy[1]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "aggregate CompensationObligation principal cannot exceed the AgreementVersion repayment principal",
+            )
         repositories.compensation.create_obligation({
             "id": obligation_id, "project_id": context.project_id,
             "agreement_version_id": version_id, "executor_participant_id": executor_id,
-            "currency": policy[0], "principal": money(policy[1]),
+            "currency": policy[0], "principal": principal,
         })
         for input_id in source_ids:
             repositories.compensation.add_obligation_source({
@@ -759,9 +823,7 @@ class RecordProjectIncome:
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid ProjectIncomeEvent payload")
         now = self.clock()
-        if _is_active_project_manager(
-            context.repositories, context.actor, context.project_id, now,
-        ) or not _is_active_project_founder(
+        if not _is_active_project_founder(
             context.repositories, context.actor, context.project_id, now,
         ):
             raise CommandError("FORBIDDEN", "only an active Project Founder may register ProjectIncomeEvent")
@@ -771,7 +833,7 @@ class RecordProjectIncome:
             "currency": _text(payload["currency"], "currency", 3),
             "income_amount": _amount(payload["income_amount"], "income_amount"),
             "eligible_expenses": _amount(payload["eligible_expenses"], "eligible_expenses"),
-            "occurred_at": _text(payload["occurred_at"], "occurred_at", 27),
+            "occurred_at": _utc_instant(payload["occurred_at"], "occurred_at"),
             "source_reference": _text(payload["source_reference"], "source_reference"),
             "actor_user_id": context.actor.actor_user_id,
         })
@@ -798,8 +860,8 @@ class AllocateRepaymentAndCreateSettlement:
         if obligation is None:
             raise CommandError("NOT_FOUND", "CompensationObligation was not found")
         version = repositories.agreements.get_agreement_version_parent(context.project_id, obligation[0])
-        if version is None or version[0] != agreement_id or version[1] != "PUBLISHED":
-            raise CommandError("DOMAIN_INVARIANT", "obligation is not attached to this published Agreement")
+        if version is None or version[0] != agreement_id or version[1] not in {"PUBLISHED", "SUPERSEDED"}:
+            raise CommandError("DOMAIN_INVARIANT", "obligation is not attached to an accepted AgreementVersion")
         policy = repositories.agreements.get_repayment_policy(obligation[0])
         if policy is None or policy[0] != obligation[1]:
             raise CommandError("DOMAIN_INVARIANT", "repayment policy is missing or inconsistent")
@@ -860,8 +922,6 @@ class CloseContractAgreement:
         obligations = repositories.compensation.list_obligation_closure_facts(
             context.project_id, agreement_id,
         )
-        if not obligations:
-            raise CommandError("DOMAIN_INVARIANT", "Agreement has no recognized compensation obligation")
         unresolved_work = repositories.work.count_open_work_items(context.project_id, agreement_id)
         pending_settlements = repositories.settlements.count_unpaid_agreement_settlements(
             context.project_id, agreement_id,
@@ -869,6 +929,12 @@ class CloseContractAgreement:
         unresolved_allocations = repositories.settlements.count_unresolved_agreement_allocations(
             context.project_id, agreement_id,
         )
+        if unresolved_work:
+            raise CommandError("DOMAIN_INVARIANT", "Agreement has unresolved WorkItems")
+        if pending_settlements:
+            raise CommandError("DOMAIN_INVARIANT", "Agreement has pending Settlement confirmations")
+        if unresolved_allocations:
+            raise CommandError("DOMAIN_INVARIANT", "Agreement has unresolved repayment allocations")
         try:
             for row in obligations:
                 if row[7] != context.project_id or row[8] != row[3]:
@@ -1536,6 +1602,9 @@ def build_contract_lifecycle_application(
     recognize = RecognizeContractWork(RecognizeContribution(
         id_factory=id_factory, clock=clock,
     ))
+    reject = RejectContractWork(DecideAcceptance(
+        id_factory=id_factory, clock=clock, parent_visible=parent_visible,
+    ))
     repository_bundle_factory = SQLiteDomainRepositoryBundleFactory()
     base = build_agreement_draft_application(
         repository_bundle_factory=repository_bundle_factory,
@@ -1560,6 +1629,7 @@ def build_contract_lifecycle_application(
         CommandDefinition(CONSULTANT_ASSIGN, CONSULTANT_ASSIGN, _agreement_lock, AssignContractWorkConsultant(id_factory,clock)),
         CommandDefinition(CONSULTANT_REVOKE, CONSULTANT_REVOKE, _agreement_lock, RevokeContractWorkConsultant(clock)),
         CommandDefinition(WORK_ACCEPT, WORK_ACCEPT, _agreement_lock, accept),
+        CommandDefinition(WORK_REJECT, WORK_ACCEPT, _agreement_lock, reject),
         CommandDefinition(WORK_RECOGNIZE, WORK_RECOGNIZE, _agreement_lock, recognize),
         CommandDefinition(OBLIGATION_CREATE, OBLIGATION_CREATE, _version_lock, CreateCompensationObligation()),
         CommandDefinition(INCOME_RECORD, INCOME_RECORD, _project_lock, RecordProjectIncome(clock)),

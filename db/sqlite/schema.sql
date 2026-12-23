@@ -1985,6 +1985,23 @@ CREATE INDEX IF NOT EXISTS ix_settlements_obligation_status
   ON settlements(obligation_id,status,settlement_id);
 
 -- A repayment allocation must fit the unreserved outstanding principal.
+CREATE TRIGGER IF NOT EXISTS trg_compensation_obligation_version_principal_cap
+BEFORE INSERT ON compensation_obligations
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM repayment_policies p
+    WHERE p.agreement_version_id=NEW.agreement_version_id AND p.currency=NEW.currency
+  ) THEN RAISE(ABORT,'CompensationObligation requires the matching AgreementVersion repayment policy') END;
+  SELECT CASE WHEN CAST(NEW.principal AS NUMERIC) +
+    COALESCE((SELECT SUM(CAST(o.principal AS NUMERIC))
+                FROM compensation_obligations o
+               WHERE o.project_id=NEW.project_id
+                 AND o.agreement_version_id=NEW.agreement_version_id),0) >
+    (SELECT CAST(p.principal AS NUMERIC) FROM repayment_policies p
+      WHERE p.agreement_version_id=NEW.agreement_version_id AND p.currency=NEW.currency)
+    THEN RAISE(ABORT,'aggregate CompensationObligation principal exceeds AgreementVersion principal') END;
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_repayment_allocation_principal_cap
 BEFORE INSERT ON repayment_allocations
 BEGIN
@@ -1999,6 +2016,25 @@ BEGIN
                       AND (s.settlement_id IS NULL OR s.status='PENDING')),0)
        FROM compensation_obligations o WHERE o.obligation_id=NEW.obligation_id)
     THEN RAISE(ABORT,'repayment allocation exceeds unreserved outstanding principal') END;
+  SELECT CASE WHEN CAST(NEW.amount AS NUMERIC) >
+    (SELECT MAX(0,CAST(e.income_amount AS NUMERIC)-CAST(e.eligible_expenses AS NUMERIC))
+            - COALESCE(SUM(CAST(a.amount AS NUMERIC)),0)
+       FROM project_income_events e
+       LEFT JOIN repayment_allocations a ON a.income_event_id=e.income_event_id
+      WHERE e.income_event_id=NEW.income_event_id)
+    THEN RAISE(ABORT,'repayment allocations exceed the ProjectIncomeEvent net income') END;
+  SELECT CASE WHEN CAST(NEW.amount AS NUMERIC) >
+    (SELECT MAX(0,(CAST(e.income_amount AS NUMERIC)-CAST(e.eligible_expenses AS NUMERIC))
+                    *CAST(p.allocation_rate AS NUMERIC))
+            - COALESCE(SUM(CASE WHEN existing.agreement_version_id=current.agreement_version_id
+                                THEN CAST(a.amount AS NUMERIC) ELSE 0 END),0)
+       FROM project_income_events e
+       JOIN compensation_obligations current ON current.obligation_id=NEW.obligation_id
+       JOIN repayment_policies p ON p.agreement_version_id=current.agreement_version_id
+       LEFT JOIN repayment_allocations a ON a.income_event_id=e.income_event_id
+       LEFT JOIN compensation_obligations existing ON existing.obligation_id=a.obligation_id
+      WHERE e.income_event_id=NEW.income_event_id)
+    THEN RAISE(ABORT,'repayment allocation exceeds this AgreementVersion income-rate cap') END;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_settlement_amount_within_allocation

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from urllib.parse import unquote_to_bytes
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -45,9 +46,13 @@ def _single_header(request: Request, name: bytes) -> str:
     values = [value for key, value in request.scope.get("headers", []) if key.lower() == name]
     if len(values) != 1:
         raise CommandError("INVALID_REQUEST", "Required upload header is invalid")
+    raw = values[0]
     try:
-        value = values[0].decode("latin-1")
-    except UnicodeDecodeError:
+        if raw[:7].lower() == b"utf-8''":
+            value = unquote_to_bytes(raw[7:]).decode("utf-8")
+        else:
+            value = raw.decode("utf-8")
+    except (UnicodeDecodeError, ValueError):
         raise CommandError("INVALID_REQUEST", "Required upload header is invalid") from None
     if not value or value.strip() != value or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
         raise CommandError("INVALID_REQUEST", "Required upload header is invalid")

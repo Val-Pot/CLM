@@ -54,6 +54,13 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.db.execute("""INSERT INTO agreement_parties
             (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
             VALUES(?,?,?,?,?)""", (uid(11), self.project, agreement, self.executor, "EXECUTOR"))
+        self.db.execute(
+            """INSERT INTO repayment_policies
+               (agreement_version_id,currency,principal,allocation_rate,configured_by_user_id,configured_at)
+               VALUES(?,?,?,?,?,?)""",
+            (self.version, "TST", "1000.00", "0.50", self.founder_user, self.now),
+        )
+        self.agreement = agreement
         self.db.commit()
 
     def tearDown(self):
@@ -110,6 +117,92 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.assertEqual(balances[-1]["paid"], Decimal("1000.00"))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM settlements WHERE status='PAID'").fetchone()[0], 4)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM settlement_confirmations").fetchone()[0], 8)
+
+    def test_multiple_obligations_share_one_agreement_version_principal_cap(self):
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=uid(131), project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="600.00",
+        ))
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=uid(132), project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="400.00",
+        ))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.run_uow(lambda r: r.create_obligation(
+                obligation_id=uid(133), project_id=self.project,
+                agreement_version_id=self.version, executor_participant_id=self.executor,
+                currency="TST", principal="0.01",
+            ))
+        total = self.db.execute(
+            "SELECT SUM(CAST(principal AS NUMERIC)) FROM compensation_obligations WHERE agreement_version_id=?",
+            (self.version,),
+        ).fetchone()[0]
+        self.assertEqual(Decimal(str(total)), Decimal("1000.00"))
+
+    def test_one_income_event_uses_each_version_rate_and_never_exceeds_event_net_income(self):
+        second_version, third_version = uid(134), uid(135)
+        self.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+                raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,2,'PUBLISHED','2026-12-21',NULL,'v2','{}',?,?)""",
+            (second_version,self.agreement,self.now,self.founder_user),
+        )
+        self.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+                raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,3,'PUBLISHED','2026-12-22',NULL,'v3','{}',?,?)""",
+            (third_version,self.agreement,self.now,self.founder_user),
+        )
+        for version, rate in ((second_version,"0.20"),(third_version,"0.80")):
+            self.db.execute(
+                """INSERT INTO repayment_policies
+                   (agreement_version_id,currency,principal,allocation_rate,configured_by_user_id,configured_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (version,"TST","1000.00",rate,self.founder_user,self.now),
+            )
+        self.db.commit()
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=uid(136), project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="1000.00",
+        ))
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=uid(137), project_id=self.project,
+            agreement_version_id=second_version, executor_participant_id=self.executor,
+            currency="TST", principal="1000.00",
+        ))
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=uid(138), project_id=self.project,
+            agreement_version_id=third_version, executor_participant_id=self.executor,
+            currency="TST", principal="1000.00",
+        ))
+        event_id = uid(139)
+        self.run_uow(lambda r: r.record_income_event(
+            event_id=event_id, project_id=self.project, currency="TST",
+            income_amount="600.00", eligible_expenses="100.00",
+            occurred_at=self.now, source_reference="MIXED-RATES", actor_user_id=self.founder_user,
+        ))
+        first = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(140), event_id=event_id, obligation_id=uid(136), rate="0.50",
+        ))
+        second = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(141), event_id=event_id, obligation_id=uid(137), rate="0.20",
+        ))
+        third = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(142), event_id=event_id, obligation_id=uid(138), rate="0.80",
+        ))
+        self.assertEqual(first.amount, Decimal("250.00"))
+        self.assertEqual(second.amount, Decimal("100.00"))
+        self.assertEqual(third.amount, Decimal("150.00"))
+        total = self.db.execute(
+            "SELECT SUM(CAST(amount AS NUMERIC)) FROM repayment_allocations WHERE income_event_id=?",
+            (event_id,),
+        ).fetchone()[0]
+        self.assertEqual(Decimal(str(total)), Decimal("500.00"))
 
     def test_income_events_and_allocations_are_immutable(self):
         event_id = uid(50)

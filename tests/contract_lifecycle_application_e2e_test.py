@@ -13,7 +13,7 @@ from tools.command_layer.query import QueryRequest
 from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
     REPAYMENT_POLICY_CONFIGURE,
-    WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
+    WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_REJECT, WORK_RECOGNIZE, OBLIGATION_CREATE,
     INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, REVIEWER_ASSIGN, REVIEWER_REVOKE, CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
     build_contract_lifecycle_ci_application,
 )
@@ -469,7 +469,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.founder(OBLIGATION_CREATE, {
             "agreement_id": self.agreement, "agreement_version_id": self.version,
             "obligation_id": self.obligation, "executor_participant_id": self.executor_pp,
-            "source_contribution_input_ids": list(self.inputs),
+            "principal": "1000.00", "source_contribution_input_ids": list(self.inputs),
         })
         for i in range(4):
             event_id, allocation_id, settlement_id = uid(70+i), uid(80+i), uid(90+i)
@@ -665,8 +665,29 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                 "occurred_at": NOW, "source_reference": "PM must not register income",
             })
         self.assertEqual(income_denial.exception.code, "FORBIDDEN")
+        # A Founder who also holds Project Manager remains a Founder for
+        # economic authority; the PM-only restriction must not override Founder.
+        pm_role_id = self.db.execute(
+            "SELECT project_role_id FROM project_roles WHERE code='PROJECT_MANAGER'",
+        ).fetchone()[0]
+        self.db.execute(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+               VALUES(?,?,?,?,NULL,?)""",
+            (uid(795), self.founder_pp, pm_role_id, "2026-01-01T00:00:00.000000Z", self.founder_user),
+        )
+        self.db.commit()
+        self.grants[self.founder_user].add(INCOME_RECORD)
+        self.founder(INCOME_RECORD, {
+            "income_event_id": uid(796), "currency": "TST",
+            "income_amount": "100.00", "eligible_expenses": "0.00",
+            "occurred_at": NOW, "source_reference": "FOUNDER-ALSO-PM",
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM project_income_events WHERE income_event_id=?", (uid(796),),
+        ).fetchone()[0], 1)
         denied_economic_commands = (
-            WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
+            WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_REJECT, WORK_RECOGNIZE,
             OBLIGATION_CREATE, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
             AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE,
             AGREEMENT_CLOSE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
@@ -894,7 +915,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.founder(OBLIGATION_CREATE, {
                 "agreement_id": self.agreement, "agreement_version_id": self.version,
                 "obligation_id": uid(771), "executor_participant_id": self.executor_pp,
-                "source_contribution_input_ids": [self.inputs[0]],
+                "principal": "1000.00", "source_contribution_input_ids": [self.inputs[0]],
             })
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM compensation_obligations WHERE project_id=?", (self.project,),
@@ -921,7 +942,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.founder(OBLIGATION_CREATE, {
                 "agreement_id": self.agreement, "agreement_version_id": self.version,
                 "obligation_id": uid(772), "executor_participant_id": self.executor_pp,
-                "source_contribution_input_ids": [self.inputs[0]],
+                "principal": "1000.00", "source_contribution_input_ids": [self.inputs[0]],
             })
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM compensation_obligations WHERE project_id=?", (self.project,),
@@ -945,10 +966,228 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.founder(OBLIGATION_CREATE, {
                 "agreement_id": self.agreement, "agreement_version_id": self.version,
                 "obligation_id": uid(773), "executor_participant_id": self.executor_pp,
-                "source_contribution_input_ids": [self.inputs[0]],
+                "principal": "1000.00", "source_contribution_input_ids": [self.inputs[0]],
             })
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM compensation_obligations WHERE project_id=?", (self.project,),
+        ).fetchone()[0], 0)
+
+    def test_obligation_principal_is_explicit_and_cannot_be_multiplied_by_source(self):
+        self.grants[self.founder_user].update({
+            WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_VERIFY, WORK_ACCEPT,
+            WORK_RECOGNIZE, OBLIGATION_CREATE,
+        })
+        self.grants[self.executor_user].add(WORK_LOG_RECORD)
+        work_items = (self.work_item, self.work_item_two)
+        for index, (work_item_id, input_id) in enumerate(zip(work_items, self.inputs)):
+            self.founder(WORK_ITEM_CREATE, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+                "work_item_id": work_item_id, "title": f"Split obligation work {index+1}",
+                "description": "Separate accepted source for one total version principal",
+            })
+            self.executor(WORK_LOG_RECORD, {
+                "agreement_id": self.agreement, "work_item_id": work_item_id,
+                "work_log_id": uid(780+index), "contribution_input_id": input_id,
+                "started_at": NOW, "ended_at": NOW, "quantity": "1.00",
+                "unit": "DELIVERABLE", "description": f"Accepted work {index+1}",
+            })
+            self.founder(WORK_VERIFY, {
+                "agreement_id": self.agreement, "contribution_input_id": input_id,
+                "comment": "Verified",
+            })
+            self.founder(WORK_ACCEPT, {
+                "agreement_id": self.agreement, "contribution_input_id": input_id,
+                "comment": "Accepted",
+            })
+            self.founder(WORK_RECOGNIZE, {
+                "agreement_id": self.agreement,
+                "sources": [{"contribution_input_id": input_id, "source_role": "DELIVERABLE"}],
+            })
+            self.founder(WORK_ITEM_COMPLETE, {
+                "agreement_id": self.agreement, "work_item_id": work_item_id,
+            })
+        self.founder(OBLIGATION_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "obligation_id": uid(782), "executor_participant_id": self.executor_pp,
+            "principal": "600.00", "source_contribution_input_ids": [self.inputs[0]],
+        })
+        with self.assertRaises(CommandError) as excess:
+            self.founder(OBLIGATION_CREATE, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+                "obligation_id": uid(783), "executor_participant_id": self.executor_pp,
+                "principal": "401.00", "source_contribution_input_ids": [self.inputs[1]],
+            })
+        self.assertEqual(excess.exception.code, "DOMAIN_INVARIANT")
+        self.founder(OBLIGATION_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "obligation_id": uid(784), "executor_participant_id": self.executor_pp,
+            "principal": "400.00", "source_contribution_input_ids": [self.inputs[1]],
+        })
+        total = self.db.execute(
+            "SELECT SUM(CAST(principal AS NUMERIC)) FROM compensation_obligations WHERE agreement_version_id=?",
+            (self.version,),
+        ).fetchone()[0]
+        self.assertEqual(total, 1000)
+
+    def test_amendment_preserves_old_work_item_recognition_obligation_and_repayment(self):
+        self.grants[self.founder_user].update({
+            WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_VERIFY, WORK_ACCEPT,
+            WORK_RECOGNIZE, OBLIGATION_CREATE, INCOME_RECORD,
+            REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, AGREEMENT_CLOSE,
+        })
+        self.grants[self.executor_user].update({WORK_LOG_RECORD, SETTLEMENT_CONFIRM})
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "work_item_id": self.work_item, "title": "Work under original version",
+            "description": "Existing task must remain executable after amendment",
+        })
+        amendment = uid(785)
+        self.founder("agreement.version.create_draft", {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
+            "valid_from": "2026-12-21", "valid_to": None,
+            "raw_agreed_text": "Amended terms; existing task remains governed by original version.",
+            "parameterized_agreed_text": "Principal=1000 TST; allocation=0.50.",
+            "change_reason": "Amend scope without invalidating accrued work",
+        })
+        self.founder(REPAYMENT_POLICY_CONFIGURE, {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
+            "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
+        })
+        self.founder(AGREEMENT_CONFIRM, {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
+        })
+        self.executor(AGREEMENT_CONFIRM, {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
+        })
+        self.founder(AGREEMENT_PUBLISH, {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM agreement_versions WHERE agreement_version_id=?", (self.version,),
+        ).fetchone()[0], "SUPERSEDED")
+        with self.assertRaises(CommandError):
+            self.founder(WORK_ITEM_CREATE, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+                "work_item_id": uid(786), "title": "New task on superseded version",
+                "description": "New tasks must use the currently published version",
+            })
+        self.executor(WORK_LOG_RECORD, {
+            "agreement_id": self.agreement, "work_item_id": self.work_item,
+            "work_log_id": uid(787), "contribution_input_id": self.inputs[0],
+            "started_at": NOW, "ended_at": NOW, "quantity": "1.00",
+            "unit": "DELIVERABLE", "description": "Completed after amendment",
+        })
+        self.founder(WORK_VERIFY, {
+            "agreement_id": self.agreement, "contribution_input_id": self.inputs[0],
+            "comment": "Verified under original terms",
+        })
+        self.founder(WORK_ACCEPT, {
+            "agreement_id": self.agreement, "contribution_input_id": self.inputs[0],
+            "comment": "Accepted under original terms",
+        })
+        self.founder(WORK_RECOGNIZE, {
+            "agreement_id": self.agreement,
+            "sources": [{"contribution_input_id": self.inputs[0], "source_role": "DELIVERABLE"}],
+        })
+        self.founder(WORK_ITEM_COMPLETE, {
+            "agreement_id": self.agreement, "work_item_id": self.work_item,
+        })
+        obligation_id = uid(788)
+        self.founder(OBLIGATION_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "obligation_id": obligation_id, "executor_participant_id": self.executor_pp,
+            "principal": "1000.00", "source_contribution_input_ids": [self.inputs[0]],
+        })
+        event_id, allocation_id, settlement_id = uid(789), uid(790), uid(791)
+        self.founder(INCOME_RECORD, {
+            "income_event_id": event_id, "currency": "TST",
+            "income_amount": "1000.00", "eligible_expenses": "0.00",
+            "occurred_at": NOW, "source_reference": "POST-AMENDMENT-REPAYMENT",
+        })
+        self.founder(REPAYMENT_ALLOCATE, {
+            "agreement_id": self.agreement, "obligation_id": obligation_id,
+            "income_event_id": event_id, "allocation_id": allocation_id,
+            "settlement_id": settlement_id,
+        })
+        self.founder(SETTLEMENT_CONFIRM, {
+            "agreement_id": self.agreement, "settlement_id": settlement_id,
+        })
+        self.executor(SETTLEMENT_CONFIRM, {
+            "agreement_id": self.agreement, "settlement_id": settlement_id,
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM settlements WHERE settlement_id=?", (settlement_id,),
+        ).fetchone()[0], "PAID")
+
+    def test_founder_can_reject_verified_work_and_close_cancelled_work_item(self):
+        self.grants[self.founder_user].update({
+            WORK_ITEM_CREATE, WORK_VERIFY, WORK_ACCEPT, WORK_REJECT, AGREEMENT_CLOSE,
+        })
+        self.grants[self.executor_user].add(WORK_LOG_RECORD)
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "work_item_id": self.work_item, "title": "Rejected deliverable",
+            "description": "Explicit rejection resolves the active WorkLog",
+        })
+        self.executor(WORK_LOG_RECORD, {
+            "agreement_id": self.agreement, "work_item_id": self.work_item,
+            "work_log_id": uid(792), "contribution_input_id": self.inputs[0],
+            "started_at": NOW, "ended_at": NOW, "quantity": "1.00",
+            "unit": "DELIVERABLE", "description": "Rejected work",
+        })
+        self.founder(WORK_VERIFY, {
+            "agreement_id": self.agreement, "contribution_input_id": self.inputs[0],
+            "comment": "Reviewed",
+        })
+        self.founder(WORK_REJECT, {
+            "agreement_id": self.agreement, "contribution_input_id": self.inputs[0],
+            "comment": "Does not meet the agreed acceptance criteria",
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT decision FROM acceptances WHERE contribution_input_id=? AND record_status='CURRENT'",
+            (self.inputs[0],),
+        ).fetchone()[0], "REJECTED")
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM contribution_inputs WHERE contribution_input_id=?",
+            (self.inputs[0],),
+        ).fetchone()[0], "REJECTED")
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM work_logs WHERE contribution_input_id=?",
+            (self.inputs[0],),
+        ).fetchone()[0], "CANCELLED")
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM work_items WHERE work_item_id=?", (self.work_item,),
+        ).fetchone()[0], "CANCELLED")
+        self.founder(AGREEMENT_CLOSE, {"agreement_id": self.agreement})
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM agreements WHERE agreement_id=?", (self.agreement,),
+        ).fetchone()[0], "CLOSED")
+
+    def test_contract_commands_reject_noncanonical_utc_timestamps_before_persistence(self):
+        self.grants[self.founder_user].add(INCOME_RECORD)
+        with self.assertRaises(CommandError):
+            self.founder(INCOME_RECORD, {
+                "income_event_id": uid(793), "currency": "TST",
+                "income_amount": "100.00", "eligible_expenses": "0.00",
+                "occurred_at": "2026-02-30T12:00:00.000000Z",
+                "source_reference": "INVALID-DATE",
+            })
+        self.grants[self.founder_user].add(WORK_ITEM_CREATE)
+        self.grants[self.executor_user].add(WORK_LOG_RECORD)
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "work_item_id": self.work_item, "title": "Timestamp validation",
+            "description": "Invalid timestamp must fail before SQL write",
+        })
+        with self.assertRaises(CommandError):
+            self.executor(WORK_LOG_RECORD, {
+                "agreement_id": self.agreement, "work_item_id": self.work_item,
+                "work_log_id": uid(794), "contribution_input_id": self.inputs[0],
+                "started_at": "not-a-timestamp", "ended_at": None,
+                "quantity": None, "unit": None, "description": None,
+            })
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM work_logs WHERE work_item_id=?", (self.work_item,),
         ).fetchone()[0], 0)
 
     def test_consultant_has_no_implicit_work_or_economic_access(self):
@@ -1296,15 +1535,18 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
         self.assertEqual(self.db.execute(
             "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case_id,),
         ).fetchone()[0], "TERMINATED")
-        # Termination does not silently close outstanding work or economic obligations.
+        # A terminated Agreement with no WorkItems, obligations or settlements
+        # can close cleanly; absence of a CompensationObligation is not a blocker.
         self.assertEqual(self.db.execute(
             "SELECT status FROM agreements WHERE agreement_id=?", (self.agreement,),
         ).fetchone()[0], "ACTIVE")
-        with self.assertRaises(CommandError):
-            self.founder("onboarding.case.closeout", {"onboarding_case_id": case_id})
+        self.founder("onboarding.case.closeout", {"onboarding_case_id": case_id})
         self.assertEqual(self.db.execute(
             "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case_id,),
-        ).fetchone()[0], "TERMINATED")
+        ).fetchone()[0], "CLOSED")
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM agreements WHERE agreement_id=?", (self.agreement,),
+        ).fetchone()[0], "CLOSED")
 
     def test_explicit_expiry_and_candidate_withdrawal(self):
         self._grant_onboarding()

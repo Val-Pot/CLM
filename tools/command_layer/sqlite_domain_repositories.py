@@ -1146,7 +1146,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
                JOIN agreements a ON a.agreement_id=av.agreement_id AND a.project_id=wi.project_id
                WHERE wi.project_id=? AND wi.work_item_id=? AND av.agreement_id=?
-                 AND av.status='PUBLISHED'""",
+                 AND av.status IN ('PUBLISHED','SUPERSEDED')""",
             (project_id, work_item_id, agreement_id),
         )
 
@@ -1156,7 +1156,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                FROM work_logs wl JOIN contribution_inputs ci
                  ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
                  AND ci.project_participant_id=wl.project_participant_id
-               WHERE wl.project_id=? AND wl.work_item_id=?""",
+               WHERE wl.project_id=? AND wl.work_item_id=? AND wl.status='ACTIVE'""",
             (project_id, work_item_id),
         )
 
@@ -1197,8 +1197,8 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                                       WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
                                   ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
                               ))
-               WHERE wl.project_id=? AND wl.contribution_input_id=?
-                 AND av.agreement_id=? AND av.status='PUBLISHED' LIMIT 1""",
+               WHERE wl.project_id=? AND wl.contribution_input_id=? AND wl.status='ACTIVE'
+                 AND av.agreement_id=? AND av.status IN ('PUBLISHED','SUPERSEDED') LIMIT 1""",
             (project_id, input_id, agreement_id),
         ) is not None
 
@@ -1216,6 +1216,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                        WHERE wl.project_id=ci.project_id
                          AND wl.contribution_input_id=ci.contribution_input_id
                           AND wl.project_participant_id=ci.project_participant_id
+                         AND wl.status='ACTIVE'
                          AND cia.agreement_version_id=?),
                       (SELECT COUNT(*) FROM verification_records v
                          WHERE v.contribution_input_id=ci.contribution_input_id
@@ -1281,9 +1282,9 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             raise CommandError("INVALID_REQUEST", "agreement_id filter is required")
         return tuple(self._all(
             """SELECT wi.work_item_id,wi.title,wi.description,wi.status,
-                      COUNT(DISTINCT CASE WHEN ci.contribution_input_id IS NOT NULL THEN wl.work_log_id END),
-                      COUNT(DISTINCT CASE WHEN ci.status='ACCEPTED' THEN wl.contribution_input_id END),
-                      COUNT(DISTINCT CASE WHEN wl.work_log_id IS NOT NULL
+                      COUNT(DISTINCT CASE WHEN wl.status='ACTIVE' AND ci.contribution_input_id IS NOT NULL THEN wl.work_log_id END),
+                      COUNT(DISTINCT CASE WHEN wl.status='ACTIVE' AND ci.status='ACCEPTED' THEN wl.contribution_input_id END),
+                      COUNT(DISTINCT CASE WHEN wl.status='ACTIVE' AND wl.work_log_id IS NOT NULL
                         AND (ci.contribution_input_id IS NULL
                              OR work_participant.project_participant_id IS NULL) THEN wl.work_log_id END)
                FROM work_items wi
@@ -1379,6 +1380,47 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
         )
 
 
+    def cancel_active_work_logs_for_input(self, project_id: bytes, agreement_id: bytes,
+                                          input_id: bytes) -> tuple[bytes, ...]:
+        rows = tuple(self._all(
+            """SELECT DISTINCT wi.work_item_id
+               FROM work_logs wl
+               JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
+               JOIN work_item_agreements wia ON wia.work_item_id=wi.work_item_id
+               JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id
+               WHERE wl.project_id=? AND wl.contribution_input_id=? AND wl.status='ACTIVE'
+                 AND av.agreement_id=? AND av.status IN ('PUBLISHED','SUPERSEDED')""",
+            (project_id, input_id, agreement_id),
+        ))
+        if not rows:
+            raise CommandError("STATE_CONFLICT", "no active WorkLog remains for this rejected ContributionInput")
+        self._write(
+            """UPDATE work_logs SET status='CANCELLED'
+               WHERE project_id=? AND contribution_input_id=? AND status='ACTIVE'
+                 AND work_item_id IN (
+                   SELECT wi.work_item_id FROM work_items wi
+                   JOIN work_item_agreements wia ON wia.work_item_id=wi.work_item_id
+                   JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id
+                   WHERE wi.project_id=? AND av.agreement_id=?
+                     AND av.status IN ('PUBLISHED','SUPERSEDED')
+                 )""",
+            (project_id, input_id, project_id, agreement_id),
+        )
+        return tuple(row[0] for row in rows)
+
+    def cancel_work_item_if_no_active_logs(self, project_id: bytes, work_item_id: bytes) -> int:
+        return self._write(
+            """UPDATE work_items SET status='CANCELLED'
+               WHERE project_id=? AND work_item_id=? AND status IN ('OPEN','IN_PROGRESS')
+                 AND NOT EXISTS (
+                   SELECT 1 FROM work_logs wl
+                   WHERE wl.project_id=work_items.project_id
+                     AND wl.work_item_id=work_items.work_item_id AND wl.status='ACTIVE'
+                 )""",
+            (project_id, work_item_id),
+        ).rowcount
+
+
 class SQLiteProjectIncomeRepository(_WriteBase, ProjectIncomeRepository):
     def __init__(self, uow: UnitOfWork):
         super().__init__(uow)
@@ -1416,6 +1458,14 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
     def __init__(self, uow: UnitOfWork):
         super().__init__(uow)
         self._economics = SQLiteContractEconomicsRepository(uow)
+
+    def get_obligation_principal_total(self, project_id: bytes, version_id: bytes) -> Decimal:
+        rows = self._all(
+            """SELECT principal FROM compensation_obligations
+               WHERE project_id=? AND agreement_version_id=?""",
+            (project_id, version_id),
+        )
+        return sum((Decimal(str(row[0])) for row in rows), Decimal("0.00"))
 
     def create_obligation(self, record: Any) -> Any:
         return self._economics.create_obligation(

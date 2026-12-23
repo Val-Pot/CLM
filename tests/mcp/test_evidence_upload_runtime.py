@@ -9,6 +9,11 @@ import unittest
 from pathlib import Path
 
 from starlette.applications import Starlette
+from mcp.server import MCPServer
+
+from tools.command_layer.core import ActorContext, CommandError
+from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
+from tools.mcp_server.runtime import create_authenticated_streamable_http_app
 
 from tools.command_layer.evidence_upload import EvidenceUploadCoordinator, FilesystemEvidenceStorage
 from tools.mcp_server.durable_upload_store import EvidenceUploadCleanupWorker, SQLiteUploadCapabilityStore
@@ -101,6 +106,52 @@ class EvidenceUploadRuntimeTests(unittest.TestCase):
             {"/evidence/uploads/{project_id}", "/evidence/uploads/{project_id}/register"},
         )
         self.assertFalse(runtime.janitor.running)
+
+    def test_durable_upload_routes_can_mount_on_authenticated_app_with_onboarding_wrapper(self):
+        class _Verifier:
+            def verify(self, token):
+                return VerifiedPrincipal(
+                    VerifiedExternalIdentity("https://upload.example", "alice"),
+                    frozenset({"clm:mcp", "clm:onboarding"}),
+                ) if token == "valid" else None
+
+        class _Resolver:
+            def resolve(self, identity):
+                if identity.subject != "alice":
+                    raise CommandError("FORBIDDEN", "unknown identity")
+                return ActorContext(b"a" * 16)
+
+        class _Onboarding:
+            def claim_invitation(self, **kwargs):
+                return {}
+
+        app = create_authenticated_streamable_http_app(
+            token_verifier=_Verifier(), identity_resolver=_Resolver(),
+            server=MCPServer("Authenticated onboarding/upload composition"),
+            onboarding_service=_Onboarding(),
+        )
+        from tools.mcp_server.evidence_upload_runtime import EvidenceUploadRuntime
+        from tools.mcp_server.evidence_upload_http import EvidenceUploadHTTPAdapter
+
+        class _CapabilityService:
+            def stage_and_issue(self, **kwargs): return "capability"
+            def consume_and_register(self, **kwargs): return object()
+
+        runtime = EvidenceUploadRuntime(
+            coordinator=object(), capability_store=object(), capability_service=object(),
+            cleanup_worker=_Worker(), janitor=ManagedEvidenceUploadJanitor(_Worker(), interval_seconds=1),
+            http_adapter=EvidenceUploadHTTPAdapter(
+                capability_service=_CapabilityService(),
+                authorize=lambda actor, project: None,
+                register=lambda actor, project, receipt: None,
+            ),
+            reference_lookup=object(),
+        )
+        mount_durable_evidence_upload_runtime(app, runtime)
+        route_paths = {route.path for route in app.router.routes if hasattr(route, "path")}
+        self.assertIn("/evidence/uploads/{project_id}", route_paths)
+        self.assertIn("/evidence/uploads/{project_id}/register", route_paths)
+        self.assertTrue(callable(app))
 
     def test_janitor_retains_core_committed_object_after_registry_crash_window(self):
         storage = FilesystemEvidenceStorage(self.root / "objects")

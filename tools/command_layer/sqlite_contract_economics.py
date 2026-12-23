@@ -84,7 +84,7 @@ class SQLiteContractEconomicsRepository:
                FROM project_income_events WHERE income_event_id=?""", (event_id,)
         )
         obligation_row = self._one(
-            """SELECT project_id,currency,principal,paid
+            """SELECT project_id,currency,principal,paid,agreement_version_id
                FROM compensation_obligations WHERE obligation_id=?""", (obligation_id,)
         )
         if event_row is None or obligation_row is None:
@@ -96,15 +96,27 @@ class SQLiteContractEconomicsRepository:
                                        money(event_row[2]), money(event_row[3]))
             policy = RepaymentPolicy("ci-effective-version", event_row[1], Decimal(str(rate)))
             obligation = CompensationObligation(
-                obligation_id.hex(), "ci-effective-version", obligation_row[0].hex(),
+                obligation_id.hex(), obligation_row[4].hex(), obligation_row[0].hex(),
                 "ci-executor", obligation_row[1], money(obligation_row[2]), money(obligation_row[3])
             )
-            already_rows = self._uow.execute(
+            version_rows = self._uow.execute(
+                """SELECT a.amount FROM repayment_allocations a
+                   JOIN compensation_obligations existing
+                     ON existing.obligation_id=a.obligation_id
+                   WHERE a.income_event_id=? AND existing.agreement_version_id=?""",
+                (event_id, obligation_row[4]),
+            ).fetchall()
+            version_allocated = sum((money(row[0]) for row in version_rows), Decimal("0.00"))
+            event_rows = self._uow.execute(
                 "SELECT amount FROM repayment_allocations WHERE income_event_id=?",
                 (event_id,),
             ).fetchall()
-            already = sum((money(row[0]) for row in already_rows), Decimal("0.00"))
-            amount = calculate_repayment_allocation(policy, event, already_allocated=already)
+            event_allocated = sum((money(row[0]) for row in event_rows), Decimal("0.00"))
+            version_remaining = calculate_repayment_allocation(
+                policy, event, already_allocated=version_allocated,
+            )
+            event_remaining = max(Decimal("0.00"), event.positive_operating_income - event_allocated)
+            amount = min(version_remaining, event_remaining)
             reserved_rows = self._uow.execute(
                 """SELECT a.amount FROM repayment_allocations a
                    LEFT JOIN settlements s ON s.allocation_id=a.allocation_id
