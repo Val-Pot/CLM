@@ -174,6 +174,55 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.executor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
 
+    def test_project_repayment_rate_is_independent_from_version_principal_and_snapshotted(self):
+        self.grants[self.founder_user].add(INCOME_RECORD)
+        first_event, second_event = uid(7400), uid(7401)
+        self.founder(INCOME_RECORD, {
+            "income_event_id": first_event, "currency": "TST",
+            "income_amount": "100.00", "eligible_expenses": "0.00",
+            "occurred_at": NOW, "source_reference": "PROJECT-POLICY-V1",
+        })
+
+        amendment = uid(7402)
+        self.founder("agreement.version.create_draft", {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
+            "valid_from": "2026-12-21", "valid_to": None,
+            "raw_agreed_text": "Amended principal terms.",
+            "parameterized_agreed_text": "Principal=2000 TST; project repayment rate unchanged.",
+            "change_reason": "Increase AgreementVersion principal.",
+        })
+        self.founder(REPAYMENT_POLICY_CONFIGURE, {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
+            "currency": "TST", "principal": "2000.00",
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM project_repayment_policy_versions WHERE project_id=? AND currency='TST'",
+            (self.project,),
+        ).fetchone()[0], 1)
+
+        self.founder(PROJECT_REPAYMENT_POLICY_CONFIGURE, {
+            "currency": "TST", "allocation_rate": "0.40",
+        })
+        self.founder(INCOME_RECORD, {
+            "income_event_id": second_event, "currency": "TST",
+            "income_amount": "100.00", "eligible_expenses": "0.00",
+            "occurred_at": NOW, "source_reference": "PROJECT-POLICY-V2",
+        })
+        snapshots = self.db.execute(
+            """SELECT income_event_id,policy_version,allocation_rate
+               FROM income_event_repayment_policy_snapshots
+               WHERE income_event_id IN (?,?) ORDER BY policy_version""",
+            (first_event, second_event),
+        ).fetchall()
+        self.assertEqual(snapshots, [
+            (first_event, 1, "0.50"),
+            (second_event, 2, "0.40"),
+        ])
+        columns = {
+            row[1] for row in self.db.execute("PRAGMA table_info(repayment_policies)")
+        }
+        self.assertNotIn("allocation_rate", columns)
+
     def test_work_and_compensation_queries_reject_foreign_participant_references(self):
         self.grants[self.founder_user].add(WORK_ITEM_CREATE)
         self.founder(WORK_ITEM_CREATE, {
