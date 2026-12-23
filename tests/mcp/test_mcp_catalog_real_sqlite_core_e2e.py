@@ -572,7 +572,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             self.contribution_grants.update({
                 "contribution_input.verify", "acceptance.decide",
                 "contribution.recognize", "valuation.create",
-                "evidence.attach_own", "measurement.evidence.attach", "ledger.adjust",
+                "evidence.attach_own", "measurement.evidence.attach", "evidence.view", "ledger.adjust",
                 "contribution.review.view",
             })
             created_input = await self.call(client, "contribution_input.create_own", {
@@ -648,13 +648,25 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "review.list_project", "measurement.list_project",
                 "contribution.list_project", "ledger.list_own",
                 "ledger.list_project", "ledger.balance_own", "ledger.balance_project",
-                "project.decision.list",
+                "project.decision.list", "evidence.list_for_input", "evidence.list_for_measurement",
             ):
-                result = await self.call(client, operation, query=True)
+                filters = (
+                    {"contribution_input_id": own_input_id}
+                    if operation == "evidence.list_for_input"
+                    else {"measurement_record_id": uuid_text(self.measurement_record)}
+                    if operation == "evidence.list_for_measurement" else {}
+                )
+                result = await self.call(client, operation, filters, query=True)
                 self.assertFalse(result.is_error, f"{operation}: {result.content}")
                 visible = str(result.structured_content)
+                core_filters = (
+                    {"contribution_input_id": uuid.UUID(own_input_id).bytes}
+                    if operation == "evidence.list_for_input"
+                    else {"measurement_record_id": self.measurement_record}
+                    if operation == "evidence.list_for_measurement" else {}
+                )
                 core_result = self.unified_application.query_endpoint.handle(
-                    QueryRequest(operation, PROJECT_ID, {}),
+                    QueryRequest(operation, PROJECT_ID, core_filters),
                     ActorContext(ACTOR_ID),
                 )
                 core_visible = str(core_result.data)
@@ -669,6 +681,8 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                     "ledger.balance_own": {"balances"},
                     "ledger.balance_project": {"balances"},
                     "project.decision.list": {"items"},
+                    "evidence.list_for_input": {"items"},
+                    "evidence.list_for_measurement": {"items"},
                 }
                 self.assertEqual(
                     set(core_result.data), expected_root_fields[operation],
@@ -702,6 +716,12 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                             "id", "contribution_input_id", "status",
                             "reviewer_participant_id", "occurred_at",
                             "supersedes_id", "decision",
+                        })
+                elif operation in {"evidence.list_for_input", "evidence.list_for_measurement"}:
+                    for item in core_result.data["items"]:
+                        self.assertEqual(set(item), {
+                            "id", "evidence_type", "filename", "mime_type",
+                            "size_bytes", "description", "created_at",
                         })
                 elif operation == "measurement.list_project":
                     for item in core_result.data["items"]:
