@@ -396,7 +396,8 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "review.list_project", "measurement.list_project",
                 "contribution.list_project", "ledger.list_own", "ledger.list_project",
                 "ledger.balance_own", "ledger.balance_project", "project.decision.list",
-                "contribution_input.review_process", PROFILE_LIST,
+                "contribution_input.review_process", "evidence.list_for_input",
+                "evidence.list_for_measurement", PROFILE_LIST,
             },
         )
         with self.assertRaises(CommandError):

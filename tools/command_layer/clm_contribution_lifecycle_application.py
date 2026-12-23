@@ -108,7 +108,7 @@ def _evidence_measurement_query(query_access):
         if repo.measurements.get_measurement_in_project(project_id, measurement_id) is None:
             raise CommandError("NOT_FOUND", "MeasurementRecord was not found in this Project")
         rows = repo.evidence.list_evidence_for_measurement(project_id, measurement_id)
-        return {"items": tuple(_read_evidence_item(row) for row in rows)}
+        return ReadModel({"items": tuple(_read_evidence_item(row) for row in rows)})
     return QueryDefinition(EVIDENCE_MEASUREMENT_QUERY, query_access("evidence.view"), read)
 
 
