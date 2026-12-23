@@ -21,32 +21,30 @@ class PilotGuardTest(unittest.TestCase):
         for (name,) in self.db.execute("SELECT name FROM sqlite_master WHERE type='trigger'").fetchall():
             self.db.execute(f"DROP TRIGGER {name}")
 
+    def _insert(self, table, **values):
+        self.db.execute("PRAGMA ignore_check_constraints=ON")
+        info = self.db.execute(f"PRAGMA table_info({table})").fetchall()
+        row = {r[1]: "x" for r in info if r[3]}
+        row.update(values)
+        self.db.execute(f"INSERT INTO {table}({','.join(row)}) VALUES({','.join('?' * len(row))})",
+                        list(row.values()))
+
     def test_queries_match_schema(self):
         guard.check_invariants(self.db, b"p" * 16)
 
-    def test_second_obligation_is_rejected(self):
-        project, agreement, version = b"p" * 16, b"a" * 16, b"v" * 16
-        self.db.execute("PRAGMA ignore_check_constraints=ON")
-        columns = [r[1] for r in self.db.execute("PRAGMA table_info(agreement_versions)")]
-        values = {c: "x" for c in columns}
-        values.update(agreement_version_id=version, agreement_id=agreement, version_no=1, status="PUBLISHED")
-        self.db.execute(
-            f"INSERT INTO agreement_versions({','.join(columns)}) VALUES({','.join('?' * len(columns))})",
-            [values[c] for c in columns])
-        insert = """INSERT INTO compensation_obligations(obligation_id,project_id,agreement_version_id,
-                    executor_participant_id,currency,principal,paid) VALUES(?,?,?,?,'USD','100.00','0.00')"""
-        self.db.execute(insert, (b"1" * 16, project, version, b"e" * 16))
+    def test_amendment_is_rejected(self):
+        project, agreement = b"p" * 16, b"a" * 16
+        self._insert("agreements", agreement_id=agreement, project_id=project, status="ACTIVE")
+        self._insert("agreement_versions", agreement_version_id=b"1" * 16, agreement_id=agreement,
+                     version_no=1, status="PUBLISHED")
         guard.check_invariants(self.db, project)
-        self.db.execute(insert, (b"2" * 16, project, version, b"e" * 16))
-        with self.assertRaisesRegex(CommandError, "ONE_OBLIGATION"):
+        self._insert("agreement_versions", agreement_version_id=b"2" * 16, agreement_id=agreement,
+                     version_no=2, status="DRAFT")
+        with self.assertRaisesRegex(CommandError, "NO_AMENDMENTS"):
             guard.check_invariants(self.db, project)
 
-    def test_allocation_over_income_share_is_rejected(self):
-        row = [(b"i", "60.00", "100.00", "0.00", "0.5")]
-        uow = SimpleNamespace(execute=lambda *a: SimpleNamespace(fetchall=lambda: row))
-        self.assertTrue(guard._allocation_exceeds_income_share(uow, b"p"))
-        row[0] = (b"i", "50.00", "100.00", "0.00", "0.5")
-        self.assertFalse(guard._allocation_exceeds_income_share(uow, b"p"))
+    def test_pilot_path_includes_project_policy(self):
+        self.assertIn("project.repayment_policy.configure", guard.PILOT_COMMANDS)
 
     def test_journal_records_refusal_without_free_text(self):
         class Refusing:

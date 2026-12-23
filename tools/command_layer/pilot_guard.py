@@ -2,17 +2,17 @@
 
 Treat this module as a black box: use build_pilot_application() in place of
 build_sqlite_economic_application(). It (1) publishes only pilot-path commands,
-(2) checks the pilot rules inside the command transaction, before commit, and
-(3) journals command outcomes to a separate SQLite file.
+(2) checks INVARIANTS inside the command transaction, before commit, and
+(3) journals every command outcome to a separate SQLite file.
 
-A new pilot rule is one new entry in INVARIANTS (or a check function) plus a test.
+Money limits are enforced by Core and are not duplicated here.
+A new pilot rule is one new entry in INVARIANTS plus a test.
 Checks are Project-wide and fail closed: an existing violation blocks writes.
 """
 from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timezone
-from decimal import Decimal
 import json
 import logging
 import sqlite3
@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 PILOT_COMMANDS = frozenset({
     "agreement.create", "agreement.party.add", "agreement.version.create_draft",
     "contract.repayment_policy.configure", "agreement.contribution_rule.add",
+    "project.repayment_policy.configure",
     "agreement.version.confirm", "agreement.version.publish",
     "work_item.create", "work_log.record", "contract.work.verify",
     "contract.work.accept", "contract.work.recognize", "work_item.complete",
@@ -33,10 +34,6 @@ PILOT_COMMANDS = frozenset({
 
 # Each query takes project_id and returns rows only when the rule is broken.
 INVARIANTS = (
-    ("ONE_OBLIGATION_PER_AGREEMENT", """
-        SELECT v.agreement_id FROM compensation_obligations o
-        JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
-        WHERE o.project_id=? GROUP BY v.agreement_id HAVING COUNT(*)>1"""),
     ("NO_AMENDMENTS", """
         SELECT v.agreement_id FROM agreement_versions v
         JOIN agreements a ON a.agreement_id=v.agreement_id
@@ -52,26 +49,7 @@ _SAFE_TEXT = frozenset({"currency", "principal", "allocation_rate", "income_amou
                         "eligible_expenses", "occurred_at", "party_role"})
 
 
-def _allocation_exceeds_income_share(unit_of_work, project_id):
-    rows = unit_of_work.execute("""
-        SELECT a.income_event_id, a.amount, e.income_amount, e.eligible_expenses, p.allocation_rate
-        FROM repayment_allocations a
-        JOIN project_income_events e ON e.income_event_id=a.income_event_id
-        JOIN compensation_obligations o ON o.obligation_id=a.obligation_id
-        JOIN repayment_policies p ON p.agreement_version_id=o.agreement_version_id
-        WHERE a.project_id=?""", (project_id,)).fetchall()
-    total, limit = {}, {}
-    for event, amount, income, expenses, rate in rows:
-        total[event] = total.get(event, 0) + Decimal(amount)
-        share = max(Decimal(0), Decimal(income) - Decimal(expenses)) * Decimal(rate)
-        limit[event] = max(limit.get(event, 0), share)
-    # Half a cent of slack covers rounding to the currency unit.
-    return any(total[event] > limit[event] + Decimal("0.005") for event in total)
-
-
 def check_invariants(unit_of_work, project_id):
-    if _allocation_exceeds_income_share(unit_of_work, project_id):
-        raise CommandError("DOMAIN_INVARIANT", "pilot guard: ALLOCATION_WITHIN_INCOME_SHARE")
     for code, sql in INVARIANTS:
         if unit_of_work.execute(sql, (project_id,)).fetchone() is not None:
             raise CommandError("DOMAIN_INVARIANT", f"pilot guard: {code}")
@@ -138,7 +116,7 @@ class GuardedCommandEndpoint(CommandEndpoint):
 
 
 def install_precommit_checks(command_endpoint):
-    """Run pilot rules after the audit writer, inside the same transaction."""
+    """Run invariants after the audit writer, inside the same transaction."""
     # The only dependency on Core internals; covered by the install test.
     dispatcher = command_endpoint._CommandEndpoint__dispatcher
     write_audit = dispatcher.audit_writer
