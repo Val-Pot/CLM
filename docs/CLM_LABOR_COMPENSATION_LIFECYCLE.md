@@ -55,3 +55,10 @@ The ACL extension remains `CANDIDATE_NOT_APPROVED` with `effective_authorization
 - Contributor summary queries are restricted to the acting participant. A Project Founder may inspect the Project-wide summary.
 - All monetary aggregation in the SQLite adapter is performed with Python `Decimal` over canonical decimal-text values; SQLite `REAL` arithmetic is not used for compensation amounts.
 - SQLite triggers reject updates and deletes of all labor-compensation fact tables. Corrections are represented by additional events.
+
+
+### Scope support boundary
+
+The SQLite Command Layer currently enables only `PARTICIPANT` compensation scopes. The schema reserves `WORK_GROUP` and `PARTICIPATION_TYPE` values, but the repository rejects them until CLM has explicit, project-scoped membership records for those classifications. Treating an arbitrary `scope_key` as proof of membership would permit unrelated participants to draw against a shared cash limit and would make participant projections misleading. Group/type scopes are therefore a deferred extension, not an implicitly supported feature.
+
+Cash-base allocation is append-only. A refunded slice remains consumed in the original contribution history and cannot be reallocated as fresh cash. Refund validation recomputes the scope limit from the resulting net cash base before accepting the refund; already paid amounts and outstanding payout reservations must still fit.

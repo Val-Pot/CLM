@@ -123,12 +123,25 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                 },lambda:uid(91),NOW)
             with self.assertRaises(CommandError):
                 repo.apply("labor_compensation.cash.allocate",self.project,self.user,{
+                    "cash_base_allocation_id":uid(94),"cash_contribution_id":cash_id,
+                    "compensation_scope_id":scope_id,"amount":"25.00","allocated_at":NOW,
+                },lambda:uid(95),NOW)
+            with self.assertRaises(CommandError):
+                repo.apply("labor_compensation.cash.allocate",self.project,self.user,{
                     "cash_base_allocation_id":uid(92),"cash_contribution_id":cash_id,
                     "compensation_scope_id":scope_id,"amount":"31.00","allocated_at":NOW,
                 },lambda:uid(93),NOW)
             with self.assertRaises(sqlite3.IntegrityError):
                 uow.execute("UPDATE compensation_scope_terms SET hourly_rate='99.00' WHERE compensation_scope_id=?",(scope_id,))
             uow._commit()
+
+    def test_labor_compensation_rejects_inexact_money_and_float_inputs(self):
+        from tools.command_layer.sqlite_domain_repositories import SQLiteLaborCompensationRepository
+        for value in (1.25, True, float("nan"), float("inf")):
+            with self.subTest(value=value):
+                with self.assertRaises(CommandError):
+                    SQLiteLaborCompensationRepository._amount(value)
+        self.assertEqual(str(SQLiteLaborCompensationRepository._amount("1.25")),"1.25")
 
     def test_labor_compensation_schema_enforces_append_only_facts(self):
         expected={
