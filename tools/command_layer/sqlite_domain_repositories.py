@@ -167,6 +167,9 @@ class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
                       pp.user_id,pp.status,pp.left_at,pdp.acknowledgement_status,
                       pdp.acknowledged_at
                FROM project_decision_participants pdp
+               JOIN project_decisions pd
+                 ON pd.project_id=pdp.project_id
+                AND pd.project_decision_id=pdp.project_decision_id
                JOIN project_participants pp
                  ON pp.project_id=pdp.project_id
                 AND pp.project_participant_id=pdp.project_participant_id

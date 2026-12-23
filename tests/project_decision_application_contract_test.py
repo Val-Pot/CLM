@@ -322,6 +322,49 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual((status, acknowledged_at), ("ACKNOWLEDGED", NOW))
 
+    def test_acknowledgement_rejects_participant_row_with_foreign_decision_reference(self):
+        self.command_grants[self.actor_id].add(ACKNOWLEDGE)
+        decision_id, foreign_decision_id = uid(68), uid(69)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(decision_id)), self.actor
+        )
+        own_row = self.db.execute(
+            "SELECT project_decision_participant_id FROM project_decision_participants "
+            "WHERE project_decision_id=? AND project_participant_id=?",
+            (decision_id,self.actor_pp),
+        ).fetchone()[0]
+        self.db.execute(
+            """INSERT INTO project_decisions
+               (project_decision_id,project_id,title,decision_text,rationale,
+                recorded_by_user_id,recorded_at,status,supersedes_decision_id)
+               VALUES(?,?,?,?,?,?,?,'RECORDED',NULL)""",
+            (foreign_decision_id,self.other_project,"Foreign","Foreign",None,self.outsider_id,NOW),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            "UPDATE project_decision_participants SET project_decision_id=? "
+            "WHERE project_decision_participant_id=?",
+            (foreign_decision_id,own_row),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=ON")
+        with self.assertRaises(CommandError) as failure:
+            self.app.command_endpoint.handle(
+                CommandRequest(ACKNOWLEDGE,self.project,{
+                    "participant_row_id":own_row,"outcome":"ACKNOWLEDGED","comment":None,
+                }),self.actor,
+            )
+        self.assertEqual(failure.exception.code,"NOT_FOUND")
+        self.assertEqual(self.db.execute(
+            "SELECT acknowledgement_status FROM project_decision_participants "
+            "WHERE project_decision_participant_id=?",(own_row,),
+        ).fetchone()[0],"PENDING")
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM project_decision_participant_responses WHERE project_decision_participant_id=?",
+            (own_row,),
+        ).fetchone()[0],0)
+
     def test_response_history_is_durable_and_idempotency_receipt_replays_exact_result(self):
         self.command_grants[self.actor_id].add(ACKNOWLEDGE)
         decision_id = uid(69)
