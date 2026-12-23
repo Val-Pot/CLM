@@ -1016,12 +1016,9 @@ class CreateOnboardingCase:
         contact_reference = payload["contact_reference"]
         if contact_reference is not None and (not isinstance(contact_reference, str) or len(contact_reference) > 500):
             raise CommandError("INVALID_REQUEST", "contact_reference must be text up to 500 characters or null")
-        expires_at = payload["expires_at"]
-        if expires_at is not None and (
-            not isinstance(expires_at, str) or len(expires_at) != 27
-            or expires_at[10:11] != "T" or expires_at[-1:] != "Z"
-        ):
-            raise CommandError("INVALID_REQUEST", "expires_at must be a canonical UTC timestamp or null")
+        expires_at = None if payload["expires_at"] is None else _utc_instant(
+            payload["expires_at"], "expires_at",
+        )
         _case_manager_required(context, self.clock())
         now = self.clock()
         context.repositories.onboarding.create_candidate({
