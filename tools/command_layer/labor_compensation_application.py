@@ -154,7 +154,7 @@ def build_labor_compensation_application(
             participant = actor_participant[0]
         rows = repositories.labor_compensation.summary(project_id, participant, currency)
         return ReadModel({"items": tuple({
-            "participant_id": r[0].hex(), "currency": r[1], "accrued": r[2],
+            "participant_id": r[0], "currency": r[1], "accrued": r[2],
             "paid": r[3], "reserved": r[4], "reinvested": r[5],
             "cash_limit": r[6], "available": r[7],
         } for r in rows)})
