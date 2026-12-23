@@ -1,4 +1,4 @@
-"""MCP-to-real-SQLite Core integration for the fixed 27-tool catalogue (28 CI operations, excluding the server-created Evidence upload registration capability).
+"""MCP-to-real-SQLite Core integration for the fixed 43-tool catalogue (44 CI operations, excluding the server-created Evidence upload registration capability).
 
 The three application surfaces are composed from their real builders and backed
 by file-backed SQLite databases. No fake CommandEndpoint/QueryEndpoint is used.
@@ -583,7 +583,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_core_success_paths_cover_all_query_routes_and_mutation_surfaces(self):
         async with self.client() as client:
             listed = await client.list_tools()
-            self.assertEqual(len(listed.tools), 27)
+            self.assertEqual(len(listed.tools), 43)
 
             self.contribution_grants.update({
                 "contribution_input.verify", "acceptance.decide",
