@@ -23,7 +23,7 @@ from tools.command_layer.contribution_recognition import ContributionRecognized
 from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AgreementMutation
 from tools.command_layer.contract_lifecycle_application import (
     ContractMutation, ReviewRecordCreated, ContributionRecognized,
-    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
+    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     CONSULTANT_ASSIGN, CONSULTANT_REVOKE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
@@ -66,6 +66,7 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.agreement.confirm_version": "agreement.version.confirm",
     "clm.agreement.publish_version": "agreement.version.publish",
     "clm.contract.configure_repayment_policy": "contract.repayment_policy.configure",
+    "clm.project.configure_repayment_policy": "project.repayment_policy.configure",
     "clm.agreement.add_contribution_rule": "agreement.contribution_rule.add",
     "clm.work_item.create": "work_item.create",
     "clm.work_item.complete": "work_item.complete",
@@ -183,8 +184,11 @@ class AgreementConfirmInput(StrictInput):
 class RepaymentPolicyInput(AgreementConfirmInput):
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
     principal: Money
-    allocation_rate: Annotated[str, Field(pattern=r"^(0(\.[0-9]{1,2})?|1(\.0{1,2})?)$")]
 
+
+class ProjectRepaymentPolicyInput(StrictInput):
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    allocation_rate: Annotated[str, Field(pattern=r"^(0(\\.[0-9]{1,2})?|1(\\.0{1,2})?)$")]
 
 class ContributionRuleInput(StrictInput):
     agreement_id: Uuid7
@@ -705,9 +709,13 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     def agreement_publish(project_id: Uuid7, payload: AgreementConfirmInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_PUBLISH, project_id, payload, ctx)
 
-    @register_tool(name="clm.contract.configure_repayment_policy", description="Set immutable repayment terms on a draft AgreementVersion; Founder only.")
+    @register_tool(name="clm.contract.configure_repayment_policy", description="Set the immutable compensation principal and currency for a draft AgreementVersion; Agreement Founder party only.")
     def repayment_policy(project_id: Uuid7, payload: RepaymentPolicyInput, ctx: Context) -> MutationResult:
         return invoke(REPAYMENT_POLICY_CONFIGURE, project_id, payload, ctx)
+
+    @register_tool(name="clm.project.configure_repayment_policy", description="Set a new immutable project-wide repayment allocation rate for future income events; active Project Founder only.")
+    def project_repayment_policy(project_id: Uuid7, payload: ProjectRepaymentPolicyInput, ctx: Context) -> MutationResult:
+        return invoke(PROJECT_REPAYMENT_POLICY_CONFIGURE, project_id, payload, ctx)
 
     @register_tool(name="clm.agreement.add_contribution_rule", description="Add a typed ContributionType rule to a draft AgreementVersion; Founder only.")
     def agreement_rule_create(project_id: Uuid7, payload: ContributionRuleInput, ctx: Context) -> MutationResult:
