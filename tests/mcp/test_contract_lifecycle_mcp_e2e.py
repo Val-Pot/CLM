@@ -169,7 +169,10 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             })
             await call(founder, "clm.contract.configure_repayment_policy", {
                 "agreement_id": agreement, "agreement_version_id": version,
-                "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
+                "currency": "TST", "principal": "1000.00",
+            })
+            await call(founder, "clm.project.configure_repayment_policy", {
+                "currency": "TST", "allocation_rate": "0.50",
             })
             await call(founder, "clm.agreement.add_contribution_rule", {
                 "agreement_id": agreement, "agreement_version_id": version,
