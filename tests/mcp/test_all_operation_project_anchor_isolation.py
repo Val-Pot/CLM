@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools.command_layer.core import CommandExecutionPipeline
+from tools.command_layer.core import LockPlan
 
 from tests.mcp import test_mcp_catalog_real_sqlite_core_e2e as catalog_fixture
 
@@ -99,29 +99,35 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
         # endpoint. The MCP catalog test above proves the same operation names
         # are exposed by the 43 client tools; direct endpoint calls avoid
         # payload-schema validation masking the Project authorization result.
-        command_pipeline = CommandExecutionPipeline(
-            f.contribution_uow_factory,
-            repository_bundle_factory=f.contribution_app.repository_bundle_factory,
-        )
-        for name in sorted(command_names):
-            handler = mock.Mock()
-            audit_writer = mock.Mock()
-            with self.assertRaises(CommandError, msg=name) as raised:
-                command_pipeline.execute(
-                    actor=ActorContext(catalog_fixture.ACTOR_ID),
-                    project_id=f.contribution_other_project,
-                    permission_code=operations[name]["permission"],
-                    project_ids=[f.contribution_other_project],
-                    resources={},
-                    authorization_resolver=f.authorize,
-                    lock_backend_factory=f.lock_backend_factory,
-                    handler=handler,
-                    audit_writer=audit_writer,
-                    command_name=name,
+        original_lock_resolvers = {}
+
+        def project_anchor_only_lock_plan(_payload, _actor, project_id):
+            return LockPlan.build([project_id], {})
+
+        try:
+            for name in sorted(command_names):
+                definition = f.unified_application.command_registry.get(name)
+                original_lock_resolvers[name] = definition.lock_plan_resolver
+                object.__setattr__(
+                    definition, "lock_plan_resolver", project_anchor_only_lock_plan,
                 )
-            self.assertEqual(raised.exception.code, "FORBIDDEN", name)
-            handler.assert_not_called()
-            audit_writer.assert_not_called()
+                request = CommandRequest(
+                    command_name=name,
+                    project_id=f.contribution_other_project,
+                    payload={},
+                )
+                with self.assertRaises(CommandError, msg=name) as raised:
+                    f.unified_application.command_endpoint.handle(
+                        request, ActorContext(catalog_fixture.ACTOR_ID),
+                    )
+                self.assertEqual(raised.exception.code, "FORBIDDEN", name)
+        finally:
+            for name, resolver in original_lock_resolvers.items():
+                definition = f.unified_application.command_registry.get(name)
+                object.__setattr__(definition, "lock_plan_resolver", resolver)
+
+        for name, spy in spies.items():
+            spy.assert_not_called()
 
         for name in sorted(query_names):
             request = QueryRequest(
