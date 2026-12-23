@@ -312,6 +312,41 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             (self.version,),
         ).fetchone()[0], 1)
 
+    def test_repayment_allocations_follow_stable_agreement_obligation_order(self):
+        second_obligation = uid(153)
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=self.obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="300.00",
+        ))
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=second_obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="700.00",
+        ))
+        event_id = uid(154)
+        self.run_uow(lambda r: r.record_income_event(
+            event_id=event_id, project_id=self.project, currency="TST",
+            income_amount="600.00", eligible_expenses="100.00",
+            occurred_at=self.now, source_reference="ORDERED-ALLOCATIONS",
+            actor_user_id=self.founder_user,
+        ))
+        with self.assertRaises(CommandError):
+            self.run_uow(lambda r: r.allocate_income_event(
+                allocation_id=uid(155), event_id=event_id,
+                obligation_id=second_obligation, rate="0.50",
+            ))
+        first = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(156), event_id=event_id,
+            obligation_id=self.obligation, rate="0.50",
+        ))
+        second = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(157), event_id=event_id,
+            obligation_id=second_obligation, rate="0.50",
+        ))
+        self.assertEqual(first.amount, Decimal("300.00"))
+        self.assertEqual(second.amount, Decimal("200.00"))
+
     def test_income_event_keeps_the_rate_snapshot_after_project_policy_change(self):
         self.run_uow(lambda r: r.create_obligation(
             obligation_id=self.obligation, project_id=self.project,

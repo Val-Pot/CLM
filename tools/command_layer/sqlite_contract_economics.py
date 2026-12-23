@@ -110,6 +110,35 @@ class SQLiteContractEconomicsRepository:
             raise CommandError("NOT_FOUND", "income event or obligation was not found")
         if event_row[0] != obligation_row[0]:
             raise CommandError("DOMAIN_INVARIANT", "income event and obligation belong to different projects")
+        ordered_rows = self._uow.execute(
+            """SELECT o.obligation_id,o.principal,o.paid
+               FROM compensation_obligations o
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements a ON a.agreement_id=v.agreement_id
+               WHERE o.project_id=? AND o.currency=?
+               ORDER BY a.agreement_id,v.version_no,o.obligation_id""",
+            (event_row[0], event_row[1]),
+        ).fetchall()
+        current_index = next(
+            (index for index, row in enumerate(ordered_rows) if row[0] == obligation_id),
+            None,
+        )
+        if current_index is None:
+            raise CommandError("NOT_FOUND", "obligation was not found in the income event project and currency")
+        for earlier in ordered_rows[:current_index]:
+            reserved_rows = self._uow.execute(
+                """SELECT a.amount FROM repayment_allocations a
+                   LEFT JOIN settlements s ON s.allocation_id=a.allocation_id
+                   WHERE a.obligation_id=? AND (s.settlement_id IS NULL OR s.status='PENDING')""",
+                (earlier[0],),
+            ).fetchall()
+            reserved_earlier = sum((money(row[0]) for row in reserved_rows), Decimal("0.00"))
+            available_earlier = money(earlier[1]) - money(earlier[2]) - reserved_earlier
+            if available_earlier > 0:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "repayment allocations must follow the deterministic Agreement and obligation order",
+                )
         try:
             event = ProjectIncomeEvent(event_id.hex(), event_row[0].hex(), event_row[1],
                                        money(event_row[2]), money(event_row[3]))
