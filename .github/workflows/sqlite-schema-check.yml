@@ -6,7 +6,7 @@ name: SQLite schema validation
 
 on:
   push:
-    branches: [physical/mysql-design, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle]
+    branches: [physical/mysql-design, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource]
     paths:
       - 'db/sqlite/schema.sql'
       - 'tests/sqlite_semantic_smoke.py'

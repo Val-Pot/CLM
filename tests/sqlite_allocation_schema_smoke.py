@@ -12,12 +12,17 @@ tables = {
     )
 }
 if len(tables) != 97:
-    raise SystemExit(f"expected 97 SQLite tables including the 10 labor-compensation lifecycle tables, onboarding Candidate, Case, event and handoff tables, external identity mappings, ContributionInput rule assignment, ProjectDecision response/idempotency, canonical contract-economics, project repayment policy snapshots, contract-work Reviewer and Consultant assignment tables, got {len(tables)}")
+    raise SystemExit(f"expected 97 SQLite tables including the 10 labor-compensation lifecycle tables and 5 group/type/source-evidence tables, onboarding Candidate, Case, event and handoff tables, external identity mappings, ContributionInput rule assignment, ProjectDecision response/idempotency, canonical contract-economics, project repayment policy snapshots, contract-work Reviewer and Consultant assignment tables, got {len(tables)}")
 
 def columns(table):
     return {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
 
 required = {
+    "project_work_groups": {"work_group_id","project_id","group_key","display_name","status","created_at","created_by_user_id"},
+    "project_participation_types": {"participation_type_id","project_id","type_key","display_name","status","created_at","created_by_user_id"},
+    "project_work_group_membership_events": {"membership_event_id","project_id","work_group_id","project_participant_id","event_type","occurred_at","recorded_at","recorded_by_user_id"},
+    "project_participation_type_membership_events": {"membership_event_id","project_id","participation_type_id","project_participant_id","event_type","occurred_at","recorded_at","recorded_by_user_id"},
+    "labor_accrual_sources": {"labor_accrual_source_id","project_id","labor_accrual_id","contribution_input_id","measurement_record_id","acceptance_id","accepted_norm_hours","recorded_at"},
     "project_invitations": {
         "invitation_id", "project_id", "token_hash", "target_role_code", "status",
         "expires_at", "created_at", "created_by_user_id", "claimed_at",
