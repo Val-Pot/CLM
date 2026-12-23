@@ -143,11 +143,40 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                     SQLiteLaborCompensationRepository._amount(value)
         self.assertEqual(str(SQLiteLaborCompensationRepository._amount("1.25")),"1.25")
 
+    def test_project_group_scope_requires_membership_at_cash_receipt_time(self):
+        agreement_id,version_id,group_id,scope_id=uid(150),uid(151),uid(152),uid(153)
+        with SQLiteUnitOfWork(self.db) as uow:
+            repo=SQLiteDomainRepositoryBundleFactory().for_write(uow).labor_compensation
+            uow.execute("INSERT INTO agreements(agreement_id,project_id,agreement_type,status,created_at,created_by_user_id) VALUES(?,?,'GENERAL','ACTIVE',?,?)",(agreement_id,self.project,NOW,self.user))
+            uow.execute("INSERT INTO agreement_versions(agreement_version_id,agreement_id,version_no,status,valid_from,raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id) VALUES(?,?,1,'PUBLISHED','2026-01-01','agreed','{}',?,?)",(version_id,agreement_id,NOW,self.user))
+            repo.apply("labor_compensation.work_group.create",self.project,self.user,{"work_group_id":group_id,"group_key":"engineering","display_name":"Engineering"},lambda:uid(154),NOW)
+            repo.apply("labor_compensation.terms.configure",self.project,self.user,{"compensation_scope_id":scope_id,"agreement_version_id":version_id,"scope_type":"WORK_GROUP","scope_key":"engineering","project_participant_id":None,"currency":"USD","hourly_rate":"10.00","risk_coefficient":"1","cash_base_percent":"100"},lambda:uid(155),NOW)
+            repo.apply("labor_compensation.cash.record",self.project,self.user,{"cash_contribution_id":uid(156),"project_participant_id":self.participant,"currency":"USD","amount":"10.00","received_at":NOW,"source_reference":"group-cash-before-membership"},lambda:uid(157),NOW)
+            with self.assertRaises(CommandError):
+                repo.apply("labor_compensation.cash.allocate",self.project,self.user,{"cash_base_allocation_id":uid(158),"cash_contribution_id":uid(156),"compensation_scope_id":scope_id,"amount":"10.00","allocated_at":NOW},lambda:uid(159),NOW)
+            joined="2026-12-20T09:01:00.000000Z"
+            repo.apply("labor_compensation.work_group.member.join",self.project,self.user,{"membership_event_id":uid(160),"work_group_id":group_id,"project_participant_id":self.participant,"occurred_at":joined},lambda:uid(161),NOW)
+            repo.apply("labor_compensation.cash.record",self.project,self.user,{"cash_contribution_id":uid(162),"project_participant_id":self.participant,"currency":"USD","amount":"10.00","received_at":"2026-12-20T09:02:00.000000Z","source_reference":"group-cash-after-membership"},lambda:uid(163),NOW)
+            repo.apply("labor_compensation.cash.allocate",self.project,self.user,{"cash_base_allocation_id":uid(164),"cash_contribution_id":uid(162),"compensation_scope_id":scope_id,"amount":"10.00","allocated_at":"2026-12-20T09:03:00.000000Z"},lambda:uid(165),NOW)
+            repo.apply("labor_compensation.work_group.member.leave",self.project,self.user,{"membership_event_id":uid(166),"work_group_id":group_id,"project_participant_id":self.participant,"occurred_at":"2026-12-20T09:04:00.000000Z"},lambda:uid(167),NOW)
+            repo.apply("labor_compensation.cash.record",self.project,self.user,{"cash_contribution_id":uid(168),"project_participant_id":self.participant,"currency":"USD","amount":"10.00","received_at":"2026-12-20T09:05:00.000000Z","source_reference":"group-cash-after-leave"},lambda:uid(169),NOW)
+            with self.assertRaises(CommandError):
+                repo.apply("labor_compensation.cash.allocate",self.project,self.user,{"cash_base_allocation_id":uid(170),"cash_contribution_id":uid(168),"compensation_scope_id":scope_id,"amount":"10.00","allocated_at":"2026-12-20T09:06:00.000000Z"},lambda:uid(171),NOW)
+            type_id, type_scope_id = uid(172), uid(173)
+            repo.apply("labor_compensation.participation_type.create",self.project,self.user,{"participation_type_id":type_id,"type_key":"founding","display_name":"Founding participant"},lambda:uid(174),NOW)
+            repo.apply("labor_compensation.participation_type.member.join",self.project,self.user,{"membership_event_id":uid(175),"participation_type_id":type_id,"project_participant_id":self.participant,"occurred_at":"2026-12-20T09:07:00.000000Z"},lambda:uid(176),NOW)
+            repo.apply("labor_compensation.terms.configure",self.project,self.user,{"compensation_scope_id":type_scope_id,"agreement_version_id":version_id,"scope_type":"PARTICIPATION_TYPE","scope_key":"founding","project_participant_id":None,"currency":"USD","hourly_rate":"10.00","risk_coefficient":"1","cash_base_percent":"100"},lambda:uid(177),NOW)
+            repo.apply("labor_compensation.cash.record",self.project,self.user,{"cash_contribution_id":uid(178),"project_participant_id":self.participant,"currency":"USD","amount":"10.00","received_at":"2026-12-20T09:08:00.000000Z","source_reference":"type-cash-after-membership"},lambda:uid(179),NOW)
+            repo.apply("labor_compensation.cash.allocate",self.project,self.user,{"cash_base_allocation_id":uid(180),"cash_contribution_id":uid(178),"compensation_scope_id":type_scope_id,"amount":"10.00","allocated_at":"2026-12-20T09:09:00.000000Z"},lambda:uid(181),NOW)
+            uow._commit()
+
     def test_labor_compensation_accrual_fifo_payout_cancellation_and_reinvestment(self):
         agreement_id,version_id,rule_id=uid(100),uid(101),uid(102)
         method_id,method_version_id=uid(103),uid(104)
         input_id,contribution_id,source_id=uid(105),uid(106),uid(107)
         measurement_id,acceptance_id=uid(108),uid(109)
+        input_id_b,source_id_b,measurement_id_b,acceptance_id_b=uid(139),uid(140),uid(141),uid(142)
+        source_row_ids=iter((uid(143),uid(144)))
         scope_id,cash_id,allocation_id=uid(110),uid(111),uid(112)
         accrual_id,request_a,request_b=uid(113),uid(114),uid(115)
         with SQLiteUnitOfWork(self.db) as uow:
@@ -186,6 +215,13 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                 (input_id,self.project,self.participant,rule_id,self.type_id,NOW,self.user),
             )
             uow.execute(
+                """INSERT INTO contribution_inputs(contribution_input_id,project_id,project_participant_id,
+                   agreement_contribution_rule_id,contribution_type_id,input_kind,description,occurred_at,submitted_at,
+                   submitted_by_user_id,status,parameters_json)
+                   VALUES(?,?,?,?,?,'WORK_RESULT','second accepted work',NULL,?,?,'SUBMITTED','{}')""",
+                (input_id_b,self.project,self.participant,rule_id,self.type_id,NOW,self.user),
+            )
+            uow.execute(
                 """INSERT INTO contributions(contribution_id,project_id,project_participant_id,contribution_type_id,
                    recognized_at,status,created_at,supersedes_contribution_id)
                    VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
@@ -198,6 +234,12 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                 (source_id,contribution_id,input_id),
             )
             uow.execute(
+                """INSERT INTO contribution_sources(contribution_source_id,contribution_id,contribution_input_id,
+                   contribution_input_value_id,allocated_value,unit,source_role,shared_result_allocation_line_id)
+                   VALUES(?,?,?,NULL,NULL,NULL,'SECONDARY',NULL)""",
+                (source_id_b,contribution_id,input_id_b),
+            )
+            uow.execute(
                 """INSERT INTO measurement_records(measurement_record_id,project_id,contribution_input_id,
                    method_version_id,measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
                    supersedes_measurement_record_id)
@@ -205,10 +247,23 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                 (measurement_id,self.project,input_id,method_version_id,"10.0",NOW,NOW,self.user),
             )
             uow.execute(
+                """INSERT INTO measurement_records(measurement_record_id,project_id,contribution_input_id,
+                   method_version_id,measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+                   supersedes_measurement_record_id)
+                   VALUES(?,?,?,?,?,'NORM_HOUR',?,?,'CURRENT',?,NULL)""",
+                (measurement_id_b,self.project,input_id_b,method_version_id,"5.0",NOW,NOW,self.user),
+            )
+            uow.execute(
                 """INSERT INTO acceptances(acceptance_id,contribution_input_id,decision,record_status,
                    decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
                    VALUES(?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",
                 (acceptance_id,input_id,self.participant,self.user,NOW),
+            )
+            uow.execute(
+                """INSERT INTO acceptances(acceptance_id,contribution_input_id,decision,record_status,
+                   decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
+                   VALUES(?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",
+                (acceptance_id_b,input_id_b,self.participant,self.user,NOW),
             )
             repo.apply("labor_compensation.terms.configure",self.project,self.user,{
                 "compensation_scope_id":scope_id,"agreement_version_id":version_id,
@@ -218,30 +273,21 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             },lambda:uid(116),NOW)
             repo.apply("labor_compensation.cash.record",self.project,self.user,{
                 "cash_contribution_id":cash_id,"project_participant_id":self.participant,
-                "currency":"USD","amount":"200.00","received_at":NOW,"source_reference":"cash-e2e-001",
+                "currency":"USD","amount":"300.00","received_at":NOW,"source_reference":"cash-e2e-001",
             },lambda:uid(117),NOW)
             repo.apply("labor_compensation.cash.allocate",self.project,self.user,{
                 "cash_base_allocation_id":allocation_id,"cash_contribution_id":cash_id,
-                "compensation_scope_id":scope_id,"amount":"200.00","allocated_at":NOW,
+                "compensation_scope_id":scope_id,"amount":"300.00","allocated_at":NOW,
             },lambda:uid(118),NOW)
             accrued=repo.apply("labor_compensation.labor.accrue",self.project,self.user,{
                 "labor_accrual_id":accrual_id,"contribution_id":contribution_id,
                 "compensation_scope_id":scope_id,
-            },lambda:uid(119),NOW)
+            },lambda:next(source_row_ids),NOW)
             self.assertEqual(accrued["object_id"],accrual_id)
             row=uow.execute("SELECT accepted_norm_hours,amount FROM labor_accruals WHERE labor_accrual_id=?",(accrual_id,)).fetchone()
-            self.assertEqual(row,("10.0","200.00"))
-            uow.execute(
-                """INSERT INTO contribution_sources(contribution_source_id,contribution_id,contribution_input_id,
-                   contribution_input_value_id,allocated_value,unit,source_role,shared_result_allocation_line_id)
-                   VALUES(?,?,?,NULL,NULL,NULL,'SECONDARY',NULL)""",
-                (uid(136),contribution_id,input_id),
-            )
-            with self.assertRaises(CommandError):
-                repo.apply("labor_compensation.labor.accrue",self.project,self.user,{
-                    "labor_accrual_id":uid(137),"contribution_id":contribution_id,
-                    "compensation_scope_id":scope_id,
-                },lambda:uid(138),NOW)
+            self.assertEqual(row,("15.0","300.00"))
+            source_evidence=uow.execute("SELECT contribution_input_id,accepted_norm_hours FROM labor_accrual_sources WHERE labor_accrual_id=? ORDER BY contribution_input_id",(accrual_id,)).fetchall()
+            self.assertEqual(source_evidence,[(input_id,"10.0"),(input_id_b,"5.0")])
             repo.apply("labor_compensation.payout.request",self.project,self.user,{
                 "payout_request_id":request_a,"labor_accrual_id":accrual_id,"amount":"100.00",
             },lambda:uid(120),NOW)
@@ -280,7 +326,7 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
                     "amount":"0.01","decision_reference":"decision-reinvest-002",
                 },lambda:uid(135),NOW)
             summary=repo.summary(self.project,self.participant,"USD")
-            self.assertEqual(summary,((self.participant,"USD","200.00","160.00","0.00","40.00","200.00","0"),))
+            self.assertEqual(summary,((self.participant,"USD","300.00","160.00","0.00","40.00","300.00","100.00"),))
             uow._commit()
 
     def test_labor_compensation_schema_enforces_append_only_facts(self):
@@ -295,6 +341,12 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             "trg_compensation_payout_executions_immutable_update",
             "trg_compensation_payout_cancellations_immutable_update",
             "trg_compensation_reinvestments_immutable_update",
+            "trg_project_work_group_membership_events_no_update",
+            "trg_project_work_group_membership_events_no_delete",
+            "trg_project_participation_type_membership_events_no_update",
+            "trg_project_participation_type_membership_events_no_delete",
+            "trg_labor_accrual_sources_no_update",
+            "trg_labor_accrual_sources_no_delete",
         }
         found={row[0] for row in self.db.execute(
             "SELECT name FROM sqlite_master WHERE type='trigger'"
