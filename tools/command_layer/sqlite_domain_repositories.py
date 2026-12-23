@@ -1902,7 +1902,8 @@ class SQLiteLaborCompensationRepository(_WriteBase):
                 accrual_capacity=participant_accrued-participant_paid-participant_reinvested-participant_reserved
                 cash_capacity=participant_limit-participant_paid-participant_reserved
                 available+=max(Decimal("0"),min(accrual_capacity,cash_capacity))
-            result.append((participant,code,str(accruals),str(paid),str(reserved),str(reinvested),str(cash_limit),str(available)))
+            money_text=lambda value: format(value.quantize(Decimal("0.01")),"f")
+            result.append((participant,code,money_text(accruals),money_text(paid),money_text(reserved),money_text(reinvested),money_text(cash_limit),money_text(available)))
         return tuple(result)
 
 class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
@@ -3100,7 +3101,8 @@ class SQLiteReadLaborCompensationRepository(_ReadBase):
                 accrual_capacity=participant_accrued-participant_paid-participant_reinvested-participant_reserved
                 cash_capacity=participant_limit-participant_paid-participant_reserved
                 available+=max(Decimal("0"),min(accrual_capacity,cash_capacity))
-            result.append((participant,code,str(accruals),str(paid),str(reserved),str(reinvested),str(cash_limit),str(available)))
+            money_text=lambda value: format(value.quantize(Decimal("0.01")),"f")
+            result.append((participant,code,money_text(accruals),money_text(paid),money_text(reserved),money_text(reinvested),money_text(cash_limit),money_text(available)))
         return tuple(result)
 
 
