@@ -15,7 +15,7 @@ The correct next implementation is not to connect a UI or MCP directly to the cu
 |---|---|---|---|
 | Domain/application Core | `core.py`, authorization guard, command pipeline, lock-plan coordinator, registries and endpoints | CI reference implemented | Production transaction and lock adapters; domain-level repository ports; production composition |
 | Query Core | `query.py`, independent access guard, read-only repository capability and query registry | CI reference implemented | Production read-only connection principal, domain read repositories and approved public DTOs |
-| Application composition | Generic `application.py` plus Contribution lifecycle, Agreement draft and ProjectDecision builders | Three SQLite CI compositions; 24 operations | One production composition root, typed runtime configuration, lifecycle and startup validation |
+| Application composition | Generic application builder plus Contribution lifecycle, Agreement draft, ProjectDecision, Project process profile and Labor Compensation components | Four catalogued MCP-facing CI application surfaces; 44 operations (43 client-callable tools) | One production composition root, typed runtime configuration, lifecycle and startup validation |
 | Persistence contracts | `persistence.py`: UnitOfWorkFactory, UnitOfWork, ReadOnlySessionFactory, ReadOnlySession | Persistence-neutral at interface level | Current UnitOfWork still exposes arbitrary SQL execution; define domain repository interfaces and production adapter semantics |
 | SQLite persistence | `sqlite_adapters.py` | CI adapter only | No production adapter is inferred from it |
 | MySQL persistence | Read-only metadata inventory helper exists | No application adapter | MySQL UnitOfWork, read-only session, row mapping, error translation, grants and concurrency tests are not part of this stage |
@@ -199,7 +199,7 @@ This order does not select a runtime language, provider, topology, messaging ven
 | File-storage provider | Not selected |
 | Outbox/notification provider | Not selected |
 | Frontend framework | Not selected |
-| Full MVP command catalogue | Not implemented by the 24-operation CI inventory |
+| Full MVP command catalogue | Not implemented by the 44-operation CI inventory |
 
 ## 9. Acceptance result
 

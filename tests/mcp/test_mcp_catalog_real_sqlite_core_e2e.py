@@ -1,6 +1,6 @@
 """MCP-to-real-SQLite Core integration for the fixed 43-tool catalogue (44 CI operations, excluding the server-created Evidence upload registration capability).
 
-The three application surfaces are composed from their real builders and backed
+The four catalogued MCP application surfaces are composed from their real builders; the unified Core fixture also includes the Project process-profile component. All are backed
 by file-backed SQLite databases. No fake CommandEndpoint/QueryEndpoint is used.
 """
 from contextlib import asynccontextmanager

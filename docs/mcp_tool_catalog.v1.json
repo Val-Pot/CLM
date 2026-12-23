@@ -539,7 +539,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 13 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler coverage for the original 14 client-callable commands and 13 queries is present; the 15 labor-compensation commands and summary have separate success-path E2E coverage, while their exhaustive negative matrix remains open; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
@@ -558,7 +558,7 @@
       "blockers": [
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
-        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 13 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
+        "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler coverage for the original 14 client-callable commands and 13 queries is present; the 15 labor-compensation commands and summary have separate success-path E2E coverage, while their exhaustive negative matrix remains open; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     },
