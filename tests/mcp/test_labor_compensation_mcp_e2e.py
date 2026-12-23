@@ -238,9 +238,18 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
              (uid(14032), input_c, self.fixture.founder_pp, self.fixture.founder_user, NOW),
              (uid(14033), input_d, self.fixture.founder_pp, self.fixture.founder_user, NOW)),
         )
+        foreign_project_id, foreign_participant_id, foreign_cash_id = uid(14050), uid(14051), uid(14052)
+        db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+                   (foreign_project_id, self.fixture.workspace, "Foreign project", NOW))
+        db.execute("""INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at,left_at)
+                   VALUES(?,?,?,'ACTIVE',?,NULL)""",(foreign_participant_id,foreign_project_id,self.fixture.executor_two_user,NOW))
+        db.execute("""INSERT INTO cash_contributions(cash_contribution_id,project_id,project_participant_id,currency,amount,received_at,source_reference,recorded_at,recorded_by_user_id)
+                   VALUES(?,?,?,'USD','500.00',?,'foreign-project-cash',?,?)""",
+                   (foreign_cash_id,foreign_project_id,foreign_participant_id,NOW,NOW,self.fixture.founder_user))
         db.commit()
         self.contribution_id = contribution_id
         self.contribution_two_id = contribution_two_id
+        self.foreign_cash_id = foreign_cash_id
 
     async def test_full_labor_compensation_cycle_through_authenticated_mcp_and_sqlite(self):
         project = uuid_text(self.fixture.project)
@@ -318,6 +327,21 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                         "membership_event_id": uuid_text(uid(15013)), "participation_type_id": type_id,
                         "project_participant_id": participant, "occurred_at": "2026-12-20T09:04:00.000000Z",
                     })
+                    invalid_share_sum = await founder.call_tool("clm.labor_compensation.terms.configure", {
+                        "project_id": project,
+                        "payload": {
+                            "compensation_scope_id": uuid_text(uid(15022)),
+                            "agreement_version_id": uuid_text(self.fixture.version),
+                            "scope_type": "WORK_GROUP", "scope_key": "engineering",
+                            "project_participant_id": None, "currency": "USD",
+                            "hourly_rate": "20.00", "risk_coefficient": "1", "cash_base_percent": "100",
+                            "participant_shares": [
+                                {"project_participant_id": participant, "share_percent": "60"},
+                                {"project_participant_id": participant_two, "share_percent": "39"},
+                            ],
+                        },
+                    })
+                    self.assertTrue(invalid_share_sum.is_error, "collective shares must sum to exactly 100 percent")
                     await call(founder, "labor_compensation.terms.configure", {
                         "compensation_scope_id": scope_id,
                         "agreement_version_id": uuid_text(self.fixture.version),
@@ -334,6 +358,15 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                         "currency": "USD", "amount": "300.00", "received_at": NOW,
                         "source_reference": "cash-contribution-e2e",
                     })
+                    foreign_object_attempt = await founder.call_tool("clm.labor_compensation.cash.allocate", {
+                        "project_id": project,
+                        "payload": {
+                            "cash_base_allocation_id": uuid_text(uid(15023)),
+                            "cash_contribution_id": uuid_text(self.foreign_cash_id),
+                            "compensation_scope_id": scope_id, "amount": "1.00", "allocated_at": NOW,
+                        },
+                    })
+                    self.assertTrue(foreign_object_attempt.is_error, "an object from another Project must not be allocatable")
                     await call(founder, "labor_compensation.cash.allocate", {
                         "cash_base_allocation_id": allocation_id, "cash_contribution_id": cash_id,
                         "compensation_scope_id": scope_id, "amount": "300.00", "allocated_at": NOW,

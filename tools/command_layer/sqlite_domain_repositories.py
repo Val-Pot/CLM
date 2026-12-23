@@ -1668,6 +1668,11 @@ class SQLiteLaborCompensationRepository(_WriteBase):
                     if not self._membership_active(project_id,p["scope_type"],p["scope_key"],share_participant,now): raise CommandError("DOMAIN_INVARIANT","every share owner must be an active member of the compensation scope when terms are configured")
                     seen_participants.add(share_participant); share_total+=share
                     normalized_shares.append((share_participant,str(share)))
+                idcol="work_group_id" if p["scope_type"]=="WORK_GROUP" else "participation_type_id"
+                event_table="project_work_group_membership_events" if p["scope_type"]=="WORK_GROUP" else "project_participation_type_membership_events"
+                member_rows=self._all(f"SELECT DISTINCT e.project_participant_id FROM {event_table} e JOIN {table} c ON c.{idcol}=e.{idcol} WHERE e.project_id=? AND c.{keycol}=?",(project_id,p["scope_key"]))
+                active_members={member_id for (member_id,) in member_rows if self._membership_active(project_id,p["scope_type"],p["scope_key"],member_id,now)}
+                if active_members != seen_participants: raise CommandError("DOMAIN_INVARIANT","participant shares must cover every active member of the collective compensation scope exactly once")
                 if share_total != Decimal("100"): raise CommandError("DOMAIN_INVARIANT","participant shares must sum to exactly 100 percent")
             self._write("""INSERT INTO compensation_scope_terms(compensation_scope_id,project_id,agreement_version_id,scope_type,scope_key,project_participant_id,currency,hourly_rate,risk_coefficient,cash_base_percent,created_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (sid,project_id,aid,p["scope_type"],p["scope_key"],participant,currency,str(rate),str(risk),str(percent),now,actor_user_id))
