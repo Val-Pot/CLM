@@ -1,4 +1,4 @@
-# CLM — CI candidate DTO contracts for 24 catalogued MCP operations
+# CLM — CI candidate DTO contracts for the fixed MCP operation catalogue
 
 **Date:** 2026-12-21  
 **Branch:** `sqlite/mcp-24-business-tool-contracts`  
@@ -124,3 +124,17 @@ Tests:
 - `docs/mcp_operation_inventory.json` records the distinction between adapter-level fixture coverage and real SQLite Core integration; it does not claim production exposure or exhaustive MCP-to-Core security coverage.
 
 The adapter is not a production runtime. The catalogue remains `approved=0`, `blocked=24`, with an empty production allow-list.
+
+
+## 7. Labor Compensation Lifecycle DTO and MCP integration
+
+The catalogue includes 17 additional CI-only operation contracts: 16 commands and one summary query. Each command has a strict operation-specific input DTO and bounded mutation result DTO. The summary query has explicit optional participant/currency filters and a bounded summary result.
+
+- UUIDv7 identifiers are converted to binary Core identifiers by the fixed catalog adapter.
+- Monetary and coefficient values are decimal strings; binary floating-point inputs are not accepted.
+- Effective timestamps use canonical UTC with six fractional digits and are calendar-validated.
+- Refund allocations are bounded nested DTOs.
+- Own-participant commands remain subject to Core own-subject-only guards; the summary query enforces own-participant visibility unless the actor is a Project Founder.
+- The official MCP SDK E2E traverses authenticated identity mapping, the fixed catalog, Command/Query endpoints and SQLite repositories for the complete labor compensation cycle.
+
+The 17 operations remain blocked from production exposure. The economic ACL extension is candidate-only, and the production MCP allow-list remains empty.
