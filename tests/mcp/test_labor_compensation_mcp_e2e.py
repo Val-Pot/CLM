@@ -159,7 +159,7 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
         agreement_id, version_id = self.fixture.agreement, self.fixture.version
         rule_id, method_id, method_version_id = uid(14000), uid(14001), uid(14002)
         contribution_id = uid(14003)
-        input_a, input_b = self.fixture.inputs
+        input_a, input_b = uid(14040), uid(14041)
         db.execute(
             """INSERT INTO agreements(agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
                VALUES(?,?,'GENERAL','ACTIVE',?,?)""",
@@ -187,8 +187,14 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
             (rule_id, version_id, self.fixture.contribution_type, method_version_id),
         )
         db.executemany(
-            "UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
-            ((rule_id, input_a), (rule_id, input_b)),
+            """INSERT INTO contribution_inputs(contribution_input_id,project_id,project_participant_id,
+               agreement_contribution_rule_id,contribution_type_id,input_kind,description,occurred_at,submitted_at,
+               submitted_by_user_id,status,parameters_json)
+               VALUES(?,?,?,?,?,'WORK_RESULT',?,NULL,?,?,'SUBMITTED','{}')""",
+            ((input_a, self.fixture.project, self.fixture.executor_pp, rule_id,
+              self.fixture.contribution_type, "MCP labor source A", NOW, self.fixture.executor_user),
+             (input_b, self.fixture.project, self.fixture.executor_pp, rule_id,
+              self.fixture.contribution_type, "MCP labor source B", NOW, self.fixture.executor_user)),
         )
         db.execute(
             """INSERT INTO contributions(contribution_id,project_id,project_participant_id,contribution_type_id,
