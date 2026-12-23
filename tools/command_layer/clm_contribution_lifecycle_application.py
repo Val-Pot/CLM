@@ -76,6 +76,42 @@ BALANCE_PROJECT_QUERY = "ledger.balance_project"
 RULE_ASSIGN = "contribution_input.assign_rule"
 MEASUREMENT_RECORD = "measurement.record"
 REVIEW_PROCESS_QUERY = "contribution_input.review_process"
+EVIDENCE_INPUT_QUERY = "evidence.list_for_input"
+EVIDENCE_MEASUREMENT_QUERY = "evidence.list_for_measurement"
+
+
+def _read_evidence_item(row):
+    return {
+        "id": row[1].hex(), "evidence_type": row[2], "filename": row[3],
+        "mime_type": row[4], "size_bytes": row[5], "description": row[6],
+        "created_at": row[7],
+    }
+
+
+def _evidence_input_query(query_access):
+    def read(repo, actor, project_id, filters):
+        if not isinstance(filters, Mapping) or set(filters) != {"contribution_input_id"}:
+            raise CommandError("INVALID_REQUEST", "contribution_input_id is required")
+        input_id = _required_id(filters, "contribution_input_id")
+        if repo.contribution_inputs.get_input_in_project(project_id, input_id) is None:
+            raise CommandError("NOT_FOUND", "ContributionInput was not found in this Project")
+        rows = repo.evidence.list_evidence_for_input(project_id, (input_id,))
+        return {"items": tuple(_read_evidence_item(row) for row in rows)}
+    return QueryDefinition(EVIDENCE_INPUT_QUERY, query_access("evidence.view"), read)
+
+
+def _evidence_measurement_query(query_access):
+    def read(repo, actor, project_id, filters):
+        if not isinstance(filters, Mapping) or set(filters) != {"measurement_record_id"}:
+            raise CommandError("INVALID_REQUEST", "measurement_record_id is required")
+        measurement_id = _required_id(filters, "measurement_record_id")
+        if repo.measurements.get_measurement_in_project(project_id, measurement_id) is None:
+            raise CommandError("NOT_FOUND", "MeasurementRecord was not found in this Project")
+        rows = repo.evidence.list_evidence_for_measurement(project_id, measurement_id)
+        return {"items": tuple(_read_evidence_item(row) for row in rows)}
+    return QueryDefinition(EVIDENCE_MEASUREMENT_QUERY, query_access("evidence.view"), read)
+
+
 
 
 def _required_id(payload, field):
@@ -292,6 +328,8 @@ def build_clm_contribution_lifecycle_ci_application(
         base.query_registry.get(PROJECT_QUERY),
         QueryDefinition(REVIEW_QUERY, query_access("contribution.review.view"), read_project_review_records),
         QueryDefinition(REVIEW_PROCESS_QUERY, query_access("contribution.review.view"), read_contribution_input_review_process),
+        _evidence_input_query(query_access),
+        _evidence_measurement_query(query_access),
         QueryDefinition(MEASUREMENT_QUERY, query_access("measurement.view"), read_project_measurements),
         QueryDefinition(CONTRIBUTION_QUERY, query_access("contribution.review.view"), read_project_contributions),
         QueryDefinition(LEDGER_OWN_QUERY, query_access("ledger.view_own"), read_own_ledger_entries),
