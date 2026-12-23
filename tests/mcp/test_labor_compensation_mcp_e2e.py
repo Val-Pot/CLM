@@ -730,6 +730,13 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                     "labor_accrual_id": uuid_text(foreign_accrual),
                     "amount": "1.00", "decision_reference": "foreign-accrual",
                 })
+                summary_result = await executor.call_tool("clm.labor_compensation.summary", {
+                    "project_id": project,
+                    "filters": {"participant_id": uuid_text(foreign_participant), "currency": "USD"},
+                })
+                self.assertFalse(summary_result.is_error, str(summary_result.content))
+                self.assertEqual(summary_result.structured_content["items"], [],
+                                 "Project-A summary must not expose a Project-B participant")
 
         after = {
             table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
