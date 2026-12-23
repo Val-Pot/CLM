@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repository": "Val-Pot/CLM",
-  "branch": "implementation/labor-compensation-mcp-e2e",
+  "branch": "implementation/clm-74-compensation-share-integrity",
   "scope": "sqlite_ci_reference_catalog_design",
   "policy": {
     "default_exposure": "deny",

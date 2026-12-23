@@ -33,7 +33,7 @@ def uuid_text(value):
 
 class LaborVerifier:
     def verify(self, token):
-        if token not in {"founder", "executor"}:
+        if token not in {"founder", "executor", "executor_two"}:
             return None
         return VerifiedPrincipal(
             VerifiedExternalIdentity("https://labor-ci.example", token),
@@ -42,8 +42,8 @@ class LaborVerifier:
 
 
 class LaborIdentityResolver:
-    def __init__(self, founder_user, executor_user):
-        self.users = {"founder": founder_user, "executor": executor_user}
+    def __init__(self, founder_user, executor_user, executor_two_user):
+        self.users = {"founder": founder_user, "executor": executor_user, "executor_two": executor_two_user}
 
     def resolve(self, identity):
         user_id = self.users.get(identity.subject)
@@ -96,6 +96,7 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
         }
         self.fixture.grants[self.fixture.founder_user].update(founder_permissions)
         self.fixture.grants[self.fixture.executor_user].update(executor_permissions)
+        self.fixture.grants[self.fixture.executor_two_user].update(executor_permissions)
 
         def query_access(actor, project_id, _query_name):
             row = self.fixture.db.execute(
@@ -147,7 +148,7 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
             applications=applications,
             token_verifier=LaborVerifier(),
             identity_resolver=LaborIdentityResolver(
-                self.fixture.founder_user, self.fixture.executor_user,
+                self.fixture.founder_user, self.fixture.executor_user, self.fixture.executor_two_user,
             ),
         )
 
@@ -159,7 +160,9 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
         agreement_id, version_id = self.fixture.agreement, self.fixture.version
         rule_id, method_id, method_version_id = uid(14000), uid(14001), uid(14002)
         contribution_id = uid(14003)
+        contribution_two_id = uid(14004)
         input_a, input_b = uid(14040), uid(14041)
+        input_c, input_d = uid(14042), uid(14043)
         db.execute(
             """INSERT INTO agreements(agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
                VALUES(?,?,'GENERAL','ACTIVE',?,?)""",
@@ -194,21 +197,27 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
             ((input_a, self.fixture.project, self.fixture.executor_pp, rule_id,
               self.fixture.contribution_type, "MCP labor source A", NOW, self.fixture.executor_user),
              (input_b, self.fixture.project, self.fixture.executor_pp, rule_id,
-              self.fixture.contribution_type, "MCP labor source B", NOW, self.fixture.executor_user)),
+              self.fixture.contribution_type, "MCP labor source B", NOW, self.fixture.executor_user),
+             (input_c, self.fixture.project, self.fixture.executor_two_pp, rule_id,
+              self.fixture.contribution_type, "MCP second participant source A", NOW, self.fixture.executor_two_user),
+             (input_d, self.fixture.project, self.fixture.executor_two_pp, rule_id,
+              self.fixture.contribution_type, "MCP second participant source B", NOW, self.fixture.executor_two_user)),
         )
-        db.execute(
+        db.executemany(
             """INSERT INTO contributions(contribution_id,project_id,project_participant_id,contribution_type_id,
                recognized_at,status,created_at,supersedes_contribution_id)
                VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
-            (contribution_id, self.fixture.project, self.fixture.executor_pp,
-             self.fixture.contribution_type, NOW, NOW),
+            ((contribution_id, self.fixture.project, self.fixture.executor_pp, self.fixture.contribution_type, NOW, NOW),
+             (contribution_two_id, self.fixture.project, self.fixture.executor_two_pp, self.fixture.contribution_type, NOW, NOW)),
         )
         db.executemany(
             """INSERT INTO contribution_sources(contribution_source_id,contribution_id,contribution_input_id,
                contribution_input_value_id,allocated_value,unit,source_role,shared_result_allocation_line_id)
                VALUES(?,?,?,NULL,NULL,NULL,?,NULL)""",
             ((uid(14010), contribution_id, input_a, "PRIMARY"),
-             (uid(14011), contribution_id, input_b, "SECONDARY")),
+             (uid(14011), contribution_id, input_b, "SECONDARY"),
+             (uid(14012), contribution_two_id, input_c, "PRIMARY"),
+             (uid(14013), contribution_two_id, input_d, "SECONDARY")),
         )
         db.executemany(
             """INSERT INTO measurement_records(measurement_record_id,project_id,contribution_input_id,
@@ -216,21 +225,27 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                supersedes_measurement_record_id)
                VALUES(?,?,?,?,?,'NORM_HOUR',?,?,'CURRENT',?,NULL)""",
             ((uid(14020), self.fixture.project, input_a, method_version_id, "10.0", NOW, NOW, self.fixture.founder_user),
-             (uid(14021), self.fixture.project, input_b, method_version_id, "5.0", NOW, NOW, self.fixture.founder_user)),
+             (uid(14021), self.fixture.project, input_b, method_version_id, "5.0", NOW, NOW, self.fixture.founder_user),
+             (uid(14022), self.fixture.project, input_c, method_version_id, "10.0", NOW, NOW, self.fixture.founder_user),
+             (uid(14023), self.fixture.project, input_d, method_version_id, "5.0", NOW, NOW, self.fixture.founder_user)),
         )
         db.executemany(
             """INSERT INTO acceptances(acceptance_id,contribution_input_id,decision,record_status,
                decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
                VALUES(?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",
             ((uid(14030), input_a, self.fixture.founder_pp, self.fixture.founder_user, NOW),
-             (uid(14031), input_b, self.fixture.founder_pp, self.fixture.founder_user, NOW)),
+             (uid(14031), input_b, self.fixture.founder_pp, self.fixture.founder_user, NOW),
+             (uid(14032), input_c, self.fixture.founder_pp, self.fixture.founder_user, NOW),
+             (uid(14033), input_d, self.fixture.founder_pp, self.fixture.founder_user, NOW)),
         )
         db.commit()
         self.contribution_id = contribution_id
+        self.contribution_two_id = contribution_two_id
 
     async def test_full_labor_compensation_cycle_through_authenticated_mcp_and_sqlite(self):
         project = uuid_text(self.fixture.project)
         participant = uuid_text(self.fixture.executor_pp)
+        participant_two = uuid_text(self.fixture.executor_two_pp)
         scope_id = uuid_text(uid(15000))
         group_id = uuid_text(uid(15001))
         type_id = uuid_text(uid(15002))
@@ -256,13 +271,22 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                         base_url="http://127.0.0.1:8765",
                         headers={"Authorization": "Bearer executor"},
                     )
+                    executor_two_http = httpx2.AsyncClient(
+                        transport=httpx2.ASGITransport(app=self.app),
+                        base_url="http://127.0.0.1:8765",
+                        headers={"Authorization": "Bearer executor_two"},
+                    )
                     stack.push_async_callback(founder_http.aclose)
                     stack.push_async_callback(executor_http.aclose)
+                    stack.push_async_callback(executor_two_http.aclose)
                     founder = await stack.enter_async_context(Client(
                         streamable_http_client("http://127.0.0.1:8765/mcp", http_client=founder_http)
                     ))
                     executor = await stack.enter_async_context(Client(
                         streamable_http_client("http://127.0.0.1:8765/mcp", http_client=executor_http)
+                    ))
+                    executor_two = await stack.enter_async_context(Client(
+                        streamable_http_client("http://127.0.0.1:8765/mcp", http_client=executor_two_http)
                     ))
 
                     async def call(client, operation, payload=None, *, query=False):
@@ -277,11 +301,11 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                     })
                     await call(founder, "labor_compensation.work_group.member.join", {
                         "membership_event_id": uuid_text(uid(15010)), "work_group_id": group_id,
-                        "project_participant_id": participant, "occurred_at": "2026-12-20T09:01:00.000000Z",
+                        "project_participant_id": participant, "occurred_at": "2026-12-20T08:00:00.000000Z",
                     })
-                    await call(founder, "labor_compensation.work_group.member.leave", {
+                    await call(founder, "labor_compensation.work_group.member.join", {
                         "membership_event_id": uuid_text(uid(15011)), "work_group_id": group_id,
-                        "project_participant_id": participant, "occurred_at": "2026-12-20T09:02:00.000000Z",
+                        "project_participant_id": participant_two, "occurred_at": "2026-12-20T08:01:00.000000Z",
                     })
                     await call(founder, "labor_compensation.participation_type.create", {
                         "participation_type_id": type_id, "type_key": "founder", "display_name": "Founder",
@@ -297,9 +321,13 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                     await call(founder, "labor_compensation.terms.configure", {
                         "compensation_scope_id": scope_id,
                         "agreement_version_id": uuid_text(self.fixture.version),
-                        "scope_type": "PARTICIPANT", "scope_key": "participant:" + self.fixture.executor_pp.hex(),
-                        "project_participant_id": participant, "currency": "USD",
+                        "scope_type": "WORK_GROUP", "scope_key": "engineering",
+                        "project_participant_id": None, "currency": "USD",
                         "hourly_rate": "20.00", "risk_coefficient": "1", "cash_base_percent": "100",
+                        "participant_shares": [
+                            {"project_participant_id": participant, "share_percent": "60"},
+                            {"project_participant_id": participant_two, "share_percent": "40"},
+                        ],
                     })
                     await call(executor, "labor_compensation.cash.record", {
                         "cash_contribution_id": cash_id, "project_participant_id": participant,
@@ -320,11 +348,21 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                         "labor_accrual_id": accrual_id, "contribution_id": uuid_text(self.contribution_id),
                         "compensation_scope_id": scope_id,
                     })
+                    accrual_two_id = uuid_text(uid(15018))
+                    await call(founder, "labor_compensation.labor.accrue", {
+                        "labor_accrual_id": accrual_two_id, "contribution_id": uuid_text(self.contribution_two_id),
+                        "compensation_scope_id": scope_id,
+                    })
                     await call(executor, "labor_compensation.payout.request", {
                         "payout_request_id": request_a, "labor_accrual_id": accrual_id, "amount": "100.00",
                     })
-                    await call(executor, "labor_compensation.payout.request", {
-                        "payout_request_id": request_b, "labor_accrual_id": accrual_id, "amount": "100.00",
+                    rejected_over_share = await executor_two.call_tool("clm.labor_compensation.payout.request", {
+                        "project_id": project,
+                        "payload": {"payout_request_id": uuid_text(uid(15019)), "labor_accrual_id": accrual_two_id, "amount": "81.00"},
+                    })
+                    self.assertTrue(rejected_over_share.is_error, "second participant must not reserve beyond the 40% share")
+                    await call(executor_two, "labor_compensation.payout.request", {
+                        "payout_request_id": request_b, "labor_accrual_id": accrual_two_id, "amount": "80.00",
                     })
                     await call(founder, "labor_compensation.payout.execute", {
                         "payout_execution_id": uuid_text(uid(15014)), "payout_request_id": request_a,
@@ -337,7 +375,7 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                     })
                     await call(founder, "labor_compensation.payout.execute", {
                         "payout_execution_id": uuid_text(uid(15016)), "payout_request_id": request_b,
-                        "amount": "100.00", "currency": "USD", "executed_at": NOW,
+                        "amount": "80.00", "currency": "USD", "executed_at": NOW,
                         "evidence_reference": "bank-transfer-002",
                     })
                     await call(executor, "labor_compensation.reinvestment.record", {
@@ -347,12 +385,30 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                     summary = await call(executor, "labor_compensation.summary", {
                         "participant_id": participant, "currency": "USD",
                     }, query=True)
+                    summary_two = await call(executor_two, "labor_compensation.summary", {
+                        "participant_id": participant_two, "currency": "USD",
+                    }, query=True)
+                    rejected_post_payment_refund = await founder.call_tool("clm.labor_compensation.cash.refund", {
+                        "project_id": project,
+                        "payload": {
+                            "cash_base_refund_id": uuid_text(uid(15020)), "cash_contribution_id": cash_id,
+                            "currency": "USD", "amount": "1.00", "refunded_at": NOW,
+                            "source_reference": "refund-that-would-breach-share",
+                            "allocations": [{"cash_base_allocation_id": allocation_id, "amount": "1.00"}],
+                        },
+                    })
+                    self.assertTrue(rejected_post_payment_refund.is_error, "refund must not reduce any participant below already-paid amounts")
 
         self.assertEqual(len(summary["items"]), 1)
         self.assertEqual(summary["items"][0], {
             "participant_id": participant, "currency": "USD", "accrued": "300.00",
-            "paid": "160.00", "reserved": "0.00", "reinvested": "40.00",
-            "cash_limit": "200.00", "available": "40.00",
+            "paid": "60.00", "reserved": "0.00", "reinvested": "40.00",
+            "cash_limit": "120.00", "available": "60.00",
+        })
+        self.assertEqual(summary_two["items"][0], {
+            "participant_id": participant_two, "currency": "USD", "accrued": "300.00",
+            "paid": "80.00", "reserved": "0.00", "reinvested": "0.00",
+            "cash_limit": "80.00", "available": "0.00",
         })
         self.assertEqual(
             self.fixture.db.execute(
@@ -366,7 +422,7 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                 "SELECT COUNT(*) FROM audit_events WHERE project_id=? AND action_code LIKE 'labor_compensation.%' AND result='SUCCESS'",
                 (self.fixture.project,),
             ).fetchone()[0],
-            17,
+            18,
         )
 
 

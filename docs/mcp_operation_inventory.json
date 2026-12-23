@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repository": "Val-Pot/CLM",
-  "branch": "implementation/labor-compensation-mcp-e2e",
+  "branch": "implementation/clm-74-compensation-share-integrity",
   "scope": "sqlite_ci_reference",
   "production_mcp": {
     "implemented": false,
@@ -699,12 +699,13 @@
       "actor override rejection and arbitrary query-filter rejection",
       "field allow-list output minimization",
       "All 15 labor-compensation commands and the summary query dispatch through the fixed MCP catalog into the real SQLite Command/Query application; the E2E reconciles multi-source accrual, net cash-base refund, FIFO reservations/executions/cancellation, reinvestment and summary.",
-      "tests/acl/test_economic_acl_publication_contract.py verifies all 15 labor-compensation command permission mappings and the summary query remain candidate-only and non-authorizing; the production MCP allow-list remains empty."
+      "tests/acl/test_economic_acl_publication_contract.py verifies all 15 labor-compensation command permission mappings and the summary query remain candidate-only and non-authorizing; the production MCP allow-list remains empty.",
+      "Collective compensation scopes snapshot participant shares totalling exactly 100%; participant payout ceilings, multi-participant accruals and payouts, and refund floor protection are exercised through the real SQLite MCP E2E."
     ],
     "limitations": [
       "ACL resolver tests cover the candidate-deny rule for all economic commands and the labor-compensation summary query. The remaining MCP transport-specific negatives are object-level cross-Project rejection and exhaustive field-visibility tests for the new operations.",
       "Production token verifier, identity resolver, runtime and allow-list remain unapproved.",
-      "Labor-compensation operations remain CI-only; their ACL extension mappings are candidate-only, production MCP exposure remains empty, and MySQL/InnoDB concurrency is not tested."
+      "Labor-compensation operations remain CI-only; ACL extension mappings are candidate-only, production MCP exposure remains empty, and MySQL/InnoDB concurrency is not tested."
     ],
     "production_mcp_exposure": false,
     "real_sqlite_mcp_core_e2e_for_all_43": true

@@ -134,3 +134,11 @@ The following CI-only operations are registered through the fixed catalog and te
 - `labor_compensation.payout.cancel` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
 - `labor_compensation.reinvestment.record` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
 - `labor_compensation.summary` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+
+## CLM-74 collective compensation share integrity
+
+- `labor_compensation.terms.configure` snapshots participant shares for `WORK_GROUP` and `PARTICIPATION_TYPE` scopes. Shares must be unique, belong to active members at configuration time, and total exactly 100%; `PARTICIPANT` scopes use an implicit 100% share.
+- Payout requests and executions enforce both the aggregate scope cash ceiling and the participant's immutable share ceiling.
+- Refunds are rejected when they would reduce the aggregate pool or any participant share below already-paid plus reserved cash.
+- `tests/mcp/test_labor_compensation_mcp_e2e.py` exercises two participants, 60/40 shares, separate accruals and payouts, rejection above an individual share, and refund protection after payment.
+- These guarantees are SQLite CI reference behavior only. Production MCP allow-lists remain empty; MySQL/InnoDB concurrency is not covered.
