@@ -1,7 +1,7 @@
 # Labor Compensation Lifecycle — approved domain rules
 
-**Status:** implementation work in progress; domain decisions below are approved by the project owner.  
-**Branch:** `implementation/labor-compensation-lifecycle`  
+**Status:** implemented in the SQLite CI reference; production publication and MySQL engine implementation remain out of scope.  
+**Branch:** `implementation/labor-compensation-scopes-multisource`  
 **Scope:** SQLite CI reference only. No MySQL DDL, migrations, production MCP publication, or production ACL approval is included.
 
 ## Approved operating rules
@@ -13,7 +13,7 @@
 5. A participant cash contribution may be split between compensation scopes using explicit allocation records. The sum of allocations for one contribution must never exceed the contribution amount.
 6. A refund must be explicitly allocated back to the original cash-base allocation slices. It reduces only those scopes' bases; refund allocation must equal the refund event amount and cannot exceed the remaining allocated slice.
 7. A scope's cash limit is `net_allocated_cash_base × agreed_percent / 100`. Currency is never mixed.
-8. Pending payout requests reserve capacity. Queue order is confirmation timestamp, then stable request ID.
+8. Pending payout requests reserve capacity. Queue order is global within the compensation scope: confirmation timestamp, then stable request ID.
 9. Accrual, payout request, executed payout, and reinvestment are distinct events. A request is not a payment. Reinvestment is not a cash payout.
 10. Total payout plus reinvestment dispositions cannot exceed the accrual. Corrections are append-only reversals/replacements; no in-place rewriting of economic history.
 11. “Project shares” remain an accounting record of intent/decision until the separate legal instrument, price, quantity, rights, and authorized issuer are agreed. The platform must not claim a legal issuance or transfer.
@@ -24,7 +24,7 @@
 
 ## Implementation boundary
 
-The initial domain rules are persistence-neutral. The complete lifecycle still requires canonical SQLite tables, repository ports/adapters, Command Layer handlers, strict DTOs, query projections, ACL matrix updates, audit events, and end-to-end tests in one functional block. Until those pieces are connected, the feature is not considered complete or production-ready.
+The SQLite reference now includes canonical persistence tables, repository ports/adapters, Command Layer handlers, project-scoped classification and membership events, source-level accrual evidence, audit and idempotency integration, ACL candidate mappings, and end-to-end repository contracts. The feature is complete within the stated SQLite reference boundary. It is not a production authorization grant and does not imply MySQL readiness.
 
 ## Deferred pilot fee
 
@@ -37,8 +37,9 @@ The labor-compensation lifecycle is exposed through a dedicated application and 
 
 Commands:
 - `labor_compensation.terms.configure`: immutable terms snapshot for a published AgreementVersion and Project scope.
+- `labor_compensation.work_group.create`, `work_group.member.join`, `work_group.member.leave`, `participation_type.create`, `participation_type.member.join`, and `participation_type.member.leave`: project-scoped classification and append-only temporal membership events.
 - `labor_compensation.cash.record`, `cash.allocate`, `cash.refund`: cash contribution facts, scope allocations and refund allocations back to their original slices.
-- `labor_compensation.labor.accrue`: accrual from a current active contribution with current accepted `NORM_HOUR` measurement; rate and risk coefficient are snapshotted.
+- `labor_compensation.labor.accrue`: accrual from every distinct source input of a current active contribution. Each source must have exactly one current accepted `NORM_HOUR` measurement under its own agreed method version. Source-level measurement, acceptance, and hours are persisted in immutable `labor_accrual_sources`; aggregate hours are multiplied by the rate and risk snapshots.
 - `labor_compensation.payout.request`, `payout.execute`, `payout.cancel`: FIFO reservations, bounded partial executions and append-only cancellations.
 - `labor_compensation.reinvestment.record`: separate accounting-only disposition; it is not a payout or a cash event.
 - `labor_compensation.summary`: project-scoped participant/currency projection.
@@ -59,6 +60,6 @@ The ACL extension remains `CANDIDATE_NOT_APPROVED` with `effective_authorization
 
 ### Scope support boundary
 
-The SQLite Command Layer supports `PARTICIPANT`, `WORK_GROUP`, and `PARTICIPATION_TYPE` compensation scopes. Work groups and participation types are project-scoped reference entities. Membership changes are append-only JOIN/LEAVE events with strictly increasing effective timestamps; accrual and cash-base allocation check membership at the relevant business timestamp. A `scope_key` must resolve to an active project classification and is never treated as membership evidence by itself.
+The SQLite Command Layer supports `PARTICIPANT`, `WORK_GROUP`, and `PARTICIPATION_TYPE` compensation scopes. Work groups and participation types are project-scoped reference entities. Membership changes are append-only JOIN/LEAVE events with strictly increasing canonical UTC effective timestamps; accrual checks membership at contribution recognition and cash-base allocation checks membership at cash receipt. A `scope_key` must resolve to an active project classification and is never treated as membership evidence by itself.
 
 Cash-base allocation is append-only. A refunded slice remains consumed in the original contribution history and cannot be reallocated as fresh cash. Refund validation recomputes the scope limit from the resulting net cash base before accepting the refund; already paid amounts and outstanding payout reservations must still fit.
