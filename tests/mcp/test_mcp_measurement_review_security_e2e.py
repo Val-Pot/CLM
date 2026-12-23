@@ -135,6 +135,37 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+    async def test_evidence_queries_reject_foreign_project_parent_identifiers(self):
+        f = self.fixture
+        f.contribution_grants.add("evidence.view")
+        foreign_measurement = uid(430)
+        f.contribution_db.execute(
+            """INSERT INTO measurement_records
+               (measurement_record_id,project_id,contribution_input_id,method_version_id,
+                measured_value,unit,measured_at,recorded_at,status,created_by_user_id)
+               VALUES(?,?,?,?,?,'UNIT',?,?,'RECORDED',?)""",
+            (foreign_measurement, f.contribution_other_project, self.foreign_input,
+             f.measurement_method_version, "6.0000", NOW, NOW, self.foreign_user),
+        )
+        f.contribution_db.commit()
+        before_audit = f.contribution_db.execute(
+            "SELECT COUNT(*) FROM audit_events"
+        ).fetchone()[0]
+
+        async with f.client() as client:
+            calls = (
+                ("evidence.list_for_input", {"contribution_input_id": uuid_text(self.foreign_input)}),
+                ("evidence.list_for_measurement", {"measurement_record_id": uuid_text(foreign_measurement)}),
+            )
+            for operation, filters in calls:
+                result = await f.call(client, operation, filters, query=True)
+                self.assertTrue(result.is_error, operation)
+
+        after_audit = f.contribution_db.execute(
+            "SELECT COUNT(*) FROM audit_events"
+        ).fetchone()[0]
+        self.assertEqual(after_audit, before_audit)
+
     async def test_project_review_query_rejects_foreign_reviewer_participant_reference(self):
         f = self.fixture
         f.contribution_grants.add("contribution.review.view")
@@ -237,6 +268,13 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
             (foreign_measurement, f.contribution_other_project, self.foreign_input,
              f.measurement_method_version, "5.0000", NOW, NOW, self.foreign_user),
         )
+        local_draft_agreement = uid(431)
+        f.contribution_db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?,'COLLABORATION','DRAFT',?,?)""",
+            (local_draft_agreement, PROJECT_ID, NOW, ACTOR_ID),
+        )
         f.contribution_db.commit()
 
         before = {
@@ -251,6 +289,12 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                     "agreement_party_id": uuid_text(uid(408)),
                     "project_participant_id": uuid_text(self.foreign_participant),
                     "party_role": "EXECUTOR",
+                }),
+                ("agreement.party.add", {
+                    "agreement_id": uuid_text(local_draft_agreement),
+                    "agreement_party_id": uuid_text(uid(432)),
+                    "project_participant_id": uuid_text(self.foreign_participant),
+                    "party_role": "CONTRIBUTOR",
                 }),
                 ("agreement.version.create_draft", {
                     "agreement_id": uuid_text(self.foreign_agreement),
@@ -268,6 +312,10 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                     "measurement_record_id": uuid_text(f.measurement_record),
                     "evidence_id": uuid_text(self.foreign_evidence),
                     "relation_description": "Project A measurement must not accept Project B evidence",
+                }),
+                ("agreement.party.remove", {
+                    "agreement_id": uuid_text(local_draft_agreement),
+                    "agreement_party_id": uuid_text(self.foreign_party),
                 }),
             )
             for operation, payload in calls:

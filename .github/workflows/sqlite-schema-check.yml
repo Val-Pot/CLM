@@ -279,6 +279,8 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_contract_business_server -v
       - name: Run full Founder Executor contract lifecycle through MCP
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_contract_lifecycle_mcp_e2e -v
+      - name: Run Core project-anchor isolation for all 43 MCP catalogue tools / 44 CI operations
+        run: PYTHONPATH=. python3 -m unittest tests.mcp.test_all_operation_project_anchor_isolation -v
       - name: Compile Python Command Layer CI harness
         run: python3 -m compileall -q tools/command_layer tests/command_layer
       - name: Run Python Command Layer orchestration contract tests

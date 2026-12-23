@@ -267,15 +267,531 @@
     "command_authorization": "server_resolved_project_membership_and_grants",
     "query_authorization": "server_resolved_query_access_before_read_only_session",
     "cross_project_operation_matrix": "covered_by_docs/PROJECT_ISOLATION_TEST_MATRIX.md",
-    "per_operation_negative_tests": "not_complete_for_all_44_ci_operations",
+    "per_operation_negative_tests": "core_project_anchor_denial_complete_for_all_43_catalogued_client_tools; nested_object_cross_project_matrix_complete_for_all_44_ci_operations",
     "notes": [
       "The inventory describes CI composition surfaces, not production MCP tools.",
       "A registered operation is not considered exhaustively cross-project tested merely because its handler contains a project predicate.",
       "Agreement draft composition is a separate CI builder and is not implicitly included in the contribution lifecycle builder.",
       "The SQLite CI project-isolation matrix is documented in docs/PROJECT_ISOLATION_TEST_MATRIX.md; this is not evidence of production transport or deployment isolation.",
       "ProjectDecision create/list is a third independent CI composition surface; its reusable builder and contracts are included in the inventory, not production MCP.",
-      "MeasurementRecord creation and the full Measurement → Verification → Acceptance process are exercised through the official MCP SDK, authenticated request boundary, fixed catalog, unified Core endpoints and real SQLite repositories."
-    ]
+      "MeasurementRecord creation and the full Measurement → Verification → Acceptance process are exercised through the official MCP SDK, authenticated request boundary, fixed catalog, unified Core endpoints and real SQLite repositories.",
+      "All 43 client-callable MCP tool names are enumerated and matched to their Core endpoint operations; the 29 command and 14 query Core endpoints reject Project B for an actor active only in Project A. The server-created evidence.upload.register capability is not a client-callable MCP tool.",
+      "The authenticated Labor Compensation MCP E2E rejects persisted Project-B identifiers at every nested object-reference position in the 15 commands and the summary participant filter; it asserts unchanged domain and audit row counts. Classification create operations have no pre-existing nested object references."
+    ],
+    "project_anchor_negative_tests": {
+      "status": "implemented_sqlite_ci",
+      "test": "tests/mcp/test_all_operation_project_anchor_isolation.py",
+      "ci_workflow": ".github/workflows/sqlite-schema-check.yml",
+      "client_callable_command_routes": 29,
+      "query_routes": 14,
+      "total_client_callable_mcp_tools": 43,
+      "ci_operations_including_server_created_evidence_upload_registration": 44,
+      "all_operation_permission_codes_enabled_in_fixture": true,
+      "actor_active_in_project_a_only": true,
+      "operation_names_verified_against_mcp_catalog": true,
+      "core_command_query_endpoints_reject_project_b_before_handler": true,
+      "command_lock_plan_reduced_to_project_anchor": true,
+      "audit_row_count_unchanged": true,
+      "per_tool_mcp_transport_invocation": false,
+      "nested_object_cross_project_matrix_complete": true
+    },
+    "targeted_nested_object_negative_tests": {
+      "labor_compensation": "implemented_sqlite_ci",
+      "test": "tests/mcp/test_labor_compensation_mcp_e2e.py",
+      "scope": "all_nested_object_reference_positions_in_15_commands_and_summary_participant_filter",
+      "domain_and_audit_rows_unchanged": true,
+      "other_domains_exhaustive": false
+    },
+    "nested_object_cross_project_matrix": {
+      "status": "complete_sqlite_ci",
+      "operation_count": 44,
+      "client_callable_mcp_tool_count": 43,
+      "server_created_capability_operation_count": 1,
+      "tests_are_authenticated_mcp_or_core_contracts": true,
+      "all_foreign_reference_cases_use_persisted_project_b_objects": true,
+      "denied_mutations_assert_no_domain_or_audit_side_effects": true,
+      "operations": {
+        "contribution_input.create_own": {
+          "status": "not_applicable",
+          "reference_positions": [],
+          "basis": "Participant identity is derived from the authenticated actor; contribution_type_id is a global catalogue reference.",
+          "tests": [
+            "tests/contribution_input_create_own_contract_test.py"
+          ]
+        },
+        "contribution_input.verify": {
+          "status": "tested",
+          "reference_positions": [
+            "contribution_input_id",
+            "supersedes_record_id",
+            "persisted contribution_input.agreement_contribution_rule_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/contribution_review_command_contract_test.py"
+          ]
+        },
+        "acceptance.decide": {
+          "status": "tested",
+          "reference_positions": [
+            "contribution_input_id",
+            "supersedes_record_id",
+            "persisted contribution_input.agreement_contribution_rule_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/contribution_review_command_contract_test.py"
+          ]
+        },
+        "contribution.recognize": {
+          "status": "tested",
+          "reference_positions": [
+            "sources[].contribution_input_id",
+            "sources[].contribution_input_value_id",
+            "sources[].shared_result_allocation_line_id",
+            "initial_valuation.agreement_version_id",
+            "supersedes_contribution_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/contribution_recognition_command_contract_test.py"
+          ]
+        },
+        "valuation.create": {
+          "status": "tested",
+          "reference_positions": [
+            "contribution_id",
+            "agreement_version_id",
+            "supersedes_valuation_id",
+            "persisted ContributionSource ancestry"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/contribution_recognition_command_contract_test.py"
+          ]
+        },
+        "evidence.attach_own": {
+          "status": "tested",
+          "reference_positions": [
+            "contribution_input_id",
+            "evidence_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/evidence_attach_own_contract_test.py"
+          ]
+        },
+        "evidence.upload.register": {
+          "status": "not_applicable",
+          "reference_positions": [],
+          "basis": "The 44th CI operation is a server-created UploadReceipt capability registration; there is no client-callable MCP route or client-supplied Project object reference.",
+          "tests": [
+            "tests/mcp/test_evidence_upload_core_command_integration.py",
+            "tests/evidence_registration_contract_test.py"
+          ]
+        },
+        "measurement.evidence.attach": {
+          "status": "tested",
+          "reference_positions": [
+            "measurement_record_id",
+            "evidence_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/measurement_evidence_contract_test.py"
+          ]
+        },
+        "ledger.adjust": {
+          "status": "tested",
+          "reference_positions": [
+            "source_entry_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/ledger_posting_correction_contract_test.py"
+          ]
+        },
+        "measurement.record": {
+          "status": "tested",
+          "reference_positions": [
+            "contribution_input_id",
+            "supersedes_measurement_record_id",
+            "persisted contribution_input.agreement_contribution_rule_id; method_version_id is global catalogue reference, not Project-owned"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/measurement_lifecycle_e2e_test.py"
+          ]
+        },
+        "contribution_input.list_own": {
+          "status": "tested",
+          "reference_positions": [
+            "persisted participant, rule and nested evidence/value relations"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/contribution_input_query_contract_test.py",
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py"
+          ]
+        },
+        "contribution_input.list_project": {
+          "status": "tested",
+          "reference_positions": [
+            "persisted participant, rule and nested evidence/value relations"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/contribution_input_query_contract_test.py",
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py"
+          ]
+        },
+        "review.list_project": {
+          "status": "tested",
+          "reference_positions": [
+            "persisted reviewer participant/user and supersession relations"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/lifecycle_queries_contract_test.py"
+          ]
+        },
+        "measurement.list_project": {
+          "status": "tested",
+          "reference_positions": [
+            "persisted input, method/rule and supersession relations"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/lifecycle_queries_contract_test.py",
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py"
+          ]
+        },
+        "contribution.list_project": {
+          "status": "tested",
+          "reference_positions": [
+            "persisted participant, source Input/Value, SharedResultAllocationLine, Agreement rule/version, and valuation supersession relations"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/lifecycle_queries_contract_test.py",
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py"
+          ]
+        },
+        "ledger.list_own": {
+          "status": "tested",
+          "reference_positions": [
+            "persisted participant and optional Contribution relations"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/lifecycle_queries_contract_test.py"
+          ]
+        },
+        "ledger.list_project": {
+          "status": "tested",
+          "reference_positions": [
+            "persisted participant and optional Contribution relations"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/lifecycle_queries_contract_test.py"
+          ]
+        },
+        "ledger.balance_own": {
+          "status": "tested",
+          "reference_positions": [
+            "persisted participant and optional Contribution aggregation relations"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/lifecycle_queries_contract_test.py"
+          ]
+        },
+        "ledger.balance_project": {
+          "status": "tested",
+          "reference_positions": [
+            "persisted participant and optional Contribution aggregation relations"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/lifecycle_queries_contract_test.py"
+          ]
+        },
+        "contribution_input.review_process": {
+          "status": "tested",
+          "reference_positions": [
+            "contribution_input_id",
+            "persisted rule, measurement, verification, acceptance and history ancestry"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/contribution_process_application_e2e_test.py"
+          ]
+        },
+        "evidence.list_for_input": {
+          "status": "tested",
+          "reference_positions": [
+            "filters.contribution_input_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/evidence_measurement_composition_e2e_test.py"
+          ]
+        },
+        "evidence.list_for_measurement": {
+          "status": "tested",
+          "reference_positions": [
+            "filters.measurement_record_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/evidence_measurement_composition_e2e_test.py"
+          ]
+        },
+        "agreement.create": {
+          "status": "not_applicable",
+          "reference_positions": [],
+          "basis": "Creates a new Agreement under the authorized project; no existing Project-owned object identifier is accepted.",
+          "tests": [
+            "tests/agreement_draft_application_contract_test.py"
+          ]
+        },
+        "agreement.party.add": {
+          "status": "tested",
+          "reference_positions": [
+            "agreement_id",
+            "project_participant_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/agreement_draft_application_contract_test.py"
+          ]
+        },
+        "agreement.party.remove": {
+          "status": "tested",
+          "reference_positions": [
+            "agreement_id",
+            "agreement_party_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/agreement_draft_application_contract_test.py"
+          ]
+        },
+        "agreement.version.create_draft": {
+          "status": "tested",
+          "reference_positions": [
+            "agreement_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/agreement_draft_application_contract_test.py"
+          ]
+        },
+        "project.decision.create": {
+          "status": "tested",
+          "reference_positions": [
+            "participants[]"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+            "tests/project_decision_application_contract_test.py"
+          ]
+        },
+        "project.decision.list": {
+          "status": "tested",
+          "reference_positions": [
+            "persisted decision supersession and participant snapshot relations"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/project_decision_command_query_contract_test.py",
+            "tests/mcp/test_mcp_measurement_review_security_e2e.py"
+          ]
+        },
+        "labor_compensation.terms.configure": {
+          "status": "tested",
+          "reference_positions": [
+            "agreement_version_id",
+            "project_participant_id",
+            "participant_shares[].project_participant_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.work_group.create": {
+          "status": "not_applicable",
+          "reference_positions": [],
+          "basis": "Creates a new WorkGroup; no existing Project-owned object identifier is accepted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.work_group.member.join": {
+          "status": "tested",
+          "reference_positions": [
+            "work_group_id",
+            "project_participant_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.work_group.member.leave": {
+          "status": "tested",
+          "reference_positions": [
+            "work_group_id",
+            "project_participant_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.participation_type.create": {
+          "status": "not_applicable",
+          "reference_positions": [],
+          "basis": "Creates a new ParticipationType; no existing Project-owned object identifier is accepted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.participation_type.member.join": {
+          "status": "tested",
+          "reference_positions": [
+            "participation_type_id",
+            "project_participant_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.participation_type.member.leave": {
+          "status": "tested",
+          "reference_positions": [
+            "participation_type_id",
+            "project_participant_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.cash.record": {
+          "status": "tested",
+          "reference_positions": [
+            "project_participant_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.cash.allocate": {
+          "status": "tested",
+          "reference_positions": [
+            "cash_contribution_id",
+            "compensation_scope_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.cash.refund": {
+          "status": "tested",
+          "reference_positions": [
+            "cash_contribution_id",
+            "allocations[].cash_base_allocation_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.labor.accrue": {
+          "status": "tested",
+          "reference_positions": [
+            "contribution_id",
+            "compensation_scope_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.payout.request": {
+          "status": "tested",
+          "reference_positions": [
+            "labor_accrual_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.payout.execute": {
+          "status": "tested",
+          "reference_positions": [
+            "payout_request_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.payout.cancel": {
+          "status": "tested",
+          "reference_positions": [
+            "payout_request_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.reinvestment.record": {
+          "status": "tested",
+          "reference_positions": [
+            "labor_accrual_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        },
+        "labor_compensation.summary": {
+          "status": "tested",
+          "reference_positions": [
+            "filters.participant_id"
+          ],
+          "basis": "Persisted Project-B object is submitted/read through Project-A context; rejection or fail-closed exclusion is asserted.",
+          "tests": [
+            "tests/mcp/test_labor_compensation_mcp_e2e.py"
+          ]
+        }
+      }
+    }
   },
   "counts": {
     "ci_command_operations": 30,
@@ -701,11 +1217,13 @@
       "All 15 labor-compensation commands and the summary query dispatch through the fixed MCP catalog into the real SQLite Command/Query application; the E2E reconciles multi-source accrual, net cash-base refund, FIFO reservations/executions/cancellation, reinvestment and summary.",
       "tests/acl/test_economic_acl_publication_contract.py verifies all 15 labor-compensation command permission mappings and the summary query remain candidate-only and non-authorizing; the production MCP allow-list remains empty.",
       "Collective compensation scopes snapshot participant shares totalling exactly 100%; participant payout ceilings, multi-participant accruals and payouts, and refund floor protection are exercised through the real SQLite MCP E2E.",
-      "MCP negative object-isolation test rejects allocating a cash contribution that belongs to a different Project."
+      "MCP negative object-isolation test rejects allocating a cash contribution that belongs to a different Project.",
+      "Authenticated Labor Compensation negative object-isolation matrix: foreign AgreementVersion, participant and participant-share references; foreign WorkGroup and ParticipationType targets and participants; foreign CashContribution, CompensationScope and nested CashBaseAllocation references; foreign Contribution, LaborAccrual and PayoutRequest references; foreign summary participant filter. Rejected mutations preserve domain and audit row counts."
     ],
     "limitations": [
       "Production token verifier, identity resolver, runtime and allow-list remain unapproved.",
-      "Labor-compensation operations remain CI-only; ACL extension mappings are candidate-only, production MCP exposure remains empty, and MySQL/InnoDB concurrency is not tested."
+      "Labor-compensation operations remain CI-only; ACL extension mappings are candidate-only, production MCP exposure remains empty, and MySQL/InnoDB concurrency is not tested.",
+      "The targeted Labor Compensation nested-reference matrix is covered in SQLite CI; nested-object coverage across other domains remains targeted and is not exhaustive."
     ],
     "production_mcp_exposure": false,
     "real_sqlite_mcp_core_e2e_for_all_43": true
