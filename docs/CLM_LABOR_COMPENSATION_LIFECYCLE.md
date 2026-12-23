@@ -44,7 +44,7 @@ Commands:
 - `labor_compensation.reinvestment.record`: separate accounting-only disposition; it is not a payout or a cash event.
 - `labor_compensation.summary`: project-scoped participant/currency projection.
 
-The ACL extension remains `CANDIDATE_NOT_APPROVED` with `effective_authorization=false`. These permissions are not production grants. The fixed CI MCP catalog now exposes the 16 commands and summary query through strict DTOs and the shared Command/Query endpoints; an authenticated real-SQLite E2E covers the full lifecycle. Production MCP publication remains deny-by-default. SQLite remains a logic-test adapter; no MySQL DDL, migration or engine test is introduced by this block.
+The ACL extension remains `CANDIDATE_NOT_APPROVED` with `effective_authorization=false`. These permissions are not production grants. SQLite remains a logic-test adapter; no MySQL DDL, migration or engine test is introduced by this block.
 
 
 ### Transactional and visibility constraints
@@ -63,10 +63,3 @@ The ACL extension remains `CANDIDATE_NOT_APPROVED` with `effective_authorization
 The SQLite Command Layer supports `PARTICIPANT`, `WORK_GROUP`, and `PARTICIPATION_TYPE` compensation scopes. Work groups and participation types are project-scoped reference entities. Membership changes are append-only JOIN/LEAVE events with strictly increasing canonical UTC effective timestamps; accrual checks membership at contribution recognition and cash-base allocation checks membership at cash receipt. A `scope_key` must resolve to an active project classification and is never treated as membership evidence by itself.
 
 Cash-base allocation is append-only. A refunded slice remains consumed in the original contribution history and cannot be reallocated as fresh cash. Refund validation recomputes the scope limit from the resulting net cash base before accepting the refund; already paid amounts and outstanding payout reservations must still fit.
-
-
-## MCP / transport verification boundary
-
-The fixed CI catalog contains the complete labor-compensation command surface and labor_compensation.summary. All operations use strict operation-specific DTOs, UUIDv7 conversion, trusted request-scoped actor identity, and the shared Command/Query endpoints. The full authenticated SQLite E2E covers project classifications and membership, terms, cash contribution/allocation/refund, multi-source labor accrual, payout reservations, FIFO execution, cancellation, reinvestment, and the summary projection.
-
-This does not publish production MCP tools. Candidate ACL mappings remain non-authorizing, the production allow-list remains empty, and MySQL/InnoDB behavior is not claimed.
