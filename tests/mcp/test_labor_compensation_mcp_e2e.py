@@ -734,9 +734,8 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
                     "project_id": project,
                     "filters": {"participant_id": uuid_text(foreign_participant), "currency": "USD"},
                 })
-                self.assertFalse(summary_result.is_error, str(summary_result.content))
-                self.assertEqual(summary_result.structured_content["items"], [],
-                                 "Project-A summary must not expose a Project-B participant")
+                self.assertTrue(summary_result.is_error,
+                                "Project-A summary must reject a Project-B participant filter")
 
         after = {
             table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
