@@ -89,7 +89,11 @@ on:
       - 'docs/CLM_PHYSICAL_ER_CATALOG_MYSQL.md'
   pull_request:
     paths:
+      - 'tests/sqlite_core_integrity_audit.py'
+      - 'docs/SQLITE_CORE_INTEGRITY_AUDIT.md'
       - 'db/sqlite/schema.sql'
+      - 'tests/sqlite_core_integrity_audit.py'
+      - 'docs/SQLITE_CORE_INTEGRITY_AUDIT.md'
       - 'tools/command_layer/**'
       - 'tests/contract_economics_domain_test.py'
       - 'tests/command_layer_core_test.py'
@@ -153,6 +157,8 @@ jobs:
           print(f"INTEGRITY_CHECK={integrity}")
           print(f"FOREIGN_KEY_CHECK=PASS")
           PY
+      - name: Run SQLite Core structural integrity audit
+        run: PYTHONPATH=. python3 -m unittest tests.sqlite_core_integrity_audit -v
       - name: Run physical specification parity audit
         run: python3 tests/sqlite_physical_spec_parity.py
       - name: Run PD-12 exact-decimal aggregate invariant probes

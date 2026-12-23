@@ -1,0 +1,122 @@
+"""Structural SQLite integrity audit for the canonical CI schema.
+
+This audit intentionally validates schema metadata and empty-database invariants.
+Behavioral transaction, ACL and object-isolation evidence remains in the named
+domain contract suites and is not inferred from this smoke test.
+"""
+import sqlite3
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = ROOT / "db" / "sqlite" / "schema.sql"
+EXPECTED_TABLE_COUNT = 98
+
+APPEND_ONLY_TABLES = {
+    "compensation_scope_terms",
+    "compensation_scope_participant_shares",
+    "cash_contributions",
+    "cash_base_allocations",
+    "cash_base_refunds",
+    "cash_base_refund_allocations",
+    "labor_accruals",
+    "compensation_payout_requests",
+    "compensation_payout_executions",
+    "compensation_payout_cancellations",
+    "compensation_reinvestments",
+    "project_work_group_membership_events",
+    "project_participation_type_membership_events",
+    "labor_accrual_sources",
+}
+
+
+class SQLiteCoreIntegrityAuditTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = sqlite3.connect(":memory:")
+        cls.db.execute("PRAGMA foreign_keys = ON")
+        cls.db.execute("PRAGMA recursive_triggers = ON")
+        cls.db.executescript(SCHEMA.read_text(encoding="utf-8"))
+        cls.tables = {
+            row[0] for row in cls.db.execute(
+                "SELECT name FROM sqlite_master "
+                "WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_schema_executes_and_table_inventory_is_complete(self):
+        self.assertEqual(len(self.tables), EXPECTED_TABLE_COUNT)
+        self.assertIn("projects", self.tables)
+        self.assertIn("project_participants", self.tables)
+        self.assertIn("compensation_scope_participant_shares", self.tables)
+
+    def test_sqlite_integrity_and_foreign_key_checks_are_clean(self):
+        self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_every_declared_foreign_key_targets_an_existing_table_and_unique_key(self):
+        for table in sorted(self.tables):
+            rows = self.db.execute(f'PRAGMA foreign_key_list("{table}")').fetchall()
+            grouped = {}
+            for row in rows:
+                grouped.setdefault(row[0], []).append(row)
+            for fk_id, parts in grouped.items():
+                parent = parts[0][2]
+                self.assertIn(parent, self.tables, (table, fk_id, parent))
+                parent_columns = [row[4] for row in sorted(parts, key=lambda item: item[1])]
+                primary_key = [
+                    row[1] for row in sorted(
+                        self.db.execute(f'PRAGMA table_info("{parent}")').fetchall(),
+                        key=lambda item: item[5] if item[5] else 999,
+                    ) if row[5]
+                ]
+                unique_keys = []
+                for index in self.db.execute(f'PRAGMA index_list("{parent}")').fetchall():
+                    if index[2]:
+                        unique_keys.append([
+                            col[2] for col in sorted(
+                                self.db.execute(f'PRAGMA index_info("{index[1]}")').fetchall(),
+                                key=lambda item: item[0],
+                            )
+                        ])
+                self.assertTrue(
+                    parent_columns == primary_key or parent_columns in unique_keys,
+                    (table, parent, parent_columns, primary_key, unique_keys),
+                )
+
+    def test_foreign_key_actions_remain_explicitly_non_cascading(self):
+        for table in sorted(self.tables):
+            for row in self.db.execute(f'PRAGMA foreign_key_list("{table}")').fetchall():
+                self.assertEqual(row[5], "NO ACTION", (table, row[2], "ON UPDATE"))
+                self.assertEqual(row[6], "NO ACTION", (table, row[2], "ON DELETE"))
+
+    def test_append_only_domain_records_have_update_and_delete_guards(self):
+        trigger_rows = self.db.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='trigger'"
+        ).fetchall()
+        trigger_sql = {name: (sql or "").upper() for name, sql in trigger_rows}
+        missing = []
+        for table in sorted(APPEND_ONLY_TABLES):
+            self.assertIn(table, self.tables, table)
+            table_triggers = [
+                sql for sql in trigger_sql.values()
+                if f" ON {table.upper()} " in sql
+            ]
+            update_guard = any("BEFORE UPDATE" in sql and "RAISE(ABORT" in sql for sql in table_triggers)
+            delete_guard = any("BEFORE DELETE" in sql and "RAISE(ABORT" in sql for sql in table_triggers)
+            if not update_guard or not delete_guard:
+                missing.append((table, update_guard, delete_guard))
+        self.assertEqual(missing, [])
+
+    def test_schema_has_no_unexpected_foreign_key_enforcement_mode(self):
+        self.assertEqual(self.db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("PRAGMA recursive_triggers").fetchone()[0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
