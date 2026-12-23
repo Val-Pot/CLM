@@ -1271,7 +1271,8 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
 
         self.founder(PROJECT_REPAYMENT_POLICY_CONFIGURE, {
             "currency": "TST", "allocation_rate": "0.50",
-        })        self.founder("onboarding.case.link_agreement", {
+        })
+        self.founder("onboarding.case.link_agreement", {
             "onboarding_case_id": case_id, "agreement_id": self.agreement,
         })
         self.founder("onboarding.case.submit_version", {
