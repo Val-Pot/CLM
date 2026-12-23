@@ -637,7 +637,8 @@
       "tests/mcp/test_mcp_catalog_business_server.py",
       "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py",
       "tests/mcp/test_mcp_measurement_review_security_e2e.py",
-      "tests/mcp/test_labor_compensation_mcp_e2e.py"
+      "tests/mcp/test_labor_compensation_mcp_e2e.py",
+      "tests/acl/test_economic_acl_publication_contract.py"
     ],
     "operations": [
       "contribution_input.create_own",
@@ -691,16 +692,17 @@
     "coverage": [
       "exact fixed tool discovery through official MCP SDK",
       "all 43 client-callable operations route to their fixed CommandEndpoint or QueryEndpoint surface",
-      "all 25 candidate output DTO mappings validate against deterministic endpoint fixtures",
+      "all 44 candidate output DTO mappings validate against deterministic endpoint fixtures",
       "trusted request-scope ActorContext propagation",
       "UUIDv7 string to Core byte conversion and ReadModel byte/hex to UUIDv7 serialization",
       "nested and top-level unknown-field rejection",
       "actor override rejection and arbitrary query-filter rejection",
       "field allow-list output minimization",
-      "All 15 labor-compensation commands and the summary query dispatch through the fixed MCP catalog into the real SQLite Command/Query application; the E2E reconciles multi-source accrual, net cash-base refund, FIFO reservations/executions/cancellation, reinvestment and summary."
+      "All 15 labor-compensation commands and the summary query dispatch through the fixed MCP catalog into the real SQLite Command/Query application; the E2E reconciles multi-source accrual, net cash-base refund, FIFO reservations/executions/cancellation, reinvestment and summary.",
+      "tests/acl/test_economic_acl_publication_contract.py verifies all 15 labor-compensation command permission mappings and the summary query remain candidate-only and non-authorizing; the production MCP allow-list remains empty."
     ],
     "limitations": [
-      "Existing denial-before-handler coverage for the original catalog is not a complete denial matrix for the new labor-compensation operations. Labor-compensation success-path integration is covered through real SQLite; candidate ACL denial, object-level cross-Project rejection and field-visibility negatives remain separate acceptance checks.",
+      "ACL resolver tests cover the candidate-deny rule for all economic commands and the labor-compensation summary query. The remaining MCP transport-specific negatives are object-level cross-Project rejection and exhaustive field-visibility tests for the new operations.",
       "Production token verifier, identity resolver, runtime and allow-list remain unapproved.",
       "Labor-compensation operations remain CI-only; their ACL extension mappings are candidate-only, production MCP exposure remains empty, and MySQL/InnoDB concurrency is not tested."
     ],
