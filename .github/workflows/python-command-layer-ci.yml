@@ -2,7 +2,7 @@ name: Python Command Layer CI harness
 
 on:
   push:
-    branches: [physical/mysql-design, ci/python-command-layer-harness]
+    branches: [physical/mysql-design, ci/python-command-layer-harness, implementation/contract-economic-lifecycle]
     paths:
       - 'tools/command_layer/**'
       - 'tests/contribution_review_command_contract_test.py'
@@ -64,6 +64,8 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.mcp.test_upload_capability -v
       - name: Validate production MCP economic ACL deny-by-default E2E
         run: PYTHONPATH=. python -m unittest tests.mcp.test_production_economic_acl_deny_e2e -v
+      - name: Validate contract business MCP tools and separated repayment policy DTOs
+        run: PYTHONPATH=. python -m unittest tests.mcp.test_contract_business_server -v
       - name: Validate SQLite economic application publication gates
         run: PYTHONPATH=. python -m unittest tests.production_economic_application_contract_test tests.mcp.test_production_contract_publication tests.mcp.test_contract_lifecycle_mcp_e2e -v
       - name: Validate SQLite contract economics persistence guardrails

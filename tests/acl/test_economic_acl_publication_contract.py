@@ -55,6 +55,15 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         self.assertTrue(mapped.issubset(commands | queries))
 
 
+    def test_project_repayment_policy_is_project_founder_scoped_not_agreement_party_scoped(self):
+        rule = self.policy["command_permissions"]["project.repayment_policy.configure"]
+        self.assertEqual(rule["permission_code"], "contract.repayment_policy.configure")
+        self.assertEqual(rule["roles"], {"FOUNDER": "EXPLICIT"})
+        self.assertIn(
+            "does not require AgreementParty membership",
+            self.policy["domain_guards"]["project_policy_configuration"],
+        )
+
     def test_onboarding_lifecycle_uses_existing_approved_party_and_project_permissions(self):
         expected = {
             "onboarding.case.create": "agreement.create",

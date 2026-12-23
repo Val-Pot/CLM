@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - physical/mysql-design
+      - implementation/contract-economic-lifecycle
   pull_request:
     branches:
       - physical/mysql-design

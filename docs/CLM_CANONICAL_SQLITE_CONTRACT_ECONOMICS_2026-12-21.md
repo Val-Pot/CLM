@@ -12,7 +12,9 @@ The contract repayment records are part of the canonical CLM SQLite model, not a
 
 - `project_income_events`: immutable project income facts and eligible expenses.
 - `compensation_obligations`: version-bound principal, executor and paid balance.
-- `repayment_policies`: immutable repayment terms bound to an AgreementVersion.
+- `repayment_policies`: immutable currency and total principal bound to an AgreementVersion; no project allocation rate is stored here.
+- `project_repayment_policy_versions`: append-only project-wide allocation-rate history, independently versioned per currency.
+- `income_event_repayment_policy_snapshots`: immutable snapshot of the project rate version applied to each income event.
 - `repayment_allocations`: immutable reservation of an income event against an obligation.
 - `settlements`: one settlement per allocation, pending until both parties confirm.
 - `settlement_confirmations`: append-only Founder/Executor confirmations.
@@ -28,7 +30,7 @@ The contract repayment records are part of the canonical CLM SQLite model, not a
 - Insert trigger caps allocations at unreserved outstanding principal.
 - Settlement confirmation trigger verifies that the authenticated user is the matching Agreement party.
 - A settlement cannot transition to PAID until both Founder and Executor confirmations exist.
-- Income events, allocations, confirmations and repayment policies are immutable/append-only.
+- Income events, allocations, confirmations, AgreementVersion principal terms, project repayment policy versions and income-event policy snapshots are immutable/append-only.
 
 ## Decimal and transaction boundary
 

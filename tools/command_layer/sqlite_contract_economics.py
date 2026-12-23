@@ -38,6 +38,15 @@ class SQLiteContractEconomicsRepository:
         event_id = canonical_uuid_bytes(event_id)
         project_id = canonical_uuid_bytes(project_id)
         actor_user_id = canonical_uuid_bytes(actor_user_id)
+        policy_row = self._one(
+            """SELECT policy_version,allocation_rate
+               FROM project_repayment_policy_versions
+               WHERE project_id=? AND currency=?
+               ORDER BY policy_version DESC LIMIT 1""",
+            (project_id, currency),
+        )
+        if policy_row is None:
+            raise CommandError("DOMAIN_INVARIANT", "project repayment policy is not configured for income currency")
         try:
             event = ProjectIncomeEvent(
                 event_id.hex(), project_id.hex(), currency,
@@ -53,6 +62,12 @@ class SQLiteContractEconomicsRepository:
             (event_id, project_id, event.currency, str(event.income_amount),
              str(event.eligible_expenses), occurred_at, source_reference, actor_user_id),
         )
+        self._uow.execute(
+            """INSERT INTO income_event_repayment_policy_snapshots
+               (income_event_id,project_id,currency,policy_version,allocation_rate)
+               VALUES(?,?,?,?,?)""",
+            (event_id, project_id, currency, policy_row[0], policy_row[1]),
+        )
         return event
 
     def create_obligation(self, *, obligation_id, project_id, agreement_version_id,
@@ -67,6 +82,30 @@ class SQLiteContractEconomicsRepository:
             )
         except (EconomicRuleError, ValueError) as exc:
             raise _domain_error(exc) from exc
+
+        policy_row = self._one(
+            """SELECT currency,principal FROM repayment_policies
+               WHERE agreement_version_id=?""",
+            (values[2],),
+        )
+        if policy_row is None:
+            raise CommandError("DOMAIN_INVARIANT", "AgreementVersion repayment principal is not configured")
+        if policy_row[0] != currency:
+            raise CommandError("DOMAIN_INVARIANT", "obligation currency must match AgreementVersion principal currency")
+        existing_rows = self._uow.execute(
+            """SELECT principal FROM compensation_obligations
+               WHERE agreement_version_id=? AND currency=?""",
+            (values[2], currency),
+        ).fetchall()
+        allocated_principal = sum(
+            (money(row[0]) for row in existing_rows), Decimal("0.00")
+        )
+        version_principal = money(policy_row[1])
+        if allocated_principal + obligation.principal > version_principal:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "aggregate obligation principal cannot exceed AgreementVersion principal",
+            )
         self._uow.execute(
             """INSERT INTO compensation_obligations
                (obligation_id,project_id,agreement_version_id,executor_participant_id,
@@ -75,13 +114,17 @@ class SQLiteContractEconomicsRepository:
         )
         return obligation
 
-    def allocate_income_event(self, *, allocation_id, event_id, obligation_id, rate):
+    def allocate_income_event(self, *, allocation_id, event_id, obligation_id):
         allocation_id = canonical_uuid_bytes(allocation_id)
         event_id = canonical_uuid_bytes(event_id)
         obligation_id = canonical_uuid_bytes(obligation_id)
         event_row = self._one(
-            """SELECT project_id,currency,income_amount,eligible_expenses
-               FROM project_income_events WHERE income_event_id=?""", (event_id,)
+            """SELECT e.project_id,e.currency,e.income_amount,e.eligible_expenses,
+                      s.allocation_rate
+               FROM project_income_events e
+               JOIN income_event_repayment_policy_snapshots s
+                 ON s.income_event_id=e.income_event_id
+               WHERE e.income_event_id=?""", (event_id,)
         )
         obligation_row = self._one(
             """SELECT project_id,currency,principal,paid
@@ -91,10 +134,39 @@ class SQLiteContractEconomicsRepository:
             raise CommandError("NOT_FOUND", "income event or obligation was not found")
         if event_row[0] != obligation_row[0]:
             raise CommandError("DOMAIN_INVARIANT", "income event and obligation belong to different projects")
+        ordered_rows = self._uow.execute(
+            """SELECT o.obligation_id,o.principal,o.paid
+               FROM compensation_obligations o
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements a ON a.agreement_id=v.agreement_id
+               WHERE o.project_id=? AND o.currency=?
+               ORDER BY a.agreement_id,v.version_no,o.obligation_id""",
+            (event_row[0], event_row[1]),
+        ).fetchall()
+        current_index = next(
+            (index for index, row in enumerate(ordered_rows) if row[0] == obligation_id),
+            None,
+        )
+        if current_index is None:
+            raise CommandError("NOT_FOUND", "obligation was not found in the income event project and currency")
+        for earlier in ordered_rows[:current_index]:
+            reserved_rows = self._uow.execute(
+                """SELECT a.amount FROM repayment_allocations a
+                   LEFT JOIN settlements s ON s.allocation_id=a.allocation_id
+                   WHERE a.obligation_id=? AND (s.settlement_id IS NULL OR s.status='PENDING')""",
+                (earlier[0],),
+            ).fetchall()
+            reserved_earlier = sum((money(row[0]) for row in reserved_rows), Decimal("0.00"))
+            available_earlier = money(earlier[1]) - money(earlier[2]) - reserved_earlier
+            if available_earlier > 0:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "repayment allocations must follow the deterministic Agreement and obligation order",
+                )
         try:
             event = ProjectIncomeEvent(event_id.hex(), event_row[0].hex(), event_row[1],
                                        money(event_row[2]), money(event_row[3]))
-            policy = RepaymentPolicy("ci-effective-version", event_row[1], Decimal(str(rate)))
+            policy = RepaymentPolicy("ci-project-policy-snapshot", event_row[1], Decimal(str(event_row[4])))
             obligation = CompensationObligation(
                 obligation_id.hex(), "ci-effective-version", obligation_row[0].hex(),
                 "ci-executor", obligation_row[1], money(obligation_row[2]), money(obligation_row[3])

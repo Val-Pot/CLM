@@ -37,6 +37,7 @@ class _ContractLifecycleReadRepositoryBundleFactory:
 AGREEMENT_CONFIRM = "agreement.version.confirm"
 AGREEMENT_PUBLISH = "agreement.version.publish"
 REPAYMENT_POLICY_CONFIGURE = "contract.repayment_policy.configure"
+PROJECT_REPAYMENT_POLICY_CONFIGURE = "project.repayment_policy.configure"
 AGREEMENT_RULE_CREATE = "agreement.contribution_rule.add"
 WORK_ITEM_CREATE = "work_item.create"
 WORK_ITEM_COMPLETE = "work_item.complete"
@@ -305,9 +306,9 @@ class ConfigureRepaymentPolicy:
         self.clock = clock
 
     def __call__(self, context, payload):
-        required = {"agreement_id", "agreement_version_id", "currency", "principal", "allocation_rate"}
+        required = {"agreement_id", "agreement_version_id", "currency", "principal"}
         if not isinstance(payload, Mapping) or set(payload) != required:
-            raise CommandError("INVALID_REQUEST", "invalid repayment policy payload")
+            raise CommandError("INVALID_REQUEST", "invalid AgreementVersion compensation principal payload")
         agreement_id = _id(payload, "agreement_id")
         version_id = _id(payload, "agreement_version_id")
         repositories = context.repositories
@@ -321,17 +322,47 @@ class ConfigureRepaymentPolicy:
         if len(currency) != 3 or not currency.isascii() or not currency.isupper():
             raise CommandError("INVALID_REQUEST", "currency must be a three-letter uppercase code")
         principal = _amount(payload["principal"], "principal")
-        rate = _amount(payload["allocation_rate"], "allocation_rate")
-        if principal <= 0 or rate < 0 or rate > 1:
-            raise CommandError("DOMAIN_INVARIANT", "principal must be positive and allocation rate between zero and one")
+        if principal <= 0:
+            raise CommandError("DOMAIN_INVARIANT", "AgreementVersion principal must be positive")
         repositories.agreements.create_repayment_policy({
             "version_id": version_id, "currency": currency, "principal": str(principal),
-            "allocation_rate": str(rate), "configured_by_user_id": context.actor.actor_user_id,
+            "configured_by_user_id": context.actor.actor_user_id,
             "configured_at": self.clock(),
         })
         return ContractMutation(REPAYMENT_POLICY_CONFIGURE, "REPAYMENT_POLICY", version_id, agreement_id)
 
 
+
+
+class ConfigureProjectRepaymentPolicy:
+    def __init__(self, clock):
+        self.clock = clock
+
+    def __call__(self, context, payload):
+        required = {"currency", "allocation_rate"}
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST", "invalid project repayment policy payload")
+        now = self.clock()
+        if not _is_active_project_founder(
+            context.repositories, context.actor, context.project_id, now,
+        ):
+            raise CommandError("FORBIDDEN", "only an active Project Founder may configure the project repayment policy")
+        currency = _text(payload["currency"], "currency", 3)
+        if len(currency) != 3 or not currency.isascii() or not currency.isupper():
+            raise CommandError("INVALID_REQUEST", "currency must be a three-letter uppercase code")
+        rate = _amount(payload["allocation_rate"], "allocation_rate")
+        if rate < 0 or rate > 1:
+            raise CommandError("DOMAIN_INVARIANT", "project allocation rate must be between zero and one")
+        context.repositories.agreements.create_project_repayment_policy({
+            "project_id": context.project_id, "currency": currency,
+            "allocation_rate": str(rate),
+            "configured_by_user_id": context.actor.actor_user_id,
+            "configured_at": now,
+        })
+        return ContractMutation(
+            PROJECT_REPAYMENT_POLICY_CONFIGURE, "PROJECT_REPAYMENT_POLICY",
+            context.project_id, b"\0" * 16,
+        )
 
 
 class CreateContractWorkItem:
@@ -703,7 +734,7 @@ class CreateCompensationObligation:
 
     def __call__(self, context, payload):
         required = {"agreement_id", "agreement_version_id", "obligation_id",
-                    "executor_participant_id", "source_contribution_input_ids"}
+                    "executor_participant_id", "principal", "source_contribution_input_ids"}
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid CompensationObligation payload")
         agreement_id = _id(payload, "agreement_id")
@@ -719,8 +750,8 @@ class CreateCompensationObligation:
             raise CommandError("INVALID_REQUEST", "one or more distinct source ContributionInputs are required")
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
-        if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
-            raise CommandError("DOMAIN_INVARIANT", "obligation requires a published AgreementVersion")
+        if version[0] != "ACTIVE" or version[1] not in {"PUBLISHED", "SUPERSEDED"}:
+            raise CommandError("DOMAIN_INVARIANT", "obligation requires a published or superseded AgreementVersion")
         policy = repositories.agreements.get_repayment_policy(version_id)
         if policy is None:
             raise CommandError("DOMAIN_INVARIANT", "published AgreementVersion has no repayment policy")
@@ -736,10 +767,13 @@ class CreateCompensationObligation:
                     or row[2] != 1 or row[3] < 1 or row[4] != 1
                     or row[5] != 1 or row[6] != 0 or not recognized):
                 raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified, accepted, recognized Executor work logged under this AgreementVersion")
+        principal = _amount(payload["principal"], "principal")
+        if principal <= 0:
+            raise CommandError("DOMAIN_INVARIANT", "obligation principal allocation must be positive")
         repositories.compensation.create_obligation({
             "id": obligation_id, "project_id": context.project_id,
             "agreement_version_id": version_id, "executor_participant_id": executor_id,
-            "currency": policy[0], "principal": money(policy[1]),
+            "currency": policy[0], "principal": money(principal),
         })
         for input_id in source_ids:
             repositories.compensation.add_obligation_source({
@@ -759,9 +793,7 @@ class RecordProjectIncome:
         if not isinstance(payload, Mapping) or set(payload) != required:
             raise CommandError("INVALID_REQUEST", "invalid ProjectIncomeEvent payload")
         now = self.clock()
-        if _is_active_project_manager(
-            context.repositories, context.actor, context.project_id, now,
-        ) or not _is_active_project_founder(
+        if not _is_active_project_founder(
             context.repositories, context.actor, context.project_id, now,
         ):
             raise CommandError("FORBIDDEN", "only an active Project Founder may register ProjectIncomeEvent")
@@ -798,8 +830,8 @@ class AllocateRepaymentAndCreateSettlement:
         if obligation is None:
             raise CommandError("NOT_FOUND", "CompensationObligation was not found")
         version = repositories.agreements.get_agreement_version_parent(context.project_id, obligation[0])
-        if version is None or version[0] != agreement_id or version[1] != "PUBLISHED":
-            raise CommandError("DOMAIN_INVARIANT", "obligation is not attached to this published Agreement")
+        if version is None or version[0] != agreement_id or version[1] not in {"PUBLISHED", "SUPERSEDED"}:
+            raise CommandError("DOMAIN_INVARIANT", "obligation is not attached to a published AgreementVersion")
         policy = repositories.agreements.get_repayment_policy(obligation[0])
         if policy is None or policy[0] != obligation[1]:
             raise CommandError("DOMAIN_INVARIANT", "repayment policy is missing or inconsistent")
@@ -808,7 +840,7 @@ class AllocateRepaymentAndCreateSettlement:
             raise CommandError("DOMAIN_INVARIANT", "income and obligation currencies must match")
         repositories.settlements.create_allocation({
             "id": allocation_id, "event_id": event_id,
-            "obligation_id": obligation_id, "rate": money(policy[2]),
+            "obligation_id": obligation_id,
         })
         repositories.settlements.create_settlement({
             "id": settlement_id, "allocation_id": allocation_id,
@@ -860,8 +892,6 @@ class CloseContractAgreement:
         obligations = repositories.compensation.list_obligation_closure_facts(
             context.project_id, agreement_id,
         )
-        if not obligations:
-            raise CommandError("DOMAIN_INVARIANT", "Agreement has no recognized compensation obligation")
         unresolved_work = repositories.work.count_open_work_items(context.project_id, agreement_id)
         pending_settlements = repositories.settlements.count_unpaid_agreement_settlements(
             context.project_id, agreement_id,
@@ -1550,6 +1580,7 @@ def build_contract_lifecycle_application(
         CommandDefinition(AGREEMENT_CONFIRM, AGREEMENT_CONFIRM, _version_lock, ConfirmAgreementVersion(clock, id_factory=id_factory)),
         CommandDefinition(AGREEMENT_PUBLISH, AGREEMENT_PUBLISH, _version_lock, PublishAgreementVersion(id_factory=id_factory, clock=clock)),
         CommandDefinition(REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _version_lock, ConfigureRepaymentPolicy(clock)),
+        CommandDefinition(PROJECT_REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _project_lock, ConfigureProjectRepaymentPolicy(clock)),
         CommandDefinition(AGREEMENT_RULE_CREATE, AGREEMENT_RULE_CREATE, _version_lock, CreateAgreementContributionRule()),
         CommandDefinition(WORK_ITEM_CREATE, WORK_ITEM_CREATE, _version_lock, CreateContractWorkItem(clock)),
         CommandDefinition(WORK_ITEM_COMPLETE, WORK_ITEM_COMPLETE, _agreement_lock, CompleteContractWorkItem(clock)),

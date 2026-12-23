@@ -6,11 +6,12 @@ This module is not part of the production MCP registry.
 """
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
+from datetime import datetime
 import logging
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
@@ -22,7 +23,7 @@ from tools.command_layer.contribution_recognition import ContributionRecognized
 from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AgreementMutation
 from tools.command_layer.contract_lifecycle_application import (
     ContractMutation, ReviewRecordCreated, ContributionRecognized,
-    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
+    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     CONSULTANT_ASSIGN, CONSULTANT_REVOKE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
@@ -33,6 +34,18 @@ from tools.command_layer.contract_lifecycle_application import (
 )
 
 
+
+
+def _validate_utc_timestamp(value: str | None) -> str | None:
+    if value is None:
+        return value
+    try:
+        parsed = datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("timestamp must be a real UTC timestamp with six fractional digits") from exc
+    if parsed.strftime("%Y-%m-%dT%H:%M:%S.%fZ") != value:
+        raise ValueError("timestamp must use canonical UTC form")
+    return value
 
 
 CONTRACT_TOOL_OPERATIONS = {
@@ -53,6 +66,7 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.agreement.confirm_version": "agreement.version.confirm",
     "clm.agreement.publish_version": "agreement.version.publish",
     "clm.contract.configure_repayment_policy": "contract.repayment_policy.configure",
+    "clm.project.configure_repayment_policy": "project.repayment_policy.configure",
     "clm.agreement.add_contribution_rule": "agreement.contribution_rule.add",
     "clm.work_item.create": "work_item.create",
     "clm.work_item.complete": "work_item.complete",
@@ -130,7 +144,12 @@ class OnboardingCaseCreateInput(StrictInput):
     candidate_id: Uuid7
     display_label: Annotated[str, Field(min_length=1, max_length=200)]
     contact_reference: Annotated[str | None, Field(max_length=500)]
-    expires_at: Annotated[str | None, Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$", max_length=27)]
+    expires_at: Annotated[str | None, Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$", max_length=27)]
+
+    @field_validator("expires_at")
+    @classmethod
+    def validate_expires_at(cls, value: str | None) -> str | None:
+        return _validate_utc_timestamp(value)
 
 
 class CandidateLinkInput(StrictInput):
@@ -165,8 +184,11 @@ class AgreementConfirmInput(StrictInput):
 class RepaymentPolicyInput(AgreementConfirmInput):
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
     principal: Money
-    allocation_rate: Annotated[str, Field(pattern=r"^(0(\.[0-9]{1,2})?|1(\.0{1,2})?)$")]
 
+
+class ProjectRepaymentPolicyInput(StrictInput):
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+    allocation_rate: Annotated[str, Field(pattern=r"^(0(\.[0-9]{1,2})?|1(\.0{1,2})?)$")]
 
 class ContributionRuleInput(StrictInput):
     agreement_id: Uuid7
@@ -206,6 +228,11 @@ class WorkLogInput(StrictInput):
     unit: Annotated[str | None, Field(max_length=40)] = None
     description: Annotated[str | None, Field(max_length=4000)] = None
 
+    @field_validator("started_at", "ended_at")
+    @classmethod
+    def validate_timestamps(cls, value: str | None) -> str | None:
+        return _validate_utc_timestamp(value)
+
 
 class WorkReviewInput(StrictInput):
     agreement_id: Uuid7
@@ -228,6 +255,7 @@ class ObligationInput(StrictInput):
     agreement_version_id: Uuid7
     obligation_id: Uuid7
     executor_participant_id: Uuid7
+    principal: Money
     source_contribution_input_ids: Annotated[list[Uuid7], Field(min_length=1, max_length=100)]
 
 
@@ -238,6 +266,11 @@ class IncomeInput(StrictInput):
     eligible_expenses: Money
     occurred_at: Annotated[str, Field(min_length=20, max_length=27)]
     source_reference: Annotated[str, Field(min_length=1, max_length=200)]
+
+    @field_validator("occurred_at")
+    @classmethod
+    def validate_timestamp(cls, value: str) -> str:
+        return _validate_utc_timestamp(value)
 
 
 class RepaymentInput(StrictInput):
@@ -276,6 +309,11 @@ class ConsultantAssignmentInput(StrictInput):
     consultant_project_participant_id: Uuid7
     valid_until: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$")
     reason: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("valid_until")
+    @classmethod
+    def validate_valid_until(cls, value: str) -> str:
+        return _validate_utc_timestamp(value)
 
 
 class ConsultantAssignmentRevokeInput(StrictInput):
@@ -352,7 +390,8 @@ class WorkListResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ok: bool
     agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
-    work_items: list[WorkItemReadDTO] = Field(max_length=100)
+    work_items: list[WorkItemReadDTO] | None = Field(default=None, max_length=100)
+    review_materials: list[dict[str, Any]] | None = Field(default=None, max_length=100)
 
 
 class ObligationReadDTO(BaseModel):
@@ -670,9 +709,13 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     def agreement_publish(project_id: Uuid7, payload: AgreementConfirmInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_PUBLISH, project_id, payload, ctx)
 
-    @register_tool(name="clm.contract.configure_repayment_policy", description="Set immutable repayment terms on a draft AgreementVersion; Founder only.")
+    @register_tool(name="clm.contract.configure_repayment_policy", description="Set the immutable compensation principal and currency for a draft AgreementVersion; Agreement Founder party only.")
     def repayment_policy(project_id: Uuid7, payload: RepaymentPolicyInput, ctx: Context) -> MutationResult:
         return invoke(REPAYMENT_POLICY_CONFIGURE, project_id, payload, ctx)
+
+    @register_tool(name="clm.project.configure_repayment_policy", description="Set a new immutable project-wide repayment allocation rate for future income events; active Project Founder only.")
+    def project_repayment_policy(project_id: Uuid7, payload: ProjectRepaymentPolicyInput, ctx: Context) -> MutationResult:
+        return invoke(PROJECT_REPAYMENT_POLICY_CONFIGURE, project_id, payload, ctx)
 
     @register_tool(name="clm.agreement.add_contribution_rule", description="Add a typed ContributionType rule to a draft AgreementVersion; Founder only.")
     def agreement_rule_create(project_id: Uuid7, payload: ContributionRuleInput, ctx: Context) -> MutationResult:

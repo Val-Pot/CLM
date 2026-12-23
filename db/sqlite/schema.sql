@@ -1898,13 +1898,49 @@ CREATE TABLE IF NOT EXISTS repayment_policies (
   agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
   currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
   principal TEXT NOT NULL CHECK(length(principal) BETWEEN 1 AND 40 AND CAST(principal AS NUMERIC)>0),
-  allocation_rate TEXT NOT NULL CHECK(length(allocation_rate) BETWEEN 1 AND 16 AND CAST(allocation_rate AS NUMERIC)>=0 AND CAST(allocation_rate AS NUMERIC)<=1),
   configured_by_user_id BLOB NOT NULL CHECK(typeof(configured_by_user_id)='blob' AND length(configured_by_user_id)=16),
   configured_at TEXT NOT NULL,
   PRIMARY KEY(agreement_version_id),
   FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id),
   FOREIGN KEY(configured_by_user_id) REFERENCES users(user_id)
 );
+
+CREATE TABLE IF NOT EXISTS project_repayment_policy_versions (
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  policy_version INTEGER NOT NULL CHECK(policy_version>0),
+  allocation_rate TEXT NOT NULL CHECK(length(allocation_rate) BETWEEN 1 AND 16 AND CAST(allocation_rate AS NUMERIC)>=0 AND CAST(allocation_rate AS NUMERIC)<=1),
+  configured_by_user_id BLOB NOT NULL CHECK(typeof(configured_by_user_id)='blob' AND length(configured_by_user_id)=16),
+  configured_at TEXT NOT NULL,
+  PRIMARY KEY(project_id,currency,policy_version),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(configured_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS income_event_repayment_policy_snapshots (
+  income_event_id BLOB NOT NULL CHECK(typeof(income_event_id)='blob' AND length(income_event_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  policy_version INTEGER NOT NULL CHECK(policy_version>0),
+  allocation_rate TEXT NOT NULL CHECK(length(allocation_rate) BETWEEN 1 AND 16 AND CAST(allocation_rate AS NUMERIC)>=0 AND CAST(allocation_rate AS NUMERIC)<=1),
+  PRIMARY KEY(income_event_id),
+  FOREIGN KEY(project_id,currency,income_event_id)
+    REFERENCES project_income_events(project_id,currency,income_event_id),
+  FOREIGN KEY(project_id,currency,policy_version)
+    REFERENCES project_repayment_policy_versions(project_id,currency,policy_version)
+);
+CREATE TRIGGER IF NOT EXISTS trg_project_repayment_policy_versions_no_update
+BEFORE UPDATE ON project_repayment_policy_versions
+BEGIN SELECT RAISE(ABORT,'project repayment policy history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_project_repayment_policy_versions_no_delete
+BEFORE DELETE ON project_repayment_policy_versions
+BEGIN SELECT RAISE(ABORT,'project repayment policy history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_income_event_repayment_policy_snapshot_no_update
+BEFORE UPDATE ON income_event_repayment_policy_snapshots
+BEGIN SELECT RAISE(ABORT,'income event repayment policy snapshot is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_income_event_repayment_policy_snapshot_no_delete
+BEFORE DELETE ON income_event_repayment_policy_snapshots
+BEGIN SELECT RAISE(ABORT,'income event repayment policy snapshot is immutable'); END;
 
 CREATE TABLE IF NOT EXISTS repayment_allocations (
   allocation_id BLOB NOT NULL CHECK(typeof(allocation_id)='blob' AND length(allocation_id)=16),

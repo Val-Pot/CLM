@@ -56,6 +56,12 @@
         "FOUNDER": "EXPLICIT"
       }
     },
+    "project.repayment_policy.configure": {
+      "permission_code": "contract.repayment_policy.configure",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
     "agreement.contribution_rule.add": {
       "permission_code": "agreement.contribution_rule.add",
       "roles": {
@@ -266,6 +272,8 @@
     "agreement_party_role": "Founder/Executor authority is independently derived from persisted AgreementParty rows.",
     "executor_mapping": "Project role CONTRIBUTOR is only an outer ACL gate; it does not itself make the actor an Agreement Executor.",
     "founder_mapping": "Project role FOUNDER is only an outer ACL gate; the actor must still be the matching Agreement Founder.",
+    "project_policy_configuration": "Project-wide repayment rate configuration requires an active Project Founder and does not require AgreementParty membership.",
+    "version_principal_configuration": "AgreementVersion principal configuration requires the matching persisted Agreement Founder party.",
     "settlement_confirmation": "Both persisted Founder and Executor parties must independently confirm the same Settlement.",
     "cross_project": "Every economic record and query remains scoped to the request Project and Agreement."
   },

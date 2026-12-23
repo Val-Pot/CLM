@@ -753,7 +753,7 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
 
     def get_repayment_policy(self, version_id: bytes) -> Any:
         return self._one(
-            """SELECT currency,principal,allocation_rate
+            """SELECT currency,principal
                FROM repayment_policies WHERE agreement_version_id=?""",
             (version_id,),
         )
@@ -899,11 +899,29 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
     def create_repayment_policy(self, record: Any) -> None:
         self._write(
             """INSERT INTO repayment_policies
-               (agreement_version_id,currency,principal,allocation_rate,configured_by_user_id,configured_at)
-               VALUES(?,?,?,?,?,?)""",
+               (agreement_version_id,currency,principal,configured_by_user_id,configured_at)
+               VALUES(?,?,?,?,?)""",
             (record["version_id"],record["currency"],record["principal"],
-             record["allocation_rate"],record["configured_by_user_id"],record["configured_at"]),
+             record["configured_by_user_id"],record["configured_at"]),
         )
+
+    def create_project_repayment_policy(self, record: Any) -> int:
+        latest = self._one(
+            """SELECT COALESCE(MAX(policy_version),0)
+               FROM project_repayment_policy_versions
+               WHERE project_id=? AND currency=?""",
+            (record["project_id"], record["currency"]),
+        )
+        next_version = int(latest[0]) + 1
+        self._write(
+            """INSERT INTO project_repayment_policy_versions
+               (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
+               VALUES(?,?,?,?,?,?)""",
+            (record["project_id"], record["currency"], next_version,
+             record["allocation_rate"], record["configured_by_user_id"],
+             record["configured_at"]),
+        )
+        return next_version
 
     def close_agreement(self, project_id: bytes, agreement_id: bytes) -> int:
         return self._write(
@@ -1486,7 +1504,7 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
     def create_allocation(self, record: Any) -> Any:
         return self._economics.allocate_income_event(
             allocation_id=record["id"], event_id=record["event_id"],
-            obligation_id=record["obligation_id"], rate=record["rate"],
+            obligation_id=record["obligation_id"],
         )
 
     def create_settlement(self, record: Any) -> Any:

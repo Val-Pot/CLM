@@ -54,6 +54,18 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.db.execute("""INSERT INTO agreement_parties
             (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
             VALUES(?,?,?,?,?)""", (uid(11), self.project, agreement, self.executor, "EXECUTOR"))
+        self.db.execute("""INSERT INTO repayment_policies
+            (agreement_version_id,currency,principal,configured_by_user_id,configured_at)
+            VALUES(?,'TST','1000.00',?,?)""",
+            (self.version, self.founder_user, self.now))
+        self.db.execute("""INSERT INTO project_repayment_policy_versions
+            (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
+            VALUES(?,'TST',1,'0.50',?,?)""",
+            (self.project, self.founder_user, self.now))
+        self.db.execute("""INSERT INTO project_repayment_policy_versions
+            (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
+            VALUES(?,'EUR',1,'0.50',?,?)""",
+            (self.project, self.founder_user, self.now))
         self.db.commit()
 
     def tearDown(self):
@@ -84,7 +96,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
                 )
                 allocation = r.allocate_income_event(
                     allocation_id=allocation_id, event_id=event_id,
-                    obligation_id=self.obligation, rate="0.50",
+                    obligation_id=self.obligation,
                 )
                 self.assertEqual(allocation.amount, Decimal("250.00"))
                 r.create_settlement(settlement_id=settlement_id, allocation_id=allocation_id)
@@ -134,7 +146,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
                 income_amount="600", eligible_expenses="100", occurred_at=self.now,
                 source_reference="CAP", actor_user_id=self.founder_user)
             r.allocate_income_event(allocation_id=allocation,event_id=event,
-                obligation_id=self.obligation,rate="0.50")
+                obligation_id=self.obligation)
             r.create_settlement(settlement_id=settlement,allocation_id=allocation)
         self.run_uow(create)
         with self.assertRaises(sqlite3.IntegrityError):
@@ -152,7 +164,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
                 income_amount="600", eligible_expenses="100", occurred_at=self.now,
                 source_reference="BILATERAL", actor_user_id=self.founder_user)
             r.allocate_income_event(allocation_id=allocation,event_id=event,
-                obligation_id=self.obligation,rate="0.50")
+                obligation_id=self.obligation)
             r.create_settlement(settlement_id=settlement,allocation_id=allocation)
         self.run_uow(create)
         self.run_uow(lambda r: r.confirm_settlement(settlement_id=settlement,
@@ -175,7 +187,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
                     income_amount="600", eligible_expenses="100", occurred_at=self.now,
                     source_reference=f"PENDING-{n}", actor_user_id=self.founder_user),
                 r.allocate_income_event(allocation_id=a, event_id=e,
-                    obligation_id=self.obligation, rate="0.50"),
+                    obligation_id=self.obligation),
             ))
         fifth_event, fifth_allocation = uid(90), uid(91)
         self.run_uow(lambda r: r.record_income_event(
@@ -186,7 +198,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         with self.assertRaises(CommandError):
             self.run_uow(lambda r: r.allocate_income_event(
                 allocation_id=fifth_allocation, event_id=fifth_event,
-                obligation_id=self.obligation, rate="0.50",
+                obligation_id=self.obligation,
             ))
         self.assertEqual(self.run_uow(lambda r: r.get_balance(self.obligation))["outstanding"],
                          Decimal("1000.00"))
@@ -209,10 +221,10 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
 
     def test_currency_mismatch_between_income_and_obligation_is_rejected_by_sqlite(self):
         event_id = self._create_obligation_and_income(event_currency="EUR")
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(CommandError):
             self.run_uow(lambda r: r.allocate_income_event(
                 allocation_id=uid(121), event_id=event_id,
-                obligation_id=self.obligation, rate="0.50",
+                obligation_id=self.obligation,
             ))
         self.db.rollback()
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM repayment_allocations").fetchone()[0], 0)
@@ -233,6 +245,10 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
             (other_project, other_workspace, "Other project", "ACTIVE", self.now),
         )
+        self.db.execute("""INSERT INTO project_repayment_policy_versions
+            (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
+            VALUES(?,'TST',1,'0.50',?,?)""",
+            (other_project, self.founder_user, self.now))
         self.db.commit()
         other_event = uid(124)
         self.run_uow(lambda r: r.record_income_event(
@@ -244,7 +260,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         with self.assertRaises(CommandError):
             self.run_uow(lambda r: r.allocate_income_event(
                 allocation_id=uid(125), event_id=other_event,
-                obligation_id=self.obligation, rate="0.50",
+                obligation_id=self.obligation,
             ))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM repayment_allocations").fetchone()[0], 0)
 
@@ -254,7 +270,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         def create(r):
             r.allocate_income_event(
                 allocation_id=allocation_id, event_id=uid(120),
-                obligation_id=self.obligation, rate="0.50",
+                obligation_id=self.obligation,
             )
             r.create_settlement(settlement_id=settlement_id, allocation_id=allocation_id)
         self.run_uow(create)
@@ -276,7 +292,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         def create(r):
             r.allocate_income_event(
                 allocation_id=allocation_id, event_id=uid(120),
-                obligation_id=self.obligation, rate="0.50",
+                obligation_id=self.obligation,
             )
             r.create_settlement(settlement_id=settlement_id, allocation_id=allocation_id)
             r.confirm_settlement(
@@ -294,6 +310,95 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             self.db.execute("DELETE FROM settlement_confirmations WHERE settlement_id=?", (settlement_id,))
         self.db.rollback()
 
+
+    def test_agreement_version_principal_is_a_shared_cap_across_obligations(self):
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=self.obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="700.00",
+        ))
+        with self.assertRaises(CommandError):
+            self.run_uow(lambda r: r.create_obligation(
+                obligation_id=uid(150), project_id=self.project,
+                agreement_version_id=self.version, executor_participant_id=self.executor,
+                currency="TST", principal="300.01",
+            ))
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM compensation_obligations WHERE agreement_version_id=?",
+            (self.version,),
+        ).fetchone()[0], 1)
+
+    def test_repayment_allocations_follow_stable_agreement_obligation_order(self):
+        second_obligation = uid(153)
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=self.obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="300.00",
+        ))
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=second_obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="700.00",
+        ))
+        first_event, second_event = uid(154), uid(158)
+        for event_id, source in ((first_event, "ORDERED-ALLOCATIONS-1"),
+                                 (second_event, "ORDERED-ALLOCATIONS-2")):
+            self.run_uow(lambda r, e=event_id, s=source: r.record_income_event(
+                event_id=e, project_id=self.project, currency="TST",
+                income_amount="600.00", eligible_expenses="100.00",
+                occurred_at=self.now, source_reference=s,
+                actor_user_id=self.founder_user,
+            ))
+        with self.assertRaises(CommandError):
+            self.run_uow(lambda r: r.allocate_income_event(
+                allocation_id=uid(155), event_id=first_event,
+                obligation_id=second_obligation,
+            ))
+        first_part = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(156), event_id=first_event,
+            obligation_id=self.obligation,
+        ))
+        first_remainder = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(159), event_id=second_event,
+            obligation_id=self.obligation,
+        ))
+        second = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(157), event_id=second_event,
+            obligation_id=second_obligation,
+        ))
+        self.assertEqual(first_part.amount + first_remainder.amount, Decimal("300.00"))
+        self.assertEqual(second.amount, Decimal("200.00"))
+
+    def test_income_event_keeps_the_rate_snapshot_after_project_policy_change(self):
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=self.obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="1000.00",
+        ))
+        event_id = uid(151)
+        self.run_uow(lambda r: r.record_income_event(
+            event_id=event_id, project_id=self.project, currency="TST",
+            income_amount="600.00", eligible_expenses="100.00",
+            occurred_at=self.now, source_reference="RATE-SNAPSHOT",
+            actor_user_id=self.founder_user,
+        ))
+        self.db.execute(
+            """INSERT INTO project_repayment_policy_versions
+               (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)
+               VALUES(?,'TST',2,'0.25',?,?)""",
+            (self.project, self.founder_user, self.now),
+        )
+        self.db.commit()
+        allocation = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(152), event_id=event_id,
+            obligation_id=self.obligation,
+        ))
+        self.assertEqual(allocation.amount, Decimal("250.00"))
+        snapshot = self.db.execute(
+            "SELECT policy_version,allocation_rate FROM income_event_repayment_policy_snapshots WHERE income_event_id=?",
+            (event_id,),
+        ).fetchone()
+        self.assertEqual(snapshot, (1, "0.50"))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
