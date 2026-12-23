@@ -29,3 +29,29 @@ The initial domain rules are persistence-neutral. The complete lifecycle still r
 ## Deferred pilot fee
 
 The separate fixed 500 RUB pilot fee remains a distinct agreement obligation. The unresolved “3 or 4 completed projects” trigger and the definition of a completed pilot project do not change the labor-compensation lifecycle.
+
+
+## Command Layer integration
+
+The labor-compensation lifecycle is exposed through a dedicated application and repository port. It is deliberately separate from the existing contract-obligation `CompensationRepository`.
+
+Commands:
+- `labor_compensation.terms.configure`: immutable terms snapshot for a published AgreementVersion and Project scope.
+- `labor_compensation.cash.record`, `cash.allocate`, `cash.refund`: cash contribution facts, scope allocations and refund allocations back to their original slices.
+- `labor_compensation.labor.accrue`: accrual from a current active contribution with current accepted `NORM_HOUR` measurement; rate and risk coefficient are snapshotted.
+- `labor_compensation.payout.request`, `payout.execute`, `payout.cancel`: FIFO reservations, bounded partial executions and append-only cancellations.
+- `labor_compensation.reinvestment.record`: separate accounting-only disposition; it is not a payout or a cash event.
+- `labor_compensation.summary`: project-scoped participant/currency projection.
+
+The ACL extension remains `CANDIDATE_NOT_APPROVED` with `effective_authorization=false`. These permissions are not production grants. SQLite remains a logic-test adapter; no MySQL DDL, migration or engine test is introduced by this block.
+
+
+### Transactional and visibility constraints
+
+- Every command is project-anchor serialized and uses the common Command Layer transaction, authorization, audit and idempotency receipt pipeline. Callers should supply `CommandRequest.idempotency_key`; reuse with a different canonical payload is rejected by the shared dispatcher.
+- Cash contribution recording, payout requests and reinvestment entries are own-participant operations. A Contributor cannot nominate another participant or request payment against another participant's accrual.
+- The payout request confirmation timestamp is assigned by the server clock; FIFO order is `confirmed_at`, then `payout_request_id`. Executions may be partial but cannot exceed the remaining reservation.
+- A refund must identify its original cash-base slices. It is rejected if it would reduce the cash limit below already paid amounts plus outstanding payout reservations.
+- Contributor summary queries are restricted to the acting participant. A Project Founder may inspect the Project-wide summary.
+- All monetary aggregation in the SQLite adapter is performed with Python `Decimal` over canonical decimal-text values; SQLite `REAL` arithmetic is not used for compensation amounts.
+- SQLite triggers reject updates and deletes of all labor-compensation fact tables. Corrections are represented by additional events.

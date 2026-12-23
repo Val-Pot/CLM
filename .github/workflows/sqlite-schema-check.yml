@@ -6,7 +6,7 @@ name: SQLite schema validation
 
 on:
   push:
-    branches: [physical/mysql-design, implementation/contract-economic-lifecycle]
+    branches: [physical/mysql-design, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle]
     paths:
       - 'db/sqlite/schema.sql'
       - 'tests/sqlite_semantic_smoke.py'
@@ -48,6 +48,9 @@ on:
       - 'tests/domain_ports_runtime_contract_test.py'
       - 'tests/evidence_measurement_composition_e2e_test.py'
       - 'tests/contract_economics_domain_test.py'
+      - 'tests/labor_compensation_domain_test.py'
+      - 'tests/sqlite_domain_repository_adapter_contract_test.py'
+      - 'docs/CLM_LABOR_COMPENSATION_LIFECYCLE.md'
       - 'tests/contract_economics_persistence_test.py'
       - 'tests/contract_lifecycle_application_e2e_test.py'
       - 'tools/command_layer/contract_lifecycle_application.py'

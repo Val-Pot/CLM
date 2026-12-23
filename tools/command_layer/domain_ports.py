@@ -354,6 +354,21 @@ class CompensationRepository(CompensationReadRepository, Protocol):
 
 
 @runtime_checkable
+class LaborCompensationReadRepository(Protocol):
+    """Read-only project-scoped labor-compensation projection."""
+    def summary(self, project_id: bytes, participant_id: bytes | None = None,
+                currency: str | None = None) -> tuple[Any, ...]: ...
+    def get_accrual_participant(self, project_id: bytes, accrual_id: bytes) -> bytes | None: ...
+
+
+@runtime_checkable
+class LaborCompensationRepository(LaborCompensationReadRepository, Protocol):
+    """Dedicated labor-compensation writes; separate from contract obligations."""
+    def apply(self, operation: str, project_id: bytes, actor_user_id: bytes,
+              payload: Any, id_factory: Any, now: str) -> Any: ...
+
+
+@runtime_checkable
 class SettlementReadRepository(Protocol):
     def count_unpaid_agreement_settlements(self, project_id: bytes, agreement_id: bytes) -> int: ...
     def count_unresolved_agreement_allocations(self, project_id: bytes, agreement_id: bytes) -> int: ...
@@ -434,6 +449,7 @@ class WriteRepositoryBundle(Protocol):
     work: WorkRepository
     project_income: ProjectIncomeRepository
     compensation: CompensationRepository
+    labor_compensation: LaborCompensationRepository
     settlements: SettlementRepository
     contributions: ContributionRepository
     valuations: ValuationRepository
@@ -460,6 +476,7 @@ class ReadRepositoryBundle(Protocol):
     work: WorkReadRepository
     project_income: ProjectIncomeReadRepository
     compensation: CompensationReadRepository
+    labor_compensation: LaborCompensationReadRepository
     settlements: SettlementReadRepository
     contributions: ContributionReadRepository
     valuations: ValuationReadRepository
@@ -499,6 +516,7 @@ PORT_CATALOGUE = {
     "work": ("count_open_work_items", "get_work_item_for_agreement", "get_work_item_completion_counts", "get_input_for_work_log", "get_rule_for_work_item", "has_work_log_under_agreement", "get_obligation_source_facts", "create_work_item", "get_work_item_in_project", "list_work_items", "complete_work_item", "set_work_item_in_progress", "create_work_log", "list_work_logs", "list_work_logs_for_work_item"),
     "project_income": ("record_income_event", "get_income_event_in_project", "list_income_events"),
     "compensation": ("create_obligation", "add_obligation_source", "get_obligation_in_project", "list_agreement_obligations", "list_obligation_closure_facts", "calculate_outstanding"),
+    "labor_compensation": ("apply", "summary", "get_accrual_participant"),
     "settlements": ("create_allocation", "count_unpaid_agreement_settlements", "count_unresolved_agreement_allocations", "get_allocation_in_project", "create_settlement", "confirm_settlement", "get_settlement_in_project", "list_agreement_settlements"),
     "contribution": ("has_active_contribution_for_input", "get_recognition_source", "has_current_measurement", "get_current_acceptance", "get_input_value", "get_allocation_line", "get_active_contribution", "active_allocated_value_rows", "get_input_value_amount", "active_allocation_line_rows", "get_allocation_line_amount", "list_contribution_source_inputs", "get_input_profile_code", "get_contribution_for_valuation", "list_valuation_source_rules", "get_agreement_project", "recognize_contribution", "add_contribution_source", "get_contribution_in_project", "supersede_contribution", "withdraw_contribution", "list_project_contributions"),
     "valuation": ("get_unit_code", "get_rule_valuation_requirements", "get_valuation_successor", "has_active_valuation", "create_valuation", "get_valuation_in_project", "supersede_valuation", "withdraw_valuation", "list_contribution_valuations"),

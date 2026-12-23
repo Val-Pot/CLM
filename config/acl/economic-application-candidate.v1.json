@@ -243,6 +243,61 @@
       "roles": {
         "FOUNDER": "EXPLICIT"
       }
+    },
+    "labor_compensation.terms.configure": {
+      "permission_code": "labor_compensation.terms.configure",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "labor_compensation.cash.record": {
+      "permission_code": "labor_compensation.cash.record",
+      "roles": {
+        "CONTRIBUTOR": "EXPLICIT"
+      }
+    },
+    "labor_compensation.cash.allocate": {
+      "permission_code": "labor_compensation.cash.allocate",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "labor_compensation.cash.refund": {
+      "permission_code": "labor_compensation.cash.refund",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "labor_compensation.labor.accrue": {
+      "permission_code": "labor_compensation.labor.accrue",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "labor_compensation.payout.request": {
+      "permission_code": "labor_compensation.payout.request",
+      "roles": {
+        "CONTRIBUTOR": "EXPLICIT"
+      }
+    },
+    "labor_compensation.payout.execute": {
+      "permission_code": "labor_compensation.payout.execute",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "labor_compensation.payout.cancel": {
+      "permission_code": "labor_compensation.payout.cancel",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "labor_compensation.reinvestment.record": {
+      "permission_code": "labor_compensation.reinvestment.record",
+      "roles": {
+        "FOUNDER": "EXPLICIT",
+        "CONTRIBUTOR": "EXPLICIT"
+      }
     }
   },
   "query_permissions": {
@@ -260,6 +315,9 @@
     },
     "contract.work.consult": {
       "access_rule": "ACTIVE_CONSULTANT_AND_EXACT_OBJECT_DELEGATION"
+    },
+    "labor_compensation.summary": {
+      "access_rule": "ACTIVE_PROJECT_MEMBER_AND_PARTICIPANT_SCOPED"
     }
   },
   "mcp_tools": {

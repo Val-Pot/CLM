@@ -2488,3 +2488,116 @@ CREATE TRIGGER IF NOT EXISTS trg_payout_cancellations_no_update BEFORE UPDATE ON
 CREATE TRIGGER IF NOT EXISTS trg_payout_cancellations_no_delete BEFORE DELETE ON compensation_payout_cancellations BEGIN SELECT RAISE(ABORT,'payout cancellation history is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS trg_reinvestments_no_update BEFORE UPDATE ON compensation_reinvestments BEGIN SELECT RAISE(ABORT,'reinvestment history is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS trg_reinvestments_no_delete BEFORE DELETE ON compensation_reinvestments BEGIN SELECT RAISE(ABORT,'reinvestment history is immutable'); END;
+
+
+-- Labor-compensation facts are append-only. Corrections are new events, never edits.
+CREATE INDEX IF NOT EXISTS ix_compensation_scope_project_currency
+  ON compensation_scope_terms(project_id,currency,compensation_scope_id);
+CREATE INDEX IF NOT EXISTS ix_cash_base_allocation_project_scope
+  ON cash_base_allocations(project_id,compensation_scope_id,cash_base_allocation_id);
+CREATE INDEX IF NOT EXISTS ix_cash_base_refund_contribution
+  ON cash_base_refunds(project_id,cash_contribution_id,cash_base_refund_id);
+CREATE INDEX IF NOT EXISTS ix_cash_base_refund_allocation_slice
+  ON cash_base_refund_allocations(project_id,cash_base_allocation_id);
+CREATE INDEX IF NOT EXISTS ix_labor_accrual_participant_currency
+  ON labor_accruals(project_id,project_participant_id,currency,labor_accrual_id);
+CREATE INDEX IF NOT EXISTS ix_labor_accrual_scope
+  ON labor_accruals(project_id,compensation_scope_id,labor_accrual_id);
+CREATE INDEX IF NOT EXISTS ix_payout_request_fifo
+  ON compensation_payout_requests(project_id,labor_accrual_id,confirmed_at,payout_request_id);
+CREATE INDEX IF NOT EXISTS ix_payout_execution_request
+  ON compensation_payout_executions(payout_request_id,payout_execution_id);
+CREATE INDEX IF NOT EXISTS ix_payout_cancellation_request
+  ON compensation_payout_cancellations(payout_request_id,payout_cancellation_id);
+CREATE INDEX IF NOT EXISTS ix_reinvestment_accrual
+  ON compensation_reinvestments(project_id,labor_accrual_id,reinvestment_id);
+
+CREATE TRIGGER IF NOT EXISTS trg_compensation_scope_terms_immutable_update
+BEFORE UPDATE ON compensation_scope_terms BEGIN
+  SELECT RAISE(ABORT,'compensation scope terms are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_compensation_scope_terms_immutable_delete
+BEFORE DELETE ON compensation_scope_terms BEGIN
+  SELECT RAISE(ABORT,'compensation scope terms are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_cash_contributions_immutable_update
+BEFORE UPDATE ON cash_contributions BEGIN
+  SELECT RAISE(ABORT,'cash contributions are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_cash_contributions_immutable_delete
+BEFORE DELETE ON cash_contributions BEGIN
+  SELECT RAISE(ABORT,'cash contributions are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_cash_base_allocations_immutable_update
+BEFORE UPDATE ON cash_base_allocations BEGIN
+  SELECT RAISE(ABORT,'cash base allocations are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_cash_base_allocations_immutable_delete
+BEFORE DELETE ON cash_base_allocations BEGIN
+  SELECT RAISE(ABORT,'cash base allocations are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_cash_base_refunds_immutable_update
+BEFORE UPDATE ON cash_base_refunds BEGIN
+  SELECT RAISE(ABORT,'cash base refunds are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_cash_base_refunds_immutable_delete
+BEFORE DELETE ON cash_base_refunds BEGIN
+  SELECT RAISE(ABORT,'cash base refunds are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_cash_base_refund_allocations_immutable_update
+BEFORE UPDATE ON cash_base_refund_allocations BEGIN
+  SELECT RAISE(ABORT,'cash base refund allocations are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_cash_base_refund_allocations_immutable_delete
+BEFORE DELETE ON cash_base_refund_allocations BEGIN
+  SELECT RAISE(ABORT,'cash base refund allocations are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_labor_accruals_immutable_update
+BEFORE UPDATE ON labor_accruals BEGIN
+  SELECT RAISE(ABORT,'labor accruals are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_labor_accruals_immutable_delete
+BEFORE DELETE ON labor_accruals BEGIN
+  SELECT RAISE(ABORT,'labor accruals are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_compensation_payout_requests_immutable_update
+BEFORE UPDATE ON compensation_payout_requests BEGIN
+  SELECT RAISE(ABORT,'payout requests are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_compensation_payout_requests_immutable_delete
+BEFORE DELETE ON compensation_payout_requests BEGIN
+  SELECT RAISE(ABORT,'payout requests are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_compensation_payout_executions_immutable_update
+BEFORE UPDATE ON compensation_payout_executions BEGIN
+  SELECT RAISE(ABORT,'payout executions are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_compensation_payout_executions_immutable_delete
+BEFORE DELETE ON compensation_payout_executions BEGIN
+  SELECT RAISE(ABORT,'payout executions are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_compensation_payout_cancellations_immutable_update
+BEFORE UPDATE ON compensation_payout_cancellations BEGIN
+  SELECT RAISE(ABORT,'payout cancellations are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_compensation_payout_cancellations_immutable_delete
+BEFORE DELETE ON compensation_payout_cancellations BEGIN
+  SELECT RAISE(ABORT,'payout cancellations are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_compensation_reinvestments_immutable_update
+BEFORE UPDATE ON compensation_reinvestments BEGIN
+  SELECT RAISE(ABORT,'compensation reinvestments are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_compensation_reinvestments_immutable_delete
+BEFORE DELETE ON compensation_reinvestments BEGIN
+  SELECT RAISE(ABORT,'compensation reinvestments are immutable');
+END;

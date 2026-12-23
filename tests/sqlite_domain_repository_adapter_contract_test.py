@@ -13,7 +13,7 @@ from tools.command_layer.domain_ports import (
     MeasurementReadRepository, WorkRepository, WorkReadRepository,
     ProjectDecisionRepository, ProjectDecisionReadRepository,
     ProjectIncomeRepository, ProjectIncomeReadRepository,
-    CompensationRepository, CompensationReadRepository,
+    CompensationRepository, CompensationReadRepository, LaborCompensationRepository, LaborCompensationReadRepository,
     SettlementRepository, SettlementReadRepository,
 )
 from tools.command_layer.core import CommandError
@@ -68,6 +68,86 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
         self.db.close()
         self.temp.cleanup()
 
+    def test_labor_compensation_read_bundle_is_read_only_and_project_scoped(self):
+        factory=SQLiteDomainRepositoryBundleFactory()
+        with SQLiteReadOnlySession.open(self.path) as session:
+            bundle=factory.for_read(session)
+            self.assertIsInstance(bundle.labor_compensation,LaborCompensationReadRepository)
+            self.assertEqual(bundle.labor_compensation.summary(self.project),())
+            self.assertFalse(hasattr(bundle.labor_compensation,"apply"))
+
+    def test_labor_compensation_cash_base_refunds_return_to_original_scope_slice(self):
+        agreement_id,version_id,scope_id=uid(80),uid(81),uid(82)
+        cash_id,allocation_id,refund_id=uid(83),uid(84),uid(85)
+        with SQLiteUnitOfWork(self.db) as uow:
+            repo=SQLiteDomainRepositoryBundleFactory().for_write(uow).labor_compensation
+            uow.execute(
+                """INSERT INTO agreements(agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+                   VALUES(?,?,'GENERAL','ACTIVE',?,?)""",
+                (agreement_id,self.project,NOW,self.user),
+            )
+            uow.execute(
+                """INSERT INTO agreement_versions(agreement_version_id,agreement_id,version_no,status,valid_from,
+                   raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+                   VALUES(?,?,1,'PUBLISHED','2026-01-01','agreed','{}',?,?)""",
+                (version_id,agreement_id,NOW,self.user),
+            )
+            terms=repo.apply("labor_compensation.terms.configure",self.project,self.user,{
+                "compensation_scope_id":scope_id,"agreement_version_id":version_id,
+                "scope_type":"PARTICIPANT","scope_key":"participant:"+self.participant.hex(),
+                "project_participant_id":self.participant,"currency":"USD",
+                "hourly_rate":"10.00","risk_coefficient":"1.25","cash_base_percent":"50",
+            },lambda:uid(86),NOW)
+            self.assertEqual(terms["object_id"],scope_id)
+            repo.apply("labor_compensation.cash.record",self.project,self.user,{
+                "cash_contribution_id":cash_id,"project_participant_id":self.participant,
+                "currency":"USD","amount":"100.00","received_at":NOW,
+                "source_reference":"cash-source-001",
+            },lambda:uid(87),NOW)
+            repo.apply("labor_compensation.cash.allocate",self.project,self.user,{
+                "cash_base_allocation_id":allocation_id,"cash_contribution_id":cash_id,
+                "compensation_scope_id":scope_id,"amount":"80.00","allocated_at":NOW,
+            },lambda:uid(88),NOW)
+            repo.apply("labor_compensation.cash.refund",self.project,self.user,{
+                "cash_base_refund_id":refund_id,"cash_contribution_id":cash_id,
+                "currency":"USD","amount":"10.00","refunded_at":NOW,
+                "source_reference":"cash-refund-001",
+                "allocations":[{"cash_base_allocation_id":allocation_id,"amount":"10.00"}],
+            },lambda:uid(89),NOW)
+            with self.assertRaises(CommandError):
+                repo.apply("labor_compensation.cash.refund",self.project,self.user,{
+                    "cash_base_refund_id":uid(90),"cash_contribution_id":cash_id,
+                    "currency":"USD","amount":"71.00","refunded_at":NOW,
+                    "source_reference":"cash-refund-002",
+                    "allocations":[{"cash_base_allocation_id":allocation_id,"amount":"71.00"}],
+                },lambda:uid(91),NOW)
+            with self.assertRaises(CommandError):
+                repo.apply("labor_compensation.cash.allocate",self.project,self.user,{
+                    "cash_base_allocation_id":uid(92),"cash_contribution_id":cash_id,
+                    "compensation_scope_id":scope_id,"amount":"31.00","allocated_at":NOW,
+                },lambda:uid(93),NOW)
+            with self.assertRaises(sqlite3.IntegrityError):
+                uow.execute("UPDATE compensation_scope_terms SET hourly_rate='99.00' WHERE compensation_scope_id=?",(scope_id,))
+            uow._commit()
+
+    def test_labor_compensation_schema_enforces_append_only_facts(self):
+        expected={
+            "trg_compensation_scope_terms_immutable_update",
+            "trg_cash_contributions_immutable_update",
+            "trg_cash_base_allocations_immutable_update",
+            "trg_cash_base_refunds_immutable_update",
+            "trg_cash_base_refund_allocations_immutable_update",
+            "trg_labor_accruals_immutable_update",
+            "trg_compensation_payout_requests_immutable_update",
+            "trg_compensation_payout_executions_immutable_update",
+            "trg_compensation_payout_cancellations_immutable_update",
+            "trg_compensation_reinvestments_immutable_update",
+        }
+        found={row[0] for row in self.db.execute(
+            "SELECT name FROM sqlite_master WHERE type='trigger'"
+        )}
+        self.assertTrue(expected.issubset(found))
+
     def test_write_bundle_uses_shared_uow_and_persists_input_and_values(self):
         factory = SQLiteDomainRepositoryBundleFactory()
         uow = SQLiteUnitOfWork(self.db)
@@ -80,6 +160,7 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             self.assertIsInstance(bundle.work, WorkRepository)
             self.assertIsInstance(bundle.project_income, ProjectIncomeRepository)
             self.assertIsInstance(bundle.compensation, CompensationRepository)
+            self.assertIsInstance(bundle.labor_compensation, LaborCompensationRepository)
             self.assertIsInstance(bundle.settlements, SettlementRepository)
             self.assertEqual(bundle.projects.get_workspace_id(self.project), self.workspace)
             participant = bundle.memberships.get_active_participant(self.project, self.user)
