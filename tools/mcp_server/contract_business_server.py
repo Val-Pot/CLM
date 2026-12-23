@@ -188,7 +188,7 @@ class RepaymentPolicyInput(AgreementConfirmInput):
 
 class ProjectRepaymentPolicyInput(StrictInput):
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
-    allocation_rate: Annotated[str, Field(pattern=r"^(0(\\.[0-9]{1,2})?|1(\\.0{1,2})?)$")]
+    allocation_rate: Annotated[str, Field(pattern=r"^(0(\.[0-9]{1,2})?|1(\.0{1,2})?)$")]
 
 class ContributionRuleInput(StrictInput):
     agreement_id: Uuid7
