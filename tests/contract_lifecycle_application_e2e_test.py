@@ -1300,15 +1300,18 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
         self.assertEqual(self.db.execute(
             "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case_id,),
         ).fetchone()[0], "TERMINATED")
-        # Termination does not silently close outstanding work or economic obligations.
+        # With no unresolved work, allocations or compensation principal, an
+        # explicitly requested closeout may close the Agreement after termination.
         self.assertEqual(self.db.execute(
             "SELECT status FROM agreements WHERE agreement_id=?", (self.agreement,),
         ).fetchone()[0], "ACTIVE")
-        with self.assertRaises(CommandError):
-            self.founder("onboarding.case.closeout", {"onboarding_case_id": case_id})
+        self.founder("onboarding.case.closeout", {"onboarding_case_id": case_id})
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM agreements WHERE agreement_id=?", (self.agreement,),
+        ).fetchone()[0], "CLOSED")
         self.assertEqual(self.db.execute(
             "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case_id,),
-        ).fetchone()[0], "TERMINATED")
+        ).fetchone()[0], "CLOSED")
 
     def test_explicit_expiry_and_candidate_withdrawal(self):
         self._grant_onboarding()
