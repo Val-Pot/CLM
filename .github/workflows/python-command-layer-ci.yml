@@ -2,7 +2,7 @@ name: Python Command Layer CI harness
 
 on:
   push:
-    branches: [physical/mysql-design, ci/python-command-layer-harness, implementation/contract-economic-lifecycle]
+    branches: [physical/mysql-design, ci/python-command-layer-harness, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle]
     paths:
       - 'tools/command_layer/**'
       - 'tests/contribution_review_command_contract_test.py'
@@ -14,6 +14,7 @@ on:
       - 'tests/production_economic_application_contract_test.py'
       - 'tests/contract_economics_persistence_test.py'
       - 'tests/contract_lifecycle_application_e2e_test.py'
+      - 'tests/labor_compensation_domain_test.py'
       - 'config/acl/**'
       - 'tests/acl/**'
       - 'tools/mcp_server/**'
@@ -26,6 +27,7 @@ on:
     paths:
       - 'tests/contract_economics_persistence_test.py'
       - 'tests/contract_lifecycle_application_e2e_test.py'
+      - 'tests/labor_compensation_domain_test.py'
       - 'tools/command_layer/**'
       - 'tests/command_layer/**'
       - 'tests/production_economic_application_contract_test.py'
@@ -51,9 +53,11 @@ jobs:
       - name: Install MCP SDK test dependency
         run: python -m pip install "mcp>=2.0,<3"
       - name: Compile Python sources
-        run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp tests/acl tests/production_economic_application_contract_test.py
+        run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp tests/acl tests/production_economic_application_contract_test.py tests/labor_compensation_domain_test.py
       - name: Run Command Layer orchestration contract tests
         run: python -m unittest discover -s tests/command_layer -p 'test_*.py' -v
+      - name: Validate approved labor compensation domain rules
+        run: PYTHONPATH=. python -m unittest tests.labor_compensation_domain_test -v
       - name: Validate composed Evidence and Measurement domain lifecycle
         run: PYTHONPATH=. python -m unittest tests.evidence_measurement_composition_e2e_test tests.domain_ports_runtime_contract_test -v
       - name: Validate MeasurementRecord lifecycle application E2E
