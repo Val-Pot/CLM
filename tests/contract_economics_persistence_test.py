@@ -55,8 +55,8 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
             VALUES(?,?,?,?,?)""", (uid(11), self.project, agreement, self.executor, "EXECUTOR"))
         self.db.execute("""INSERT INTO repayment_policies
-            (agreement_version_id,currency,principal,allocation_rate,configured_by_user_id,configured_at)
-            VALUES(?,'TST','1000.00','0.50',?,?)""",
+            (agreement_version_id,currency,principal,configured_by_user_id,configured_at)
+            VALUES(?,'TST','1000.00',?,?)""",
             (self.version, self.founder_user, self.now))
         self.db.execute("""INSERT INTO project_repayment_policy_versions
             (project_id,currency,policy_version,allocation_rate,configured_by_user_id,configured_at)

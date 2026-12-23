@@ -12,7 +12,7 @@ from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositor
 from tools.command_layer.query import QueryRequest
 from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
-    REPAYMENT_POLICY_CONFIGURE,
+    REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
     INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, REVIEWER_ASSIGN, REVIEWER_REVOKE, CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
     build_contract_lifecycle_ci_application,
@@ -162,9 +162,12 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.db.commit()
         self.founder(REPAYMENT_POLICY_CONFIGURE, {
             "agreement_id": self.agreement, "agreement_version_id": self.version,
-            "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
+            "currency": "TST", "principal": "1000.00",
         })
-        self.founder(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
+
+        self.founder(PROJECT_REPAYMENT_POLICY_CONFIGURE, {
+            "currency": "TST", "allocation_rate": "0.50",
+        })        self.founder(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         with self.assertRaises(CommandError):
             self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         self.executor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
@@ -670,7 +673,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
             OBLIGATION_CREATE, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
             AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE,
-            AGREEMENT_CLOSE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
+            PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_CLOSE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
             CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
         )
         for command_name in denied_economic_commands:
@@ -1215,7 +1218,10 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
             "agreement_id": self.agreement, "agreement_version_id": self.version,
             "currency": "TST", "principal": "1000.00", "allocation_rate": "0.50",
         })
-        self.founder("onboarding.case.link_agreement", {
+
+        self.founder(PROJECT_REPAYMENT_POLICY_CONFIGURE, {
+            "currency": "TST", "allocation_rate": "0.50",
+        })        self.founder("onboarding.case.link_agreement", {
             "onboarding_case_id": case_id, "agreement_id": self.agreement,
         })
         self.founder("onboarding.case.submit_version", {
@@ -1263,7 +1269,7 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
         })
         self.founder(REPAYMENT_POLICY_CONFIGURE, {
             "agreement_id": self.agreement, "agreement_version_id": amendment,
-            "currency": "TST", "principal": "1200.00", "allocation_rate": "0.50",
+            "currency": "TST", "principal": "1200.00",
         })
         self.executor(AGREEMENT_CONFIRM, {
             "agreement_id": self.agreement, "agreement_version_id": amendment,
