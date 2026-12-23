@@ -89,6 +89,8 @@ on:
       - 'docs/CLM_PHYSICAL_ER_CATALOG_MYSQL.md'
   pull_request:
     paths:
+      - 'tests/sqlite_core_integrity_audit.py'
+      - 'docs/SQLITE_CORE_INTEGRITY_AUDIT.md'
       - 'db/sqlite/schema.sql'
       - 'tests/sqlite_core_integrity_audit.py'
       - 'docs/SQLITE_CORE_INTEGRITY_AUDIT.md'
