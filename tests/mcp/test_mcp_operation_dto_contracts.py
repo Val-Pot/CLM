@@ -27,7 +27,8 @@ FORBIDDEN_INPUT_FIELDS = {
     "command_name", "delegation_id", "grant_id",
 }
 QUERY_OPERATIONS = {
-    "contribution_input.review_process", "contribution_input.list_own", "contribution_input.list_project",
+    "contribution_input.review_process", "evidence.list_for_input", "evidence.list_for_measurement",
+    "contribution_input.list_own", "contribution_input.list_project",
     "review.list_project", "measurement.list_project",
     "contribution.list_project", "ledger.list_own", "ledger.list_project",
     "ledger.balance_own", "ledger.balance_project", "project.decision.list",
