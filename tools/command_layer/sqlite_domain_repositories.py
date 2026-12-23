@@ -1638,11 +1638,17 @@ class SQLiteLaborCompensationRepository(_WriteBase):
             if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid labor accrual payload")
             aid=self._identifier(p["labor_accrual_id"],"labor_accrual_id"); cid=self._identifier(p["contribution_id"],"contribution_id"); sid=self._identifier(p["compensation_scope_id"],"compensation_scope_id")
             scope=self._scope(project_id,sid)
+            source_inputs=self._all("SELECT contribution_input_id FROM contribution_sources WHERE contribution_id=?",(cid,))
+            if len(source_inputs)!=1:
+                raise CommandError("DOMAIN_INVARIANT","labor accrual currently requires exactly one source input per recognized contribution")
             source=self._one("""SELECT c.project_participant_id,cs.contribution_input_id,mi.measurement_record_id,mi.measured_value,mi.unit,a.acceptance_id,acr.agreement_version_id
                 FROM contributions c JOIN contribution_sources cs ON cs.contribution_id=c.contribution_id
                 JOIN contribution_inputs ci ON ci.project_id=c.project_id AND ci.contribution_input_id=cs.contribution_input_id
+                    AND ci.project_participant_id=c.project_participant_id
                 JOIN agreement_contribution_rules acr ON acr.agreement_contribution_rule_id=ci.agreement_contribution_rule_id
-                JOIN measurement_records mi ON mi.project_id=c.project_id AND mi.contribution_input_id=cs.contribution_input_id AND mi.status='CURRENT'
+                    AND acr.contribution_type_id=c.contribution_type_id
+                JOIN measurement_records mi ON mi.project_id=c.project_id AND mi.contribution_input_id=cs.contribution_input_id
+                    AND mi.method_version_id=acr.method_version_id AND mi.status='CURRENT'
                 JOIN acceptances a ON a.contribution_input_id=cs.contribution_input_id AND a.record_status='CURRENT' AND a.decision='ACCEPTED'
                 WHERE c.project_id=? AND c.contribution_id=? AND c.status='ACTIVE' AND mi.unit='NORM_HOUR'
                 ORDER BY mi.recorded_at DESC LIMIT 1""",(project_id,cid))

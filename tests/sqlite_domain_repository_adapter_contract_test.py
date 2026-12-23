@@ -231,6 +231,17 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             self.assertEqual(accrued["object_id"],accrual_id)
             row=uow.execute("SELECT accepted_norm_hours,amount FROM labor_accruals WHERE labor_accrual_id=?",(accrual_id,)).fetchone()
             self.assertEqual(row,("10.0","200.00"))
+            uow.execute(
+                """INSERT INTO contribution_sources(contribution_source_id,contribution_id,contribution_input_id,
+                   contribution_input_value_id,allocated_value,unit,source_role,shared_result_allocation_line_id)
+                   VALUES(?,?,?,NULL,NULL,NULL,'SECONDARY',NULL)""",
+                (uid(136),contribution_id,input_id),
+            )
+            with self.assertRaises(CommandError):
+                repo.apply("labor_compensation.labor.accrue",self.project,self.user,{
+                    "labor_accrual_id":uid(137),"contribution_id":contribution_id,
+                    "compensation_scope_id":scope_id,
+                },lambda:uid(138),NOW)
             repo.apply("labor_compensation.payout.request",self.project,self.user,{
                 "payout_request_id":request_a,"labor_accrual_id":accrual_id,"amount":"100.00",
             },lambda:uid(120),NOW)
