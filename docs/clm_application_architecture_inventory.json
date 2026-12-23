@@ -6,8 +6,8 @@
   "production_mcp_allowlist": [],
   "ci_application_operations": {
     "commands": 15,
-    "queries": 11,
-    "total": 26,
+    "queries": 13,
+    "total": 28,
     "inventory": "docs/mcp_operation_inventory.json"
   },
   "components": [

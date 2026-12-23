@@ -114,6 +114,16 @@
           "name": "contribution_input.review_process",
           "permission": "contribution.review.view",
           "visibility": "project"
+        },
+        {
+          "name": "evidence.list_for_input",
+          "permission": "evidence.view",
+          "visibility": "project"
+        },
+        {
+          "name": "evidence.list_for_measurement",
+          "permission": "evidence.view",
+          "visibility": "project"
         }
       ]
     },
@@ -181,7 +191,7 @@
   },
   "counts": {
     "ci_command_operations": 15,
-    "ci_query_operations": 11,
+    "ci_query_operations": 13,
     "production_mcp_tools": 0
   },
   "adapter_error_contract": {
@@ -397,6 +407,20 @@
           "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py"
         ],
         "status": "tested"
+      },
+      "evidence.list_for_input": {
+        "tests": [
+          "tests/evidence_measurement_composition_e2e_test.py",
+          "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "evidence.list_for_measurement": {
+        "tests": [
+          "tests/evidence_measurement_composition_e2e_test.py",
+          "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py"
+        ],
+        "status": "tested"
       }
     },
     "audit_document": "docs/COMMAND_QUERY_CONTRACT_COMPLETENESS_AUDIT.md",
@@ -439,15 +463,17 @@
       "project.decision.create",
       "project.decision.list",
       "measurement.record",
-      "contribution_input.review_process"
+      "contribution_input.review_process",
+      "evidence.list_for_input",
+      "evidence.list_for_measurement"
     ],
-    "registered_tool_count": 25,
+    "registered_tool_count": 27,
     "excluded_operations": {
       "evidence.upload.register": "Requires server-created UploadReceipt capability; no client input schema or MCP tool is registered."
     },
     "coverage": [
       "exact fixed tool discovery through official MCP SDK",
-      "all 25 operations route to their fixed CommandEndpoint or QueryEndpoint surface",
+      "all 27 operations route to their fixed CommandEndpoint or QueryEndpoint surface",
       "all 25 candidate output DTO mappings validate against deterministic endpoint fixtures",
       "trusted request-scope ActorContext propagation",
       "UUIDv7 string to Core byte conversion and ReadModel byte/hex to UUIDv7 serialization",
@@ -456,10 +482,10 @@
       "field allow-list output minimization"
     ],
     "limitations": [
-      "Full operation-specific object-level cross-Project and output-visibility integration coverage remains incomplete. The authenticated MCP suite verifies all 14 client-callable CommandEndpoint operations deny before handlers when grants are absent; all 11 QueryEndpoint operations deny before handlers for foreign-Project requests and inactive membership; and foreign-project object rejection for measurement.record, contribution_input.verify, acceptance.decide and contribution_input.review_process.",
+      "Full operation-specific object-level cross-Project and output-visibility integration coverage remains incomplete. The authenticated MCP suite verifies all 14 client-callable CommandEndpoint operations deny before handlers when grants are absent; all 13 QueryEndpoint operations deny before handlers for foreign-Project requests and inactive membership; and foreign-project object rejection for measurement.record, contribution_input.verify, acceptance.decide and contribution_input.review_process.",
       "Production token verifier, identity resolver, runtime and allow-list remain unapproved."
     ],
     "production_mcp_exposure": false,
-    "real_sqlite_mcp_core_e2e_for_all_25": true
+    "real_sqlite_mcp_core_e2e_for_all_27": true
   }
 }

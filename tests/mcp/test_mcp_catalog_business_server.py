@@ -169,6 +169,16 @@ class FakeQueryEndpoint:
                     },),
                 },),
             })
+        if name in {"evidence.list_for_input", "evidence.list_for_measurement"}:
+            return ReadModel({
+                "internal_actor_user_id": ALICE_ID, **private,
+                "items": ({
+                    "id": DECISION_ID, "evidence_type": "DOCUMENT",
+                    "filename": "fixture.pdf", "mime_type": "application/pdf",
+                    "size_bytes": 64, "description": "Fixture evidence",
+                    "created_at": "2026-12-21T09:00:00.000000Z", **private,
+                },),
+            })
         if name == "review.list_project":
             return ReadModel({
                 "internal_actor_user_id": ALICE_ID, **private,
@@ -312,7 +322,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
             identity_resolver=FakeResolver(),
         )
 
-    async def test_sdk_registers_exactly_25_fixed_tools_and_omits_upload_capability(self):
+    async def test_sdk_registers_exactly_27_fixed_tools_and_omits_upload_capability(self):
         async with self.app.router.lifespan_context(self.app):
             async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=self.app),
@@ -331,7 +341,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
             if name != "evidence.upload.register"
         }
         self.assertEqual(names, expected)
-        self.assertEqual(len(names), 25)
+        self.assertEqual(len(names), 27)
         self.assertNotIn("clm.evidence.upload.register", names)
         for tool in listed.tools:
             self.assertIn("project_id", tool.input_schema["properties"])
@@ -393,7 +403,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(query_request.filters, {})
         self.assertEqual(query_actor, ActorContext(ALICE_ID))
 
-    async def test_all_25_registered_operations_dispatch_through_fixed_endpoints(self):
+    async def test_all_27_registered_operations_dispatch_through_fixed_endpoints(self):
         ids = [str(uuid.UUID(f"018f0000-0000-7000-8000-{index:012x}"))
                for index in range(1, 10)]
         payloads = {
@@ -444,7 +454,9 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                         else:
                             query_payload = (
                                 {"contribution_input_id": ids[1]}
-                                if operation == "contribution_input.review_process" else {}
+                                if operation in {"contribution_input.review_process", "evidence.list_for_input"}
+                                else {"measurement_record_id": ids[2]}
+                                if operation == "evidence.list_for_measurement" else {}
                             )
                             dto = input_model.model_validate(query_payload).model_dump(mode="json")
                             arguments = {"project_id": PROJECT_ID, "filters": dto}
@@ -486,7 +498,9 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                     for operation in query_names:
                         filters = (
                             {"contribution_input_id": str(uuid.UUID(bytes=INPUT_ID))}
-                            if operation == "contribution_input.review_process" else {}
+                            if operation in {"contribution_input.review_process", "evidence.list_for_input"}
+                            else {"measurement_record_id": uuid_text(uid(42))}
+                            if operation == "evidence.list_for_measurement" else {}
                         )
                         result = await client.call_tool(
                             "clm." + operation,
@@ -501,6 +515,12 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                         elif operation == "contribution_input.review_process":
                             self.assertTrue(data["measurement_history"], operation)
                             self.assertTrue(data["review_history"], operation)
+                        elif operation in {"evidence.list_for_input", "evidence.list_for_measurement"}:
+                            self.assertTrue(data["items"], operation)
+                            self.assertEqual(set(data["items"][0]), {
+                                "id", "evidence_type", "filename", "mime_type",
+                                "size_bytes", "description", "created_at",
+                            })
                         elif operation == "review.list_project":
                             self.assertTrue(data["verification_records"], operation)
                             self.assertTrue(data["acceptances"], operation)

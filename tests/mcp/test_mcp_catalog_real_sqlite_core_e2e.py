@@ -1,4 +1,4 @@
-"""MCP-to-real-SQLite Core integration for the fixed 25-tool catalogue (26 CI operations, excluding the server-created Evidence upload registration capability).
+"""MCP-to-real-SQLite Core integration for the fixed 27-tool catalogue (28 CI operations, excluding the server-created Evidence upload registration capability).
 
 The three application surfaces are composed from their real builders and backed
 by file-backed SQLite databases. No fake CommandEndpoint/QueryEndpoint is used.
@@ -536,6 +536,12 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "relation_description": "Uploaded and registered in the same Core application",
             })
             self.assertFalse(attached.is_error, attached.content)
+            listed_evidence = await self.call(client, "evidence.list_for_input", {
+                "contribution_input_id": input_id,
+            }, query=True)
+            self.assertFalse(listed_evidence.is_error, listed_evidence.content)
+            self.assertEqual(listed_evidence.structured_content["items"][0]["id"], evidence_id)
+            self.assertNotIn("storage_key", str(listed_evidence.structured_content))
 
             row = self.contribution_db.execute(
                 "SELECT project_id,owner_user_id,filename,storage_provider,uri_or_storage_key "
@@ -561,7 +567,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_core_success_paths_cover_all_query_routes_and_mutation_surfaces(self):
         async with self.client() as client:
             listed = await client.list_tools()
-            self.assertEqual(len(listed.tools), 25)
+            self.assertEqual(len(listed.tools), 27)
 
             self.contribution_grants.update({
                 "contribution_input.verify", "acceptance.decide",
@@ -854,6 +860,32 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             })
             self.assertFalse(measured.is_error, measured.content)
             measurement_id = measured.structured_content["measurement_record_id"]
+            evidence_id = uid(880)
+            self.contribution_db.execute(
+                """INSERT INTO evidence
+                   (evidence_id,project_id,owner_user_id,evidence_type,storage_provider,
+                    uri_or_storage_key,filename,mime_type,size_bytes,description,created_at,checksum)
+                   VALUES(?,?,?,'DOCUMENT','LOCAL_FS',?,'measurement-proof.pdf','application/pdf',64,?,?,NULL)""",
+                (evidence_id, PROJECT_ID, ACTOR_ID, "evidence/mcp-measurement-proof.pdf",
+                 "Measurement evidence", NOW),
+            )
+            self.contribution_db.commit()
+            self.contribution_grants.update({"measurement.evidence.attach", "evidence.view"})
+            attached_measurement = await self.call(client, "measurement.evidence.attach", {
+                "measurement_record_id": measurement_id,
+                "evidence_id": uuid_text(evidence_id),
+                "relation_description": "MCP measurement evidence",
+            })
+            self.assertFalse(attached_measurement.is_error, attached_measurement.content)
+            measurement_evidence = await self.call(client, "evidence.list_for_measurement", {
+                "measurement_record_id": measurement_id,
+            }, query=True)
+            self.assertFalse(measurement_evidence.is_error, measurement_evidence.content)
+            self.assertEqual(
+                measurement_evidence.structured_content["items"][0]["id"],
+                uuid_text(evidence_id),
+            )
+            self.assertNotIn("storage_key", str(measurement_evidence.structured_content))
             after_measurement = await self.call(client, "contribution_input.review_process", {
                 "contribution_input_id": uuid_text(self.process_input),
             }, query=True)

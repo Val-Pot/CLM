@@ -51,7 +51,7 @@ from .lifecycle_queries import (
     read_own_balances, read_project_balances,
     read_contribution_input_review_process,
 )
-from .query import QueryDefinition
+from .query import QueryDefinition, ReadModel
 from .contribution_input_application import (
     CREATE_OWN, OWN_QUERY, PROJECT_QUERY,
     build_contribution_input_ci_application,
@@ -96,7 +96,7 @@ def _evidence_input_query(query_access):
         if repo.contribution_inputs.get_input_in_project(project_id, input_id) is None:
             raise CommandError("NOT_FOUND", "ContributionInput was not found in this Project")
         rows = repo.evidence.list_evidence_for_input(project_id, (input_id,))
-        return {"items": tuple(_read_evidence_item(row) for row in rows)}
+        return ReadModel({"items": tuple(_read_evidence_item(row) for row in rows)})
     return QueryDefinition(EVIDENCE_INPUT_QUERY, query_access("evidence.view"), read)
 
 
