@@ -2288,3 +2288,202 @@ CREATE TRIGGER IF NOT EXISTS trg_execution_handoff_no_delete
 BEFORE DELETE ON execution_handoffs BEGIN
   SELECT RAISE(ABORT,'ExecutionHandoff cannot be deleted');
 END;
+
+
+-- Labor Compensation Lifecycle (SQLite CI reference only).
+CREATE TABLE IF NOT EXISTS compensation_scope_terms (
+  compensation_scope_id BLOB NOT NULL CHECK(typeof(compensation_scope_id)='blob' AND length(compensation_scope_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  scope_type TEXT COLLATE BINARY NOT NULL CHECK(scope_type IN ('PARTICIPANT','WORK_GROUP','PARTICIPATION_TYPE')),
+  scope_key TEXT COLLATE BINARY NOT NULL CHECK(length(trim(scope_key)) BETWEEN 1 AND 128),
+  project_participant_id BLOB CHECK(project_participant_id IS NULL OR (typeof(project_participant_id)='blob' AND length(project_participant_id)=16)),
+  currency TEXT COLLATE BINARY NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  hourly_rate TEXT NOT NULL CHECK(length(hourly_rate) BETWEEN 1 AND 40 AND CAST(hourly_rate AS NUMERIC)>0),
+  risk_coefficient TEXT NOT NULL CHECK(length(risk_coefficient) BETWEEN 1 AND 40 AND CAST(risk_coefficient AS NUMERIC)>0),
+  cash_base_percent TEXT NOT NULL CHECK(length(cash_base_percent) BETWEEN 1 AND 16 AND CAST(cash_base_percent AS NUMERIC)>=0 AND CAST(cash_base_percent AS NUMERIC)<=100),
+  created_at TEXT NOT NULL,
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  PRIMARY KEY(compensation_scope_id),
+  UNIQUE(project_id,currency,compensation_scope_id),
+  UNIQUE(agreement_version_id,scope_type,scope_key),
+  FOREIGN KEY(project_id,agreement_version_id) REFERENCES agreements(project_id,agreement_id),
+  FOREIGN KEY(project_id,project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  CHECK((scope_type='PARTICIPANT' AND project_participant_id IS NOT NULL)
+     OR (scope_type IN ('WORK_GROUP','PARTICIPATION_TYPE') AND project_participant_id IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS cash_contributions (
+  cash_contribution_id BLOB NOT NULL CHECK(typeof(cash_contribution_id)='blob' AND length(cash_contribution_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  currency TEXT COLLATE BINARY NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
+  received_at TEXT NOT NULL,
+  source_reference TEXT NOT NULL CHECK(length(trim(source_reference)) BETWEEN 1 AND 200),
+  recorded_at TEXT NOT NULL,
+  recorded_by_user_id BLOB NOT NULL CHECK(typeof(recorded_by_user_id)='blob' AND length(recorded_by_user_id)=16),
+  PRIMARY KEY(cash_contribution_id),
+  UNIQUE(project_id,currency,cash_contribution_id),
+  UNIQUE(project_id,source_reference),
+  FOREIGN KEY(project_id,project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
+  FOREIGN KEY(recorded_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS cash_base_allocations (
+  cash_base_allocation_id BLOB NOT NULL CHECK(typeof(cash_base_allocation_id)='blob' AND length(cash_base_allocation_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  cash_contribution_id BLOB NOT NULL CHECK(typeof(cash_contribution_id)='blob' AND length(cash_contribution_id)=16),
+  compensation_scope_id BLOB NOT NULL CHECK(typeof(compensation_scope_id)='blob' AND length(compensation_scope_id)=16),
+  currency TEXT COLLATE BINARY NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
+  allocated_at TEXT NOT NULL,
+  allocated_by_user_id BLOB NOT NULL CHECK(typeof(allocated_by_user_id)='blob' AND length(allocated_by_user_id)=16),
+  PRIMARY KEY(cash_base_allocation_id),
+  UNIQUE(project_id,cash_base_allocation_id),
+  FOREIGN KEY(project_id,currency,cash_contribution_id) REFERENCES cash_contributions(project_id,currency,cash_contribution_id),
+  FOREIGN KEY(project_id,currency,compensation_scope_id) REFERENCES compensation_scope_terms(project_id,currency,compensation_scope_id),
+  FOREIGN KEY(allocated_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS cash_base_refunds (
+  cash_base_refund_id BLOB NOT NULL CHECK(typeof(cash_base_refund_id)='blob' AND length(cash_base_refund_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  cash_contribution_id BLOB NOT NULL CHECK(typeof(cash_contribution_id)='blob' AND length(cash_contribution_id)=16),
+  currency TEXT COLLATE BINARY NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
+  refunded_at TEXT NOT NULL,
+  source_reference TEXT NOT NULL CHECK(length(trim(source_reference)) BETWEEN 1 AND 200),
+  recorded_at TEXT NOT NULL,
+  recorded_by_user_id BLOB NOT NULL CHECK(typeof(recorded_by_user_id)='blob' AND length(recorded_by_user_id)=16),
+  PRIMARY KEY(cash_base_refund_id),
+  UNIQUE(project_id,source_reference),
+  FOREIGN KEY(project_id,currency,cash_contribution_id) REFERENCES cash_contributions(project_id,currency,cash_contribution_id),
+  FOREIGN KEY(recorded_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS cash_base_refund_allocations (
+  cash_base_refund_allocation_id BLOB NOT NULL CHECK(typeof(cash_base_refund_allocation_id)='blob' AND length(cash_base_refund_allocation_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  cash_base_refund_id BLOB NOT NULL CHECK(typeof(cash_base_refund_id)='blob' AND length(cash_base_refund_id)=16),
+  cash_base_allocation_id BLOB NOT NULL CHECK(typeof(cash_base_allocation_id)='blob' AND length(cash_base_allocation_id)=16),
+  amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
+  allocated_at TEXT NOT NULL,
+  allocated_by_user_id BLOB NOT NULL CHECK(typeof(allocated_by_user_id)='blob' AND length(allocated_by_user_id)=16),
+  PRIMARY KEY(cash_base_refund_allocation_id),
+  FOREIGN KEY(project_id,cash_base_refund_id) REFERENCES cash_base_refunds(project_id,cash_base_refund_id),
+  FOREIGN KEY(project_id,cash_base_allocation_id) REFERENCES cash_base_allocations(project_id,cash_base_allocation_id),
+  FOREIGN KEY(allocated_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS labor_accruals (
+  labor_accrual_id BLOB NOT NULL CHECK(typeof(labor_accrual_id)='blob' AND length(labor_accrual_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  contribution_id BLOB NOT NULL CHECK(typeof(contribution_id)='blob' AND length(contribution_id)=16),
+  contribution_input_id BLOB NOT NULL CHECK(typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  compensation_scope_id BLOB NOT NULL CHECK(typeof(compensation_scope_id)='blob' AND length(compensation_scope_id)=16),
+  measurement_record_id BLOB NOT NULL CHECK(typeof(measurement_record_id)='blob' AND length(measurement_record_id)=16),
+  acceptance_id BLOB NOT NULL CHECK(typeof(acceptance_id)='blob' AND length(acceptance_id)=16),
+  currency TEXT COLLATE BINARY NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  accepted_norm_hours TEXT NOT NULL CHECK(length(accepted_norm_hours) BETWEEN 1 AND 40 AND CAST(accepted_norm_hours AS NUMERIC)>0),
+  hourly_rate_snapshot TEXT NOT NULL CHECK(length(hourly_rate_snapshot) BETWEEN 1 AND 40 AND CAST(hourly_rate_snapshot AS NUMERIC)>0),
+  risk_coefficient_snapshot TEXT NOT NULL CHECK(length(risk_coefficient_snapshot) BETWEEN 1 AND 40 AND CAST(risk_coefficient_snapshot AS NUMERIC)>0),
+  amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
+  accrued_at TEXT NOT NULL,
+  accrued_by_user_id BLOB NOT NULL CHECK(typeof(accrued_by_user_id)='blob' AND length(accrued_by_user_id)=16),
+  PRIMARY KEY(labor_accrual_id),
+  UNIQUE(project_id,contribution_id,compensation_scope_id),
+  FOREIGN KEY(project_id,contribution_id) REFERENCES contributions(project_id,contribution_id),
+  FOREIGN KEY(project_id,project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
+  FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id),
+  FOREIGN KEY(project_id,currency,compensation_scope_id) REFERENCES compensation_scope_terms(project_id,currency,compensation_scope_id),
+  FOREIGN KEY(measurement_record_id) REFERENCES measurement_records(measurement_record_id),
+  FOREIGN KEY(acceptance_id) REFERENCES acceptances(acceptance_id),
+  FOREIGN KEY(accrued_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS compensation_payout_requests (
+  payout_request_id BLOB NOT NULL CHECK(typeof(payout_request_id)='blob' AND length(payout_request_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  labor_accrual_id BLOB NOT NULL CHECK(typeof(labor_accrual_id)='blob' AND length(labor_accrual_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  currency TEXT COLLATE BINARY NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
+  confirmed_at TEXT NOT NULL,
+  recorded_at TEXT NOT NULL,
+  PRIMARY KEY(payout_request_id),
+  FOREIGN KEY(labor_accrual_id) REFERENCES labor_accruals(labor_accrual_id),
+  FOREIGN KEY(project_id,project_participant_id) REFERENCES project_participants(project_id,project_participant_id)
+);
+
+CREATE TABLE IF NOT EXISTS compensation_payout_executions (
+  payout_execution_id BLOB NOT NULL CHECK(typeof(payout_execution_id)='blob' AND length(payout_execution_id)=16),
+  payout_request_id BLOB NOT NULL CHECK(typeof(payout_request_id)='blob' AND length(payout_request_id)=16),
+  amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
+  currency TEXT COLLATE BINARY NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  executed_at TEXT NOT NULL,
+  evidence_reference TEXT NOT NULL CHECK(length(trim(evidence_reference)) BETWEEN 1 AND 500),
+  recorded_by_user_id BLOB NOT NULL CHECK(typeof(recorded_by_user_id)='blob' AND length(recorded_by_user_id)=16),
+  PRIMARY KEY(payout_execution_id),
+  FOREIGN KEY(payout_request_id) REFERENCES compensation_payout_requests(payout_request_id),
+  FOREIGN KEY(recorded_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS compensation_payout_cancellations (
+  payout_cancellation_id BLOB NOT NULL CHECK(typeof(payout_cancellation_id)='blob' AND length(payout_cancellation_id)=16),
+  payout_request_id BLOB NOT NULL CHECK(typeof(payout_request_id)='blob' AND length(payout_request_id)=16),
+  amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
+  cancelled_at TEXT NOT NULL,
+  reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 1000),
+  recorded_by_user_id BLOB NOT NULL CHECK(typeof(recorded_by_user_id)='blob' AND length(recorded_by_user_id)=16),
+  PRIMARY KEY(payout_cancellation_id),
+  FOREIGN KEY(payout_request_id) REFERENCES compensation_payout_requests(payout_request_id),
+  FOREIGN KEY(recorded_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS compensation_reinvestments (
+  reinvestment_id BLOB NOT NULL CHECK(typeof(reinvestment_id)='blob' AND length(reinvestment_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  labor_accrual_id BLOB NOT NULL CHECK(typeof(labor_accrual_id)='blob' AND length(labor_accrual_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  currency TEXT COLLATE BINARY NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+  amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
+  decision_reference TEXT NOT NULL CHECK(length(trim(decision_reference)) BETWEEN 1 AND 500),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status='ACCOUNTING_ONLY'),
+  recorded_at TEXT NOT NULL,
+  recorded_by_user_id BLOB NOT NULL CHECK(typeof(recorded_by_user_id)='blob' AND length(recorded_by_user_id)=16),
+  PRIMARY KEY(reinvestment_id),
+  FOREIGN KEY(labor_accrual_id) REFERENCES labor_accruals(labor_accrual_id),
+  FOREIGN KEY(project_id,project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
+  FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id),
+  FOREIGN KEY(recorded_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_cash_base_allocations_scope ON cash_base_allocations(project_id,compensation_scope_id,allocated_at,cash_base_allocation_id);
+CREATE INDEX IF NOT EXISTS ix_cash_refunds_contribution ON cash_base_refunds(project_id,cash_contribution_id,refunded_at,cash_base_refund_id);
+CREATE INDEX IF NOT EXISTS ix_labor_accruals_participant ON labor_accruals(project_id,project_participant_id,accrued_at,labor_accrual_id);
+CREATE INDEX IF NOT EXISTS ix_payout_queue ON compensation_payout_requests(project_id,confirmed_at,payout_request_id);
+
+-- Economic history is append-only. Corrections are separate compensating events.
+CREATE TRIGGER IF NOT EXISTS trg_cash_contributions_no_update BEFORE UPDATE ON cash_contributions BEGIN SELECT RAISE(ABORT,'cash contribution history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_cash_contributions_no_delete BEFORE DELETE ON cash_contributions BEGIN SELECT RAISE(ABORT,'cash contribution history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_cash_base_allocations_no_update BEFORE UPDATE ON cash_base_allocations BEGIN SELECT RAISE(ABORT,'cash base allocation history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_cash_base_allocations_no_delete BEFORE DELETE ON cash_base_allocations BEGIN SELECT RAISE(ABORT,'cash base allocation history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_cash_base_refunds_no_update BEFORE UPDATE ON cash_base_refunds BEGIN SELECT RAISE(ABORT,'cash refund history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_cash_base_refunds_no_delete BEFORE DELETE ON cash_base_refunds BEGIN SELECT RAISE(ABORT,'cash refund history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_cash_refund_allocations_no_update BEFORE UPDATE ON cash_base_refund_allocations BEGIN SELECT RAISE(ABORT,'cash refund allocation history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_cash_refund_allocations_no_delete BEFORE DELETE ON cash_base_refund_allocations BEGIN SELECT RAISE(ABORT,'cash refund allocation history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_labor_accruals_no_update BEFORE UPDATE ON labor_accruals BEGIN SELECT RAISE(ABORT,'labor accrual history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_labor_accruals_no_delete BEFORE DELETE ON labor_accruals BEGIN SELECT RAISE(ABORT,'labor accrual history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_payout_requests_no_update BEFORE UPDATE ON compensation_payout_requests BEGIN SELECT RAISE(ABORT,'payout request history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_payout_requests_no_delete BEFORE DELETE ON compensation_payout_requests BEGIN SELECT RAISE(ABORT,'payout request history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_payout_executions_no_update BEFORE UPDATE ON compensation_payout_executions BEGIN SELECT RAISE(ABORT,'payout execution history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_payout_executions_no_delete BEFORE DELETE ON compensation_payout_executions BEGIN SELECT RAISE(ABORT,'payout execution history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_payout_cancellations_no_update BEFORE UPDATE ON compensation_payout_cancellations BEGIN SELECT RAISE(ABORT,'payout cancellation history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_payout_cancellations_no_delete BEFORE DELETE ON compensation_payout_cancellations BEGIN SELECT RAISE(ABORT,'payout cancellation history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_reinvestments_no_update BEFORE UPDATE ON compensation_reinvestments BEGIN SELECT RAISE(ABORT,'reinvestment history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_reinvestments_no_delete BEFORE DELETE ON compensation_reinvestments BEGIN SELECT RAISE(ABORT,'reinvestment history is immutable'); END;
