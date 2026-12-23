@@ -313,6 +313,10 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                     "evidence_id": uuid_text(self.foreign_evidence),
                     "relation_description": "Project A measurement must not accept Project B evidence",
                 }),
+                ("agreement.party.remove", {
+                    "agreement_id": uuid_text(local_draft_agreement),
+                    "agreement_party_id": uuid_text(self.foreign_party),
+                }),
             )
             for operation, payload in calls:
                 result = await f.call(client, operation, payload)
@@ -396,10 +400,6 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                 }),
                 ("agreement.party.remove", {
                     "agreement_id": uuid_text(self.foreign_agreement),
-                    "agreement_party_id": uuid_text(self.foreign_party),
-                }),
-                ("agreement.party.remove", {
-                    "agreement_id": uuid_text(local_draft_agreement),
                     "agreement_party_id": uuid_text(self.foreign_party),
                 }),
             )
