@@ -48,7 +48,8 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
 
     def test_every_contract_mcp_operation_has_command_or_query_acl(self):
         commands = set(self.policy["command_permissions"])
-        queries = set(self.policy["query_permissions"])
+        # This policy also carries internal Command Layer queries that are not MCP tools.
+        queries = set(self.policy["query_permissions"]).intersection(CONTRACT_QUERY_OPERATIONS)
         mapped = set(CONTRACT_TOOL_OPERATIONS.values())
         self.assertEqual(mapped - CONTRACT_QUERY_OPERATIONS, mapped.intersection(commands))
         self.assertEqual(mapped.intersection(CONTRACT_QUERY_OPERATIONS), queries)
@@ -107,13 +108,15 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
             "contract.compensation.summary",
             "contract.settlements.list",
             "contract.work.consult",
+            "labor_compensation.summary",
         }
         self.assertEqual(set(self.policy["query_permissions"]), expected)
         for name, rule in self.policy["query_permissions"].items():
             expected_rule = (
                 "ACTIVE_CONSULTANT_AND_EXACT_OBJECT_DELEGATION"
                 if name == "contract.work.consult"
-                else "ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY"
+                else ("ACTIVE_PROJECT_MEMBER_AND_PARTICIPANT_SCOPED" if name == "labor_compensation.summary"
+                      else "ACTIVE_PROJECT_MEMBER_AND_ACTIVE_AGREEMENT_PARTY")
             )
             self.assertEqual(rule["access_rule"], expected_rule)
 
@@ -169,14 +172,14 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         self.assertEqual(self.extension["status"], "CANDIDATE_NOT_APPROVED")
         self.assertIs(self.extension["effective_authorization"], False)
         self.assertEqual(self.extension["parent_manifest_version"], "1.0.0")
-        self.assertEqual(len(self.extension["permissions"]), 20)
+        self.assertEqual(len(self.extension["permissions"]), 36)
         candidate_count = 0
         for item in self.extension["permissions"]:
             self.assertEqual(item["scope"], "PROJECT")
             for grant in item["role_grants"].values():
                 self.assertEqual(grant["approval_status"], "candidate")
                 candidate_count += 1
-        self.assertEqual(candidate_count, 25)
+        self.assertEqual(candidate_count, 43)
 
     def test_only_exact_approved_role_grants_authorize_economic_commands(self):
         actor_id = uid(1)

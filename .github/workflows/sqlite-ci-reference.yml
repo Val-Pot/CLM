@@ -5,6 +5,8 @@ on:
     branches:
       - physical/mysql-design
       - implementation/contract-economic-lifecycle
+      - implementation/labor-compensation-lifecycle
+      - implementation/labor-compensation-scopes-multisource
   pull_request:
     branches:
       - physical/mysql-design

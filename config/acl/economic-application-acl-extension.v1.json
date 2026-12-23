@@ -1,7 +1,7 @@
 {
   "$schema": "./economic-application-acl-extension.schema.json",
   "extension_id": "clm-economic-application-acl",
-  "extension_version": "1.0.0",
+  "extension_version": "1.2.0",
   "parent_manifest": "config/acl/acl-manifest.v1.json",
   "parent_manifest_version": "1.0.0",
   "status": "CANDIDATE_NOT_APPROVED",
@@ -150,6 +150,174 @@
           "approval_status": "candidate"
         },
         "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.cash.allocate",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.cash.record",
+      "scope": "PROJECT",
+      "role_grants": {
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.cash.refund",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.labor.accrue",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.participation_type.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.participation_type.member.join",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.participation_type.member.leave",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.payout.cancel",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.payout.execute",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.payout.request",
+      "scope": "PROJECT",
+      "role_grants": {
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.reinvestment.record",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.summary",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "CONTRIBUTOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.terms.configure",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.work_group.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.work_group.member.join",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.work_group.member.leave",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
           "grant_type": "EXPLICIT",
           "approval_status": "candidate"
         }

@@ -1496,6 +1496,374 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
         return self._economics.get_balance(obligation_id)
 
 
+class SQLiteLaborCompensationRepository(_WriteBase):
+    """Append-only labor compensation persistence with project-scoped checks."""
+    from decimal import Decimal as _Decimal
+
+    @staticmethod
+    def _amount(value, field="amount"):
+        from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+        try:
+            if isinstance(value, (float, bool)) or not isinstance(value, (str, int, Decimal)):
+                raise ValueError()
+            raw = str(value)
+            if not raw or len(raw) > 40:
+                raise ValueError()
+            result = Decimal(raw)
+            if not result.is_finite() or result <= 0 or result.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) != result:
+                raise ValueError()
+            return result
+        except (InvalidOperation, ValueError, TypeError):
+            raise CommandError("INVALID_REQUEST", f"{field} must be a positive exact decimal with at most two places") from None
+
+    @staticmethod
+    def _identifier(value, field):
+        if not isinstance(value, bytes) or len(value) != 16:
+            raise CommandError("INVALID_REQUEST", f"{field} must be a 16-byte identifier")
+        return value
+
+    def _sum(self, sql, params=()):
+        from decimal import Decimal
+        return sum((Decimal(str(row[0])) for row in self._all(sql, params)), Decimal("0"))
+
+    @staticmethod
+    def _exact_decimal(value, field):
+        from decimal import Decimal, InvalidOperation
+        if isinstance(value, (float, bool)) or not isinstance(value, (str, int, Decimal)):
+            raise CommandError("INVALID_REQUEST", f"{field} must be exact decimal text")
+        try:
+            result = Decimal(value)
+        except (InvalidOperation, TypeError, ValueError):
+            raise CommandError("INVALID_REQUEST", f"{field} must be a decimal") from None
+        if not result.is_finite():
+            raise CommandError("INVALID_REQUEST", f"{field} must be finite")
+        return result
+
+    def _membership_active(self, project_id, scope_type, scope_key, participant_id, at_time):
+        if scope_type=="WORK_GROUP":
+            row=self._one("SELECT e.event_type FROM project_work_group_membership_events e JOIN project_work_groups g ON g.work_group_id=e.work_group_id WHERE e.project_id=? AND g.group_key=? AND e.project_participant_id=? AND e.occurred_at<=? ORDER BY e.occurred_at DESC,e.membership_event_id DESC LIMIT 1",(project_id,scope_key,participant_id,at_time))
+        else:
+            row=self._one("SELECT e.event_type FROM project_participation_type_membership_events e JOIN project_participation_types t ON t.participation_type_id=e.participation_type_id WHERE e.project_id=? AND t.type_key=? AND e.project_participant_id=? AND e.occurred_at<=? ORDER BY e.occurred_at DESC,e.membership_event_id DESC LIMIT 1",(project_id,scope_key,participant_id,at_time))
+        return row is not None and row[0]=="JOIN"
+    def get_accrual_participant(self, project_id, accrual_id):
+        row=self._one("SELECT project_participant_id FROM labor_accruals WHERE project_id=? AND labor_accrual_id=?",(project_id,accrual_id))
+        return None if row is None else row[0]
+
+    def _scope(self, project_id, scope_id):
+        row = self._one("""SELECT agreement_version_id,currency,hourly_rate,risk_coefficient,cash_base_percent
+            FROM compensation_scope_terms WHERE project_id=? AND compensation_scope_id=?""", (project_id,scope_id))
+        if row is None:
+            raise CommandError("NOT_FOUND", "compensation scope was not found in this Project")
+        return row
+
+    def apply(self, operation, project_id, actor_user_id, payload, id_factory, now):
+        from decimal import Decimal, ROUND_HALF_UP
+        from .labor_compensation import cash_limit
+        p = payload
+        if operation in ("labor_compensation.work_group.create","labor_compensation.participation_type.create"):
+            is_group=operation.endswith("work_group.create")
+            id_key="work_group_id" if is_group else "participation_type_id"
+            key_name="group_key" if is_group else "type_key"
+            table="project_work_groups" if is_group else "project_participation_types"
+            ident=self._identifier(p.get(id_key),id_key)
+            if set(p)!={id_key,key_name,"display_name"}: raise CommandError("INVALID_REQUEST","invalid project classification payload")
+            key=p[key_name]; name=p["display_name"]
+            if not isinstance(key,str) or not key.strip() or len(key)>128 or not isinstance(name,str) or not name.strip() or len(name)>200: raise CommandError("INVALID_REQUEST","classification key or display name is invalid")
+            self._write(f"INSERT INTO {table}({id_key},project_id,{key_name},display_name,status,created_at,created_by_user_id) VALUES(?,?,?,?,?,?,?)",(ident,project_id,key,name,"ACTIVE",now,actor_user_id))
+            return {"action_code":operation,"object_type":"PROJECT_CLASSIFICATION","object_id":ident}
+        if operation in ("labor_compensation.work_group.member.join","labor_compensation.work_group.member.leave","labor_compensation.participation_type.member.join","labor_compensation.participation_type.member.leave"):
+            is_group="work_group" in operation; is_join=operation.endswith(".join")
+            target_key="work_group_id" if is_group else "participation_type_id"
+            target_table="project_work_groups" if is_group else "project_participation_types"
+            event_table="project_work_group_membership_events" if is_group else "project_participation_type_membership_events"
+            event_id=self._identifier(p.get("membership_event_id"),"membership_event_id"); target=self._identifier(p.get(target_key),target_key); participant=self._identifier(p.get("project_participant_id"),"project_participant_id")
+            if set(p)!={"membership_event_id",target_key,"project_participant_id","occurred_at"}: raise CommandError("INVALID_REQUEST","invalid project membership event payload")
+            if not isinstance(p["occurred_at"],str) or len(p["occurred_at"])!=27: raise CommandError("INVALID_REQUEST","occurred_at must be canonical UTC with six fractional digits")
+            try: datetime.strptime(p["occurred_at"],"%Y-%m-%dT%H:%M:%S.%fZ")
+            except ValueError: raise CommandError("INVALID_REQUEST","occurred_at must be a valid canonical UTC timestamp") from None
+            if self._one(f"SELECT 1 FROM {target_table} WHERE project_id=? AND {target_key}=? AND status=?",(project_id,target,"ACTIVE")) is None: raise CommandError("NOT_FOUND","active project classification was not found")
+            if self._one("SELECT 1 FROM project_participants WHERE project_id=? AND project_participant_id=? AND status=?",(project_id,participant,"ACTIVE")) is None: raise CommandError("NOT_FOUND","active project participant was not found")
+            previous=self._one(f"SELECT event_type,occurred_at FROM {event_table} WHERE project_id=? AND {target_key}=? AND project_participant_id=? ORDER BY occurred_at DESC,membership_event_id DESC LIMIT 1",(project_id,target,participant))
+            active=previous is not None and previous[0]=="JOIN"
+            if previous is not None and p["occurred_at"]<=previous[1]: raise CommandError("STATE_CONFLICT","membership events must be appended in strictly increasing effective-time order")
+            if active==is_join: raise CommandError("STATE_CONFLICT","membership event does not change current membership state")
+            self._write(f"INSERT INTO {event_table}(membership_event_id,project_id,{target_key},project_participant_id,event_type,occurred_at,recorded_at,recorded_by_user_id) VALUES(?,?,?,?,?,?,?,?)",(event_id,project_id,target,participant,"JOIN" if is_join else "LEAVE",p["occurred_at"],now,actor_user_id))
+            return {"action_code":operation,"object_type":"PROJECT_MEMBERSHIP_EVENT","object_id":event_id}
+        if operation == "labor_compensation.terms.configure":
+            required={"compensation_scope_id","agreement_version_id","scope_type","scope_key","project_participant_id","currency","hourly_rate","risk_coefficient","cash_base_percent"}
+            if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid compensation terms payload")
+            sid=self._identifier(p["compensation_scope_id"],"compensation_scope_id")
+            aid=self._identifier(p["agreement_version_id"],"agreement_version_id")
+            currency=p["currency"]
+            if not isinstance(currency,str) or len(currency)!=3 or not currency.isascii() or not currency.isupper(): raise CommandError("INVALID_REQUEST","currency must be uppercase ISO-style code")
+            if p["scope_type"] not in ("PARTICIPANT","WORK_GROUP","PARTICIPATION_TYPE"): raise CommandError("INVALID_REQUEST","unsupported compensation scope type")
+            if not isinstance(p["scope_key"],str) or not p["scope_key"].strip() or len(p["scope_key"])>128: raise CommandError("INVALID_REQUEST","scope_key is invalid")
+            participant=p["project_participant_id"]
+            if p["scope_type"]=="PARTICIPANT":
+                self._identifier(participant,"project_participant_id")
+                if self._one("SELECT 1 FROM project_participants WHERE project_id=? AND project_participant_id=? AND status='ACTIVE'",(project_id,participant)) is None: raise CommandError("DOMAIN_INVARIANT","participant compensation scope requires an active project participant")
+            else:
+                if participant is not None: raise CommandError("INVALID_REQUEST","group/type scope must not carry project_participant_id")
+                table,keycol = ("project_work_groups","group_key") if p["scope_type"]=="WORK_GROUP" else ("project_participation_types","type_key")
+                if self._one(f"SELECT 1 FROM {table} WHERE project_id=? AND {keycol}=? AND status='ACTIVE'",(project_id,p["scope_key"])) is None: raise CommandError("DOMAIN_INVARIANT","scope key must identify an active project group or participation type")
+            rate=self._amount(p["hourly_rate"],"hourly_rate")
+            risk=self._exact_decimal(p["risk_coefficient"],"risk_coefficient"); percent=self._exact_decimal(p["cash_base_percent"],"cash_base_percent")
+            if not risk.is_finite() or risk<=0 or not percent.is_finite() or percent<0 or percent>100: raise CommandError("INVALID_REQUEST","risk coefficient or cash-base percent is invalid")
+            version=self._one("""SELECT ag.project_id,v.status FROM agreement_versions v JOIN agreements ag ON ag.agreement_id=v.agreement_id WHERE v.agreement_version_id=?""",(aid,))
+            if version is None or version[0]!=project_id or version[1]!="PUBLISHED": raise CommandError("DOMAIN_INVARIANT","terms require a published AgreementVersion in this Project")
+            self._write("""INSERT INTO compensation_scope_terms(compensation_scope_id,project_id,agreement_version_id,scope_type,scope_key,project_participant_id,currency,hourly_rate,risk_coefficient,cash_base_percent,created_at,created_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (sid,project_id,aid,p["scope_type"],p["scope_key"],participant,currency,str(rate),str(risk),str(percent),now,actor_user_id))
+            return {"action_code":operation,"object_type":"COMPENSATION_SCOPE","object_id":sid}
+
+        if operation == "labor_compensation.cash.record":
+            required={"cash_contribution_id","project_participant_id","currency","amount","received_at","source_reference"}
+            if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid cash contribution payload")
+            cid=self._identifier(p["cash_contribution_id"],"cash_contribution_id"); participant=self._identifier(p["project_participant_id"],"project_participant_id")
+            amount=self._amount(p["amount"]); currency=p["currency"]
+            if not isinstance(p["received_at"],str) or len(p["received_at"])!=27: raise CommandError("INVALID_REQUEST","received_at must be canonical UTC with six fractional digits")
+            try: datetime.strptime(p["received_at"],"%Y-%m-%dT%H:%M:%S.%fZ")
+            except ValueError: raise CommandError("INVALID_REQUEST","received_at must be a valid canonical UTC timestamp") from None
+            if not isinstance(currency,str) or len(currency)!=3 or not currency.isascii() or not currency.isupper() or not currency.isalpha(): raise CommandError("INVALID_REQUEST","invalid currency")
+            if not isinstance(p["source_reference"],str) or not p["source_reference"].strip() or len(p["source_reference"])>200: raise CommandError("INVALID_REQUEST","source_reference is invalid")
+            self._write("""INSERT INTO cash_contributions(cash_contribution_id,project_id,project_participant_id,currency,amount,received_at,source_reference,recorded_at,recorded_by_user_id) VALUES(?,?,?,?,?,?,?,?,?)""",
+                (cid,project_id,participant,currency,str(amount),p["received_at"],p["source_reference"],now,actor_user_id))
+            return {"action_code":operation,"object_type":"CASH_CONTRIBUTION","object_id":cid}
+
+        if operation == "labor_compensation.cash.allocate":
+            required={"cash_base_allocation_id","cash_contribution_id","compensation_scope_id","amount","allocated_at"}
+            if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid cash-base allocation payload")
+            xid=self._identifier(p["cash_base_allocation_id"],"cash_base_allocation_id"); cid=self._identifier(p["cash_contribution_id"],"cash_contribution_id"); sid=self._identifier(p["compensation_scope_id"],"compensation_scope_id"); amount=self._amount(p["amount"])
+            scope=self._scope(project_id,sid)
+            cash=self._one("SELECT project_participant_id,currency,amount,received_at FROM cash_contributions WHERE project_id=? AND cash_contribution_id=?",(project_id,cid))
+            scope_kind=self._one("SELECT scope_type,project_participant_id,scope_key FROM compensation_scope_terms WHERE project_id=? AND compensation_scope_id=?",(project_id,sid))
+            if cash is None or cash[1]!=scope[1]: raise CommandError("DOMAIN_INVARIANT","cash contribution and compensation scope currency/project must match")
+            if scope_kind[0]=="PARTICIPANT" and cash[0]!=scope_kind[1]: raise CommandError("DOMAIN_INVARIANT","participant cash can only fund that participant's compensation scope")
+            if scope_kind[0]!="PARTICIPANT" and not self._membership_active(project_id,scope_kind[0],scope_kind[2],cash[0],cash[3]): raise CommandError("DOMAIN_INVARIANT","cash contributor must belong to the compensation scope when cash was received")
+            used=self._sum("SELECT amount FROM cash_base_allocations WHERE project_id=? AND cash_contribution_id=?",(project_id,cid))
+            refunded=self._sum("""SELECT ra.amount FROM cash_base_refund_allocations ra JOIN cash_base_refunds r ON r.cash_base_refund_id=ra.cash_base_refund_id WHERE r.project_id=? AND r.cash_contribution_id=?""",(project_id,cid))
+            if used+amount>Decimal(cash[2]): raise CommandError("DOMAIN_INVARIANT","cash-base allocations exceed the original contribution amount; refunded slices cannot be reallocated")
+            self._write("""INSERT INTO cash_base_allocations(cash_base_allocation_id,project_id,cash_contribution_id,compensation_scope_id,currency,amount,allocated_at,allocated_by_user_id) VALUES(?,?,?,?,?,?,?,?)""",(xid,project_id,cid,sid,scope[1],str(amount),p["allocated_at"],actor_user_id))
+            return {"action_code":operation,"object_type":"CASH_BASE_ALLOCATION","object_id":xid}
+
+        if operation == "labor_compensation.cash.refund":
+            required={"cash_base_refund_id","cash_contribution_id","currency","amount","refunded_at","source_reference","allocations"}
+            if set(p)!=required or not isinstance(p["allocations"],(list,tuple)) or not p["allocations"]: raise CommandError("INVALID_REQUEST","invalid cash refund payload")
+            rid=self._identifier(p["cash_base_refund_id"],"cash_base_refund_id"); cid=self._identifier(p["cash_contribution_id"],"cash_contribution_id"); amount=self._amount(p["amount"])
+            cash=self._one("SELECT currency,amount FROM cash_contributions WHERE project_id=? AND cash_contribution_id=?",(project_id,cid))
+            if cash is None or cash[0]!=p["currency"]: raise CommandError("DOMAIN_INVARIANT","refund currency/project does not match cash contribution")
+            if not isinstance(p["source_reference"],str) or not p["source_reference"].strip() or len(p["source_reference"])>200: raise CommandError("INVALID_REQUEST","refund source_reference is invalid")
+            parts=[]; total=Decimal("0"); seen_bases=set()
+            for item in p["allocations"]:
+                if not isinstance(item,Mapping) or set(item)!={"cash_base_allocation_id","amount"}: raise CommandError("INVALID_REQUEST","invalid refund allocation item")
+                base=self._identifier(item["cash_base_allocation_id"],"cash_base_allocation_id")
+                if base in seen_bases: raise CommandError("INVALID_REQUEST","duplicate original cash-base slice in refund allocation")
+                seen_bases.add(base)
+                part=self._amount(item["amount"]); total+=part
+                row=self._one("SELECT amount FROM cash_base_allocations WHERE project_id=? AND cash_contribution_id=? AND cash_base_allocation_id=?",(project_id,cid,base))
+                if row is None: raise CommandError("NOT_FOUND","refund target is not an original cash-base slice")
+                already=self._sum("SELECT amount FROM cash_base_refund_allocations WHERE project_id=? AND cash_base_allocation_id=?",(project_id,base))
+                if already+part>Decimal(row[0]): raise CommandError("DOMAIN_INVARIANT","refund exceeds original cash-base slice")
+                parts.append((base,part))
+            if total!=amount: raise CommandError("DOMAIN_INVARIANT","refund must be fully allocated to original cash-base slices")
+            refund_by_scope={}
+            for base,part in parts:
+                scope_row=self._one("SELECT compensation_scope_id,currency FROM cash_base_allocations WHERE project_id=? AND cash_base_allocation_id=?",(project_id,base))
+                refund_by_scope[scope_row[0]]=refund_by_scope.get(scope_row[0],Decimal("0"))+part
+            for scope_id,scope_refund in refund_by_scope.items():
+                scope_terms=self._scope(project_id,scope_id)
+                self._assert_cash_capacity(project_id,scope_id,Decimal("0"),scope_terms[1],base_reduction=scope_refund)
+            self._write("""INSERT INTO cash_base_refunds(cash_base_refund_id,project_id,cash_contribution_id,currency,amount,refunded_at,source_reference,recorded_at,recorded_by_user_id) VALUES(?,?,?,?,?,?,?,?,?)""",(rid,project_id,cid,p["currency"],str(amount),p["refunded_at"],p["source_reference"],now,actor_user_id))
+            for base,part in parts:
+                self._write("""INSERT INTO cash_base_refund_allocations(cash_base_refund_allocation_id,project_id,cash_base_refund_id,cash_base_allocation_id,amount,allocated_at,allocated_by_user_id) VALUES(?,?,?,?,?,?,?)""",(id_factory(),project_id,rid,base,str(part),now,actor_user_id))
+            return {"action_code":operation,"object_type":"CASH_BASE_REFUND","object_id":rid}
+
+        if operation == "labor_compensation.labor.accrue":
+            required={"labor_accrual_id","contribution_id","compensation_scope_id"}
+            if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid labor accrual payload")
+            aid=self._identifier(p["labor_accrual_id"],"labor_accrual_id"); cid=self._identifier(p["contribution_id"],"contribution_id"); sid=self._identifier(p["compensation_scope_id"],"compensation_scope_id")
+            scope=self._scope(project_id,sid)
+            source_inputs=self._all("SELECT DISTINCT contribution_input_id FROM contribution_sources WHERE contribution_id=? ORDER BY contribution_input_id",(cid,))
+            if not source_inputs: raise CommandError("DOMAIN_INVARIANT","recognized contribution must have at least one source input")
+            source_rows=[]
+            for (input_id,) in source_inputs:
+                rows=self._all("SELECT c.project_participant_id,ci.contribution_input_id,mi.measurement_record_id,mi.measured_value,mi.unit,a.acceptance_id,acr.agreement_version_id,c.recognized_at FROM contributions c JOIN contribution_sources cs ON cs.contribution_id=c.contribution_id AND cs.contribution_input_id=? JOIN contribution_inputs ci ON ci.project_id=c.project_id AND ci.contribution_input_id=cs.contribution_input_id AND ci.project_participant_id=c.project_participant_id JOIN agreement_contribution_rules acr ON acr.agreement_contribution_rule_id=ci.agreement_contribution_rule_id AND acr.contribution_type_id=c.contribution_type_id JOIN measurement_records mi ON mi.project_id=c.project_id AND mi.contribution_input_id=cs.contribution_input_id AND mi.method_version_id=acr.method_version_id AND mi.status='CURRENT' JOIN acceptances a ON a.contribution_input_id=cs.contribution_input_id AND a.record_status='CURRENT' AND a.decision='ACCEPTED' WHERE c.project_id=? AND c.contribution_id=? AND c.status='ACTIVE' AND mi.unit='NORM_HOUR' ORDER BY mi.recorded_at DESC",(input_id,project_id,cid))
+                if len(rows)!=1: raise CommandError("DOMAIN_INVARIANT","each source input must have exactly one current accepted NORM_HOUR measurement under its agreed method version")
+                source_rows.append(rows[0])
+            source=source_rows[0]
+            if any(row[0]!=source[0] or row[6]!=scope[0] for row in source_rows): raise CommandError("DOMAIN_INVARIANT","all source inputs must belong to the same participant and AgreementVersion as the compensation terms")
+            scope_kind=self._one("SELECT scope_type,scope_key,project_participant_id FROM compensation_scope_terms WHERE project_id=? AND compensation_scope_id=?",(project_id,sid))
+            if scope_kind[0]=="PARTICIPANT":
+                if scope_kind[2]!=source[0]: raise CommandError("DOMAIN_INVARIANT","participant compensation scope does not match the contribution owner")
+            elif not self._membership_active(project_id,scope_kind[0],scope_kind[1],source[0],source[7]):
+                raise CommandError("DOMAIN_INVARIANT","contribution owner did not belong to the compensation scope when the contribution was recognized")
+            hours=sum((Decimal(str(row[3])) for row in source_rows),Decimal("0")); rate=Decimal(scope[2]); risk=Decimal(scope[3])
+            if hours<=0: raise CommandError("DOMAIN_INVARIANT","accepted norm-hours must be positive")
+            amount=(hours*rate*risk).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+            self._write("INSERT INTO labor_accruals(labor_accrual_id,project_id,contribution_id,contribution_input_id,project_participant_id,agreement_version_id,compensation_scope_id,measurement_record_id,acceptance_id,currency,accepted_norm_hours,hourly_rate_snapshot,risk_coefficient_snapshot,amount,accrued_at,accrued_by_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(aid,project_id,cid,source[1],source[0],scope[0],sid,source[2],source[5],scope[1],str(hours),str(rate),str(risk),str(amount),now,actor_user_id))
+            for row in source_rows:
+                self._write("INSERT INTO labor_accrual_sources(labor_accrual_source_id,project_id,labor_accrual_id,contribution_input_id,measurement_record_id,acceptance_id,accepted_norm_hours,recorded_at) VALUES(?,?,?,?,?,?,?,?)",(id_factory(),project_id,aid,row[1],row[2],row[5],str(Decimal(str(row[3]))),now))
+            return {"action_code":operation,"object_type":"LABOR_ACCRUAL","object_id":aid}
+
+        if operation == "labor_compensation.payout.request":
+            required={"payout_request_id","labor_accrual_id","amount"}
+            if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid payout request payload")
+            rid=self._identifier(p["payout_request_id"],"payout_request_id"); aid=self._identifier(p["labor_accrual_id"],"labor_accrual_id"); amount=self._amount(p["amount"])
+            accrual=self._one("SELECT project_participant_id,currency,amount,compensation_scope_id FROM labor_accruals WHERE project_id=? AND labor_accrual_id=?",(project_id,aid))
+            if accrual is None: raise CommandError("NOT_FOUND","labor accrual was not found")
+            self._assert_disposition_capacity(project_id,aid,amount,accrual[2],exclude_request=None)
+            self._assert_cash_capacity(project_id,accrual[3],amount,accrual[1])
+            self._write("""INSERT INTO compensation_payout_requests(payout_request_id,project_id,labor_accrual_id,project_participant_id,currency,amount,confirmed_at,recorded_at) VALUES(?,?,?,?,?,?,?,?)""",(rid,project_id,aid,accrual[0],accrual[1],str(amount),now,now))
+            return {"action_code":operation,"object_type":"PAYOUT_REQUEST","object_id":rid}
+
+        if operation == "labor_compensation.payout.execute":
+            required={"payout_execution_id","payout_request_id","amount","currency","executed_at","evidence_reference"}
+            if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid payout execution payload")
+            eid=self._identifier(p["payout_execution_id"],"payout_execution_id"); rid=self._identifier(p["payout_request_id"],"payout_request_id"); amount=self._amount(p["amount"])
+            req=self._one("""SELECT r.labor_accrual_id,r.currency,r.amount,r.project_participant_id,a.compensation_scope_id,a.amount
+                FROM compensation_payout_requests r JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                WHERE r.project_id=? AND r.payout_request_id=?""",(project_id,rid))
+            if req is None or req[1]!=p["currency"]: raise CommandError("NOT_FOUND","payout request or currency was not found")
+            self._assert_fifo(project_id,req[4],req[3],rid)
+            executed=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(rid,))
+            cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(rid,))
+            if executed+cancelled+amount>Decimal(req[2]): raise CommandError("DOMAIN_INVARIANT","execution exceeds remaining payout reservation")
+            self._assert_cash_capacity(project_id,req[4],amount,req[1],current_request=rid,execution=True)
+            self._write("""INSERT INTO compensation_payout_executions(payout_execution_id,payout_request_id,amount,currency,executed_at,evidence_reference,recorded_by_user_id) VALUES(?,?,?,?,?,?,?)""",(eid,rid,str(amount),p["currency"],p["executed_at"],p["evidence_reference"],actor_user_id))
+            return {"action_code":operation,"object_type":"PAYOUT_EXECUTION","object_id":eid}
+
+        if operation == "labor_compensation.payout.cancel":
+            required={"payout_cancellation_id","payout_request_id","amount","cancelled_at","reason"}
+            if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid payout cancellation payload")
+            xid=self._identifier(p["payout_cancellation_id"],"payout_cancellation_id"); rid=self._identifier(p["payout_request_id"],"payout_request_id"); amount=self._amount(p["amount"])
+            req=self._one("SELECT labor_accrual_id,amount FROM compensation_payout_requests WHERE project_id=? AND payout_request_id=?",(project_id,rid))
+            if req is None: raise CommandError("NOT_FOUND","payout request was not found")
+            executed=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(rid,))
+            cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(rid,))
+            if executed+cancelled+amount>Decimal(req[1]): raise CommandError("DOMAIN_INVARIANT","cancellation exceeds remaining reservation")
+            self._write("""INSERT INTO compensation_payout_cancellations(payout_cancellation_id,payout_request_id,amount,cancelled_at,reason,recorded_by_user_id) VALUES(?,?,?,?,?,?)""",(xid,rid,str(amount),p["cancelled_at"],p["reason"],actor_user_id))
+            return {"action_code":operation,"object_type":"PAYOUT_CANCELLATION","object_id":xid}
+
+        if operation == "labor_compensation.reinvestment.record":
+            required={"reinvestment_id","labor_accrual_id","amount","decision_reference"}
+            if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid reinvestment payload")
+            xid=self._identifier(p["reinvestment_id"],"reinvestment_id"); aid=self._identifier(p["labor_accrual_id"],"labor_accrual_id"); amount=self._amount(p["amount"])
+            accrual=self._one("SELECT project_participant_id,agreement_version_id,currency,amount FROM labor_accruals WHERE project_id=? AND labor_accrual_id=?",(project_id,aid))
+            if accrual is None: raise CommandError("NOT_FOUND","labor accrual was not found")
+            self._assert_disposition_capacity(project_id,aid,amount,accrual[3],exclude_request=None)
+            self._write("""INSERT INTO compensation_reinvestments(reinvestment_id,project_id,labor_accrual_id,project_participant_id,agreement_version_id,currency,amount,decision_reference,status,recorded_at,recorded_by_user_id) VALUES(?,?,?,?,?,?,?,?,'ACCOUNTING_ONLY',?,?)""",(xid,project_id,aid,accrual[0],accrual[1],accrual[2],str(amount),p["decision_reference"],now,actor_user_id))
+            return {"action_code":operation,"object_type":"COMPENSATION_REINVESTMENT","object_id":xid}
+        raise CommandError("INVALID_REQUEST","unknown labor-compensation operation")
+
+    def _assert_disposition_capacity(self, project_id, accrual_id, amount, accrued, exclude_request=None):
+        from decimal import Decimal
+        paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id WHERE r.project_id=? AND r.labor_accrual_id=?""",(project_id,accrual_id))
+        reinvested=self._sum("SELECT amount FROM compensation_reinvestments WHERE project_id=? AND labor_accrual_id=?",(project_id,accrual_id))
+        pending=Decimal("0")
+        for request_id, request_amount in self._all("SELECT payout_request_id,amount FROM compensation_payout_requests WHERE project_id=? AND labor_accrual_id=?",(project_id,accrual_id)):
+            done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(request_id,))
+            cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(request_id,))
+            pending += Decimal(request_amount)-done-cancelled
+        if paid+reinvested+pending+amount>Decimal(accrued): raise CommandError("DOMAIN_INVARIANT","payout reservations and reinvestments exceed the labor accrual")
+
+    def _assert_cash_capacity(self, project_id, scope_id, amount, currency, current_request=None, execution=False, base_reduction=None):
+        from decimal import Decimal
+        scope=self._scope(project_id,scope_id)
+        base=self._sum("SELECT amount FROM cash_base_allocations WHERE project_id=? AND compensation_scope_id=?",(project_id,scope_id))-self._sum("""SELECT ra.amount FROM cash_base_refund_allocations ra JOIN cash_base_allocations a ON a.cash_base_allocation_id=ra.cash_base_allocation_id WHERE a.project_id=? AND a.compensation_scope_id=?""",(project_id,scope_id))
+        if base_reduction is not None:
+            base-=base_reduction
+            if base<0: raise CommandError("DOMAIN_INVARIANT","refund exceeds the remaining cash base")
+        limit=(base*Decimal(scope[4])/Decimal("100")).quantize(Decimal("0.01"),rounding=__import__("decimal").ROUND_HALF_UP)
+        paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id WHERE r.project_id=? AND a.compensation_scope_id=?""",(project_id,scope_id))
+        reserved=Decimal("0")
+        requests=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id WHERE r.project_id=? AND a.compensation_scope_id=? AND (? IS NULL OR r.payout_request_id<>?)""",(project_id,scope_id,current_request,current_request))
+        for request_id, request_amount in requests:
+            done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(request_id,))
+            cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(request_id,))
+            reserved += Decimal(request_amount)-done-cancelled
+        if execution:
+            # The current request's remaining reservation is already held; execution consumes it.
+            reserved+=Decimal("0")
+        if paid+reserved+amount>limit: raise CommandError("DOMAIN_INVARIANT","payout exceeds the net cash-base limit after existing payments and reservations")
+
+    def _assert_fifo(self, project_id, scope_id, participant_id, request_id):
+        from decimal import Decimal
+        rows=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r
+            JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+            WHERE r.project_id=? AND a.compensation_scope_id=?
+            ORDER BY r.confirmed_at,r.payout_request_id""",(project_id,scope_id))
+        for row in rows:
+            done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(row[0],))
+            cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(row[0],))
+            if Decimal(row[1])-done-cancelled>0:
+                if row[0]!=request_id: raise CommandError("STATE_CONFLICT","payout execution must follow FIFO request order")
+                return
+        raise CommandError("STATE_CONFLICT","payout request has no remaining reservation")
+
+    def summary(self, project_id, participant_id=None, currency=None):
+        from decimal import Decimal, ROUND_HALF_UP
+        groups=self._all("""SELECT DISTINCT project_participant_id,currency FROM labor_accruals
+            WHERE project_id=? AND (? IS NULL OR project_participant_id=?) AND (? IS NULL OR currency=?)
+            ORDER BY project_participant_id,currency""",(project_id,participant_id,participant_id,currency,currency))
+        result=[]
+        for participant, code in groups:
+            accruals=self._sum("SELECT amount FROM labor_accruals WHERE project_id=? AND project_participant_id=? AND currency=?",(project_id,participant,code))
+            paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e
+                JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id
+                JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=?""",(project_id,participant,code))
+            reinvested=self._sum("SELECT amount FROM compensation_reinvestments WHERE project_id=? AND project_participant_id=? AND currency=?",(project_id,participant,code))
+            reserved=Decimal("0")
+            requests=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r
+                JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=?""",(project_id,participant,code))
+            for request_id, request_amount in requests:
+                done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(request_id,))
+                cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(request_id,))
+                reserved+=Decimal(request_amount)-done-cancelled
+            cash_limit=Decimal("0")
+            available=Decimal("0")
+            scopes=self._all("""SELECT DISTINCT compensation_scope_id FROM labor_accruals
+                WHERE project_id=? AND project_participant_id=? AND currency=?""",(project_id,participant,code))
+            for (scope_id,) in scopes:
+                terms=self._one("SELECT cash_base_percent FROM compensation_scope_terms WHERE project_id=? AND compensation_scope_id=?",(project_id,scope_id))
+                net=self._sum("SELECT amount FROM cash_base_allocations WHERE project_id=? AND compensation_scope_id=?",(project_id,scope_id))
+                net-=self._sum("""SELECT ra.amount FROM cash_base_refund_allocations ra
+                    JOIN cash_base_allocations ba ON ba.cash_base_allocation_id=ra.cash_base_allocation_id
+                    WHERE ba.project_id=? AND ba.compensation_scope_id=?""",(project_id,scope_id))
+                scope_limit=(net*Decimal(terms[0])/Decimal("100")).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+                cash_limit+=scope_limit
+                participant_accrued=self._sum("SELECT amount FROM labor_accruals WHERE project_id=? AND project_participant_id=? AND currency=? AND compensation_scope_id=?",(project_id,participant,code,scope_id))
+                participant_paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e
+                    JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id
+                    JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                    WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=? AND a.compensation_scope_id=?""",(project_id,participant,code,scope_id))
+                participant_reinvested=self._sum("SELECT amount FROM compensation_reinvestments WHERE project_id=? AND project_participant_id=? AND currency=? AND labor_accrual_id IN (SELECT labor_accrual_id FROM labor_accruals WHERE compensation_scope_id=?)",(project_id,participant,code,scope_id))
+                participant_reserved=Decimal("0")
+                participant_requests=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r
+                    JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                    WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=? AND a.compensation_scope_id=?""",(project_id,participant,code,scope_id))
+                for request_id, request_amount in participant_requests:
+                    done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(request_id,))
+                    cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(request_id,))
+                    participant_reserved+=Decimal(request_amount)-done-cancelled
+                scope_paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e
+                    JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id
+                    JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                    WHERE a.project_id=? AND a.compensation_scope_id=?""",(project_id,scope_id))
+                scope_reserved=Decimal("0")
+                scope_requests=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r
+                    JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                    WHERE a.project_id=? AND a.compensation_scope_id=?""",(project_id,scope_id))
+                for request_id, request_amount in scope_requests:
+                    done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(request_id,))
+                    cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(request_id,))
+                    scope_reserved+=Decimal(request_amount)-done-cancelled
+                accrual_capacity=participant_accrued-participant_paid-participant_reinvested-participant_reserved
+                cash_capacity=scope_limit-scope_paid-scope_reserved
+                available+=max(Decimal("0"),min(accrual_capacity,cash_capacity))
+            result.append((participant,code,str(accruals),str(paid),str(reserved),str(reinvested),str(cash_limit),str(available)))
+        return tuple(result)
+
 class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
     def __init__(self, uow: UnitOfWork):
         super().__init__(uow)
@@ -2635,6 +3003,7 @@ class SQLiteWriteRepositoryBundle:
         self.work = SQLiteWorkRepository(uow)
         self.project_income = SQLiteProjectIncomeRepository(uow)
         self.compensation = SQLiteCompensationRepository(uow)
+        self.labor_compensation = SQLiteLaborCompensationRepository(uow)
         self.settlements = SQLiteSettlementRepository(uow)
         self.audit = SQLiteAuditRepository(uow)
         self.reviews = SQLiteReviewRepository(uow)
@@ -2644,6 +3013,81 @@ class SQLiteWriteRepositoryBundle:
         self.delegations = SQLiteDelegationRepository(uow)
         self.authorization = SQLiteAuthorizationRepository(uow, delegation_repository=self.delegations)
         self.locks = SQLiteLockRepository(uow)
+
+
+class SQLiteReadLaborCompensationRepository(_ReadBase):
+    def get_accrual_participant(self, project_id, accrual_id):
+        row=self._one("SELECT project_participant_id FROM labor_accruals WHERE project_id=? AND labor_accrual_id=?",(project_id,accrual_id))
+        return None if row is None else row[0]
+
+    def _sum(self, sql, params=()):
+        from decimal import Decimal
+        return sum((Decimal(str(row[0])) for row in self._all(sql,params)),Decimal("0"))
+
+    def summary(self, project_id, participant_id=None, currency=None):
+        from decimal import Decimal, ROUND_HALF_UP
+        groups=self._all("""SELECT DISTINCT project_participant_id,currency FROM labor_accruals
+            WHERE project_id=? AND (? IS NULL OR project_participant_id=?) AND (? IS NULL OR currency=?)
+            ORDER BY project_participant_id,currency""",(project_id,participant_id,participant_id,currency,currency))
+        result=[]
+        for participant, code in groups:
+            accruals=self._sum("SELECT amount FROM labor_accruals WHERE project_id=? AND project_participant_id=? AND currency=?",(project_id,participant,code))
+            paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e
+                JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id
+                JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=?""",(project_id,participant,code))
+            reinvested=self._sum("SELECT amount FROM compensation_reinvestments WHERE project_id=? AND project_participant_id=? AND currency=?",(project_id,participant,code))
+            reserved=Decimal("0")
+            requests=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r
+                JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=?""",(project_id,participant,code))
+            for request_id, request_amount in requests:
+                done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(request_id,))
+                cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(request_id,))
+                reserved+=Decimal(request_amount)-done-cancelled
+            cash_limit=Decimal("0")
+            available=Decimal("0")
+            scopes=self._all("""SELECT DISTINCT compensation_scope_id FROM labor_accruals
+                WHERE project_id=? AND project_participant_id=? AND currency=?""",(project_id,participant,code))
+            for (scope_id,) in scopes:
+                terms=self._one("SELECT cash_base_percent FROM compensation_scope_terms WHERE project_id=? AND compensation_scope_id=?",(project_id,scope_id))
+                net=self._sum("SELECT amount FROM cash_base_allocations WHERE project_id=? AND compensation_scope_id=?",(project_id,scope_id))
+                net-=self._sum("""SELECT ra.amount FROM cash_base_refund_allocations ra
+                    JOIN cash_base_allocations ba ON ba.cash_base_allocation_id=ra.cash_base_allocation_id
+                    WHERE ba.project_id=? AND ba.compensation_scope_id=?""",(project_id,scope_id))
+                scope_limit=(net*Decimal(terms[0])/Decimal("100")).quantize(Decimal("0.01"),rounding=ROUND_HALF_UP)
+                cash_limit+=scope_limit
+                participant_accrued=self._sum("SELECT amount FROM labor_accruals WHERE project_id=? AND project_participant_id=? AND currency=? AND compensation_scope_id=?",(project_id,participant,code,scope_id))
+                participant_paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e
+                    JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id
+                    JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                    WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=? AND a.compensation_scope_id=?""",(project_id,participant,code,scope_id))
+                participant_reinvested=self._sum("SELECT amount FROM compensation_reinvestments WHERE project_id=? AND project_participant_id=? AND currency=? AND labor_accrual_id IN (SELECT labor_accrual_id FROM labor_accruals WHERE compensation_scope_id=?)",(project_id,participant,code,scope_id))
+                participant_reserved=Decimal("0")
+                participant_requests=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r
+                    JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                    WHERE a.project_id=? AND a.project_participant_id=? AND a.currency=? AND a.compensation_scope_id=?""",(project_id,participant,code,scope_id))
+                for request_id, request_amount in participant_requests:
+                    done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(request_id,))
+                    cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(request_id,))
+                    participant_reserved+=Decimal(request_amount)-done-cancelled
+                scope_paid=self._sum("""SELECT e.amount FROM compensation_payout_executions e
+                    JOIN compensation_payout_requests r ON r.payout_request_id=e.payout_request_id
+                    JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                    WHERE a.project_id=? AND a.compensation_scope_id=?""",(project_id,scope_id))
+                scope_reserved=Decimal("0")
+                scope_requests=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r
+                    JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
+                    WHERE a.project_id=? AND a.compensation_scope_id=?""",(project_id,scope_id))
+                for request_id, request_amount in scope_requests:
+                    done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(request_id,))
+                    cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(request_id,))
+                    scope_reserved+=Decimal(request_amount)-done-cancelled
+                accrual_capacity=participant_accrued-participant_paid-participant_reinvested-participant_reserved
+                cash_capacity=scope_limit-scope_paid-scope_reserved
+                available+=max(Decimal("0"),min(accrual_capacity,cash_capacity))
+            result.append((participant,code,str(accruals),str(paid),str(reserved),str(reinvested),str(cash_limit),str(available)))
+        return tuple(result)
 
 
 class SQLiteReadDelegationRepository(_ReadBase):
@@ -2724,6 +3168,7 @@ class SQLiteReadRepositoryBundle:
         self.work = SQLiteReadWorkRepository(session)
         self.project_income = SQLiteReadProjectIncomeRepository(session)
         self.compensation = SQLiteReadCompensationRepository(session)
+        self.labor_compensation = SQLiteReadLaborCompensationRepository(session)
         self.settlements = SQLiteReadSettlementRepository(session)
         self.reviews = SQLiteReadReviewRepository(session)
         self.contributions = SQLiteReadContributionRepository(session)

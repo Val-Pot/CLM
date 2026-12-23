@@ -40,8 +40,8 @@
     },
     "permissions": {
       "type": "array",
-      "minItems": 20,
-      "maxItems": 20,
+      "minItems": 36,
+      "maxItems": 36,
       "uniqueItems": true,
       "items": {
         "type": "object",
