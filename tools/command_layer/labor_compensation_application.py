@@ -21,10 +21,18 @@ PAYOUT_EXECUTE = "labor_compensation.payout.execute"
 PAYOUT_CANCEL = "labor_compensation.payout.cancel"
 REINVESTMENT_RECORD = "labor_compensation.reinvestment.record"
 SUMMARY_QUERY = "labor_compensation.summary"
+WORK_GROUP_CREATE = "labor_compensation.work_group.create"
+WORK_GROUP_MEMBER_JOIN = "labor_compensation.work_group.member.join"
+WORK_GROUP_MEMBER_LEAVE = "labor_compensation.work_group.member.leave"
+PARTICIPATION_TYPE_CREATE = "labor_compensation.participation_type.create"
+PARTICIPATION_TYPE_MEMBER_JOIN = "labor_compensation.participation_type.member.join"
+PARTICIPATION_TYPE_MEMBER_LEAVE = "labor_compensation.participation_type.member.leave"
 
 COMMANDS = (
     TERMS_CONFIGURE, CASH_RECORD, CASH_ALLOCATE, CASH_REFUND, LABOR_ACCRUE,
     PAYOUT_REQUEST, PAYOUT_EXECUTE, PAYOUT_CANCEL, REINVESTMENT_RECORD,
+    WORK_GROUP_CREATE, WORK_GROUP_MEMBER_JOIN, WORK_GROUP_MEMBER_LEAVE,
+    PARTICIPATION_TYPE_CREATE, PARTICIPATION_TYPE_MEMBER_JOIN, PARTICIPATION_TYPE_MEMBER_LEAVE,
 )
 
 
@@ -46,6 +54,7 @@ def _lock(payload, actor, project_id):
     for key in (
         "compensation_scope_id", "cash_contribution_id", "cash_base_allocation_id",
         "cash_base_refund_id", "labor_accrual_id", "payout_request_id", "contribution_id",
+        "work_group_id", "participation_type_id", "project_participant_id",
     ):
         value = p.get(key)
         if value is not None and (not isinstance(value, bytes) or len(value) != 16):

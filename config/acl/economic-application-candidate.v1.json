@@ -298,6 +298,42 @@
         "FOUNDER": "EXPLICIT",
         "CONTRIBUTOR": "EXPLICIT"
       }
+    },
+    "labor_compensation.work_group.create": {
+      "permission_code": "labor_compensation.work_group.create",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "labor_compensation.work_group.member.join": {
+      "permission_code": "labor_compensation.work_group.member.join",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "labor_compensation.work_group.member.leave": {
+      "permission_code": "labor_compensation.work_group.member.leave",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "labor_compensation.participation_type.create": {
+      "permission_code": "labor_compensation.participation_type.create",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "labor_compensation.participation_type.member.join": {
+      "permission_code": "labor_compensation.participation_type.member.join",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "labor_compensation.participation_type.member.leave": {
+      "permission_code": "labor_compensation.participation_type.member.leave",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
     }
   },
   "query_permissions": {

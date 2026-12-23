@@ -59,6 +59,6 @@ The ACL extension remains `CANDIDATE_NOT_APPROVED` with `effective_authorization
 
 ### Scope support boundary
 
-The SQLite Command Layer currently enables only `PARTICIPANT` compensation scopes. The schema reserves `WORK_GROUP` and `PARTICIPATION_TYPE` values, but the repository rejects them until CLM has explicit, project-scoped membership records for those classifications. Treating an arbitrary `scope_key` as proof of membership would permit unrelated participants to draw against a shared cash limit and would make participant projections misleading. Group/type scopes are therefore a deferred extension, not an implicitly supported feature.
+The SQLite Command Layer supports `PARTICIPANT`, `WORK_GROUP`, and `PARTICIPATION_TYPE` compensation scopes. Work groups and participation types are project-scoped reference entities. Membership changes are append-only JOIN/LEAVE events with strictly increasing effective timestamps; accrual and cash-base allocation check membership at the relevant business timestamp. A `scope_key` must resolve to an active project classification and is never treated as membership evidence by itself.
 
 Cash-base allocation is append-only. A refunded slice remains consumed in the original contribution history and cannot be reallocated as fresh cash. Refund validation recomputes the scope limit from the resulting net cash base before accepting the refund; already paid amounts and outstanding payout reservations must still fit.

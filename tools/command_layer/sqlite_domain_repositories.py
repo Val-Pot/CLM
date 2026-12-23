@@ -1749,8 +1749,8 @@ class SQLiteLaborCompensationRepository(_WriteBase):
         from decimal import Decimal
         rows=self._all("""SELECT r.payout_request_id,r.amount FROM compensation_payout_requests r
             JOIN labor_accruals a ON a.labor_accrual_id=r.labor_accrual_id
-            WHERE r.project_id=? AND a.compensation_scope_id=? AND a.project_participant_id=?
-            ORDER BY r.confirmed_at,r.payout_request_id""",(project_id,scope_id,participant_id))
+            WHERE r.project_id=? AND a.compensation_scope_id=?
+            ORDER BY r.confirmed_at,r.payout_request_id""",(project_id,scope_id))
         for row in rows:
             done=self._sum("SELECT amount FROM compensation_payout_executions WHERE payout_request_id=?",(row[0],))
             cancelled=self._sum("SELECT amount FROM compensation_payout_cancellations WHERE payout_request_id=?",(row[0],))

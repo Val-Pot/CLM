@@ -172,14 +172,14 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         self.assertEqual(self.extension["status"], "CANDIDATE_NOT_APPROVED")
         self.assertIs(self.extension["effective_authorization"], False)
         self.assertEqual(self.extension["parent_manifest_version"], "1.0.0")
-        self.assertEqual(len(self.extension["permissions"]), 30)
+        self.assertEqual(len(self.extension["permissions"]), 36)
         candidate_count = 0
         for item in self.extension["permissions"]:
             self.assertEqual(item["scope"], "PROJECT")
             for grant in item["role_grants"].values():
                 self.assertEqual(grant["approval_status"], "candidate")
                 candidate_count += 1
-        self.assertEqual(candidate_count, 37)
+        self.assertEqual(candidate_count, 43)
 
     def test_only_exact_approved_role_grants_authorize_economic_commands(self):
         actor_id = uid(1)

@@ -1,7 +1,7 @@
 {
   "$schema": "./economic-application-acl-extension.schema.json",
   "extension_id": "clm-economic-application-acl",
-  "extension_version": "1.1.0",
+  "extension_version": "1.2.0",
   "parent_manifest": "config/acl/acl-manifest.v1.json",
   "parent_manifest_version": "1.0.0",
   "status": "CANDIDATE_NOT_APPROVED",
@@ -196,6 +196,36 @@
       }
     },
     {
+      "code": "labor_compensation.participation_type.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.participation_type.member.join",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.participation_type.member.leave",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
       "code": "labor_compensation.payout.cancel",
       "scope": "PROJECT",
       "role_grants": {
@@ -255,6 +285,36 @@
     },
     {
       "code": "labor_compensation.terms.configure",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.work_group.create",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.work_group.member.join",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
+    },
+    {
+      "code": "labor_compensation.work_group.member.leave",
       "scope": "PROJECT",
       "role_grants": {
         "FOUNDER": {
