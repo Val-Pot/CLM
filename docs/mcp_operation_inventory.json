@@ -267,7 +267,7 @@
     "command_authorization": "server_resolved_project_membership_and_grants",
     "query_authorization": "server_resolved_query_access_before_read_only_session",
     "cross_project_operation_matrix": "covered_by_docs/PROJECT_ISOLATION_TEST_MATRIX.md",
-    "per_operation_negative_tests": "Labor-compensation E2E rejects cross-Project cash object references and cross-participant payout requests above the immutable share. Exhaustive negative field-visibility tests remain separately tracked.",
+    "per_operation_negative_tests": "not_complete_for_all_44_ci_operations",
     "notes": [
       "The inventory describes CI composition surfaces, not production MCP tools.",
       "A registered operation is not considered exhaustively cross-project tested merely because its handler contains a project predicate.",
