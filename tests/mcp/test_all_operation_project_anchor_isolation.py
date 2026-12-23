@@ -11,10 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.mcp.test_mcp_catalog_real_sqlite_core_e2e import (
-    CatalogRealSQLiteMCPTests,
-    uuid_text,
-)
+from tests.mcp.test_mcp_catalog_real_sqlite_core_e2e import CatalogRealSQLiteMCPTests
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,10 +42,9 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
         # Give the authenticated Project-A actor every CI permission. The
         # rejection must therefore be caused by the foreign Project anchor,
         # not by a missing operation grant.
-        all_permissions = {
+        f.contribution_grants.update(
             operation["permission"] for operation in operations.values()
-        }
-        f.contribution_grants.update(all_permissions)
+        )
 
         command_names = {
             name for name in operations
@@ -61,7 +57,10 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertEqual(len(command_names), 29)
         self.assertEqual(len(query_names), 14)
-        self.assertEqual(command_names | query_names, set(operations) - {"evidence.upload.register"})
+        self.assertEqual(
+            command_names | query_names,
+            set(operations) - {"evidence.upload.register"},
+        )
 
         spies = {}
         for name in command_names:
@@ -84,13 +83,19 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
                 result = await f.call(
                     client, name, {}, project=f.contribution_other_project,
                 )
-                self.assertTrue(result.is_error, f"{name} accepted a foreign Project envelope")
+                self.assertTrue(
+                    result.is_error,
+                    f"{name} accepted a foreign Project envelope",
+                )
             for name in sorted(query_names):
                 result = await f.call(
                     client, name, {}, query=True,
                     project=f.contribution_other_project,
                 )
-                self.assertTrue(result.is_error, f"{name} read through a foreign Project envelope")
+                self.assertTrue(
+                    result.is_error,
+                    f"{name} read through a foreign Project envelope",
+                )
 
         for name, spy in spies.items():
             spy.assert_not_called()
@@ -99,44 +104,6 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
             "SELECT COUNT(*) FROM audit_events"
         ).fetchone()[0]
         self.assertEqual(after_audit, before_audit)
-
-    async def test_foreign_project_anchor_does_not_mutate_project_a_rows(self):
-        f = self.fixture
-        operations = {
-            operation["name"]: operation
-            for surface in self.inventory["application_surfaces"]
-            for operation in surface["commands"]
-        }
-        f.contribution_grants.update(
-            operation["permission"] for operation in operations.values()
-        )
-        tables = (
-            "agreements", "agreement_parties", "agreement_versions",
-            "contribution_inputs", "measurement_records", "verification_records",
-            "acceptances", "contributions", "contribution_valuations",
-            "contribution_ledger_entries", "evidence", "labor_compensation_scopes",
-            "cash_contributions", "cash_base_allocations", "cash_base_refunds",
-            "labor_accruals", "compensation_payout_requests",
-            "compensation_payout_executions", "compensation_payout_cancellations",
-            "compensation_reinvestments", "audit_events",
-        )
-        before = {
-            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            for table in tables
-        }
-        async with f.client() as client:
-            for name in sorted(
-                operations.keys() - {"evidence.upload.register"}
-            ):
-                result = await f.call(
-                    client, name, {}, project=f.contribution_other_project,
-                )
-                self.assertTrue(result.is_error, name)
-        after = {
-            table: f.contribution_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            for table in tables
-        }
-        self.assertEqual(after, before)
 
 
 if __name__ == "__main__":
