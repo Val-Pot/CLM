@@ -207,6 +207,12 @@ class RecognizeContribution:
                 acceptance = contribution_repo.get_current_acceptance(input_id)
                 if acceptance is None or acceptance[0] != "ACCEPTED":
                     raise CommandError("DOMAIN_INVARIANT", "required positive current Acceptance is missing")
+                if (acceptance[3] != context.project_id or acceptance[4] != context.project_id
+                        or acceptance[5] != acceptance[1] or acceptance[6] != acceptance[2]):
+                    raise CommandError(
+                        "DOMAIN_INVARIANT",
+                        "current Acceptance actor must belong to the source Input Project and match its recorded user",
+                    )
 
             value = None
             if value_id is not None:
@@ -227,7 +233,8 @@ class RecognizeContribution:
                 line = contribution_repo.get_allocation_line(line_id)
                 if (line is None or line[0] != context.project_id or line[1] != row[1]
                         or line[2] != input_id or line[3] != value_id or line[6] != "CONFIRMED"
-                        or line[7] != row[3] or line[5] != unit or allocation > Decimal(line[4])):
+                        or line[7] != row[3] or line[8] != context.project_id
+                        or line[5] != unit or allocation > Decimal(line[4])):
                     raise CommandError("DOMAIN_INVARIANT", "source does not match a confirmed shared-result allocation line")
             rows.append((row[1], row[2], row[3], row[8], input_id, value_id,
                          allocation, unit, source_role, line_id))
@@ -428,9 +435,28 @@ class CreateContributionValuation:
             raise CommandError("DOMAIN_INVARIANT", "Contribution has no source Inputs")
         required_flags = set()
         rule_versions = set()
-        for input_id, submitted_at, rule_id, required, rule_version, profile, valid_from, valid_to in sources:
+        for (input_project_id, input_participant_id, input_type_id, input_id, submitted_at,
+             rule_id, rule_type_id, required, rule_version, profile, valid_from, valid_to,
+             rule_project_id, profile_project_id) in sources:
+            if (input_project_id != context.project_id
+                    or input_participant_id != contribution[1]
+                    or input_type_id != contribution[2]):
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "every Contribution source Input must match its Contribution Project, participant and type",
+                )
             if rule_id is None or required is None:
                 raise CommandError("DOMAIN_INVARIANT", "every source requires an AgreementContributionRule")
+            if rule_type_id != input_type_id or rule_project_id != context.project_id:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "every source AgreementContributionRule must match the Input type and Project",
+                )
+            if profile_project_id != context.project_id:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "every source ProfileAssignment must reference a profile version in this Project",
+                )
             required_flags.add(bool(required))
             rule_versions.add(rule_version)
             if not (profile == "FULL" and valid_from <= submitted_at and (valid_to is None or valid_to > submitted_at)):

@@ -241,6 +241,51 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
         )
         self.assertEqual(result.data["items"], ())
 
+    def test_query_rejects_project_decision_participant_from_another_project(self):
+        decision_id = uid(56)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(decision_id)), self.actor
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            """UPDATE project_decision_participants SET project_participant_id=?
+               WHERE project_decision_id=? AND project_participant_id=?""",
+            (self.outsider_pp, decision_id, self.other_pp),
+        )
+        self.db.commit()
+        self.query_grants[self.actor_id].add(VIEW_PERMISSION)
+
+        with self.assertRaises(CommandError) as failure:
+            self.app.query_endpoint.handle(QueryRequest(LIST, self.project, {}), self.actor)
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+
+    def test_query_rejects_project_decision_supersession_to_another_project(self):
+        decision_id, foreign_decision_id = uid(57), uid(58)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(decision_id)), self.actor
+        )
+        self.db.execute(
+            """INSERT INTO project_decisions
+               (project_decision_id,project_id,title,decision_text,rationale,
+                recorded_by_user_id,recorded_at,status,supersedes_decision_id)
+               VALUES(?,?,?,?,?,?,?,'RECORDED',NULL)""",
+            (foreign_decision_id, self.other_project, "Foreign decision",
+             "Foreign project decision", None, self.outsider_id, NOW),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            "UPDATE project_decisions SET supersedes_decision_id=? WHERE project_decision_id=?",
+            (foreign_decision_id, decision_id),
+        )
+        self.db.commit()
+        self.query_grants[self.actor_id].add(VIEW_PERMISSION)
+
+        with self.assertRaises(CommandError) as failure:
+            self.app.query_endpoint.handle(QueryRequest(LIST, self.project, {}), self.actor)
+        self.assertEqual(failure.exception.code, "DOMAIN_INVARIANT")
+
     def test_acknowledgement_is_own_subject_only_and_idempotent_for_same_current_state(self):
         self.command_grants[self.actor_id].add(ACKNOWLEDGE)
         decision_id = uid(61)
@@ -276,6 +321,49 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
             "WHERE project_decision_participant_id=?", (own_row,),
         ).fetchone()
         self.assertEqual((status, acknowledged_at), ("ACKNOWLEDGED", NOW))
+
+    def test_acknowledgement_rejects_participant_row_with_foreign_decision_reference(self):
+        self.command_grants[self.actor_id].add(ACKNOWLEDGE)
+        decision_id, foreign_decision_id = uid(68), uid(69)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(decision_id)), self.actor
+        )
+        own_row = self.db.execute(
+            "SELECT project_decision_participant_id FROM project_decision_participants "
+            "WHERE project_decision_id=? AND project_participant_id=?",
+            (decision_id,self.actor_pp),
+        ).fetchone()[0]
+        self.db.execute(
+            """INSERT INTO project_decisions
+               (project_decision_id,project_id,title,decision_text,rationale,
+                recorded_by_user_id,recorded_at,status,supersedes_decision_id)
+               VALUES(?,?,?,?,?,?,?,'RECORDED',NULL)""",
+            (foreign_decision_id,self.other_project,"Foreign","Foreign",None,self.outsider_id,NOW),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            "UPDATE project_decision_participants SET project_decision_id=? "
+            "WHERE project_decision_participant_id=?",
+            (foreign_decision_id,own_row),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=ON")
+        with self.assertRaises(CommandError) as failure:
+            self.app.command_endpoint.handle(
+                CommandRequest(ACKNOWLEDGE,self.project,{
+                    "participant_row_id":own_row,"outcome":"ACKNOWLEDGED","comment":None,
+                }),self.actor,
+            )
+        self.assertEqual(failure.exception.code,"NOT_FOUND")
+        self.assertEqual(self.db.execute(
+            "SELECT acknowledgement_status FROM project_decision_participants "
+            "WHERE project_decision_participant_id=?",(own_row,),
+        ).fetchone()[0],"PENDING")
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM project_decision_participant_responses WHERE project_decision_participant_id=?",
+            (own_row,),
+        ).fetchone()[0],0)
 
     def test_response_history_is_durable_and_idempotency_receipt_replays_exact_result(self):
         self.command_grants[self.actor_id].add(ACKNOWLEDGE)
@@ -345,6 +433,55 @@ class ProjectDecisionApplicationTests(unittest.TestCase):
             self.db.execute(
                 "SELECT COUNT(*) FROM project_decision_participant_responses WHERE project_decision_participant_id=?",
                 (row_id,),
+            ).fetchone()[0],
+            1,
+        )
+
+    def test_acknowledgement_rejects_response_history_from_another_decision(self):
+        self.command_grants[self.other_id].add(CREATE)
+        self.command_grants[self.actor_id].add(ACKNOWLEDGE)
+        first_decision, second_decision = uid(201), uid(202)
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(first_decision)), self.actor
+        )
+        self.app.command_endpoint.handle(
+            CommandRequest(CREATE, self.project, self.request(second_decision)), self.other_actor
+        )
+        participant_row = self.db.execute(
+            "SELECT project_decision_participant_id FROM project_decision_participants "
+            "WHERE project_decision_id=? AND project_participant_id=?",
+            (first_decision, self.actor_pp),
+        ).fetchone()[0]
+        # Bypass the write-time scope trigger to exercise the defensive command check
+        # against an already-corrupt persisted response. Composite FKs remain enabled.
+        self.db.execute("DROP TRIGGER trg_project_decision_response_scope_insert")
+        self.db.execute(
+            """INSERT INTO project_decision_participant_responses
+               (response_id,project_id,project_decision_id,project_decision_participant_id,
+                outcome,comment,responded_by_user_id,occurred_at,supersedes_response_id)
+               VALUES(?,?,?,?,?,?,?,?,NULL)""",
+            (uid(203),self.project,second_decision,participant_row,
+             "ACKNOWLEDGED",None,self.actor_id,NOW),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError) as failure:
+            self.app.command_endpoint.handle(
+                CommandRequest(ACKNOWLEDGE,self.project,{
+                    "participant_row_id":participant_row,"outcome":"ACKNOWLEDGED","comment":None,
+                }),self.actor,
+            )
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT acknowledgement_status FROM project_decision_participants "
+                "WHERE project_decision_participant_id=?",(participant_row,),
+            ).fetchone()[0],
+            "PENDING",
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM project_decision_participant_responses "
+                "WHERE project_decision_participant_id=?",(participant_row,),
             ).fetchone()[0],
             1,
         )

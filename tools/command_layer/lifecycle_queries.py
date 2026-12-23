@@ -16,12 +16,30 @@ def _hex(value):
     return value.hex() if value is not None else None
 
 
+def _validate_review_actor(row, project_id):
+    if row[11] != project_id or row[12] != row[5] or row[13] != row[6]:
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "Review actor participant and user must belong to the Input Project",
+        )
+
+
+def _validate_review_lineage(row, project_id):
+    if row[9] is not None and (row[14] != project_id or row[15] != row[2]):
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "Review supersession must remain within the same Input Project and lineage",
+        )
+
+
 def read_project_review_records(repo, actor, project_id, filters):
     """Project-scoped immutable Verification and Acceptance history via Review port."""
     _no_filters(filters)
     records = repo.reviews.list_project_reviews(project_id, filters)
     verification, acceptance = [], []
     for r in records:
+        _validate_review_actor(r, project_id)
+        _validate_review_lineage(r, project_id)
         item = {
             "id": _hex(r[1]), "contribution_input_id": _hex(r[2]),
             "status": r[4], "reviewer_participant_id": _hex(r[5]),
@@ -38,6 +56,23 @@ def read_project_review_records(repo, actor, project_id, filters):
 def read_project_measurements(repo, actor, project_id, filters):
     _no_filters(filters)
     rows = repo.measurements.list_project_measurements(project_id, filters)
+    for row in rows:
+        if row[10] != project_id or row[11] != row[1] or row[12] != row[2]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Measurement Input, method version and supersession references must be valid within the Project",
+            )
+        if (row[15] is None or row[2] != row[15] or row[16] != project_id
+                or row[17] is None or row[17] != row[18]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Measurement method version must match the source Input rule in the same Project",
+            )
+        if row[9] is not None and (row[13] != project_id or row[14] != row[1]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Measurement supersession must remain within the same Input Project and lineage",
+            )
     return ReadModel({"items": tuple({
         "id": _hex(r[0]), "contribution_input_id": _hex(r[1]),
         "method_version_id": _hex(r[2]), "measured_value": r[3],
@@ -55,6 +90,16 @@ def read_contribution_input_review_process(repo, actor, project_id, filters):
     facts = repo.reviews.get_review_process_facts(project_id, input_id)
     if facts is None:
         raise CommandError("NOT_FOUND", "ContributionInput was not found in this Project")
+    if facts[15] != 1:
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "ContributionInput rule assignment lineage must remain within the same Project and Input",
+        )
+    if facts[3] is not None and (facts[12] != facts[13] or facts[14] != project_id):
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "ContributionInput Agreement rule must match the Input type and Project",
+        )
     measurement_required, acceptance_required = bool(facts[4]), bool(facts[5])
     measurement_id, verification_result, acceptance_decision = facts[7], facts[9], facts[11]
     measurement_ready = (not measurement_required) or measurement_id is not None
@@ -71,6 +116,21 @@ def read_contribution_input_review_process(repo, actor, project_id, filters):
         state, next_action = "READY_FOR_RECOGNITION", None
     measurements = repo.measurements.list_measurement_chain(project_id, input_id)
     reviews = tuple(row for row in repo.reviews.list_project_reviews(project_id, {}) if row[2] == input_id)
+    for row in reviews:
+        _validate_review_actor(row, project_id)
+        _validate_review_lineage(row, project_id)
+    for row in measurements:
+        if row[8] is not None and (row[13] != project_id or row[14] != input_id):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Measurement supersession must remain within the same Input Project and lineage",
+            )
+        if (row[15] is None or row[1] != row[15] or row[16] != project_id
+                or row[17] is None or row[17] != row[18]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Measurement history method version must match the source Input rule in the same Project",
+            )
     return ReadModel({
         "contribution_input_id": _hex(input_id), "input_status": facts[0],
         "agreement_contribution_rule_id": _hex(facts[3]),
@@ -102,8 +162,49 @@ def read_project_contributions(repo, actor, project_id, filters):
     ids = tuple(row[0] for row in contributions)
     source_rows = repo.contributions.list_sources(project_id, ids)
     valuation_rows = repo.valuations.list_contribution_valuations(project_id, ids)
+    for row in contributions:
+        if row[7] != project_id or row[8] != row[1]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Contribution participant must belong to the Contribution Project",
+            )
+        if row[6] is not None and (row[9] != project_id or row[10] != row[6]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Contribution supersession must remain within the same Project",
+            )
+    contribution_context = {row[0]: (row[1], row[2], row[6]) for row in contributions}
     sources_by_contribution, valuations_by_contribution = {}, {}
     for r in source_rows:
+        expected_participant_type = contribution_context.get(r[1])
+        if (r[8] != project_id or expected_participant_type is None
+                or (r[9], r[10]) != expected_participant_type[:2]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionSource Input must match its Contribution Project, participant and type",
+            )
+        if r[3] is not None and r[11] != r[2]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionSource InputValue must belong to its source Input",
+            )
+        if r[7] is not None and (
+                r[12] != project_id or r[13] != r[2] or r[14] != r[3]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionSource allocation line must match its source Project, Input and InputValue",
+            )
+        if r[18] != 1:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionSource Input rule assignment lineage must remain within the source Project and Input",
+            )
+        if r[15] is not None and (
+                r[16] != r[10] or r[17] != project_id):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionSource Input rule must match its source type and Project",
+            )
         sources_by_contribution.setdefault(r[1], []).append({
             "contribution_input_id": _hex(r[2]),
             "contribution_input_value_id": _hex(r[3]),
@@ -111,6 +212,20 @@ def read_project_contributions(repo, actor, project_id, filters):
             "shared_result_allocation_line_id": _hex(r[7]),
         })
     for r in valuation_rows:
+        contribution = contribution_context.get(r[1])
+        if contribution is None:
+            raise CommandError("DOMAIN_INVARIANT", "Valuation Contribution is outside the requested Project")
+        if r[6] is not None and r[10] != project_id:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionValuation AgreementVersion must belong to the Contribution Project",
+            )
+        if r[9] is not None and (
+                r[11] != project_id or r[12] not in (r[1], contribution[2])):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "ContributionValuation supersession must remain within the Contribution lineage",
+            )
         valuations_by_contribution.setdefault(r[1], []).append({
             "id": _hex(r[0]), "amount": r[2], "currency_or_unit": r[3],
             "valuation_basis": r[4], "valued_at": r[5],
@@ -126,12 +241,27 @@ def read_project_contributions(repo, actor, project_id, filters):
         "valuations": tuple(valuations_by_contribution.get(r[0], ())),
     } for r in contributions)})
 
+def _validate_ledger_rows(rows, project_id):
+    for row in rows:
+        if row[15] != project_id or row[16] != row[1]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "LedgerEntry participant must belong to the Ledger Project",
+            )
+        if row[2] is not None and (row[17] != project_id or row[18] != row[2]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "LedgerEntry Contribution must belong to the Ledger Project",
+            )
+
+
 def _read_ledger(repo, project_id, *, actor_user_id=None):
     if actor_user_id is None:
         rows = repo.ledger.list_project_entries(project_id, {})
     else:
         participant = repo.memberships.get_active_participant(project_id, actor_user_id)
         rows = () if participant is None else repo.ledger.list_own_entries(project_id, participant[0], {})
+    _validate_ledger_rows(rows, project_id)
     return ReadModel({"entries": tuple({
         "id": _hex(r[0]), "project_participant_id": _hex(r[1]),
         "contribution_id": _hex(r[2]), "entry_type": r[3],
@@ -159,6 +289,7 @@ def _read_balances(repo, project_id, entry_type_definitions, *, actor_user_id=No
     else:
         participant = repo.memberships.get_active_participant(project_id, actor_user_id)
         rows = () if participant is None else repo.ledger.list_own_entries(project_id, participant[0], {})
+    _validate_ledger_rows(rows, project_id)
     totals = {}
     with localcontext() as decimal_context:
         decimal_context.prec = 256

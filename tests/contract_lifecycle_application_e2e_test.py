@@ -8,6 +8,7 @@ from tools.command_layer.core import (
     ActorContext, AuthorizationFacts, CommandError, CommandRequest, LockBackend,
 )
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.query import QueryRequest
 from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
@@ -168,6 +169,141 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         self.executor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": self.version})
         self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": self.version})
+
+    def test_work_and_compensation_queries_reject_foreign_participant_references(self):
+        self.grants[self.founder_user].add(WORK_ITEM_CREATE)
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "work_item_id": self.work_item, "title": "Participant provenance test",
+            "description": "WorkLog and obligation participant references must be local",
+        })
+        foreign_project, foreign_participant = uid(780), uid(781)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project,self.workspace,"Foreign participant project",NOW),
+        )
+        self.db.execute(
+            "INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at,left_at) VALUES(?,?,?,'ACTIVE',?,NULL)",
+            (foreign_participant,foreign_project,self.executor_user,NOW),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            """INSERT INTO work_logs
+               (work_log_id,project_id,work_item_id,project_participant_id,contribution_input_id,
+                created_by_user_id,started_at,ended_at,quantity,unit,description,created_at,status)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE')""",
+            (uid(782),self.project,self.work_item,foreign_participant,self.inputs[0],
+             self.executor_user,NOW,NOW,"1.00","DELIVERABLE","foreign participant log",NOW),
+        )
+        invalid_obligation = uid(783)
+        self.db.execute(
+            """INSERT INTO compensation_obligations
+               (obligation_id,project_id,agreement_version_id,executor_participant_id,currency,principal,paid)
+               VALUES(?,?,?,?,?,'100.00','0.00')""",
+            (invalid_obligation,self.project,self.version,foreign_participant,"TST"),
+        )
+        self.db.execute(
+            """INSERT INTO settlements
+               (settlement_id,allocation_id,obligation_id,currency,amount,status)
+               VALUES(?,?,?,'TST','100.00','PENDING')""",
+            (uid(784),uid(785),invalid_obligation),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=ON")
+        with self.assertRaises(CommandError) as work_failure:
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
+                ActorContext(self.founder_user),
+            )
+        self.assertEqual(work_failure.exception.code,"DOMAIN_INVARIANT")
+        with self.assertRaises(CommandError) as compensation_failure:
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.compensation.summary",self.project,{"agreement_id":self.agreement}),
+                ActorContext(self.founder_user),
+            )
+        self.assertEqual(compensation_failure.exception.code,"DOMAIN_INVARIANT")
+        with self.assertRaises(CommandError) as settlement_failure:
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.settlements.list",self.project,{"agreement_id":self.agreement}),
+                ActorContext(self.founder_user),
+            )
+        self.assertEqual(settlement_failure.exception.code,"DOMAIN_INVARIANT")
+        self.grants[self.founder_user].add(AGREEMENT_CLOSE)
+        with self.assertRaises(CommandError) as close_failure:
+            self.founder(AGREEMENT_CLOSE,{"agreement_id":self.agreement})
+        self.assertEqual(close_failure.exception.code,"DOMAIN_INVARIANT")
+
+    def test_project_manager_work_list_rejects_foreign_agreement_version_link(self):
+        self.grants[self.founder_user].add(WORK_ITEM_CREATE)
+        work_item_id = uid(770)
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "work_item_id": work_item_id, "title": "Project A work item",
+            "description": "Must not appear under a foreign agreement",
+        })
+        foreign_project, foreign_agreement, foreign_version = uid(771), uid(772), uid(773)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project, self.workspace, "Project B", NOW),
+        )
+        self.db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'ACTIVE',?,?)""",
+            (foreign_agreement, foreign_project, "SERVICE", NOW, self.founder_user),
+        )
+        self.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,
+                raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'PUBLISHED','2026-12-20','Foreign terms','{}',?,?)""",
+            (foreign_version, foreign_agreement, NOW, self.founder_user),
+        )
+        self.db.commit()
+        # Drop the canonical write-time guard only in this adversarial fixture
+        # so the read model is tested against an already-corrupt persisted row.
+        self.db.execute("DROP TRIGGER trg_work_item_agreement_project")
+        self.db.execute("DROP TRIGGER trg_obligation_agreement_project")
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            "UPDATE work_item_agreements SET agreement_version_id=? WHERE work_item_id=?",
+            (foreign_version, work_item_id),
+        )
+        # Drop its write-time guard above so the query is tested against
+        # an already-corrupt A-project obligation referencing Project B.
+        self.db.execute(
+            """INSERT INTO compensation_obligations
+               (obligation_id,project_id,agreement_version_id,executor_participant_id,
+                currency,principal,paid)
+               VALUES(?,?,?,?,?,'100.00','0.00')""",
+            (uid(776), self.project, foreign_version, self.executor_pp, "TST"),
+        )
+        self.db.commit()
+        manager_role = uid(774)
+        self.db.execute(
+            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'PROJECT_MANAGER','Project Manager')",
+            (manager_role,),
+        )
+        self.db.execute(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+               VALUES(?,?,?,?,NULL,?)""",
+            (uid(775), self.founder_pp, manager_role, NOW, self.founder_user),
+        )
+        self.db.commit()
+
+        result = self.app.query_endpoint.handle(
+            QueryRequest("contract.work.list", self.project, {"agreement_id": foreign_agreement}),
+            ActorContext(self.founder_user),
+        )
+        self.assertEqual(result.data["work_items"], [])
+        with SQLiteReadOnlySessionFactory(self.path).open() as session:
+            repositories = SQLiteDomainRepositoryBundleFactory().for_read(session)
+            obligations = repositories.compensation.list_agreement_obligations(
+                self.project, foreign_agreement,
+            )
+        self.assertEqual(obligations, ())
 
     def test_executor_work_list_isolated_between_multiple_executor_parties(self):
         self.grants[self.founder_user].add(WORK_ITEM_CREATE)
@@ -634,6 +770,187 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             (assignment_id,),
         ).fetchone()[1],"Review completed")
 
+    def test_reviewer_read_fails_closed_on_corrupt_cross_project_agreement_links(self):
+        reviewer_user, reviewer_pp = uid(760), uid(761)
+        reviewer_role, reviewer_role_assignment = uid(762), uid(763)
+        self.db.execute("INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+                        (reviewer_user,NOW))
+        self.db.execute("""INSERT INTO project_participants
+            (project_participant_id,project_id,user_id,status,joined_at,left_at)
+            VALUES(?,?,?,'ACTIVE',?,NULL)""",(reviewer_pp,self.project,reviewer_user,NOW))
+        self.db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'REVIEWER','Reviewer')",
+                        (reviewer_role,))
+        self.db.execute("""INSERT INTO project_role_assignments
+            (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+            VALUES(?,?,?,?,NULL,?)""",
+            (reviewer_role_assignment,reviewer_pp,reviewer_role,NOW,self.founder_user))
+        self.db.commit()
+
+        self.grants[self.founder_user].update({WORK_ITEM_CREATE,REVIEWER_ASSIGN})
+        self.grants[self.executor_user].add(WORK_LOG_RECORD)
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id":self.agreement,"agreement_version_id":self.version,
+            "work_item_id":self.work_item,"title":"Isolation fixture","description":"Reviewer boundary",
+        })
+        self.executor(WORK_LOG_RECORD, {
+            "agreement_id":self.agreement,"work_item_id":self.work_item,
+            "work_log_id":uid(764),"contribution_input_id":self.inputs[0],
+            "started_at":NOW,"ended_at":NOW,"quantity":"1","unit":"ITEM","description":"Private work",
+        })
+        assigned=self.founder(REVIEWER_ASSIGN,{
+            "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],
+            "reviewer_project_participant_id":reviewer_pp,"reason":"Isolation fixture",
+        })
+        foreign_project,foreign_agreement,foreign_version=uid(765),uid(766),uid(767)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project,self.workspace,"Foreign Agreement Project",NOW),
+        )
+        self.db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?, 'SERVICE','ACTIVE',?,?)""",
+            (foreign_agreement,foreign_project,NOW,self.founder_user),
+        )
+        self.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,
+                raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'PUBLISHED','2026-12-20','foreign','{}',?,?)""",
+            (foreign_version,foreign_agreement,NOW,self.founder_user),
+        )
+        self.db.commit()
+        # Simulate already-persisted corruption beyond the normal composite FKs.
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            "UPDATE work_item_agreements SET agreement_version_id=? WHERE work_item_id=?",
+            (foreign_version,self.work_item),
+        )
+        self.db.execute(
+            "UPDATE contract_work_reviewer_assignments SET agreement_id=? WHERE contract_work_reviewer_assignment_id=?",
+            (foreign_agreement,assigned.object_id),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError):
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.list",self.project,{"agreement_id":foreign_agreement}),
+                ActorContext(reviewer_user),
+            )
+
+    def test_obligation_creation_rejects_accepted_review_with_foreign_actor(self):
+        self.grants[self.founder_user].update({
+            WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_VERIFY, WORK_ACCEPT,
+            WORK_RECOGNIZE, OBLIGATION_CREATE,
+        })
+        self.grants[self.executor_user].add(WORK_LOG_RECORD)
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "work_item_id": self.work_item, "title": "Review provenance",
+            "description": "Compensation source isolation",
+        })
+        self.executor(WORK_LOG_RECORD, {
+            "agreement_id": self.agreement, "work_item_id": self.work_item,
+            "work_log_id": uid(768), "contribution_input_id": self.inputs[0],
+            "started_at": NOW, "ended_at": NOW, "quantity": "1.00",
+            "unit": "DELIVERABLE", "description": "Accepted deliverable",
+        })
+        self.founder(WORK_VERIFY, {
+            "agreement_id": self.agreement, "contribution_input_id": self.inputs[0],
+            "comment": "Verified",
+        })
+        self.founder(WORK_ACCEPT, {
+            "agreement_id": self.agreement, "contribution_input_id": self.inputs[0],
+            "comment": "Accepted",
+        })
+        self.founder(WORK_RECOGNIZE, {
+            "agreement_id": self.agreement,
+            "sources": [{"contribution_input_id": self.inputs[0], "source_role": "DELIVERABLE"}],
+        })
+        self.founder(WORK_ITEM_COMPLETE, {
+            "agreement_id": self.agreement, "work_item_id": self.work_item,
+        })
+
+        foreign_project, foreign_participant = uid(769), uid(770)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project,self.workspace,"Foreign Review Project",NOW),
+        )
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at,left_at)
+               VALUES(?,?,?,'ACTIVE',?,NULL)""",
+            (foreign_participant,foreign_project,self.founder_user,NOW),
+        )
+        # Deliberately bypass the production immutability trigger only inside
+        # this corruption fixture; production schema and runtime triggers remain intact.
+        self.db.execute("DROP TRIGGER trg_acceptances_status_only")
+        self.db.execute(
+            "UPDATE acceptances SET decided_by_participant_id=? WHERE contribution_input_id=?",
+            (foreign_participant,self.inputs[0]),
+        )
+        self.db.commit()
+
+        with self.assertRaises(CommandError):
+            self.founder(OBLIGATION_CREATE, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+                "obligation_id": uid(771), "executor_participant_id": self.executor_pp,
+                "source_contribution_input_ids": [self.inputs[0]],
+            })
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM compensation_obligations WHERE project_id=?", (self.project,),
+        ).fetchone()[0], 0)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM obligation_sources",
+        ).fetchone()[0], 0)
+
+        # A locally stored active Contribution is not sufficient if its
+        # participant provenance no longer matches the source Input.
+        self.db.execute(
+            "UPDATE acceptances SET decided_by_participant_id=?,decided_by_user_id=? WHERE contribution_input_id=?",
+            (self.founder_pp,self.founder_user,self.inputs[0]),
+        )
+        self.db.execute("DROP TRIGGER trg_contributions_status_only")
+        self.db.execute(
+            """UPDATE contributions SET project_participant_id=?
+               WHERE contribution_id=(SELECT contribution_id FROM contribution_sources
+                 WHERE contribution_input_id=? LIMIT 1)""",
+            (self.executor_two_pp,self.inputs[0]),
+        )
+        self.db.commit()
+        with self.assertRaises(CommandError):
+            self.founder(OBLIGATION_CREATE, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+                "obligation_id": uid(772), "executor_participant_id": self.executor_pp,
+                "source_contribution_input_ids": [self.inputs[0]],
+            })
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM compensation_obligations WHERE project_id=?", (self.project,),
+        ).fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM obligation_sources").fetchone()[0],0)
+
+        # WorkLog actor provenance must also match the source Input owner.
+        self.db.execute(
+            "UPDATE contributions SET project_participant_id=? WHERE contribution_id=(SELECT contribution_id FROM contribution_sources WHERE contribution_input_id=? LIMIT 1)",
+            (self.executor_pp,self.inputs[0]),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            "UPDATE work_logs SET project_participant_id=? WHERE contribution_input_id=?",
+            (self.executor_two_pp,self.inputs[0]),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=ON")
+        with self.assertRaises(CommandError):
+            self.founder(OBLIGATION_CREATE, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+                "obligation_id": uid(773), "executor_participant_id": self.executor_pp,
+                "source_contribution_input_ids": [self.inputs[0]],
+            })
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM compensation_obligations WHERE project_id=?", (self.project,),
+        ).fetchone()[0], 0)
+
     def test_consultant_has_no_implicit_work_or_economic_access(self):
         user_id, participant_id = uid(730), uid(731)
         role_id, assignment_id = uid(732), uid(733)
@@ -732,6 +1049,34 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             }),ActorContext(consultant_user),
         )
         self.assertEqual(replacement_visible.data["work_item"]["work_item_id"],self.work_item.hex())
+        foreign_project, foreign_participant = uid(751), uid(752)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project,self.workspace,"Consultant foreign participant",NOW),
+        )
+        self.db.execute(
+            "INSERT INTO project_participants(project_participant_id,project_id,user_id,status,joined_at,left_at) VALUES(?,?,?,'ACTIVE',?,NULL)",
+            (foreign_participant,foreign_project,self.executor_user,NOW),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            """INSERT INTO work_logs
+               (work_log_id,project_id,work_item_id,project_participant_id,contribution_input_id,
+                created_by_user_id,started_at,ended_at,quantity,unit,description,created_at,status)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE')""",
+            (uid(753),self.project,self.work_item,foreign_participant,self.inputs[0],
+             self.executor_user,NOW,NOW,"1.00","DELIVERABLE","foreign consultant log",NOW),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=ON")
+        with self.assertRaises(CommandError) as consult_failure:
+            self.app.query_endpoint.handle(
+                QueryRequest("contract.work.consult",self.project,{
+                    "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":replacement,
+                }),ActorContext(consultant_user),
+            )
+        self.assertEqual(consult_failure.exception.code,"DOMAIN_INVARIANT")
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(
                 QueryRequest("contract.work.consult",self.project,{

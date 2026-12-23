@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import unittest
 import uuid
 from pathlib import Path
@@ -206,6 +207,70 @@ class SQLiteProjectOnboardingQueryTests(unittest.TestCase):
             }), self.founder,
         )
         self.assertEqual(detail.data["case"]["events"][0]["event_type"], "TERMS_DISCUSSION")
+
+    def test_agreement_read_model_rejects_confirmation_for_foreign_agreement_party(self):
+        agreement_a, version_a, party_a = uid(920), uid(921), uid(922)
+        agreement_b, party_b = uid(923), uid(924)
+        project_b, participant_b = uid(925), uid(926)
+        self.fixture.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (project_b, self.fixture.workspace, "Foreign agreement project", self.fixture.current_time),
+        )
+        self.fixture.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            (participant_b, project_b, self.fixture.existing_user, self.fixture.current_time),
+        )
+        for agreement_id, project_id in ((agreement_a, self.project), (agreement_b, project_b)):
+            self.fixture.db.execute(
+                """INSERT INTO agreements
+                   (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+                   VALUES(?,?,?,'ACTIVE',?,?)""",
+                (agreement_id, project_id, "SERVICE", self.fixture.current_time, self.fixture.founder),
+            )
+        self.fixture.db.execute(
+            """INSERT INTO agreement_parties
+               (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
+               VALUES(?,?,?,?,'FOUNDER')""",
+            (party_a, self.project, agreement_a, self.fixture.founder_participant),
+        )
+        self.fixture.db.execute(
+            """INSERT INTO agreement_parties
+               (agreement_party_id,project_id,agreement_id,project_participant_id,party_role)
+               VALUES(?,?,?,?,'FOUNDER')""",
+            (party_b, project_b, agreement_b, participant_b),
+        )
+        self.fixture.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,
+                raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'ACTIVE','2026-12-21','Terms','{}',?,?)""",
+            (version_a, agreement_a, self.fixture.current_time, self.fixture.founder),
+        )
+        self.fixture.db.commit()
+        # The canonical SQLite schema has a trigger that rejects this
+        # cross-Agreement confirmation at write time. Keep this regression
+        # test at the physical boundary; the query handler also validates
+        # ownership defensively for databases without that trigger.
+        with self.assertRaises(sqlite3.IntegrityError) as failure:
+            self.fixture.db.execute(
+                """INSERT INTO agreement_version_confirmations
+                   (agreement_version_id,agreement_party_id,party_role,raw_text_hash,
+                    parameterized_text_hash,confirmed_by_user_id,confirmed_at)
+                   VALUES(?,?,'FOUNDER',?,?,?,?)""",
+                (version_a, party_b, b"r" * 32, b"p" * 32,
+                 self.fixture.founder, self.fixture.current_time),
+            )
+        self.assertIn("matching agreement party", str(failure.exception))
+        self.fixture.db.rollback()
+        detail = self.queries.handle(
+            self.request(SQLiteProjectOnboardingQueries.AGREEMENT_GET, {
+                "agreement_id": str(uuid.UUID(bytes=agreement_a)),
+            }),
+            self.founder,
+        )
+        self.assertEqual(detail.data["agreement"]["versions"][0]["confirmations"], ())
 
     def test_agreement_read_model_returns_versions_and_party_roles(self):
         agreement_id, version_id = uid(910), uid(911)

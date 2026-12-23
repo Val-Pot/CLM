@@ -182,6 +182,23 @@ def ledger_correction_lock_plan(payload, actor, project_id):
     return LockPlan.build([project_id], {"LedgerEntry": [source_id]})
 
 
+def _validate_posting_source_provenance(context, contribution, sources):
+    if contribution is None or contribution[0] != context.project_id:
+        raise CommandError("DOMAIN_INVARIANT", "Contribution must belong to the current Project")
+    if not sources:
+        raise CommandError("DOMAIN_INVARIANT", "posting requires ContributionSources")
+    for source in sources:
+        if (source[6] != context.project_id or source[7] != contribution[1]
+                or source[8] != contribution[4]
+                or ((source[10] is None) != (source[11] is None))
+                or (source[10] is not None and source[11] != source[9])
+                or source[12] != source[8] or source[13] != context.project_id):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "every posting source Input, value and Agreement rule must match its Contribution Project, participant and type",
+            )
+
+
 class LedgerPostingService:
     def __init__(self, *, config: LedgerPostingConfig, id_factory: Callable[[], bytes], clock: Callable[[], str]):
         if not isinstance(config, LedgerPostingConfig) or not callable(id_factory) or not callable(clock):
@@ -255,7 +272,10 @@ class LedgerPostingService:
         if context.repositories is None:
             raise CommandError("INTERNAL_ERROR", "Ledger repository bundle is required")
         ledger_repo = context.repositories.ledger
-        source_rows = ledger_repo.list_contribution_source_rule_ids(contribution_id)
+        contribution = ledger_repo.get_contribution_for_posting(contribution_id)
+        sources = ledger_repo.list_posting_sources(contribution_id)
+        _validate_posting_source_provenance(context, contribution, sources)
+        source_rows = {(row[3],) for row in sources}
         reverse_rule_ids = set()
         for (rule_id,) in source_rows:
             rule = self.config.rules.get(rule_id)
@@ -319,15 +339,14 @@ class LedgerPostingService:
         if contribution is None or contribution[0] != context.project_id or contribution[2] != "ACTIVE":
             raise CommandError("DOMAIN_INVARIANT", "posting requires an active Contribution in this Project")
         sources = ledger_repo.list_posting_sources(contribution_id)
-        if not sources:
-            raise CommandError("DOMAIN_INVARIANT", "posting requires ContributionSources")
+        _validate_posting_source_provenance(context, contribution, sources)
         rule_ids = {row[3] for row in sources}
         if None in rule_ids:
             raise CommandError("DOMAIN_INVARIANT", "every source requires an AgreementContributionRule")
         batch_id = self._new_id()
         groups = {}
         valuation_cache = None
-        for source_id, allocation, source_unit, rule_id, occurred_at, source_value_role in sources:
+        for source_id, allocation, source_unit, rule_id, occurred_at, source_value_role in (source[:6] for source in sources):
             rule = self.config.rules.get(rule_id)
             if rule is None:
                 raise CommandError("DOMAIN_INVARIANT", "server posting configuration is missing for an AgreementContributionRule")

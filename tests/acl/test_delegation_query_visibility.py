@@ -115,6 +115,50 @@ class DelegationQueryVisibilityTests(unittest.TestCase):
                 uid(98), self.delegation_a, self.delegate_a, include_project=True,
             ))
 
+    def test_query_rejects_persisted_foreign_work_item_delegation_target(self):
+        other_project = uid(98)
+        foreign_work_item = uid(97)
+        self.db = sqlite3.connect(self.path)
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (other_project,self.workspace,"Foreign","ACTIVE",NOW),
+        )
+        self.db.execute(
+            """INSERT INTO work_items
+               (work_item_id,project_id,title,description,status,created_at,created_by_user_id)
+               VALUES(?,?,?,NULL,'OPEN',?,?)""",
+            (foreign_work_item,other_project,"Foreign work",NOW,self.owner_b),
+        )
+        self.db.execute(
+            """UPDATE delegations SET object_type='WORK_ITEM',object_id=?
+               WHERE delegation_id=?""",
+            (foreign_work_item,self.delegation_a),
+        )
+        self.db.commit()
+        self.db.close()
+        registry = QueryRegistry()
+        for definition in build_delegation_query_definitions(
+            read_only_session_factory=self.factory,
+            read_repository_bundle_factory=self.bundles, clock=lambda: NOW,
+        ):
+            registry.register(definition)
+        registry.freeze()
+        dispatcher = QueryDispatcher(
+            registry,self.factory,repository_bundle_factory=self.bundles,
+        )
+        with self.assertRaises(CommandError) as listed:
+            dispatcher.dispatch(
+                QueryRequest("delegation.list",self.project,{}),ActorContext(self.delegate_a),
+            )
+        self.assertEqual(listed.exception.code,"DOMAIN_INVARIANT")
+        with self.assertRaises(CommandError) as detailed:
+            dispatcher.dispatch(
+                QueryRequest("delegation.get",self.project,{"delegation_id":str(__import__("uuid").UUID(bytes=self.delegation_a))}),
+                ActorContext(self.delegate_a),
+            )
+        self.assertEqual(detailed.exception.code,"DOMAIN_INVARIANT")
+
     def test_query_dispatcher_lists_only_own_delegations_for_delegate(self):
         registry = QueryRegistry()
         for definition in build_delegation_query_definitions(

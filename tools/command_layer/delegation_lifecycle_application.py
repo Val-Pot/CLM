@@ -90,6 +90,15 @@ class CreateDelegation:
             authority_is_delegated=(context.delegation_id is not None),
         )
         decision = self._policy.validate(request, now=now)
+        if decision.object_type == "WORK_ITEM":
+            target = context.repositories.work.get_work_item_in_project(
+                context.project_id, decision.object_id,
+            )
+            if target is None or target[1] != context.project_id or target[0] != decision.object_id:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "object-scoped Delegation target must belong to the same Project",
+                )
         delegation_id = canonical_uuid_bytes(self._id_factory())
         repo.create_delegation({
             "id": delegation_id, "project_id": context.project_id,

@@ -55,6 +55,16 @@ class MCPOperationInventoryTests(unittest.TestCase):
         )
 
 
+    def test_every_registered_operation_is_represented_in_project_isolation_matrix(self):
+        matrix = (ROOT / "docs" / "PROJECT_ISOLATION_TEST_MATRIX.md").read_text(encoding="utf-8")
+        operations = {
+            operation["name"]
+            for surface in self.inventory["application_surfaces"]
+            for operation in surface["commands"] + surface["queries"]
+        }
+        missing = sorted(name for name in operations if f"`{name}`" not in matrix)
+        self.assertEqual(missing, [])
+
     def test_every_registered_operation_has_existing_executable_contract_tests(self):
         operations = {
             operation["name"]

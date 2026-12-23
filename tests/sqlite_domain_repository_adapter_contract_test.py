@@ -402,5 +402,70 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             uow._commit()
 
 
+    def test_nested_contract_references_fail_closed_when_version_belongs_to_another_project(self):
+        foreign_project, foreign_agreement, foreign_version = uid(80), uid(81), uid(82)
+        foreign_rule, work_item, input_id, work_log = uid(83), uid(84), uid(85), uid(86)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (foreign_project,self.workspace,"Foreign project","ACTIVE",NOW),
+        )
+        self.db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?, 'CI','ACTIVE',?,?)""",
+            (foreign_agreement,foreign_project,NOW,self.user),
+        )
+        self.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,
+                raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'PUBLISHED','2026-01-01','foreign','{}',?,?)""",
+            (foreign_version,foreign_agreement,NOW,self.user),
+        )
+        self.db.execute(
+            """INSERT INTO agreement_contribution_rules
+               (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+                method_version_id,measurement_required,acceptance_required,valuation_required)
+               VALUES(?,?,?,NULL,0,1,0)""",
+            (foreign_rule,foreign_version,self.type_id),
+        )
+        self.db.execute(
+            """INSERT INTO work_items
+               (work_item_id,project_id,title,description,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'fixture','OPEN',?,?)""",
+            (work_item,self.project,"Local work item",NOW,self.user),
+        )
+        # Simulate a corrupted persisted relation beyond the normal schema trigger.
+        self.db.execute("DROP TRIGGER trg_work_item_agreement_project")
+        self.db.execute(
+            "INSERT INTO work_item_agreements(work_item_id,agreement_version_id) VALUES(?,?)",
+            (work_item,foreign_version),
+        )
+        self.db.execute(
+            """INSERT INTO contribution_inputs
+               (contribution_input_id,project_id,project_participant_id,
+                agreement_contribution_rule_id,contribution_type_id,input_kind,
+                description,occurred_at,submitted_at,submitted_by_user_id,status,parameters_json)
+               VALUES(?,?,?,?,?,'WORK_RESULT','cross-project rule',NULL,?,?,'ACCEPTED','{}')""",
+            (input_id,self.project,self.participant,foreign_rule,self.type_id,NOW,self.user),
+        )
+        self.db.execute(
+            """INSERT INTO work_logs
+               (work_log_id,project_id,work_item_id,project_participant_id,
+                contribution_input_id,created_by_user_id,started_at,ended_at,
+                quantity,unit,description,created_at,status)
+               VALUES(?,?,?,?,?,?,?,NULL,NULL,NULL,'fixture',?,'ACTIVE')""",
+            (work_log,self.project,work_item,self.participant,input_id,self.user,NOW,NOW),
+        )
+        self.db.commit()
+        with SQLiteUnitOfWork(self.db) as uow:
+            bundle = SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            self.assertIsNone(bundle.agreements.get_recognition_source_context(self.project,input_id))
+            self.assertIsNone(bundle.reviews.get_contract_work_review_subject(
+                self.project,foreign_agreement,input_id,
+            ))
+            uow._rollback()
+
+
 if __name__ == "__main__":
     unittest.main()

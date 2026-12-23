@@ -272,6 +272,41 @@ class LedgerPostingCorrectionTests(RecognitionValuationTests):
         self.assertEqual(failure.exception.code, "STATE_CONFLICT")
         self.assertEqual(len(self.ledger_rows(contribution.contribution_id)), before)
 
+    def test_supersession_rejects_corrupt_foreign_source_before_reversing_ledger(self):
+        previous = self.recognize([self.source(self.input1, self.value1, "2.0000")])
+        original_entries = self.ledger_rows(previous.contribution_id)
+        foreign_project, foreign_user, foreign_participant = uid(610), uid(611), uid(612)
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,'ACTIVE',?)",
+            (foreign_project,self.workspace,"Foreign source project",NOW),
+        )
+        self.db.execute("INSERT INTO users VALUES(?,?,?)",(foreign_user,"ACTIVE",NOW))
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            (foreign_participant,foreign_project,foreign_user,NOW),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        self.db.execute(
+            "UPDATE contribution_inputs SET project_id=?,project_participant_id=? WHERE contribution_input_id=?",
+            (foreign_project,foreign_participant,self.input1),
+        )
+        self.db.commit()
+        self.db.execute("PRAGMA foreign_keys=ON")
+        with self.assertRaises(CommandError) as failure:
+            self.recognize(
+                [self.source(self.input2, self.value2, "1.0000")],
+                supersedes_contribution_id=previous.contribution_id,
+            )
+        self.assertEqual(failure.exception.code,"DOMAIN_INVARIANT")
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM contributions WHERE contribution_id=?",(previous.contribution_id,),
+        ).fetchone()[0],"ACTIVE")
+        self.assertEqual(self.ledger_rows(previous.contribution_id),original_entries)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM contribution_ledger_corrections").fetchone()[0],0)
+
     def test_contribution_supersession_reverses_old_posting_and_posts_successor_atomically(self):
         previous = self.recognize()
         old_entry_id = self.ledger_rows(previous.contribution_id)[0][0]

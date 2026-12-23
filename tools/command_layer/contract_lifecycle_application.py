@@ -651,6 +651,12 @@ class AcceptContractWork:
         verified = repositories.reviews.get_current_verification_result(input_id)
         if verified is None or verified[0] != "VERIFIED":
             raise CommandError("DOMAIN_INVARIANT", "positive current Verification is required before Acceptance")
+        if (verified[3] != context.project_id or verified[4] != context.project_id
+                or verified[5] != verified[1] or verified[6] != verified[2]):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "current Verification actor must belong to the source Input Project and match its recorded user",
+            )
         result = self.review_handler(context, {
             "contribution_input_id": input_id, "decision": "ACCEPTED",
             "comment": payload["comment"], "supersedes_record_id": None, "parameters": {},
@@ -727,7 +733,8 @@ class CreateCompensationObligation:
             row = repositories.work.get_obligation_source_facts(context.project_id, version_id, input_id)
             recognized = repositories.contributions.has_active_contribution_for_input(context.project_id, input_id)
             if (row is None or row[0] != executor_id or row[1] != "ACCEPTED"
-                    or row[2] != 1 or row[3] < 1 or not recognized):
+                    or row[2] != 1 or row[3] < 1 or row[4] != 1
+                    or row[5] != 1 or row[6] != 0 or not recognized):
                 raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified, accepted, recognized Executor work logged under this AgreementVersion")
         repositories.compensation.create_obligation({
             "id": obligation_id, "project_id": context.project_id,
@@ -864,6 +871,11 @@ class CloseContractAgreement:
         )
         try:
             for row in obligations:
+                if row[7] != context.project_id or row[8] != row[3]:
+                    raise CommandError(
+                        "DOMAIN_INVARIANT",
+                        "CompensationObligation executor participant must belong to the same Project",
+                    )
                 obligation = CompensationObligation(
                     row[0].hex(), row[1].hex(), row[2].hex(), row[3].hex(),
                     row[4], money(row[5]), money(row[6]),
@@ -1060,7 +1072,7 @@ class ActivateOnboardingCase:
         if case[2] is None or case[3] is None:
             raise CommandError("DOMAIN_INVARIANT", "OnboardingCase has no AgreementVersion")
         if case[4] == "ACTIVATED":
-            existing = context.repositories.onboarding.get_execution_handoff(case_id, case[3])
+            existing = context.repositories.onboarding.get_execution_handoff(context.project_id, case_id, case[2], case[3])
             if existing is not None:
                 return ContractMutation(ONBOARDING_ACTIVATE, "EXECUTION_HANDOFF", existing[0], case[2])
         if case[4] not in {"AWAITING_ACCEPTANCE", "ACTIVATION_READY"}:
@@ -1231,7 +1243,7 @@ class ConfirmAgreementTermination:
         if case[2] is None or case[4] != "TERMINATION_PENDING":
             raise CommandError("DOMAIN_INVARIANT", "there is no pending termination request")
         party = _actor_party(context.repositories, context.actor, context.project_id, case[2])
-        request = context.repositories.onboarding.get_latest_termination_request_actor(case_id)
+        request = context.repositories.onboarding.get_latest_termination_request_actor(context.project_id, case_id)
         if request is None or request[0] == context.actor.actor_user_id:
             raise CommandError("FORBIDDEN", "termination must be confirmed by the other Agreement party")
         context.repositories.onboarding.set_case_status(
@@ -1384,6 +1396,11 @@ def _contract_work_consult(repo, actor, project_id, filters):
     if item is None:
         raise CommandError("NOT_FOUND", "WorkItem was not found")
     logs = repo.work.list_work_logs_for_work_item(project_id, work_item_id)
+    if any(row[11] != project_id or row[12] != row[1] or row[13] != row[1] for row in logs):
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "WorkLog participant must belong to the WorkItem Project",
+        )
     return ReadModel({
         "agreement_id": filters["agreement_id"].hex(),
         "work_item": {"work_item_id": item[0].hex(), "title": item[2],
@@ -1433,6 +1450,11 @@ def _contract_work_list(repo, actor, project_id, filters):
                                                for row in assignments]})
     participant_id = party[5] if party is not None and party[4] == "EXECUTOR" else None
     rows = repo.work.list_work_items(project_id, filters, participant_id=participant_id)
+    if any(row[6] for row in rows):
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "WorkLog participant must belong to the WorkItem Project",
+        )
     return ReadModel({"agreement_id": filters["agreement_id"].hex(),
                       "work_items": [{"work_item_id": row[0].hex(), "title": row[1],
                                       "description": row[2], "status": row[3],
@@ -1451,6 +1473,11 @@ def _contract_compensation_summary(repo, actor, project_id, filters):
     obligations = []
     totals = {}
     for row in rows:
+        if row[5] != project_id or row[6] != row[4]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "CompensationObligation executor participant must belong to the same Project",
+            )
         principal, paid = money(row[2]), money(row[3])
         obligations.append({"obligation_id": row[0].hex(), "currency": row[1],
                             "principal": str(principal), "paid": str(paid),
@@ -1475,6 +1502,12 @@ def _contract_settlement_list(repo, actor, project_id, filters):
     rows = repo.settlements.list_agreement_settlements(
         project_id, filters["agreement_id"], executor_participant_id=participant_id,
     )
+    for row in rows:
+        if row[7] != project_id or row[8] != row[6]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Settlement obligation executor participant must belong to the same Project",
+            )
     return ReadModel({
         "agreement_id": filters["agreement_id"].hex(),
         "settlements": [{"settlement_id": row[0].hex(), "currency": row[1],

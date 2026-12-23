@@ -121,10 +121,14 @@ class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
 
     def list_project_decisions(self, project_id: bytes) -> tuple[Any, ...]:
         return tuple(self._all(
-            """SELECT project_decision_id,title,decision_text,rationale,
-                      recorded_by_user_id,recorded_at,status,supersedes_decision_id
-               FROM project_decisions WHERE project_id=?
-               ORDER BY recorded_at,project_decision_id""",
+            """SELECT pd.project_decision_id,pd.title,pd.decision_text,pd.rationale,
+                      pd.recorded_by_user_id,pd.recorded_at,pd.status,pd.supersedes_decision_id,
+                      previous.project_id,previous.project_decision_id
+               FROM project_decisions pd
+               LEFT JOIN project_decisions previous
+                 ON previous.project_decision_id=pd.supersedes_decision_id
+               WHERE pd.project_id=?
+               ORDER BY pd.recorded_at,pd.project_decision_id""",
             (project_id,),
         ))
 
@@ -132,9 +136,13 @@ class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
         return tuple(self._all(
             """SELECT pdp.project_decision_id,pdp.project_decision_participant_id,
                       pdp.project_participant_id,pdp.participation_role,
-                      pdp.acknowledgement_status,pdp.acknowledged_at
+                      pdp.acknowledgement_status,pdp.acknowledged_at,
+                      pp.project_id,pp.project_participant_id
                FROM project_decision_participants pdp
                JOIN project_decisions pd ON pd.project_decision_id=pdp.project_decision_id
+               LEFT JOIN project_participants pp
+                 ON pp.project_id=pdp.project_id
+                AND pp.project_participant_id=pdp.project_participant_id
                WHERE pd.project_id=?
                ORDER BY pdp.project_decision_id,pdp.project_decision_participant_id""",
             (project_id,),
@@ -159,6 +167,9 @@ class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
                       pp.user_id,pp.status,pp.left_at,pdp.acknowledgement_status,
                       pdp.acknowledged_at
                FROM project_decision_participants pdp
+               JOIN project_decisions pd
+                 ON pd.project_id=pdp.project_id
+                AND pd.project_decision_id=pdp.project_decision_id
                JOIN project_participants pp
                  ON pp.project_id=pdp.project_id
                 AND pp.project_participant_id=pdp.project_participant_id
@@ -196,7 +207,8 @@ class SQLiteProjectDecisionRepository(_WriteBase, ProjectDecisionRepository):
 
     def get_latest_response_event(self, project_id: bytes, participant_row_id: bytes) -> Any:
         return self._one(
-            """SELECT response_id FROM project_decision_participant_responses
+            """SELECT response_id,project_decision_id,project_decision_participant_id,project_id
+               FROM project_decision_participant_responses
                WHERE project_id=? AND project_decision_participant_id=?
                ORDER BY occurred_at DESC,response_id DESC LIMIT 1""",
             (project_id, participant_row_id),
@@ -534,9 +546,13 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
         if filters:
             raise CommandError("INVALID_REQUEST", "unsupported ContributionInput query filters")
         return tuple(self._all(
-            """SELECT contribution_input_id,project_participant_id,contribution_type_id,
-                      input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status
-               FROM contribution_inputs WHERE project_id=? AND project_participant_id=?
+            """SELECT i.contribution_input_id,i.project_participant_id,i.contribution_type_id,
+                      i.input_kind,i.description,i.occurred_at,i.submitted_at,i.submitted_by_user_id,i.status,
+                      pp.project_id,pp.project_participant_id
+               FROM contribution_inputs i
+               LEFT JOIN project_participants pp
+                 ON pp.project_participant_id=i.project_participant_id
+               WHERE i.project_id=? AND i.project_participant_id=?
                ORDER BY submitted_at,contribution_input_id""", (project_id, participant_id),
         ))
 
@@ -544,9 +560,13 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
         if filters:
             raise CommandError("INVALID_REQUEST", "unsupported ContributionInput query filters")
         return tuple(self._all(
-            """SELECT contribution_input_id,project_participant_id,contribution_type_id,
-                      input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status
-               FROM contribution_inputs WHERE project_id=?
+            """SELECT i.contribution_input_id,i.project_participant_id,i.contribution_type_id,
+                      i.input_kind,i.description,i.occurred_at,i.submitted_at,i.submitted_by_user_id,i.status,
+                      pp.project_id,pp.project_participant_id
+               FROM contribution_inputs i
+               LEFT JOIN project_participants pp
+                 ON pp.project_participant_id=i.project_participant_id
+               WHERE i.project_id=?
                ORDER BY submitted_at,contribution_input_id""", (project_id,),
         ))
 
@@ -759,6 +779,8 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
                JOIN agreement_contribution_rules r
                  ON r.agreement_contribution_rule_id=ci.agreement_contribution_rule_id
                JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=av.agreement_id
+                                  AND ag.project_id=ci.project_id
                WHERE ci.project_id=? AND ci.contribution_input_id=?""",
             (project_id, input_id),
         )
@@ -1086,11 +1108,13 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
         )
         return int(row[0])
 
-    def get_execution_handoff(self, case_id: bytes, version_id: bytes) -> Any:
+    def get_execution_handoff(self, project_id: bytes, case_id: bytes,
+                                agreement_id: bytes, version_id: bytes) -> Any:
         return self._one(
             """SELECT execution_handoff_id FROM execution_handoffs
-               WHERE onboarding_case_id=? AND agreement_version_id=?""",
-            (case_id, version_id),
+               WHERE project_id=? AND onboarding_case_id=? AND agreement_id=?
+                 AND agreement_version_id=?""",
+            (project_id, case_id, agreement_id, version_id),
         )
 
     def create_execution_handoff(self, record: Any) -> None:
@@ -1103,12 +1127,14 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
              record["version_id"], record["created_at"], record["created_by_user_id"]),
         )
 
-    def get_latest_termination_request_actor(self, case_id: bytes) -> Any:
+    def get_latest_termination_request_actor(self, project_id: bytes, case_id: bytes) -> Any:
         return self._one(
-            """SELECT actor_user_id FROM onboarding_case_events
-               WHERE onboarding_case_id=? AND event_type='TERMINATION_REQUESTED'
-               ORDER BY occurred_at DESC,onboarding_case_event_id DESC LIMIT 1""",
-            (case_id,),
+            """SELECT e.actor_user_id FROM onboarding_case_events e
+               JOIN onboarding_cases c ON c.onboarding_case_id=e.onboarding_case_id
+               WHERE c.project_id=? AND e.onboarding_case_id=?
+                 AND e.event_type='TERMINATION_REQUESTED'
+               ORDER BY e.occurred_at DESC,e.onboarding_case_event_id DESC LIMIT 1""",
+            (project_id, case_id),
         )
 
 
@@ -1118,6 +1144,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             """SELECT wi.status,cia.agreement_version_id
                FROM work_items wi JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
+               JOIN agreements a ON a.agreement_id=av.agreement_id AND a.project_id=wi.project_id
                WHERE wi.project_id=? AND wi.work_item_id=? AND av.agreement_id=?
                  AND av.status='PUBLISHED'""",
             (project_id, work_item_id, agreement_id),
@@ -1127,7 +1154,8 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
         return self._one(
             """SELECT COUNT(*),COALESCE(SUM(CASE WHEN ci.status<>'ACCEPTED' THEN 1 ELSE 0 END),0)
                FROM work_logs wl JOIN contribution_inputs ci
-                 ON ci.contribution_input_id=wl.contribution_input_id
+                 ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
+                 AND ci.project_participant_id=wl.project_participant_id
                WHERE wl.project_id=? AND wl.work_item_id=?""",
             (project_id, work_item_id),
         )
@@ -1150,7 +1178,25 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
         return self._one(
             """SELECT 1 FROM work_logs wl JOIN work_item_agreements cia
                  ON cia.work_item_id=wl.work_item_id
+               JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
+               JOIN contribution_inputs ci ON ci.project_id=wl.project_id
+                 AND ci.contribution_input_id=wl.contribution_input_id
+                 AND ci.project_participant_id=wl.project_participant_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
+               JOIN agreements a ON a.project_id=wi.project_id AND a.agreement_id=av.agreement_id
+               AND EXISTS (SELECT 1 FROM agreement_contribution_rules source_rule
+                            WHERE source_rule.agreement_version_id=av.agreement_version_id
+                              AND source_rule.contribution_type_id=ci.contribution_type_id
+                              AND source_rule.agreement_contribution_rule_id=COALESCE(
+                                ci.agreement_contribution_rule_id,
+                                (SELECT ra.agreement_contribution_rule_id
+                                   FROM contribution_input_rule_assignments ra
+                                  WHERE ra.project_id=ci.project_id
+                                    AND ra.contribution_input_id=ci.contribution_input_id
+                                    AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                                      WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                                  ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
+                              ))
                WHERE wl.project_id=? AND wl.contribution_input_id=?
                  AND av.agreement_id=? AND av.status='PUBLISHED' LIMIT 1""",
             (project_id, input_id, agreement_id),
@@ -1164,12 +1210,51 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                          AND a.record_status='CURRENT' AND a.decision='ACCEPTED'),
                       (SELECT COUNT(*) FROM work_logs wl JOIN work_item_agreements cia
                          ON cia.work_item_id=wl.work_item_id
+                       JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
+                       JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
+                       JOIN agreements a ON a.project_id=wi.project_id AND a.agreement_id=av.agreement_id
                        WHERE wl.project_id=ci.project_id
                          AND wl.contribution_input_id=ci.contribution_input_id
-                         AND cia.agreement_version_id=?)
+                          AND wl.project_participant_id=ci.project_participant_id
+                         AND cia.agreement_version_id=?),
+                      (SELECT COUNT(*) FROM verification_records v
+                         WHERE v.contribution_input_id=ci.contribution_input_id
+                           AND v.record_status='CURRENT' AND v.result='VERIFIED'),
+                      (SELECT COUNT(*) FROM agreement_contribution_rules source_rule
+                         WHERE source_rule.agreement_version_id=?
+                           AND source_rule.contribution_type_id=ci.contribution_type_id
+                           AND source_rule.agreement_contribution_rule_id=COALESCE(
+                             ci.agreement_contribution_rule_id,
+                             (SELECT ra.agreement_contribution_rule_id
+                                FROM contribution_input_rule_assignments ra
+                               WHERE ra.project_id=ci.project_id
+                                 AND ra.contribution_input_id=ci.contribution_input_id
+                                 AND NOT EXISTS (
+                                   SELECT 1 FROM contribution_input_rule_assignments nx
+                                    WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
+                                 )
+                               ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
+                           )),
+                      (SELECT COUNT(*) FROM (
+                         SELECT v.verified_by_participant_id AS participant_id,
+                                v.verified_by_user_id AS user_id
+                           FROM verification_records v
+                          WHERE v.contribution_input_id=ci.contribution_input_id
+                            AND v.record_status='CURRENT'
+                         UNION ALL
+                         SELECT a.decided_by_participant_id,a.decided_by_user_id
+                           FROM acceptances a
+                          WHERE a.contribution_input_id=ci.contribution_input_id
+                            AND a.record_status='CURRENT' AND a.decision='ACCEPTED'
+                       ) review_actor
+                       LEFT JOIN project_participants reviewer
+                         ON reviewer.project_participant_id=review_actor.participant_id
+                       WHERE reviewer.project_participant_id IS NULL
+                          OR reviewer.project_id<>ci.project_id
+                          OR reviewer.user_id<>review_actor.user_id)
                FROM contribution_inputs ci
                WHERE ci.project_id=? AND ci.contribution_input_id=?""",
-            (agreement_version_id, project_id, input_id),
+            (agreement_version_id, agreement_version_id, project_id, input_id),
         )
 
     def count_open_work_items(self, project_id: bytes, agreement_id: bytes) -> int:
@@ -1177,9 +1262,10 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             """SELECT COUNT(*) FROM work_items wi
                JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions v ON v.agreement_version_id=cia.agreement_version_id
-               WHERE wi.project_id=? AND v.agreement_id=?
+               JOIN agreements a ON a.agreement_id=v.agreement_id AND a.project_id=wi.project_id
+               WHERE wi.project_id=? AND a.project_id=? AND v.agreement_id=?
                  AND wi.status NOT IN ('COMPLETED','CANCELLED')""",
-            (project_id, agreement_id),
+            (project_id, project_id, agreement_id),
         )
         return int(row[0])
 
@@ -1195,15 +1281,24 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             raise CommandError("INVALID_REQUEST", "agreement_id filter is required")
         return tuple(self._all(
             """SELECT wi.work_item_id,wi.title,wi.description,wi.status,
-                      COUNT(DISTINCT wl.work_log_id),
-                      COUNT(DISTINCT CASE WHEN ci.status='ACCEPTED' THEN wl.contribution_input_id END)
+                      COUNT(DISTINCT CASE WHEN ci.contribution_input_id IS NOT NULL THEN wl.work_log_id END),
+                      COUNT(DISTINCT CASE WHEN ci.status='ACCEPTED' THEN wl.contribution_input_id END),
+                      COUNT(DISTINCT CASE WHEN wl.work_log_id IS NOT NULL
+                        AND (ci.contribution_input_id IS NULL
+                             OR work_participant.project_participant_id IS NULL) THEN wl.work_log_id END)
                FROM work_items wi
                JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
-               LEFT JOIN work_logs wl ON wl.work_item_id=wi.work_item_id
+               JOIN agreements a ON a.agreement_id=av.agreement_id AND a.project_id=wi.project_id
+               LEFT JOIN work_logs wl ON wl.project_id=wi.project_id AND wl.work_item_id=wi.work_item_id
                  AND (? IS NULL OR wl.project_participant_id=?)
-               LEFT JOIN contribution_inputs ci ON ci.contribution_input_id=wl.contribution_input_id
-               WHERE wi.project_id=? AND av.agreement_id=?
+               LEFT JOIN contribution_inputs ci
+                 ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
+                 AND ci.project_participant_id=wl.project_participant_id
+               LEFT JOIN project_participants work_participant
+                 ON work_participant.project_id=wl.project_id
+                AND work_participant.project_participant_id=wl.project_participant_id
+               WHERE wi.project_id=? AND a.project_id=? AND av.agreement_id=?
                  AND (? IS NULL OR EXISTS(
                      SELECT 1 FROM work_logs own_wl
                       WHERE own_wl.project_id=wi.project_id
@@ -1212,17 +1307,21 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                  ))
                GROUP BY wi.work_item_id,wi.title,wi.description,wi.status
                ORDER BY wi.created_at,wi.work_item_id LIMIT 100""",
-            (participant_id, participant_id, project_id, agreement_id, participant_id, participant_id),
+            (participant_id, participant_id, project_id, project_id, agreement_id, participant_id, participant_id),
         ))
 
     def list_work_logs_for_work_item(self, project_id: bytes, work_item_id: bytes) -> tuple[Any, ...]:
         return tuple(self._all(
             """SELECT wl.work_log_id,wl.project_participant_id,wl.contribution_input_id,
                       wl.started_at,wl.ended_at,wl.quantity,wl.unit,wl.description,wl.status,
-                      ci.description,ci.status
+                      ci.description,ci.status,pp.project_id,pp.project_participant_id,
+                       ci.project_participant_id
                FROM work_logs wl
                JOIN contribution_inputs ci
                  ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
+               LEFT JOIN project_participants pp
+                 ON pp.project_id=wl.project_id
+                AND pp.project_participant_id=wl.project_participant_id
                WHERE wl.project_id=? AND wl.work_item_id=? AND wl.status='ACTIVE'
                ORDER BY wl.created_at,wl.work_log_id LIMIT 200""",
             (project_id,work_item_id),
@@ -1232,10 +1331,14 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
         if filters:
             raise CommandError("INVALID_REQUEST", "unsupported WorkLog query filters")
         return tuple(self._all(
-            """SELECT work_log_id,work_item_id,contribution_input_id,started_at,ended_at,
-                      quantity,unit,description,status
-               FROM work_logs WHERE project_id=? AND project_participant_id=?
-               ORDER BY created_at,work_log_id LIMIT 200""",
+            """SELECT wl.work_log_id,wl.work_item_id,wl.contribution_input_id,wl.started_at,wl.ended_at,
+                      wl.quantity,wl.unit,wl.description,wl.status
+               FROM work_logs wl
+               JOIN contribution_inputs ci ON ci.project_id=wl.project_id
+                 AND ci.contribution_input_id=wl.contribution_input_id
+                 AND ci.project_participant_id=wl.project_participant_id
+               WHERE wl.project_id=? AND wl.project_participant_id=?
+               ORDER BY wl.created_at,wl.work_log_id LIMIT 200""",
             (project_id, participant_id),
         ))
 
@@ -1330,17 +1433,24 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
 
     def get_obligation_in_project(self, project_id: bytes, obligation_id: bytes) -> Any:
         return self._one(
-            """SELECT agreement_version_id,currency,principal,paid,executor_participant_id
-               FROM compensation_obligations
-               WHERE project_id=? AND obligation_id=?""",
+            """SELECT o.agreement_version_id,o.currency,o.principal,o.paid,o.executor_participant_id
+               FROM compensation_obligations o
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
+               WHERE o.project_id=? AND o.obligation_id=?""",
             (project_id, obligation_id),
         )
 
     def list_agreement_obligations(self, project_id: bytes, agreement_id: bytes, *, executor_participant_id: bytes | None = None) -> tuple[Any, ...]:
         return tuple(self._all(
-            """SELECT o.obligation_id,o.currency,o.principal,o.paid
+            """SELECT o.obligation_id,o.currency,o.principal,o.paid,
+                      o.executor_participant_id,pp.project_id,pp.project_participant_id
                FROM compensation_obligations o
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
+               LEFT JOIN project_participants pp
+                 ON pp.project_id=o.project_id
+                AND pp.project_participant_id=o.executor_participant_id
                WHERE o.project_id=? AND v.agreement_id=?
                  AND (? IS NULL OR o.executor_participant_id=?)
                ORDER BY o.obligation_id""",
@@ -1350,9 +1460,14 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
     def list_obligation_closure_facts(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]:
         return tuple(self._all(
             """SELECT o.obligation_id,o.agreement_version_id,o.project_id,
-                      o.executor_participant_id,o.currency,o.principal,o.paid
+                      o.executor_participant_id,o.currency,o.principal,o.paid,
+                      pp.project_id,pp.project_participant_id
                FROM compensation_obligations o
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
+               LEFT JOIN project_participants pp
+                 ON pp.project_id=o.project_id
+                AND pp.project_participant_id=o.executor_participant_id
                WHERE o.project_id=? AND v.agreement_id=?""",
             (project_id, agreement_id),
         ))
@@ -1385,7 +1500,9 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
             """SELECT ap.party_role FROM settlements s
                JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
-               JOIN agreement_parties ap ON ap.agreement_id=v.agreement_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
+               JOIN agreement_parties ap ON ap.project_id=o.project_id
+                 AND ap.agreement_id=v.agreement_id
                  AND ap.project_participant_id=?
                WHERE s.settlement_id=?""",
             (party_participant_id, settlement_id),
@@ -1410,6 +1527,8 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
                       o.agreement_version_id
                FROM settlements s JOIN compensation_obligations o
                  ON o.obligation_id=s.obligation_id
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
                WHERE o.project_id=? AND s.settlement_id=?""",
             (project_id, settlement_id),
         )
@@ -1420,10 +1539,15 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
                       EXISTS(SELECT 1 FROM settlement_confirmations c
                              WHERE c.settlement_id=s.settlement_id AND c.party_role='FOUNDER'),
                       EXISTS(SELECT 1 FROM settlement_confirmations c
-                             WHERE c.settlement_id=s.settlement_id AND c.party_role='EXECUTOR')
+                             WHERE c.settlement_id=s.settlement_id AND c.party_role='EXECUTOR'),
+                      o.executor_participant_id,pp.project_id,pp.project_participant_id
                FROM settlements s
                JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
+               LEFT JOIN project_participants pp
+                 ON pp.project_id=o.project_id
+                AND pp.project_participant_id=o.executor_participant_id
                WHERE o.project_id=? AND v.agreement_id=?
                  AND (? IS NULL OR o.executor_participant_id=?)
                ORDER BY s.settlement_id LIMIT 200""",
@@ -1435,6 +1559,7 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
             """SELECT COUNT(*) FROM settlements s
                JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
                WHERE o.project_id=? AND v.agreement_id=? AND s.status<>'PAID'""",
             (project_id, agreement_id),
         )
@@ -1445,6 +1570,7 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
             """SELECT COUNT(*) FROM repayment_allocations a
                JOIN compensation_obligations o ON o.obligation_id=a.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
                LEFT JOIN settlements s ON s.allocation_id=a.allocation_id
                WHERE o.project_id=? AND v.agreement_id=?
                  AND (s.settlement_id IS NULL OR s.status<>'PAID')""",
@@ -1465,8 +1591,10 @@ class SQLiteReadCompensationRepository(_ReadBase, CompensationReadRepository):
 
     def calculate_outstanding(self, project_id: bytes, obligation_id: bytes) -> Any:
         row = self._one(
-            """SELECT principal,paid FROM compensation_obligations
-               WHERE project_id=? AND obligation_id=?""",
+            """SELECT o.principal,o.paid FROM compensation_obligations o
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
+               WHERE o.project_id=? AND o.obligation_id=?""",
             (project_id, obligation_id),
         )
         if row is None:
@@ -1581,20 +1709,28 @@ class SQLiteReadContributionInputRepository(_ReadBase):
         if filters:
             raise CommandError("INVALID_REQUEST", "unsupported ContributionInput query filters")
         return tuple(self._all(
-            """SELECT contribution_input_id,project_participant_id,contribution_type_id,
-                      input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status
-               FROM contribution_inputs WHERE project_id=? AND project_participant_id=?
-               ORDER BY submitted_at,contribution_input_id""", (project_id, participant_id),
+            """SELECT i.contribution_input_id,i.project_participant_id,i.contribution_type_id,
+                      i.input_kind,i.description,i.occurred_at,i.submitted_at,i.submitted_by_user_id,i.status,
+                      pp.project_id,pp.project_participant_id
+               FROM contribution_inputs i
+               LEFT JOIN project_participants pp
+                 ON pp.project_participant_id=i.project_participant_id
+               WHERE i.project_id=? AND i.project_participant_id=?
+               ORDER BY i.submitted_at,i.contribution_input_id""", (project_id, participant_id),
         ))
 
     def list_project_inputs(self, project_id: bytes, filters: Any) -> tuple[Any, ...]:
         if filters:
             raise CommandError("INVALID_REQUEST", "unsupported ContributionInput query filters")
         return tuple(self._all(
-            """SELECT contribution_input_id,project_participant_id,contribution_type_id,
-                      input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status
-               FROM contribution_inputs WHERE project_id=?
-               ORDER BY submitted_at,contribution_input_id""", (project_id,),
+            """SELECT i.contribution_input_id,i.project_participant_id,i.contribution_type_id,
+                      i.input_kind,i.description,i.occurred_at,i.submitted_at,i.submitted_by_user_id,i.status,
+                      pp.project_id,pp.project_participant_id
+               FROM contribution_inputs i
+               LEFT JOIN project_participants pp
+                 ON pp.project_participant_id=i.project_participant_id
+               WHERE i.project_id=?
+               ORDER BY i.submitted_at,i.contribution_input_id""", (project_id,),
         ))
 
     def get_input_in_project(self, project_id: bytes, input_id: bytes) -> Any:
@@ -1624,9 +1760,12 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
     """Transactional Review adapter."""
     def get_current_verification_result(self, input_id: bytes) -> Any:
         return self._one(
-            """SELECT result FROM verification_records
-               WHERE contribution_input_id=? AND record_status='CURRENT'""",
-            (input_id,),
+            """SELECT v.result,v.verified_by_participant_id,v.verified_by_user_id,
+                      i.project_id,pp.project_id,pp.project_participant_id,pp.user_id
+                 FROM verification_records v
+                 JOIN contribution_inputs i ON i.contribution_input_id=v.contribution_input_id
+                 LEFT JOIN project_participants pp ON pp.project_participant_id=v.verified_by_participant_id
+                WHERE v.contribution_input_id=? AND v.record_status='CURRENT'""", (input_id,),
         )
 
     def get_review_subject(self, project_id: bytes, input_id: bytes) -> Any:
@@ -1636,9 +1775,19 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
                 WHERE ra.project_id=ci.project_id AND ra.contribution_input_id=ci.contribution_input_id
                   AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
                     WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
-                LIMIT 1))
+                LIMIT 1)),
+            ci.contribution_type_id,r.contribution_type_id,a.project_id
             FROM contribution_inputs ci JOIN project_participants pp
               ON pp.project_id=ci.project_id AND pp.project_participant_id=ci.project_participant_id
+            LEFT JOIN agreement_contribution_rules r
+              ON r.agreement_contribution_rule_id=COALESCE(ci.agreement_contribution_rule_id,(
+                SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+                WHERE ra.project_id=ci.project_id AND ra.contribution_input_id=ci.contribution_input_id
+                  AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                    WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                LIMIT 1))
+            LEFT JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+            LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
             WHERE ci.project_id=? AND ci.contribution_input_id=?""",(project_id,input_id))
 
     def get_active_reviewer_participant(self, project_id: bytes, user_id: bytes) -> Any:
@@ -1683,10 +1832,26 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
         return self._one("""SELECT wi.work_item_id,ci.project_participant_id
             FROM contribution_inputs ci
             JOIN work_logs wl ON wl.project_id=ci.project_id AND wl.contribution_input_id=ci.contribution_input_id
+                          AND wl.project_participant_id=ci.project_participant_id
             JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
             JOIN work_item_agreements wia ON wia.work_item_id=wi.work_item_id
             JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id
-            WHERE av.agreement_id=? AND ci.project_id=? AND ci.contribution_input_id=? AND av.status='PUBLISHED'
+            JOIN agreements ag ON ag.agreement_id=av.agreement_id
+                               AND ag.project_id=wi.project_id
+            AND EXISTS (SELECT 1 FROM agreement_contribution_rules source_rule
+                         WHERE source_rule.agreement_version_id=av.agreement_version_id
+                           AND source_rule.contribution_type_id=ci.contribution_type_id
+                           AND source_rule.agreement_contribution_rule_id=COALESCE(
+                             ci.agreement_contribution_rule_id,
+                             (SELECT ra.agreement_contribution_rule_id
+                                FROM contribution_input_rule_assignments ra
+                               WHERE ra.project_id=ci.project_id
+                                 AND ra.contribution_input_id=ci.contribution_input_id
+                                 AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                                   WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                               ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
+                           ))
+             WHERE av.agreement_id=? AND ci.project_id=? AND ci.contribution_input_id=? AND av.status='PUBLISHED'
             LIMIT 1""",(agreement_id,project_id,input_id))
 
     def get_active_contract_work_reviewer_assignment(self, project_id: bytes, agreement_id: bytes, input_id: bytes, reviewer_participant_id: bytes | None) -> Any:
@@ -1724,9 +1889,26 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
             FROM contract_work_reviewer_assignments a
             JOIN contribution_inputs ci ON ci.project_id=a.project_id AND ci.contribution_input_id=a.contribution_input_id
             JOIN work_logs wl ON wl.project_id=ci.project_id AND wl.contribution_input_id=ci.contribution_input_id
+                          AND wl.project_participant_id=ci.project_participant_id
             JOIN work_items wi ON wi.project_id=wl.project_id AND wi.work_item_id=wl.work_item_id
             JOIN work_item_agreements wia ON wia.work_item_id=wi.work_item_id
-            JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id AND av.agreement_id=a.agreement_id AND av.status='PUBLISHED'
+            JOIN agreement_versions av ON av.agreement_version_id=wia.agreement_version_id
+              AND av.agreement_id=a.agreement_id AND av.status='PUBLISHED'
+            JOIN agreements ag ON ag.agreement_id=av.agreement_id
+              AND ag.project_id=wi.project_id AND ag.project_id=a.project_id
+            AND EXISTS (SELECT 1 FROM agreement_contribution_rules source_rule
+                         WHERE source_rule.agreement_version_id=av.agreement_version_id
+                           AND source_rule.contribution_type_id=ci.contribution_type_id
+                           AND source_rule.agreement_contribution_rule_id=COALESCE(
+                             ci.agreement_contribution_rule_id,
+                             (SELECT ra.agreement_contribution_rule_id
+                                FROM contribution_input_rule_assignments ra
+                               WHERE ra.project_id=ci.project_id
+                                 AND ra.contribution_input_id=ci.contribution_input_id
+                                 AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                                   WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                               ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
+                           ))
             WHERE a.project_id=? AND a.agreement_id=? AND a.reviewer_project_participant_id=?
               AND a.revoked_at IS NULL AND a.assigned_at<=?
             ORDER BY wi.work_item_id,a.contribution_input_id,wl.started_at""",
@@ -1759,7 +1941,41 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
                         ORDER BY a.decided_at DESC,a.acceptance_id DESC LIMIT 1),
                       (SELECT a.decision FROM acceptances a
                         WHERE a.contribution_input_id=i.contribution_input_id AND a.record_status='CURRENT'
-                        ORDER BY a.decided_at DESC,a.acceptance_id DESC LIMIT 1)
+                        ORDER BY a.decided_at DESC,a.acceptance_id DESC LIMIT 1),
+                      i.contribution_type_id,r.contribution_type_id,agreement.project_id,
+                      CASE WHEN EXISTS (
+                        SELECT 1 FROM contribution_input_rule_assignments history
+                        LEFT JOIN agreement_contribution_rules history_rule
+                          ON history_rule.agreement_contribution_rule_id=history.agreement_contribution_rule_id
+                        LEFT JOIN agreement_versions history_version
+                          ON history_version.agreement_version_id=history_rule.agreement_version_id
+                        LEFT JOIN agreements history_agreement
+                          ON history_agreement.agreement_id=history_version.agreement_id
+                        LEFT JOIN contribution_input_rule_assignments predecessor
+                          ON predecessor.contribution_input_rule_assignment_id=history.supersedes_assignment_id
+                        WHERE history.project_id=i.project_id
+                          AND history.contribution_input_id=i.contribution_input_id
+                          AND (
+                            history_rule.agreement_contribution_rule_id IS NULL
+                            OR history_rule.contribution_type_id IS NULL
+                            OR history_rule.contribution_type_id<>i.contribution_type_id
+                            OR history_agreement.project_id IS NULL
+                            OR history_agreement.project_id<>i.project_id
+                            OR (history.supersedes_assignment_id IS NOT NULL AND (
+                              predecessor.contribution_input_rule_assignment_id IS NULL
+                              OR predecessor.project_id<>i.project_id
+                              OR predecessor.contribution_input_id<>i.contribution_input_id
+                            ))
+                          )
+                      ) OR EXISTS (
+                        SELECT 1 FROM contribution_input_rule_assignments predecessor
+                        JOIN contribution_input_rule_assignments successor
+                          ON successor.supersedes_assignment_id=predecessor.contribution_input_rule_assignment_id
+                        WHERE predecessor.project_id=i.project_id
+                          AND predecessor.contribution_input_id=i.contribution_input_id
+                          AND (successor.project_id<>i.project_id
+                            OR successor.contribution_input_id<>i.contribution_input_id)
+                      ) THEN 0 ELSE 1 END
                  FROM contribution_inputs i
                  JOIN project_participants pp
                    ON pp.project_id=i.project_id AND pp.project_participant_id=i.project_participant_id
@@ -1770,6 +1986,8 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
                         AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
                           WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
                       ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1))
+                 LEFT JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+                 LEFT JOIN agreements agreement ON agreement.agreement_id=av.agreement_id
                 WHERE i.project_id=? AND i.contribution_input_id=?""",
             (project_id,input_id),
         )
@@ -1812,12 +2030,30 @@ class SQLiteReviewRepository(_WriteBase, ReviewRepository):
         if filters: raise CommandError("INVALID_REQUEST","unsupported Review filters")
         v=self._all("""SELECT 'VERIFICATION',v.verification_record_id,v.contribution_input_id,v.result,
             v.record_status,v.verified_by_participant_id,v.verified_by_user_id,v.verified_at,v.comment,
-            v.supersedes_verification_id,NULL FROM verification_records v JOIN contribution_inputs i
-            ON i.contribution_input_id=v.contribution_input_id WHERE i.project_id=?""",(project_id,))
+            v.supersedes_verification_id,NULL,pp.project_id,pp.project_participant_id,pp.user_id,
+            previous_input.project_id,previous.contribution_input_id
+            FROM verification_records v JOIN contribution_inputs i
+              ON i.contribution_input_id=v.contribution_input_id
+            LEFT JOIN project_participants pp
+              ON pp.project_participant_id=v.verified_by_participant_id
+            LEFT JOIN verification_records previous
+              ON previous.verification_record_id=v.supersedes_verification_id
+            LEFT JOIN contribution_inputs previous_input
+              ON previous_input.contribution_input_id=previous.contribution_input_id
+            WHERE i.project_id=?""",(project_id,))
         a=self._all("""SELECT 'ACCEPTANCE',a.acceptance_id,a.contribution_input_id,a.decision,
             a.record_status,a.decided_by_participant_id,a.decided_by_user_id,a.decided_at,a.comment,
-            a.supersedes_acceptance_id,a.parameters_json FROM acceptances a JOIN contribution_inputs i
-            ON i.contribution_input_id=a.contribution_input_id WHERE i.project_id=?""",(project_id,))
+            a.supersedes_acceptance_id,a.parameters_json,pp.project_id,pp.project_participant_id,pp.user_id,
+            previous_input.project_id,previous.contribution_input_id
+            FROM acceptances a JOIN contribution_inputs i
+              ON i.contribution_input_id=a.contribution_input_id
+            LEFT JOIN project_participants pp
+              ON pp.project_participant_id=a.decided_by_participant_id
+            LEFT JOIN acceptances previous
+              ON previous.acceptance_id=a.supersedes_acceptance_id
+            LEFT JOIN contribution_inputs previous_input
+              ON previous_input.contribution_input_id=previous.contribution_input_id
+            WHERE i.project_id=?""",(project_id,))
         return tuple(sorted((*v,*a),key=lambda r:(r[7],r[1])))
 
 
@@ -1827,7 +2063,10 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
         return self._one(
             """SELECT 1 FROM contribution_sources cs
                JOIN contributions c ON c.contribution_id=cs.contribution_id
-               WHERE cs.contribution_input_id=? AND c.project_id=? AND c.status='ACTIVE'
+               JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+               WHERE cs.contribution_input_id=? AND i.project_id=? AND c.project_id=i.project_id
+                 AND c.project_participant_id=i.project_participant_id
+                 AND c.contribution_type_id=i.contribution_type_id AND c.status='ACTIVE'
                LIMIT 1""",
             (input_id, project_id),
         ) is not None
@@ -1858,7 +2097,14 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
                          (input_id,project_id)) is not None
 
     def get_current_acceptance(self, input_id: bytes) -> Any:
-        return self._one("SELECT decision FROM acceptances WHERE contribution_input_id=? AND record_status='CURRENT'",(input_id,))
+        return self._one(
+            """SELECT a.decision,a.decided_by_participant_id,a.decided_by_user_id,
+                      i.project_id,pp.project_id,pp.project_participant_id,pp.user_id
+                 FROM acceptances a
+                 JOIN contribution_inputs i ON i.contribution_input_id=a.contribution_input_id
+                 LEFT JOIN project_participants pp ON pp.project_participant_id=a.decided_by_participant_id
+                WHERE a.contribution_input_id=? AND a.record_status='CURRENT'""", (input_id,),
+        )
 
     def get_input_value(self, input_id: bytes, value_id: bytes) -> Any:
         return self._one("""SELECT value,unit,currency_code,value_role FROM contribution_input_values
@@ -1866,7 +2112,8 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
 
     def get_allocation_line(self, line_id: bytes) -> Any:
         return self._one("""SELECT l.project_id,l.project_participant_id,l.contribution_input_id,
-            l.contribution_input_value_id,l.allocated_value,l.unit_or_currency,a.status,a.agreement_contribution_rule_id
+            l.contribution_input_value_id,l.allocated_value,l.unit_or_currency,a.status,a.agreement_contribution_rule_id,
+            a.project_id
             FROM shared_result_allocation_lines l JOIN shared_result_allocations a
               ON a.shared_result_allocation_id=l.shared_result_allocation_id
             WHERE l.shared_result_allocation_line_id=?""",(line_id,))
@@ -1878,7 +2125,14 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
     def active_allocated_value_rows(self, value_id: bytes) -> tuple[Any,...]:
         return tuple(self._all("""SELECT cs.allocated_value FROM contribution_sources cs
             JOIN contributions c ON c.contribution_id=cs.contribution_id
-            WHERE cs.contribution_input_value_id=? AND c.status='ACTIVE'""",(value_id,)))
+            JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+            JOIN contribution_input_values v
+              ON v.contribution_input_value_id=cs.contribution_input_value_id
+             AND v.contribution_input_id=i.contribution_input_id
+            WHERE cs.contribution_input_value_id=? AND c.status='ACTIVE'
+              AND c.project_id=i.project_id
+              AND c.project_participant_id=i.project_participant_id
+              AND c.contribution_type_id=i.contribution_type_id""",(value_id,)))
 
     def get_input_value_amount(self, value_id: bytes) -> Any:
         return self._one("SELECT value FROM contribution_input_values WHERE contribution_input_value_id=?",(value_id,))
@@ -1886,7 +2140,17 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
     def active_allocation_line_rows(self, line_id: bytes) -> tuple[Any,...]:
         return tuple(self._all("""SELECT cs.allocated_value FROM contribution_sources cs
             JOIN contributions c ON c.contribution_id=cs.contribution_id
-            WHERE cs.shared_result_allocation_line_id=? AND c.status='ACTIVE'""",(line_id,)))
+            JOIN shared_result_allocation_lines l
+              ON l.shared_result_allocation_line_id=cs.shared_result_allocation_line_id
+            JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+            WHERE cs.shared_result_allocation_line_id=? AND c.status='ACTIVE'
+              AND c.project_id=l.project_id
+              AND c.project_participant_id=l.project_participant_id
+              AND c.contribution_type_id=i.contribution_type_id
+              AND i.project_id=l.project_id
+              AND i.project_participant_id=l.project_participant_id
+              AND i.contribution_input_id=l.contribution_input_id
+              AND cs.contribution_input_value_id=l.contribution_input_value_id""",(line_id,)))
 
     def get_allocation_line_amount(self, line_id: bytes) -> Any:
         return self._one("SELECT allocated_value FROM shared_result_allocation_lines WHERE shared_result_allocation_line_id=?",(line_id,))
@@ -1906,13 +2170,15 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
             FROM contributions WHERE contribution_id=?""",(contribution_id,))
 
     def list_valuation_source_rules(self, contribution_id: bytes) -> tuple[Any,...]:
-        return tuple(self._all("""SELECT i.contribution_input_id,i.submitted_at,
+        return tuple(self._all("""SELECT i.project_id,i.project_participant_id,i.contribution_type_id,
+            i.contribution_input_id,i.submitted_at,
             COALESCE(i.agreement_contribution_rule_id,(
                 SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
                 WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
                   AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
                     WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1)),
-            r.valuation_required,r.agreement_version_id,p.profile_code,pa.valid_from,pa.valid_to
+            r.contribution_type_id,r.valuation_required,r.agreement_version_id,
+            p.profile_code,pa.valid_from,pa.valid_to,a.project_id,p.project_id
             FROM contribution_sources cs JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
             LEFT JOIN agreement_contribution_rules r ON r.agreement_contribution_rule_id=
                 COALESCE(i.agreement_contribution_rule_id,(
@@ -1920,6 +2186,8 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
                     WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
                       AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
                         WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1))
+            LEFT JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+            LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
             LEFT JOIN contribution_input_profile_assignments pa ON pa.contribution_input_id=i.contribution_input_id
               AND pa.valid_from<=i.submitted_at AND (pa.valid_to IS NULL OR pa.valid_to>i.submitted_at)
             LEFT JOIN project_process_profile_versions p ON p.project_process_profile_version_id=pa.project_process_profile_version_id
@@ -1952,15 +2220,94 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
         return self._write("UPDATE contributions SET status='WITHDRAWN' WHERE contribution_id=? AND status='ACTIVE'",(contribution_id,)).rowcount
     def list_project_contributions(self, project_id: bytes, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported Contribution filters")
-        return tuple(self._all("""SELECT contribution_id,project_participant_id,contribution_type_id,
-            recognized_at,status,created_at,supersedes_contribution_id FROM contributions WHERE project_id=?
-            ORDER BY recognized_at,contribution_id""",(project_id,)))
+        return tuple(self._all("""SELECT c.contribution_id,c.project_participant_id,c.contribution_type_id,
+            c.recognized_at,c.status,c.created_at,c.supersedes_contribution_id,
+            pp.project_id,pp.project_participant_id,previous.project_id,previous.contribution_id
+            FROM contributions c
+            LEFT JOIN project_participants pp
+              ON pp.project_id=c.project_id AND pp.project_participant_id=c.project_participant_id
+            LEFT JOIN contributions previous
+              ON previous.contribution_id=c.supersedes_contribution_id
+            WHERE c.project_id=? ORDER BY c.recognized_at,c.contribution_id""",(project_id,)))
     def list_sources(self, project_id: bytes, contribution_ids: tuple[bytes,...]) -> tuple[Any,...]:
         if not contribution_ids: return ()
         marks=",".join("?" for _ in contribution_ids)
         return tuple(self._all(f"""SELECT cs.contribution_source_id,cs.contribution_id,cs.contribution_input_id,
-            cs.contribution_input_value_id,cs.allocated_value,cs.unit,cs.source_role,cs.shared_result_allocation_line_id
+            cs.contribution_input_value_id,cs.allocated_value,cs.unit,cs.source_role,cs.shared_result_allocation_line_id,
+            i.project_id,i.project_participant_id,i.contribution_type_id,
+            iv.contribution_input_id,allocation_line.project_id,
+            allocation_line.contribution_input_id,allocation_line.contribution_input_value_id,
+            COALESCE(
+              i.agreement_contribution_rule_id,
+              (SELECT assignment.agreement_contribution_rule_id
+                 FROM contribution_input_rule_assignments assignment
+                WHERE assignment.project_id=i.project_id
+                  AND assignment.contribution_input_id=i.contribution_input_id
+                  AND NOT EXISTS (
+                    SELECT 1 FROM contribution_input_rule_assignments successor
+                     WHERE successor.supersedes_assignment_id=assignment.contribution_input_rule_assignment_id
+                  )
+                ORDER BY assignment.assigned_at DESC,
+                         assignment.contribution_input_rule_assignment_id DESC LIMIT 1)
+            ),source_rule.contribution_type_id,
+            source_agreement.project_id,
+            CASE WHEN EXISTS (
+              SELECT 1 FROM contribution_input_rule_assignments history
+              LEFT JOIN agreement_contribution_rules history_rule
+                ON history_rule.agreement_contribution_rule_id=history.agreement_contribution_rule_id
+              LEFT JOIN agreement_versions history_version
+                ON history_version.agreement_version_id=history_rule.agreement_version_id
+              LEFT JOIN agreements history_agreement
+                ON history_agreement.agreement_id=history_version.agreement_id
+              LEFT JOIN contribution_input_rule_assignments predecessor
+                ON predecessor.contribution_input_rule_assignment_id=history.supersedes_assignment_id
+              WHERE history.project_id=i.project_id
+                AND history.contribution_input_id=i.contribution_input_id
+                AND (
+                  history_rule.agreement_contribution_rule_id IS NULL
+                  OR history_rule.contribution_type_id IS NULL
+                  OR history_rule.contribution_type_id<>i.contribution_type_id
+                  OR history_agreement.project_id IS NULL
+                  OR history_agreement.project_id<>i.project_id
+                  OR (history.supersedes_assignment_id IS NOT NULL AND (
+                    predecessor.contribution_input_rule_assignment_id IS NULL
+                    OR predecessor.project_id<>i.project_id
+                    OR predecessor.contribution_input_id<>i.contribution_input_id
+                  ))
+                )
+            ) OR EXISTS (
+              SELECT 1 FROM contribution_input_rule_assignments predecessor
+              JOIN contribution_input_rule_assignments successor
+                ON successor.supersedes_assignment_id=predecessor.contribution_input_rule_assignment_id
+              WHERE predecessor.project_id=i.project_id
+                AND predecessor.contribution_input_id=i.contribution_input_id
+                AND (successor.project_id<>i.project_id
+                  OR successor.contribution_input_id<>i.contribution_input_id)
+            ) THEN 0 ELSE 1 END
             FROM contribution_sources cs JOIN contributions c ON c.contribution_id=cs.contribution_id
+            JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
+            LEFT JOIN contribution_input_values iv
+              ON iv.contribution_input_value_id=cs.contribution_input_value_id
+            LEFT JOIN shared_result_allocation_lines allocation_line
+              ON allocation_line.shared_result_allocation_line_id=cs.shared_result_allocation_line_id
+            LEFT JOIN agreement_contribution_rules source_rule
+              ON source_rule.agreement_contribution_rule_id=COALESCE(
+                i.agreement_contribution_rule_id,
+                (SELECT assignment.agreement_contribution_rule_id
+                   FROM contribution_input_rule_assignments assignment
+                  WHERE assignment.project_id=i.project_id
+                    AND assignment.contribution_input_id=i.contribution_input_id
+                    AND NOT EXISTS (
+                      SELECT 1 FROM contribution_input_rule_assignments successor
+                       WHERE successor.supersedes_assignment_id=assignment.contribution_input_rule_assignment_id
+                    )
+                  ORDER BY assignment.assigned_at DESC,
+                           assignment.contribution_input_rule_assignment_id DESC LIMIT 1)
+              )
+            LEFT JOIN agreement_versions source_version
+              ON source_version.agreement_version_id=source_rule.agreement_version_id
+            LEFT JOIN agreements source_agreement
+              ON source_agreement.agreement_id=source_version.agreement_id
             WHERE c.project_id=? AND cs.contribution_id IN ({marks})
             ORDER BY cs.contribution_id,cs.contribution_source_id""",(project_id,*contribution_ids)))
 
@@ -2008,8 +2355,13 @@ class SQLiteValuationRepository(_WriteBase, ValuationRepository):
         if not contribution_ids: return ()
         marks=",".join("?" for _ in contribution_ids)
         return tuple(self._all(f"""SELECT v.contribution_valuation_id,v.contribution_id,v.amount,v.currency_or_unit,
-            v.valuation_basis,v.valued_at,v.agreement_version_id,v.created_by_user_id,v.status,v.supersedes_valuation_id
+            v.valuation_basis,v.valued_at,v.agreement_version_id,v.created_by_user_id,v.status,v.supersedes_valuation_id,
+            a.project_id,previous_c.project_id,previous_v.contribution_id
             FROM contribution_valuations v JOIN contributions c ON c.contribution_id=v.contribution_id
+            LEFT JOIN agreement_versions av ON av.agreement_version_id=v.agreement_version_id
+            LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
+            LEFT JOIN contribution_valuations previous_v ON previous_v.contribution_valuation_id=v.supersedes_valuation_id
+            LEFT JOIN contributions previous_c ON previous_c.contribution_id=previous_v.contribution_id
             WHERE c.project_id=? AND v.contribution_id IN ({marks}) ORDER BY v.valued_at,v.contribution_valuation_id""",
             (project_id,*contribution_ids)))
 
@@ -2047,7 +2399,8 @@ class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
                          (source_entry_id,))
 
     def get_contribution_for_posting(self, contribution_id: bytes) -> Any:
-        return self._one("""SELECT project_id,project_participant_id,status,supersedes_contribution_id
+        return self._one("""SELECT project_id,project_participant_id,status,supersedes_contribution_id,
+                                   contribution_type_id
             FROM contributions WHERE contribution_id=?""",(contribution_id,))
 
     def list_posting_sources(self, contribution_id: bytes) -> tuple[Any,...]:
@@ -2056,9 +2409,24 @@ class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
               WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
                 AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
                   WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id) LIMIT 1),
-              i.agreement_contribution_rule_id),i.occurred_at,v.value_role
+              i.agreement_contribution_rule_id),i.occurred_at,v.value_role,
+              i.project_id,i.project_participant_id,i.contribution_type_id,
+              cs.contribution_input_id,cs.contribution_input_value_id,v.contribution_input_id,
+              source_rule.contribution_type_id,source_agreement.project_id
             FROM contribution_sources cs JOIN contribution_inputs i ON i.contribution_input_id=cs.contribution_input_id
             LEFT JOIN contribution_input_values v ON v.contribution_input_value_id=cs.contribution_input_value_id
+            LEFT JOIN agreement_contribution_rules source_rule
+              ON source_rule.agreement_contribution_rule_id=COALESCE(
+                (SELECT ra.agreement_contribution_rule_id FROM contribution_input_rule_assignments ra
+                  WHERE ra.project_id=i.project_id AND ra.contribution_input_id=i.contribution_input_id
+                    AND NOT EXISTS (SELECT 1 FROM contribution_input_rule_assignments nx
+                      WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
+                  ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1),
+                i.agreement_contribution_rule_id)
+            LEFT JOIN agreement_versions source_version
+              ON source_version.agreement_version_id=source_rule.agreement_version_id
+            LEFT JOIN agreements source_agreement
+              ON source_agreement.agreement_id=source_version.agreement_id
             WHERE cs.contribution_id=? ORDER BY cs.contribution_source_id""",(contribution_id,)))
 
     def list_active_valuations_for_posting(self, contribution_id: bytes, unit: str) -> tuple[Any,...]:
@@ -2107,13 +2475,25 @@ class SQLiteLedgerRepository(_WriteBase, LedgerRepository):
     def list_project_entries(self, project_id: bytes, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported Ledger filters")
         return tuple(self._all("""SELECT e.ledger_entry_id,e.project_participant_id,e.contribution_id,e.entry_type,
-            e.balance_type_id,e.quantity,e.unit,e.amount,e.currency,e.occurred_at,e.recorded_at,e.source_reference,e.reason,bt.code,bt.name
-            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id WHERE e.project_id=? ORDER BY e.occurred_at,e.recorded_at,e.ledger_entry_id""",(project_id,)))
+            e.balance_type_id,e.quantity,e.unit,e.amount,e.currency,e.occurred_at,e.recorded_at,e.source_reference,e.reason,bt.code,bt.name,
+            pp.project_id,pp.project_participant_id,c.project_id,c.contribution_id
+            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id
+            LEFT JOIN project_participants pp
+              ON pp.project_id=e.project_id AND pp.project_participant_id=e.project_participant_id
+            LEFT JOIN contributions c
+              ON c.project_id=e.project_id AND c.contribution_id=e.contribution_id
+            WHERE e.project_id=? ORDER BY e.occurred_at,e.recorded_at,e.ledger_entry_id""",(project_id,)))
     def list_own_entries(self, project_id: bytes, participant_id: bytes, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported Ledger filters")
         return tuple(self._all("""SELECT e.ledger_entry_id,e.project_participant_id,e.contribution_id,e.entry_type,
-            e.balance_type_id,e.quantity,e.unit,e.amount,e.currency,e.occurred_at,e.recorded_at,e.source_reference,e.reason,bt.code,bt.name
-            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id WHERE e.project_id=? AND e.project_participant_id=?
+            e.balance_type_id,e.quantity,e.unit,e.amount,e.currency,e.occurred_at,e.recorded_at,e.source_reference,e.reason,bt.code,bt.name,
+            pp.project_id,pp.project_participant_id,c.project_id,c.contribution_id
+            FROM contribution_ledger_entries e JOIN balance_types bt ON bt.balance_type_id=e.balance_type_id
+            LEFT JOIN project_participants pp
+              ON pp.project_id=e.project_id AND pp.project_participant_id=e.project_participant_id
+            LEFT JOIN contributions c
+              ON c.project_id=e.project_id AND c.contribution_id=e.contribution_id
+            WHERE e.project_id=? AND e.project_participant_id=?
             ORDER BY e.occurred_at,e.recorded_at,e.ledger_entry_id""",(project_id,participant_id)))
     def calculate_balances(self, project_id: bytes, participant_id: bytes | None, filters: Any) -> tuple[Any,...]:
         if filters: raise CommandError("INVALID_REQUEST","unsupported balance filters")
@@ -2256,11 +2636,15 @@ class SQLiteReadDelegationRepository(_ReadBase):
         return """SELECT d.delegation_id,d.delegator_participant_id,pp.user_id,
                          d.delegate_user_id,d.permission_code,d.object_type,d.object_id,
                          d.valid_from,d.valid_to,d.status,d.created_at,d.revoked_at,
-                         d.reason,d.created_by_user_id
+                         d.reason,d.created_by_user_id,
+                         wi.project_id,wi.work_item_id
                     FROM delegations d
                     JOIN project_participants pp
                       ON pp.project_id=d.project_id
-                     AND pp.project_participant_id=d.delegator_participant_id"""
+                     AND pp.project_participant_id=d.delegator_participant_id
+                    LEFT JOIN work_items wi
+                      ON wi.project_id=d.project_id
+                     AND wi.work_item_id=d.object_id"""
 
     def get_delegation_query_access(self, project_id: bytes, user_id: bytes):
         return self._one(
@@ -2366,15 +2750,44 @@ class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
         return tuple(self._all(
             """SELECT m.measurement_record_id,m.contribution_input_id,m.method_version_id,
                       m.measured_value,m.unit,m.measured_at,m.recorded_at,m.status,
-                      m.created_by_user_id,m.supersedes_measurement_record_id
-               FROM measurement_records m WHERE m.project_id=?
+                      m.created_by_user_id,m.supersedes_measurement_record_id,
+                      i.project_id,i.contribution_input_id,mv.method_version_id,
+                      previous.project_id,previous.contribution_input_id,
+                      required_rule.method_version_id,required_agreement.project_id,
+                      required_rule.contribution_type_id,i.contribution_type_id
+               FROM measurement_records m
+               LEFT JOIN contribution_inputs i
+                 ON i.project_id=m.project_id AND i.contribution_input_id=m.contribution_input_id
+               LEFT JOIN method_versions mv ON mv.method_version_id=m.method_version_id
+               LEFT JOIN agreement_contribution_rules required_rule
+                 ON required_rule.agreement_contribution_rule_id=COALESCE(
+                   i.agreement_contribution_rule_id,
+                   (SELECT assignment.agreement_contribution_rule_id
+                      FROM contribution_input_rule_assignments assignment
+                     WHERE assignment.project_id=i.project_id
+                       AND assignment.contribution_input_id=i.contribution_input_id
+                       AND NOT EXISTS (
+                         SELECT 1 FROM contribution_input_rule_assignments successor
+                          WHERE successor.supersedes_assignment_id=assignment.contribution_input_rule_assignment_id
+                       )
+                     ORDER BY assignment.assigned_at DESC,
+                              assignment.contribution_input_rule_assignment_id DESC LIMIT 1)
+                 )
+               LEFT JOIN agreement_versions required_version
+                 ON required_version.agreement_version_id=required_rule.agreement_version_id
+               LEFT JOIN agreements required_agreement
+                 ON required_agreement.agreement_id=required_version.agreement_id
+               LEFT JOIN measurement_records previous
+                 ON previous.measurement_record_id=m.supersedes_measurement_record_id
+               WHERE m.project_id=?
                ORDER BY m.recorded_at,m.measurement_record_id""",
             (project_id,),
         ))
 
     def get_measurement_context(self, project_id: bytes, input_id: bytes) -> Any:
         return self._one(
-            """SELECT i.project_id,i.status,r.method_version_id,r.measurement_required
+            """SELECT i.project_id,i.status,r.method_version_id,r.measurement_required,
+                      i.contribution_type_id,r.contribution_type_id,a.project_id
                FROM contribution_inputs i
                LEFT JOIN agreement_contribution_rules r
                  ON r.agreement_contribution_rule_id=COALESCE(i.agreement_contribution_rule_id,(
@@ -2385,6 +2798,8 @@ class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
                          WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id)
                      ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1
                  ))
+               LEFT JOIN agreement_versions av ON av.agreement_version_id=r.agreement_version_id
+               LEFT JOIN agreements a ON a.agreement_id=av.agreement_id
                WHERE i.project_id=? AND i.contribution_input_id=?""",
             (project_id, input_id),
         )
@@ -2414,9 +2829,34 @@ class SQLiteMeasurementRepository(_WriteBase, MeasurementRepository):
                       m.measured_at,m.recorded_at,m.status,m.created_by_user_id,
                       m.supersedes_measurement_record_id,mv.measurement_method_id,
                       mv.version_no,mm.code,mm.name
+                      ,previous.project_id,previous.contribution_input_id,
+                      required_rule.method_version_id,required_agreement.project_id,
+                      required_rule.contribution_type_id,i.contribution_type_id
                FROM measurement_records m
                JOIN method_versions mv ON mv.method_version_id=m.method_version_id
                JOIN measurement_methods mm ON mm.measurement_method_id=mv.measurement_method_id
+               JOIN contribution_inputs i
+                 ON i.project_id=m.project_id AND i.contribution_input_id=m.contribution_input_id
+               LEFT JOIN agreement_contribution_rules required_rule
+                 ON required_rule.agreement_contribution_rule_id=COALESCE(
+                   i.agreement_contribution_rule_id,
+                   (SELECT assignment.agreement_contribution_rule_id
+                      FROM contribution_input_rule_assignments assignment
+                     WHERE assignment.project_id=i.project_id
+                       AND assignment.contribution_input_id=i.contribution_input_id
+                       AND NOT EXISTS (
+                         SELECT 1 FROM contribution_input_rule_assignments successor
+                          WHERE successor.supersedes_assignment_id=assignment.contribution_input_rule_assignment_id
+                       )
+                     ORDER BY assignment.assigned_at DESC,
+                              assignment.contribution_input_rule_assignment_id DESC LIMIT 1)
+                 )
+               LEFT JOIN agreement_versions required_version
+                 ON required_version.agreement_version_id=required_rule.agreement_version_id
+               LEFT JOIN agreements required_agreement
+                 ON required_agreement.agreement_id=required_version.agreement_id
+               LEFT JOIN measurement_records previous
+                 ON previous.measurement_record_id=m.supersedes_measurement_record_id
                WHERE m.project_id=? AND m.contribution_input_id=?
                ORDER BY m.recorded_at,m.measurement_record_id""",
             (project_id, input_id),
