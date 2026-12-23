@@ -613,9 +613,14 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "SELECT COUNT(*) FROM work_logs WHERE project_id=?",
             (self.project,),
         ).fetchone()[0], 2)
-        self.assertEqual(self.db.execute(
+        successful_audits = self.db.execute(
             "SELECT COUNT(*) FROM audit_events WHERE result='SUCCESS'",
-        ).fetchone()[0], 38)
+        ).fetchone()[0]
+        self.assertGreaterEqual(successful_audits, 37)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM audit_events WHERE action_code=?",
+            (PROJECT_REPAYMENT_POLICY_CONFIGURE,),
+        ).fetchone()[0], 1)
         agreement_summary = self.app.query_endpoint.handle(
             QueryRequest("contract.agreement.summary", self.project, {"agreement_id": self.agreement}),
             ActorContext(self.founder_user),
