@@ -1,0 +1,368 @@
+"""Authenticated MCP-to-SQLite E2E for the complete labor-compensation lifecycle.
+
+This exercises the CI-only fixed catalog with test-only grants. It does not
+publish production MCP tools or approve the candidate ACL extension.
+"""
+from contextlib import AsyncExitStack
+from types import SimpleNamespace
+import unittest
+import uuid
+
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+from tools.command_layer.core import ActorContext, CommandError
+from tools.command_layer.query import QueryAccessFacts
+from tools.command_layer.labor_compensation_application import (
+    COMMANDS, SUMMARY_QUERY, build_labor_compensation_application,
+)
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
+from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
+from tools.mcp_server.catalog_business_server import create_ci_authenticated_catalog_business_app
+from tools.mcp_server.operation_dto_contracts import OPERATION_ENDPOINTS, OPERATION_SURFACES
+from tests.contract_lifecycle_application_e2e_test import ContractLifecycleE2ETests, uid
+
+
+NOW = "2026-12-20T09:00:00.000000Z"
+
+
+def uuid_text(value):
+    return str(uuid.UUID(bytes=value))
+
+
+class LaborVerifier:
+    def verify(self, token):
+        if token not in {"founder", "executor"}:
+            return None
+        return VerifiedPrincipal(
+            VerifiedExternalIdentity("https://labor-ci.example", token),
+            frozenset({"clm:mcp"}),
+        )
+
+
+class LaborIdentityResolver:
+    def __init__(self, founder_user, executor_user):
+        self.users = {"founder": founder_user, "executor": executor_user}
+
+    def resolve(self, identity):
+        user_id = self.users.get(identity.subject)
+        if user_id is None:
+            raise CommandError("FORBIDDEN", "unmapped CI identity")
+        return ActorContext(user_id)
+
+
+class EmptyEndpoint:
+    def handle(self, request, actor):
+        raise AssertionError("unrelated MCP surface must not be invoked")
+
+
+class Registry:
+    def __init__(self, names):
+        self.definitions = {name: object() for name in names}
+
+    def get(self, name):
+        if name not in self.definitions:
+            raise CommandError("INVALID_REQUEST", "unregistered query")
+        return self.definitions[name]
+
+
+class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.fixture = ContractLifecycleE2ETests()
+        self.fixture.prepare_agreement = False
+        self.fixture.setUp()
+        self._seed_recognized_contribution()
+
+        from tools.command_layer.core import CommandError
+        founder_permissions = {
+            "labor_compensation.terms.configure",
+            "labor_compensation.work_group.create",
+            "labor_compensation.work_group.member.join",
+            "labor_compensation.work_group.member.leave",
+            "labor_compensation.participation_type.create",
+            "labor_compensation.participation_type.member.join",
+            "labor_compensation.participation_type.member.leave",
+            "labor_compensation.cash.allocate",
+            "labor_compensation.cash.refund",
+            "labor_compensation.labor.accrue",
+            "labor_compensation.payout.execute",
+            "labor_compensation.payout.cancel",
+        }
+        executor_permissions = {
+            "labor_compensation.cash.record",
+            "labor_compensation.payout.request",
+            "labor_compensation.reinvestment.record",
+        }
+        self.fixture.grants[self.fixture.founder_user].update(founder_permissions)
+        self.fixture.grants[self.fixture.executor_user].update(executor_permissions)
+
+        def query_access(actor, project_id, _query_name):
+            row = self.fixture.db.execute(
+                """SELECT u.status,pp.status,pp.left_at,pp.project_id
+                   FROM project_participants pp JOIN users u ON u.user_id=pp.user_id
+                   WHERE pp.project_id=? AND pp.user_id=?""",
+                (project_id, actor.actor_user_id),
+            ).fetchone()
+            if row is None:
+                return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+            return QueryAccessFacts(
+                row[0] == "ACTIVE", row[1] == "ACTIVE" and row[2] is None,
+                actor.actor_user_id, row[3], True,
+            )
+
+        self.labor_app = build_labor_compensation_application(
+            unit_of_work_factory=self.fixture.app.unit_of_work_factory,
+            read_only_session_factory=self.fixture.app.read_only_session_factory,
+            repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
+            authorization_resolver=self.fixture.authorize,
+            query_access_resolver=query_access,
+            lock_backend_factory=self.fixture.app.lock_backend_factory,
+            id_factory=iter(uid(12000 + i) for i in range(500)).__next__,
+            audit_event_id_factory=iter(uid(13000 + i) for i in range(500)).__next__,
+            clock=lambda: NOW,
+        )
+
+        applications = {}
+        for surface in set(OPERATION_SURFACES.values()):
+            commands = {
+                name for name, owner in OPERATION_SURFACES.items()
+                if owner == surface and OPERATION_ENDPOINTS[name] == "CommandEndpoint"
+            }
+            queries = {
+                name for name, owner in OPERATION_SURFACES.items()
+                if owner == surface and OPERATION_ENDPOINTS[name] == "QueryEndpoint"
+            }
+            if surface == "labor_compensation_ci":
+                applications[surface] = self.labor_app
+            else:
+                applications[surface] = SimpleNamespace(
+                    command_endpoint=EmptyEndpoint(),
+                    query_endpoint=EmptyEndpoint(),
+                    command_registry=Registry(commands),
+                    query_registry=Registry(queries),
+                )
+
+        self.app = create_ci_authenticated_catalog_business_app(
+            applications=applications,
+            token_verifier=LaborVerifier(),
+            identity_resolver=LaborIdentityResolver(
+                self.fixture.founder_user, self.fixture.executor_user,
+            ),
+        )
+
+    async def asyncTearDown(self):
+        self.fixture.tearDown()
+
+    def _seed_recognized_contribution(self):
+        db = self.fixture.db
+        agreement_id, version_id = self.fixture.agreement, self.fixture.version
+        rule_id, method_id, method_version_id = uid(14000), uid(14001), uid(14002)
+        contribution_id = uid(14003)
+        input_a, input_b = self.fixture.inputs
+        db.execute(
+            """INSERT INTO agreements(agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?,'GENERAL','ACTIVE',?,?)""",
+            (agreement_id, self.fixture.project, NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            """INSERT INTO agreement_versions(agreement_version_id,agreement_id,version_no,status,valid_from,
+               raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'PUBLISHED','2026-12-01','agreed','{}',?,?)""",
+            (version_id, agreement_id, NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            "INSERT INTO measurement_methods(measurement_method_id,code,name,status) VALUES(?,?,?,'ACTIVE')",
+            (method_id, "LABOR_MCP_E2E", "Labor MCP E2E"),
+        )
+        db.execute(
+            """INSERT INTO method_versions(method_version_id,measurement_method_id,version_no,status,definition,
+               valid_from,created_at,created_by_user_id) VALUES(?,?,1,'ACTIVE','{}','2026-12-01',?,?)""",
+            (method_version_id, method_id, NOW, self.fixture.founder_user),
+        )
+        db.execute(
+            """INSERT INTO agreement_contribution_rules(agreement_contribution_rule_id,agreement_version_id,
+               contribution_type_id,method_version_id,measurement_required,acceptance_required,valuation_required)
+               VALUES(?,?,?,?,1,1,0)""",
+            (rule_id, version_id, self.fixture.contribution_type, method_version_id),
+        )
+        db.executemany(
+            "UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?",
+            ((rule_id, input_a), (rule_id, input_b)),
+        )
+        db.execute(
+            """INSERT INTO contributions(contribution_id,project_id,project_participant_id,contribution_type_id,
+               recognized_at,status,created_at,supersedes_contribution_id)
+               VALUES(?,?,?,?,?,'ACTIVE',?,NULL)""",
+            (contribution_id, self.fixture.project, self.fixture.executor_pp,
+             self.fixture.contribution_type, NOW, NOW),
+        )
+        db.executemany(
+            """INSERT INTO contribution_sources(contribution_source_id,contribution_id,contribution_input_id,
+               contribution_input_value_id,allocated_value,unit,source_role,shared_result_allocation_line_id)
+               VALUES(?,?,?,NULL,NULL,NULL,?,NULL)""",
+            ((uid(14010), contribution_id, input_a, "PRIMARY"),
+             (uid(14011), contribution_id, input_b, "SECONDARY")),
+        )
+        db.executemany(
+            """INSERT INTO measurement_records(measurement_record_id,project_id,contribution_input_id,
+               method_version_id,measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
+               supersedes_measurement_record_id)
+               VALUES(?,?,?,?,?,'NORM_HOUR',?,?,'CURRENT',?,NULL)""",
+            ((uid(14020), self.fixture.project, input_a, method_version_id, "10.0", NOW, NOW, self.fixture.founder_user),
+             (uid(14021), self.fixture.project, input_b, method_version_id, "5.0", NOW, NOW, self.fixture.founder_user)),
+        )
+        db.executemany(
+            """INSERT INTO acceptances(acceptance_id,contribution_input_id,decision,record_status,
+               decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
+               VALUES(?,?,'ACCEPTED','CURRENT',?,?,?,NULL,NULL,'{}')""",
+            ((uid(14030), input_a, self.fixture.founder_pp, self.fixture.founder_user, NOW),
+             (uid(14031), input_b, self.fixture.founder_pp, self.fixture.founder_user, NOW)),
+        )
+        db.commit()
+        self.contribution_id = contribution_id
+
+    async def test_full_labor_compensation_cycle_through_authenticated_mcp_and_sqlite(self):
+        project = uuid_text(self.fixture.project)
+        participant = uuid_text(self.fixture.executor_pp)
+        scope_id = uuid_text(uid(15000))
+        group_id = uuid_text(uid(15001))
+        type_id = uuid_text(uid(15002))
+        cash_id = uuid_text(uid(15003))
+        allocation_id = uuid_text(uid(15004))
+        accrual_id = uuid_text(uid(15005))
+        request_a, request_b = uuid_text(uid(15006)), uuid_text(uid(15007))
+        refund_id = uuid_text(uid(15008))
+
+        async with self.app.router.lifespan_context(self.app):
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=self.app),
+                base_url="http://127.0.0.1:8765",
+            ) as http_client:
+                async with AsyncExitStack() as stack:
+                    founder_http = httpx2.AsyncClient(
+                        transport=httpx2.ASGITransport(app=self.app),
+                        base_url="http://127.0.0.1:8765",
+                        headers={"Authorization": "Bearer founder"},
+                    )
+                    executor_http = httpx2.AsyncClient(
+                        transport=httpx2.ASGITransport(app=self.app),
+                        base_url="http://127.0.0.1:8765",
+                        headers={"Authorization": "Bearer executor"},
+                    )
+                    stack.push_async_callback(founder_http.aclose)
+                    stack.push_async_callback(executor_http.aclose)
+                    founder = await stack.enter_async_context(Client(
+                        streamable_http_client("http://127.0.0.1:8765/mcp", http_client=founder_http)
+                    ))
+                    executor = await stack.enter_async_context(Client(
+                        streamable_http_client("http://127.0.0.1:8765/mcp", http_client=executor_http)
+                    ))
+
+                    async def call(client, operation, payload=None, *, query=False):
+                        args = {"project_id": project}
+                        args["filters" if query else "payload"] = payload or {}
+                        result = await client.call_tool("clm." + operation, args)
+                        self.assertFalse(result.is_error, f"{operation}: {result.content}")
+                        return result.structured_content
+
+                    await call(founder, "labor_compensation.work_group.create", {
+                        "work_group_id": group_id, "group_key": "engineering", "display_name": "Engineering",
+                    })
+                    await call(founder, "labor_compensation.work_group.member.join", {
+                        "membership_event_id": uuid_text(uid(15010)), "work_group_id": group_id,
+                        "project_participant_id": participant, "occurred_at": "2026-12-20T09:01:00.000000Z",
+                    })
+                    await call(founder, "labor_compensation.work_group.member.leave", {
+                        "membership_event_id": uuid_text(uid(15011)), "work_group_id": group_id,
+                        "project_participant_id": participant, "occurred_at": "2026-12-20T09:02:00.000000Z",
+                    })
+                    await call(founder, "labor_compensation.participation_type.create", {
+                        "participation_type_id": type_id, "type_key": "founder", "display_name": "Founder",
+                    })
+                    await call(founder, "labor_compensation.participation_type.member.join", {
+                        "membership_event_id": uuid_text(uid(15012)), "participation_type_id": type_id,
+                        "project_participant_id": participant, "occurred_at": "2026-12-20T09:03:00.000000Z",
+                    })
+                    await call(founder, "labor_compensation.participation_type.member.leave", {
+                        "membership_event_id": uuid_text(uid(15013)), "participation_type_id": type_id,
+                        "project_participant_id": participant, "occurred_at": "2026-12-20T09:04:00.000000Z",
+                    })
+                    await call(founder, "labor_compensation.terms.configure", {
+                        "compensation_scope_id": scope_id,
+                        "agreement_version_id": uuid_text(self.fixture.version),
+                        "scope_type": "PARTICIPANT", "scope_key": "participant:" + self.fixture.executor_pp.hex(),
+                        "project_participant_id": participant, "currency": "USD",
+                        "hourly_rate": "20.00", "risk_coefficient": "1", "cash_base_percent": "100",
+                    })
+                    await call(executor, "labor_compensation.cash.record", {
+                        "cash_contribution_id": cash_id, "project_participant_id": participant,
+                        "currency": "USD", "amount": "300.00", "received_at": NOW,
+                        "source_reference": "cash-contribution-e2e",
+                    })
+                    await call(founder, "labor_compensation.cash.allocate", {
+                        "cash_base_allocation_id": allocation_id, "cash_contribution_id": cash_id,
+                        "compensation_scope_id": scope_id, "amount": "300.00", "allocated_at": NOW,
+                    })
+                    await call(founder, "labor_compensation.cash.refund", {
+                        "cash_base_refund_id": refund_id, "cash_contribution_id": cash_id,
+                        "currency": "USD", "amount": "100.00", "refunded_at": NOW,
+                        "source_reference": "cash-refund-e2e",
+                        "allocations": [{"cash_base_allocation_id": allocation_id, "amount": "100.00"}],
+                    })
+                    await call(founder, "labor_compensation.labor.accrue", {
+                        "labor_accrual_id": accrual_id, "contribution_id": uuid_text(self.contribution_id),
+                        "compensation_scope_id": scope_id,
+                    })
+                    await call(executor, "labor_compensation.payout.request", {
+                        "payout_request_id": request_a, "labor_accrual_id": accrual_id, "amount": "100.00",
+                    })
+                    await call(executor, "labor_compensation.payout.request", {
+                        "payout_request_id": request_b, "labor_accrual_id": accrual_id, "amount": "100.00",
+                    })
+                    await call(founder, "labor_compensation.payout.execute", {
+                        "payout_execution_id": uuid_text(uid(15014)), "payout_request_id": request_a,
+                        "amount": "60.00", "currency": "USD", "executed_at": NOW,
+                        "evidence_reference": "bank-transfer-001",
+                    })
+                    await call(founder, "labor_compensation.payout.cancel", {
+                        "payout_cancellation_id": uuid_text(uid(15015)), "payout_request_id": request_a,
+                        "amount": "40.00", "cancelled_at": NOW, "reason": "unpaid remainder released",
+                    })
+                    await call(founder, "labor_compensation.payout.execute", {
+                        "payout_execution_id": uuid_text(uid(15016)), "payout_request_id": request_b,
+                        "amount": "100.00", "currency": "USD", "executed_at": NOW,
+                        "evidence_reference": "bank-transfer-002",
+                    })
+                    await call(executor, "labor_compensation.reinvestment.record", {
+                        "reinvestment_id": uuid_text(uid(15017)), "labor_accrual_id": accrual_id,
+                        "amount": "40.00", "decision_reference": "project-decision-001",
+                    })
+                    summary = await call(founder, "labor_compensation.summary", {
+                        "participant_id": participant, "currency": "USD",
+                    }, query=True)
+
+        self.assertEqual(len(summary["items"]), 1)
+        self.assertEqual(summary["items"][0], {
+            "participant_id": participant, "currency": "USD", "accrued": "300.00",
+            "paid": "160.00", "reserved": "0.00", "reinvested": "40.00",
+            "cash_limit": "200.00", "available": "40.00",
+        })
+        self.assertEqual(
+            self.fixture.db.execute(
+                "SELECT COUNT(*) FROM labor_accrual_sources WHERE labor_accrual_id=?",
+                (uid(15005),),
+            ).fetchone()[0],
+            2,
+        )
+        self.assertEqual(
+            self.fixture.db.execute(
+                "SELECT COUNT(*) FROM audit_events WHERE project_id=? AND action_code LIKE 'labor_compensation.%' AND result='SUCCESS'",
+                (self.fixture.project,),
+            ).fetchone()[0],
+            17,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

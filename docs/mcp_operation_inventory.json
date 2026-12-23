@@ -179,7 +179,7 @@
     "command_authorization": "server_resolved_project_membership_and_grants",
     "query_authorization": "server_resolved_query_access_before_read_only_session",
     "cross_project_operation_matrix": "covered_by_docs/PROJECT_ISOLATION_TEST_MATRIX.md",
-    "per_operation_negative_tests": "not_complete_for_all_28_ci_operations",
+    "per_operation_negative_tests": "not_complete_for_all_45_ci_operations",
     "notes": [
       "The inventory describes CI composition surfaces, not production MCP tools.",
       "A registered operation is not considered exhaustively cross-project tested merely because its handler contains a project predicate.",
@@ -473,7 +473,7 @@
     },
     "coverage": [
       "exact fixed tool discovery through official MCP SDK",
-      "all 27 operations route to their fixed CommandEndpoint or QueryEndpoint surface",
+      "all 44 client-callable operations route to their fixed CommandEndpoint or QueryEndpoint surface",
       "all 25 candidate output DTO mappings validate against deterministic endpoint fixtures",
       "trusted request-scope ActorContext propagation",
       "UUIDv7 string to Core byte conversion and ReadModel byte/hex to UUIDv7 serialization",
@@ -482,7 +482,7 @@
       "field allow-list output minimization"
     ],
     "limitations": [
-      "Full operation-specific object-level cross-Project and output-visibility integration coverage remains incomplete. The authenticated MCP suite verifies all 14 client-callable CommandEndpoint operations deny before handlers when grants are absent; all 13 QueryEndpoint operations deny before handlers for foreign-Project requests and inactive membership; and foreign-project object rejection for measurement.record, contribution_input.verify, acceptance.decide and contribution_input.review_process.",
+      "Existing denial-before-handler coverage for the original catalog is not a complete denial matrix for the new labor-compensation operations. Labor-compensation success-path integration is covered through real SQLite; candidate ACL denial, object-level cross-Project rejection and field-visibility negatives remain separate acceptance checks.",
       "Production token verifier, identity resolver, runtime and allow-list remain unapproved."
     ],
     "production_mcp_exposure": false,

@@ -9,6 +9,7 @@
 1. AgreementVersion terms are immutable calculation snapshots. Rate, risk coefficient, currency, cash-base percentage, and scope are contractual, not global project defaults.
 2. Scope may target a participant, work group, or participation type. Every cash-base allocation names one compensation scope.
 3. Accrual is based only on a current accepted measurement in `NORM_HOUR`; raw WorkLog duration is not a substitute.
+   One recognized `Contribution` may produce at most one labor accrual in a Project, regardless of compensation scope. All distinct source inputs of that Contribution are aggregated into that single accrual; changing scope cannot create a second entitlement for the same recognized work.
 4. Accrual formula: `accepted_norm_hours × hourly_rate × risk_coefficient`. Persist the applied AgreementVersion and parameter snapshot.
 5. A participant cash contribution may be split between compensation scopes using explicit allocation records. The sum of allocations for one contribution must never exceed the contribution amount.
 6. A refund must be explicitly allocated back to the original cash-base allocation slices. It reduces only those scopes' bases; refund allocation must equal the refund event amount and cannot exceed the remaining allocated slice.

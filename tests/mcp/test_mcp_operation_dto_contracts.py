@@ -1,4 +1,4 @@
-"""Contract tests for the 24 blocked MCP business-operation DTOs."""
+"""Contract tests for the blocked MCP business-operation DTOs."""
 import json
 import unittest
 from pathlib import Path
@@ -31,7 +31,7 @@ QUERY_OPERATIONS = {
     "contribution_input.list_own", "contribution_input.list_project",
     "review.list_project", "measurement.list_project",
     "contribution.list_project", "ledger.list_own", "ledger.list_project",
-    "ledger.balance_own", "ledger.balance_project", "project.decision.list",
+    "ledger.balance_own", "ledger.balance_project", "project.decision.list", "labor_compensation.summary",
 }
 
 
@@ -52,9 +52,9 @@ class MCPOperationDTOContractTests(unittest.TestCase):
 
     def test_registry_covers_exact_catalog_and_endpoint_split(self):
         catalog_names = {item["operation"] for item in self.catalog["operations"]}
-        self.assertEqual(len(catalog_names), 28)
+        self.assertEqual(len(catalog_names), 45)
         self.assertEqual(set(OPERATION_DTO_CONTRACTS), catalog_names)
-        self.assertEqual(len(OPERATION_DTO_CONTRACTS), 28)
+        self.assertEqual(len(OPERATION_DTO_CONTRACTS), 45)
         self.assertEqual(
             {name for name, endpoint in OPERATION_ENDPOINTS.items() if endpoint == "QueryEndpoint"},
             QUERY_OPERATIONS,
