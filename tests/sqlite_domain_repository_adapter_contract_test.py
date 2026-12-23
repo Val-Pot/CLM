@@ -288,6 +288,26 @@ class SQLiteDomainRepositoryAdapterTests(unittest.TestCase):
             self.assertEqual(row,("15.0","300.00"))
             source_evidence=uow.execute("SELECT contribution_input_id,accepted_norm_hours FROM labor_accrual_sources WHERE labor_accrual_id=? ORDER BY contribution_input_id",(accrual_id,)).fetchall()
             self.assertEqual(source_evidence,[(input_id,"10.0"),(input_id_b,"5.0")])
+            # A recognized Contribution can feed only one accrual across all scopes.
+            group_id, second_scope_id = uid(145), uid(146)
+            repo.apply("labor_compensation.work_group.create",self.project,self.user,{
+                "work_group_id":group_id,"group_key":"secondary","display_name":"Secondary",
+            },lambda:uid(147),NOW)
+            repo.apply("labor_compensation.terms.configure",self.project,self.user,{
+                "compensation_scope_id":second_scope_id,"agreement_version_id":version_id,
+                "scope_type":"WORK_GROUP","scope_key":"secondary","project_participant_id":None,
+                "currency":"USD","hourly_rate":"20.00","risk_coefficient":"1","cash_base_percent":"100",
+            },lambda:uid(148),NOW)
+            with self.assertRaises(CommandError) as duplicate_accrual:
+                repo.apply("labor_compensation.labor.accrue",self.project,self.user,{
+                    "labor_accrual_id":uid(149),"contribution_id":contribution_id,
+                    "compensation_scope_id":second_scope_id,
+                },lambda:uid(150),NOW)
+            self.assertEqual(duplicate_accrual.exception.code,"STATE_CONFLICT")
+            self.assertEqual(uow.execute(
+                "SELECT COUNT(*) FROM labor_accruals WHERE project_id=? AND contribution_id=?",
+                (self.project,contribution_id),
+            ).fetchone()[0],1)
             repo.apply("labor_compensation.payout.request",self.project,self.user,{
                 "payout_request_id":request_a,"labor_accrual_id":accrual_id,"amount":"100.00",
             },lambda:uid(120),NOW)
