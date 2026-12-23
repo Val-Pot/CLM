@@ -560,6 +560,12 @@ class LaborCompensationMCPE2ETests(unittest.IsolatedAsyncioTestCase):
             (uid(16034), self.fixture.project, "engineering", NOW, self.fixture.founder_user),
         )
         db.execute(
+            """INSERT INTO project_participation_types
+               (participation_type_id,project_id,type_key,display_name,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'Local type','ACTIVE',?,?)""",
+            (uid(16039), self.fixture.project, "local-type", NOW, self.fixture.founder_user),
+        )
+        db.execute(
             """INSERT INTO project_work_group_membership_events
                (membership_event_id,project_id,work_group_id,project_participant_id,event_type,
                 occurred_at,recorded_at,recorded_by_user_id)
