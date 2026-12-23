@@ -50,7 +50,6 @@ SURFACES = {
     "clm_contribution_lifecycle_ci",
     "agreement_draft_ci",
     "project_decision_ci",
-    "labor_compensation_ci",
 }
 
 
@@ -215,13 +214,6 @@ def _command_output(operation: str, result):
             "object_type": result.object_type, "object_id": _uuid_text(result.object_id),
             "agreement_id": _uuid_text(result.agreement_id),
         }
-    elif operation.startswith("labor_compensation.") and operation != "labor_compensation.summary":
-        fields = {
-            "ok": True,
-            "action_code": result["action_code"],
-            "object_type": result["object_type"],
-            "object_id": _uuid_text(result["object_id"]),
-        }
     elif operation == "project.decision.create":
         fields = {"ok": True, "decision_id": _uuid_text(result)}
     else:
@@ -300,12 +292,6 @@ def _query_output(operation: str, result):
             "ok": True,
             "balances": [_pick(BalanceReadDTO, item) for item in data.get("balances", [])],
         }
-    elif operation == "labor_compensation.summary":
-        from tools.mcp_server.operation_dto_contracts import LaborCompensationSummaryItem
-        fields = {
-            "ok": True,
-            "items": [_pick(LaborCompensationSummaryItem, item) for item in data.get("items", [])],
-        }
     elif operation == "project.decision.list":
         items = []
         for item in data.get("items", []):
@@ -365,7 +351,7 @@ def _register_closed_tool(server: MCPServer, *, handler, name: str, description:
 
 
 def create_ci_catalog_business_server(*, application=None, applications: Mapping[str, object] | None = None) -> MCPServer:
-    """Register the fixed CI catalogue against one unified or legacy CI surface."""
+    """Register the fixed 23-tool catalogue against one unified or legacy CI surface."""
     if (application is None) == (applications is None):
         raise CommandError("INVALID_REQUEST", "provide exactly one unified application or component mapping")
     if application is not None:
@@ -378,7 +364,7 @@ def create_ci_catalog_business_server(*, application=None, applications: Mapping
         selected_applications = None
     else:
         if not isinstance(applications, Mapping) or set(applications) != SURFACES:
-            raise CommandError("INVALID_REQUEST", "all four named CI application surfaces are required")
+            raise CommandError("INVALID_REQUEST", "all three named CI application surfaces are required")
         selected_applications = applications
 
     for operation, surface in OPERATION_SURFACES.items():
