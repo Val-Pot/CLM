@@ -51,9 +51,9 @@ class MCPOperationDTOContractTests(unittest.TestCase):
 
     def test_registry_covers_exact_catalog_and_endpoint_split(self):
         catalog_names = {item["operation"] for item in self.catalog["operations"]}
-        self.assertEqual(len(catalog_names), 26)
+        self.assertEqual(len(catalog_names), 28)
         self.assertEqual(set(OPERATION_DTO_CONTRACTS), catalog_names)
-        self.assertEqual(len(OPERATION_DTO_CONTRACTS), 26)
+        self.assertEqual(len(OPERATION_DTO_CONTRACTS), 28)
         self.assertEqual(
             {name for name, endpoint in OPERATION_ENDPOINTS.items() if endpoint == "QueryEndpoint"},
             QUERY_OPERATIONS,
@@ -107,7 +107,7 @@ class MCPOperationDTOContractTests(unittest.TestCase):
 
     def test_catalog_remains_deny_by_default(self):
         self.assertEqual(self.catalog["counts"]["approved"], 0)
-        self.assertEqual(self.catalog["counts"]["blocked"], 26)
+        self.assertEqual(self.catalog["counts"]["blocked"], 28)
         self.assertEqual(self.catalog["policy"]["production_mcp_allowlist"], [])
         for item in self.catalog["operations"]:
             self.assertEqual(item["exposure"], "blocked")

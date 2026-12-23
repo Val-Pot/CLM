@@ -37,9 +37,9 @@ class MCPToolCatalogTests(unittest.TestCase):
             for item in self.catalog["operations"]
         }
         self.assertEqual(actual, expected)
-        self.assertEqual(self.catalog["counts"]["operations"], 26)
+        self.assertEqual(self.catalog["counts"]["operations"], 28)
         self.assertEqual(self.catalog["counts"]["commands"], 15)
-        self.assertEqual(self.catalog["counts"]["queries"], 11)
+        self.assertEqual(self.catalog["counts"]["queries"], 13)
 
     def test_tool_names_are_unique_and_fixed(self):
         names = [item["tool_name"] for item in self.catalog["operations"]]
@@ -55,7 +55,7 @@ class MCPToolCatalogTests(unittest.TestCase):
         self.assertFalse(self.catalog["policy"]["client_selectable_operation_name_allowed"])
         self.assertFalse(self.catalog["policy"]["actor_or_role_fields_allowed"])
         self.assertEqual(self.catalog["counts"]["approved"], 0)
-        self.assertEqual(self.catalog["counts"]["blocked"], 26)
+        self.assertEqual(self.catalog["counts"]["blocked"], 28)
         for item in self.catalog["operations"]:
             self.assertEqual(item["exposure"], "blocked", item["operation"])
             self.assertIn(
