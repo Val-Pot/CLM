@@ -1682,12 +1682,6 @@ class SQLiteLaborCompensationRepository(_WriteBase):
             if set(p)!=required: raise CommandError("INVALID_REQUEST","invalid labor accrual payload")
             aid=self._identifier(p["labor_accrual_id"],"labor_accrual_id"); cid=self._identifier(p["contribution_id"],"contribution_id"); sid=self._identifier(p["compensation_scope_id"],"compensation_scope_id")
             scope=self._scope(project_id,sid)
-            existing=self._one(
-                "SELECT labor_accrual_id FROM labor_accruals WHERE project_id=? AND contribution_id=?",
-                (project_id,cid),
-            )
-            if existing is not None:
-                raise CommandError("STATE_CONFLICT","recognized contribution has already been accrued in this Project")
             source_inputs=self._all("SELECT DISTINCT contribution_input_id FROM contribution_sources WHERE contribution_id=? ORDER BY contribution_input_id",(cid,))
             if not source_inputs: raise CommandError("DOMAIN_INVARIANT","recognized contribution must have at least one source input")
             source_rows=[]

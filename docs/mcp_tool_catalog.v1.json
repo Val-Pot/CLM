@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repository": "Val-Pot/CLM",
-  "branch": "physical/mysql-design",
+  "branch": "implementation/labor-compensation-mcp-e2e",
   "scope": "sqlite_ci_reference_catalog_design",
   "policy": {
     "default_exposure": "deny",
@@ -18,14 +18,14 @@
     "error_policy": "FORBIDDEN, INVALID_REQUEST, STATE_CONFLICT; all other failures INTERNAL_ERROR",
     "approval_gate": "A tool can move to approved only after input schema, output DTO, ACL tests, cross-project tests and actual Core endpoint integration are verified.",
     "dto_contracts": "CI-only candidate DTOs are defined in tools/mcp_server/operation_dto_contracts.py; this does not register or approve any production tool.",
-    "ci_adapter": "A fixed CI-only MCP adapter registers 27 client-callable operations through the named CommandEndpoint/QueryEndpoint surfaces; evidence.upload.register remains withheld. Measurement → Verification → Acceptance and Evidence upload/attachment/read paths are exercised through the official MCP SDK and real SQLite Core. This is not production runtime approval."
+    "ci_adapter": "The fixed CI-only MCP adapter registers 44 client-callable operations through four named CommandEndpoint/QueryEndpoint application surfaces; evidence.upload.register remains withheld. Labor compensation commands and summary are exercised through authenticated MCP, the shared Command Layer and real SQLite repositories. This is not production runtime approval."
   },
   "counts": {
-    "operations": 28,
-    "commands": 15,
-    "queries": 13,
+    "operations": 45,
+    "commands": 31,
+    "queries": 14,
     "approved": 0,
-    "blocked": 28
+    "blocked": 45
   },
   "operations": [
     {
@@ -559,6 +559,310 @@
         "production application composition and provider-backed identity mapping not implemented",
         "public output encoding, field visibility and bounded error behavior require operation-level review",
         "CI-only fixed MCP adapter has real SQLite Core success-path coverage; denial-before-handler is covered for all 14 client-callable commands with absent grants and all 13 queries for foreign Project requests and inactive membership; operation-specific object-level cross-Project and exhaustive field-visibility tests remain incomplete"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.terms.configure",
+      "operation": "labor_compensation.terms.configure",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.terms.configure",
+      "subject_scope": "project",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.work_group.create",
+      "operation": "labor_compensation.work_group.create",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.work_group.create",
+      "subject_scope": "project",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.work_group.member.join",
+      "operation": "labor_compensation.work_group.member.join",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.work_group.member.join",
+      "subject_scope": "project",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.work_group.member.leave",
+      "operation": "labor_compensation.work_group.member.leave",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.work_group.member.leave",
+      "subject_scope": "project",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.participation_type.create",
+      "operation": "labor_compensation.participation_type.create",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.participation_type.create",
+      "subject_scope": "project",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.participation_type.member.join",
+      "operation": "labor_compensation.participation_type.member.join",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.participation_type.member.join",
+      "subject_scope": "project",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.participation_type.member.leave",
+      "operation": "labor_compensation.participation_type.member.leave",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.participation_type.member.leave",
+      "subject_scope": "project",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.cash.record",
+      "operation": "labor_compensation.cash.record",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.cash.record",
+      "subject_scope": "own_participant",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.cash.allocate",
+      "operation": "labor_compensation.cash.allocate",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.cash.allocate",
+      "subject_scope": "project",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.cash.refund",
+      "operation": "labor_compensation.cash.refund",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.cash.refund",
+      "subject_scope": "project",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.labor.accrue",
+      "operation": "labor_compensation.labor.accrue",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.labor.accrue",
+      "subject_scope": "project",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.payout.request",
+      "operation": "labor_compensation.payout.request",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.payout.request",
+      "subject_scope": "own_participant",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.payout.execute",
+      "operation": "labor_compensation.payout.execute",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.payout.execute",
+      "subject_scope": "project",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.payout.cancel",
+      "operation": "labor_compensation.payout.cancel",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.payout.cancel",
+      "subject_scope": "project",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.reinvestment.record",
+      "operation": "labor_compensation.reinvestment.record",
+      "endpoint": "CommandEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.reinvestment.record",
+      "subject_scope": "own_participant",
+      "input_contract": "project_id + strict operation-specific payload",
+      "output_contract": "bounded LaborCompensationMutationResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment, real payment execution, or MySQL concurrency proof"
+      ],
+      "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
+    },
+    {
+      "tool_name": "clm.labor_compensation.summary",
+      "operation": "labor_compensation.summary",
+      "endpoint": "QueryEndpoint",
+      "application_surface": "labor_compensation_ci",
+      "permission": "labor_compensation.summary",
+      "visibility": "own_participant_or_project_founder",
+      "input_contract": "project_id + strict participant/currency filters",
+      "output_contract": "bounded LaborCompensationSummaryResult",
+      "input_schema_status": "ci_candidate_defined_not_approved",
+      "output_schema_status": "ci_candidate_defined_not_approved",
+      "exposure": "blocked",
+      "blockers": [
+        "production MCP allow-list remains empty and provider-backed identity/runtime approval is outstanding",
+        "economic ACL extension remains CANDIDATE_NOT_APPROVED with effective_authorization=false",
+        "CI reference E2E does not constitute production deployment or approval of query visibility policy"
       ],
       "dto_contract_ref": "tools/mcp_server/operation_dto_contracts.py"
     }

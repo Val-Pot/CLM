@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repository": "Val-Pot/CLM",
-  "branch": "physical/mysql-design",
+  "branch": "implementation/labor-compensation-mcp-e2e",
   "scope": "sqlite_ci_reference",
   "production_mcp": {
     "implemented": false,
@@ -171,6 +171,94 @@
           "visibility": "project"
         }
       ]
+    },
+    {
+      "id": "labor_compensation_ci",
+      "builder": "tools/command_layer/labor_compensation_application.py:build_labor_compensation_application",
+      "commands": [
+        {
+          "name": "labor_compensation.terms.configure",
+          "permission": "labor_compensation.terms.configure",
+          "subject_scope": "project"
+        },
+        {
+          "name": "labor_compensation.work_group.create",
+          "permission": "labor_compensation.work_group.create",
+          "subject_scope": "project"
+        },
+        {
+          "name": "labor_compensation.work_group.member.join",
+          "permission": "labor_compensation.work_group.member.join",
+          "subject_scope": "project"
+        },
+        {
+          "name": "labor_compensation.work_group.member.leave",
+          "permission": "labor_compensation.work_group.member.leave",
+          "subject_scope": "project"
+        },
+        {
+          "name": "labor_compensation.participation_type.create",
+          "permission": "labor_compensation.participation_type.create",
+          "subject_scope": "project"
+        },
+        {
+          "name": "labor_compensation.participation_type.member.join",
+          "permission": "labor_compensation.participation_type.member.join",
+          "subject_scope": "project"
+        },
+        {
+          "name": "labor_compensation.participation_type.member.leave",
+          "permission": "labor_compensation.participation_type.member.leave",
+          "subject_scope": "project"
+        },
+        {
+          "name": "labor_compensation.cash.record",
+          "permission": "labor_compensation.cash.record",
+          "subject_scope": "own_participant"
+        },
+        {
+          "name": "labor_compensation.cash.allocate",
+          "permission": "labor_compensation.cash.allocate",
+          "subject_scope": "project"
+        },
+        {
+          "name": "labor_compensation.cash.refund",
+          "permission": "labor_compensation.cash.refund",
+          "subject_scope": "project"
+        },
+        {
+          "name": "labor_compensation.labor.accrue",
+          "permission": "labor_compensation.labor.accrue",
+          "subject_scope": "project"
+        },
+        {
+          "name": "labor_compensation.payout.request",
+          "permission": "labor_compensation.payout.request",
+          "subject_scope": "own_participant"
+        },
+        {
+          "name": "labor_compensation.payout.execute",
+          "permission": "labor_compensation.payout.execute",
+          "subject_scope": "project"
+        },
+        {
+          "name": "labor_compensation.payout.cancel",
+          "permission": "labor_compensation.payout.cancel",
+          "subject_scope": "project"
+        },
+        {
+          "name": "labor_compensation.reinvestment.record",
+          "permission": "labor_compensation.reinvestment.record",
+          "subject_scope": "own_participant"
+        }
+      ],
+      "queries": [
+        {
+          "name": "labor_compensation.summary",
+          "permission": "labor_compensation.summary",
+          "visibility": "own_participant_or_project_founder"
+        }
+      ]
     }
   ],
   "isolation_contract": {
@@ -190,8 +278,8 @@
     ]
   },
   "counts": {
-    "ci_command_operations": 15,
-    "ci_query_operations": 13,
+    "ci_command_operations": 31,
+    "ci_query_operations": 14,
     "production_mcp_tools": 0
   },
   "adapter_error_contract": {
@@ -421,6 +509,118 @@
           "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py"
         ],
         "status": "tested"
+      },
+      "labor_compensation.terms.configure": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.work_group.create": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.work_group.member.join": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.work_group.member.leave": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.participation_type.create": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.participation_type.member.join": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.participation_type.member.leave": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.cash.record": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.cash.allocate": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.cash.refund": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.labor.accrue": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.payout.request": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.payout.execute": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.payout.cancel": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.reinvestment.record": {
+        "tests": [
+          "tests/sqlite_domain_repository_adapter_contract_test.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
+      },
+      "labor_compensation.summary": {
+        "tests": [
+          "tests/command_layer/test_labor_compensation_application.py",
+          "tests/mcp/test_labor_compensation_mcp_e2e.py"
+        ],
+        "status": "tested"
       }
     },
     "audit_document": "docs/COMMAND_QUERY_CONTRACT_COMPLETENESS_AUDIT.md",
@@ -436,7 +636,8 @@
       "tests/mcp/test_mcp_operation_dto_contracts.py",
       "tests/mcp/test_mcp_catalog_business_server.py",
       "tests/mcp/test_mcp_catalog_real_sqlite_core_e2e.py",
-      "tests/mcp/test_mcp_measurement_review_security_e2e.py"
+      "tests/mcp/test_mcp_measurement_review_security_e2e.py",
+      "tests/mcp/test_labor_compensation_mcp_e2e.py"
     ],
     "operations": [
       "contribution_input.create_own",
@@ -465,9 +666,25 @@
       "measurement.record",
       "contribution_input.review_process",
       "evidence.list_for_input",
-      "evidence.list_for_measurement"
+      "evidence.list_for_measurement",
+      "labor_compensation.terms.configure",
+      "labor_compensation.work_group.create",
+      "labor_compensation.work_group.member.join",
+      "labor_compensation.work_group.member.leave",
+      "labor_compensation.participation_type.create",
+      "labor_compensation.participation_type.member.join",
+      "labor_compensation.participation_type.member.leave",
+      "labor_compensation.cash.record",
+      "labor_compensation.cash.allocate",
+      "labor_compensation.cash.refund",
+      "labor_compensation.labor.accrue",
+      "labor_compensation.payout.request",
+      "labor_compensation.payout.execute",
+      "labor_compensation.payout.cancel",
+      "labor_compensation.reinvestment.record",
+      "labor_compensation.summary"
     ],
-    "registered_tool_count": 27,
+    "registered_tool_count": 44,
     "excluded_operations": {
       "evidence.upload.register": "Requires server-created UploadReceipt capability; no client input schema or MCP tool is registered."
     },
@@ -479,13 +696,16 @@
       "UUIDv7 string to Core byte conversion and ReadModel byte/hex to UUIDv7 serialization",
       "nested and top-level unknown-field rejection",
       "actor override rejection and arbitrary query-filter rejection",
-      "field allow-list output minimization"
+      "field allow-list output minimization",
+      "All 16 labor-compensation commands and the summary query dispatch through the fixed MCP catalog into the real SQLite Command/Query application; the E2E reconciles multi-source accrual, net cash-base refund, FIFO reservations/executions/cancellation, reinvestment and summary."
     ],
     "limitations": [
       "Full operation-specific object-level cross-Project and output-visibility integration coverage remains incomplete. The authenticated MCP suite verifies all 14 client-callable CommandEndpoint operations deny before handlers when grants are absent; all 13 QueryEndpoint operations deny before handlers for foreign-Project requests and inactive membership; and foreign-project object rejection for measurement.record, contribution_input.verify, acceptance.decide and contribution_input.review_process.",
-      "Production token verifier, identity resolver, runtime and allow-list remain unapproved."
+      "Production token verifier, identity resolver, runtime and allow-list remain unapproved.",
+      "Labor-compensation operations remain CI-only; their ACL extension mappings are candidate-only, production MCP exposure remains empty, and MySQL/InnoDB concurrency is not tested."
     ],
     "production_mcp_exposure": false,
-    "real_sqlite_mcp_core_e2e_for_all_27": true
+    "real_sqlite_mcp_core_e2e_for_all_27": true,
+    "real_sqlite_mcp_core_e2e_for_all_44": true
   }
 }

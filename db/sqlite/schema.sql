@@ -2396,7 +2396,7 @@ CREATE TABLE IF NOT EXISTS labor_accruals (
   accrued_at TEXT NOT NULL,
   accrued_by_user_id BLOB NOT NULL CHECK(typeof(accrued_by_user_id)='blob' AND length(accrued_by_user_id)=16),
   PRIMARY KEY(labor_accrual_id),
-  UNIQUE(project_id,contribution_id),
+  UNIQUE(project_id,contribution_id,compensation_scope_id),
   FOREIGN KEY(project_id,contribution_id) REFERENCES contributions(project_id,contribution_id),
   FOREIGN KEY(project_id,project_participant_id) REFERENCES project_participants(project_id,project_participant_id),
   FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id),
