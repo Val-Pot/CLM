@@ -150,3 +150,25 @@ Do not split these into isolated PRs. The remediation block must include:
 - Do not publish production MCP tools.
 - Do not merge to `main` until the integrated block and its CI have passed.
 - Keep PR #67's already-merged scope unchanged.
+
+
+## 6. Confirmed economic decisions
+
+The following decisions were confirmed by the product owner after the source-level audit:
+
+1. **Agreement principal is a single total per AgreementVersion.** It is not copied in full into each executor's obligation. Where multiple executors are entitled to compensation, their obligation amounts must be explicit allocations of the version's total principal. The sum of obligations sourced from one version must never exceed that version's principal.
+2. **Repayment allocation rate is a shared project-level policy.** It defines the maximum share of positive project operating income that can be reserved for repayment of all outstanding compensation obligations. It is not independently available to each obligation or AgreementVersion.
+3. **One income event has one aggregate repayment ceiling.** The sum of all allocations against that event must not exceed positive operating income multiplied by the effective project-level rate. Pending reservations count against the ceiling; confirmation of settlement changes settlement state but does not create additional capacity in the same income event.
+4. **Allocation must be deterministic.** The implementation must define and test a stable ordering for eligible obligations (including obligations under superseded AgreementVersions). The ordering must not depend on query-plan or insertion-order accidents.
+5. **AgreementVersion remains the source of contractual principal and executor entitlements.** Project-level repayment policy controls only the shared cash-flow ceiling. Publishing a successor AgreementVersion must not rewrite or invalidate accrued obligations under an earlier version.
+
+### Consequences for the integrated implementation
+
+- Move the effective repayment rate out of per-version repayment policy and into a project-scoped repayment policy/configuration with explicit lifecycle and audit history.
+- Enforce the per-version principal ceiling transactionally across all obligations and executors.
+- Enforce the shared income-event ceiling transactionally across all allocations, regardless of obligation version.
+- Keep obligation and allocation records linked to their original AgreementVersion and preserve settlement eligibility after supersession.
+- Add migration-free SQLite schema/test-fixture changes only; no MySQL DDL or migration work is authorized in this block.
+- Add tests for multiple executors sharing one version principal, multiple versions sharing one project repayment pool, differing historical rates, pending reservations, deterministic ordering, and superseded-version obligations.
+
+These decisions supersede the open economic-semantics questions in CLM-ECO-001 and CLM-ECO-003 above. They do not by themselves establish that the implementation has been changed or tested.
