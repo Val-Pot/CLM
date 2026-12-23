@@ -268,6 +268,13 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
             (foreign_measurement, f.contribution_other_project, self.foreign_input,
              f.measurement_method_version, "5.0000", NOW, NOW, self.foreign_user),
         )
+        local_draft_agreement = uid(431)
+        f.contribution_db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?,'COLLABORATION','DRAFT',?,?)""",
+            (local_draft_agreement, PROJECT_ID, NOW, ACTOR_ID),
+        )
         f.contribution_db.commit()
 
         before = {
@@ -282,6 +289,12 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                     "agreement_party_id": uuid_text(uid(408)),
                     "project_participant_id": uuid_text(self.foreign_participant),
                     "party_role": "EXECUTOR",
+                }),
+                ("agreement.party.add", {
+                    "agreement_id": uuid_text(local_draft_agreement),
+                    "agreement_party_id": uuid_text(uid(432)),
+                    "project_participant_id": uuid_text(self.foreign_participant),
+                    "party_role": "CONTRIBUTOR",
                 }),
                 ("agreement.version.create_draft", {
                     "agreement_id": uuid_text(self.foreign_agreement),
@@ -383,6 +396,10 @@ class MeasurementReviewSecurityMCPTests(unittest.IsolatedAsyncioTestCase):
                 }),
                 ("agreement.party.remove", {
                     "agreement_id": uuid_text(self.foreign_agreement),
+                    "agreement_party_id": uuid_text(self.foreign_party),
+                }),
+                ("agreement.party.remove", {
+                    "agreement_id": uuid_text(local_draft_agreement),
                     "agreement_party_id": uuid_text(self.foreign_party),
                 }),
             )
