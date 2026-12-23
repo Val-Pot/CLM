@@ -87,6 +87,10 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
                     result.is_error,
                     f"{name} accepted a foreign Project envelope",
                 )
+                self.assertIn(
+                    "FORBIDDEN", str(result.content).upper(),
+                    f"{name} was rejected for a reason other than Project authorization",
+                )
             for name in sorted(query_names):
                 result = await f.call(
                     client, name, {}, query=True,
@@ -95,6 +99,10 @@ class AllOperationProjectAnchorIsolationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(
                     result.is_error,
                     f"{name} read through a foreign Project envelope",
+                )
+                self.assertIn(
+                    "FORBIDDEN", str(result.content).upper(),
+                    f"{name} was rejected for a reason other than Project authorization",
                 )
 
         for name, spy in spies.items():
