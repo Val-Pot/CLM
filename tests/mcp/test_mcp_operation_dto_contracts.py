@@ -1,4 +1,4 @@
-"""Contract tests for the 24 blocked MCP business-operation DTOs."""
+"""Contract tests for the blocked MCP business-operation DTOs."""
 import json
 import unittest
 from pathlib import Path
@@ -15,6 +15,9 @@ from tools.mcp_server.operation_dto_contracts import (
     EmptyFilters,
     InputValueDTO,
     LedgerAdjustInput,
+    LaborTermsConfigureInput,
+    LaborWorkGroupMembershipInput,
+    LaborCashRefundInput,
     ProjectDecisionCreateInput,
     operation_input_schema,
     operation_output_schema,
@@ -31,7 +34,7 @@ QUERY_OPERATIONS = {
     "contribution_input.list_own", "contribution_input.list_project",
     "review.list_project", "measurement.list_project",
     "contribution.list_project", "ledger.list_own", "ledger.list_project",
-    "ledger.balance_own", "ledger.balance_project", "project.decision.list",
+    "ledger.balance_own", "ledger.balance_project", "project.decision.list", "labor_compensation.summary",
 }
 
 
@@ -52,9 +55,9 @@ class MCPOperationDTOContractTests(unittest.TestCase):
 
     def test_registry_covers_exact_catalog_and_endpoint_split(self):
         catalog_names = {item["operation"] for item in self.catalog["operations"]}
-        self.assertEqual(len(catalog_names), 28)
+        self.assertEqual(len(catalog_names), 44)
         self.assertEqual(set(OPERATION_DTO_CONTRACTS), catalog_names)
-        self.assertEqual(len(OPERATION_DTO_CONTRACTS), 28)
+        self.assertEqual(len(OPERATION_DTO_CONTRACTS), 44)
         self.assertEqual(
             {name for name, endpoint in OPERATION_ENDPOINTS.items() if endpoint == "QueryEndpoint"},
             QUERY_OPERATIONS,
@@ -108,7 +111,7 @@ class MCPOperationDTOContractTests(unittest.TestCase):
 
     def test_catalog_remains_deny_by_default(self):
         self.assertEqual(self.catalog["counts"]["approved"], 0)
-        self.assertEqual(self.catalog["counts"]["blocked"], 28)
+        self.assertEqual(self.catalog["counts"]["blocked"], 44)
         self.assertEqual(self.catalog["policy"]["production_mcp_allowlist"], [])
         for item in self.catalog["operations"]:
             self.assertEqual(item["exposure"], "blocked")
@@ -154,6 +157,54 @@ class MCPOperationDTOContractTests(unittest.TestCase):
             EmptyFilters.model_validate({"actor_user_id": "spoof"})
         with self.assertRaises(ValidationError):
             EmptyFilters.model_validate({"status": "ACTIVE"})
+
+
+    def test_labor_compensation_dtos_validate_money_scope_and_real_utc(self):
+        base = {
+            "compensation_scope_id": "018f0000-0000-7000-8000-000000000001",
+            "agreement_version_id": "018f0000-0000-7000-8000-000000000002",
+            "scope_type": "PARTICIPANT",
+            "scope_key": "participant:0004",
+            "project_participant_id": "018f0000-0000-7000-8000-000000000003",
+            "currency": "USD",
+            "hourly_rate": "20.00",
+            "risk_coefficient": "1.25",
+            "cash_base_percent": "0",
+        }
+        self.assertEqual(LaborTermsConfigureInput.model_validate(base).cash_base_percent, "0")
+        with self.assertRaises(ValidationError):
+            LaborTermsConfigureInput.model_validate({**base, "hourly_rate": "0.00"})
+        with self.assertRaises(ValidationError):
+            LaborTermsConfigureInput.model_validate({**base, "cash_base_percent": "100.01"})
+        with self.assertRaises(ValidationError):
+            LaborTermsConfigureInput.model_validate({
+                **base, "scope_type": "WORK_GROUP", "project_participant_id": base["project_participant_id"],
+            })
+        with self.assertRaises(ValidationError):
+            LaborWorkGroupMembershipInput.model_validate({
+                "membership_event_id": base["compensation_scope_id"],
+                "work_group_id": base["agreement_version_id"],
+                "project_participant_id": base["project_participant_id"],
+                "occurred_at": "2026-02-30T09:00:00.000000Z",
+            })
+        with self.assertRaises(ValidationError):
+            LaborCashRefundInput.model_validate({
+                "cash_base_refund_id": base["compensation_scope_id"],
+                "cash_contribution_id": base["agreement_version_id"],
+                "currency": "USD", "amount": "10.00",
+                "refunded_at": "2026-12-20T09:00:00.000000Z",
+                "source_reference": "refund",
+                "allocations": [{"cash_base_allocation_id": base["project_participant_id"], "amount": "0.00"}],
+            })
+
+    def test_labor_summary_filters_are_explicit_and_closed(self):
+        from tools.mcp_server.operation_dto_contracts import LaborCompensationSummaryFilters
+        value = LaborCompensationSummaryFilters.model_validate({
+            "participant_id": "018f0000-0000-7000-8000-000000000001", "currency": "USD",
+        })
+        self.assertEqual(value.currency, "USD")
+        with self.assertRaises(ValidationError):
+            LaborCompensationSummaryFilters.model_validate({"status": "ACTIVE"})
 
     def test_nested_json_and_positive_decimal_boundaries_are_enforced(self):
         with self.assertRaises(ValidationError):

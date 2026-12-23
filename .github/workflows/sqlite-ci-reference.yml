@@ -7,6 +7,7 @@ on:
       - implementation/contract-economic-lifecycle
       - implementation/labor-compensation-lifecycle
       - implementation/labor-compensation-scopes-multisource
+      - implementation/labor-compensation-mcp-e2e
   pull_request:
     branches:
       - physical/mysql-design

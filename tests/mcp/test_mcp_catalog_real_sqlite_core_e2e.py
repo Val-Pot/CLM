@@ -1,6 +1,6 @@
-"""MCP-to-real-SQLite Core integration for the fixed 27-tool catalogue (28 CI operations, excluding the server-created Evidence upload registration capability).
+"""MCP-to-real-SQLite Core integration for the fixed 43-tool catalogue (44 CI operations, excluding the server-created Evidence upload registration capability).
 
-The three application surfaces are composed from their real builders and backed
+The four catalogued MCP application surfaces are composed from their real builders; the unified Core fixture also includes the Project process-profile component. All are backed
 by file-backed SQLite databases. No fake CommandEndpoint/QueryEndpoint is used.
 """
 from contextlib import asynccontextmanager
@@ -34,6 +34,7 @@ from tools.command_layer.project_process_profile import (
     build_project_process_profile_ci_application,
 )
 from tools.command_layer.unified_application import compose_unified_core_application
+from tools.command_layer.labor_compensation_application import build_labor_compensation_application
 from tools.command_layer.evidence_registration import EvidenceUploadAuthorizer
 from tools.command_layer.evidence_upload import EvidenceUploadCoordinator
 from tools.mcp_server.evidence_upload_runtime import (
@@ -294,6 +295,17 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             clock=lambda: NOW,
         )
         self.profile_clock = [NOW]
+        self.labor_compensation_app = build_labor_compensation_application(
+            unit_of_work_factory=self.contribution_uow_factory,
+            read_only_session_factory=self.read_only_factory,
+            repository_bundle_factory=self.contribution_app.repository_bundle_factory,
+            authorization_resolver=authorize,
+            query_access_resolver=query_access,
+            lock_backend_factory=self.lock_backend_factory,
+            audit_event_id_factory=counter.__next__,
+            id_factory=counter.__next__,
+            clock=lambda: NOW,
+        )
 
         def profile_query_access(actor, project_id, permission):
             base = query_access(actor, project_id, permission)
@@ -323,6 +335,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
             "agreement_draft_ci": self.agreement_app,
             "project_decision_ci": self.project_decision_app,
             "project_process_profile_ci": self.process_profile_app,
+            "labor_compensation_ci": self.labor_compensation_app,
         }
         self.unified_application = compose_unified_core_application(
             applications=self.applications,
@@ -399,6 +412,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
                 "ledger.balance_own", "ledger.balance_project", "project.decision.list",
                 "contribution_input.review_process", "evidence.list_for_input",
                 "evidence.list_for_measurement", PROFILE_LIST,
+                "labor_compensation.summary",
             },
         )
         with self.assertRaises(CommandError):
@@ -569,7 +583,7 @@ class CatalogRealSQLiteMCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_core_success_paths_cover_all_query_routes_and_mutation_surfaces(self):
         async with self.client() as client:
             listed = await client.list_tools()
-            self.assertEqual(len(listed.tools), 27)
+            self.assertEqual(len(listed.tools), 43)
 
             self.contribution_grants.update({
                 "contribution_input.verify", "acceptance.decide",

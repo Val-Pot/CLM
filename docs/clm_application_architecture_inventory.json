@@ -5,9 +5,9 @@
   "overall_status": "BLOCKED_FOR_PRODUCTION_INTEGRATION",
   "production_mcp_allowlist": [],
   "ci_application_operations": {
-    "commands": 15,
-    "queries": 13,
-    "total": 28,
+    "commands": 30,
+    "queries": 14,
+    "total": 44,
     "inventory": "docs/mcp_operation_inventory.json"
   },
   "components": [
@@ -76,12 +76,13 @@
     },
     {
       "id": "application_composition",
-      "status": "THREE_CI_COMPOSITIONS",
+      "status": "FOUR_CI_COMPOSITIONS",
       "evidence": [
         "tools/command_layer/application.py",
         "tools/command_layer/clm_contribution_lifecycle_application.py",
         "tools/command_layer/agreement_draft_application.py",
-        "tools/command_layer/project_decision_application.py"
+        "tools/command_layer/project_decision_application.py",
+        "tools/command_layer/labor_compensation_application.py"
       ],
       "gaps": [
         "production composition root",
@@ -149,14 +150,15 @@
       "status": "CI_SDK_FIXTURE_PRODUCTION_ALLOWLIST_EMPTY",
       "evidence": [
         "tools/mcp_server/ci_server.py",
-        "tests/acl/test_mcp_sdk_server_ci.py"
+        "tests/acl/test_mcp_sdk_server_ci.py",
+        "tools/mcp_server/catalog_business_server.py",
+        "tools/mcp_server/operation_dto_contracts.py",
+        "docs/mcp_tool_catalog.v1.json"
       ],
       "gaps": [
-        "production identity",
-        "fixed operation-specific tools",
-        "approved DTOs",
-        "approved allow-list",
-        "runtime deployment"
+        "production identity provider and cryptographic verification",
+        "approved production ACL grants and allow-list",
+        "production runtime deployment and monitoring"
       ]
     },
     {
@@ -198,16 +200,17 @@
     },
     {
       "id": "public_operation_dtos",
-      "status": "PARTIAL_CI_EXAMPLES_ONLY",
+      "status": "STRICT_CI_CATALOG_OPERATION_DTOS_PRODUCTION_APPROVAL_PENDING",
       "evidence": [
         "docs/CLM_APPLICATION_OUTPUT_DTO_INVENTORY_2026-12-20.md",
-        "tools/mcp_server/ci_server.py"
+        "tools/mcp_server/ci_server.py",
+        "tools/mcp_server/operation_dto_contracts.py",
+        "docs/mcp_tool_catalog.v1.json"
       ],
       "gaps": [
-        "strict input/output DTO for each approved operation",
-        "UUID encoding",
-        "visibility minimization",
-        "pagination/versioning"
+        "production DTO approval",
+        "pagination and versioning policy",
+        "production field visibility review"
       ]
     },
     {
@@ -239,13 +242,15 @@
         "tools/command_layer/ledger_posting.py",
         "tools/command_layer/lifecycle_queries.py",
         "docs/CLM_AGREEMENT_DRAFT_DOMAIN_PORTS_2026-12-20.md",
-        "docs/CLM_DOMAIN_REPOSITORY_PORTS_AND_RUNTIME_COMPOSITION_2026-12-20.md"
+        "docs/CLM_DOMAIN_REPOSITORY_PORTS_AND_RUNTIME_COMPOSITION_2026-12-20.md",
+        "tools/command_layer/labor_compensation_application.py",
+        "tests/mcp/test_labor_compensation_mcp_e2e.py"
       ],
       "gaps": [
         "migrate remaining SQL-backed command/query vertical slices",
         "production adapter"
       ],
-      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence, Agreement, Review, Contribution, Valuation, Ledger, Audit, Authorization and Lock. Agreement and Review/Contribution/Valuation/Ledger lifecycle handlers and corresponding read models use domain ports. Authorization resolution activates only ACL-manifest approved role grants and checks delegated use against current persisted facts. SQLite lock adapter validates typed targets under the CI UnitOfWork; BEGIN IMMEDIATE is not a production row-lock guarantee. Other application slices still include legacy SQL paths. SQLite is a CI reference only."
+      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence, Agreement, Review, Contribution, Valuation, Ledger, Audit, Authorization and Lock. Agreement and Review/Contribution/Valuation/Ledger lifecycle handlers and corresponding read models use domain ports. Labor compensation uses the SQLite domain repository bundle and authenticated CI MCP E2E. Authorization resolution activates only ACL-manifest approved role grants and checks delegated use against current persisted facts. SQLite lock adapter validates typed targets under the CI UnitOfWork; BEGIN IMMEDIATE is not a production row-lock guarantee. Other application slices still include legacy SQL paths. SQLite is a CI reference only."
     },
     {
       "id": "runtime_composition_contract",

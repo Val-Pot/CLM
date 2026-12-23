@@ -5,7 +5,7 @@
 
 ## 1. Executive conclusion
 
-The repository has a meaningful **application-boundary reference**, but it is not yet a deployable multi-channel CLM backend. The existing Command/Query core is sufficiently separated from SQLite to support a future production adapter, and three CI application compositions expose 24 tested operations. The boundary is nevertheless incomplete at the production persistence, repository, identity, API DTO, channel, file-storage and deployment layers.
+The repository has a meaningful **application-boundary reference**, but it is not yet a deployable multi-channel CLM backend. The existing Command/Query core is sufficiently separated from SQLite to support a future production adapter, and four CI application compositions expose 44 catalogued operations, including the complete CI labor compensation lifecycle. The boundary is nevertheless incomplete at the production persistence, repository, identity, API DTO, channel, file-storage and deployment layers.
 
 The correct next implementation is not to connect a UI or MCP directly to the current SQLite fixtures. It is to establish production-neutral ports and a production composition root, then implement and test each adapter behind those ports. Production registries must remain empty until individual operations pass their release gates.
 
@@ -15,7 +15,7 @@ The correct next implementation is not to connect a UI or MCP directly to the cu
 |---|---|---|---|
 | Domain/application Core | `core.py`, authorization guard, command pipeline, lock-plan coordinator, registries and endpoints | CI reference implemented | Production transaction and lock adapters; domain-level repository ports; production composition |
 | Query Core | `query.py`, independent access guard, read-only repository capability and query registry | CI reference implemented | Production read-only connection principal, domain read repositories and approved public DTOs |
-| Application composition | Generic `application.py` plus Contribution lifecycle, Agreement draft and ProjectDecision builders | Three SQLite CI compositions; 24 operations | One production composition root, typed runtime configuration, lifecycle and startup validation |
+| Application composition | Generic application builder plus Contribution lifecycle, Agreement draft, ProjectDecision, Project process profile and Labor Compensation components | Four catalogued MCP-facing CI application surfaces; 44 operations (43 client-callable tools) | One production composition root, typed runtime configuration, lifecycle and startup validation |
 | Persistence contracts | `persistence.py`: UnitOfWorkFactory, UnitOfWork, ReadOnlySessionFactory, ReadOnlySession | Persistence-neutral at interface level | Current UnitOfWork still exposes arbitrary SQL execution; define domain repository interfaces and production adapter semantics |
 | SQLite persistence | `sqlite_adapters.py` | CI adapter only | No production adapter is inferred from it |
 | MySQL persistence | Read-only metadata inventory helper exists | No application adapter | MySQL UnitOfWork, read-only session, row mapping, error translation, grants and concurrency tests are not part of this stage |
@@ -199,7 +199,7 @@ This order does not select a runtime language, provider, topology, messaging ven
 | File-storage provider | Not selected |
 | Outbox/notification provider | Not selected |
 | Frontend framework | Not selected |
-| Full MVP command catalogue | Not implemented by the 24-operation CI inventory |
+| Full MVP command catalogue | Not implemented by the 44-operation CI inventory |
 
 ## 9. Acceptance result
 
@@ -207,7 +207,7 @@ This order does not select a runtime language, provider, topology, messaging ven
 - [x] CI/reference evidence separated from production implementation.
 - [x] Missing Web, messaging, frontend, identity, storage and runtime components recorded.
 - [x] Driver-neutral persistence protocols distinguished from domain repository ports.
-- [x] Three CI composition surfaces and 24 operations recorded without production claims.
+- [x] Four CI composition surfaces and 44 catalogued operations recorded without production claims.
 - [x] Production MCP allow-list remains empty.
 - [x] No MySQL work performed.
 

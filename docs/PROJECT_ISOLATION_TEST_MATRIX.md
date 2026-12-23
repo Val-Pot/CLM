@@ -112,3 +112,25 @@ Explicitly excluded from these Core read models: user-level actor/creator/submit
 All 26 registered CI operations have an explicit isolation entry or authorization-gate rationale. The new Measurement and Review operations have targeted authenticated MCP cross-Project object coverage. All 14 client-callable MCP CommandEndpoint routes now have authenticated denial-before-handler checks when grants are absent. All 11 MCP QueryEndpoint routes have authenticated denial-before-handler checks for foreign Project requests and inactive membership. This does not mean the full per-operation negative matrix is complete: object-level cross-Project and output-visibility integration checks remain incomplete across the entire command and query catalogue. The matrix remains SQLite CI evidence, not production MCP transport or deployment isolation.
 
 The SQLite CI reference is the only active test target in this stage. No MySQL/InnoDB conclusion is implied.
+
+
+## Labor Compensation Lifecycle MCP operation coverage
+
+The following CI-only operations are registered through the fixed catalog and tested through the authenticated MCP-to-SQLite path. Their presence here records coverage scope only; it does not approve production exposure.
+
+- `labor_compensation.terms.configure` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.work_group.create` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.work_group.member.join` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.work_group.member.leave` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.participation_type.create` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.participation_type.member.join` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.participation_type.member.leave` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.cash.record` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.cash.allocate` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.cash.refund` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.labor.accrue` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.payout.request` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.payout.execute` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.payout.cancel` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.reinvestment.record` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.
+- `labor_compensation.summary` — authenticated MCP / SQLite lifecycle E2E in tests/mcp/test_labor_compensation_mcp_e2e.py; negative ACL and exhaustive cross-project object matrix remain separate.

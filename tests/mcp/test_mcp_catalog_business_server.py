@@ -1,4 +1,4 @@
-"""CI-only real MCP SDK bridge tests for the fixed 26-operation catalogue."""
+"""CI-only real MCP SDK bridge tests for the fixed 45-operation catalogue."""
 import unittest
 import uuid
 from types import SimpleNamespace
@@ -107,6 +107,8 @@ class FakeCommandEndpoint:
             )
         if name == "project.decision.create":
             return DECISION_ID
+        if name.startswith("labor_compensation."):
+            return {"action_code": name, "object_type": "LABOR_COMPENSATION", "object_id": DECISION_ID}
         raise AssertionError(f"unexpected command {name}")
 
 
@@ -253,6 +255,12 @@ class FakeQueryEndpoint:
                     "unit_or_currency": "UNIT", "total": "1.0000", **private,
                 },),
             })
+        if name == "labor_compensation.summary":
+            return ReadModel({"items": ({
+                "participant_id": PARTICIPANT_ID, "currency": "USD", "accrued": "10.00",
+                "paid": "2.00", "reserved": "1.00", "reinvested": "1.00",
+                "cash_limit": "8.00", "available": "5.00",
+            },)})
         if name == "project.decision.list":
             return ReadModel({
                 "internal_actor_user_id": ALICE_ID, **private,
@@ -341,7 +349,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
             if name != "evidence.upload.register"
         }
         self.assertEqual(names, expected)
-        self.assertEqual(len(names), 27)
+        self.assertEqual(len(names), 43)
         self.assertNotIn("clm.evidence.upload.register", names)
         for tool in listed.tools:
             self.assertIn("project_id", tool.input_schema["properties"])
@@ -403,7 +411,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(query_request.filters, {})
         self.assertEqual(query_actor, ActorContext(ALICE_ID))
 
-    async def test_all_27_registered_operations_dispatch_through_fixed_endpoints(self):
+    async def test_all_43_registered_operations_dispatch_through_fixed_endpoints(self):
         ids = [str(uuid.UUID(f"018f0000-0000-7000-8000-{index:012x}"))
                for index in range(1, 10)]
         payloads = {
@@ -429,6 +437,27 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                 "raw_agreed_text": "Agreement text", "parameterized_agreed_text": "Structured terms",
                 "change_reason": None,
             },
+
+            "labor_compensation.terms.configure": {
+                "compensation_scope_id": ids[0], "agreement_version_id": ids[1],
+                "scope_type": "PARTICIPANT", "scope_key": "participant:test",
+                "project_participant_id": ids[2], "currency": "USD",
+                "hourly_rate": "10.00", "risk_coefficient": "1", "cash_base_percent": "100",
+            },
+            "labor_compensation.work_group.create": {"work_group_id": ids[0], "group_key": "engineering", "display_name": "Engineering"},
+            "labor_compensation.work_group.member.join": {"membership_event_id": ids[0], "work_group_id": ids[1], "project_participant_id": ids[2], "occurred_at": "2026-12-21T09:00:00.000000Z"},
+            "labor_compensation.work_group.member.leave": {"membership_event_id": ids[0], "work_group_id": ids[1], "project_participant_id": ids[2], "occurred_at": "2026-12-21T09:00:00.000000Z"},
+            "labor_compensation.participation_type.create": {"participation_type_id": ids[0], "type_key": "founder", "display_name": "Founder"},
+            "labor_compensation.participation_type.member.join": {"membership_event_id": ids[0], "participation_type_id": ids[1], "project_participant_id": ids[2], "occurred_at": "2026-12-21T09:00:00.000000Z"},
+            "labor_compensation.participation_type.member.leave": {"membership_event_id": ids[0], "participation_type_id": ids[1], "project_participant_id": ids[2], "occurred_at": "2026-12-21T09:00:00.000000Z"},
+            "labor_compensation.cash.record": {"cash_contribution_id": ids[0], "project_participant_id": ids[2], "currency": "USD", "amount": "10.00", "received_at": "2026-12-21T09:00:00.000000Z", "source_reference": "cash-source"},
+            "labor_compensation.cash.allocate": {"cash_base_allocation_id": ids[0], "cash_contribution_id": ids[1], "compensation_scope_id": ids[2], "amount": "10.00", "allocated_at": "2026-12-21T09:00:00.000000Z"},
+            "labor_compensation.cash.refund": {"cash_base_refund_id": ids[0], "cash_contribution_id": ids[1], "currency": "USD", "amount": "1.00", "refunded_at": "2026-12-21T09:00:00.000000Z", "source_reference": "refund-source", "allocations": [{"cash_base_allocation_id": ids[2], "amount": "1.00"}]},
+            "labor_compensation.labor.accrue": {"labor_accrual_id": ids[0], "contribution_id": ids[1], "compensation_scope_id": ids[2]},
+            "labor_compensation.payout.request": {"payout_request_id": ids[0], "labor_accrual_id": ids[1], "amount": "1.00"},
+            "labor_compensation.payout.execute": {"payout_execution_id": ids[0], "payout_request_id": ids[1], "amount": "1.00", "currency": "USD", "executed_at": "2026-12-21T09:00:00.000000Z", "evidence_reference": "transfer"},
+            "labor_compensation.payout.cancel": {"payout_cancellation_id": ids[0], "payout_request_id": ids[1], "amount": "1.00", "cancelled_at": "2026-12-21T09:00:00.000000Z", "reason": "cancel"},
+            "labor_compensation.reinvestment.record": {"reinvestment_id": ids[0], "labor_accrual_id": ids[1], "amount": "1.00", "decision_reference": "decision"},
             "project.decision.create": {
                 "decision_id": ids[8], "title": "Decision", "decision_text": "Record a decision",
                 "rationale": None, "participants": [ids[8]],
@@ -456,7 +485,9 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                                 {"contribution_input_id": ids[1]}
                                 if operation in {"contribution_input.review_process", "evidence.list_for_input"}
                                 else {"measurement_record_id": ids[2]}
-                                if operation == "evidence.list_for_measurement" else {}
+                                if operation == "evidence.list_for_measurement"
+                                else {"participant_id": ids[2], "currency": "USD"}
+                                if operation == "labor_compensation.summary" else {}
                             )
                             dto = input_model.model_validate(query_payload).model_dump(mode="json")
                             arguments = {"project_id": PROJECT_ID, "filters": dto}
@@ -533,6 +564,12 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                             self.assertTrue(data["entries"], operation)
                         elif operation in {"ledger.balance_own", "ledger.balance_project"}:
                             self.assertTrue(data["balances"], operation)
+                        elif operation == "labor_compensation.summary":
+                            self.assertTrue(data["items"], operation)
+                            self.assertEqual(set(data["items"][0]), {
+                                "participant_id", "currency", "accrued", "paid", "reserved",
+                                "reinvested", "cash_limit", "available",
+                            })
                         elif operation == "project.decision.list":
                             self.assertTrue(data["items"], operation)
                             self.assertTrue(data["items"][0]["participants"], operation)
@@ -548,7 +585,7 @@ class CatalogBusinessServerTests(unittest.IsolatedAsyncioTestCase):
                             "NESTED_PRIVATE_PERMISSION_SENTINEL",
                         ):
                             self.assertNotIn(sentinel, rendered, operation)
-        self.assertEqual(len(query_names), 13)
+        self.assertEqual(len(query_names), 14)
 
     async def test_client_cannot_override_actor_or_add_query_filters(self):
         async with self.app.router.lifespan_context(self.app):

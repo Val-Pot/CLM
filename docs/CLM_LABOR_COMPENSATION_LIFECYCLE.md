@@ -1,7 +1,7 @@
 # Labor Compensation Lifecycle — approved domain rules
 
 **Status:** implemented in the SQLite CI reference; production publication and MySQL engine implementation remain out of scope.  
-**Branch:** `implementation/labor-compensation-scopes-multisource`  
+**Branch:** `implementation/labor-compensation-mcp-e2e`  
 **Scope:** SQLite CI reference only. No MySQL DDL, migrations, production MCP publication, or production ACL approval is included.
 
 ## Approved operating rules
@@ -9,6 +9,7 @@
 1. AgreementVersion terms are immutable calculation snapshots. Rate, risk coefficient, currency, cash-base percentage, and scope are contractual, not global project defaults.
 2. Scope may target a participant, work group, or participation type. Every cash-base allocation names one compensation scope.
 3. Accrual is based only on a current accepted measurement in `NORM_HOUR`; raw WorkLog duration is not a substitute.
+   One recognized `Contribution` may produce at most one labor accrual in a Project, regardless of compensation scope. All distinct source inputs of that Contribution are aggregated into that single accrual; changing scope cannot create a second entitlement for the same recognized work.
 4. Accrual formula: `accepted_norm_hours × hourly_rate × risk_coefficient`. Persist the applied AgreementVersion and parameter snapshot.
 5. A participant cash contribution may be split between compensation scopes using explicit allocation records. The sum of allocations for one contribution must never exceed the contribution amount.
 6. A refund must be explicitly allocated back to the original cash-base allocation slices. It reduces only those scopes' bases; refund allocation must equal the refund event amount and cannot exceed the remaining allocated slice.
@@ -63,3 +64,10 @@ The ACL extension remains `CANDIDATE_NOT_APPROVED` with `effective_authorization
 The SQLite Command Layer supports `PARTICIPANT`, `WORK_GROUP`, and `PARTICIPATION_TYPE` compensation scopes. Work groups and participation types are project-scoped reference entities. Membership changes are append-only JOIN/LEAVE events with strictly increasing canonical UTC effective timestamps; accrual checks membership at contribution recognition and cash-base allocation checks membership at cash receipt. A `scope_key` must resolve to an active project classification and is never treated as membership evidence by itself.
 
 Cash-base allocation is append-only. A refunded slice remains consumed in the original contribution history and cannot be reallocated as fresh cash. Refund validation recomputes the scope limit from the resulting net cash base before accepting the refund; already paid amounts and outstanding payout reservations must still fit.
+
+
+## MCP / transport verification boundary
+
+The fixed CI catalog contains the complete labor-compensation command surface and labor_compensation.summary. All operations use strict operation-specific DTOs, UUIDv7 conversion, trusted request-scoped actor identity, and the shared Command/Query endpoints. The full authenticated SQLite E2E covers project classifications and membership, terms, cash contribution/allocation/refund, multi-source labor accrual, payout reservations, FIFO execution, cancellation, reinvestment, and the summary projection.
+
+This does not publish production MCP tools. Candidate ACL mappings remain non-authorizing, the production allow-list remains empty, and MySQL/InnoDB behavior is not claimed.
