@@ -23,6 +23,14 @@
 - Changed repayment allocation ordering from Agreement ID/version order to global obligation creation order.
 - Added persistence tests for amendment total replacement, retained predecessor obligations, cross-Agreement FIFO and rejection of allocation to a newer obligation while an older one remains uncovered.
 
+## Pending reservation cancellation
+
+A reservation represented by a pending Settlement can be cancelled by the Founder party of the owning Agreement. The operation is available as `settlement.cancel` and uses the existing settlement permission, with an additional Founder-party check in the application service.
+
+Cancellation is terminal and auditable: `settlement_cancellations` stores the actor, timestamp and mandatory reason. SQLite independently checks that the actor is the matching Founder, that the Settlement is still pending, and that the cancellation record exists before the status can become `CANCELLED`. A paid Settlement cannot be cancelled, and terminal Settlement states cannot be changed.
+
+A cancelled reservation is excluded from reserved-principal calculations, so the amount becomes available again for subsequent allocations. It is also excluded from unresolved-settlement and unresolved-allocation counts used by Agreement closure.
+
 ## Validation boundary
 
 SQLite only. No MySQL DDL, migrations, MySQL 8.4 workflows, production MCP publication or merge to `main` are included.
