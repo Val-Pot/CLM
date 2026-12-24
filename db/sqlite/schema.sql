@@ -2033,6 +2033,13 @@ CREATE INDEX IF NOT EXISTS ix_allocations_obligation
 CREATE INDEX IF NOT EXISTS ix_settlements_obligation_status
   ON settlements(obligation_id,status,settlement_id);
 
+CREATE TRIGGER IF NOT EXISTS trg_compensation_obligation_created_at_immutable
+BEFORE UPDATE OF created_at ON compensation_obligations
+WHEN NEW.created_at<>OLD.created_at
+BEGIN
+  SELECT RAISE(ABORT,'CompensationObligation creation timestamp is immutable');
+END;
+
 -- The AgreementVersion principal is the current total Agreement ceiling, not a
 -- separate allowance per version. Existing obligations under every version
 -- consume the newest published Agreement total; supersession never deletes them.
