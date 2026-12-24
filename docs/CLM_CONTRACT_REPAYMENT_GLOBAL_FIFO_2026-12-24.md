@@ -17,7 +17,7 @@
 
 ## Implementation
 
-- Added `compensation_obligations.created_at` and the project/currency FIFO index.
+- Added `compensation_obligations.created_at` and the project/currency FIFO index. The creation timestamp is protected by a SQLite immutability trigger so later updates cannot reorder repayment priority.
 - Changed the SQLite persistence adapter to resolve the latest published Agreement principal and sum obligations across all AgreementVersions of that Agreement.
 - Added a SQLite insert trigger enforcing the same aggregate Agreement principal ceiling independently of the application adapter.
 - Changed repayment allocation ordering from Agreement ID/version order to global obligation creation order.
