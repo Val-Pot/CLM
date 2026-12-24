@@ -71,7 +71,7 @@ class SQLiteContractEconomicsRepository:
         return event
 
     def create_obligation(self, *, obligation_id, project_id, agreement_version_id,
-                          executor_participant_id, currency, principal):
+                          executor_participant_id, currency, principal, created_at=None):
         values = tuple(canonical_uuid_bytes(v) for v in (
             obligation_id, project_id, agreement_version_id, executor_participant_id
         ))
@@ -84,33 +84,48 @@ class SQLiteContractEconomicsRepository:
             raise _domain_error(exc) from exc
 
         policy_row = self._one(
-            """SELECT currency,principal FROM repayment_policies
-               WHERE agreement_version_id=?""",
-            (values[2],),
+            """SELECT p.currency,p.principal,v.agreement_id
+               FROM repayment_policies p
+               JOIN agreement_versions v ON v.agreement_version_id=p.agreement_version_id
+               JOIN agreements ag ON ag.agreement_id=v.agreement_id
+               WHERE p.agreement_version_id=? AND ag.project_id=?""",
+            (values[2], values[1]),
         )
         if policy_row is None:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion repayment principal is not configured")
         if policy_row[0] != currency:
             raise CommandError("DOMAIN_INVARIANT", "obligation currency must match AgreementVersion principal currency")
-        existing_rows = self._uow.execute(
-            """SELECT principal FROM compensation_obligations
-               WHERE agreement_version_id=? AND currency=?""",
-            (values[2], currency),
-        ).fetchall()
-        allocated_principal = sum(
-            (money(row[0]) for row in existing_rows), Decimal("0.00")
+        current_total_row = self._one(
+            """SELECT p.principal
+               FROM repayment_policies p
+               JOIN agreement_versions v ON v.agreement_version_id=p.agreement_version_id
+               WHERE v.agreement_id=? AND v.status IN ('PUBLISHED','SUPERSEDED')
+                 AND p.currency=?
+               ORDER BY v.version_no DESC LIMIT 1""",
+            (policy_row[2], currency),
         )
-        version_principal = money(policy_row[1])
-        if allocated_principal + obligation.principal > version_principal:
+        if current_total_row is None:
+            raise CommandError("DOMAIN_INVARIANT", "Agreement has no published principal ceiling")
+        existing_rows = self._uow.execute(
+            """SELECT o.principal
+               FROM compensation_obligations o
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               WHERE v.agreement_id=? AND o.project_id=? AND o.currency=?""",
+            (policy_row[2], values[1], currency),
+        ).fetchall()
+        allocated_principal = sum((money(row[0]) for row in existing_rows), Decimal("0.00"))
+        agreement_principal = money(current_total_row[0])
+        if allocated_principal + obligation.principal > agreement_principal:
             raise CommandError(
                 "DOMAIN_INVARIANT",
-                "aggregate obligation principal cannot exceed AgreementVersion principal",
+                "aggregate obligation principal cannot exceed the current total Agreement principal",
             )
+        created_at = created_at or "1970-01-01T00:00:00.000000Z"
         self._uow.execute(
             """INSERT INTO compensation_obligations
                (obligation_id,project_id,agreement_version_id,executor_participant_id,
-                currency,principal,paid) VALUES(?,?,?,?,?,?,?)""",
-            (*values, currency, str(obligation.principal), "0.00"),
+                currency,principal,paid,created_at) VALUES(?,?,?,?,?,?,?,?)""",
+            (*values, currency, str(obligation.principal), "0.00", created_at),
         )
         return obligation
 
@@ -140,7 +155,7 @@ class SQLiteContractEconomicsRepository:
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
                JOIN agreements a ON a.agreement_id=v.agreement_id
                WHERE o.project_id=? AND o.currency=?
-               ORDER BY a.agreement_id,v.version_no,o.obligation_id""",
+               ORDER BY o.created_at,o.obligation_id""",
             (event_row[0], event_row[1]),
         ).fetchall()
         current_index = next(

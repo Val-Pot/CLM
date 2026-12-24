@@ -1441,6 +1441,7 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
             agreement_version_id=record["agreement_version_id"],
             executor_participant_id=record["executor_participant_id"],
             currency=record["currency"], principal=record["principal"],
+            created_at=record.get("created_at"),
         )
 
     def add_obligation_source(self, record: Any) -> None:

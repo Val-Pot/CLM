@@ -1887,6 +1887,7 @@ CREATE TABLE IF NOT EXISTS compensation_obligations (
   currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
   principal TEXT NOT NULL CHECK(length(principal) BETWEEN 1 AND 40 AND CAST(principal AS NUMERIC)>0),
   paid TEXT NOT NULL DEFAULT '0.00' CHECK(length(paid) BETWEEN 1 AND 40 AND CAST(paid AS NUMERIC)>=0 AND CAST(paid AS NUMERIC)<=CAST(principal AS NUMERIC)),
+  created_at TEXT NOT NULL DEFAULT '1970-01-01T00:00:00.000000Z',
   PRIMARY KEY(obligation_id),
   UNIQUE(project_id,currency,obligation_id),
   FOREIGN KEY(project_id) REFERENCES projects(project_id),
@@ -2015,10 +2016,50 @@ CREATE INDEX IF NOT EXISTS ix_income_events_project_time
   ON project_income_events(project_id,occurred_at,income_event_id);
 CREATE INDEX IF NOT EXISTS ix_obligations_project_agreement
   ON compensation_obligations(project_id,agreement_version_id);
+CREATE INDEX IF NOT EXISTS ix_obligations_project_fifo
+  ON compensation_obligations(project_id,currency,created_at,obligation_id);
 CREATE INDEX IF NOT EXISTS ix_allocations_obligation
   ON repayment_allocations(obligation_id,allocation_id);
 CREATE INDEX IF NOT EXISTS ix_settlements_obligation_status
   ON settlements(obligation_id,status,settlement_id);
+
+-- The AgreementVersion principal is the current total Agreement ceiling, not a
+-- separate allowance per version. Existing obligations under every version
+-- consume the newest published Agreement total; supersession never deletes them.
+CREATE TRIGGER IF NOT EXISTS trg_compensation_obligation_agreement_principal_cap
+BEFORE INSERT ON compensation_obligations
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM repayment_policies p
+    WHERE p.agreement_version_id=NEW.agreement_version_id
+      AND p.currency=NEW.currency
+  ) THEN RAISE(ABORT,'CompensationObligation requires matching AgreementVersion principal terms') END;
+  SELECT CASE WHEN CAST(NEW.principal AS NUMERIC) +
+    COALESCE((
+      SELECT SUM(CAST(o.principal AS NUMERIC))
+      FROM compensation_obligations o
+      JOIN agreement_versions ov ON ov.agreement_version_id=o.agreement_version_id
+      WHERE ov.agreement_id=(
+        SELECT agreement_id FROM agreement_versions
+        WHERE agreement_version_id=NEW.agreement_version_id
+      )
+      AND o.project_id=NEW.project_id AND o.currency=NEW.currency
+    ),0) >
+    (
+      SELECT CAST(p.principal AS NUMERIC)
+      FROM repayment_policies p
+      JOIN agreement_versions v ON v.agreement_version_id=p.agreement_version_id
+      WHERE v.agreement_id=(
+        SELECT agreement_id FROM agreement_versions
+        WHERE agreement_version_id=NEW.agreement_version_id
+      )
+        AND v.status IN ('PUBLISHED','SUPERSEDED')
+        AND p.currency=NEW.currency
+      ORDER BY v.version_no DESC
+      LIMIT 1
+    )
+    THEN RAISE(ABORT,'aggregate obligation principal exceeds current Agreement principal') END;
+END;
 
 -- A repayment allocation must fit the unreserved outstanding principal.
 CREATE TRIGGER IF NOT EXISTS trg_repayment_allocation_principal_cap

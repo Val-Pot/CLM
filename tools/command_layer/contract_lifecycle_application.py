@@ -729,8 +729,8 @@ class RecognizeContractWork:
 
 
 class CreateCompensationObligation:
-    def __init__(self):
-        pass
+    def __init__(self, clock):
+        self.clock = clock
 
     def __call__(self, context, payload):
         required = {"agreement_id", "agreement_version_id", "obligation_id",
@@ -774,6 +774,7 @@ class CreateCompensationObligation:
             "id": obligation_id, "project_id": context.project_id,
             "agreement_version_id": version_id, "executor_participant_id": executor_id,
             "currency": policy[0], "principal": money(principal),
+            "created_at": self.clock(),
         })
         for input_id in source_ids:
             repositories.compensation.add_obligation_source({
@@ -1592,7 +1593,7 @@ def build_contract_lifecycle_application(
         CommandDefinition(CONSULTANT_REVOKE, CONSULTANT_REVOKE, _agreement_lock, RevokeContractWorkConsultant(clock)),
         CommandDefinition(WORK_ACCEPT, WORK_ACCEPT, _agreement_lock, accept),
         CommandDefinition(WORK_RECOGNIZE, WORK_RECOGNIZE, _agreement_lock, recognize),
-        CommandDefinition(OBLIGATION_CREATE, OBLIGATION_CREATE, _version_lock, CreateCompensationObligation()),
+        CommandDefinition(OBLIGATION_CREATE, OBLIGATION_CREATE, _version_lock, CreateCompensationObligation(clock)),
         CommandDefinition(INCOME_RECORD, INCOME_RECORD, _project_lock, RecordProjectIncome(clock)),
         CommandDefinition(REPAYMENT_ALLOCATE, REPAYMENT_ALLOCATE, _agreement_lock, AllocateRepaymentAndCreateSettlement()),
         CommandDefinition(SETTLEMENT_CONFIRM, SETTLEMENT_CONFIRM, _agreement_lock, ConfirmContractSettlement(clock)),
