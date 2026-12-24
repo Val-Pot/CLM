@@ -36,6 +36,13 @@ The contract repayment records are part of the canonical CLM SQLite model, not a
 
 Amounts remain canonical decimal TEXT. Domain/application code continues exact Decimal arithmetic; SQLite checks basic bounds and relational invariants. All command mutations remain inside the existing Core Unit of Work. SQLite is the only target in this block. No MySQL DDL, migration or test is changed.
 
+## Agreement-wide principal and repayment order
+
+The principal recorded on the latest published AgreementVersion is the **current total ceiling for the Agreement**, not an additional allowance. Obligations already created under predecessor versions remain intact and continue to count against that ceiling. New obligations under any eligible version are accepted only when the sum of all obligations across the Agreement, including superseded versions, remains within the latest published total. An amendment therefore replaces the total ceiling; it does not stack a second principal on top of the previous total.
+
+Repayment uses strict project-wide FIFO within each currency. Each CompensationObligation stores its creation timestamp; income allocations must cover the oldest obligation first, including obligations belonging to other Agreements and superseded AgreementVersions. A later Agreement cannot receive an allocation while an older obligation has unreserved outstanding principal. The stable tie-breaker for equal timestamps is the obligation identifier.
+
+
 ## Verification target
 
 - Canonical schema applies with foreign keys enabled.

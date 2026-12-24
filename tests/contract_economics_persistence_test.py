@@ -28,6 +28,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.obligation = uid(6)
         self.now = "2026-12-20T09:00:00.000000Z"
         workspace, founder_pp, agreement = uid(7), uid(8), uid(9)
+        self.agreement = agreement
         self.db.execute("INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
                         (workspace, "Economics tests", "ACTIVE", self.now))
         self.db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
@@ -335,9 +336,30 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             agreement_version_id=self.version, executor_participant_id=self.executor,
             currency="TST", principal="300.00", created_at="2026-12-22T12:00:00.000000Z",
         ))
+        other_agreement, other_version = uid(162), uid(163)
+        self.db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'ACTIVE',?,?)""",
+            (other_agreement, self.project, "SERVICE", self.now, self.founder_user),
+        )
+        self.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+                raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'PUBLISHED','2026-12-20',NULL,'other','{}',?,?)""",
+            (other_version, other_agreement, self.now, self.founder_user),
+        )
+        self.db.execute(
+            """INSERT INTO repayment_policies
+               (agreement_version_id,currency,principal,configured_by_user_id,configured_at)
+               VALUES(?,'TST','700.00',?,?)""",
+            (other_version, self.founder_user, self.now),
+        )
+        self.db.commit()
         self.run_uow(lambda r: r.create_obligation(
             obligation_id=second_obligation, project_id=self.project,
-            agreement_version_id=self.version, executor_participant_id=self.executor,
+            agreement_version_id=other_version, executor_participant_id=self.executor,
             currency="TST", principal="700.00", created_at="2026-12-21T12:00:00.000000Z",
         ))
         events = [uid(154), uid(158), uid(160), uid(161)]
@@ -366,7 +388,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             obligation_id=self.obligation,
         ))
         self.assertEqual(sum(oldest_parts), Decimal("700.00"))
-        self.assertEqual(newest.amount, Decimal("150.00"))
+        self.assertEqual(newest.amount, Decimal("250.00"))
 
     def test_income_event_keeps_the_rate_snapshot_after_project_policy_change(self):
         self.run_uow(lambda r: r.create_obligation(
