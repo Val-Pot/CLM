@@ -287,6 +287,58 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         ).fetchone()[0], 0)
         self.assertEqual(self.run_uow(lambda r: r.get_balance(self.obligation))["paid"], Decimal("0.00"))
 
+    def test_founder_cancellation_releases_pending_reservation_and_is_auditable(self):
+        self._create_obligation_and_income()
+        allocation_id, settlement_id = uid(180), uid(181)
+        def create(r):
+            r.allocate_income_event(
+                allocation_id=allocation_id, event_id=uid(120),
+                obligation_id=self.obligation,
+            )
+            r.create_settlement(settlement_id=settlement_id, allocation_id=allocation_id)
+        self.run_uow(create)
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO settlement_cancellations
+                   (settlement_id,cancelled_by_user_id,cancelled_at,reason)
+                   VALUES(?,?,?,?)""",
+                (settlement_id, self.executor_user, self.now, "not Founder"),
+            )
+        self.db.rollback()
+
+        self.run_uow(lambda r: r.settlements.cancel_settlement(
+            settlement_id, self.founder_user, self.now, "Reservation withdrawn",
+        ))
+        status = self.db.execute(
+            "SELECT status FROM settlements WHERE settlement_id=?", (settlement_id,),
+        ).fetchone()[0]
+        self.assertEqual(status, "CANCELLED")
+        audit = self.db.execute(
+            """SELECT cancelled_by_user_id,cancelled_at,reason
+               FROM settlement_cancellations WHERE settlement_id=?""",
+            (settlement_id,),
+        ).fetchone()
+        self.assertEqual(audit, (self.founder_user, self.now, "Reservation withdrawn"))
+
+        next_event = uid(182)
+        self.run_uow(lambda r: r.record_income_event(
+            event_id=next_event, project_id=self.project, currency="TST",
+            income_amount="600.00", eligible_expenses="100.00",
+            occurred_at=self.now, source_reference="AFTER-CANCEL",
+            actor_user_id=self.founder_user,
+        ))
+        allocation = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(183), event_id=next_event,
+            obligation_id=self.obligation,
+        ))
+        self.assertEqual(allocation.amount, Decimal("250.00"))
+
+        with self.assertRaises(CommandError):
+            self.run_uow(lambda r: r.settlements.cancel_settlement(
+                settlement_id, self.founder_user, self.now, "second cancellation",
+            ))
+
     def test_confirmation_records_are_append_only(self):
         self._create_obligation_and_income()
         allocation_id, settlement_id = uid(128), uid(129)
