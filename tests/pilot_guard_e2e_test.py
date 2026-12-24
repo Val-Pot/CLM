@@ -17,6 +17,7 @@ from tools.command_layer.query import QueryAccessFacts
 from tools.command_layer.sqlite_adapters import (
     SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory,
 )
+from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
 uid, NOW = base.uid, base.NOW
 
@@ -56,6 +57,7 @@ class PilotPathE2ETest(unittest.TestCase):
             **adapters,
         )
         self.input_app = build_contribution_input_application(
+            repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
             query_access_resolver=lambda actor, project, permission: QueryAccessFacts(
                 True, True, actor.actor_user_id, project, True),
             audit_event_id_factory=iter(uid(5000 + i) for i in range(20)).__next__,
