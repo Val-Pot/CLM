@@ -1887,6 +1887,7 @@ CREATE TABLE IF NOT EXISTS compensation_obligations (
   currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
   principal TEXT NOT NULL CHECK(length(principal) BETWEEN 1 AND 40 AND CAST(principal AS NUMERIC)>0),
   paid TEXT NOT NULL DEFAULT '0.00' CHECK(length(paid) BETWEEN 1 AND 40 AND CAST(paid AS NUMERIC)>=0 AND CAST(paid AS NUMERIC)<=CAST(principal AS NUMERIC)),
+  created_at TEXT NOT NULL DEFAULT '1970-01-01T00:00:00.000000Z',
   PRIMARY KEY(obligation_id),
   UNIQUE(project_id,currency,obligation_id),
   FOREIGN KEY(project_id) REFERENCES projects(project_id),
@@ -1964,7 +1965,7 @@ CREATE TABLE IF NOT EXISTS settlements (
   obligation_id BLOB NOT NULL CHECK(typeof(obligation_id)='blob' AND length(obligation_id)=16),
   currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
   amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
-  status TEXT NOT NULL CHECK(status IN ('PENDING','PAID')),
+  status TEXT NOT NULL CHECK(status IN ('PENDING','PAID','CANCELLED')),
   PRIMARY KEY(settlement_id),
   FOREIGN KEY(allocation_id,obligation_id,currency)
     REFERENCES repayment_allocations(allocation_id,obligation_id,currency)
@@ -1978,6 +1979,16 @@ CREATE TABLE IF NOT EXISTS settlement_confirmations (
   PRIMARY KEY(settlement_id,party_role),
   FOREIGN KEY(settlement_id) REFERENCES settlements(settlement_id),
   FOREIGN KEY(confirmed_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS settlement_cancellations (
+  settlement_id BLOB NOT NULL CHECK(typeof(settlement_id)='blob' AND length(settlement_id)=16),
+  cancelled_by_user_id BLOB NOT NULL CHECK(typeof(cancelled_by_user_id)='blob' AND length(cancelled_by_user_id)=16),
+  cancelled_at TEXT NOT NULL CHECK(length(cancelled_at)=27),
+  reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 2000),
+  PRIMARY KEY(settlement_id),
+  FOREIGN KEY(settlement_id) REFERENCES settlements(settlement_id),
+  FOREIGN KEY(cancelled_by_user_id) REFERENCES users(user_id)
 );
 
 CREATE TABLE IF NOT EXISTS agreement_version_confirmations (
@@ -2015,10 +2026,57 @@ CREATE INDEX IF NOT EXISTS ix_income_events_project_time
   ON project_income_events(project_id,occurred_at,income_event_id);
 CREATE INDEX IF NOT EXISTS ix_obligations_project_agreement
   ON compensation_obligations(project_id,agreement_version_id);
+CREATE INDEX IF NOT EXISTS ix_obligations_project_fifo
+  ON compensation_obligations(project_id,currency,created_at,obligation_id);
 CREATE INDEX IF NOT EXISTS ix_allocations_obligation
   ON repayment_allocations(obligation_id,allocation_id);
 CREATE INDEX IF NOT EXISTS ix_settlements_obligation_status
   ON settlements(obligation_id,status,settlement_id);
+
+CREATE TRIGGER IF NOT EXISTS trg_compensation_obligation_created_at_immutable
+BEFORE UPDATE OF created_at ON compensation_obligations
+WHEN NEW.created_at<>OLD.created_at
+BEGIN
+  SELECT RAISE(ABORT,'CompensationObligation creation timestamp is immutable');
+END;
+
+-- The AgreementVersion principal is the current total Agreement ceiling, not a
+-- separate allowance per version. Existing obligations under every version
+-- consume the newest published Agreement total; supersession never deletes them.
+CREATE TRIGGER IF NOT EXISTS trg_compensation_obligation_agreement_principal_cap
+BEFORE INSERT ON compensation_obligations
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM repayment_policies p
+    WHERE p.agreement_version_id=NEW.agreement_version_id
+      AND p.currency=NEW.currency
+  ) THEN RAISE(ABORT,'CompensationObligation requires matching AgreementVersion principal terms') END;
+  SELECT CASE WHEN CAST(NEW.principal AS NUMERIC) +
+    COALESCE((
+      SELECT SUM(CAST(o.principal AS NUMERIC))
+      FROM compensation_obligations o
+      JOIN agreement_versions ov ON ov.agreement_version_id=o.agreement_version_id
+      WHERE ov.agreement_id=(
+        SELECT agreement_id FROM agreement_versions
+        WHERE agreement_version_id=NEW.agreement_version_id
+      )
+      AND o.project_id=NEW.project_id AND o.currency=NEW.currency
+    ),0) >
+    (
+      SELECT CAST(p.principal AS NUMERIC)
+      FROM repayment_policies p
+      JOIN agreement_versions v ON v.agreement_version_id=p.agreement_version_id
+      WHERE v.agreement_id=(
+        SELECT agreement_id FROM agreement_versions
+        WHERE agreement_version_id=NEW.agreement_version_id
+      )
+        AND v.status IN ('PUBLISHED','SUPERSEDED')
+        AND p.currency=NEW.currency
+      ORDER BY v.version_no DESC
+      LIMIT 1
+    )
+    THEN RAISE(ABORT,'aggregate obligation principal exceeds current Agreement principal') END;
+END;
 
 -- A repayment allocation must fit the unreserved outstanding principal.
 CREATE TRIGGER IF NOT EXISTS trg_repayment_allocation_principal_cap
@@ -2062,7 +2120,9 @@ BEGIN
       JOIN project_participants pp
         ON pp.project_id=ag.project_id
        AND pp.project_participant_id=ap.project_participant_id
+        AND pp.status='ACTIVE' AND pp.left_at IS NULL
      WHERE s.settlement_id=NEW.settlement_id
+       AND s.status='PENDING'
        AND ap.party_role=NEW.party_role
        AND pp.user_id=NEW.confirmed_by_user_id
   ) THEN RAISE(ABORT,'settlement confirmation actor is not the matching agreement party') END;
@@ -2070,7 +2130,7 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS trg_settlement_paid_requires_bilateral_confirmation
 BEFORE UPDATE OF status ON settlements
-WHEN NEW.status='PAID' AND OLD.status<>'PAID'
+WHEN NEW.status='PAID' AND OLD.status='PENDING'
 BEGIN
   SELECT CASE WHEN (
     SELECT COUNT(*) FROM settlement_confirmations c
@@ -2078,6 +2138,42 @@ BEGIN
        AND c.party_role IN ('FOUNDER','EXECUTOR')
   )<>2 THEN RAISE(ABORT,'settlement requires both party confirmations') END;
 END;
+
+CREATE TRIGGER IF NOT EXISTS trg_settlement_cancel_requires_founder
+BEFORE INSERT ON settlement_cancellations
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM settlements s
+      JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
+      JOIN agreement_versions av ON av.agreement_version_id=o.agreement_version_id
+      JOIN agreement_parties ap ON ap.agreement_id=av.agreement_id AND ap.party_role='FOUNDER'
+      JOIN project_participants pp ON pp.project_id=o.project_id
+        AND pp.project_participant_id=ap.project_participant_id
+     WHERE s.settlement_id=NEW.settlement_id
+       AND s.status='PENDING' AND pp.user_id=NEW.cancelled_by_user_id
+  ) THEN RAISE(ABORT,'only the matching Founder may cancel a pending settlement') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_settlement_status_one_way
+BEFORE UPDATE OF status ON settlements
+WHEN NOT (OLD.status='PENDING' AND NEW.status IN ('PAID','CANCELLED'))
+BEGIN SELECT RAISE(ABORT,'settlement terminal status is immutable'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_settlement_cancel_requires_record
+BEFORE UPDATE OF status ON settlements
+WHEN NEW.status='CANCELLED'
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM settlement_cancellations c WHERE c.settlement_id=NEW.settlement_id
+  ) THEN RAISE(ABORT,'cancelled settlement requires an audit record') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_settlement_cancellations_no_update
+BEFORE UPDATE ON settlement_cancellations
+BEGIN SELECT RAISE(ABORT,'settlement cancellation records are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_settlement_cancellations_no_delete
+BEFORE DELETE ON settlement_cancellations
+BEGIN SELECT RAISE(ABORT,'settlement cancellation records are append-only'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_income_events_no_update
 BEFORE UPDATE ON project_income_events BEGIN

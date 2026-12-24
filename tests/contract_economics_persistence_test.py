@@ -28,6 +28,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.obligation = uid(6)
         self.now = "2026-12-20T09:00:00.000000Z"
         workspace, founder_pp, agreement = uid(7), uid(8), uid(9)
+        self.agreement = agreement
         self.db.execute("INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
                         (workspace, "Economics tests", "ACTIVE", self.now))
         self.db.execute("INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
@@ -286,6 +287,60 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         ).fetchone()[0], 0)
         self.assertEqual(self.run_uow(lambda r: r.get_balance(self.obligation))["paid"], Decimal("0.00"))
 
+    def test_founder_cancellation_releases_pending_reservation_and_is_auditable(self):
+        self._create_obligation_and_income()
+        allocation_id, settlement_id = uid(180), uid(181)
+        def create(r):
+            r.allocate_income_event(
+                allocation_id=allocation_id, event_id=uid(120),
+                obligation_id=self.obligation,
+            )
+            r.create_settlement(settlement_id=settlement_id, allocation_id=allocation_id)
+        self.run_uow(create)
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO settlement_cancellations
+                   (settlement_id,cancelled_by_user_id,cancelled_at,reason)
+                   VALUES(?,?,?,?)""",
+                (settlement_id, self.executor_user, self.now, "not Founder"),
+            )
+        self.db.rollback()
+
+        self.run_uow(lambda r: r.cancel_settlement(
+            settlement_id=settlement_id, actor_user_id=self.founder_user,
+            cancelled_at=self.now, reason="Reservation withdrawn",
+        ))
+        status = self.db.execute(
+            "SELECT status FROM settlements WHERE settlement_id=?", (settlement_id,),
+        ).fetchone()[0]
+        self.assertEqual(status, "CANCELLED")
+        audit = self.db.execute(
+            """SELECT cancelled_by_user_id,cancelled_at,reason
+               FROM settlement_cancellations WHERE settlement_id=?""",
+            (settlement_id,),
+        ).fetchone()
+        self.assertEqual(audit, (self.founder_user, self.now, "Reservation withdrawn"))
+
+        next_event = uid(182)
+        self.run_uow(lambda r: r.record_income_event(
+            event_id=next_event, project_id=self.project, currency="TST",
+            income_amount="600.00", eligible_expenses="100.00",
+            occurred_at=self.now, source_reference="AFTER-CANCEL",
+            actor_user_id=self.founder_user,
+        ))
+        allocation = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(183), event_id=next_event,
+            obligation_id=self.obligation,
+        ))
+        self.assertEqual(allocation.amount, Decimal("250.00"))
+
+        with self.assertRaises(CommandError):
+            self.run_uow(lambda r: r.cancel_settlement(
+                settlement_id=settlement_id, actor_user_id=self.founder_user,
+                cancelled_at=self.now, reason="second cancellation",
+            ))
+
     def test_confirmation_records_are_append_only(self):
         self._create_obligation_and_income()
         allocation_id, settlement_id = uid(128), uid(129)
@@ -333,41 +388,61 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.run_uow(lambda r: r.create_obligation(
             obligation_id=self.obligation, project_id=self.project,
             agreement_version_id=self.version, executor_participant_id=self.executor,
-            currency="TST", principal="300.00",
+            currency="TST", principal="300.00", created_at="2026-12-22T12:00:00.000000Z",
         ))
+        other_agreement, other_version = uid(162), uid(163)
+        self.db.execute(
+            """INSERT INTO agreements
+               (agreement_id,project_id,agreement_type,status,created_at,created_by_user_id)
+               VALUES(?,?,?,'ACTIVE',?,?)""",
+            (other_agreement, self.project, "SERVICE", self.now, self.founder_user),
+        )
+        self.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+                raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,1,'PUBLISHED','2026-12-20',NULL,'other','{}',?,?)""",
+            (other_version, other_agreement, self.now, self.founder_user),
+        )
+        self.db.execute(
+            """INSERT INTO repayment_policies
+               (agreement_version_id,currency,principal,configured_by_user_id,configured_at)
+               VALUES(?,'TST','700.00',?,?)""",
+            (other_version, self.founder_user, self.now),
+        )
+        self.db.commit()
         self.run_uow(lambda r: r.create_obligation(
             obligation_id=second_obligation, project_id=self.project,
-            agreement_version_id=self.version, executor_participant_id=self.executor,
-            currency="TST", principal="700.00",
+            agreement_version_id=other_version, executor_participant_id=self.executor,
+            currency="TST", principal="700.00", created_at="2026-12-21T12:00:00.000000Z",
         ))
-        first_event, second_event = uid(154), uid(158)
-        for event_id, source in ((first_event, "ORDERED-ALLOCATIONS-1"),
-                                 (second_event, "ORDERED-ALLOCATIONS-2")):
-            self.run_uow(lambda r, e=event_id, s=source: r.record_income_event(
+        events = [uid(154), uid(158), uid(160), uid(161)]
+        for index, event_id in enumerate(events):
+            self.run_uow(lambda r, e=event_id, i=index: r.record_income_event(
                 event_id=e, project_id=self.project, currency="TST",
                 income_amount="600.00", eligible_expenses="100.00",
-                occurred_at=self.now, source_reference=s,
+                occurred_at=self.now, source_reference=f"ORDERED-ALLOCATIONS-{i+1}",
                 actor_user_id=self.founder_user,
             ))
         with self.assertRaises(CommandError):
             self.run_uow(lambda r: r.allocate_income_event(
-                allocation_id=uid(155), event_id=first_event,
+                allocation_id=uid(155), event_id=events[0],
+                obligation_id=self.obligation,
+            ))
+        oldest_parts = []
+        for index, amount in enumerate(("250.00", "250.00", "200.00")):
+            allocation = self.run_uow(lambda r, i=index: r.allocate_income_event(
+                allocation_id=uid(156+i), event_id=events[i],
                 obligation_id=second_obligation,
             ))
-        first_part = self.run_uow(lambda r: r.allocate_income_event(
-            allocation_id=uid(156), event_id=first_event,
+            oldest_parts.append(allocation.amount)
+            self.assertEqual(allocation.amount, Decimal(amount))
+        newest = self.run_uow(lambda r: r.allocate_income_event(
+            allocation_id=uid(164), event_id=events[3],
             obligation_id=self.obligation,
         ))
-        first_remainder = self.run_uow(lambda r: r.allocate_income_event(
-            allocation_id=uid(159), event_id=second_event,
-            obligation_id=self.obligation,
-        ))
-        second = self.run_uow(lambda r: r.allocate_income_event(
-            allocation_id=uid(157), event_id=second_event,
-            obligation_id=second_obligation,
-        ))
-        self.assertEqual(first_part.amount + first_remainder.amount, Decimal("300.00"))
-        self.assertEqual(second.amount, Decimal("200.00"))
+        self.assertEqual(sum(oldest_parts), Decimal("700.00"))
+        self.assertEqual(newest.amount, Decimal("250.00"))
 
     def test_income_event_keeps_the_rate_snapshot_after_project_policy_change(self):
         self.run_uow(lambda r: r.create_obligation(
@@ -399,6 +474,71 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             (event_id,),
         ).fetchone()
         self.assertEqual(snapshot, (1, "0.50"))
+
+
+    def test_obligation_creation_timestamp_is_immutable_for_fifo_order(self):
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=self.obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="1000.00", created_at=self.now,
+        ))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "UPDATE compensation_obligations SET created_at=? WHERE obligation_id=?",
+                ("2026-12-21T09:00:00.000000Z", self.obligation),
+            )
+        self.db.rollback()
+        self.assertEqual(self.db.execute(
+            "SELECT created_at FROM compensation_obligations WHERE obligation_id=?",
+            (self.obligation,),
+        ).fetchone()[0], self.now)
+
+    def test_amendment_sets_new_agreement_total_and_preserves_old_obligations(self):
+        amended_version = uid(170)
+        self.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+                raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id)
+               VALUES(?,?,2,'PUBLISHED','2026-12-22',NULL,'amended','{}',?,?)""",
+            (amended_version, self.agreement, self.now, self.founder_user),
+        )
+        self.db.execute(
+            """UPDATE agreement_versions SET status='SUPERSEDED'
+               WHERE agreement_version_id=?""", (self.version,),
+        )
+        self.db.execute(
+            """INSERT INTO repayment_policies
+               (agreement_version_id,currency,principal,configured_by_user_id,configured_at)
+               VALUES(?,'TST','1200.00',?,?)""",
+            (amended_version, self.founder_user, self.now),
+        )
+        self.db.commit()
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=self.obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="700.00",
+        ))
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=uid(171), project_id=self.project,
+            agreement_version_id=amended_version, executor_participant_id=self.executor,
+            currency="TST", principal="500.00",
+        ))
+        with self.assertRaises(CommandError):
+            self.run_uow(lambda r: r.create_obligation(
+                obligation_id=uid(172), project_id=self.project,
+                agreement_version_id=amended_version, executor_participant_id=self.executor,
+                currency="TST", principal="0.01",
+            ))
+        self.assertEqual(self.db.execute(
+            """SELECT SUM(CAST(o.principal AS NUMERIC))
+               FROM compensation_obligations o
+               JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+               WHERE v.agreement_id=?""", (self.agreement,),
+        ).fetchone()[0], 1200.0)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM compensation_obligations WHERE agreement_version_id=?",
+            (self.version,),
+        ).fetchone()[0], 1)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

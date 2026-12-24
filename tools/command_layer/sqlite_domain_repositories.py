@@ -1441,6 +1441,7 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
             agreement_version_id=record["agreement_version_id"],
             executor_participant_id=record["executor_participant_id"],
             currency=record["currency"], principal=record["principal"],
+            created_at=record.get("created_at"),
         )
 
     def add_obligation_source(self, record: Any) -> None:
@@ -1924,6 +1925,13 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
             settlement_id=record["id"], allocation_id=record["allocation_id"],
         )
 
+    def cancel_settlement(self, settlement_id: bytes, actor_user_id: bytes,
+                          cancelled_at: str, reason: str) -> Any:
+        return self._economics.cancel_settlement(
+            settlement_id=settlement_id, actor_user_id=actor_user_id,
+            cancelled_at=cancelled_at, reason=reason,
+        )
+
     def confirm_settlement(self, settlement_id: bytes, party_participant_id: bytes,
                            actor_user_id: bytes, confirmed_at: str) -> Any:
         row = self._one(
@@ -1990,7 +1998,7 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
                JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
                JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
                JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
-               WHERE o.project_id=? AND v.agreement_id=? AND s.status<>'PAID'""",
+               WHERE o.project_id=? AND v.agreement_id=? AND s.status='PENDING'""",
             (project_id, agreement_id),
         )
         return int(row[0])
@@ -2003,7 +2011,7 @@ class SQLiteSettlementRepository(_WriteBase, SettlementRepository):
                JOIN agreements ag ON ag.agreement_id=v.agreement_id AND ag.project_id=o.project_id
                LEFT JOIN settlements s ON s.allocation_id=a.allocation_id
                WHERE o.project_id=? AND v.agreement_id=?
-                 AND (s.settlement_id IS NULL OR s.status<>'PAID')""",
+                 AND (s.settlement_id IS NULL OR s.status='PENDING')""",
             (project_id, agreement_id),
         )
         return int(row[0])

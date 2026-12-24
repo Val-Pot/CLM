@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "db" / "sqlite" / "schema.sql"
-EXPECTED_TABLE_COUNT = 98
+EXPECTED_TABLE_COUNT = 99
 
 APPEND_ONLY_TABLES = {
     "compensation_scope_terms",
@@ -28,6 +28,7 @@ APPEND_ONLY_TABLES = {
     "project_work_group_membership_events",
     "project_participation_type_membership_events",
     "labor_accrual_sources",
+    "settlement_cancellations",
 }
 
 
@@ -104,8 +105,8 @@ class SQLiteCoreIntegrityAuditTests(unittest.TestCase):
         for table in sorted(APPEND_ONLY_TABLES):
             self.assertIn(table, self.tables, table)
             table_triggers = [
-                sql for sql in trigger_sql.values()
-                if f" ON {table.upper()} " in sql
+                " ".join(sql.split()) for sql in trigger_sql.values()
+                if f" ON {table.upper()} " in " ".join(sql.split())
             ]
             update_guard = any("BEFORE UPDATE" in sql and "RAISE(ABORT" in sql for sql in table_triggers)
             delete_guard = any("BEFORE DELETE" in sql and "RAISE(ABORT" in sql for sql in table_triggers)
