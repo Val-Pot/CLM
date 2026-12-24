@@ -257,6 +257,26 @@ class SQLiteContractEconomicsRepository:
         )
         return settlement
 
+    def cancel_settlement(self, *, settlement_id, actor_user_id, cancelled_at, reason):
+        settlement_id = canonical_uuid_bytes(settlement_id)
+        actor_user_id = canonical_uuid_bytes(actor_user_id)
+        row = self._one("SELECT status FROM settlements WHERE settlement_id=?", (settlement_id,))
+        if row is None:
+            raise CommandError("NOT_FOUND", "settlement was not found")
+        if row[0] != "PENDING":
+            raise CommandError("DOMAIN_INVARIANT", "only a pending settlement may be cancelled")
+        self._uow.execute(
+            """INSERT INTO settlement_cancellations
+               (settlement_id,cancelled_by_user_id,cancelled_at,reason)
+               VALUES(?,?,?,?)""",
+            (settlement_id, actor_user_id, cancelled_at, reason),
+        )
+        self._uow.execute(
+            "UPDATE settlements SET status='CANCELLED' WHERE settlement_id=?",
+            (settlement_id,),
+        )
+        return {"status": "CANCELLED", "settlement_id": settlement_id}
+
     def confirm_settlement(self, *, settlement_id, party_role, actor_user_id, confirmed_at):
         settlement_id = canonical_uuid_bytes(settlement_id)
         actor_user_id = canonical_uuid_bytes(actor_user_id)
