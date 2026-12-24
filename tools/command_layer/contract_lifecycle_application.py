@@ -49,6 +49,7 @@ OBLIGATION_CREATE = "compensation_obligation.create"
 INCOME_RECORD = "project_income.record"
 REPAYMENT_ALLOCATE = "repayment.allocate_and_settle"
 SETTLEMENT_CONFIRM = "settlement.confirm"
+SETTLEMENT_CANCEL = "settlement.cancel"
 AGREEMENT_CLOSE = "agreement.close"
 REVIEWER_ASSIGN = "contract.work.reviewer.assign"
 REVIEWER_REVOKE = "contract.work.reviewer.revoke"
@@ -876,6 +877,33 @@ class ConfirmContractSettlement:
 
 
 
+class CancelContractSettlement:
+    def __init__(self, clock):
+        self.clock = clock
+
+    def __call__(self, context, payload):
+        required = {"agreement_id", "settlement_id", "reason"}
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST", "invalid Settlement cancellation payload")
+        agreement_id = _id(payload, "agreement_id")
+        settlement_id = _id(payload, "settlement_id")
+        reason = _text(payload["reason"], "reason", 2000)
+        repositories = context.repositories
+        row = repositories.settlements.get_settlement_in_project(context.project_id, settlement_id)
+        if row is None:
+            raise CommandError("NOT_FOUND", "Settlement was not found in this Project")
+        version = repositories.agreements.get_agreement_version_parent(context.project_id, row[5])
+        if version is None or version[0] != agreement_id:
+            raise CommandError("DOMAIN_INVARIANT", "Settlement does not belong to this Agreement")
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may cancel a pending Settlement")
+        repositories.settlements.cancel_settlement(
+            settlement_id, context.actor.actor_user_id, self.clock(), reason,
+        )
+        return ContractMutation(SETTLEMENT_CANCEL, "SETTLEMENT", settlement_id, agreement_id)
+
+
 class CloseContractAgreement:
     def __call__(self, context, payload):
         if not isinstance(payload, Mapping) or set(payload) != {"agreement_id"}:
@@ -1597,6 +1625,7 @@ def build_contract_lifecycle_application(
         CommandDefinition(INCOME_RECORD, INCOME_RECORD, _project_lock, RecordProjectIncome(clock)),
         CommandDefinition(REPAYMENT_ALLOCATE, REPAYMENT_ALLOCATE, _agreement_lock, AllocateRepaymentAndCreateSettlement()),
         CommandDefinition(SETTLEMENT_CONFIRM, SETTLEMENT_CONFIRM, _agreement_lock, ConfirmContractSettlement(clock)),
+        CommandDefinition(SETTLEMENT_CANCEL, SETTLEMENT_CONFIRM, _agreement_lock, CancelContractSettlement(clock)),
         CommandDefinition(AGREEMENT_CLOSE, AGREEMENT_CLOSE, _agreement_lock, CloseContractAgreement()),
         CommandDefinition(ONBOARDING_CASE_CREATE, AGREEMENT_CREATE, _project_lock, CreateOnboardingCase(id_factory=id_factory, clock=clock)),
         CommandDefinition(ONBOARDING_CANDIDATE_LINK, AGREEMENT_EDIT_DRAFT, _project_lock, LinkCandidateUser(clock=clock, id_factory=id_factory)),
