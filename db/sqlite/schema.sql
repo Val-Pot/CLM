@@ -2114,6 +2114,7 @@ BEGIN
         ON pp.project_id=ag.project_id
        AND pp.project_participant_id=ap.project_participant_id
      WHERE s.settlement_id=NEW.settlement_id
+       AND s.status='PENDING'
        AND ap.party_role=NEW.party_role
        AND pp.user_id=NEW.confirmed_by_user_id
   ) THEN RAISE(ABORT,'settlement confirmation actor is not the matching agreement party') END;
