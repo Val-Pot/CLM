@@ -476,6 +476,23 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.assertEqual(snapshot, (1, "0.50"))
 
 
+    def test_obligation_creation_timestamp_is_immutable_for_fifo_order(self):
+        self.run_uow(lambda r: r.create_obligation(
+            obligation_id=self.obligation, project_id=self.project,
+            agreement_version_id=self.version, executor_participant_id=self.executor,
+            currency="TST", principal="1000.00", created_at=self.now,
+        ))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "UPDATE compensation_obligations SET created_at=? WHERE obligation_id=?",
+                ("2026-12-21T09:00:00.000000Z", self.obligation),
+            )
+        self.db.rollback()
+        self.assertEqual(self.db.execute(
+            "SELECT created_at FROM compensation_obligations WHERE obligation_id=?",
+            (self.obligation,),
+        ).fetchone()[0], self.now)
+
     def test_amendment_sets_new_agreement_total_and_preserves_old_obligations(self):
         amended_version = uid(170)
         self.db.execute(
