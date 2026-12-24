@@ -11,8 +11,8 @@ tables = {
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
     )
 }
-if len(tables) != 98:
-    raise SystemExit(f"expected 98 SQLite tables including the 10 labor-compensation lifecycle tables, 5 group/type/source-evidence tables, and the immutable compensation participant-share snapshot table, onboarding Candidate, Case, event and handoff tables, external identity mappings, ContributionInput rule assignment, ProjectDecision response/idempotency, canonical contract-economics, project repayment policy snapshots, contract-work Reviewer and Consultant assignment tables, got {len(tables)}")
+if len(tables) != 99:
+    raise SystemExit(f"expected 99 SQLite tables including settlement cancellation audit, 10 labor-compensation lifecycle tables, 5 group/type/source-evidence tables, and the immutable compensation participant-share snapshot table, onboarding Candidate, Case, event and handoff tables, external identity mappings, ContributionInput rule assignment, ProjectDecision response/idempotency, canonical contract-economics, project repayment policy snapshots, contract-work Reviewer and Consultant assignment tables, got {len(tables)}")
 
 def columns(table):
     return {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
