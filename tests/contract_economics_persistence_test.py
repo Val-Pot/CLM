@@ -384,7 +384,7 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             oldest_parts.append(allocation.amount)
             self.assertEqual(allocation.amount, Decimal(amount))
         newest = self.run_uow(lambda r: r.allocate_income_event(
-            allocation_id=uid(157), event_id=events[3],
+            allocation_id=uid(164), event_id=events[3],
             obligation_id=self.obligation,
         ))
         self.assertEqual(sum(oldest_parts), Decimal("700.00"))
