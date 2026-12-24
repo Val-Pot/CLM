@@ -293,6 +293,10 @@ class SQLiteContractEconomicsRepository:
             raise CommandError("NOT_FOUND", "settlement was not found")
         if row[3] == "PAID":
             return {"status": "PAID", "settlement_id": settlement_id}
+        if row[3] == "CANCELLED":
+            raise CommandError("DOMAIN_INVARIANT", "cancelled settlements cannot be confirmed")
+        if row[3] != "PENDING":
+            raise CommandError("DOMAIN_INVARIANT", "settlement is not in a confirmable state")
         try:
             current = Settlement(
                 settlement_id.hex(), row[0].hex(), "ci-allocation",
