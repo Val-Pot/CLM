@@ -307,8 +307,9 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
             )
         self.db.rollback()
 
-        self.run_uow(lambda r: r.settlements.cancel_settlement(
-            settlement_id, self.founder_user, self.now, "Reservation withdrawn",
+        self.run_uow(lambda r: r.cancel_settlement(
+            settlement_id=settlement_id, actor_user_id=self.founder_user,
+            cancelled_at=self.now, reason="Reservation withdrawn",
         ))
         status = self.db.execute(
             "SELECT status FROM settlements WHERE settlement_id=?", (settlement_id,),
@@ -335,8 +336,9 @@ class ContractEconomicsPersistenceTests(unittest.TestCase):
         self.assertEqual(allocation.amount, Decimal("250.00"))
 
         with self.assertRaises(CommandError):
-            self.run_uow(lambda r: r.settlements.cancel_settlement(
-                settlement_id, self.founder_user, self.now, "second cancellation",
+            self.run_uow(lambda r: r.cancel_settlement(
+                settlement_id=settlement_id, actor_user_id=self.founder_user,
+                cancelled_at=self.now, reason="second cancellation",
             ))
 
     def test_confirmation_records_are_append_only(self):
