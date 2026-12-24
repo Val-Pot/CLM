@@ -8,16 +8,15 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 
 import contract_lifecycle_application_e2e_test as base
 from tools.command_layer import contract_lifecycle_application as contract
-from tools.command_layer.contribution_input_application import (
-    CREATE_OWN, build_contribution_input_application,
-)
+from tools.command_layer.contribution_input_application import ASSIGN_RULE, CREATE_OWN
 from tools.command_layer.core import CommandError
-from tools.command_layer.pilot_guard import PILOT_COMMANDS, build_pilot_application
+from tools.command_layer.pilot_guard import (
+    PILOT_COMMANDS, build_pilot_application, build_pilot_input_application,
+)
 from tools.command_layer.query import QueryAccessFacts
 from tools.command_layer.sqlite_adapters import (
     SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory,
 )
-from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 
 uid, NOW = base.uid, base.NOW
 
@@ -56,8 +55,8 @@ class PilotPathE2ETest(unittest.TestCase):
             id_factory=iter(uid(4000 + i) for i in range(200)).__next__,
             **adapters,
         )
-        self.input_app = build_contribution_input_application(
-            repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(),
+        self.input_app = build_pilot_input_application(
+            journal_path=self.journal,
             query_access_resolver=lambda actor, project, permission: QueryAccessFacts(
                 True, True, actor.actor_user_id, project, True),
             audit_event_id_factory=iter(uid(5000 + i) for i in range(20)).__next__,
@@ -110,7 +109,7 @@ class PilotPathE2ETest(unittest.TestCase):
         self.executor("agreement.version.confirm", version)
         self.founder("agreement.version.publish", version)
 
-    def test_path_from_agreement_to_closure(self):
+    def _create_obligation(self):
         self._publish_agreement()
         agreement = {"agreement_id": self.agreement}
         created = self.input_app.command_endpoint.handle(
@@ -136,16 +135,28 @@ class PilotPathE2ETest(unittest.TestCase):
             **agreement, "agreement_version_id": self.version, "obligation_id": self.obligation,
             "executor_participant_id": self.executor_pp, "principal": "1000.00",
             "source_contribution_input_ids": [source]})
-        for i in range(2):
-            self.founder("project_income.record", {
-                "income_event_id": uid(70 + i), "currency": "TST", "income_amount": "1100.00",
-                "eligible_expenses": "100.00", "occurred_at": NOW,
-                "source_reference": f"PILOT-{i}"})
-            self.founder("repayment.allocate_and_settle", {
-                **agreement, "obligation_id": self.obligation, "income_event_id": uid(70 + i),
-                "allocation_id": uid(80 + i), "settlement_id": uid(90 + i)})
-            for confirm in (self.founder, self.executor):
-                confirm("settlement.confirm", {**agreement, "settlement_id": uid(90 + i)})
+
+    def _allocate(self, number):
+        self.founder("project_income.record", {
+            "income_event_id": uid(70 + number), "currency": "TST",
+            "income_amount": "1100.00", "eligible_expenses": "100.00", "occurred_at": NOW,
+            "source_reference": f"PILOT-{number}"})
+        self.founder("repayment.allocate_and_settle", {
+            "agreement_id": self.agreement, "obligation_id": self.obligation,
+            "income_event_id": uid(70 + number), "allocation_id": uid(80 + number),
+            "settlement_id": uid(90 + number)})
+
+    def _pay(self, number):
+        for confirm in (self.founder, self.executor):
+            confirm("settlement.confirm", {
+                "agreement_id": self.agreement, "settlement_id": uid(90 + number)})
+
+    def test_path_from_agreement_to_closure(self):
+        self._create_obligation()
+        agreement = {"agreement_id": self.agreement}
+        for number in range(2):
+            self._allocate(number)
+            self._pay(number)
         self.founder("agreement.close", agreement)
 
         self.assertEqual(self.db.execute(
@@ -173,8 +184,53 @@ class PilotPathE2ETest(unittest.TestCase):
 
     def test_command_outside_pilot_path_is_refused(self):
         with self.assertRaises(CommandError) as refused:
-            self.founder("settlement.cancel", {})
+            self.founder("contract.work.consultant.assign", {})
         self.assertEqual(refused.exception.code, "FORBIDDEN")
+        with self.assertRaises(CommandError) as assignment:
+            self.input_app.command_endpoint.handle(
+                base.CommandRequest(ASSIGN_RULE, self.project, {}),
+                base.ActorContext(self.executor_user))
+        self.assertEqual(assignment.exception.code, "FORBIDDEN")
+
+    def test_second_executor_is_rejected(self):
+        agreement = {"agreement_id": self.agreement}
+        self.founder("agreement.create", {**agreement, "agreement_type": "SERVICE"})
+        party = {**agreement, "party_role": "EXECUTOR"}
+        self.founder("agreement.party.add", {
+            **party, "agreement_party_id": uid(41), "project_participant_id": self.executor_pp})
+        with self.assertRaises(CommandError) as refused:
+            self.founder("agreement.party.add", {
+                **party, "agreement_party_id": uid(44),
+                "project_participant_id": self.executor_two_pp})
+        self.assertIn("ONE_PARTY_PER_ROLE", refused.exception.message)
+
+    def test_both_parties_can_read_compensation(self):
+        self._create_obligation()
+        for user in (self.founder_user, self.executor_user):
+            summary = self.app.query_endpoint.handle(
+                base.QueryRequest("contract.compensation.summary", self.project,
+                                  {"agreement_id": self.agreement}),
+                base.ActorContext(user))
+            self.assertEqual(summary.data["totals"][0]["outstanding"], "1000.00")
+
+    def test_cancel_releases_the_reservation(self):
+        self._create_obligation()
+        self._allocate(0)
+        self.founder("settlement.cancel", {
+            "agreement_id": self.agreement, "settlement_id": uid(90), "reason": "Not paid"})
+        for number in (1, 2):
+            self._allocate(number)
+            self._pay(number)
+        self.assertEqual(self.db.execute(
+            "SELECT paid FROM compensation_obligations WHERE obligation_id=?",
+            (self.obligation,)).fetchone()[0], "1000.00")
+
+    # Known Core defect: closure counts CANCELLED settlements as unpaid.
+    # An unexpected success means Core was fixed: remove the decorator.
+    @unittest.expectedFailure
+    def test_agreement_closes_after_a_cancelled_settlement(self):
+        self.test_cancel_releases_the_reservation()
+        self.founder("agreement.close", {"agreement_id": self.agreement})
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 """Protected pilot mode: a self-contained guard around the economic application.
 
 Treat this module as a black box: use build_pilot_application() in place of
-build_sqlite_economic_application(). It (1) publishes only pilot-path commands,
+build_sqlite_economic_application(), and build_pilot_input_application() for
+ContributionInput. It (1) publishes only pilot-path commands and queries,
 (2) checks INVARIANTS inside the command transaction, before commit, and
 (3) journals every command outcome to a separate SQLite file.
 
@@ -29,7 +30,13 @@ PILOT_COMMANDS = frozenset({
     "work_item.create", "work_log.record", "contract.work.verify",
     "contract.work.accept", "contract.work.recognize", "work_item.complete",
     "compensation_obligation.create", "project_income.record",
-    "repayment.allocate_and_settle", "settlement.confirm", "agreement.close",
+    "repayment.allocate_and_settle", "settlement.confirm", "settlement.cancel",
+    "agreement.close",
+})
+
+PILOT_QUERIES = frozenset({
+    "contract.agreement.summary", "contract.work.list",
+    "contract.compensation.summary", "contract.settlements.list",
 })
 
 # Each query takes project_id and returns rows only when the rule is broken.
@@ -129,13 +136,33 @@ def install_precommit_checks(command_endpoint):
 
 
 def build_pilot_application(*, journal_path, **economic_kwargs):
-    """Same adapters as build_sqlite_economic_application, without command_allowlist."""
+    """Same adapters as build_sqlite_economic_application, without the allow-lists."""
     from .economic_application import build_sqlite_economic_application
 
     application = build_sqlite_economic_application(
-        command_allowlist=PILOT_COMMANDS, **economic_kwargs,
+        command_allowlist=PILOT_COMMANDS, query_allowlist=PILOT_QUERIES, **economic_kwargs,
     )
     install_precommit_checks(application.core_application.command_endpoint)
     return replace(application, command_endpoint=GuardedCommandEndpoint(
         application.command_endpoint, CommandJournal(journal_path),
+    ))
+
+
+def build_pilot_input_application(*, journal_path, **input_kwargs):
+    """Guarded ContributionInput creation, journaled like the economic commands.
+
+    Takes the adapters of build_contribution_input_application except
+    repository_bundle_factory. Only contribution_input.create_own is published.
+    """
+    from .contribution_input_application import CREATE_OWN, build_contribution_input_application
+    from .economic_application import AllowlistedCommandEndpoint
+    from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
+
+    application = build_contribution_input_application(
+        repository_bundle_factory=SQLiteDomainRepositoryBundleFactory(), **input_kwargs,
+    )
+    install_precommit_checks(application.command_endpoint)
+    return replace(application, command_endpoint=GuardedCommandEndpoint(
+        AllowlistedCommandEndpoint(application.command_endpoint, frozenset({CREATE_OWN})),
+        CommandJournal(journal_path),
     ))
