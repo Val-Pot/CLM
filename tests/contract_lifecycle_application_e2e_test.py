@@ -14,7 +14,7 @@ from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
     REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
-    INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, REVIEWER_ASSIGN, REVIEWER_REVOKE, CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
+    INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, SETTLEMENT_CANCEL, REVIEWER_ASSIGN, REVIEWER_REVOKE, CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
     build_contract_lifecycle_ci_application,
 )
 
@@ -523,6 +523,77 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.assertEqual({bytes.fromhex(row["settlement_id"]) for row in second_settlements.data["settlements"]},
                          {settlement_two})
 
+    def test_founder_cancels_pending_settlement_and_releases_reservation(self):
+        self.grants[self.founder_user].update({
+            INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
+        })
+        self.grants[self.executor_user].add(SETTLEMENT_CONFIRM)
+        self.db.execute(
+            """INSERT INTO compensation_obligations
+               (obligation_id,project_id,agreement_version_id,executor_participant_id,
+                currency,principal,paid,created_at)
+               VALUES(?,?,?,?,?,'1000.00','0.00',?)""",
+            (self.obligation,self.project,self.version,self.executor_pp,"TST",NOW),
+        )
+        self.db.commit()
+
+        first_event, first_allocation, settlement = uid(8000), uid(8001), uid(8002)
+        self.founder(INCOME_RECORD, {
+            "income_event_id": first_event, "currency": "TST",
+            "income_amount": "600.00", "eligible_expenses": "100.00",
+            "occurred_at": NOW, "source_reference": "CANCEL-RESERVATION-1",
+        })
+        payload = {
+            "agreement_id": self.agreement, "obligation_id": self.obligation,
+            "income_event_id": first_event, "allocation_id": first_allocation,
+            "settlement_id": settlement,
+        }
+        self.founder(REPAYMENT_ALLOCATE, payload)
+
+        cancellation = {
+            "agreement_id": self.agreement, "settlement_id": settlement,
+            "reason": "Reservation withdrawn before payment",
+        }
+        with self.assertRaises(CommandError) as executor_denied:
+            self.executor(SETTLEMENT_CANCEL, cancellation)
+        self.assertEqual(executor_denied.exception.code, "FORBIDDEN")
+
+        self.founder(SETTLEMENT_CANCEL, cancellation)
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM settlements WHERE settlement_id=?", (settlement,),
+        ).fetchone()[0], "CANCELLED")
+        audit = self.db.execute(
+            """SELECT cancelled_by_user_id,cancelled_at,reason
+               FROM settlement_cancellations WHERE settlement_id=?""", (settlement,),
+        ).fetchone()
+        self.assertEqual(audit, (
+            self.founder_user, NOW, "Reservation withdrawn before payment",
+        ))
+        with self.assertRaises(CommandError) as confirmation_denied:
+            self.founder(SETTLEMENT_CONFIRM, {
+                "agreement_id": self.agreement, "settlement_id": settlement,
+            })
+        self.assertEqual(confirmation_denied.exception.code, "DOMAIN_INVARIANT")
+
+        second_event, second_allocation, second_settlement = uid(8003), uid(8004), uid(8005)
+        self.founder(INCOME_RECORD, {
+            "income_event_id": second_event, "currency": "TST",
+            "income_amount": "600.00", "eligible_expenses": "100.00",
+            "occurred_at": NOW, "source_reference": "CANCEL-RESERVATION-2",
+        })
+        self.founder(REPAYMENT_ALLOCATE, {
+            "agreement_id": self.agreement, "obligation_id": self.obligation,
+            "income_event_id": second_event, "allocation_id": second_allocation,
+            "settlement_id": second_settlement,
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT amount FROM settlements WHERE settlement_id=?", (second_settlement,),
+        ).fetchone()[0], "250.00")
+        self.assertEqual(self.db.execute(
+            "SELECT action_code FROM audit_events WHERE object_id=? AND action_code=?",
+            (settlement, SETTLEMENT_CANCEL),
+        ).fetchone()[0], SETTLEMENT_CANCEL)
+
     def test_full_founder_executor_contract_and_four_repayments(self):
         self.grants[self.founder_user].update({
             WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
@@ -770,7 +841,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         self.assertEqual(income_denial.exception.code, "FORBIDDEN")
         denied_economic_commands = (
             WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
-            OBLIGATION_CREATE, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
+            OBLIGATION_CREATE, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, SETTLEMENT_CANCEL,
             AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE,
             PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_CLOSE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
             CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
