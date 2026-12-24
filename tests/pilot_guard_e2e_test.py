@@ -225,9 +225,6 @@ class PilotPathE2ETest(unittest.TestCase):
             "SELECT paid FROM compensation_obligations WHERE obligation_id=?",
             (self.obligation,)).fetchone()[0], "1000.00")
 
-    # Known Core defect: closure counts CANCELLED settlements as unpaid.
-    # An unexpected success means Core was fixed: remove the decorator.
-    @unittest.expectedFailure
     def test_agreement_closes_after_a_cancelled_settlement(self):
         self.test_cancel_releases_the_reservation()
         self.founder("agreement.close", {"agreement_id": self.agreement})
