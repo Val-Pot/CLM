@@ -1965,7 +1965,7 @@ CREATE TABLE IF NOT EXISTS settlements (
   obligation_id BLOB NOT NULL CHECK(typeof(obligation_id)='blob' AND length(obligation_id)=16),
   currency TEXT NOT NULL CHECK(length(currency)=3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
   amount TEXT NOT NULL CHECK(length(amount) BETWEEN 1 AND 40 AND CAST(amount AS NUMERIC)>0),
-  status TEXT NOT NULL CHECK(status IN ('PENDING','PAID')),
+  status TEXT NOT NULL CHECK(status IN ('PENDING','PAID','CANCELLED')),
   PRIMARY KEY(settlement_id),
   FOREIGN KEY(allocation_id,obligation_id,currency)
     REFERENCES repayment_allocations(allocation_id,obligation_id,currency)
@@ -1979,6 +1979,16 @@ CREATE TABLE IF NOT EXISTS settlement_confirmations (
   PRIMARY KEY(settlement_id,party_role),
   FOREIGN KEY(settlement_id) REFERENCES settlements(settlement_id),
   FOREIGN KEY(confirmed_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS settlement_cancellations (
+  settlement_id BLOB NOT NULL CHECK(typeof(settlement_id)='blob' AND length(settlement_id)=16),
+  cancelled_by_user_id BLOB NOT NULL CHECK(typeof(cancelled_by_user_id)='blob' AND length(cancelled_by_user_id)=16),
+  cancelled_at TEXT NOT NULL CHECK(length(cancelled_at)=27),
+  reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 2000),
+  PRIMARY KEY(settlement_id),
+  FOREIGN KEY(settlement_id) REFERENCES settlements(settlement_id),
+  FOREIGN KEY(cancelled_by_user_id) REFERENCES users(user_id)
 );
 
 CREATE TABLE IF NOT EXISTS agreement_version_confirmations (
@@ -2111,7 +2121,7 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS trg_settlement_paid_requires_bilateral_confirmation
 BEFORE UPDATE OF status ON settlements
-WHEN NEW.status='PAID' AND OLD.status<>'PAID'
+WHEN NEW.status='PAID' AND OLD.status='PENDING'
 BEGIN
   SELECT CASE WHEN (
     SELECT COUNT(*) FROM settlement_confirmations c
@@ -2119,6 +2129,42 @@ BEGIN
        AND c.party_role IN ('FOUNDER','EXECUTOR')
   )<>2 THEN RAISE(ABORT,'settlement requires both party confirmations') END;
 END;
+
+CREATE TRIGGER IF NOT EXISTS trg_settlement_cancel_requires_founder
+BEFORE INSERT ON settlement_cancellations
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM settlements s
+      JOIN compensation_obligations o ON o.obligation_id=s.obligation_id
+      JOIN agreement_versions av ON av.agreement_version_id=o.agreement_version_id
+      JOIN agreement_parties ap ON ap.agreement_id=av.agreement_id AND ap.party_role='FOUNDER'
+      JOIN project_participants pp ON pp.project_id=o.project_id
+        AND pp.project_participant_id=ap.project_participant_id
+     WHERE s.settlement_id=NEW.settlement_id
+       AND s.status='PENDING' AND pp.user_id=NEW.cancelled_by_user_id
+  ) THEN RAISE(ABORT,'only the matching Founder may cancel a pending settlement') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_settlement_status_one_way
+BEFORE UPDATE OF status ON settlements
+WHEN NOT (OLD.status='PENDING' AND NEW.status IN ('PAID','CANCELLED'))
+BEGIN SELECT RAISE(ABORT,'settlement terminal status is immutable'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_settlement_cancel_requires_record
+BEFORE UPDATE OF status ON settlements
+WHEN NEW.status='CANCELLED'
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM settlement_cancellations c WHERE c.settlement_id=NEW.settlement_id
+  ) THEN RAISE(ABORT,'cancelled settlement requires an audit record') END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_settlement_cancellations_no_update
+BEFORE UPDATE ON settlement_cancellations
+BEGIN SELECT RAISE(ABORT,'settlement cancellation records are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_settlement_cancellations_no_delete
+BEFORE DELETE ON settlement_cancellations
+BEGIN SELECT RAISE(ABORT,'settlement cancellation records are append-only'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_income_events_no_update
 BEFORE UPDATE ON project_income_events BEGIN
