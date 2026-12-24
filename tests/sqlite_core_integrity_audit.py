@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "db" / "sqlite" / "schema.sql"
-EXPECTED_TABLE_COUNT = 98
+EXPECTED_TABLE_COUNT = 99
 
 APPEND_ONLY_TABLES = {
     "compensation_scope_terms",
