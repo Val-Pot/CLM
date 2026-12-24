@@ -2113,6 +2113,7 @@ BEGIN
       JOIN project_participants pp
         ON pp.project_id=ag.project_id
        AND pp.project_participant_id=ap.project_participant_id
+        AND pp.status='ACTIVE' AND pp.left_at IS NULL
      WHERE s.settlement_id=NEW.settlement_id
        AND s.status='PENDING'
        AND ap.party_role=NEW.party_role
