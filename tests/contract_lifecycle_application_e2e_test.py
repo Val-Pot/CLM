@@ -361,6 +361,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         # so the read model is tested against an already-corrupt persisted row.
         self.db.execute("DROP TRIGGER trg_work_item_agreement_project")
         self.db.execute("DROP TRIGGER trg_obligation_agreement_project")
+        self.db.execute("DROP TRIGGER trg_compensation_obligation_agreement_principal_cap")
         self.db.execute("PRAGMA foreign_keys=OFF")
         self.db.execute(
             "UPDATE work_item_agreements SET agreement_version_id=? WHERE work_item_id=?",
