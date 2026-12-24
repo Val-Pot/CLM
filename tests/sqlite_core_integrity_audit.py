@@ -28,6 +28,7 @@ APPEND_ONLY_TABLES = {
     "project_work_group_membership_events",
     "project_participation_type_membership_events",
     "labor_accrual_sources",
+    "settlement_cancellations",
 }
 
 
