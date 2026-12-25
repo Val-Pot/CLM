@@ -1,5 +1,6 @@
 from pathlib import Path
 import sqlite3
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -7,6 +8,10 @@ import uuid
 
 from tools.command_layer.core import CommandEndpoint, CommandError
 from tools.command_layer import pilot_guard as guard
+
+# CI lists this module by name, so the ACL suite is collected through it.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pilot_guard_acl_test import PilotAclE2ETest  # noqa: E402,F401
 
 SCHEMA = Path(__file__).resolve().parents[1] / "db" / "sqlite" / "schema.sql"
 
