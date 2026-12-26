@@ -1,0 +1,4 @@
+# Dependencies for the local MCP transport.
+# Keep the SDK major-version constraint aligned with the existing CI harness.
+mcp>=2.0,<3
+uvicorn>=0.30,<1
