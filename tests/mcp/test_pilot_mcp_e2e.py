@@ -1,5 +1,5 @@
 """Authenticated MCP end-to-end coverage for the protected SQLite pilot."""
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 import sqlite3
 import sys
 import unittest
@@ -128,18 +128,6 @@ class PilotMCPTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         self.fixture.tearDown()
 
-    async def _with_client(self, token, callback):
-        async with self.app.router.lifespan_context(self.app):
-            async with httpx2.AsyncClient(
-                transport=httpx2.ASGITransport(app=self.app),
-                base_url="http://127.0.0.1:8765",
-                headers={"Authorization": f"Bearer {token}"},
-            ) as http_client:
-                async with Client(streamable_http_client(
-                    "http://127.0.0.1:8765/mcp", http_client=http_client,
-                )) as client:
-                    return await callback(client)
-
     async def test_authenticated_pilot_tools_use_guarded_applications_and_real_actor(self):
         project_id = str(uuid.UUID(bytes=self.fixture.project))
         contribution_type_id = str(uuid.UUID(bytes=self.fixture.contribution_type))
@@ -216,10 +204,11 @@ class PilotMCPTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertFalse(agreement.is_error, str(agreement.content))
 
-        async with AsyncExitStack() as stack:
-            founder = await stack.enter_async_context(self._client_context("founder"))
-            executor = await stack.enter_async_context(self._client_context("executor"))
-            await scenario(founder, executor)
+        async with self.app.router.lifespan_context(self.app):
+            async with AsyncExitStack() as stack:
+                founder = await stack.enter_async_context(self._client_context("founder"))
+                executor = await stack.enter_async_context(self._client_context("executor"))
+                await scenario(founder, executor)
 
         self.assertIsNotNone(own_input_id)
         journal = sqlite3.connect(Path(self.fixture.temp.name) / "pilot-mcp-journal.sqlite")
@@ -233,21 +222,17 @@ class PilotMCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(("agreement.create", "FORBIDDEN"), rows)
         self.assertIn(("agreement.create", "OK"), rows)
 
-    @staticmethod
-    from contextlib import asynccontextmanager
-
     @asynccontextmanager
     async def _client_context(self, token):
-        async with self.app.router.lifespan_context(self.app):
-            async with httpx2.AsyncClient(
+        async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=self.app),
                 base_url="http://127.0.0.1:8765",
                 headers={"Authorization": f"Bearer {token}"},
-            ) as http_client:
-                async with Client(streamable_http_client(
-                    "http://127.0.0.1:8765/mcp", http_client=http_client,
-                )) as client:
-                    yield client
+        ) as http_client:
+            async with Client(streamable_http_client(
+                "http://127.0.0.1:8765/mcp", http_client=http_client,
+            )) as client:
+                yield client
 
 
 if __name__ == "__main__":
