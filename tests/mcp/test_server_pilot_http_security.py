@@ -87,16 +87,16 @@ class ServerPilotExternalHostTests(unittest.IsolatedAsyncioTestCase):
         income_event_id=uuid7_text()
         settlement_id=uuid7_text()
         async with self.app.app._mcp_app.router.lifespan_context(self.app.app._mcp_app):
-        # The external Host header is the same value Caddy forwards to the MCP SDK.
-        initialize=await self.client.post(
-            "/mcp",
-            headers={"Authorization":"Bearer founder","Content-Type":"application/json","Accept":"application/json, text/event-stream"},
-            json={"jsonrpc":"2.0","id":1,"method":"initialize","params":{
-                "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"host-test","version":"1"}
-            }},
-        )
-        self.assertNotEqual(initialize.status_code,421,initialize.text)
-        self.assertEqual(initialize.status_code,200,initialize.text)
+            # The external Host header is the same value Caddy forwards to the MCP SDK.
+            initialize=await self.client.post(
+                "/mcp",
+                headers={"Authorization":"Bearer founder","Content-Type":"application/json","Accept":"application/json, text/event-stream"},
+                json={"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                    "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"host-test","version":"1"}
+                }},
+            )
+            self.assertNotEqual(initialize.status_code,421,initialize.text)
+            self.assertEqual(initialize.status_code,200,initialize.text)
 
           async with AsyncExitStack() as stack:
             founder_http=await stack.enter_async_context(httpx2.AsyncClient(
