@@ -18,8 +18,8 @@ from mcp.client.streamable_http import streamable_http_client
 
 from tools.command_layer.contribution_input_application import CREATE_OWN
 from tools.command_layer.core import ActorContext, CommandError
-from tools.command_layer.pilot_guard import PILOT_COMMANDS
 from tools.command_layer.query import QueryAccessFacts
+from tools.command_layer.sqlite_economic_authorization import SQLiteEconomicAuthorizationResolver
 from tools.command_layer.sqlite_adapters import (
     SQLiteReadOnlySessionFactory,
     SQLiteUnitOfWorkFactory,
@@ -86,7 +86,7 @@ class PilotMCPTests(unittest.IsolatedAsyncioTestCase):
         adapters = {
             "unit_of_work_factory": SQLiteUnitOfWorkFactory(lambda: self.fixture.db),
             "read_only_session_factory": SQLiteReadOnlySessionFactory(self.fixture.path),
-            "authorization_resolver": self.fixture.authorize,
+            "authorization_resolver": SQLiteEconomicAuthorizationResolver(clock=lambda: NOW),
             "lock_backend_factory": lambda _uow: base.NoopLocks(),
             "clock": lambda: NOW,
         }
@@ -112,18 +112,6 @@ class PilotMCPTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-        # ACL grants are explicit in the fixture; the domain's real project-role
-        # and agreement-party checks remain active.
-        # The app factory owns the composed endpoints. The fixture grants the
-        # same pilot permission codes that the production ACL resolver checks.
-        # These are derived from the frozen command definitions, not client data.
-        permissions = {
-            definition.permission_code
-            for name, definition in self.fixture.app.command_registry.definitions.items()
-            if name in PILOT_COMMANDS
-        }
-        self.fixture.grants[self.fixture.founder_user].update(permissions)
-        self.fixture.grants[self.fixture.executor_user].update(permissions | {CREATE_OWN})
 
     async def asyncTearDown(self):
         self.fixture.tearDown()
