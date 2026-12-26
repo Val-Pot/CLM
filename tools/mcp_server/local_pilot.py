@@ -15,11 +15,9 @@ import sqlite3
 import time
 import uuid
 
-from tools.command_layer.core import (
-    ActorContext, AuthorizationFacts, CommandError, LockBackend,
-)
+from tools.command_layer.core import AuthorizationFacts, LockBackend
 from tools.command_layer.contribution_input_application import CREATE_OWN
-from tools.command_layer.pilot_guard import PILOT_COMMANDS, build_pilot_application, build_pilot_input_application
+from tools.command_layer.pilot_guard import PILOT_COMMANDS
 from tools.command_layer.query import QueryAccessFacts
 from tools.command_layer.sqlite_adapters import (
     SQLiteReadOnlySessionFactory, SQLiteUnitOfWork, SQLiteUnitOfWorkFactory,
@@ -233,16 +231,9 @@ def build_local_pilot_app(database_path: Path, journal_path: Path):
     # Derive the Founder allowlist from the existing protected Core registry.
     # It remains bounded by PILOT_COMMANDS and by domain-level party/role checks.
     from tools.command_layer.contract_lifecycle_application import build_contract_lifecycle_application
-    from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
-    from tools.command_layer.core import LockPlan
-    from tools.command_layer.pilot_guard import INVARIANTS
-    from tools.command_layer.economic_application import build_sqlite_economic_application
-    from tools.command_layer.contract_lifecycle_application import build_contract_lifecycle_application
 
     # Registry definitions provide canonical permission codes without accepting
     # client-selected permission values.
-    from tools.command_layer.contract_lifecycle_application import build_contract_lifecycle_application
-    from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
     probe = build_contract_lifecycle_application(
         unit_of_work_factory=uow_factory,
         read_only_session_factory=read_factory,
@@ -286,8 +277,10 @@ def build_local_pilot_app(database_path: Path, journal_path: Path):
 def _query_access(database_path: Path, actor, project_id: bytes, permission: str):
     with sqlite3.connect(database_path) as db:
         row = db.execute(
-            """SELECT u.status,pp.status,pp.user_id,pp.project_id,pr.code
-                 FROM project_participants pp JOIN users u ON u.user_id=pp.user_id
+            """SELECT u.status,pp.status,pp.user_id,pp.project_id,pr.code,p.status
+                 FROM project_participants pp
+                 JOIN users u ON u.user_id=pp.user_id
+                 JOIN projects p ON p.project_id=pp.project_id
                  JOIN project_role_assignments pra ON pra.project_participant_id=pp.project_participant_id
                  JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
                 WHERE pp.user_id=? AND pp.project_id=? AND pp.status='ACTIVE'
@@ -297,10 +290,19 @@ def _query_access(database_path: Path, actor, project_id: bytes, permission: str
         ).fetchone()
     if row is None:
         return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
-    user_status, participant_status, user_id, pid, role = row
-    allowed = permission in READ_QUERIES and role in {"FOUNDER", "CONTRIBUTOR"}
-    return QueryAccessFacts(user_status == "ACTIVE", participant_status == "ACTIVE",
-                            user_id, pid, allowed)
+    user_status, participant_status, user_id, pid, role, project_status = row
+    allowed = (
+        project_status == "ACTIVE"
+        and permission in READ_QUERIES
+        and role in {"FOUNDER", "CONTRIBUTOR"}
+    )
+    return QueryAccessFacts(
+        user_status == "ACTIVE",
+        participant_status == "ACTIVE",
+        user_id,
+        pid,
+        allowed,
+    )
 
 
 def main(argv=None):
