@@ -1,0 +1,4 @@
+# SQLite-only agent server pilot; no MySQL dependency.
+mcp>=2.0,<3
+uvicorn[standard]>=0.30,<1
+PyJWT[crypto]>=2.10,<3
