@@ -129,6 +129,12 @@
         "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
       },
       {
+        "permission_code": "contribution_input.create_own",
+        "role_code": "CONTRIBUTOR",
+        "grant_type": "OWN",
+        "decision": "FOUNDER-ACL-APPROVAL-2026-12-26"
+      },
+      {
         "permission_code": "evidence.view",
         "role_code": "CONTRIBUTOR",
         "grant_type": "OWN",
@@ -273,8 +279,8 @@
         "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
       }
     ],
-    "pending_mapping_count": 145,
-    "candidate_base_seed_mapping_count": 35,
+    "pending_mapping_count": 144,
+    "candidate_base_seed_mapping_count": 34,
     "candidate_explicit_mapping_count": 110
   },
   "role_codes": {
@@ -789,7 +795,7 @@
         },
         "CONTRIBUTOR": {
           "grant_type": "OWN",
-          "approval_status": "candidate"
+          "approval_status": "approved"
         }
       }
     },
