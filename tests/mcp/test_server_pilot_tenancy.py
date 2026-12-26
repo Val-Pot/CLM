@@ -18,7 +18,8 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
         self.database=Path(self.temp.name)/"clm.sqlite"
         initialize_database(self.database)
         self.registration=SQLiteSelfServiceProjectRegistration(
-            connection_factory=lambda:sqlite3.connect(self.database,timeout=30)
+            connection_factory=lambda:sqlite3.connect(self.database,timeout=30),
+            initial_project_status="ACTIVE",
         )
         self.acl=ServerPilotAuthorization(self.database)
         self.acl.founder_permissions=frozenset({"agreement.create","project.view"})
