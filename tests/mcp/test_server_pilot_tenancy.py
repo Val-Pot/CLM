@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from tools.command_layer.core import ActorContext, AuthorizationGuard, CommandError
 from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
+from tools.command_layer.economic_acl import load_economic_acl_manifest
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.project_registration import SQLiteSelfServiceProjectRegistration
@@ -21,7 +22,10 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
         self.database=Path(self.temp.name)/"clm.sqlite"
         initialize_database(self.database)
         self.uow_factory=SQLiteUnitOfWorkFactory(lambda:sqlite3.connect(self.database,timeout=30))
-        manifest=json.loads((ROOT/"config/acl/acl-manifest.v1.json").read_text(encoding="utf-8"))
+        manifest=load_economic_acl_manifest(
+            ROOT/"config/acl/acl-manifest.v1.json",
+            ROOT/"config/acl/economic-application-acl-extension.v1.json",
+        )
         self.role_reader=SQLiteRoleAssignmentReader(ApprovedRolePermissionResolver(manifest))
         self.acl=ServerPilotAuthorization(self.role_reader,self.uow_factory)
         self.registration=SQLiteSelfServiceProjectRegistration(
@@ -61,6 +65,52 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
             self.database,actor,self.freelancer_b["project_id"],"contract.agreement.summary",
             self.role_reader,self.uow_factory
         ).query_allowed)
+    def test_server_authorization_rechecks_mapping_status_when_registry_entry_remains(self):
+        manifest_path=ROOT/"config/acl/acl-manifest.v1.json"
+        manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
+        mapping=next(
+            item for item in manifest["permissions"] if item["code"]=="evidence.view"
+        )["role_grants"]["CONTRIBUTOR"]
+        self.assertEqual(mapping["approval_status"],"approved")
+        mapping["approval_status"]="candidate"
+        with tempfile.TemporaryDirectory() as directory:
+            changed=Path(directory)/"acl-manifest.json"
+            changed.write_text(json.dumps(manifest),encoding="utf-8")
+            from tools.command_layer.sqlite_economic_authorization import SQLiteEconomicAuthorizationResolver
+            resolver=SQLiteEconomicAuthorizationResolver(
+                clock=lambda:"2026-12-21T12:00:00.000000Z",
+                base_manifest_path=changed,
+                extension_path=ROOT/"config/acl/economic-application-acl-extension.v1.json",
+            )
+            acl=ServerPilotAuthorization(self.role_reader,self.uow_factory,resolver)
+            with self.uow_factory.begin() as uow:
+                facts=acl(uow,ActorContext(self.freelancer_a["user_id"]),
+                          self.freelancer_a["project_id"],"evidence.view")
+            self.assertFalse(facts.direct_grant_valid)
+
+    def test_server_authorization_requires_registry_entry_even_when_mapping_is_approved(self):
+        manifest_path=ROOT/"config/acl/acl-manifest.v1.json"
+        manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
+        grant=next(
+            row for row in manifest["approval_policy"]["approved_grants"]
+            if row["permission_code"]=="evidence.view" and row["role_code"]=="CONTRIBUTOR"
+        )
+        manifest["approval_policy"]["approved_grants"].remove(grant)
+        with tempfile.TemporaryDirectory() as directory:
+            changed=Path(directory)/"acl-manifest.json"
+            changed.write_text(json.dumps(manifest),encoding="utf-8")
+            from tools.command_layer.sqlite_economic_authorization import SQLiteEconomicAuthorizationResolver
+            resolver=SQLiteEconomicAuthorizationResolver(
+                clock=lambda:"2026-12-21T12:00:00.000000Z",
+                base_manifest_path=changed,
+                extension_path=ROOT/"config/acl/economic-application-acl-extension.v1.json",
+            )
+            acl=ServerPilotAuthorization(self.role_reader,self.uow_factory,resolver)
+            with self.uow_factory.begin() as uow:
+                facts=acl(uow,ActorContext(self.freelancer_a["user_id"]),
+                          self.freelancer_a["project_id"],"evidence.view")
+            self.assertFalse(facts.direct_grant_valid)
+
     def test_one_identity_can_own_multiple_projects(self):
         second=self._register("freelancer-a","A second project")
         actor=ActorContext(self.freelancer_a["user_id"])
