@@ -120,7 +120,8 @@ class SQLiteSelfServiceProjectRegistration:
             connection.execute("BEGIN IMMEDIATE")
 
             prior = connection.execute(
-                """SELECT request_hash,user_id,workspace_id,project_id
+                """SELECT request_hash,user_id,workspace_id,project_id,
+                          project_participant_id,created_user
                      FROM self_service_project_registrations
                     WHERE issuer=? COLLATE BINARY AND subject=? COLLATE BINARY
                       AND idempotency_key=?""",
@@ -132,7 +133,8 @@ class SQLiteSelfServiceProjectRegistration:
                 connection.commit()
                 return {
                     "user_id": prior[1], "workspace_id": prior[2], "project_id": prior[3],
-                    "role_code": "FOUNDER", "created_user": False, "replayed": True,
+                    "project_participant_id": prior[4], "role_code": "FOUNDER",
+                    "created_user": bool(prior[5]), "replayed": True,
                 }
 
             mapping = connection.execute(
@@ -186,6 +188,12 @@ class SQLiteSelfServiceProjectRegistration:
                 (workspace_id, workspace_name, now),
             )
             connection.execute(
+                """INSERT INTO workspace_members
+                   (workspace_member_id,workspace_id,user_id,status,joined_at,left_at)
+                   VALUES(?,?,?,'ACTIVE',?,NULL)""",
+                (self._id(), workspace_id, user_id, now),
+            )
+            connection.execute(
                 """INSERT INTO projects(project_id,workspace_id,name,description,status,created_at)
                    VALUES(?,?,?,?,'DRAFT',?)""",
                 (project_id, workspace_id, project_name, description or None, now),
@@ -229,10 +237,10 @@ class SQLiteSelfServiceProjectRegistration:
             connection.execute(
                 """INSERT INTO self_service_project_registrations
                    (registration_id,issuer,subject,idempotency_key,request_hash,user_id,
-                    workspace_id,project_id,created_at)
-                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                    workspace_id,project_id,project_participant_id,created_user,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                 (registration_id, issuer, subject, key, fingerprint, user_id,
-                 workspace_id, project_id, now),
+                 workspace_id, project_id, participant_id, int(created_user), now),
             )
             connection.commit()
             return {
