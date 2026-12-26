@@ -169,10 +169,6 @@ class ServerPilotExternalHostTests(unittest.IsolatedAsyncioTestCase):
                 "agreement_id":agreement_id,"agreement_version_id":version_id,
                 "work_item_id":work_item_id,"title":"QA report","description":"HTTP MCP acceptance",
             })
-            await call(member,"clm.contribution_input.create_own",{
-                "contribution_type_id":contribution_type_id,"input_kind":"WORK_RESULT",
-                "description":"Completed QA report",
-            })
             input_result=await member.call_tool("clm.contribution_input.create_own",{
                 "project_id":project_id,"payload":{
                     "contribution_type_id":contribution_type_id,"input_kind":"WORK_RESULT",
