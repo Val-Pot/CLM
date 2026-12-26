@@ -30,6 +30,9 @@ class ServerPilotExternalHostTests(unittest.IsolatedAsyncioTestCase):
             self.db,self.journal,token_verifier=FakeOIDCVerifier(),
             allowed_host="clm.example.test",max_projects_per_user=2,
         )
+        self.mcp_app=self.app.app._mcp_app
+        self.lifespan=self.mcp_app.router.lifespan_context(self.mcp_app)
+        await self.lifespan.__aenter__()
         self.client=httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=self.app),
             base_url="https://clm.example.test",
@@ -38,6 +41,7 @@ class ServerPilotExternalHostTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.client.aclose()
+        await self.lifespan.__aexit__(None,None,None)
         self.temp.cleanup()
 
     async def test_external_host_mcp_registration_invitation_claim_and_type_catalog(self):
