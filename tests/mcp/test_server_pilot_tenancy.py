@@ -2,7 +2,7 @@ from __future__ import annotations
 import secrets, sqlite3, tempfile, time, unittest, uuid
 from pathlib import Path
 from types import SimpleNamespace
-from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
+from tools.command_layer.core import ActorContext, AuthorizationGuard, CommandError\nfrom tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.project_registration import SQLiteSelfServiceProjectRegistration
 from tools.mcp_server.server_pilot import ServerPilotAuthorization, initialize_database, query_access
 def uuid7_text():
@@ -26,8 +26,7 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
         actor=SimpleNamespace(actor_user_id=self.freelancer_a["user_id"])
         own=self.acl(None,actor,self.freelancer_a["project_id"],"agreement.create")
         other=self.acl(None,actor,self.freelancer_b["project_id"],"agreement.create")
-        self.assertTrue(own.direct_grant_valid); self.assertFalse(other.direct_grant_valid)
-        self.assertTrue(query_access(self.database,actor,self.freelancer_a["project_id"],"contract.agreement.summary").query_allowed)
+        self.assertTrue(own.direct_grant_valid); self.assertFalse(other.direct_grant_valid)\n        self.assertEqual(self.freelancer_a["project_status"], "DRAFT")\n        with self.assertRaises(CommandError) as denied:\n            AuthorizationGuard().require(ActorContext(actor.actor_user_id), self.freelancer_b["project_id"], "agreement.create", other)\n        self.assertEqual(denied.exception.code, "FORBIDDEN")\n        self.assertTrue(query_access(self.database,actor,self.freelancer_a["project_id"],"contract.agreement.summary").query_allowed)
         self.assertFalse(query_access(self.database,actor,self.freelancer_b["project_id"],"contract.agreement.summary").query_allowed)
     def test_one_identity_can_own_multiple_projects(self):
         second=self._register("freelancer-a","A second project")

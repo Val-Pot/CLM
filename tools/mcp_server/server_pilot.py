@@ -85,7 +85,8 @@ class ServerPilotAuthorization:
     def __call__(self, uow, actor, project_id, permission_code):
         row = self._membership(actor.actor_user_id, project_id)
         if row is None:
-            return AuthorizationFacts(False, False, bytes(16), actor.actor_user_id, project_id, False, project_id, permission_code)
+            missing_participant_id = uuid.UUID("00000000-0000-7000-8000-000000000000").bytes
+            return AuthorizationFacts(False, False, missing_participant_id, actor.actor_user_id, project_id, False, project_id, permission_code)
         participant_id, user_status, project_status, role = row
         allowed = user_status == "ACTIVE" and project_status == "ACTIVE" and (
             (role == "FOUNDER" and permission_code in self.founder_permissions)
@@ -176,7 +177,7 @@ def build_server_pilot_app(database_path: Path, journal_path: Path):
     economic = {**shared,"audit_event_id_factory":uuid7_bytes,"id_factory":uuid7_bytes}
     inputs = {**shared,"query_access_resolver":lambda actor,pid,permission:query_access(database_path,actor,pid,permission),
               "audit_event_id_factory":uuid7_bytes,"id_factory":uuid7_bytes}
-    registration = SQLiteSelfServiceProjectRegistration(connection_factory=lambda:sqlite3.connect(database_path,timeout=30))
+    registration = SQLiteSelfServiceProjectRegistration(\n        connection_factory=lambda:sqlite3.connect(database_path,timeout=30),\n        initial_project_status="ACTIVE",\n    )
     app = build_pilot_mcp_application(
         journal_path=journal_path,economic_application_kwargs=economic,
         contribution_input_application_kwargs=inputs,token_verifier=verifier,
