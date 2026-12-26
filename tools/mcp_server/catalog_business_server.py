@@ -361,6 +361,51 @@ def _register_closed_tool(server: MCPServer, *, handler, name: str, description:
     tool.parameters = schema
 
 
+
+def register_pilot_contribution_input_tool(server: MCPServer, *, application) -> None:
+    """Register only self-service ContributionInput creation on a composed pilot server.
+
+    The application must be the guarded pilot input application. The public DTO
+    contains no actor, participant, role or permission fields; Core derives the
+    subject participant from the authenticated ActorContext.
+    """
+    from tools.command_layer.contribution_input_application import CREATE_OWN
+
+    if not callable(getattr(getattr(application, "command_endpoint", None), "handle", None)):
+        raise CommandError("INVALID_REQUEST", "pilot ContributionInput CommandEndpoint is required")
+    registry = getattr(application, "command_registry", None)
+    if not getattr(registry, "frozen", False) or CREATE_OWN not in registry.definitions:
+        raise CommandError("INVALID_REQUEST", "pilot ContributionInput create-own command is not registered")
+
+    input_model, output_model = OPERATION_DTO_CONTRACTS[CREATE_OWN]
+
+    def contribution_input_create_own(project_id, payload, ctx):
+        try:
+            actor = _actor(ctx)
+            parsed = input_model.model_validate(payload)
+            request = CommandRequest(
+                command_name=CREATE_OWN,
+                project_id=_uuid_bytes(project_id),
+                payload=_core_value(parsed.model_dump(mode="python")),
+            )
+            result = application.command_endpoint.handle(request, actor)
+            return _command_output(CREATE_OWN, result)
+        except Exception as error:
+            raise _public_error(error) from error
+
+    contribution_input_create_own.__name__ = "tool_contribution_input_create_own"
+    contribution_input_create_own.__annotations__ = {
+        "project_id": UUID7, "payload": input_model, "ctx": Context,
+        "return": output_model,
+    }
+    _register_closed_tool(
+        server,
+        name="clm.contribution_input.create_own",
+        description="Register a ContributionInput for the authenticated participant only; participant identity is derived by Core.",
+        handler=contribution_input_create_own,
+    )
+
+
 def create_ci_catalog_business_server(*, application=None, applications: Mapping[str, object] | None = None) -> MCPServer:
     """Register the fixed 23-tool catalogue against one unified or legacy CI surface."""
     if (application is None) == (applications is None):
