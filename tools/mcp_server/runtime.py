@@ -51,10 +51,10 @@ def create_local_mcp_server() -> MCPServer:
     return MCPServer("CLM MCP Server (local; no business tools)")
 
 
-def create_local_streamable_http_app(server: MCPServer | None = None):
+def create_local_streamable_http_app(server: MCPServer | None = None, *, transport_security=None):
     """Create the SDK Streamable HTTP ASGI app with managed SDK lifecycle."""
     selected_server = server or create_local_mcp_server()
-    app = selected_server.streamable_http_app(stateless_http=True)
+    app = selected_server.streamable_http_app(stateless_http=True, transport_security=transport_security)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -99,6 +99,7 @@ def create_authenticated_streamable_http_app(
     project_registration_service=None,
     registration_scope: str = "clm:register",
     onboarding_query_endpoint=None,
+    transport_security=None,
 ):
     """Compose authenticated MCP, optional invite claim and self-service registration.
 
@@ -109,7 +110,7 @@ def create_authenticated_streamable_http_app(
     """
     from .auth import BearerTokenAuthMiddleware
 
-    app = create_local_streamable_http_app(server)
+    app = create_local_streamable_http_app(server, transport_security=transport_security)
     app.add_middleware(
         BearerTokenAuthMiddleware,
         token_verifier=token_verifier,

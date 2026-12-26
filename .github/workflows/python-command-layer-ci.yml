@@ -60,6 +60,8 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.mcp.test_oidc_auth -v
       - name: Validate multi-freelancer Project isolation on SQLite
         run: PYTHONPATH=. python -m unittest tests.mcp.test_server_pilot_tenancy -v
+      - name: Validate external Host, invitations and contribution catalog over HTTP
+        run: PYTHONPATH=. python -m unittest tests.mcp.test_server_pilot_http_security -v
       - name: Validate active self-service Project bootstrap for server pilot
         run: PYTHONPATH=. python -m unittest tests.mcp.test_server_pilot_registration_status -v
       - name: Compile Python sources

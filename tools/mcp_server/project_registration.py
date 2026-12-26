@@ -63,15 +63,19 @@ class SQLiteSelfServiceProjectRegistration:
         id_factory: Callable[[], bytes] = _uuid7_bytes,
         clock: Callable[[], str] = _utc_now,
         initial_project_status: str = "DRAFT",
+        max_projects_per_user: int = 10,
     ):
         if not callable(connection_factory) or not callable(id_factory) or not callable(clock):
             raise ValueError("registration dependencies must be callable")
         if initial_project_status not in {"DRAFT", "ACTIVE"}:
             raise ValueError("initial_project_status must be DRAFT or ACTIVE")
+        if isinstance(max_projects_per_user, bool) or not isinstance(max_projects_per_user, int) or not 1 <= max_projects_per_user <= 1000:
+            raise ValueError("max_projects_per_user must be an integer between 1 and 1000")
         self._connection_factory = connection_factory
         self._id_factory = id_factory
         self._clock = clock
         self._initial_project_status = initial_project_status
+        self._max_projects_per_user = max_projects_per_user
 
     def _id(self) -> bytes:
         value = self._id_factory()
@@ -168,6 +172,14 @@ class SQLiteSelfServiceProjectRegistration:
                     (self._id(), issuer, subject, user_id, now, user_id),
                 )
                 created_user = True
+
+            project_count = connection.execute(
+                """SELECT COUNT(*) FROM self_service_project_registrations
+                    WHERE issuer=? COLLATE BINARY AND subject=? COLLATE BINARY""",
+                (issuer, subject),
+            ).fetchone()[0]
+            if project_count >= self._max_projects_per_user:
+                raise CommandError("FORBIDDEN", "project registration limit reached for this identity")
 
             # FOUNDER is a Project role catalogue entry, not a platform role.
             # Seed the shared catalogue row on demand; the assignment itself is

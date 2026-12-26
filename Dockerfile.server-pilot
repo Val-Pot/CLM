@@ -4,7 +4,7 @@ WORKDIR /app
 COPY requirements-server-pilot.txt /app/
 RUN python -m pip install --upgrade pip && python -m pip install -r requirements-server-pilot.txt
 COPY . /app
-RUN useradd --system --uid 10001 --create-home clm && mkdir -p /data && chown -R clm:clm /app /data
+RUN useradd --system --uid 10001 --create-home clm && mkdir -p /data /backups && chown -R clm:clm /app /data /backups
 USER clm
 EXPOSE 8765
 CMD ["python","-m","tools.mcp_server.server_pilot","--database","/data/clm.sqlite","--journal","/data/command-journal.sqlite","--host","0.0.0.0","--port","8765"]
