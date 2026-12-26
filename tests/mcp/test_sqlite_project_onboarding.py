@@ -203,6 +203,47 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             "ACTIVE",
         )
 
+    def test_founder_can_reject_join_request_without_granting_project_access(self):
+        invitation = self.invite()
+        claim = self.service.claim_invitation(
+            principal=self.principal("rejected-applicant"),
+            invitation_token=invitation["token"],
+        )
+        self.service.review_join_request(
+            actor=self.founder_actor, project_id=self.project,
+            join_request_id=claim["join_request_id"], decision="REJECT",
+            reason="Founder declined the request",
+        )
+        self.assertEqual(
+            self.db.execute("SELECT status FROM project_join_requests WHERE join_request_id=?",
+                            (claim["join_request_id"],)).fetchone()[0],
+            "REJECTED",
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM project_participants WHERE user_id=?",
+                            (claim["user_id"],)).fetchone()[0],
+            0,
+        )
+
+    def test_project_admin_cannot_approve_join_request(self):
+        invitation = self.invite()
+        claim = self.service.claim_invitation(
+            principal=self.principal("admin-cannot-approve"),
+            invitation_token=invitation["token"],
+        )
+        with self.assertRaises(CommandError) as denied:
+            self.service.review_join_request(
+                actor=self.admin_actor, project_id=self.project,
+                join_request_id=claim["join_request_id"], decision="APPROVE",
+                reason="Must be Founder only",
+            )
+        self.assertEqual(denied.exception.code, "FORBIDDEN")
+        self.assertEqual(
+            self.db.execute("SELECT status FROM project_join_requests WHERE join_request_id=?",
+                            (claim["join_request_id"],)).fetchone()[0],
+            "PENDING",
+        )
+
     def test_personal_invitation_requires_verified_matching_email(self):
         invitation = self.service.create_invitation(
             actor=self.founder_actor, project_id=self.project,
