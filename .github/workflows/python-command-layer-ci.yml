@@ -114,15 +114,16 @@ jobs:
         if: success()
         run: |
           python - <<'PY'
+          import subprocess
           from pathlib import Path
           from zipfile import ZIP_DEFLATED, ZipFile
-          excluded = {".git", ".venv", "__pycache__", ".pytest_cache", "pilot-data"}
-          root = Path(".")
+          tracked = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\\0")
           with ZipFile("CLM_MCP_Agent_Pilot_Source.zip", "w", ZIP_DEFLATED) as archive:
-              for path in root.rglob("*"):
-                  if not path.is_file() or any(part in excluded for part in path.parts):
+              for raw_path in tracked:
+                  if not raw_path:
                       continue
-                  if path.suffix in {".pyc", ".pyo"}:
+                  path = Path(raw_path.decode("utf-8"))
+                  if not path.is_file() or path.suffix in {".pyc", ".pyo"}:
                       continue
                   archive.write(path, Path("CLM") / path)
           PY
