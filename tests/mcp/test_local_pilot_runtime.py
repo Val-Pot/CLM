@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import secrets
+import sqlite3
 import time
 import uuid
 
@@ -13,7 +14,13 @@ import httpx2
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
-from tools.mcp_server.local_pilot import initialize_pilot_database, build_local_pilot_app
+from types import SimpleNamespace
+
+from tools.mcp_server.local_pilot import (
+    _query_access,
+    build_local_pilot_app,
+    initialize_pilot_database,
+)
 from tools.mcp_server.pilot_application import PILOT_CONTRACT_TOOL_ALLOWLIST
 
 
@@ -91,6 +98,28 @@ class LocalPilotMCPClientTests(unittest.IsolatedAsyncioTestCase):
                     }},
                 )
                 self.assertFalse(allowed.is_error, str(allowed.content))
+
+    async def test_query_access_denies_non_active_project(self):
+        actor = SimpleNamespace(
+            actor_user_id=uuid.UUID(self.profile["founder_user_id"]).bytes,
+        )
+        project_id = uuid.UUID(self.profile["project_id"]).bytes
+
+        active = _query_access(
+            self.database, actor, project_id, "contract.agreement.summary",
+        )
+        self.assertTrue(active.query_allowed)
+
+        with sqlite3.connect(self.database) as db:
+            db.execute(
+                "UPDATE projects SET status='PAUSED' WHERE project_id=?",
+                (project_id,),
+            )
+
+        paused = _query_access(
+            self.database, actor, project_id, "contract.agreement.summary",
+        )
+        self.assertFalse(paused.query_allowed)
 
     @asynccontextmanager
     async def _client(self, stack, role):
