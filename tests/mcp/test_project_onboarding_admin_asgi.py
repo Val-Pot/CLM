@@ -41,6 +41,7 @@ class Service:
     def __init__(self):
         self.created = []
         self.decisions = []
+        self.revoked = []
 
     def create_invitation(self, **kwargs):
         self.created.append(kwargs)
@@ -49,6 +50,10 @@ class Service:
             "token": "single-display-token",
             "invitation_type": kwargs["invitation_type"],
         }
+
+    def revoke_invitation(self, **kwargs):
+        self.revoked.append(kwargs)
+        return {"invitation_id": kwargs["invitation_id"], "status": "REVOKED"}
 
     def review_join_request(self, **kwargs):
         self.decisions.append(kwargs)
@@ -102,6 +107,15 @@ class ProjectOnboardingAdminASGITests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.json()["token"], "single-display-token")
         self.assertEqual(self.service.created[0]["target_email"], "person@example.com")
         self.assertEqual(self.service.created[0]["actor"].actor_user_id, uuid.UUID(uuid7(1)).bytes)
+
+    async def test_founder_can_revoke_invitation(self):
+        response = await self.client.delete(
+            f"/projects/{uuid7(10)}/invitations/{uuid7(12)}",
+            headers={"Authorization": "Bearer valid"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "REVOKED")
+        self.assertEqual(len(self.service.revoked), 1)
 
     async def test_founder_can_decide_join_request(self):
         response = await self.client.post(

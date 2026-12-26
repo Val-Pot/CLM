@@ -51,6 +51,7 @@ A rejected or pending claimant may still have a global CLM User account and veri
 When the authenticated runtime is composed with an onboarding service, it can expose:
 
 - POST /projects/{project_id}/invitations — Founder creates an invitation. JSON fields: target_role_code, expires_at, invitation_type; target_email is required only for PERSONAL.
+- DELETE /projects/{project_id}/invitations/{invitation_id} — Founder revokes a pending invitation.
 - GET /projects/{project_id}/join-requests?status=PENDING — Founder reads the pending queue. The query never returns invitation tokens or email hashes.
 - POST /projects/{project_id}/join-requests/{join_request_id}/decision — Founder sends decision (APPROVE or REJECT) and mandatory reason.
 - POST /onboarding/claim — recipient submits the invitation token with a provider-verified Bearer token carrying clm:onboarding.

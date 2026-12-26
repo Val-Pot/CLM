@@ -20,6 +20,7 @@ from tools.mcp_server.auth import VerifiedPrincipal
 logger = logging.getLogger(__name__)
 _MAX_BODY_BYTES = 8192
 _PROJECT_INVITES = re.compile(r"^/projects/([0-9a-fA-F-]{36})/invitations$")
+_PROJECT_INVITATION_REVOKE = re.compile(r"^/projects/([0-9a-fA-F-]{36})/invitations/([0-9a-fA-F-]{36})$")
 _PROJECT_REQUESTS = re.compile(r"^/projects/([0-9a-fA-F-]{36})/join-requests$")
 _PROJECT_DECISION = re.compile(r"^/projects/([0-9a-fA-F-]{36})/join-requests/([0-9a-fA-F-]{36})/decision$")
 
@@ -77,12 +78,16 @@ class ProjectOnboardingAdminASGI:
         path = scope.get("path", "")
         method = scope.get("method", "GET").upper()
         invite_match = _PROJECT_INVITES.fullmatch(path)
+        revoke_match = _PROJECT_INVITATION_REVOKE.fullmatch(path)
         requests_match = _PROJECT_REQUESTS.fullmatch(path)
         decision_match = _PROJECT_DECISION.fullmatch(path)
-        if not (invite_match or requests_match or decision_match):
+        if not (invite_match or revoke_match or requests_match or decision_match):
             await _respond(send, 404, {"error": "not_found"})
             return
-        if (invite_match and method != "POST") or (requests_match and method != "GET") or (decision_match and method != "POST"):
+        if ((invite_match and method != "POST")
+                or (revoke_match and method != "DELETE")
+                or (requests_match and method != "GET")
+                or (decision_match and method != "POST")):
             await _respond(send, 405, {"error": "method_not_allowed"})
             return
 
@@ -130,6 +135,14 @@ class ProjectOnboardingAdminASGI:
                     target_email=payload.get("target_email"),
                 )
                 await _respond(send, 201, result)
+                return
+            if revoke_match:
+                project_id = _uuid7(revoke_match.group(1))
+                invitation_id = _uuid7(revoke_match.group(2))
+                result = self._service.revoke_invitation(
+                    actor=actor, project_id=project_id, invitation_id=invitation_id,
+                )
+                await _respond(send, 200, result)
                 return
             if decision_match:
                 project_id = _uuid7(decision_match.group(1))
