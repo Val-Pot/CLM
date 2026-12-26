@@ -117,19 +117,9 @@ class PilotMCPTests(unittest.IsolatedAsyncioTestCase):
         # The app factory owns the composed endpoints. The fixture grants the
         # same pilot permission codes that the production ACL resolver checks.
         # These are derived from the frozen command definitions, not client data.
-        from tools.command_layer.pilot_guard import build_pilot_application
-
-        pilot_core = build_pilot_application(
-            journal_path=journal_path,
-            **{
-                **adapters,
-                "audit_event_id_factory": iter(uid(7000 + i) for i in range(300)).__next__,
-                "id_factory": iter(uid(8000 + i) for i in range(300)).__next__,
-            },
-        ).core_application
         permissions = {
             definition.permission_code
-            for name, definition in pilot_core.command_registry.definitions.items()
+            for name, definition in self.fixture.app.command_registry.definitions.items()
             if name in PILOT_COMMANDS
         }
         self.fixture.grants[self.fixture.founder_user].update(permissions)
