@@ -101,7 +101,7 @@ class ProjectOnboardingAdminASGITests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 201, response.text)
         self.assertEqual(response.json()["token"], "single-display-token")
         self.assertEqual(self.service.created[0]["target_email"], "person@example.com")
-        self.assertEqual(self.service.created[0]["actor"].actor_user_id, uuid.UUID(int=1).bytes)
+        self.assertEqual(self.service.created[0]["actor"].actor_user_id, uuid.UUID(uuid7(1)).bytes)
 
     async def test_founder_can_decide_join_request(self):
         response = await self.client.post(

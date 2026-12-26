@@ -136,7 +136,7 @@ class InvitationClaimASGITests(unittest.IsolatedAsyncioTestCase):
                 headers={"Authorization": "Bearer both"},
                 json={},
             )
-        self.assertEqual(claim.status_code, 201)
+        self.assertEqual(claim.status_code, 202)
         self.assertEqual(ordinary.status_code, 403)
         self.assertEqual(len(self.service.claims), 1)
 
