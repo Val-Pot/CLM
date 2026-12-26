@@ -250,16 +250,47 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             target_role_code="CONTRIBUTOR", expires_at=EXPIRY,
             invitation_type="PERSONAL", target_email="Person@Example.com",
         )
-        with self.assertRaises(CommandError):
+        stored_salt, stored_hash = self.db.execute(
+            "SELECT target_email_salt,target_email_hash FROM project_invitations WHERE invitation_id=?",
+            (invitation["invitation_id"],),
+        ).fetchone()
+        self.assertEqual(len(stored_salt), 16)
+        self.assertEqual(len(stored_hash), 32)
+        self.assertNotIn(b"Person@Example.com", stored_salt + stored_hash)
+
+        # A matching address is not enough: the trusted provider must assert verification.
+        with self.assertRaises(CommandError) as unverified:
+            self.service.claim_invitation(
+                principal=self.principal("unverified-email", email="person@example.com", email_verified=False),
+                invitation_token=invitation["token"],
+            )
+        self.assertEqual(unverified.exception.code, "FORBIDDEN")
+
+        with self.assertRaises(CommandError) as mismatch:
             self.service.claim_invitation(
                 principal=self.principal("wrong-email", email="other@example.com", email_verified=True),
                 invitation_token=invitation["token"],
             )
+        self.assertEqual(mismatch.exception.code, "FORBIDDEN")
+
         result = self.service.claim_invitation(
             principal=self.principal("matching-email", email="PERSON@example.com", email_verified=True),
             invitation_token=invitation["token"],
         )
         self.assertEqual(result["status"], "PENDING")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status,claimed_by_user_id FROM project_invitations WHERE invitation_id=?",
+                (invitation["invitation_id"],),
+            ).fetchone(),
+            ("CLAIMED", result["user_id"]),
+        )
+        with self.assertRaises(CommandError) as replay:
+            self.service.claim_invitation(
+                principal=self.principal("matching-email", email="person@example.com", email_verified=True),
+                invitation_token=invitation["token"],
+            )
+        self.assertEqual(replay.exception.code, "STATE_CONFLICT")
 
     def test_existing_identity_claim_reuses_user_without_creating_duplicate(self):
         invitation = self.invite()
