@@ -68,10 +68,11 @@ def create_local_streamable_http_app(server: MCPServer | None = None):
 class _AuthenticatedMCPWithOnboarding:
     """Route the exact claim path before ordinary mapped-identity middleware."""
 
-    def __init__(self, mcp_app, claim_app=None, registration_app=None):
+    def __init__(self, mcp_app, claim_app=None, registration_app=None, admin_app=None):
         self._mcp_app = mcp_app
         self._claim_app = claim_app
         self._registration_app = registration_app
+        self._admin_app = admin_app
 
     async def __call__(self, scope, receive, send):
         if scope.get("type") == "http":
@@ -81,6 +82,9 @@ class _AuthenticatedMCPWithOnboarding:
                 return
             if path == "/registration/project" and self._registration_app is not None:
                 await self._registration_app(scope, receive, send)
+                return
+            if path.startswith("/projects/") and self._admin_app is not None:
+                await self._admin_app(scope, receive, send)
                 return
         await self._mcp_app(scope, receive, send)
 
@@ -94,6 +98,7 @@ def create_authenticated_streamable_http_app(
     onboarding_service=None,
     project_registration_service=None,
     registration_scope: str = "clm:register",
+    onboarding_query_endpoint=None,
 ):
     """Compose authenticated MCP, optional invite claim and self-service registration.
 
@@ -113,12 +118,25 @@ def create_authenticated_streamable_http_app(
     )
     claim_app = None
     registration_app = None
+    admin_app = None
     if onboarding_service is not None:
         from .onboarding_claim import create_invitation_claim_app
         claim_app = create_invitation_claim_app(
             token_verifier=token_verifier,
             onboarding_service=onboarding_service,
         )
+        if (
+            callable(getattr(onboarding_service, "create_invitation", None))
+            and callable(getattr(onboarding_service, "review_join_request", None))
+        ):
+            from .project_onboarding_admin import create_project_onboarding_admin_app
+            admin_app = create_project_onboarding_admin_app(
+                token_verifier=token_verifier,
+                identity_resolver=identity_resolver,
+                onboarding_service=onboarding_service,
+                query_endpoint=onboarding_query_endpoint,
+                required_scope=required_scope,
+            )
     if project_registration_service is not None:
         from .project_registration import create_project_registration_app
         registration_app = create_project_registration_app(
@@ -126,10 +144,11 @@ def create_authenticated_streamable_http_app(
             registration_service=project_registration_service,
             required_scope=registration_scope,
         )
-    if claim_app is None and registration_app is None:
+    if claim_app is None and registration_app is None and admin_app is None:
         return app
     return _AuthenticatedMCPWithOnboarding(
         app, claim_app=claim_app, registration_app=registration_app,
+        admin_app=admin_app,
     )
 
 

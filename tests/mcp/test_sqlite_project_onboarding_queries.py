@@ -123,9 +123,14 @@ class SQLiteProjectOnboardingQueryTests(unittest.TestCase):
 
     def test_participant_list_supports_role_filter_and_pagination(self):
         invitation = self.fixture.invite()
-        self.fixture.service.claim_invitation(
+        claim = self.fixture.service.claim_invitation(
             principal=self.fixture.principal("second-contributor"),
             invitation_token=invitation["token"],
+        )
+        self.fixture.service.review_join_request(
+            actor=self.fixture.founder_actor, project_id=self.fixture.project,
+            join_request_id=claim["join_request_id"], decision="APPROVE",
+            reason="Founder approved for read-model pagination test",
         )
         result = self.queries.handle(
             self.request(

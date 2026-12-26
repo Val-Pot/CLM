@@ -184,6 +184,9 @@ CREATE TABLE IF NOT EXISTS project_invitations (
   project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
   token_hash BLOB NOT NULL CHECK(typeof(token_hash)='blob' AND length(token_hash)=32),
   target_role_code TEXT COLLATE BINARY NOT NULL CHECK(length(target_role_code) BETWEEN 1 AND 64),
+  invitation_type TEXT COLLATE BINARY NOT NULL DEFAULT 'PUBLIC' CHECK(invitation_type IN ('PUBLIC','PERSONAL')),
+  target_email_salt BLOB CHECK(target_email_salt IS NULL OR (typeof(target_email_salt)='blob' AND length(target_email_salt)=16)),
+  target_email_hash BLOB CHECK(target_email_hash IS NULL OR (typeof(target_email_hash)='blob' AND length(target_email_hash)=32)),
   status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('PENDING','CLAIMED','REVOKED')),
   expires_at TEXT NOT NULL CHECK(length(expires_at)=27 AND expires_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
   created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
@@ -193,12 +196,14 @@ CREATE TABLE IF NOT EXISTS project_invitations (
   revoked_at TEXT CHECK(revoked_at IS NULL OR (length(revoked_at)=27 AND revoked_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z')),
   revoked_by_user_id BLOB CHECK(revoked_by_user_id IS NULL OR (typeof(revoked_by_user_id)='blob' AND length(revoked_by_user_id)=16)),
   PRIMARY KEY(invitation_id),
+  UNIQUE(project_id,invitation_id),
   UNIQUE(token_hash),
   FOREIGN KEY(project_id) REFERENCES projects(project_id),
   FOREIGN KEY(target_role_code) REFERENCES project_roles(code),
   FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
   FOREIGN KEY(claimed_by_user_id) REFERENCES users(user_id),
   FOREIGN KEY(revoked_by_user_id) REFERENCES users(user_id),
+  CHECK((invitation_type='PUBLIC' AND target_email_salt IS NULL AND target_email_hash IS NULL) OR (invitation_type='PERSONAL' AND target_email_salt IS NOT NULL AND target_email_hash IS NOT NULL)),
   CHECK(expires_at>created_at),
   CHECK(claimed_at IS NULL OR claimed_at>=created_at),
   CHECK(revoked_at IS NULL OR revoked_at>=created_at),
@@ -216,13 +221,50 @@ CREATE TRIGGER IF NOT EXISTS trg_project_invitations_no_delete
 BEFORE DELETE ON project_invitations
 BEGIN SELECT RAISE(ABORT,'project invitation history is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS trg_project_invitations_immutable_fields
-BEFORE UPDATE OF invitation_id,project_id,token_hash,target_role_code,expires_at,created_at,created_by_user_id
+BEFORE UPDATE OF invitation_id,project_id,token_hash,target_role_code,invitation_type,target_email_salt,target_email_hash,expires_at,created_at,created_by_user_id
 ON project_invitations
 BEGIN SELECT RAISE(ABORT,'project invitation identity is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS trg_project_invitations_one_way_lifecycle
 BEFORE UPDATE ON project_invitations
 WHEN NOT (OLD.status='PENDING' AND NEW.status IN ('CLAIMED','REVOKED'))
 BEGIN SELECT RAISE(ABORT,'project invitation lifecycle transition is invalid'); END;
+
+CREATE TABLE IF NOT EXISTS project_join_requests (
+  join_request_id BLOB NOT NULL CHECK(typeof(join_request_id)='blob' AND length(join_request_id)=16),
+  invitation_id BLOB NOT NULL CHECK(typeof(invitation_id)='blob' AND length(invitation_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  user_id BLOB NOT NULL CHECK(typeof(user_id)='blob' AND length(user_id)=16),
+  target_role_code TEXT COLLATE BINARY NOT NULL CHECK(length(target_role_code) BETWEEN 1 AND 64),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('PENDING','APPROVED','REJECTED')),
+  requested_at TEXT NOT NULL CHECK(length(requested_at)=27 AND requested_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  reviewed_at TEXT CHECK(reviewed_at IS NULL OR (length(reviewed_at)=27 AND reviewed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z')),
+  reviewed_by_user_id BLOB CHECK(reviewed_by_user_id IS NULL OR (typeof(reviewed_by_user_id)='blob' AND length(reviewed_by_user_id)=16)),
+  decision_reason TEXT,
+  PRIMARY KEY(join_request_id),
+  UNIQUE(invitation_id,user_id),
+  FOREIGN KEY(project_id,invitation_id) REFERENCES project_invitations(project_id,invitation_id),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(user_id) REFERENCES users(user_id),
+  FOREIGN KEY(target_role_code) REFERENCES project_roles(code),
+  FOREIGN KEY(reviewed_by_user_id) REFERENCES users(user_id),
+  CHECK((status='PENDING' AND reviewed_at IS NULL AND reviewed_by_user_id IS NULL AND decision_reason IS NULL)
+     OR (status IN ('APPROVED','REJECTED') AND reviewed_at IS NOT NULL AND reviewed_by_user_id IS NOT NULL AND length(trim(decision_reason))>0))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_project_join_request_pending_user
+  ON project_join_requests(project_id,user_id) WHERE status='PENDING';
+CREATE INDEX IF NOT EXISTS ix_project_join_requests_project_status
+  ON project_join_requests(project_id,status,requested_at);
+CREATE TRIGGER IF NOT EXISTS trg_project_join_requests_no_delete
+BEFORE DELETE ON project_join_requests
+BEGIN SELECT RAISE(ABORT,'project join request history is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_project_join_requests_immutable_fields
+BEFORE UPDATE OF join_request_id,invitation_id,project_id,user_id,target_role_code,requested_at
+ON project_join_requests
+BEGIN SELECT RAISE(ABORT,'project join request identity is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_project_join_requests_one_way_lifecycle
+BEFORE UPDATE ON project_join_requests
+WHEN NOT (OLD.status='PENDING' AND NEW.status IN ('APPROVED','REJECTED'))
+BEGIN SELECT RAISE(ABORT,'project join request lifecycle transition is invalid'); END;
 
 CREATE TABLE IF NOT EXISTS permissions (
   permission_id BLOB NOT NULL CHECK (permission_id IS NULL OR (typeof(permission_id)='blob' AND length(permission_id)=16)),
