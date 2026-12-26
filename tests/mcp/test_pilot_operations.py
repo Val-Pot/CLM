@@ -20,6 +20,13 @@ from tools.pilot.operations import (
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def uid(number):
+    raw = bytearray(number.to_bytes(16, "big"))
+    raw[6] = (raw[6] & 0x0F) | 0x70
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return bytes(raw)
+
+
 class PilotOperationsTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -100,14 +107,14 @@ class PilotOperationsTests(unittest.TestCase):
 
     def test_readiness_passes_only_with_project_profile_identity_roles_and_approved_acl(self):
         now = "2026-12-26T08:00:00.000000Z"
-        founder = uuid.uuid4().bytes
-        contributor = uuid.uuid4().bytes
-        workspace = uuid.uuid4().bytes
-        project = uuid.uuid4().bytes
-        founder_participant = uuid.uuid4().bytes
-        contributor_participant = uuid.uuid4().bytes
-        founder_role = uuid.uuid4().bytes
-        contributor_role = uuid.uuid4().bytes
+        founder = uid(101)
+        contributor = uid(102)
+        workspace = uid(103)
+        project = uid(104)
+        founder_participant = uid(105)
+        contributor_participant = uid(106)
+        founder_role = uid(107)
+        contributor_role = uid(108)
         db = sqlite3.connect(self.database)
         db.execute("PRAGMA foreign_keys=ON")
         db.executemany(
@@ -138,22 +145,22 @@ class PilotOperationsTests(unittest.TestCase):
             """INSERT INTO project_role_assignments
                (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
                VALUES(?,?,?,?,NULL,?)""",
-            [(uuid.uuid4().bytes, founder_participant, founder_role, now, founder),
-             (uuid.uuid4().bytes, contributor_participant, contributor_role, now, founder)],
+            [(uid(109), founder_participant, founder_role, now, founder),
+             (uid(110), contributor_participant, contributor_role, now, founder)],
         )
         db.execute(
             """INSERT INTO project_process_profile_versions
                (project_process_profile_version_id,project_id,version_no,profile_code,
                 specification_revision,profile_config_json,valid_from,created_by_user_id,created_at,reason)
                VALUES(?,?,1,'BASIC','PILOT','{}',?,?,?,'Readiness fixture')""",
-            (uuid.uuid4().bytes, project, now, founder, now),
+            (uid(111), project, now, founder, now),
         )
         db.executemany(
             """INSERT INTO external_identity_mappings
                (identity_mapping_id,issuer,subject,user_id,status,created_at,created_by_user_id)
                VALUES(?,?,?,?,'ACTIVE',?,?)""",
-            [(uuid.uuid4().bytes, "https://issuer.example", "founder-sub", founder, now, founder),
-             (uuid.uuid4().bytes, "https://issuer.example", "contributor-sub", contributor, now, founder)],
+            [(uid(112), "https://issuer.example", "founder-sub", founder, now, founder),
+             (uid(113), "https://issuer.example", "contributor-sub", contributor, now, founder)],
         )
         db.commit()
         db.close()
