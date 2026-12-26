@@ -87,7 +87,7 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
                 (uuid.UUID(uuid7_text()).bytes,participant,role_id,"2026-01-01T00:00:00.000000Z",self.freelancer_a["user_id"])
             )
         # PROJECT_MANAGER precedence blocks inherited Founder economic permission.
-        self.assertFalse(self._facts(actor,self.freelancer_a["project_id"],"agreement.create").direct_grant_valid)
+        self.assertFalse(self._facts(actor,self.freelancer_a["project_id"],"agreement.close").direct_grant_valid)
         self.assertTrue(self._facts(actor,self.freelancer_a["project_id"],"project.process_profile.view").direct_grant_valid)
 
 if __name__=="__main__":
