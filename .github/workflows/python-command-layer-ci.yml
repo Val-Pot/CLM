@@ -119,6 +119,17 @@ jobs:
       - name: Build standalone local MCP agent pilot source archive
         if: success()
         run: git archive --format=zip --prefix=CLM/ HEAD -o CLM_MCP_Agent_Pilot_Source.zip
+      - name: Build multi-freelancer SQLite agent server source archive
+        if: success()
+        run: git archive --format=zip --prefix=CLM_SQLite_Agent_Server/ HEAD -o CLM_SQLite_MultiTenant_Agent_Server_Pilot.zip
+      - name: Upload multi-freelancer SQLite agent server archive
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clm-sqlite-multitenant-agent-server-pilot
+          path: CLM_SQLite_MultiTenant_Agent_Server_Pilot.zip
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload standalone local MCP agent pilot source archive
         if: success()
         uses: actions/upload-artifact@v4

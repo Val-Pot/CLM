@@ -51,7 +51,6 @@ class _ClosingUnitOfWorkFactory(SQLiteUnitOfWorkFactory):
         connection = sqlite3.connect(self.path, timeout=30)
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA busy_timeout=30000")
-        connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("PRAGMA synchronous=FULL")
         return _ClosingSQLiteUnitOfWork(connection)
 
@@ -177,7 +176,10 @@ def build_server_pilot_app(database_path: Path, journal_path: Path):
     economic = {**shared,"audit_event_id_factory":uuid7_bytes,"id_factory":uuid7_bytes}
     inputs = {**shared,"query_access_resolver":lambda actor,pid,permission:query_access(database_path,actor,pid,permission),
               "audit_event_id_factory":uuid7_bytes,"id_factory":uuid7_bytes}
-    registration = SQLiteSelfServiceProjectRegistration(\n        connection_factory=lambda:sqlite3.connect(database_path,timeout=30),\n        initial_project_status="ACTIVE",\n    )
+    registration = SQLiteSelfServiceProjectRegistration(
+        connection_factory=lambda:sqlite3.connect(database_path,timeout=30),
+        initial_project_status="ACTIVE",
+    )
     app = build_pilot_mcp_application(
         journal_path=journal_path,economic_application_kwargs=economic,
         contribution_input_application_kwargs=inputs,token_verifier=verifier,

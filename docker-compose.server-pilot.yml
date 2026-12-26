@@ -11,7 +11,7 @@ services:
       CLM_PILOT_LOCAL_AUTH: "0"
       CLM_BIND_HOST: 0.0.0.0
       CLM_MCP_PORT: "8765"
-    volumes: [clm-data:/data]
+    volumes: [clm-data:/data, clm-backups:/backups]
     expose: ["8765"]
     healthcheck:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz',timeout=3).read()"]
@@ -37,6 +37,7 @@ services:
     networks: [clm-internal]
 volumes:
   clm-data:
+  clm-backups:
   caddy-data:
   caddy-config:
 networks:
