@@ -60,6 +60,8 @@ jobs:
         run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp tests/acl tests/production_economic_application_contract_test.py tests/labor_compensation_domain_test.py
       - name: Validate local MCP pilot authentication adapter
         run: PYTHONPATH=. python -m unittest tests.mcp.test_local_pilot_auth -v
+      - name: Validate standalone local MCP pilot launcher and two-agent client path
+        run: PYTHONPATH=. python -m unittest tests.mcp.test_local_pilot_runtime -v
       - name: Validate protected pilot mode
         run: PYTHONPATH=. python -m unittest tests.test_pilot_guard tests.pilot_guard_e2e_test -v
       - name: Run Command Layer orchestration contract tests
@@ -108,3 +110,14 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.mcp.test_project_self_service_registration -v
       - name: Validate economic ACL matrix coverage and deny-by-default policy
         run: PYTHONPATH=. python -m unittest tests.acl.test_seed_matrix tests.acl.test_role_permission_resolver tests.acl.test_acl_complete_grant_resolution tests.acl.test_sqlite_role_assignment_reader tests.acl.test_sqlite_economic_authorization_runtime tests.acl.test_economic_acl_publication_contract -v
+      - name: Build standalone local MCP agent pilot source archive
+        if: success()
+        run: git archive --format=zip --prefix=CLM/ HEAD -o CLM_MCP_Agent_Pilot_Source.zip
+      - name: Upload standalone local MCP agent pilot source archive
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clm-mcp-agent-pilot-source
+          path: CLM_MCP_Agent_Pilot_Source.zip
+          if-no-files-found: error
+          retention-days: 14
