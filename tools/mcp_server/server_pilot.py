@@ -103,9 +103,10 @@ def query_access(path: Path, actor, project_id: bytes, permission: str,
                  role_reader: SQLiteRoleAssignmentReader, uow_factory):
     with uow_factory.begin() as uow:
         project = uow.execute("SELECT status FROM projects WHERE project_id=?", (project_id,)).fetchone()
-        if project is None or project[0] != "ACTIVE" or permission not in READ_QUERIES:
+        if project is None or project[0] != "ACTIVE" or (permission not in READ_QUERIES and permission != CREATE_OWN):
             return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
-        resolved = role_reader.resolve(uow, actor, project_id, "project.process_profile.view", now=utc_now())
+        acl_permission = CREATE_OWN if permission == CREATE_OWN else "project.process_profile.view"
+        resolved = role_reader.resolve(uow, actor, project_id, acl_permission, now=utc_now())
         if resolved is None:
             return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
         facts = resolved.facts
