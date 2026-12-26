@@ -1304,6 +1304,16 @@
           "approval_status": "candidate"
         }
       }
+    },
+    {
+      "code": "contract.repayment_policy.configure",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "approved"
+        }
+      }
     }
   ],
   "role_assignment_allowlists": {
