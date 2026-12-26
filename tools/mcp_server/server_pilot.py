@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 from datetime import datetime, timezone
 import json
 import logging
@@ -245,7 +246,22 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("manifest_id") != "clm-acl":
         raise ValueError("CLM ACL manifest identity is invalid")
-    approved_acl = ApprovedRolePermissionResolver(manifest)
+    # The canonical approval register is authoritative. Some approved operational
+    # grants are absent from the permission catalog; expose only those existing
+    # approved rows to this runtime resolver without mutating the source manifest.
+    runtime_acl_manifest = copy.deepcopy(manifest)
+    permission_rows = {row["code"]: row for row in runtime_acl_manifest["permissions"]}
+    for approved in runtime_acl_manifest["approval_policy"]["approved_grants"]:
+        code = approved["permission_code"]
+        row = permission_rows.get(code)
+        if row is None:
+            row = {"code": code, "scope": "PROJECT", "role_grants": {}}
+            runtime_acl_manifest["permissions"].append(row)
+            permission_rows[code] = row
+        row["role_grants"][approved["role_code"]] = {
+            "grant_type": approved["grant_type"], "approval_status": "approved"
+        }
+    approved_acl = ApprovedRolePermissionResolver(runtime_acl_manifest)
     role_reader = SQLiteRoleAssignmentReader(approved_acl)
     acl = ServerPilotAuthorization(role_reader, uow)
     economic_probe = build_contract_lifecycle_application(
@@ -268,7 +284,7 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
     onboarding_service = SQLiteProjectOnboardingService(
         unit_of_work_factory=uow,
         role_assignment_reader=role_reader,
-        acl_manifest=manifest,
+        acl_manifest=runtime_acl_manifest,
         clock=utc_now,
         id_factory=uuid7_bytes,
     )
