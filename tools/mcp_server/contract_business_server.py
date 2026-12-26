@@ -26,7 +26,7 @@ from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     CONSULTANT_ASSIGN, CONSULTANT_REVOKE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
-    OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM,
+    OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, SETTLEMENT_CANCEL,
     ONBOARDING_CASE_CREATE, ONBOARDING_CANDIDATE_LINK, ONBOARDING_AGREEMENT_LINK,
     ONBOARDING_VERSION_SUBMIT, ONBOARDING_ACTIVATE, ONBOARDING_WITHDRAW,
     ONBOARDING_REJECT, ONBOARDING_CANCEL, ONBOARDING_TERMINATION_REQUEST,
@@ -78,6 +78,7 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.project_income.record": "project_income.record",
     "clm.repayment.allocate_and_settle": "repayment.allocate_and_settle",
     "clm.settlement.confirm": "settlement.confirm",
+    "clm.settlement.cancel": "settlement.cancel",
     "clm.onboarding.case.create": "onboarding.case.create",
     "clm.onboarding.candidate.link_user": "onboarding.candidate.link_user",
     "clm.onboarding.case.link_agreement": "onboarding.case.link_agreement",
@@ -284,6 +285,12 @@ class RepaymentInput(StrictInput):
 class SettlementConfirmInput(StrictInput):
     agreement_id: Uuid7
     settlement_id: Uuid7
+
+
+class SettlementCancelInput(StrictInput):
+    agreement_id: Uuid7
+    settlement_id: Uuid7
+    reason: Annotated[str, Field(min_length=1, max_length=2000)]
 
 
 class AgreementQueryInput(StrictInput):
@@ -760,6 +767,10 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @register_tool(name="clm.settlement.confirm", description="Confirm a pending Settlement as the authenticated Founder or Executor party.")
     def settlement_confirm(project_id: Uuid7, payload: SettlementConfirmInput, ctx: Context) -> MutationResult:
         return invoke(SETTLEMENT_CONFIRM, project_id, payload, ctx)
+
+    @register_tool(name="clm.settlement.cancel", description="Cancel a pending Settlement; Founder party only.")
+    def settlement_cancel(project_id: Uuid7, payload: SettlementCancelInput, ctx: Context) -> MutationResult:
+        return invoke(SETTLEMENT_CANCEL, project_id, payload, ctx)
 
     return server
 
