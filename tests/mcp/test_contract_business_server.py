@@ -190,6 +190,7 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
             AgreementMutation("agreement.create", "AGREEMENT", agreement_bytes, agreement_bytes),
             ContractMutation("agreement.party.add", "AGREEMENT_PARTY", party_bytes, agreement_bytes),
             ContractMutation("project_income.record", "PROJECT_INCOME", income_bytes, bytes(16)),
+            ContractMutation("project.repayment_policy.configure", "PROJECT_REPAYMENT_POLICY", income_bytes, bytes(16)),
         ])
 
         async with self.client() as client:
@@ -232,11 +233,22 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(income.structured_content["object_id"], income_id)
             self.assertIsNone(income.structured_content["agreement_id"])
 
+            policy = await client.call_tool(
+                "clm.project.configure_repayment_policy",
+                {"project_id": project_id, "payload": {
+                    "currency": "TST",
+                    "allocation_rate": "0.50",
+                }},
+            )
+            self.assertFalse(policy.is_error, str(policy.content))
+            self.assertIsNone(policy.structured_content["agreement_id"])
+
         calls = self.fixture.command_endpoint.handle.call_args_list
         self.assertEqual(calls[1].args[0].payload["agreement_id"], agreement_bytes)
         self.assertEqual(calls[1].args[0].payload["agreement_party_id"], party_bytes)
         self.assertEqual(calls[1].args[0].payload["project_participant_id"], participant_bytes)
         self.assertEqual(calls[2].args[0].payload["income_event_id"], income_bytes)
+        self.assertEqual(calls[3].args[0].command_name, "project.repayment_policy.configure")
 
     async def test_client_cannot_choose_core_command_name_or_actor_role(self):
         async with self.client() as client:
