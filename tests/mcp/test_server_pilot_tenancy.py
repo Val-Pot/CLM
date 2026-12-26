@@ -39,7 +39,7 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
         actor=SimpleNamespace(actor_user_id=self.freelancer_a["user_id"])
         own=self.acl(None,actor,self.freelancer_a["project_id"],"agreement.create")
         other=self.acl(None,actor,self.freelancer_b["project_id"],"agreement.create")
-        self.assertTrue(own.direct_grant_valid)
+        self.assertTrue(own.direct_grant_valid, f"membership={self.acl._membership(actor.actor_user_id, self.freelancer_a['project_id'])!r}; permissions={self.acl.founder_permissions!r}; project={self.freelancer_a!r}")
         self.assertFalse(other.direct_grant_valid)
         with self.assertRaises(CommandError) as denied:
             AuthorizationGuard().require(
