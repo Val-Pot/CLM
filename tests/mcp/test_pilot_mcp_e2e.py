@@ -69,6 +69,18 @@ class PilotMCPTests(unittest.IsolatedAsyncioTestCase):
                VALUES(?,?,1,'BASIC','PILOT',?,?,?,'Pilot MCP seed')""",
             (uid(900), self.fixture.project, NOW, self.fixture.founder_user, NOW),
         )
+        contributor_role_id, contributor_assignment_id = uid(901), uid(902)
+        self.fixture.db.execute(
+            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'CONTRIBUTOR','Contributor')",
+            (contributor_role_id,),
+        )
+        self.fixture.db.execute(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+               VALUES(?,?,?,?,NULL,?)""",
+            (contributor_assignment_id, self.fixture.executor_pp, contributor_role_id,
+             NOW, self.fixture.founder_user),
+        )
         self.fixture.db.commit()
 
         adapters = {
@@ -102,8 +114,6 @@ class PilotMCPTests(unittest.IsolatedAsyncioTestCase):
 
         # ACL grants are explicit in the fixture; the domain's real project-role
         # and agreement-party checks remain active.
-        from tools.command_layer.economic_application import SQLiteEconomicApplication
-
         # The app factory owns the composed endpoints. The fixture grants the
         # same pilot permission codes that the production ACL resolver checks.
         # These are derived from the frozen command definitions, not client data.
@@ -144,6 +154,14 @@ class PilotMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("clm.settlement.cancel", names)
             self.assertNotIn("clm.agreement.remove_party", names)
             self.assertNotIn("clm.work.consultant.assign", names)
+
+            contributor_role = self.fixture.db.execute(
+                """SELECT r.code FROM project_role_assignments a
+                   JOIN project_roles r ON r.project_role_id=a.project_role_id
+                   WHERE a.project_participant_id=? AND a.valid_to IS NULL""",
+                (self.fixture.executor_pp,),
+            ).fetchone()
+            self.assertEqual(contributor_role[0], "CONTRIBUTOR")
 
             created = await client_executor.call_tool(
                 "clm.contribution_input.create_own",
