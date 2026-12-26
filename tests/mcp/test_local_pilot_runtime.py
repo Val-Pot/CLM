@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+import secrets
+import time
 import uuid
 
 import httpx2
@@ -13,6 +15,12 @@ from mcp.client.streamable_http import streamable_http_client
 
 from tools.mcp_server.local_pilot import initialize_pilot_database, build_local_pilot_app
 from tools.mcp_server.pilot_application import PILOT_CONTRACT_TOOL_ALLOWLIST
+
+
+def new_uuid7():
+    ms = int(time.time() * 1000) & ((1 << 48) - 1)
+    value = (ms << 80) | (0x7 << 76) | (secrets.randbits(12) << 64) | (0b10 << 62) | secrets.randbits(62)
+    return str(uuid.UUID(int=value))
 
 
 class LocalPilotMCPClientTests(unittest.IsolatedAsyncioTestCase):
@@ -69,7 +77,7 @@ class LocalPilotMCPClientTests(unittest.IsolatedAsyncioTestCase):
                 denied = await contributor.call_tool(
                     "clm.agreement.create",
                     {"project_id": project_id, "payload": {
-                        "agreement_id": str(uuid.uuid7()),
+                        "agreement_id": new_uuid7(),
                         "agreement_type": "SERVICE",
                     }},
                 )
