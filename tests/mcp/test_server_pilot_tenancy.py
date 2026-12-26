@@ -79,12 +79,12 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
     def test_project_manager_precedence_applies_when_member_has_multiple_roles(self):
         actor=ActorContext(self.freelancer_a["user_id"])
         with sqlite3.connect(self.database) as db:
-            role_id=uuid.UUID(int=(int(time.time()*1000)<<80)|(0x7<<76)|(0x800<<64)|(0x8000000000000000)).bytes
+            role_id=uuid.UUID(uuid7_text()).bytes
             db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",(role_id,"PROJECT_MANAGER","Project Manager"))
             participant=uuid.UUID(self.freelancer_a["project_participant_id"]).bytes
             db.execute(
                 "INSERT INTO project_role_assignments(role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id) VALUES(?,?,?,?,NULL,?)",
-                (uuid7_text().encode()[:16],participant,role_id,"2026-01-01T00:00:00.000000Z",self.freelancer_a["user_id"])
+                (uuid.UUID(uuid7_text()).bytes,participant,role_id,"2026-01-01T00:00:00.000000Z",self.freelancer_a["user_id"])
             )
         # PROJECT_MANAGER precedence blocks inherited Founder economic permission.
         self.assertFalse(self._facts(actor,self.freelancer_a["project_id"],"agreement.create").direct_grant_valid)
