@@ -62,12 +62,16 @@ class SQLiteSelfServiceProjectRegistration:
         connection_factory: Callable[[], sqlite3.Connection],
         id_factory: Callable[[], bytes] = _uuid7_bytes,
         clock: Callable[[], str] = _utc_now,
+        initial_project_status: str = "DRAFT",
     ):
         if not callable(connection_factory) or not callable(id_factory) or not callable(clock):
             raise ValueError("registration dependencies must be callable")
+        if initial_project_status not in {"DRAFT", "ACTIVE"}:
+            raise ValueError("initial_project_status must be DRAFT or ACTIVE")
         self._connection_factory = connection_factory
         self._id_factory = id_factory
         self._clock = clock
+        self._initial_project_status = initial_project_status
 
     def _id(self) -> bytes:
         value = self._id_factory()
@@ -189,8 +193,8 @@ class SQLiteSelfServiceProjectRegistration:
             )
             connection.execute(
                 """INSERT INTO projects(project_id,workspace_id,name,description,status,created_at)
-                   VALUES(?,?,?,?,'DRAFT',?)""",
-                (project_id, workspace_id, project_name, description or None, now),
+                   VALUES(?,?,?,?,?,?)""",
+                (project_id, workspace_id, project_name, description or None, self._initial_project_status, now),
             )
             connection.execute(
                 """INSERT INTO project_participants
@@ -210,8 +214,8 @@ class SQLiteSelfServiceProjectRegistration:
                 """INSERT INTO project_status_transitions
                    (project_status_transition_id,project_id,from_status,to_status,
                     changed_by_user_id,changed_at,reason)
-                   VALUES(?,?,NULL,'DRAFT',?,?,'Initial self-service project creation')""",
-                (transition_id, project_id, user_id, now),
+                   VALUES(?,?,NULL,?,?,?,'Initial self-service project creation')""",
+                (transition_id, project_id, self._initial_project_status, user_id, now),
             )
             connection.execute(
                 """INSERT INTO project_process_profile_versions
@@ -240,7 +244,7 @@ class SQLiteSelfServiceProjectRegistration:
             return {
                 "user_id": user_id, "workspace_id": workspace_id, "project_id": project_id,
                 "project_participant_id": participant_id, "role_code": "FOUNDER",
-                "project_status": "DRAFT", "created_user": created_user, "replayed": False,
+                "project_status": self._initial_project_status, "created_user": created_user, "replayed": False,
             }
         except sqlite3.IntegrityError as exc:
             connection.rollback()
