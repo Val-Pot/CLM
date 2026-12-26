@@ -125,14 +125,18 @@ def create_authenticated_streamable_http_app(
             token_verifier=token_verifier,
             onboarding_service=onboarding_service,
         )
-        from .project_onboarding_admin import create_project_onboarding_admin_app
-        admin_app = create_project_onboarding_admin_app(
-            token_verifier=token_verifier,
-            identity_resolver=identity_resolver,
-            onboarding_service=onboarding_service,
-            query_endpoint=onboarding_query_endpoint,
-            required_scope=required_scope,
-        )
+        if (
+            callable(getattr(onboarding_service, "create_invitation", None))
+            and callable(getattr(onboarding_service, "review_join_request", None))
+        ):
+            from .project_onboarding_admin import create_project_onboarding_admin_app
+            admin_app = create_project_onboarding_admin_app(
+                token_verifier=token_verifier,
+                identity_resolver=identity_resolver,
+                onboarding_service=onboarding_service,
+                query_endpoint=onboarding_query_endpoint,
+                required_scope=required_scope,
+            )
     if project_registration_service is not None:
         from .project_registration import create_project_registration_app
         registration_app = create_project_registration_app(

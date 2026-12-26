@@ -34,7 +34,7 @@ class Verifier:
 
 class Resolver:
     def resolve(self, identity):
-        return ActorContext(uuid.UUID(int=1).bytes)
+        return ActorContext(uuid.UUID(uuid7(1)).bytes)
 
 
 class Service:
