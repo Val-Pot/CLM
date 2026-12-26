@@ -39,6 +39,27 @@ CREATE TABLE IF NOT EXISTS external_identity_mappings (
 CREATE INDEX IF NOT EXISTS ix_external_identity_mappings_user
   ON external_identity_mappings(user_id);
 
+-- Idempotency and durable result for verified self-service Project bootstrap.
+-- This is part of the SQLite reference schema only; no MySQL DDL is implied.
+CREATE TABLE IF NOT EXISTS self_service_project_registrations (
+  registration_id BLOB NOT NULL CHECK(typeof(registration_id)='blob' AND length(registration_id)=16),
+  issuer TEXT COLLATE BINARY NOT NULL CHECK(length(issuer) BETWEEN 1 AND 2048),
+  subject TEXT COLLATE BINARY NOT NULL CHECK(length(subject) BETWEEN 1 AND 2048),
+  idempotency_key TEXT COLLATE BINARY NOT NULL CHECK(length(idempotency_key)=36),
+  request_hash BLOB NOT NULL CHECK(typeof(request_hash)='blob' AND length(request_hash)=32),
+  user_id BLOB NOT NULL CHECK(typeof(user_id)='blob' AND length(user_id)=16),
+  workspace_id BLOB NOT NULL CHECK(typeof(workspace_id)='blob' AND length(workspace_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  PRIMARY KEY(registration_id),
+  UNIQUE(issuer,subject,idempotency_key),
+  FOREIGN KEY(user_id) REFERENCES users(user_id),
+  FOREIGN KEY(workspace_id) REFERENCES workspaces(workspace_id),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id)
+);
+CREATE INDEX IF NOT EXISTS ix_self_service_registration_user
+  ON self_service_project_registrations(user_id,created_at);
+
 CREATE TABLE IF NOT EXISTS workspaces (
   workspace_id BLOB NOT NULL CHECK (workspace_id IS NULL OR (typeof(workspace_id)='blob' AND length(workspace_id)=16)),
   name TEXT NOT NULL CHECK (name IS NULL OR length(name)<=200),
