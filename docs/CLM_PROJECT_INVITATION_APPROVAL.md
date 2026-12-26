@@ -24,7 +24,7 @@
 ### Personal
 
 - Founder supplies one exact email address.
-- The normalized email is hashed before storage; the plaintext address and bearer token are not stored in the invitation row.
+- The normalized email is derived with PBKDF2-HMAC-SHA256 and a random per-invitation salt before storage; neither the plaintext address nor bearer token is stored in the invitation row.
 - Claim succeeds only when the trusted provider verifier supplies the same email and explicitly marks email_verified=true.
 - Email equality without provider-verified status is insufficient.
 - A successful claim consumes the personal invitation, even though the resulting Project access request remains pending.
@@ -61,7 +61,7 @@ The optional Founder request queue query is registered in SQLiteProjectOnboardin
 
 ## 5. Persistence and audit
 
-- project_invitations stores invitation type, token hash, optional email hash, expiry, creator, and one-time personal claim/revocation state.
+- project_invitations stores invitation type, token hash, optional salted email verifier, expiry, creator, and one-time personal claim/revocation state.
 - project_join_requests stores the claimant, requested role, status, request time, decision actor/time, and mandatory decision reason.
 - Pending request uniqueness is enforced per (project_id, user_id).
 - Invitation and join-request identity fields are immutable; join-request history cannot be deleted; terminal decisions are one-way.

@@ -185,6 +185,7 @@ CREATE TABLE IF NOT EXISTS project_invitations (
   token_hash BLOB NOT NULL CHECK(typeof(token_hash)='blob' AND length(token_hash)=32),
   target_role_code TEXT COLLATE BINARY NOT NULL CHECK(length(target_role_code) BETWEEN 1 AND 64),
   invitation_type TEXT COLLATE BINARY NOT NULL DEFAULT 'PUBLIC' CHECK(invitation_type IN ('PUBLIC','PERSONAL')),
+  target_email_salt BLOB CHECK(target_email_salt IS NULL OR (typeof(target_email_salt)='blob' AND length(target_email_salt)=16)),
   target_email_hash BLOB CHECK(target_email_hash IS NULL OR (typeof(target_email_hash)='blob' AND length(target_email_hash)=32)),
   status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('PENDING','CLAIMED','REVOKED')),
   expires_at TEXT NOT NULL CHECK(length(expires_at)=27 AND expires_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
@@ -202,7 +203,7 @@ CREATE TABLE IF NOT EXISTS project_invitations (
   FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
   FOREIGN KEY(claimed_by_user_id) REFERENCES users(user_id),
   FOREIGN KEY(revoked_by_user_id) REFERENCES users(user_id),
-  CHECK((invitation_type='PUBLIC' AND target_email_hash IS NULL) OR (invitation_type='PERSONAL' AND target_email_hash IS NOT NULL)),
+  CHECK((invitation_type='PUBLIC' AND target_email_salt IS NULL AND target_email_hash IS NULL) OR (invitation_type='PERSONAL' AND target_email_salt IS NOT NULL AND target_email_hash IS NOT NULL)),
   CHECK(expires_at>created_at),
   CHECK(claimed_at IS NULL OR claimed_at>=created_at),
   CHECK(revoked_at IS NULL OR revoked_at>=created_at),
@@ -220,7 +221,7 @@ CREATE TRIGGER IF NOT EXISTS trg_project_invitations_no_delete
 BEFORE DELETE ON project_invitations
 BEGIN SELECT RAISE(ABORT,'project invitation history is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS trg_project_invitations_immutable_fields
-BEFORE UPDATE OF invitation_id,project_id,token_hash,target_role_code,invitation_type,target_email_hash,expires_at,created_at,created_by_user_id
+BEFORE UPDATE OF invitation_id,project_id,token_hash,target_role_code,invitation_type,target_email_salt,target_email_hash,expires_at,created_at,created_by_user_id
 ON project_invitations
 BEGIN SELECT RAISE(ABORT,'project invitation identity is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS trg_project_invitations_one_way_lifecycle

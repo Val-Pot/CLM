@@ -55,7 +55,7 @@ def _required_text(value: object, field: str, limit: int = 255) -> str:
     return value.strip()
 
 
-def _email_digest(value: object) -> bytes:
+def _email_digest(value: object, salt: bytes) -> bytes:
     if not isinstance(value, str) or len(value) > 320:
         raise CommandError("INVALID_REQUEST", "target_email is invalid")
     normalized = value.strip().casefold()
@@ -64,7 +64,9 @@ def _email_digest(value: object) -> bytes:
     local, domain = normalized.rsplit("@", 1)
     if not local or not domain or "." not in domain or domain.startswith(".") or domain.endswith("."):
         raise CommandError("INVALID_REQUEST", "target_email is invalid")
-    return hashlib.sha256(normalized.encode("utf-8")).digest()
+    if not isinstance(salt, bytes) or len(salt) != 16:
+        raise CommandError("INTERNAL_ERROR", "personal invitation email salt is invalid")
+    return hashlib.pbkdf2_hmac("sha256", normalized.encode("utf-8"), salt, 200_000)
 
 
 class SQLiteProjectAnchorLockBackend:
@@ -228,7 +230,11 @@ class SQLiteProjectOnboardingService:
         invitation_type = _required_text(invitation_type, "invitation_type", 16).upper()
         if invitation_type not in {"PUBLIC", "PERSONAL"}:
             raise CommandError("INVALID_REQUEST", "invitation_type must be PUBLIC or PERSONAL")
-        target_email_hash = _email_digest(target_email) if invitation_type == "PERSONAL" else None
+        target_email_salt = secrets.token_bytes(16) if invitation_type == "PERSONAL" else None
+        target_email_hash = (
+            _email_digest(target_email, target_email_salt)
+            if invitation_type == "PERSONAL" else None
+        )
         if invitation_type == "PUBLIC" and target_email is not None:
             raise CommandError("INVALID_REQUEST", "public invitations cannot have a target email")
         expires_at = _required_text(expires_at, "expires_at", 27)
@@ -258,10 +264,11 @@ class SQLiteProjectOnboardingService:
             context.unit_of_work.execute(
                 """INSERT INTO project_invitations
                    (invitation_id,project_id,token_hash,target_role_code,invitation_type,
-                    target_email_hash,status,expires_at,created_at,created_by_user_id)
-                   VALUES(?,?,?,?,?,?,'PENDING',?,?,?)""",
+                    target_email_salt,target_email_hash,status,expires_at,created_at,created_by_user_id)
+                   VALUES(?,?,?,?,?,?,?,'PENDING',?,?,?)""",
                 (invitation_id, context.project_id, token_hash, target_role_code,
-                 invitation_type, target_email_hash, expires_at, now, context.actor.actor_user_id),
+                 invitation_type, target_email_salt, target_email_hash,
+                 expires_at, now, context.actor.actor_user_id),
             )
             return {"action_code":"PROJECT_INVITATION_CREATED",
                     "object_type":"PROJECT_INVITATION","object_id":invitation_id,
@@ -315,7 +322,7 @@ class SQLiteProjectOnboardingService:
             invitation = uow.execute(
                 """SELECT i.invitation_id,i.project_id,i.target_role_code,i.status,
                           i.expires_at,p.workspace_id,i.created_by_user_id,p.status,
-                          i.invitation_type,i.target_email_hash
+                          i.invitation_type,i.target_email_salt,i.target_email_hash
                      FROM project_invitations i JOIN projects p ON p.project_id=i.project_id
                     WHERE i.token_hash=?""",
                 (token_hash,),
@@ -323,7 +330,8 @@ class SQLiteProjectOnboardingService:
             if len(invitation) != 1:
                 raise CommandError("NOT_FOUND", "valid invitation was not found")
             (invitation_id, project_id, role_code, status, expires_at, workspace_id,
-             inviter_id, project_status, invitation_type, target_email_hash) = invitation[0]
+             inviter_id, project_status, invitation_type, target_email_salt,
+             target_email_hash) = invitation[0]
             if status != "PENDING":
                 raise CommandError("STATE_CONFLICT", "invitation is no longer pending")
             if project_status not in {"FORMING", "ACTIVE"} or expires_at <= now:
@@ -332,7 +340,9 @@ class SQLiteProjectOnboardingService:
                 email = getattr(principal, "email", None)
                 if getattr(principal, "email_verified", False) is not True or not isinstance(email, str):
                     raise CommandError("FORBIDDEN", "personal invitation requires a provider-verified email")
-                if not secrets.compare_digest(_email_digest(email), bytes(target_email_hash)):
+                if not secrets.compare_digest(
+                    _email_digest(email, bytes(target_email_salt)), bytes(target_email_hash)
+                ):
                     raise CommandError("FORBIDDEN", "verified email does not match the personal invitation")
             role = uow.execute(
                 "SELECT project_role_id FROM project_roles WHERE code=? COLLATE BINARY",
