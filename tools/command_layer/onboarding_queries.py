@@ -72,6 +72,7 @@ class SQLiteProjectOnboardingQueries:
     INVITATION_LIST = "project.onboarding.invitations.list"
     INVITATION_GET = "project.onboarding.invitations.get"
     PARTICIPANT_LIST = "project.onboarding.participants.list"
+    JOIN_REQUEST_LIST = "project.onboarding.join_requests.list"
     CANDIDATE_LIST = "project.onboarding.candidates.list"
     CASE_LIST = "project.onboarding.cases.list"
     CASE_GET = "project.onboarding.cases.get"
@@ -164,20 +165,46 @@ class SQLiteProjectOnboardingQueries:
                 query_allowed=resolved is not None,
             )
 
+    def _founder_access_facts(self, actor: ActorContext, project_id: bytes) -> QueryAccessFacts:
+        base = self._access_facts(actor, project_id)
+        if not base.query_allowed:
+            return base
+        now = _now(self._clock)
+        with self._sessions.open() as session:
+            rows = session.fetch_all(
+                """SELECT pr.code
+                     FROM project_participants pp
+                     JOIN project_role_assignments pra
+                       ON pra.project_participant_id=pp.project_participant_id
+                     JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
+                    WHERE pp.project_id=? AND pp.user_id=? AND pp.status='ACTIVE'
+                      AND pp.left_at IS NULL AND pra.valid_from<=?
+                      AND (pra.valid_to IS NULL OR pra.valid_to>?)""",
+                (project_id, actor.actor_user_id, now, now),
+            )
+        return QueryAccessFacts(
+            user_active=base.user_active,
+            participant_active=base.participant_active,
+            participant_user_id=base.participant_user_id,
+            participant_project_id=base.participant_project_id,
+            query_allowed=any(row[0] == 'FOUNDER' for row in rows),
+        )
+
     @staticmethod
     def _invitation_row(row, now: str) -> dict[str, object]:
         return {
             "invitation_id": bytes(row[0]),
             "target_role_code": row[1],
-            "status": row[2],
-            "expires_at": row[3],
-            "created_at": row[4],
-            "created_by_user_id": bytes(row[5]),
-            "claimed_at": row[6],
-            "claimed_by_user_id": bytes(row[7]) if row[7] is not None else None,
-            "revoked_at": row[8],
-            "revoked_by_user_id": bytes(row[9]) if row[9] is not None else None,
-            "is_expired": row[2] == "PENDING" and row[3] <= now,
+            "invitation_type": row[2],
+            "status": row[3],
+            "expires_at": row[4],
+            "created_at": row[5],
+            "created_by_user_id": bytes(row[6]),
+            "claimed_at": row[7],
+            "claimed_by_user_id": bytes(row[8]) if row[8] is not None else None,
+            "revoked_at": row[9],
+            "revoked_by_user_id": bytes(row[10]) if row[10] is not None else None,
+            "is_expired": row[3] == "PENDING" and row[4] <= now,
         }
 
     def _list_invitations(self, repo, actor, project_id, filters):
@@ -186,7 +213,7 @@ class SQLiteProjectOnboardingQueries:
         if status is not None and (not isinstance(status, str) or status not in {"PENDING", "CLAIMED", "REVOKED"}):
             raise CommandError("INVALID_REQUEST", "invitation status is invalid")
         limit, offset = _page(filters)
-        sql = """SELECT invitation_id,target_role_code,status,expires_at,created_at,
+        sql = """SELECT invitation_id,target_role_code,invitation_type,status,expires_at,created_at,
                         created_by_user_id,claimed_at,claimed_by_user_id,revoked_at,revoked_by_user_id
                    FROM project_invitations WHERE project_id=?"""
         params: list[object] = [project_id]
@@ -205,7 +232,7 @@ class SQLiteProjectOnboardingQueries:
         _validate_filters(filters, {"invitation_id"})
         invitation_id = _uuid7_filter(filters.get("invitation_id"), "invitation_id")
         row = repo.fetch_one(
-            """SELECT invitation_id,target_role_code,status,expires_at,created_at,
+            """SELECT invitation_id,target_role_code,invitation_type,status,expires_at,created_at,
                       created_by_user_id,claimed_at,claimed_by_user_id,revoked_at,revoked_by_user_id
                  FROM project_invitations
                 WHERE project_id=? AND invitation_id=?""",
@@ -214,6 +241,30 @@ class SQLiteProjectOnboardingQueries:
         if row is None:
             raise CommandError("NOT_FOUND", "Project invitation was not found")
         return ReadModel({"invitation": self._invitation_row(row, _now(self._clock))})
+
+    def _list_join_requests(self, repo, actor, project_id, filters):
+        _validate_filters(filters, {'status', 'limit', 'offset'})
+        status = filters.get('status', 'PENDING')
+        if not isinstance(status, str) or status not in {'PENDING', 'APPROVED', 'REJECTED', 'ALL'}:
+            raise CommandError('INVALID_REQUEST', 'join request status is invalid')
+        limit, offset = _page(filters)
+        rows = repo.fetch_all(
+            """SELECT join_request_id,invitation_id,user_id,target_role_code,status,
+                      requested_at,reviewed_at,reviewed_by_user_id,decision_reason
+                 FROM project_join_requests WHERE project_id=?
+                   AND (?='ALL' OR status=?)
+                 ORDER BY requested_at DESC,join_request_id DESC LIMIT ? OFFSET ?""",
+            (project_id,status,status,limit+1,offset),
+        )
+        items = [{
+            'join_request_id': bytes(r[0]), 'invitation_id': bytes(r[1]),
+            'user_id': bytes(r[2]), 'target_role_code': r[3], 'status': r[4],
+            'requested_at': r[5], 'reviewed_at': r[6],
+            'reviewed_by_user_id': bytes(r[7]) if r[7] is not None else None,
+            'decision_reason': r[8],
+        } for r in rows[:limit]]
+        return ReadModel({'items': items, 'limit': limit, 'offset': offset,
+                          'has_more': len(rows) > limit})
 
     def _list_participants(self, repo, actor, project_id, filters):
         _validate_filters(filters, {"status", "role_code", "limit", "offset"})
@@ -484,15 +535,17 @@ class SQLiteProjectOnboardingQueries:
             (self.INVITATION_LIST, self._list_invitations),
             (self.INVITATION_GET, self._get_invitation),
             (self.PARTICIPANT_LIST, self._list_participants),
+            (self.JOIN_REQUEST_LIST, self._list_join_requests),
             (self.CANDIDATE_LIST, self._list_candidates),
             (self.CASE_LIST, self._list_cases),
             (self.CASE_GET, self._get_case),
             (self.AGREEMENT_LIST, self._list_agreements),
             (self.AGREEMENT_GET, self._get_agreement),
         ):
+            access = self._founder_access_facts if name == self.JOIN_REQUEST_LIST else self._access_facts
             registry.register(QueryDefinition(
                 name=name,
-                access_resolver=lambda actor, project_id, filters: self._access_facts(actor, project_id),
+                access_resolver=lambda actor, project_id, filters, resolver=access: resolver(actor, project_id),
                 handler=handler,
             ))
         registry.freeze()

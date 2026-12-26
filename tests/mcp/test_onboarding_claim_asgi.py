@@ -41,8 +41,9 @@ class FakeOnboardingService:
             "invitation_id": uuid.UUID(int=1).bytes,
             "project_id": uuid.UUID(int=2).bytes,
             "user_id": uuid.UUID(int=3).bytes,
-            "project_participant_id": uuid.UUID(int=4).bytes,
+            "join_request_id": uuid.UUID(int=4).bytes,
             "role_code": "CONTRIBUTOR",
+            "status": "PENDING",
             "created_user": True,
         }
 
@@ -68,7 +69,7 @@ class InvitationClaimASGITests(unittest.IsolatedAsyncioTestCase):
             headers={"Authorization": "Bearer valid"},
             json={"invitation_token": "one-time-token"},
         )
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 202)
         payload = response.json()
         self.assertEqual(payload["user_id"], str(uuid.UUID(int=3)))
         self.assertEqual(payload["role_code"], "CONTRIBUTOR")

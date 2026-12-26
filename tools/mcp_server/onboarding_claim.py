@@ -1,8 +1,7 @@
-"""Dedicated ASGI bootstrap endpoint for one-time Project invitation claims.
+"""Dedicated ASGI endpoint for verified Project invitation claims.
 
-This endpoint is deliberately separate from the ordinary authenticated MCP app:
-unknown external identities must not pass the normal identity resolver, and this
-route requires both a trusted VerifiedPrincipal and a one-time invitation token.
+A claim creates a pending join request, never active Project membership. A Founder
+must approve the request before a ProjectParticipant and role assignment are created.
 """
 from __future__ import annotations
 
@@ -132,7 +131,7 @@ class InvitationClaimASGI:
             key: str(uuid.UUID(bytes=value)) if isinstance(value, bytes) and len(value) == 16 else value
             for key, value in result.items()
         }
-        await _response(send, 201, body)
+        await _response(send, 202, body)
 
 
 def create_invitation_claim_app(*, token_verifier, onboarding_service) -> InvitationClaimASGI:

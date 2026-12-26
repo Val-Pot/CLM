@@ -33,6 +33,8 @@ class VerifiedPrincipal:
 
     identity: VerifiedExternalIdentity
     scopes: frozenset[str]
+    email: str | None = None
+    email_verified: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.identity, VerifiedExternalIdentity):
@@ -42,6 +44,12 @@ class VerifiedPrincipal:
         if any(not isinstance(scope, str) or not scope or len(scope) > 128
                for scope in self.scopes):
             raise ValueError("verified scopes contain an invalid value")
+        if self.email is not None and (not isinstance(self.email, str) or len(self.email) > 320):
+            raise ValueError("verified email is invalid")
+        if not isinstance(self.email_verified, bool):
+            raise ValueError("email_verified must be boolean")
+        if self.email_verified and not self.email:
+            raise ValueError("verified email is required when email_verified is true")
 
 
 class AccessTokenVerifier(Protocol):

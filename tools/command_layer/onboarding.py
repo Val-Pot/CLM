@@ -25,6 +25,8 @@ class OnboardingPrincipal(Protocol):
 
     identity: object
     scopes: frozenset[str]
+    email: str | None
+    email_verified: bool
 
 
 def uuid7_bytes() -> bytes:
@@ -51,6 +53,18 @@ def _required_text(value: object, field: str, limit: int = 255) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise CommandError("INVALID_REQUEST", f"{field} is invalid")
     return value.strip()
+
+
+def _email_digest(value: object) -> bytes:
+    if not isinstance(value, str) or len(value) > 320:
+        raise CommandError("INVALID_REQUEST", "target_email is invalid")
+    normalized = value.strip().casefold()
+    if not normalized or normalized.count("@") != 1 or any(ch.isspace() for ch in normalized):
+        raise CommandError("INVALID_REQUEST", "target_email is invalid")
+    local, domain = normalized.rsplit("@", 1)
+    if not local or not domain or "." not in domain or domain.startswith(".") or domain.endswith("."):
+        raise CommandError("INVALID_REQUEST", "target_email is invalid")
+    return hashlib.sha256(normalized.encode("utf-8")).digest()
 
 
 class SQLiteProjectAnchorLockBackend:
@@ -208,8 +222,15 @@ class SQLiteProjectOnboardingService:
                 (now, actor_row[0], reason, project_id, reviewer_participant_id),
             )
 
-    def create_invitation(self, *, actor, project_id, target_role_code, expires_at):
+    def create_invitation(self, *, actor, project_id, target_role_code, expires_at,
+                          invitation_type="PUBLIC", target_email=None):
         target_role_code = _required_text(target_role_code, "target_role_code", 64)
+        invitation_type = _required_text(invitation_type, "invitation_type", 16).upper()
+        if invitation_type not in {"PUBLIC", "PERSONAL"}:
+            raise CommandError("INVALID_REQUEST", "invitation_type must be PUBLIC or PERSONAL")
+        target_email_hash = _email_digest(target_email) if invitation_type == "PERSONAL" else None
+        if invitation_type == "PUBLIC" and target_email is not None:
+            raise CommandError("INVALID_REQUEST", "public invitations cannot have a target email")
         expires_at = _required_text(expires_at, "expires_at", 27)
         now = self._now()
         if len(expires_at) != 27 or not expires_at.endswith("Z") or expires_at <= now:
@@ -219,6 +240,8 @@ class SQLiteProjectOnboardingService:
         invitation_id = canonical_uuid_bytes(self._id())
 
         def handler(context, auth_state):
+            if "FOUNDER" not in auth_state.get("roles", set()):
+                raise CommandError("FORBIDDEN", "only the Project Founder may issue invitations")
             project = context.unit_of_work.execute(
                 "SELECT status FROM projects WHERE project_id=?", (context.project_id,)
             ).fetchone()
@@ -234,21 +257,16 @@ class SQLiteProjectOnboardingService:
                 raise CommandError("INVALID_REQUEST", "target Project role is not in the canonical role catalog")
             context.unit_of_work.execute(
                 """INSERT INTO project_invitations
-                   (invitation_id,project_id,token_hash,target_role_code,status,expires_at,
-                    created_at,created_by_user_id)
-                   VALUES(?,?,?,?,'PENDING',?,?,?)""",
+                   (invitation_id,project_id,token_hash,target_role_code,invitation_type,
+                    target_email_hash,status,expires_at,created_at,created_by_user_id)
+                   VALUES(?,?,?,?,?,?,'PENDING',?,?,?)""",
                 (invitation_id, context.project_id, token_hash, target_role_code,
-                 expires_at, now, context.actor.actor_user_id),
+                 invitation_type, target_email_hash, expires_at, now, context.actor.actor_user_id),
             )
-            return {
-                "action_code": "PROJECT_INVITATION_CREATED",
-                "object_type": "PROJECT_INVITATION",
-                "object_id": invitation_id,
-                "invitation_id": invitation_id,
-                "token": token,
-                "expires_at": expires_at,
-                "target_role_code": target_role_code,
-            }
+            return {"action_code":"PROJECT_INVITATION_CREATED",
+                    "object_type":"PROJECT_INVITATION","object_id":invitation_id,
+                    "invitation_id":invitation_id,"token":token,"expires_at":expires_at,
+                    "target_role_code":target_role_code,"invitation_type":invitation_type}
 
         return self._run(
             actor=actor, project_id=project_id, permission="project.role.assign",
@@ -260,6 +278,8 @@ class SQLiteProjectOnboardingService:
         invitation_id = canonical_uuid_bytes(invitation_id)
 
         def handler(context, auth_state):
+            if "FOUNDER" not in auth_state.get("roles", set()):
+                raise CommandError("FORBIDDEN", "only the Project Founder may revoke invitations")
             cursor = context.unit_of_work.execute(
                 """UPDATE project_invitations
                       SET status='REVOKED',revoked_at=?,revoked_by_user_id=?
@@ -294,34 +314,36 @@ class SQLiteProjectOnboardingService:
             uow = UnitOfWorkAccess(transaction)
             invitation = uow.execute(
                 """SELECT i.invitation_id,i.project_id,i.target_role_code,i.status,
-                          i.expires_at,p.workspace_id,i.created_by_user_id,p.status
-                     FROM project_invitations i
-                     JOIN projects p ON p.project_id=i.project_id
+                          i.expires_at,p.workspace_id,i.created_by_user_id,p.status,
+                          i.invitation_type,i.target_email_hash
+                     FROM project_invitations i JOIN projects p ON p.project_id=i.project_id
                     WHERE i.token_hash=?""",
                 (token_hash,),
             ).fetchall()
             if len(invitation) != 1:
                 raise CommandError("NOT_FOUND", "valid invitation was not found")
-            invitation_id, project_id, role_code, status, expires_at, workspace_id, inviter_id, project_status = invitation[0]
+            (invitation_id, project_id, role_code, status, expires_at, workspace_id,
+             inviter_id, project_status, invitation_type, target_email_hash) = invitation[0]
             if status != "PENDING":
                 raise CommandError("STATE_CONFLICT", "invitation is no longer pending")
-            if project_status not in {"FORMING", "ACTIVE"}:
-                raise CommandError("STATE_CONFLICT", "Project is not accepting new participants")
-            if expires_at <= now:
-                raise CommandError("STATE_CONFLICT", "invitation has expired")
+            if project_status not in {"FORMING", "ACTIVE"} or expires_at <= now:
+                raise CommandError("STATE_CONFLICT", "Project invitation is unavailable or expired")
+            if invitation_type == "PERSONAL":
+                email = getattr(principal, "email", None)
+                if getattr(principal, "email_verified", False) is not True or not isinstance(email, str):
+                    raise CommandError("FORBIDDEN", "personal invitation requires a provider-verified email")
+                if not secrets.compare_digest(_email_digest(email), bytes(target_email_hash)):
+                    raise CommandError("FORBIDDEN", "verified email does not match the personal invitation")
             role = uow.execute(
                 "SELECT project_role_id FROM project_roles WHERE code=? COLLATE BINARY",
                 (role_code,),
             ).fetchone()
             if role is None:
                 raise CommandError("INTERNAL_ERROR", "invitation references an unknown Project role")
-
             mappings = uow.execute(
-                """SELECT m.user_id,m.status,u.status
-                     FROM external_identity_mappings m
+                """SELECT m.user_id,m.status,u.status FROM external_identity_mappings m
                      JOIN users u ON u.user_id=m.user_id
-                    WHERE m.issuer=? COLLATE BINARY AND m.subject=? COLLATE BINARY
-                    LIMIT 2""",
+                    WHERE m.issuer=? COLLATE BINARY AND m.subject=? COLLATE BINARY LIMIT 2""",
                 (issuer, subject),
             ).fetchall()
             if len(mappings) > 1:
@@ -345,51 +367,117 @@ class SQLiteProjectOnboardingService:
                        VALUES(?,?,?,?,'ACTIVE',?,?)""",
                     (mapping_id, issuer, subject, user_id, now, inviter_id),
                 )
-
-            existing = uow.execute(
-                """SELECT project_participant_id FROM project_participants
+            active = uow.execute(
+                """SELECT 1 FROM project_participants
                     WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL""",
                 (project_id, user_id),
-            ).fetchall()
-            if existing:
+            ).fetchone()
+            if active:
                 raise CommandError("STATE_CONFLICT", "User is already an active Project participant")
-            participant_id = canonical_uuid_bytes(self._id())
-            assignment_id = canonical_uuid_bytes(self._id())
+            pending = uow.execute(
+                """SELECT 1 FROM project_join_requests
+                    WHERE project_id=? AND user_id=? AND status='PENDING'""",
+                (project_id, user_id),
+            ).fetchone()
+            if pending:
+                raise CommandError("STATE_CONFLICT", "User already has a pending Project access request")
+            request_id = canonical_uuid_bytes(self._id())
             uow.execute(
-                """INSERT INTO project_participants
-                   (project_participant_id,project_id,user_id,status,joined_at,left_at)
-                   VALUES(?,?,?,'ACTIVE',?,NULL)""",
-                (participant_id, project_id, user_id, now),
+                """INSERT INTO project_join_requests
+                   (join_request_id,invitation_id,project_id,user_id,target_role_code,status,requested_at)
+                   VALUES(?,?,?,?,?,'PENDING',?)""",
+                (request_id, invitation_id, project_id, user_id, role_code, now),
             )
-            uow.execute(
-                """INSERT INTO project_role_assignments
-                   (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
-                   VALUES(?,?,?,?,NULL,?)""",
-                (assignment_id, participant_id, role[0], now, inviter_id),
-            )
-            updated = uow.execute(
-                """UPDATE project_invitations
-                      SET status='CLAIMED',claimed_at=?,claimed_by_user_id=?
-                    WHERE invitation_id=? AND status='PENDING' AND expires_at>?""",
-                (now, user_id, invitation_id, now),
-            )
-            if updated.rowcount != 1:
-                raise CommandError("STATE_CONFLICT", "invitation was concurrently consumed")
+            if invitation_type == "PERSONAL":
+                updated = uow.execute(
+                    """UPDATE project_invitations
+                          SET status='CLAIMED',claimed_at=?,claimed_by_user_id=?
+                        WHERE invitation_id=? AND status='PENDING' AND expires_at>?""",
+                    (now, user_id, invitation_id, now),
+                )
+                if updated.rowcount != 1:
+                    raise CommandError("STATE_CONFLICT", "invitation was concurrently consumed")
             uow.execute(
                 """INSERT INTO audit_events
                    (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
                     object_type,object_id,occurred_at,result,context_reference)
                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
                 (canonical_uuid_bytes(self._id()), workspace_id, project_id, user_id,
-                 "PROJECT_INVITATION_CLAIMED", "PROJECT_INVITATION", invitation_id,
+                 "PROJECT_JOIN_REQUEST_SUBMITTED", "PROJECT_JOIN_REQUEST", request_id,
                  now, "SUCCESS", "project.invitation.claim"),
             )
             transaction._commit()
-            return {
-                "invitation_id": invitation_id, "project_id": project_id,
-                "user_id": user_id, "project_participant_id": participant_id,
-                "role_code": role_code, "created_user": created_user,
-            }
+            return {"invitation_id":invitation_id,"join_request_id":request_id,
+                    "project_id":project_id,"user_id":user_id,"role_code":role_code,
+                    "created_user":created_user,"status":"PENDING"}
+
+    def review_join_request(self, *, actor, project_id, join_request_id, decision, reason):
+        join_request_id = canonical_uuid_bytes(join_request_id)
+        decision = _required_text(decision,"decision",16).upper()
+        if decision not in {"APPROVE","REJECT"}:
+            raise CommandError("INVALID_REQUEST", "decision must be APPROVE or REJECT")
+        reason = _required_text(reason,"reason",500)
+
+        def handler(context, auth_state):
+            if "FOUNDER" not in auth_state.get("roles",set()):
+                raise CommandError("FORBIDDEN", "only the Project Founder may approve or reject access")
+            row = context.unit_of_work.execute(
+                """SELECT user_id,target_role_code,status FROM project_join_requests
+                    WHERE join_request_id=? AND project_id=?""",
+                (join_request_id,context.project_id),
+            ).fetchone()
+            if row is None:
+                raise CommandError("NOT_FOUND", "Project join request was not found")
+            user_id,role_code,status = row
+            if status != "PENDING":
+                raise CommandError("STATE_CONFLICT", "Project join request is no longer pending")
+            participant_id = None
+            now = self._now()
+            if decision == "APPROVE":
+                if role_code not in self._allowed_targets(auth_state.get("roles",set())):
+                    raise CommandError("FORBIDDEN", "requested role is outside the Founder role allowlist")
+                project = context.unit_of_work.execute(
+                    "SELECT status FROM projects WHERE project_id=?", (context.project_id,)
+                ).fetchone()
+                if project is None or project[0] not in {"FORMING","ACTIVE"}:
+                    raise CommandError("STATE_CONFLICT", "Project cannot activate new participants")
+                role = context.unit_of_work.execute(
+                    "SELECT project_role_id FROM project_roles WHERE code=? COLLATE BINARY",
+                    (role_code,),
+                ).fetchone()
+                if role is None:
+                    raise CommandError("INTERNAL_ERROR", "join request references an unknown Project role")
+                participant_id = canonical_uuid_bytes(self._id())
+                assignment_id = canonical_uuid_bytes(self._id())
+                context.unit_of_work.execute(
+                    """INSERT INTO project_participants
+                       (project_participant_id,project_id,user_id,status,joined_at,left_at)
+                       VALUES(?,?,?,'ACTIVE',?,NULL)""",
+                    (participant_id,context.project_id,user_id,now),
+                )
+                context.unit_of_work.execute(
+                    """INSERT INTO project_role_assignments
+                       (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+                       VALUES(?,?,?,?,NULL,?)""",
+                    (assignment_id,participant_id,role[0],now,context.actor.actor_user_id),
+                )
+            new_status = "APPROVED" if decision == "APPROVE" else "REJECTED"
+            context.unit_of_work.execute(
+                """UPDATE project_join_requests SET status=?,reviewed_at=?,
+                       reviewed_by_user_id=?,decision_reason=?
+                    WHERE join_request_id=? AND project_id=? AND status='PENDING'""",
+                (new_status,now,context.actor.actor_user_id,reason,join_request_id,context.project_id),
+            )
+            return {"action_code":"PROJECT_JOIN_REQUEST_"+new_status,
+                    "object_type":"PROJECT_JOIN_REQUEST","object_id":join_request_id,
+                    "join_request_id":join_request_id,"status":new_status,
+                    "project_participant_id":participant_id}
+
+        return self._run(
+            actor=actor,project_id=project_id,permission="project.participant.manage",
+            extra_permissions=("project.role.assign",),
+            command_name="project.join_request."+decision.lower(),handler=handler,
+        )
 
     def assign_role(self, *, actor, project_id, participant_id, target_role_code):
         participant_id = canonical_uuid_bytes(participant_id)

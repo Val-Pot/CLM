@@ -138,18 +138,17 @@ class SQLiteProjectOnboardingE2ETests(unittest.IsolatedAsyncioTestCase):
             headers={"Authorization": "Bearer new-member-token"},
             json={"invitation_token": token},
         )
-        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.status_code, 202, response.text)
         claim = response.json()
         self.new_user = uuid.UUID(claim["user_id"]).bytes
-        self.new_participant = uuid.UUID(claim["project_participant_id"]).bytes
+        self.join_request_id = uuid.UUID(claim["join_request_id"]).bytes
         self.assertTrue(claim["created_user"])
         self.assertEqual(claim["role_code"], "CONTRIBUTOR")
+        self.assertEqual(claim["status"], "PENDING")
         self.assertEqual(
-            self.db.execute(
-                "SELECT status,claimed_by_user_id FROM project_invitations WHERE invitation_id=?",
-                (invitation_id,),
-            ).fetchone(),
-            ("CLAIMED", self.new_user),
+            self.db.execute("SELECT status FROM project_invitations WHERE invitation_id=?",
+                            (invitation_id,)).fetchone()[0],
+            "PENDING",
         )
         self.assertEqual(
             self.db.execute(
@@ -159,14 +158,25 @@ class SQLiteProjectOnboardingE2ETests(unittest.IsolatedAsyncioTestCase):
             ("https://issuer.example", "e2e-new-member", "ACTIVE"),
         )
         self.assertEqual(
-            self.db.execute(
-                "SELECT status FROM project_participants WHERE project_participant_id=?",
-                (self.new_participant,),
-            ).fetchone()[0],
+            self.db.execute("SELECT COUNT(*) FROM project_participants WHERE user_id=?",
+                            (self.new_user,)).fetchone()[0],
+            0,
+        )
+        self.assertEqual(self.invitation(invitation_id, self.admin)["status"], "PENDING")
+        self.assert_audit("PROJECT_JOIN_REQUEST_SUBMITTED", self.new_user, "PROJECT_JOIN_REQUEST")
+        self.advance(1)
+        approved = self.service.review_join_request(
+            actor=self.founder, project_id=self.project,
+            join_request_id=self.join_request_id, decision="APPROVE",
+            reason="Founder approved after review",
+        )
+        self.new_participant = approved["project_participant_id"]
+        self.assertEqual(
+            self.db.execute("SELECT status FROM project_participants WHERE project_participant_id=?",
+                            (self.new_participant,)).fetchone()[0],
             "ACTIVE",
         )
-        self.assertEqual(self.invitation(invitation_id, self.admin)["status"], "CLAIMED")
-        self.assert_audit("PROJECT_INVITATION_CLAIMED", self.new_user, "PROJECT_INVITATION")
+        self.assert_audit("PROJECT_JOIN_REQUEST_APPROVED", self.fixture.founder, "PROJECT_JOIN_REQUEST")
 
         # 3. Project Admin sees the new member via the real read-only QueryEndpoint.
         listed = self.query(SQLiteProjectOnboardingQueries.PARTICIPANT_LIST, self.admin)
@@ -206,19 +216,19 @@ class SQLiteProjectOnboardingE2ETests(unittest.IsolatedAsyncioTestCase):
         # 5. Admin issues and revokes a separate lower-role invitation.
         self.advance(3)
         second = self.service.create_invitation(
-            actor=self.admin, project_id=self.project,
+            actor=self.founder, project_id=self.project,
             target_role_code="OBSERVER",
             expires_at="2027-01-01T00:00:00.000000Z",
         )
-        self.assert_audit("PROJECT_INVITATION_CREATED", self.fixture.admin, "PROJECT_INVITATION")
+        self.assert_audit("PROJECT_INVITATION_CREATED", self.fixture.founder, "PROJECT_INVITATION")
         self.assertEqual(self.invitation(second["invitation_id"], self.admin)["status"], "PENDING")
 
         self.advance(4)
         self.service.revoke_invitation(
-            actor=self.admin, project_id=self.project,
+            actor=self.founder, project_id=self.project,
             invitation_id=second["invitation_id"],
         )
-        self.assert_audit("PROJECT_INVITATION_REVOKED", self.fixture.admin, "PROJECT_INVITATION")
+        self.assert_audit("PROJECT_INVITATION_REVOKED", self.fixture.founder, "PROJECT_INVITATION")
         self.assertEqual(self.invitation(second["invitation_id"], self.founder)["status"], "REVOKED")
         self.assertNotIn(second["token"], repr(
             self.query(SQLiteProjectOnboardingQueries.INVITATION_LIST, self.founder)

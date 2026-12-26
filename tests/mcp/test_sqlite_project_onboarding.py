@@ -131,10 +131,10 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         self.db.close()
         self.temp.cleanup()
 
-    def principal(self, subject, scopes=("clm:onboarding",)):
+    def principal(self, subject, scopes=("clm:onboarding",), email=None, email_verified=False):
         return VerifiedPrincipal(
             VerifiedExternalIdentity("https://issuer.example", subject),
-            frozenset(scopes),
+            frozenset(scopes), email=email, email_verified=email_verified,
         )
 
     def invite(self, role="CONTRIBUTOR", actor=None):
@@ -145,8 +145,8 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             expires_at=EXPIRY,
         )
 
-    def test_project_admin_can_issue_and_revoke_lower_role_invitation(self):
-        invitation = self.invite(actor=self.admin_actor)
+    def test_founder_can_issue_and_revoke_lower_role_invitation(self):
+        invitation = self.invite()
         self.assertEqual(invitation["target_role_code"], "CONTRIBUTOR")
         self.assertEqual(invitation["token"], "one-time-secret-token-1")
         stored_hash = self.db.execute(
@@ -156,7 +156,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         self.assertEqual(stored_hash, hashlib.sha256(invitation["token"].encode()).digest())
         self.assertNotEqual(stored_hash, invitation["token"].encode())
         self.service.revoke_invitation(
-            actor=self.admin_actor, project_id=self.project,
+            actor=self.founder_actor, project_id=self.project,
             invitation_id=invitation["invitation_id"],
         )
         self.assertEqual(
@@ -179,51 +179,46 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         invitation = self.invite(role="PROJECT_ADMIN")
         self.assertEqual(invitation["target_role_code"], "PROJECT_ADMIN")
 
-    def test_new_identity_claim_atomically_creates_user_mapping_membership_role_and_audit(self):
+    def test_new_identity_claim_creates_pending_request_until_founder_approval(self):
         invitation = self.invite()
         result = self.service.claim_invitation(
             principal=self.principal("new-subject"),
             invitation_token=invitation["token"],
         )
         self.assertTrue(result["created_user"])
-        self.assertEqual(result["role_code"], "CONTRIBUTOR")
+        self.assertEqual(result["status"], "PENDING")
         self.assertEqual(
-            self.db.execute("SELECT COUNT(*) FROM users WHERE user_id=?", (result["user_id"],)).fetchone()[0],
-            1,
+            self.db.execute("SELECT COUNT(*) FROM project_participants WHERE user_id=?",
+                            (result["user_id"],)).fetchone()[0],
+            0,
         )
-        mapping = self.db.execute(
-            """SELECT user_id,status FROM external_identity_mappings
-                WHERE issuer=? AND subject=?""",
-            ("https://issuer.example", "new-subject"),
-        ).fetchone()
-        self.assertEqual(mapping, (result["user_id"], "ACTIVE"))
-        participant = self.db.execute(
-            """SELECT status FROM project_participants
-                WHERE project_participant_id=?""",
-            (result["project_participant_id"],),
-        ).fetchone()
-        self.assertEqual(participant[0], "ACTIVE")
-        role = self.db.execute(
-            """SELECT pr.code FROM project_role_assignments pra
-                 JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
-                WHERE pra.project_participant_id=? AND pra.valid_to IS NULL""",
-            (result["project_participant_id"],),
-        ).fetchone()
-        self.assertEqual(role[0], "CONTRIBUTOR")
-        self.assertEqual(
-            self.db.execute(
-                "SELECT status,claimed_by_user_id FROM project_invitations WHERE invitation_id=?",
-                (invitation["invitation_id"],),
-            ).fetchone(),
-            ("CLAIMED", result["user_id"]),
+        self.service.review_join_request(
+            actor=self.founder_actor, project_id=self.project,
+            join_request_id=result["join_request_id"], decision="APPROVE",
+            reason="Founder approved",
         )
         self.assertEqual(
-            self.db.execute(
-                "SELECT action_code,actor_user_id FROM audit_events WHERE object_id=? AND action_code='PROJECT_INVITATION_CLAIMED'",
-                (invitation["invitation_id"],),
-            ).fetchone(),
-            ("PROJECT_INVITATION_CLAIMED", result["user_id"]),
+            self.db.execute("SELECT status FROM project_participants WHERE user_id=?",
+                            (result["user_id"],)).fetchone()[0],
+            "ACTIVE",
         )
+
+    def test_personal_invitation_requires_verified_matching_email(self):
+        invitation = self.service.create_invitation(
+            actor=self.founder_actor, project_id=self.project,
+            target_role_code="CONTRIBUTOR", expires_at=EXPIRY,
+            invitation_type="PERSONAL", target_email="Person@Example.com",
+        )
+        with self.assertRaises(CommandError):
+            self.service.claim_invitation(
+                principal=self.principal("wrong-email", email="other@example.com", email_verified=True),
+                invitation_token=invitation["token"],
+            )
+        result = self.service.claim_invitation(
+            principal=self.principal("matching-email", email="PERSON@example.com", email_verified=True),
+            invitation_token=invitation["token"],
+        )
+        self.assertEqual(result["status"], "PENDING")
 
     def test_existing_identity_claim_reuses_user_without_creating_duplicate(self):
         invitation = self.invite()
@@ -252,7 +247,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         self.assertEqual(denied.exception.code, "STATE_CONFLICT")
         self.assertEqual(
             self.db.execute(
-                "SELECT COUNT(*) FROM project_participants WHERE user_id=(SELECT user_id FROM external_identity_mappings WHERE subject='one-time-sub')"
+                "SELECT COUNT(*) FROM project_join_requests WHERE user_id=(SELECT user_id FROM external_identity_mappings WHERE subject='one-time-sub')"
             ).fetchone()[0],
             1,
         )
