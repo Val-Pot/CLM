@@ -60,10 +60,6 @@ class FounderSelfServiceRegistrationTests(unittest.TestCase):
         self.database = Path(self.temp.name) / "clm.sqlite"
         connection = sqlite3.connect(self.database)
         connection.executescript((ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8"))
-        connection.execute(
-            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'FOUNDER','Founder')",
-            (uuid7_bytes(1),),
-        )
         connection.commit()
         connection.close()
         self.service = SQLiteSelfServiceProjectRegistration(
@@ -156,20 +152,16 @@ class FounderSelfServiceRegistrationTests(unittest.TestCase):
         finally:
             db.close()
 
-    def test_missing_canonical_founder_role_rolls_back_new_identity_and_project(self):
-        db = sqlite3.connect(self.database)
-        db.execute("DELETE FROM project_roles WHERE code='FOUNDER'")
-        db.commit()
-        db.close()
-        with self.assertRaisesRegex(CommandError, "FOUNDER project role"):
-            self.service.create_project(
-                principal=self.principal, idempotency_key=uuid7_text(15), project_name="Blocked",
-            )
+    def test_canonical_founder_project_role_is_seeded_without_platform_role_assignment(self):
+        result = self.service.create_project(
+            principal=self.principal, idempotency_key=uuid7_text(15), project_name="First project",
+        )
+        self.assertEqual(result["role_code"], "FOUNDER")
         db = self.db()
         try:
-            for table in ("users", "external_identity_mappings", "workspaces", "projects",
-                          "project_participants", "self_service_project_registrations"):
-                self.assertEqual(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0, table)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM project_roles WHERE code='FOUNDER'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM project_role_assignments").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM workspace_role_assignments").fetchone()[0], 0)
         finally:
             db.close()
 
@@ -180,7 +172,6 @@ class ProjectRegistrationASGITests(unittest.IsolatedAsyncioTestCase):
         self.database = Path(self.temp.name) / "clm.sqlite"
         db = sqlite3.connect(self.database)
         db.executescript((ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8"))
-        db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,'FOUNDER','Founder')", (uuid7_bytes(2),))
         db.commit()
         db.close()
         service = SQLiteSelfServiceProjectRegistration(
