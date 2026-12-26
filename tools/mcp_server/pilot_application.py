@@ -49,8 +49,10 @@ def create_authenticated_pilot_mcp_app(
     token_verifier,
     identity_resolver,
     required_scope: str = "clm:mcp",
+    project_registration_service=None,
+    registration_scope: str = "clm:register",
 ):
-    """Create one authenticated MCP endpoint over the two guarded pilot slices."""
+    """Create authenticated pilot MCP and an optional verified registration route."""
     if not isinstance(economic_application, SQLiteEconomicApplication):
         raise CommandError("INVALID_REQUEST", "protected SQLite pilot economic application is required")
     if economic_application.command_allowlist != PILOT_COMMANDS:
@@ -82,6 +84,8 @@ def create_authenticated_pilot_mcp_app(
         identity_resolver=identity_resolver,
         server=server,
         required_scope=required_scope,
+        project_registration_service=project_registration_service,
+        registration_scope=registration_scope,
     )
 
 
@@ -93,8 +97,10 @@ def build_pilot_mcp_application(
     token_verifier,
     identity_resolver,
     required_scope: str = "clm:mcp",
+    project_registration_service=None,
+    registration_scope: str = "clm:register",
 ):
-    """Build both guarded SQLite pilot applications and expose their fixed MCP tools.
+    """Build guarded SQLite pilot applications and optionally expose registration. 
 
     The economic and ContributionInput adapters must point to the same canonical
     SQLite database. Their command journals are separate instances on the same
@@ -139,4 +145,6 @@ def build_pilot_mcp_application(
         token_verifier=token_verifier,
         identity_resolver=identity_resolver,
         required_scope=required_scope,
+        project_registration_service=project_registration_service,
+        registration_scope=registration_scope,
     )
