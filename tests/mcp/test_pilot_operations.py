@@ -12,6 +12,7 @@ from tools.pilot.operations import (
     _REQUIRED_JOURNAL_TABLES,
     _REQUIRED_SCHEMA_TABLES,
     _database_health,
+    check_pilot_readiness,
     create_pilot_backup,
     verify_pilot_backup,
 )
@@ -95,6 +96,78 @@ class PilotOperationsTests(unittest.TestCase):
     def test_readiness_health_detects_missing_required_table(self):
         problems = _database_health(self.journal, _REQUIRED_SCHEMA_TABLES)
         self.assertTrue(any("missing required tables" in problem for problem in problems))
+
+
+    def test_readiness_passes_only_with_project_profile_identity_roles_and_approved_acl(self):
+        now = "2026-12-26T08:00:00.000000Z"
+        founder = uuid.uuid4().bytes
+        contributor = uuid.uuid4().bytes
+        workspace = uuid.uuid4().bytes
+        project = uuid.uuid4().bytes
+        founder_participant = uuid.uuid4().bytes
+        contributor_participant = uuid.uuid4().bytes
+        founder_role = uuid.uuid4().bytes
+        contributor_role = uuid.uuid4().bytes
+        db = sqlite3.connect(self.database)
+        db.execute("PRAGMA foreign_keys=ON")
+        db.executemany(
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+            [(founder, "ACTIVE", now), (contributor, "ACTIVE", now)],
+        )
+        db.execute(
+            "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+            (workspace, "Pilot", "ACTIVE", now),
+        )
+        db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (project, workspace, "CLM self-pilot", "ACTIVE", now),
+        )
+        db.executemany(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at,left_at)
+               VALUES(?,?,?,'ACTIVE',?,NULL)""",
+            [(founder_participant, project, founder, now),
+             (contributor_participant, project, contributor, now)],
+        )
+        db.executemany(
+            "INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",
+            [(founder_role, "FOUNDER", "Founder"),
+             (contributor_role, "CONTRIBUTOR", "Contributor")],
+        )
+        db.executemany(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+               VALUES(?,?,?,?,NULL,?)""",
+            [(uuid.uuid4().bytes, founder_participant, founder_role, now, founder),
+             (uuid.uuid4().bytes, contributor_participant, contributor_role, now, founder)],
+        )
+        db.execute(
+            """INSERT INTO project_process_profile_versions
+               (project_process_profile_version_id,project_id,version_no,profile_code,
+                specification_revision,profile_config_json,valid_from,created_by_user_id,created_at,reason)
+               VALUES(?,?,1,'BASIC','PILOT','{}',?,?,?,'Readiness fixture')""",
+            (uuid.uuid4().bytes, project, now, founder, now),
+        )
+        db.executemany(
+            """INSERT INTO external_identity_mappings
+               (identity_mapping_id,issuer,subject,user_id,status,created_at,created_by_user_id)
+               VALUES(?,?,?,?,'ACTIVE',?,?)""",
+            [(uuid.uuid4().bytes, "https://issuer.example", "founder-sub", founder, now, founder),
+             (uuid.uuid4().bytes, "https://issuer.example", "contributor-sub", contributor, now, founder)],
+        )
+        db.commit()
+        db.close()
+
+        result = check_pilot_readiness(
+            database_path=self.database, journal_path=self.journal,
+            project_id=str(uuid.UUID(bytes=project)),
+            founder_user_id=str(uuid.UUID(bytes=founder)),
+            contributor_user_id=str(uuid.UUID(bytes=contributor)),
+            now=now,
+        )
+        self.assertTrue(result["ready"], json.dumps(result, indent=2))
+        self.assertTrue(all(item["status"] == "PASS" for item in result["checks"]))
+
 
 
 if __name__ == "__main__":
