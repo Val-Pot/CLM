@@ -91,6 +91,8 @@ class SQLiteSelfServiceProjectRegistration:
     ) -> dict[str, object]:
         if not isinstance(principal, VerifiedPrincipal):
             raise CommandError("FORBIDDEN", "provider-verified principal is required")
+        if "clm:register" not in principal.scopes:
+            raise CommandError("FORBIDDEN", "verified project registration scope is required")
         issuer = principal.identity.issuer
         subject = principal.identity.subject
         key_bytes = _canonical_id(idempotency_key, "Idempotency-Key")
