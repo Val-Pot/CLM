@@ -27,8 +27,10 @@ identity provider or expose a public deployment by itself.
    - writes a Project creation audit event and an idempotency result.
 5. The service returns the User, Workspace, Project and participant identifiers.
 
-The FOUNDER catalogue row is a Project role definition. No platform-level
-Founder role or workspace role assignment is created. The creation-time
+Workspace membership remains independent from Project participation; this
+bootstrap creates no WorkspaceMember or Workspace role assignment. The
+FOUNDER catalogue row is a Project role definition. No platform-level Founder
+role is created. The creation-time
 assignment is the only path that grants the creator Founder on the new Project;
 ordinary role-assignment commands retain their prohibition on Founder
 self-assignment.
