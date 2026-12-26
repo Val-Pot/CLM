@@ -43,6 +43,16 @@ on:
       - 'docs/mcp_operation_inventory.json'
       - '.github/workflows/python-command-layer-ci.yml'
       - 'docs/sqlite-audit/CLM_COMMAND_LAYER_CI_HARNESS_2026-12-19.md'
+      - 'Dockerfile.server-pilot'
+      - 'docker-compose.server-pilot.yml'
+      - 'Caddyfile.server-pilot'
+      - 'requirements-server-pilot.txt'
+      - '.env.server-pilot.example'
+      - '.dockerignore'
+      - 'scripts/validate_server_pilot_deployment.sh'
+      - 'docs/DEPLOYMENT_RUNBOOK_RU.md'
+      - 'docs/DEPLOYMENT_CHECKLIST_RU.md'
+      - 'tests/mcp/test_server_pilot_deployment_assets.py'
   workflow_dispatch:
 
 jobs:
@@ -118,6 +128,11 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.mcp.test_project_self_service_registration -v
       - name: Validate economic ACL matrix coverage and deny-by-default policy
         run: PYTHONPATH=. python -m unittest tests.acl.test_seed_matrix tests.acl.test_role_permission_resolver tests.acl.test_acl_complete_grant_resolution tests.acl.test_sqlite_role_assignment_reader tests.acl.test_sqlite_economic_authorization_runtime tests.acl.test_economic_acl_publication_contract -v
+      - name: Validate deployment assets and Docker image initialization
+        run: |
+          cp .env.server-pilot.example .env
+          chmod +x scripts/validate_server_pilot_deployment.sh
+          ./scripts/validate_server_pilot_deployment.sh
       - name: Build standalone local MCP agent pilot source archive
         if: success()
         run: git archive --format=zip --prefix=CLM/ HEAD -o CLM_MCP_Agent_Pilot_Source.zip
