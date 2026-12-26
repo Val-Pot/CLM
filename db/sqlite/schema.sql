@@ -50,12 +50,15 @@ CREATE TABLE IF NOT EXISTS self_service_project_registrations (
   user_id BLOB NOT NULL CHECK(typeof(user_id)='blob' AND length(user_id)=16),
   workspace_id BLOB NOT NULL CHECK(typeof(workspace_id)='blob' AND length(workspace_id)=16),
   project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  created_user INTEGER NOT NULL CHECK(created_user IN (0,1)),
   created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
   PRIMARY KEY(registration_id),
   UNIQUE(issuer,subject,idempotency_key),
   FOREIGN KEY(user_id) REFERENCES users(user_id),
   FOREIGN KEY(workspace_id) REFERENCES workspaces(workspace_id),
-  FOREIGN KEY(project_id) REFERENCES projects(project_id)
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(project_participant_id) REFERENCES project_participants(project_participant_id)
 );
 CREATE INDEX IF NOT EXISTS ix_self_service_registration_user
   ON self_service_project_registrations(user_id,created_at);
