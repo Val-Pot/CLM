@@ -53,6 +53,7 @@ def create_authenticated_pilot_mcp_app(
     registration_scope: str = "clm:register",
     onboarding_service=None,
     onboarding_query_endpoint=None,
+    transport_security=None,
 ):
     """Create authenticated pilot MCP and an optional verified registration route."""
     if not isinstance(economic_application, SQLiteEconomicApplication):
@@ -90,6 +91,7 @@ def create_authenticated_pilot_mcp_app(
         registration_scope=registration_scope,
         onboarding_service=onboarding_service,
         onboarding_query_endpoint=onboarding_query_endpoint,
+        transport_security=transport_security,
     )
 
 
@@ -105,6 +107,7 @@ def build_pilot_mcp_application(
     registration_scope: str = "clm:register",
     onboarding_service=None,
     onboarding_query_endpoint=None,
+    transport_security=None,
 ):
     """Build guarded SQLite pilot applications and optionally expose registration.
 
@@ -155,4 +158,5 @@ def build_pilot_mcp_application(
         registration_scope=registration_scope,
         onboarding_service=onboarding_service,
         onboarding_query_endpoint=onboarding_query_endpoint,
+        transport_security=transport_security,
     )

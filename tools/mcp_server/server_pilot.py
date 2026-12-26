@@ -1,52 +1,69 @@
 """OIDC-authenticated SQLite MCP server pilot for independent freelancer projects."""
 from __future__ import annotations
+
 import argparse
+import copy
 from datetime import datetime, timezone
+import json
 import logging
 import os
 from pathlib import Path
+import re
 import secrets
 import sqlite3
 import time
 import uuid
+
 from mcp.server import MCPServer
-from tools.command_layer.core import AuthorizationFacts, LockBackend
+from mcp.server.transport_security import TransportSecuritySettings
+
+from tools.command_layer.core import AuthorizationFacts, CommandError, LockBackend
 from tools.command_layer.contribution_input_application import CREATE_OWN
 from tools.command_layer.contract_lifecycle_application import build_contract_lifecycle_application
+from tools.command_layer.onboarding import SQLiteProjectOnboardingService
+from tools.command_layer.onboarding_queries import SQLiteProjectOnboardingQueries
 from tools.command_layer.pilot_guard import PILOT_COMMANDS
 from tools.command_layer.query import QueryAccessFacts
+from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWork, SQLiteUnitOfWorkFactory
+from tools.mcp_server.auth import VerifiedPrincipal
 from tools.mcp_server.oidc_auth import OIDCConfig, OIDCJWTAccessTokenVerifier
 from tools.mcp_server.pilot_application import build_pilot_mcp_application
 from tools.mcp_server.project_registration import SQLiteSelfServiceProjectRegistration
 from tools.mcp_server.sqlite_identity import SQLiteCLMIdentityResolver, SQLiteIdentityMappingRepository
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRIBUTOR_COMMANDS = frozenset({"work_log.record", "agreement.version.confirm", "settlement.confirm"})
 READ_QUERIES = frozenset({"contract.agreement.summary", "contract.work.list", "contract.compensation.summary", "contract.settlements.list"})
 logger = logging.getLogger("clm.server_pilot")
+_PROJECT_TYPES_PATH = re.compile(r"^/projects/([0-9a-fA-F-]{36})/contribution-types$")
+
 
 def uuid7_bytes() -> bytes:
     ms = int(time.time() * 1000) & ((1 << 48) - 1)
     a, b = secrets.randbits(12), secrets.randbits(62)
     return ((ms << 80) | (0x7 << 76) | (a << 64) | (0b10 << 62) | b).to_bytes(16, "big")
 
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
 
 class _ClosingSQLiteUnitOfWork(SQLiteUnitOfWork):
     def __init__(self, connection):
         super().__init__(connection)
         self._connection_to_close = connection
+
     def __exit__(self, exc_type, exc, traceback):
         try:
             return super().__exit__(exc_type, exc, traceback)
         finally:
             self._connection_to_close.close()
 
+
 class _ClosingUnitOfWorkFactory(SQLiteUnitOfWorkFactory):
     def __init__(self, path: Path):
         self.path = path
+
     def begin(self):
         connection = sqlite3.connect(self.path, timeout=30)
         connection.execute("PRAGMA foreign_keys=ON")
@@ -54,64 +71,51 @@ class _ClosingUnitOfWorkFactory(SQLiteUnitOfWorkFactory):
         connection.execute("PRAGMA synchronous=FULL")
         return _ClosingSQLiteUnitOfWork(connection)
 
+
 class _SQLiteWriteLockBackend(LockBackend):
     """SQLite BEGIN IMMEDIATE serializes writers; no row-lock semantics are claimed."""
     def lock_project_anchor(self, project_id):
         return None
+
     def lock_resource(self, resource_type, resource_id):
         return None
 
-class ServerPilotAuthorization:
-    """Active membership and exact Project scope plus bounded command permissions."""
-    founder_permissions: frozenset[str] = frozenset()
-    contributor_permissions = frozenset(CONTRIBUTOR_COMMANDS | {CREATE_OWN})
-    def __init__(self, path: Path):
-        self.path = path
-    def _membership(self, user_id, project_id):
-        with sqlite3.connect(self.path, timeout=5) as db:
-            return db.execute(
-                """SELECT pp.project_participant_id,u.status,p.status,pr.code
-                     FROM project_participants pp JOIN users u ON u.user_id=pp.user_id
-                     JOIN projects p ON p.project_id=pp.project_id
-                     JOIN project_role_assignments pra ON pra.project_participant_id=pp.project_participant_id
-                     JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
-                    WHERE pp.user_id=? AND pp.project_id=? AND pp.status='ACTIVE'
-                      AND pp.left_at IS NULL AND pra.valid_from<=?
-                      AND (pra.valid_to IS NULL OR pra.valid_to>?)
-                    ORDER BY pra.valid_from DESC LIMIT 1""",
-                (user_id, project_id, utc_now(), utc_now()),
-            ).fetchone()
-    def __call__(self, uow, actor, project_id, permission_code):
-        row = self._membership(actor.actor_user_id, project_id)
-        if row is None:
-            missing_participant_id = uuid.UUID("00000000-0000-7000-8000-000000000000").bytes
-            return AuthorizationFacts(False, False, missing_participant_id, actor.actor_user_id, project_id, False, project_id, permission_code)
-        participant_id, user_status, project_status, role = row
-        allowed = user_status == "ACTIVE" and project_status == "ACTIVE" and (
-            (role == "FOUNDER" and permission_code in self.founder_permissions)
-            or (role == "CONTRIBUTOR" and permission_code in self.contributor_permissions)
-        )
-        return AuthorizationFacts(user_status == "ACTIVE", True, participant_id, actor.actor_user_id,
-                                  project_id, allowed, project_id, permission_code)
 
-def query_access(path: Path, actor, project_id: bytes, permission: str):
-    with sqlite3.connect(path, timeout=5) as db:
-        row = db.execute(
-            """SELECT u.status,pp.status,pp.user_id,pp.project_id,pr.code,p.status
-                 FROM project_participants pp JOIN users u ON u.user_id=pp.user_id
-                 JOIN projects p ON p.project_id=pp.project_id
-                 JOIN project_role_assignments pra ON pra.project_participant_id=pp.project_participant_id
-                 JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
-                WHERE pp.user_id=? AND pp.project_id=? AND pp.status='ACTIVE'
-                  AND pp.left_at IS NULL AND pra.valid_from<=?
-                  AND (pra.valid_to IS NULL OR pra.valid_to>?) LIMIT 1""",
-            (actor.actor_user_id, project_id, utc_now(), utc_now()),
-        ).fetchone()
-    if row is None:
-        return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
-    user_status, participant_status, user_id, pid, role, project_status = row
-    allowed = user_status == "ACTIVE" and participant_status == "ACTIVE" and project_status == "ACTIVE" and permission in READ_QUERIES and role in {"FOUNDER", "CONTRIBUTOR"}
-    return QueryAccessFacts(user_status == "ACTIVE", participant_status == "ACTIVE", user_id, pid, allowed)
+class ServerPilotAuthorization:
+    """Resolve every command permission through the approved versioned ACL manifest."""
+
+    def __init__(self, role_assignment_reader: SQLiteRoleAssignmentReader, uow_factory):
+        self._roles = role_assignment_reader
+        self._uow_factory = uow_factory
+
+    def __call__(self, uow, actor, project_id, permission_code):
+        project = uow.execute("SELECT status FROM projects WHERE project_id=?", (project_id,)).fetchone()
+        if project is None or project[0] != "ACTIVE":
+            return AuthorizationFacts(False, False, uuid.UUID("00000000-0000-7000-8000-000000000000").bytes,
+                                      actor.actor_user_id, project_id, False, project_id, permission_code)
+        resolved = self._roles.resolve(uow, actor, project_id, permission_code, now=utc_now())
+        if resolved is None:
+            return AuthorizationFacts(False, False, uuid.UUID("00000000-0000-7000-8000-000000000000").bytes,
+                                      actor.actor_user_id, project_id, False, project_id, permission_code)
+        return resolved.facts
+
+
+def query_access(path: Path, actor, project_id: bytes, permission: str,
+                 role_reader: SQLiteRoleAssignmentReader, uow_factory):
+    with uow_factory.begin() as uow:
+        project = uow.execute("SELECT status FROM projects WHERE project_id=?", (project_id,)).fetchone()
+        if project is None or project[0] != "ACTIVE" or (permission not in READ_QUERIES and permission != CREATE_OWN):
+            return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+        acl_permission = CREATE_OWN if permission == CREATE_OWN else "project.process_profile.view"
+        resolved = role_reader.resolve(uow, actor, project_id, acl_permission, now=utc_now())
+        if resolved is None:
+            return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
+        facts = resolved.facts
+        return QueryAccessFacts(
+            facts.user_active, facts.participant_active,
+            facts.participant_user_id, facts.participant_project_id, True,
+        )
+
 
 def initialize_database(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -134,12 +138,30 @@ def initialize_database(path: Path) -> None:
         path.unlink(missing_ok=True)
         raise
     finally:
-        try: db.close()
-        except Exception: pass
+        try:
+            db.close()
+        except Exception:
+            pass
 
-class HealthASGI:
-    def __init__(self, app, path: Path):
+
+async def _json_response(send, status: int, payload: dict):
+    body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    await send({"type":"http.response.start","status":status,"headers":[
+        (b"content-type",b"application/json; charset=utf-8"),
+        (b"content-length",str(len(body)).encode("ascii")),
+        (b"cache-control",b"no-store"),
+    ]})
+    await send({"type":"http.response.body","body":body})
+
+
+class HealthAndContributionTypesASGI:
+    """Health endpoint plus authenticated, Project-scoped contribution-type catalog."""
+
+    def __init__(self, app, path, verifier, identity_resolver, role_reader, uow_factory):
         self.app, self.path = app, path
+        self.verifier, self.identity_resolver = verifier, identity_resolver
+        self.role_reader, self.uow_factory = role_reader, uow_factory
+
     async def __call__(self, scope, receive, send):
         if scope.get("type") == "http" and scope.get("path") == "/healthz":
             status = 200
@@ -149,44 +171,140 @@ class HealthASGI:
                         status = 503
             except sqlite3.Error:
                 status = 503
-            body = b'{"status":"ok"}' if status == 200 else b'{"status":"unavailable"}'
-            await send({"type":"http.response.start","status":status,"headers":[(b"content-type",b"application/json"),(b"content-length",str(len(body)).encode()),(b"cache-control",b"no-store")]})
-            await send({"type":"http.response.body","body":body})
+            await _json_response(send, status, {"status":"ok" if status == 200 else "unavailable"})
             return
-        await self.app(scope, receive, send)
+        if scope.get("type") == "http":
+            match = _PROJECT_TYPES_PATH.fullmatch(scope.get("path", ""))
+            if match:
+                if scope.get("method", "GET").upper() != "GET":
+                    await _json_response(send,405,{"error":"method_not_allowed"})
+                    return
+                values=[v.decode("latin-1") for k,v in scope.get("headers",[]) if k.lower()==b"authorization"]
+                if len(values)!=1:
+                    await _json_response(send,401,{"error":"invalid_token"})
+                    return
+                scheme,sep,token=values[0].partition(" ")
+                if scheme.lower()!="bearer" or not sep or not token or token.strip()!=token or any(c.isspace() for c in token):
+                    await _json_response(send,401,{"error":"invalid_token"})
+                    return
+                try:
+                    principal=self.verifier.verify(token)
+                    if not isinstance(principal,VerifiedPrincipal) or "clm:mcp" not in principal.scopes:
+                        await _json_response(send,401,{"error":"invalid_token_or_scope"})
+                        return
+                    actor=self.identity_resolver.resolve(principal.identity)
+                    project_id=uuid.UUID(match.group(1))
+                    if project_id.version!=7:
+                        raise CommandError("INVALID_REQUEST","Project ID must be UUIDv7")
+                    with self.uow_factory.begin() as uow:
+                        project=uow.execute("SELECT status FROM projects WHERE project_id=?",(project_id.bytes,)).fetchone()
+                        if project is None or project[0]!="ACTIVE":
+                            raise CommandError("NOT_FOUND","Project not found")
+                        resolved=self.role_reader.resolve(
+                            uow,actor,project_id.bytes,"project.process_profile.view",now=utc_now()
+                        )
+                        if resolved is None:
+                            raise CommandError("FORBIDDEN","Project membership permission required")
+                    with sqlite3.connect(self.path,timeout=5) as db:
+                        rows=db.execute(
+                            "SELECT contribution_type_id,code,name FROM contribution_types WHERE status='ACTIVE' ORDER BY code"
+                        ).fetchall()
+                    await _json_response(send,200,{"project_id":str(project_id),"items":[
+                        {"contribution_type_id":str(uuid.UUID(bytes=row[0])),"code":row[1],"name":row[2]}
+                        for row in rows
+                    ]})
+                except CommandError as error:
+                    await _json_response(send,403 if error.code=="FORBIDDEN" else 404 if error.code=="NOT_FOUND" else 400,
+                                         {"error":error.code.lower()})
+                except Exception:
+                    logger.exception("Contribution type catalog request failed")
+                    await _json_response(send,401,{"error":"invalid_token"})
+                return
+        await self.app(scope,receive,send)
 
-def build_server_pilot_app(database_path: Path, journal_path: Path):
+
+def build_server_pilot_app(database_path: Path, journal_path: Path, *,
+                           token_verifier=None, allowed_host: str | None = None,
+                           max_projects_per_user: int | None = None):
     if not database_path.is_file():
         raise FileNotFoundError(f"Database not found: {database_path}; run --init first.")
     if os.environ.get("CLM_PILOT_LOCAL_AUTH") == "1":
         raise RuntimeError("Local Pilot Auth is forbidden in the server-hosted composition")
-    verifier = OIDCJWTAccessTokenVerifier(OIDCConfig.from_env())
+    verifier = token_verifier or OIDCJWTAccessTokenVerifier(OIDCConfig.from_env())
+    host = allowed_host or os.environ.get("CLM_DOMAIN", "")
+    if not host or "://" in host or "/" in host or ":" in host or any(ch.isspace() for ch in host):
+        raise ValueError("CLM_DOMAIN must be a bare DNS hostname without scheme, path, or port")
+    transport_security = TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[host, f"{host}:*"],
+        allowed_origins=[],
+    )
     reader = SQLiteReadOnlySessionFactory(database_path)
     uow = _ClosingUnitOfWorkFactory(database_path)
     lock_factory = lambda _uow: _SQLiteWriteLockBackend()
-    acl = ServerPilotAuthorization(database_path)
-    probe = build_contract_lifecycle_application(
+    manifest_path = Path(os.environ.get("CLM_ACL_MANIFEST_PATH", str(ROOT / "config/acl/acl-manifest.v1.json")))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("manifest_id") != "clm-acl":
+        raise ValueError("CLM ACL manifest identity is invalid")
+    # The canonical approval register is authoritative. Some approved operational
+    # grants are absent from the permission catalog; expose only those existing
+    # approved rows to this runtime resolver without mutating the source manifest.
+    runtime_acl_manifest = copy.deepcopy(manifest)
+    permission_rows = {row["code"]: row for row in runtime_acl_manifest["permissions"]}
+    for approved in runtime_acl_manifest["approval_policy"]["approved_grants"]:
+        code = approved["permission_code"]
+        row = permission_rows.get(code)
+        if row is None:
+            row = {"code": code, "scope": "PROJECT", "role_grants": {}}
+            runtime_acl_manifest["permissions"].append(row)
+            permission_rows[code] = row
+        row["role_grants"][approved["role_code"]] = {
+            "grant_type": approved["grant_type"], "approval_status": "approved"
+        }
+    approved_acl = ApprovedRolePermissionResolver(runtime_acl_manifest)
+    role_reader = SQLiteRoleAssignmentReader(approved_acl)
+    acl = ServerPilotAuthorization(role_reader, uow)
+    economic_probe = build_contract_lifecycle_application(
         unit_of_work_factory=uow, read_only_session_factory=reader,
         authorization_resolver=acl, lock_backend_factory=lock_factory,
         audit_event_id_factory=uuid7_bytes, id_factory=uuid7_bytes, clock=utc_now,
     )
-    acl.founder_permissions = frozenset(probe.command_registry.definitions[name].permission_code for name in PILOT_COMMANDS)
+    # The pilot tool registry is intentionally limited to its fixed business operations.
     shared = {"unit_of_work_factory":uow,"read_only_session_factory":reader,
               "authorization_resolver":acl,"lock_backend_factory":lock_factory,"clock":utc_now}
     economic = {**shared,"audit_event_id_factory":uuid7_bytes,"id_factory":uuid7_bytes}
-    inputs = {**shared,"query_access_resolver":lambda actor,pid,permission:query_access(database_path,actor,pid,permission),
-              "audit_event_id_factory":uuid7_bytes,"id_factory":uuid7_bytes}
+    inputs = {**shared,"query_access_resolver":lambda actor,pid,permission:query_access(
+        database_path,actor,pid,permission,role_reader,uow
+    ),"audit_event_id_factory":uuid7_bytes,"id_factory":uuid7_bytes}
     registration = SQLiteSelfServiceProjectRegistration(
         connection_factory=lambda:sqlite3.connect(database_path,timeout=30),
         initial_project_status="ACTIVE",
+        max_projects_per_user=max_projects_per_user or int(os.environ.get("CLM_MAX_PROJECTS_PER_IDENTITY","10")),
     )
+    onboarding_service = SQLiteProjectOnboardingService(
+        unit_of_work_factory=uow,
+        role_assignment_reader=role_reader,
+        acl_manifest=runtime_acl_manifest,
+        clock=utc_now,
+        id_factory=uuid7_bytes,
+    )
+    onboarding_queries = SQLiteProjectOnboardingQueries(
+        session_factory=reader,acl_resolver=approved_acl,clock=utc_now
+    ).build_endpoint()
     app = build_pilot_mcp_application(
         journal_path=journal_path,economic_application_kwargs=economic,
         contribution_input_application_kwargs=inputs,token_verifier=verifier,
         identity_resolver=SQLiteCLMIdentityResolver(SQLiteIdentityMappingRepository(reader)),
         project_registration_service=registration,registration_scope="clm:register",
+        onboarding_service=onboarding_service,onboarding_query_endpoint=onboarding_queries,
+        transport_security=transport_security,
     )
-    return HealthASGI(app,database_path)
+    return HealthAndContributionTypesASGI(
+        app,database_path,verifier,
+        SQLiteCLMIdentityResolver(SQLiteIdentityMappingRepository(reader)),
+        role_reader,uow,
+    )
+
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description="CLM OIDC SQLite MCP server pilot")
@@ -208,6 +326,7 @@ def main(argv=None):
     import uvicorn
     uvicorn.run(build_server_pilot_app(db_path,journal),host=args.host,port=args.port,
                 log_level="info",access_log=False,proxy_headers=False)
+
 
 if __name__ == "__main__":
     main()
