@@ -86,7 +86,7 @@ class LocalPilotMCPClientTests(unittest.IsolatedAsyncioTestCase):
                 allowed = await founder.call_tool(
                     "clm.agreement.create",
                     {"project_id": project_id, "payload": {
-                        "agreement_id": str(uuid.uuid7()),
+                        "agreement_id": new_uuid7(),
                         "agreement_type": "SERVICE",
                     }},
                 )
