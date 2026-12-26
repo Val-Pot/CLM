@@ -110,3 +110,27 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.mcp.test_project_self_service_registration -v
       - name: Validate economic ACL matrix coverage and deny-by-default policy
         run: PYTHONPATH=. python -m unittest tests.acl.test_seed_matrix tests.acl.test_role_permission_resolver tests.acl.test_acl_complete_grant_resolution tests.acl.test_sqlite_role_assignment_reader tests.acl.test_sqlite_economic_authorization_runtime tests.acl.test_economic_acl_publication_contract -v
+      - name: Build standalone local MCP agent pilot source archive
+        if: success()
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+          excluded = {".git", ".venv", "__pycache__", ".pytest_cache", "pilot-data"}
+          root = Path(".")
+          with ZipFile("CLM_MCP_Agent_Pilot_Source.zip", "w", ZIP_DEFLATED) as archive:
+              for path in root.rglob("*"):
+                  if not path.is_file() or any(part in excluded for part in path.parts):
+                      continue
+                  if path.suffix in {".pyc", ".pyo"}:
+                      continue
+                  archive.write(path, Path("CLM") / path)
+          PY
+      - name: Upload standalone local MCP agent pilot source archive
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clm-mcp-agent-pilot-source
+          path: CLM_MCP_Agent_Pilot_Source.zip
+          if-no-files-found: error
+          retention-days: 14
