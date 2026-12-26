@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
+import secrets
 import sqlite3
 import time
 import uuid
@@ -21,7 +21,7 @@ from tools.mcp_server.auth import VerifiedPrincipal
 def _uuid7_bytes() -> bytes:
     """Generate a UUIDv7 without depending on Python 3.14's uuid.uuid7()."""
     millis = int(time.time() * 1000) & ((1 << 48) - 1)
-    random_bits = int.from_bytes(__import__("secrets").token_bytes(10), "big") & ((1 << 74) - 1)
+    random_bits = int.from_bytes(secrets.token_bytes(10), "big") & ((1 << 74) - 1)
     value = (millis << 80) | (0x7 << 76) | (((random_bits >> 62) & 0xFFF) << 64)
     value |= 0x2 << 62
     value |= random_bits & ((1 << 62) - 1)
@@ -161,11 +161,18 @@ class SQLiteSelfServiceProjectRegistration:
                 )
                 created_user = True
 
+            # FOUNDER is a Project role catalogue entry, not a platform role.
+            # Seed the shared catalogue row on demand; the assignment itself is
+            # created only for this user's newly created Project.
+            connection.execute(
+                "INSERT OR IGNORE INTO project_roles(project_role_id,code,name) VALUES(?,'FOUNDER','Founder')",
+                (self._id(),),
+            )
             founder_role = connection.execute(
                 "SELECT project_role_id FROM project_roles WHERE code='FOUNDER'"
             ).fetchall()
             if len(founder_role) != 1:
-                raise CommandError("INTERNAL_ERROR", "canonical FOUNDER project role is not seeded exactly once")
+                raise CommandError("INTERNAL_ERROR", "canonical FOUNDER project role catalogue is invalid")
 
             workspace_id, project_id = self._id(), self._id()
             participant_id, role_assignment_id = self._id(), self._id()
@@ -265,7 +272,9 @@ class ProjectRegistrationASGI:
             ]})
             await send({"type": "http.response.body", "body": body})
 
-        if scope.get("type") != "http" or scope.get("path") != "/registration/project":
+        if scope.get("type") != "http":
+            return
+        if scope.get("path") != "/registration/project":
             await respond(404, {"error": "not_found"})
             return
         if scope.get("method", "GET").upper() != "POST":
