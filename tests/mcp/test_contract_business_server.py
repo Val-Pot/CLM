@@ -9,6 +9,8 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 from tools.mcp_server.contract_business_application import create_ci_authenticated_contract_business_app
+from tools.command_layer.agreement_draft_application import AgreementMutation
+from tools.command_layer.contract_lifecycle_application import ContractMutation
 from tests.mcp.test_mcp_end_to_end_acceptance import AcceptanceResolver, AcceptanceVerifier
 from tests.acl.test_mcp_sdk_server_ci import MCPApplicationEndpointIntegrationTests
 
@@ -172,6 +174,81 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertTrue(invalid_version_payload.is_error)
         self.fixture.command_endpoint.handle.assert_not_called()
+
+    async def test_mutation_ids_chain_as_canonical_uuid_and_project_scope_has_no_agreement(self):
+        project_id = str(uuid.UUID(bytes=self.fixture.project_id))
+        agreement_id = "0194a000-0000-7000-8000-000000000001"
+        agreement_bytes = uuid.UUID(agreement_id).bytes
+        party_id = "0194a000-0000-7000-8000-000000000002"
+        party_bytes = uuid.UUID(party_id).bytes
+        participant_id = "0194a000-0000-7000-8000-000000000003"
+        participant_bytes = uuid.UUID(participant_id).bytes
+        income_id = "0194a000-0000-7000-8000-000000000004"
+        income_bytes = uuid.UUID(income_id).bytes
+
+        self.fixture.command_endpoint.handle = Mock(side_effect=[
+            AgreementMutation("agreement.create", "AGREEMENT", agreement_bytes, agreement_bytes),
+            ContractMutation("agreement.party.add", "AGREEMENT_PARTY", party_bytes, agreement_bytes),
+            ContractMutation("project_income.record", "PROJECT_INCOME", income_bytes, bytes(16)),
+            ContractMutation("project.repayment_policy.configure", "PROJECT_REPAYMENT_POLICY", income_bytes, bytes(16)),
+        ])
+
+        async with self.client() as client:
+            created = await client.call_tool(
+                "clm.agreement.create",
+                {"project_id": project_id, "payload": {
+                    "agreement_id": agreement_id, "agreement_type": "SERVICE",
+                }},
+            )
+            self.assertFalse(created.is_error, str(created.content))
+            returned_agreement_id = created.structured_content["object_id"]
+            self.assertEqual(returned_agreement_id, agreement_id)
+            self.assertEqual(created.structured_content["agreement_id"], agreement_id)
+
+            added = await client.call_tool(
+                "clm.agreement.add_party",
+                {"project_id": project_id, "payload": {
+                    "agreement_id": returned_agreement_id,
+                    "agreement_party_id": party_id,
+                    "project_participant_id": participant_id,
+                    "party_role": "EXECUTOR",
+                }},
+            )
+            self.assertFalse(added.is_error, str(added.content))
+            self.assertEqual(added.structured_content["object_id"], party_id)
+            self.assertEqual(added.structured_content["agreement_id"], agreement_id)
+
+            income = await client.call_tool(
+                "clm.project_income.record",
+                {"project_id": project_id, "payload": {
+                    "income_event_id": income_id,
+                    "currency": "TST",
+                    "income_amount": "100.00",
+                    "eligible_expenses": "0.00",
+                    "occurred_at": "2026-01-01T00:00:00.000000Z",
+                    "source_reference": "canonical-id-regression",
+                }},
+            )
+            self.assertFalse(income.is_error, str(income.content))
+            self.assertEqual(income.structured_content["object_id"], income_id)
+            self.assertIsNone(income.structured_content["agreement_id"])
+
+            policy = await client.call_tool(
+                "clm.project.configure_repayment_policy",
+                {"project_id": project_id, "payload": {
+                    "currency": "TST",
+                    "allocation_rate": "0.50",
+                }},
+            )
+            self.assertFalse(policy.is_error, str(policy.content))
+            self.assertIsNone(policy.structured_content["agreement_id"])
+
+        calls = self.fixture.command_endpoint.handle.call_args_list
+        self.assertEqual(calls[1].args[0].payload["agreement_id"], agreement_bytes)
+        self.assertEqual(calls[1].args[0].payload["agreement_party_id"], party_bytes)
+        self.assertEqual(calls[1].args[0].payload["project_participant_id"], participant_bytes)
+        self.assertEqual(calls[2].args[0].payload["income_event_id"], income_bytes)
+        self.assertEqual(calls[3].args[0].command_name, "project.repayment_policy.configure")
 
     async def test_client_cannot_choose_core_command_name_or_actor_role(self):
         async with self.client() as client:
