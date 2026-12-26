@@ -100,7 +100,7 @@ def build_pilot_mcp_application(
     project_registration_service=None,
     registration_scope: str = "clm:register",
 ):
-    """Build guarded SQLite pilot applications and optionally expose registration. 
+    """Build guarded SQLite pilot applications and optionally expose registration.
 
     The economic and ContributionInput adapters must point to the same canonical
     SQLite database. Their command journals are separate instances on the same
