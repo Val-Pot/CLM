@@ -337,7 +337,7 @@ class ConsultantWorkQueryInput(StrictInput):
 
 class ConsultantWorkItemDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    work_item_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    work_item_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     title: str = Field(min_length=1, max_length=200)
     description: str | None = Field(max_length=4000)
     status: str = Field(min_length=1, max_length=32)
@@ -345,8 +345,8 @@ class ConsultantWorkItemDTO(BaseModel):
 
 class ConsultantWorkLogDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    work_log_id: str = Field(pattern=r"^[0-9a-f]{32}$")
-    contribution_input_id: str | None = Field(pattern=r"^[0-9a-f]{32}$")
+    work_log_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    contribution_input_id: str | None = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     started_at: str
     ended_at: str | None
     quantity: str | None
@@ -360,14 +360,14 @@ class ConsultantWorkLogDTO(BaseModel):
 class ConsultantWorkResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ok: bool
-    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     work_item: ConsultantWorkItemDTO
     work_logs: list[ConsultantWorkLogDTO] = Field(max_length=200)
 
 
 class WorkItemReadDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    work_item_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    work_item_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     title: str = Field(min_length=1, max_length=200)
     description: str | None = Field(max_length=4000)
     status: str = Field(min_length=1, max_length=32)
@@ -377,10 +377,10 @@ class WorkItemReadDTO(BaseModel):
 
 class AgreementSummaryDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     agreement_type: str = Field(min_length=1, max_length=64)
     status: str = Field(min_length=1, max_length=32)
-    current_version_id: str | None = Field(pattern=r"^[0-9a-f]{32}$")
+    current_version_id: str | None = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     version_no: int | None = Field(ge=1)
     version_status: str | None = Field(max_length=32)
     valid_from: str | None = Field(max_length=10)
@@ -396,14 +396,14 @@ class AgreementSummaryResult(BaseModel):
 class WorkListResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ok: bool
-    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     work_items: list[WorkItemReadDTO] | None = Field(default=None, max_length=100)
     review_materials: list[dict[str, Any]] | None = Field(default=None, max_length=100)
 
 
 class ObligationReadDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    obligation_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    obligation_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     principal: Money
     paid: Money
@@ -421,14 +421,14 @@ class CompensationTotalDTO(BaseModel):
 class CompensationSummaryResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ok: bool
-    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     obligations: list[ObligationReadDTO] = Field(max_length=100)
     totals: list[CompensationTotalDTO] = Field(max_length=10)
 
 
 class SettlementReadDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    settlement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    settlement_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     amount: Money
     status: str = Field(min_length=1, max_length=32)
@@ -439,8 +439,44 @@ class SettlementReadDTO(BaseModel):
 class SettlementListResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ok: bool
-    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     settlements: list[SettlementReadDTO] = Field(max_length=200)
+
+
+def _canonical_uuid_text(value: Any) -> Any:
+    """Serialize UUID identifiers in the public MCP contract as canonical UUIDv7."""
+    if isinstance(value, bytes):
+        if len(value) != 16:
+            return value
+        return str(UUID(bytes=value))
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, str) and len(value) == 32:
+        try:
+            parsed = UUID(hex=value)
+        except ValueError:
+            return value
+        if parsed.version == 7:
+            return str(parsed)
+    return value
+
+
+def _canonicalize_read_ids(value: Any) -> Any:
+    """Normalize identifier values recursively at the MCP read-model boundary."""
+    if isinstance(value, dict):
+        return {
+            key: (
+                _canonical_uuid_text(item)
+                if key.endswith("_id")
+                else _canonicalize_read_ids(item)
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_canonicalize_read_ids(item) for item in value]
+    if isinstance(value, tuple):
+        return [_canonicalize_read_ids(item) for item in value]
+    return value
 
 
 class MutationResult(BaseModel):
@@ -448,8 +484,8 @@ class MutationResult(BaseModel):
     ok: bool
     action_code: str = Field(min_length=1, max_length=100)
     object_type: str = Field(min_length=1, max_length=100)
-    object_id: str = Field(pattern=r"^[0-9a-f]{32}$")
-    agreement_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    object_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    agreement_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 
 
 def _actor(ctx: Context) -> ActorContext:
@@ -557,12 +593,20 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
                 agreement_id = _bytes(dto.agreement_id)
             else:
                 raise CommandError("INTERNAL_ERROR", "Core returned an unapproved mutation result type")
+            project_scoped_commands = {
+                PROJECT_REPAYMENT_POLICY_CONFIGURE,
+                INCOME_RECORD,
+            }
             fields = {
                 "ok": True,
                 "action_code": action_code,
                 "object_type": object_type,
-                "object_id": object_id.hex(),
-                "agreement_id": agreement_id.hex(),
+                "object_id": _canonical_uuid_text(object_id),
+                "agreement_id": (
+                    None
+                    if request.command_name in project_scoped_commands
+                    else _canonical_uuid_text(agreement_id)
+                ),
             }
             return MutationResult.model_validate(fields)
         except Exception as error:
@@ -586,7 +630,7 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
             result = query_endpoint.handle(request, actor)
             if not isinstance(result, ReadModel):
                 raise CommandError("INTERNAL_ERROR", "Core returned an unapproved query result type")
-            data = dict(result.data)
+            data = _canonicalize_read_ids(dict(result.data))
             if query_name == "contract.agreement.summary":
                 return AgreementSummaryResult(ok=True, data=AgreementSummaryDTO.model_validate(data))
             if query_name == "contract.work.list":
