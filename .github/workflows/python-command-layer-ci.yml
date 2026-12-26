@@ -72,6 +72,8 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.mcp.test_upload_capability -v
       - name: Validate production MCP economic ACL deny-by-default E2E
         run: PYTHONPATH=. python -m unittest tests.mcp.test_production_economic_acl_deny_e2e -v
+      - name: Validate authenticated protected pilot MCP composition and Contributor self-service
+        run: PYTHONPATH=. python -m unittest tests.mcp.test_pilot_mcp_e2e -v
       - name: Validate contract business MCP tools and separated repayment policy DTOs
         run: PYTHONPATH=. python -m unittest tests.mcp.test_contract_business_server -v
       - name: Validate labor compensation MCP DTOs, catalog routes, SQLite adapter and authenticated E2E
