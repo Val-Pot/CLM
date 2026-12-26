@@ -97,6 +97,7 @@ class FounderSelfServiceRegistrationTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM external_identity_mappings").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM workspaces").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM workspace_members").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM projects").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM project_participants").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM project_role_assignments").fetchone()[0], 1)
@@ -122,6 +123,8 @@ class FounderSelfServiceRegistrationTests(unittest.TestCase):
             principal=self.principal, idempotency_key=key, project_name="One project",
         )
         self.assertEqual(first["project_id"], replay["project_id"])
+        self.assertEqual(first["project_participant_id"], replay["project_participant_id"])
+        self.assertTrue(replay["created_user"])
         self.assertTrue(replay["replayed"])
         db = self.db()
         try:
