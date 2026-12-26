@@ -98,9 +98,9 @@ def create_authenticated_streamable_http_app(
     """Compose authenticated MCP, optional invite claim and self-service registration.
 
     Ordinary MCP requests always pass through the mapped-identity middleware.
-    Only the exact /onboarding/claim path is routed to the dedicated verifier +
-    one-time invitation boundary, which requires clm:onboarding. The verifier
-    must perform full provider token validation; this factory selects no provider.
+    The exact onboarding and registration paths are routed to their dedicated
+    verifier-backed bootstrap boundaries before mapped-identity resolution. The
+    verifier must perform full provider token validation; no provider is selected.
     """
     from .auth import BearerTokenAuthMiddleware
 
