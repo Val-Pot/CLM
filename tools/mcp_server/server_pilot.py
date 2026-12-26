@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import copy
 from datetime import datetime, timezone
 import json
 import logging
@@ -25,6 +24,8 @@ from tools.command_layer.onboarding_queries import SQLiteProjectOnboardingQuerie
 from tools.command_layer.pilot_guard import PILOT_COMMANDS
 from tools.command_layer.query import QueryAccessFacts
 from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
+from tools.command_layer.economic_acl import load_economic_acl_manifest
+from tools.command_layer.sqlite_economic_authorization import SQLiteEconomicAuthorizationResolver
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWork, SQLiteUnitOfWorkFactory
 from tools.mcp_server.auth import VerifiedPrincipal
 from tools.mcp_server.oidc_auth import OIDCConfig, OIDCJWTAccessTokenVerifier
@@ -84,20 +85,24 @@ class _SQLiteWriteLockBackend(LockBackend):
 class ServerPilotAuthorization:
     """Resolve every command permission through the approved versioned ACL manifest."""
 
-    def __init__(self, role_assignment_reader: SQLiteRoleAssignmentReader, uow_factory):
+    def __init__(self, role_assignment_reader: SQLiteRoleAssignmentReader, uow_factory,
+                 economic_authorization_resolver=None):
         self._roles = role_assignment_reader
         self._uow_factory = uow_factory
+        self._economic_authorization = economic_authorization_resolver or SQLiteEconomicAuthorizationResolver(
+            clock=utc_now
+        )
 
     def __call__(self, uow, actor, project_id, permission_code):
         project = uow.execute("SELECT status FROM projects WHERE project_id=?", (project_id,)).fetchone()
         if project is None or project[0] != "ACTIVE":
             return AuthorizationFacts(False, False, uuid.UUID("00000000-0000-7000-8000-000000000000").bytes,
                                       actor.actor_user_id, project_id, False, project_id, permission_code)
-        resolved = self._roles.resolve(uow, actor, project_id, permission_code, now=utc_now())
-        if resolved is None:
+        facts = self._economic_authorization(uow, actor, project_id, permission_code)
+        if facts is None:
             return AuthorizationFacts(False, False, uuid.UUID("00000000-0000-7000-8000-000000000000").bytes,
                                       actor.actor_user_id, project_id, False, project_id, permission_code)
-        return resolved.facts
+        return facts
 
 
 def query_access(path: Path, actor, project_id: bytes, permission: str,
@@ -246,21 +251,12 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("manifest_id") != "clm-acl":
         raise ValueError("CLM ACL manifest identity is invalid")
-    # The canonical approval register is authoritative. Some approved operational
-    # grants are absent from the permission catalog; expose only those existing
-    # approved rows to this runtime resolver without mutating the source manifest.
-    runtime_acl_manifest = copy.deepcopy(manifest)
-    permission_rows = {row["code"]: row for row in runtime_acl_manifest["permissions"]}
-    for approved in runtime_acl_manifest["approval_policy"]["approved_grants"]:
-        code = approved["permission_code"]
-        row = permission_rows.get(code)
-        if row is None:
-            row = {"code": code, "scope": "PROJECT", "role_grants": {}}
-            runtime_acl_manifest["permissions"].append(row)
-            permission_rows[code] = row
-        row["role_grants"][approved["role_code"]] = {
-            "grant_type": approved["grant_type"], "approval_status": "approved"
-        }
+    # Reuse the canonical economic ACL loader/resolver. A grant is effective only
+    # when both its mapping status and the exact approved_grants registry entry agree.
+    runtime_acl_manifest = load_economic_acl_manifest(
+        ROOT / "config/acl/acl-manifest.v1.json",
+        ROOT / "config/acl/economic-application-acl-extension.v1.json",
+    )
     approved_acl = ApprovedRolePermissionResolver(runtime_acl_manifest)
     role_reader = SQLiteRoleAssignmentReader(approved_acl)
     acl = ServerPilotAuthorization(role_reader, uow)
