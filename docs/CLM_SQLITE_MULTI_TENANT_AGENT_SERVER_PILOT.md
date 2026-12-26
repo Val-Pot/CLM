@@ -53,16 +53,19 @@ The verified issuer/subject determine the User. The request cannot select user, 
 
 ## Backup and restore
 
-Use SQLite's online backup API, not a filesystem copy of a live database:
+Use the paired backup command after stopping all writes:
 
 ```sh
-docker compose -f docker-compose.server-pilot.yml exec clm \
-  python /app/scripts/backup_sqlite.py --source /data/clm.sqlite --destination /backups
-docker compose -f docker-compose.server-pilot.yml exec clm \
-  python /app/scripts/backup_sqlite.py --source /data/command-journal.sqlite --destination /backups
+PYTHONPATH=. python -m tools.pilot.operations backup \
+  --database /path/to/clm.sqlite \
+  --journal /path/to/command-journal.sqlite \
+  --destination /secure/off-host-staging \
+  --quiesced
+PYTHONPATH=. python -m tools.pilot.operations verify-backup \
+  --manifest /secure/off-host-staging/clm-pilot-backup-<timestamp>/manifest.json
 ```
 
-Mount or copy `/backups` to protected off-host storage. For restore, stop the service, preserve current files, restore both database and journal backups, run integrity checks, then restart.
+The command writes both SQLite files and a SHA-256 manifest to one timestamped directory, then verifies each database. Keep writes stopped for the entire two-file backup. Copy the directory to protected off-host storage. Restore both files together into a separate target, run integrity and readiness checks, and only then plan a controlled cutover.
 
 ## Explicit limitations
 
