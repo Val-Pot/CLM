@@ -41,6 +41,13 @@ class ServerPilotExternalHostTests(unittest.IsolatedAsyncioTestCase):
         self.temp.cleanup()
 
     async def test_external_host_mcp_registration_invitation_claim_and_type_catalog(self):
+        founder_registration=await self.client.post(
+            "/registration/project",
+            headers={"Authorization":"Bearer founder","Idempotency-Key":uuid7_text()},
+            json={"project_name":"Freelancer A Project"},
+        )
+        self.assertEqual(founder_registration.status_code,201,founder_registration.text)
+        project=founder_registration.json()["project_id"]
         # The external Host header is the same value Caddy forwards to the MCP SDK.
         initialize=await self.client.post(
             "/mcp",
@@ -51,13 +58,6 @@ class ServerPilotExternalHostTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotEqual(initialize.status_code,421,initialize.text)
         self.assertEqual(initialize.status_code,200,initialize.text)
-        founder_registration=await self.client.post(
-            "/registration/project",
-            headers={"Authorization":"Bearer founder","Idempotency-Key":uuid7_text()},
-            json={"project_name":"Freelancer A Project"},
-        )
-        self.assertEqual(founder_registration.status_code,201,founder_registration.text)
-        project=founder_registration.json()["project_id"]
 
         invitation=await self.client.post(
             f"/projects/{project}/invitations",
