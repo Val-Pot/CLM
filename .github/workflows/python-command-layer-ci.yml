@@ -27,6 +27,16 @@ on:
       - 'docs/mcp_operation_inventory.json'
       - '.github/workflows/python-command-layer-ci.yml'
       - 'docs/sqlite-audit/CLM_COMMAND_LAYER_CI_HARNESS_2026-12-19.md'
+      - 'Dockerfile.server-pilot'
+      - 'docker-compose.server-pilot.yml'
+      - 'Caddyfile.server-pilot'
+      - 'requirements-server-pilot.txt'
+      - '.env.server-pilot.example'
+      - '.dockerignore'
+      - 'scripts/validate_server_pilot_deployment.sh'
+      - 'docs/DEPLOYMENT_RUNBOOK_RU.md'
+      - 'docs/DEPLOYMENT_CHECKLIST_RU.md'
+      - 'tests/mcp/test_server_pilot_deployment_assets.py'
   pull_request:
     paths:
       - 'tests/contract_economics_persistence_test.py'
