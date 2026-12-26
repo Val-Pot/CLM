@@ -112,21 +112,7 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.acl.test_seed_matrix tests.acl.test_role_permission_resolver tests.acl.test_acl_complete_grant_resolution tests.acl.test_sqlite_role_assignment_reader tests.acl.test_sqlite_economic_authorization_runtime tests.acl.test_economic_acl_publication_contract -v
       - name: Build standalone local MCP agent pilot source archive
         if: success()
-        run: |
-          python - <<'PY'
-          import subprocess
-          from pathlib import Path
-          from zipfile import ZIP_DEFLATED, ZipFile
-          tracked = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\\0")
-          with ZipFile("CLM_MCP_Agent_Pilot_Source.zip", "w", ZIP_DEFLATED) as archive:
-              for raw_path in tracked:
-                  if not raw_path:
-                      continue
-                  path = Path(raw_path.decode("utf-8"))
-                  if not path.is_file() or path.suffix in {".pyc", ".pyo"}:
-                      continue
-                  archive.write(path, Path("CLM") / path)
-          PY
+        run: git archive --format=zip --prefix=CLM/ HEAD -o CLM_MCP_Agent_Pilot_Source.zip
       - name: Upload standalone local MCP agent pilot source archive
         if: success()
         uses: actions/upload-artifact@v4
