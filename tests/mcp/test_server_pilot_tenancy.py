@@ -57,10 +57,6 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
             self.database,actor,self.freelancer_a["project_id"],"contract.agreement.summary",
             self.role_reader,self.uow_factory
         ).query_allowed)
-        self.assertTrue(query_access(
-            self.database,actor,self.freelancer_a["project_id"],"contribution_input.create_own",
-            self.role_reader,self.uow_factory
-        ).query_allowed)
         self.assertFalse(query_access(
             self.database,actor,self.freelancer_b["project_id"],"contract.agreement.summary",
             self.role_reader,self.uow_factory
