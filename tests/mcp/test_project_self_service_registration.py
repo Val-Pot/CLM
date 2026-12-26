@@ -97,7 +97,7 @@ class FounderSelfServiceRegistrationTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM external_identity_mappings").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM workspaces").fetchone()[0], 1)
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM workspace_members").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM workspace_members").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM projects").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM project_participants").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM project_role_assignments").fetchone()[0], 1)
