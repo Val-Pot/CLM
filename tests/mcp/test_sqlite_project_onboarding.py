@@ -238,7 +238,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             1,
         )
 
-    def test_invitation_is_one_time_and_replay_does_not_create_second_membership(self):
+    def test_public_invitation_replay_by_same_identity_does_not_duplicate_request(self):
         invitation = self.invite()
         principal = self.principal("one-time-sub")
         self.service.claim_invitation(principal=principal, invitation_token=invitation["token"])
@@ -400,7 +400,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         self.db.execute(
             """CREATE TRIGGER reject_onboarding_claim_audit
                BEFORE INSERT ON audit_events
-               WHEN NEW.action_code='PROJECT_INVITATION_CLAIMED'
+               WHEN NEW.action_code='PROJECT_JOIN_REQUEST_SUBMITTED'
                BEGIN SELECT RAISE(ABORT, 'injected onboarding audit failure'); END"""
         )
         self.db.commit()
@@ -430,11 +430,11 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         )
         self.assertEqual(
             self.db.execute(
-                "SELECT COUNT(*) FROM audit_events WHERE action_code='PROJECT_INVITATION_CLAIMED'"
+                "SELECT COUNT(*) FROM audit_events WHERE action_code='PROJECT_JOIN_REQUEST_SUBMITTED'"
             ).fetchone()[0], 0,
         )
 
-    def test_two_independent_sqlite_connections_racing_one_invitation_have_one_winner(self):
+    def test_two_independent_connections_can_claim_same_public_invitation(self):
         import threading
         from concurrent.futures import ThreadPoolExecutor
         from tools.command_layer.sqlite_adapters import SQLiteUnitOfWorkFactory
@@ -443,6 +443,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         database_path = Path(self.temp.name) / "onboarding.sqlite"
         counter_lock = threading.Lock()
         counter = [1000]
+
         def next_id():
             with counter_lock:
                 counter[0] += 1
@@ -478,35 +479,39 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             ]
             outcomes = [future.result(timeout=15) for future in futures]
 
-        self.assertEqual(sum(status == "SUCCESS" for status, _ in outcomes), 1, outcomes)
-        self.assertEqual(sum(result is not None for _, result in outcomes), 1)
+        self.assertEqual(sum(status == "SUCCESS" for status, _ in outcomes), 2, outcomes)
+        self.assertEqual(sum(result is not None for _, result in outcomes), 2)
         self.assertEqual(
-            self.db.execute(
-                "SELECT status FROM project_invitations WHERE invitation_id=?",
-                (invitation["invitation_id"],),
-            ).fetchone()[0], "CLAIMED",
+            self.db.execute("SELECT status FROM project_invitations WHERE invitation_id=?",
+                            (invitation["invitation_id"],)).fetchone()[0],
+            "PENDING",
         )
         self.assertEqual(
-            self.db.execute(
-                """SELECT COUNT(*) FROM external_identity_mappings
-                   WHERE subject IN ('race-subject-a','race-subject-b')"""
-            ).fetchone()[0], 1,
+            self.db.execute("""SELECT COUNT(*) FROM external_identity_mappings
+                WHERE subject IN ('race-subject-a','race-subject-b')""").fetchone()[0],
+            2,
         )
         self.assertEqual(
-            self.db.execute(
-                """SELECT COUNT(*) FROM project_participants
-                   WHERE project_id=? AND user_id IN
-                     (SELECT user_id FROM external_identity_mappings
-                      WHERE subject IN ('race-subject-a','race-subject-b'))""",
-                (self.project,),
-            ).fetchone()[0], 1,
+            self.db.execute("""SELECT COUNT(*) FROM project_join_requests
+                WHERE project_id=? AND user_id IN
+                  (SELECT user_id FROM external_identity_mappings
+                   WHERE subject IN ('race-subject-a','race-subject-b'))""",
+                (self.project,)).fetchone()[0],
+            2,
         )
         self.assertEqual(
-            self.db.execute(
-                """SELECT COUNT(*) FROM audit_events
-                   WHERE action_code='PROJECT_INVITATION_CLAIMED' AND project_id=?""",
-                (self.project,),
-            ).fetchone()[0], 1,
+            self.db.execute("""SELECT COUNT(*) FROM project_participants
+                WHERE project_id=? AND user_id IN
+                  (SELECT user_id FROM external_identity_mappings
+                   WHERE subject IN ('race-subject-a','race-subject-b'))""",
+                (self.project,)).fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute("""SELECT COUNT(*) FROM audit_events
+                WHERE action_code='PROJECT_JOIN_REQUEST_SUBMITTED' AND project_id=?""",
+                (self.project,)).fetchone()[0],
+            2,
         )
 
 

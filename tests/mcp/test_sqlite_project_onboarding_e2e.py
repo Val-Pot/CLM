@@ -213,7 +213,7 @@ class SQLiteProjectOnboardingE2ETests(unittest.IsolatedAsyncioTestCase):
             ["REVIEWER"],
         )
 
-        # 5. Admin issues and revokes a separate lower-role invitation.
+        # 5. Founder issues and revokes a separate lower-role invitation.
         self.advance(3)
         second = self.service.create_invitation(
             actor=self.founder, project_id=self.project,
@@ -275,7 +275,7 @@ class SQLiteProjectOnboardingE2ETests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertTrue({
             "PROJECT_INVITATION_CREATED",
-            "PROJECT_INVITATION_CLAIMED",
+            "PROJECT_JOIN_REQUEST_SUBMITTED",
             "PROJECT_ROLE_ASSIGNED",
             "PROJECT_ROLE_REVOKED",
             "PROJECT_INVITATION_REVOKED",
