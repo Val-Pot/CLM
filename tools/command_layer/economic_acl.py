@@ -61,8 +61,10 @@ def load_economic_acl_manifest(
     for key, (grant_type, _) in approved.items():
         if key[0] in codes:
             grant = base_grants.get(key)
-            if not isinstance(grant, Mapping) or grant.get("grant_type") != grant_type or grant.get("approval_status") != "approved":
-                raise ValueError("canonical ACL approval row does not match an approved base permission mapping")
+            if not isinstance(grant, Mapping) or grant.get("grant_type") != grant_type:
+                raise ValueError("canonical ACL approval row does not match a base permission mapping")
+            # Keep the mapping's approval_status authoritative. A stale register
+            # entry must not reactivate a mapping explicitly returned to candidate.
 
     matched_extension_approvals = set()
     for item in extension_permissions:
