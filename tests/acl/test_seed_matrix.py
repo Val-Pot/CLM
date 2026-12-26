@@ -99,12 +99,18 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_preserves_exact_founder_approved_grant_register(self):
         approved = self.manifest["approval_policy"]["approved_grants"]
-        self.assertEqual(len(approved), 44)
+        self.assertEqual(len(approved), 45)
         self.assertIn({
             "permission_code": "evidence.view",
             "role_code": "CONTRIBUTOR",
             "grant_type": "OWN",
             "decision": "CON-01",
+        }, approved)
+        self.assertIn({
+            "permission_code": "contribution_input.create_own",
+            "role_code": "CONTRIBUTOR",
+            "grant_type": "OWN",
+            "decision": "FOUNDER-ACL-APPROVAL-2026-12-26",
         }, approved)
         onboarding_codes = {"project.view", "project.participant.manage", "project.role.assign"}
         self.assertTrue(all(
@@ -113,7 +119,8 @@ class ACLSeedMatrixTests(unittest.TestCase):
                 if row["permission_code"] in onboarding_codes
                 else ("FOUNDER-ACL-APPROVAL-2026-12-22" if row["permission_code"].startswith("project.process_profile.") else "FOUNDER-ACL-APPROVAL-2026-12-21")
             )
-            for row in approved if row["permission_code"] != "evidence.view"
+            for row in approved
+            if row["permission_code"] not in {"evidence.view", "contribution_input.create_own"}
         ))
 
     def test_project_onboarding_grants_are_approved_for_founder_and_project_admin(self):
@@ -167,8 +174,8 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_pending_mapping_counts_are_separated(self):
         policy = self.manifest["approval_policy"]
-        self.assertEqual(policy["pending_mapping_count"], 145)
-        self.assertEqual(policy["candidate_base_seed_mapping_count"], 35)
+        self.assertEqual(policy["pending_mapping_count"], 144)
+        self.assertEqual(policy["candidate_base_seed_mapping_count"], 34)
         self.assertEqual(policy["candidate_explicit_mapping_count"], 110)
 
     def test_validator_rejects_seed_generation_enablement(self):
