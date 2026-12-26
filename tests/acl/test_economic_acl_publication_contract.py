@@ -51,9 +51,20 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         # This policy also carries internal Command Layer queries that are not MCP tools.
         queries = set(self.policy["query_permissions"]).intersection(CONTRACT_QUERY_OPERATIONS)
         mapped = set(CONTRACT_TOOL_OPERATIONS.values())
-        self.assertEqual(mapped - CONTRACT_QUERY_OPERATIONS, mapped.intersection(commands))
+        mapped_commands = mapped - CONTRACT_QUERY_OPERATIONS
+        # Settlement cancellation is a distinct command, but intentionally
+        # reuses the approved settlement.confirm ACL permission. Its Core
+        # handler still applies the narrower Founder-only domain guard.
+        permission_aliases = {"settlement.cancel": "settlement.confirm"}
+        required_command_permissions = {
+            permission_aliases.get(operation, operation)
+            for operation in mapped_commands
+        }
+        self.assertEqual(
+            required_command_permissions,
+            required_command_permissions.intersection(commands),
+        )
         self.assertEqual(mapped.intersection(CONTRACT_QUERY_OPERATIONS), queries)
-        self.assertTrue(mapped.issubset(commands | queries))
 
 
     def test_project_repayment_policy_is_project_founder_scoped_not_agreement_party_scoped(self):
