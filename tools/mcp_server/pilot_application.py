@@ -105,13 +105,33 @@ def build_pilot_mcp_application(
     if not isinstance(contribution_input_application_kwargs, Mapping):
         raise CommandError("INVALID_REQUEST", "contribution_input_application_kwargs must be a mapping")
 
+    economic_kwargs = dict(economic_application_kwargs)
+    input_kwargs = dict(contribution_input_application_kwargs)
+    shared_adapters = (
+        "unit_of_work_factory",
+        "read_only_session_factory",
+        "authorization_resolver",
+        "lock_backend_factory",
+        "clock",
+    )
+    if any(
+        name not in economic_kwargs
+        or name not in input_kwargs
+        or economic_kwargs[name] is not input_kwargs[name]
+        for name in shared_adapters
+    ):
+        raise CommandError(
+            "INVALID_REQUEST",
+            "economic and ContributionInput pilot applications must share the same database and security adapters",
+        )
+
     economic_application = build_pilot_application(
         journal_path=journal_path,
-        **dict(economic_application_kwargs),
+        **economic_kwargs,
     )
     contribution_input_application = build_pilot_input_application(
         journal_path=journal_path,
-        **dict(contribution_input_application_kwargs),
+        **input_kwargs,
     )
     return create_authenticated_pilot_mcp_app(
         economic_application=economic_application,
