@@ -13,6 +13,7 @@ from tools.command_layer.economic_application import SQLiteEconomicApplication
 from tools.command_layer.pilot_guard import (
     PILOT_COMMANDS,
     PILOT_QUERIES,
+    GuardedCommandEndpoint,
     build_pilot_application,
     build_pilot_input_application,
 )
@@ -56,13 +57,15 @@ def create_authenticated_pilot_mcp_app(
         raise CommandError("FORBIDDEN", "economic application is not composed with the exact pilot command allow-list")
     if economic_application.query_allowlist != PILOT_QUERIES:
         raise CommandError("FORBIDDEN", "economic application is not composed with the exact pilot query allow-list")
+    if not isinstance(economic_application.command_endpoint, GuardedCommandEndpoint):
+        raise CommandError("FORBIDDEN", "economic application is missing the pilot command guard and journal")
 
     input_registry = getattr(contribution_input_application, "command_registry", None)
     input_endpoint = getattr(contribution_input_application, "command_endpoint", None)
     if not getattr(input_registry, "frozen", False) or CREATE_OWN not in input_registry.definitions:
         raise CommandError("INVALID_REQUEST", "pilot ContributionInput create-own application is required")
-    if not callable(getattr(input_endpoint, "handle", None)):
-        raise CommandError("INVALID_REQUEST", "pilot ContributionInput CommandEndpoint is required")
+    if not isinstance(input_endpoint, GuardedCommandEndpoint):
+        raise CommandError("FORBIDDEN", "ContributionInput application is missing the pilot command guard and journal")
 
     server = create_ci_contract_business_server(
         command_endpoint=economic_application.command_endpoint,
