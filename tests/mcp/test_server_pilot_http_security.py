@@ -216,7 +216,7 @@ class ServerPilotExternalHostTests(unittest.IsolatedAsyncioTestCase):
                     "agreement_id":agreement_id,"settlement_id":settlement_id,
                 })
                 summary=await founder.call_tool("clm.compensation.get_summary",{
-                    "project_id":project_id,"payload":{"agreement_id":agreement_id},
+                    "project_id":project_id,"filters":{"agreement_id":agreement_id},
                 })
                 self.assertFalse(summary.is_error,str(summary.content))
             bad_host=await self.client.post(
