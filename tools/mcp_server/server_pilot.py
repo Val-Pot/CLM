@@ -253,13 +253,17 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
         raise ValueError("CLM ACL manifest identity is invalid")
     # Reuse the canonical economic ACL loader/resolver. A grant is effective only
     # when both its mapping status and the exact approved_grants registry entry agree.
-    runtime_acl_manifest = load_economic_acl_manifest(
-        ROOT / "config/acl/acl-manifest.v1.json",
-        ROOT / "config/acl/economic-application-acl-extension.v1.json",
-    )
+    extension_path = Path(os.environ.get(
+        "CLM_ECONOMIC_ACL_EXTENSION_PATH",
+        str(ROOT / "config/acl/economic-application-acl-extension.v1.json"),
+    ))
+    runtime_acl_manifest = load_economic_acl_manifest(manifest_path, extension_path)
     approved_acl = ApprovedRolePermissionResolver(runtime_acl_manifest)
     role_reader = SQLiteRoleAssignmentReader(approved_acl)
-    acl = ServerPilotAuthorization(role_reader, uow)
+    economic_authorization = SQLiteEconomicAuthorizationResolver(
+        clock=utc_now, base_manifest_path=manifest_path, extension_path=extension_path
+    )
+    acl = ServerPilotAuthorization(role_reader, uow, economic_authorization)
     economic_probe = build_contract_lifecycle_application(
         unit_of_work_factory=uow, read_only_session_factory=reader,
         authorization_resolver=acl, lock_backend_factory=lock_factory,
