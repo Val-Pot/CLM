@@ -188,12 +188,6 @@ class SQLiteSelfServiceProjectRegistration:
                 (workspace_id, workspace_name, now),
             )
             connection.execute(
-                """INSERT INTO workspace_members
-                   (workspace_member_id,workspace_id,user_id,status,joined_at,left_at)
-                   VALUES(?,?,?,'ACTIVE',?,NULL)""",
-                (self._id(), workspace_id, user_id, now),
-            )
-            connection.execute(
                 """INSERT INTO projects(project_id,workspace_id,name,description,status,created_at)
                    VALUES(?,?,?,?,'DRAFT',?)""",
                 (project_id, workspace_id, project_name, description or None, now),
