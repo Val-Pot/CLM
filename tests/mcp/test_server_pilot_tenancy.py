@@ -81,7 +81,7 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
         with sqlite3.connect(self.database) as db:
             role_id=uuid.UUID(uuid7_text()).bytes
             db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",(role_id,"PROJECT_MANAGER","Project Manager"))
-            participant=uuid.UUID(self.freelancer_a["project_participant_id"]).bytes
+            participant=self.freelancer_a["project_participant_id"]
             db.execute(
                 "INSERT INTO project_role_assignments(role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id) VALUES(?,?,?,?,NULL,?)",
                 (uuid.UUID(uuid7_text()).bytes,participant,role_id,"2026-01-01T00:00:00.000000Z",self.freelancer_a["user_id"])

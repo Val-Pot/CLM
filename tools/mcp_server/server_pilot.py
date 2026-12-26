@@ -105,7 +105,7 @@ def query_access(path: Path, actor, project_id: bytes, permission: str,
         project = uow.execute("SELECT status FROM projects WHERE project_id=?", (project_id,)).fetchone()
         if project is None or project[0] != "ACTIVE" or permission not in READ_QUERIES:
             return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
-        resolved = role_reader.resolve(uow, actor, project_id, permission, now=utc_now())
+        resolved = role_reader.resolve(uow, actor, project_id, "project.process_profile.view", now=utc_now())
         if resolved is None:
             return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
         facts = resolved.facts
