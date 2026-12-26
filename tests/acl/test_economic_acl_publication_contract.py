@@ -149,13 +149,19 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         self.assertEqual(self.base_manifest["manifest_version"], "1.0.0")
         self.assertEqual(len(self.base_manifest["permissions"]), 58)
         approval = self.base_manifest["approval_policy"]
-        self.assertEqual(approval["pending_mapping_count"], 145)
-        self.assertEqual(len(approval["approved_grants"]), 44)
+        self.assertEqual(approval["pending_mapping_count"], 144)
+        self.assertEqual(len(approval["approved_grants"]), 45)
         self.assertIn({
             "permission_code": "evidence.view",
             "role_code": "CONTRIBUTOR",
             "grant_type": "OWN",
             "decision": "CON-01",
+        }, approval["approved_grants"])
+        self.assertIn({
+            "permission_code": "contribution_input.create_own",
+            "role_code": "CONTRIBUTOR",
+            "grant_type": "OWN",
+            "decision": "FOUNDER-ACL-APPROVAL-2026-12-26",
         }, approval["approved_grants"])
         onboarding_codes = {"project.view", "project.participant.manage", "project.role.assign"}
         self.assertTrue(all(
@@ -165,7 +171,7 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
                 else ("FOUNDER-ACL-APPROVAL-2026-12-22" if row["permission_code"].startswith("project.process_profile.") else "FOUNDER-ACL-APPROVAL-2026-12-21")
             )
             for row in approval["approved_grants"]
-            if row["permission_code"] != "evidence.view"
+            if row["permission_code"] not in {"evidence.view", "contribution_input.create_own"}
         ))
 
     def test_extension_contains_only_candidate_rows_and_no_effective_grants(self):
