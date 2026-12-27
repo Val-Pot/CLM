@@ -1,0 +1,151 @@
+import unittest
+
+from tools.command_layer.core import CommandError
+from tools.command_layer.participant_matching import (
+    CandidateProperty,
+    EvidenceState,
+    NegotiationState,
+    PropertyMatchStatus,
+    PropertyRequirement,
+    RequirementLevel,
+    SessionStatus,
+    ValueState,
+    complete_matching_session,
+    compose_included_parameters,
+    create_matching_session,
+    evaluate_matching,
+    evaluate_property,
+    refresh_session_evidence,
+    require_session_authority,
+)
+
+
+def uid(number):
+    return number.to_bytes(16, "big")
+
+
+class ParticipantMatchingDomainTests(unittest.TestCase):
+    def test_mandatory_mismatch_blocks_candidate_and_preferred_does_not(self):
+        requirements = (
+            PropertyRequirement("license", RequirementLevel.MANDATORY, ("A",)),
+            PropertyRequirement("language", RequirementLevel.PREFERRED, ("FR",)),
+        )
+        result = evaluate_matching(requirements, {
+            "license": CandidateProperty(ValueState.DECLARED, "B"),
+            "language": CandidateProperty(ValueState.DECLARED, "EN"),
+        })
+        self.assertFalse(result.eligible)
+        self.assertEqual(result.blocking_properties, ("license",))
+
+    def test_missing_contractual_value_does_not_reject_candidate_but_blocks_draft(self):
+        requirement = PropertyRequirement("rate", RequirementLevel.CONTRACTUAL)
+        result = evaluate_matching((requirement,), {})
+        self.assertTrue(result.eligible)
+        self.assertFalse(result.contract_ready)
+        self.assertEqual(result.unresolved_contractual_properties, ("rate",))
+
+    def test_required_evidence_must_be_verified(self):
+        requirement = PropertyRequirement(
+            "license", RequirementLevel.MANDATORY, ("valid",), evidence_required=True
+        )
+        pending = evaluate_property(
+            requirement,
+            CandidateProperty(ValueState.DECLARED, "valid", EvidenceState.SUBMITTED),
+        )
+        verified = evaluate_property(
+            requirement,
+            CandidateProperty(ValueState.DECLARED, "valid", EvidenceState.VERIFIED),
+        )
+        self.assertEqual(pending.status, PropertyMatchStatus.UNVERIFIED)
+        self.assertEqual(verified.status, PropertyMatchStatus.MATCH)
+
+    def test_session_starts_blocked_when_required_evidence_is_not_verified(self):
+        requirement = PropertyRequirement(
+            "license", RequirementLevel.MANDATORY, evidence_required=True
+        )
+        session = create_matching_session(
+            session_id=uid(1), project_id=uid(2), requirements_version_id=uid(3),
+            candidate_profile_version_id=uid(4), role_template_version_id=uid(5),
+            requirements=(requirement,),
+            candidate_properties={"license": CandidateProperty(ValueState.DECLARED, "valid", EvidenceState.SUBMITTED)},
+        )
+        self.assertEqual(session.status, SessionStatus.BLOCKED_EVIDENCE)
+        self.assertEqual(session.blocked_evidence_properties, ("license",))
+
+    def test_session_becomes_active_after_evidence_is_verified_and_can_complete(self):
+        requirement = PropertyRequirement(
+            "license", RequirementLevel.MANDATORY, evidence_required=True
+        )
+        blocked = create_matching_session(
+            session_id=uid(1), project_id=uid(2), requirements_version_id=uid(3),
+            candidate_profile_version_id=uid(4), role_template_version_id=uid(5),
+            requirements=(requirement,),
+            candidate_properties={"license": CandidateProperty(ValueState.DECLARED, "valid", EvidenceState.SUBMITTED)},
+        )
+        active = refresh_session_evidence(
+            blocked, requirements=(requirement,),
+            candidate_properties={"license": CandidateProperty(ValueState.DECLARED, "valid", EvidenceState.VERIFIED)},
+        )
+        self.assertEqual(active.status, SessionStatus.ACTIVE)
+        result = evaluate_matching((requirement,), {
+            "license": CandidateProperty(ValueState.DECLARED, "valid", EvidenceState.VERIFIED)
+        })
+        completed = complete_matching_session(active, result, contractual_decisions={})
+        self.assertEqual(completed.status, SessionStatus.COMPLETED)
+        self.assertEqual(completed.requirements_version_id, uid(3))
+
+    def test_include_omits_missing_optional_without_blocking_composition(self):
+        requirements = (
+            PropertyRequirement("optional_note", RequirementLevel.OPTIONAL),
+            PropertyRequirement("rate", RequirementLevel.CONTRACTUAL),
+        )
+        composition = compose_included_parameters(
+            requirements,
+            {"rate": CandidateProperty(ValueState.DECLARED, "100 MAD/hour")},
+            include_property_codes=("optional_note", "rate"),
+        )
+        self.assertEqual(composition.omitted_optional_properties, ("optional_note",))
+        self.assertEqual(composition.blocking_properties, ())
+        self.assertEqual(
+            [(item.property_code, item.value) for item in composition.parameters],
+            [("rate", "100 MAD/hour")],
+        )
+
+    def test_include_keeps_missing_contractual_property_as_blocker(self):
+        requirement = PropertyRequirement("rate", RequirementLevel.CONTRACTUAL)
+        composition = compose_included_parameters(
+            (requirement,), {}, include_property_codes=("rate",)
+        )
+        self.assertEqual(composition.blocking_properties, ("rate",))
+
+    def test_include_rejects_unknown_property(self):
+        with self.assertRaises(CommandError):
+            compose_included_parameters((), {}, include_property_codes=("ghost",))
+
+    def test_delegated_authority_is_checked_again_for_each_action(self):
+        calls = []
+        def authorize(**kwargs):
+            calls.append(kwargs["action"])
+            return kwargs["delegation_id"] == uid(8)
+        require_session_authority(
+            authorize, action="matching.session.start", actor_user_id=uid(6),
+            project_id=uid(2), delegation_id=uid(8),
+        )
+        with self.assertRaises(CommandError):
+            require_session_authority(
+                authorize, action="matching.session.decision", actor_user_id=uid(6),
+                project_id=uid(2), delegation_id=uid(9),
+            )
+        self.assertEqual(calls, ["matching.session.start", "matching.session.decision"])
+
+    def test_session_identifiers_must_be_canonical_16_byte_values(self):
+        with self.assertRaises(CommandError):
+            create_matching_session(
+                session_id=b"bad", project_id=uid(2), requirements_version_id=uid(3),
+                candidate_profile_version_id=uid(4), role_template_version_id=uid(5),
+                requirements=(), candidate_properties={},
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
