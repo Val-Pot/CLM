@@ -3010,6 +3010,23 @@ class SQLiteReadReviewRepository(_ReadBase):
     list_project_reviews = SQLiteReviewRepository.list_project_reviews
     get_review_process_facts = SQLiteReviewRepository.get_review_process_facts
     get_active_reviewer_participant = SQLiteReviewRepository.get_active_reviewer_participant
+
+    def get_current_verification_result(self, project_id: bytes, input_id: bytes) -> Any:
+        """Return current verification facts only when the input belongs to project_id."""
+        return self._one(
+            """SELECT v.result,v.verified_by_participant_id,v.verified_by_user_id,
+                      i.project_id,i.contribution_input_id,
+                      pp.project_id,pp.project_participant_id,pp.user_id
+                 FROM contribution_inputs i
+                 JOIN verification_records v
+                   ON v.contribution_input_id=i.contribution_input_id
+                  AND v.record_status='CURRENT'
+                 LEFT JOIN project_participants pp
+                   ON pp.project_participant_id=v.verified_by_participant_id
+                  AND pp.project_id=i.project_id
+                WHERE i.project_id=? AND i.contribution_input_id=?""",
+            (project_id, input_id),
+        )
     list_active_contract_work_reviewer_assignments = SQLiteReviewRepository.list_active_contract_work_reviewer_assignments
     get_active_contract_work_consultant_assignment = SQLiteReviewRepository.get_active_contract_work_consultant_assignment
 
