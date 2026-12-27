@@ -53,7 +53,7 @@ class EvidenceUploadRuntimeTests(unittest.TestCase):
         lookup = SQLiteEvidenceReferenceLookup(self.core_db)
         key = "evidence/" + "a" * 32
         self.assertFalse(lookup("LOCAL_FS", key))
-        with sqlite3.connect(self.core_db) as db:
+        with closing(sqlite3.connect(self.core_db)) as db:
             db.execute(
                 "INSERT INTO evidence VALUES(?,?,?,?)",
                 (b"e" * 16, b"p" * 16, "LOCAL_FS", key),
@@ -126,7 +126,7 @@ class EvidenceUploadRuntimeTests(unittest.TestCase):
         # Simulate Core's Evidence transaction committing before the upload
         # registry can persist REGISTERED (process crash window).
         key = "evidence/" + "b" * 32
-        with sqlite3.connect(self.core_db) as db:
+        with closing(sqlite3.connect(self.core_db)) as db:
             db.execute(
                 "INSERT INTO evidence VALUES(?,?,?,?)",
                 (b"e" * 16, b"p" * 16, "LOCAL_FS", key),
