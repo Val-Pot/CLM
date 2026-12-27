@@ -457,14 +457,38 @@ class SQLiteProjectOnboardingService:
                 ).fetchone()
                 if role is None:
                     raise CommandError("INTERNAL_ERROR", "join request references an unknown Project role")
-                participant_id = canonical_uuid_bytes(self._id())
+                existing_participants = context.unit_of_work.execute(
+                    """SELECT project_participant_id,status,left_at FROM project_participants
+                        WHERE project_id=? AND user_id=?""",
+                    (context.project_id,user_id),
+                ).fetchall()
+                if len(existing_participants) > 1:
+                    raise CommandError("INTERNAL_ERROR", "Project/User participant uniqueness invariant is violated")
+                if existing_participants:
+                    existing_id, existing_status, existing_left_at = existing_participants[0]
+                    if existing_status == "ACTIVE" and existing_left_at is None:
+                        raise CommandError("STATE_CONFLICT", "User is already an active Project participant")
+                    if existing_status != "LEFT" or existing_left_at is None:
+                        raise CommandError("INTERNAL_ERROR", "existing Project participant has an invalid lifecycle state")
+                    participant_id = bytes(existing_id)
+                    reopened = context.unit_of_work.execute(
+                        """UPDATE project_participants
+                              SET status='ACTIVE',left_at=NULL
+                            WHERE project_participant_id=? AND project_id=?
+                              AND user_id=? AND status='LEFT' AND left_at IS NOT NULL""",
+                        (participant_id,context.project_id,user_id),
+                    )
+                    if reopened.rowcount != 1:
+                        raise CommandError("STATE_CONFLICT", "Project participant changed before reactivation")
+                else:
+                    participant_id = canonical_uuid_bytes(self._id())
+                    context.unit_of_work.execute(
+                        """INSERT INTO project_participants
+                           (project_participant_id,project_id,user_id,status,joined_at,left_at)
+                           VALUES(?,?,?,'ACTIVE',?,NULL)""",
+                        (participant_id,context.project_id,user_id,now),
+                    )
                 assignment_id = canonical_uuid_bytes(self._id())
-                context.unit_of_work.execute(
-                    """INSERT INTO project_participants
-                       (project_participant_id,project_id,user_id,status,joined_at,left_at)
-                       VALUES(?,?,?,'ACTIVE',?,NULL)""",
-                    (participant_id,context.project_id,user_id,now),
-                )
                 context.unit_of_work.execute(
                     """INSERT INTO project_role_assignments
                        (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
