@@ -1,6 +1,6 @@
 # Participant Matching — identity and ownership findings
 
-**Status:** design findings with two confirmed domain decisions; remaining recommendations and findings are NOT APPROVED  
+**Status:** identity and CandidateProfile ownership decisions confirmed; remaining recommendations and findings are NOT APPROVED  
 **Scope:** identity boundary, candidate-profile ownership, project scope, and role-template relationship  
 **Branch:** `implementation/participant-matching-session`  
 **Database target for later implementation:** SQLite only
@@ -22,6 +22,7 @@ The ProjectParticipant is therefore not the same entity as the User. A User can 
 **Confirmed domain decisions:**
 - A candidate must be a registered CLM User before being included in Matching. Candidate discovery/matching must not create an anonymous or synthetic User.
 - Within one Project, a User has at most one ProjectParticipant record, including after leaving and later rejoining. Rejoining reactivates the same ProjectParticipant. That ProjectParticipant may hold multiple roles through multiple role assignments; roles do not create separate participant identities or candidate profiles.
+- CandidateProfile and CandidateProfileVersion are owned by the ProjectParticipant in the relevant Project. They are not global User-owned profiles and are not reused across Projects. The profile ownership boundary follows the ProjectParticipant identity.
 
 The SQLite schema now enforces this rule with a unique index on `(project_id, user_id)`. The onboarding approval path reactivates a prior `LEFT` participant record instead of inserting a second record. Existing databases must be checked for duplicate pairs before applying the updated canonical schema/index; this source-schema change is not a data migration.
 
@@ -64,15 +65,13 @@ Risks:
 - duplicate detection and ownership transfer become explicit domain concerns;
 - this is materially broader than the current User/ProjectParticipant model.
 
-### Recommendation for MVP — not approved
+### Confirmed CandidateProfile ownership decision
 
-Use **ProjectParticipant as the ownership boundary** for the first CandidateProfileVersion implementation. The confirmed registration rule means a candidate must already be a CLM User and must have a ProjectParticipant record in the relevant Project.
+**ProjectParticipant owns CandidateProfile and its CandidateProfileVersion history.** A candidate must already be a registered CLM User and have a ProjectParticipant record in the relevant Project.
 
-The version should carry an immutable reference to the owning ProjectParticipant. The session's project and candidate ownership must be validated together. Do not use a bare User ID as the sole project-scoped candidate identity.
+Each profile version must carry an immutable reference to its owning ProjectParticipant. A Matching Session must validate the Project and candidate ownership together. A bare User ID is not sufficient as the project-scoped candidate identity.
 
-Pre-invitation or external candidates are outside the confirmed Matching model. Do not create a Project-owned external dossier or synthetic User as a workaround.
-
-Defer cross-project profile reuse. It can be added later as an explicit opt-in sharing model rather than being an accidental consequence of global User ownership.
+Pre-invitation or external candidates are outside the confirmed Matching model. Do not create a Project-owned external dossier or synthetic User as a workaround. Cross-project profile reuse is not implicit and is outside the current MVP.
 
 ## 3. RequirementVersion ownership
 
@@ -108,13 +107,14 @@ Keep the concepts separate:
 | Candidate registration | Candidate must be a registered CLM User before entering Matching. | Resolve candidate identity through User and project participation through ProjectParticipant; no anonymous/synthetic candidate identity. |
 | Participant cardinality | At most one ProjectParticipant per (Project, User). | Enforce uniqueness for `(project_id, user_id)` after checking existing data and application assumptions. |
 | Multiple roles | One ProjectParticipant may have multiple roles. | Keep role assignments separate; multiple roles do not create multiple participant or candidate-profile records. |
+| CandidateProfile ownership | ProjectParticipant owns CandidateProfile and CandidateProfileVersion. | Profile and versions are project-scoped through the owning ProjectParticipant; no implicit cross-project reuse. |
 
 ### Remaining design findings and open questions
 
 | Decision | Finding | Recommended direction |
 |---|---|---|
 | PM-D01 Property catalogue scope | No canonical property catalogue found in the inspected schema; project roles and process profiles are different concepts. | Keep stable property definitions in a separately governed versioned catalogue; do not embed them in process profile JSON. |
-| PM-D02 CandidateProfile owner | User and ProjectParticipant are distinct; participant is project-scoped. | ProjectParticipant for MVP, conditional on registered candidates. |
+| PM-D02 CandidateProfile owner | **Confirmed:** ProjectParticipant owns CandidateProfile and CandidateProfileVersion. | Enforce immutable ProjectParticipant ownership and same-project scope for every profile version and Matching Session. |
 | PM-D03 RoleTemplate owner | Existing project_roles is a global role-code catalogue, not a matching template. | Separate RoleTemplateVersion; global immutable catalogue is a candidate, still unresolved. |
 | PM-D09 Cross-project reuse | User identity is global, participation is project-scoped. | Defer reuse; no implicit sharing. |
 | PM-D10 Role defaults | Existing role records contain no matching property or requirement defaults. | Do not infer defaults from project_roles; decide separately. |
@@ -126,12 +126,12 @@ Other decisions remain open: value types, cardinality, ContributionInput meaning
 Before creating canonical version tables:
 
 1. Inspect existing data and application/test assumptions before enforcing UNIQUE(project_id, user_id); resolve any existing duplicates without silently deleting or merging participant history.
-2. Confirm ProjectParticipant ownership and visibility rules for candidate declarations and evidence.
+2. Implement the confirmed ProjectParticipant ownership boundary for candidate declarations and candidate profile versions, with project-scoped visibility.
 3. Decide whether RoleTemplateVersion is global or Project-owned and whether it maps to project_roles.
 4. Only then specify composite foreign keys, immutable version lifecycle, and ACL requirements.
 
 Until these decisions are approved:
-- do not add CandidateProfileVersion, RequirementVersion, or RoleTemplateVersion tables;
+- do not add CandidateProfileVersion, RequirementVersion, or RoleTemplateVersion tables until the remaining version lifecycle, typed property, and authorization contracts are specified; CandidateProfile ownership itself is now confirmed;
 - do not apply the new unique index to an existing database until duplicate `(project_id, user_id)` pairs have been audited and a safe reconciliation path is specified;
 - do not repurpose project_roles or project_process_profile_versions;
 - do not infer property-to-ContributionInput bindings;
