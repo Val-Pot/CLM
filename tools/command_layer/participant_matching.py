@@ -184,7 +184,7 @@ def evaluate_matching(
     unresolved_contractual = tuple(
         item.property_code for item in results
         if item.level == RequirementLevel.CONTRACTUAL
-        and item.status != PropertyMatchStatus.MATCH
+        and item.status in {PropertyMatchStatus.UNKNOWN, PropertyMatchStatus.UNVERIFIED}
     )
     unresolved_mandatory = tuple(
         item.property_code for item in results
