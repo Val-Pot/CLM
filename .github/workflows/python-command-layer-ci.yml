@@ -74,7 +74,7 @@ on:
 jobs:
   windows-mcp-targeted-tests:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python 3.12
@@ -89,6 +89,10 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m unittest tests.mcp.test_server_pilot_tenancy tests.mcp.test_local_pilot_runtime -v
+      - name: Validate Evidence upload and filesystem behavior on Windows
+        env:
+          PYTHONPATH: .
+        run: python -m unittest tests.mcp.test_durable_evidence_upload tests.mcp.test_evidence_upload_runtime tests.mcp.test_evidence_upload_core_command_integration tests.mcp.test_evidence_upload_http -v
 
   windows-mcp-full-regression:
     if: github.event_name == 'workflow_dispatch' && inputs.run_full_windows_regression
