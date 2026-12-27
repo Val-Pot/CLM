@@ -81,6 +81,11 @@ class LifecycleRepositoryAdapterTests(unittest.TestCase):
 
         with SQLiteUnitOfWork(self.db) as uow:
             write = SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            # The repository contract requires the current record to be explicitly
+            # superseded before its replacement is inserted.
+            self.assertEqual(
+                write.reviews.supersede_current_review("VERIFICATION", self.input_id, uid(30)), 1
+            )
             write.reviews.create_verification({
                 "id": uid(31), "input_id": self.input_id, "result": "NOT_VERIFIED",
                 "reviewer_participant_id": self.participant, "reviewer_user_id": self.user,
