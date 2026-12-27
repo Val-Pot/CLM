@@ -70,7 +70,13 @@ def _safe_filename(filename: str) -> str:
 
 
 class FilesystemEvidenceStorage:
-    """Durable local filesystem adapter; keys are fixed-format and never paths from clients."""
+    """Durable local filesystem adapter; keys are fixed-format and never client paths.
+
+    POSIX staging files are created with mode 0600. Windows does not expose POSIX
+    permission bits through chmod; files inherit the storage root's Windows ACL.
+    Operators must therefore place the configured root under a directory whose
+    ACL grants access only to the service identity and required administrators.
+    """
 
     provider_code = "LOCAL_FS"
 
