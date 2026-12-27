@@ -94,6 +94,37 @@ class ParticipantMatchingDomainTests(unittest.TestCase):
         self.assertEqual(completed.status, SessionStatus.COMPLETED)
         self.assertEqual(completed.requirements_version_id, uid(3))
 
+    def test_missing_mandatory_value_keeps_candidate_pending_and_blocks_completion(self):
+        requirement = PropertyRequirement("license", RequirementLevel.MANDATORY)
+        session = create_matching_session(
+            session_id=uid(1), project_id=uid(2), requirements_version_id=uid(3),
+            candidate_profile_version_id=uid(4), role_template_version_id=uid(5),
+            requirements=(requirement,), candidate_properties={},
+        )
+        result = evaluate_matching((requirement,), {})
+        self.assertTrue(result.eligible)
+        self.assertEqual(result.unresolved_mandatory_properties, ("license",))
+        with self.assertRaises(CommandError):
+            complete_matching_session(session, result, contractual_decisions={})
+
+    def test_contractual_property_requires_explicit_agreed_decision(self):
+        requirement = PropertyRequirement("rate", RequirementLevel.CONTRACTUAL)
+        session = create_matching_session(
+            session_id=uid(1), project_id=uid(2), requirements_version_id=uid(3),
+            candidate_profile_version_id=uid(4), role_template_version_id=uid(5),
+            requirements=(requirement,),
+            candidate_properties={"rate": CandidateProperty(ValueState.DECLARED, "100 MAD/hour")},
+        )
+        result = evaluate_matching((requirement,), {
+            "rate": CandidateProperty(ValueState.DECLARED, "100 MAD/hour")
+        })
+        with self.assertRaises(CommandError):
+            complete_matching_session(session, result, contractual_decisions={})
+        completed = complete_matching_session(
+            session, result, contractual_decisions={"rate": NegotiationState.AGREED}
+        )
+        self.assertEqual(completed.status, SessionStatus.COMPLETED)
+
     def test_include_omits_missing_optional_without_blocking_composition(self):
         requirements = (
             PropertyRequirement("optional_note", RequirementLevel.OPTIONAL),
