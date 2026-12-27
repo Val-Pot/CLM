@@ -114,7 +114,7 @@ async def run():
             "ppam.negotiation.propose",
             {
                 "property_id": "p-hours",
-                "value": 20.0,
+                "value": 20,
                 "expected_property_revision": 0,
                 "idempotency_key": "e2e-hours-propose-001",
             },
