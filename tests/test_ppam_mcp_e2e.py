@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from contextlib import AsyncExitStack
 
 import httpx2
 from mcp import ClientSession
@@ -14,13 +15,13 @@ MCP_URL = os.environ.get("PPAM_MCP_URL", "http://127.0.0.1:8765/mcp")
 
 
 def unpack(result):
-    if result.isError:
+    if getattr(result, "is_error", getattr(result, "isError", False)):
         messages = [
             item.text for item in (result.content or [])
             if getattr(item, "type", None) == "text"
         ]
         return {"_error": True, "message": " ".join(messages)}
-    structured = getattr(result, "structuredContent", None)
+    structured = getattr(result, "structured_content", getattr(result, "structuredContent", None))
     if isinstance(structured, dict):
         return structured
     for item in result.content or []:
@@ -34,18 +35,18 @@ def unpack(result):
     raise AssertionError("MCP tool returned no structured JSON result")
 
 
-async def connect(token: str):
+async def connect(stack: AsyncExitStack, token: str):
     http_client = httpx2.AsyncClient(
         headers={"Authorization": f"Bearer {token}"},
         timeout=10.0,
     )
-    transport = streamable_http_client(MCP_URL, http_client=http_client)
-    streams = await transport.__aenter__()
-    session = ClientSession(streams[0], streams[1])
-    await session.__aenter__()
+    await stack.enter_async_context(http_client)
+    streams = await stack.enter_async_context(
+        streamable_http_client(MCP_URL, http_client=http_client)
+    )
+    session = await stack.enter_async_context(ClientSession(streams[0], streams[1]))
     await session.initialize()
-    return transport, session, http_client
-
+    return session
 
 async def call(session, name: str, arguments: dict | None = None):
     result = await session.call_tool(name, arguments or {})
@@ -53,10 +54,10 @@ async def call(session, name: str, arguments: dict | None = None):
 
 
 async def run():
-    project_transport, project, project_http = await connect("project-token")
-    candidate_transport, candidate, candidate_http = await connect("candidate-token")
-    unknown_transport, unknown, unknown_http = await connect("unmapped-ppam-token")
-    try:
+    async with AsyncExitStack() as stack:
+        project = await connect(stack, "project-token")
+        candidate = await connect(stack, "candidate-token")
+        unknown = await connect(stack, "unmapped-ppam-token")
         # CLM authenticates this identity, but PPAM's own identity mapping denies it.
         denied = await call(unknown, "ppam.negotiation.get")
         assert denied.get("_error") is True, denied
@@ -163,16 +164,7 @@ async def run():
 
         print("PASS: real MCP client/server -> CLM auth/runtime -> Python PPAM adapter -> PHP 8.2 domain core")
         print("PASS: two independent identities, PPAM authorization denial, negotiation, stale revision, idempotency, draft")
-    finally:
-        await project.__aexit__(None, None, None)
-        await project_transport.__aexit__(None, None, None)
-        await candidate.__aexit__(None, None, None)
-        await candidate_transport.__aexit__(None, None, None)
-        await unknown.__aexit__(None, None, None)
-        await unknown_transport.__aexit__(None, None, None)
-        await project_http.aclose()
-        await candidate_http.aclose()
-        await unknown_http.aclose()
+
 
 
 if __name__ == "__main__":
