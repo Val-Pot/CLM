@@ -102,6 +102,19 @@ class FilesystemEvidenceStorage:
             raise EvidenceUploadError("storage key is invalid")
         return storage_key.split("/", 1)[1]
 
+    @staticmethod
+    def _sync_directory(directory: Path) -> None:
+        """Persist directory metadata where directory handles are supported."""
+        if os.name == "nt":
+            # Windows does not support opening directories with the POSIX fsync pattern.
+            return
+        flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+        directory_fd = os.open(directory, flags)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+
     def stage(self, storage_key: str, content: bytes) -> None:
         token = self._validate_key(storage_key)
         if not isinstance(content, bytes) or not 1 <= len(content) <= MAX_EVIDENCE_BYTES:
@@ -111,7 +124,8 @@ class FilesystemEvidenceStorage:
         fd, temporary_name = tempfile.mkstemp(prefix=".stage-", dir=directory)
         temporary = Path(temporary_name)
         try:
-            os.fchmod(fd, 0o600)
+            # mkstemp creates the staging file with restrictive permissions on POSIX.
+            # Avoid os.fchmod: it is not available on every supported platform.
             with os.fdopen(fd, "wb", closefd=True) as stream:
                 stream.write(content)
                 stream.flush()
@@ -119,11 +133,7 @@ class FilesystemEvidenceStorage:
             # Hard-link publication is atomic and fails rather than overwriting an existing object.
             os.link(temporary, target, follow_symlinks=False)
             temporary.unlink()
-            directory_fd = os.open(directory, os.O_RDONLY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
+            self._sync_directory(directory)
         except FileExistsError as error:
             raise EvidenceUploadError("storage key collision") from error
         finally:
@@ -159,11 +169,7 @@ class FilesystemEvidenceStorage:
         if metadata.st_nlink < 1:
             raise EvidenceUploadError("storage object metadata is invalid")
         target.unlink()
-        directory_fd = os.open(directory, os.O_RDONLY)
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        self._sync_directory(directory)
 
 
 class EvidenceUploadCoordinator:
