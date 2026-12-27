@@ -249,7 +249,11 @@ class DurableEvidenceUploadTests(unittest.TestCase):
     def test_registry_is_private_and_does_not_store_raw_capability(self):
         capability = self.issue()
         db_path = self.root / "private" / "uploads.sqlite"
-        self.assertEqual(stat.S_IMODE(db_path.stat().st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(db_path.stat().st_mode), 0o600)
+        else:
+            # Windows file access is governed by the inherited storage-directory ACL.
+            self.assertTrue(db_path.stat().st_mode & stat.S_IWRITE)
         with closing(sqlite3.connect(db_path)) as db:
             stored = db.execute("SELECT capability_hash FROM upload_capabilities").fetchone()[0]
         self.assertNotEqual(stored, capability.encode("ascii"))
