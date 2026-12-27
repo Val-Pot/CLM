@@ -7,6 +7,7 @@ the pilot authorization profile are local test adapters. Never deploy it.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -275,7 +276,7 @@ def build_local_pilot_app(database_path: Path, journal_path: Path):
 
 
 def _query_access(database_path: Path, actor, project_id: bytes, permission: str):
-    with sqlite3.connect(database_path) as db:
+    with closing(sqlite3.connect(database_path)) as db:
         row = db.execute(
             """SELECT u.status,pp.status,pp.user_id,pp.project_id,pr.code,p.status
                  FROM project_participants pp
