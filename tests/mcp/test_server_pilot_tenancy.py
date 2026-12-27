@@ -137,6 +137,7 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
                 "INSERT INTO project_role_assignments(role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id) VALUES(?,?,?,?,NULL,?)",
                 (uuid.UUID(uuid7_text()).bytes,participant,role_id,"2026-01-01T00:00:00.000000Z",self.freelancer_a["user_id"])
             )
+            db.commit()
         # PROJECT_MANAGER precedence blocks inherited Founder economic permission.
         self.assertFalse(self._facts(actor,self.freelancer_a["project_id"],"agreement.close").direct_grant_valid)
         self.assertTrue(self._facts(actor,self.freelancer_a["project_id"],"project.process_profile.view").direct_grant_valid)
