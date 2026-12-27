@@ -1,0 +1,190 @@
+# Participant Matching — versioned domain model proposal
+
+**Status:** design proposal / NOT APPROVED  
+**Scope:** domain model and version semantics required before persistence or command integration  
+**Branch:** `implementation/participant-matching-session`  
+**Database target for later implementation:** SQLite only
+
+This document separates established repository facts from proposed semantics and unresolved product decisions. It does not approve a schema, create canonical version entities, or authorize new ACL codes.
+
+## 1. Why a separate model is required
+
+The current Matching Session stores three immutable opaque pins: `requirements_version_id`, `candidate_profile_version_id`, and `role_template_version_id`. The repository does not yet contain canonical `RequirementVersion`, `CandidateProfileVersion`, or `RoleTemplateVersion` entities.
+
+These existing concepts are not substitutes:
+- `ProjectProcessProfileVersion` controls process-profile and ContributionInput assignment lifecycle. Its `profile_config_json` is an arbitrary JSON object, not a candidate-property schema.
+- The atomic contract conditions registry describes contractual rules, not candidate attributes.
+- `ContributionInput` is a contribution-related submission. Its `input_kind`, `description`, and `contribution_type_id` do not define candidate properties.
+- `Evidence` is an asset, not a verification result.
+
+## 2. Proposed conceptual separation
+
+### 2.1 RequirementVersion
+
+**Proposed owner:** Project.
+
+An immutable snapshot of criteria against which candidates are evaluated in a project selection context. It contains a monotonically increasing project-scoped version number and requirement items. Each item references a stable property code and defines:
+- requirement level: MANDATORY, CONTRACTUAL, PREFERRED, OPTIONAL, INFORMATIONAL;
+- typed accepted values, ranges, or comparison policy;
+- evidence policy;
+- negotiability and applicable contractual decision requirements;
+- applicability and lifecycle state.
+
+A requirement states what the project expects. It is not a candidate declaration.
+
+### 2.2 CandidateProfileVersion
+
+**Proposed owner:** candidate identity/profile aggregate; exact ownership is unresolved.
+
+An immutable snapshot of candidate declarations. It contains a candidate identity reference, version number, typed property declarations keyed by stable property code, value state (NOT_PROVIDED / DECLARED), value, and provenance.
+
+Project-specific thresholds do not belong here. Candidate profile changes create a new version and do not rewrite a version pinned by an existing Matching Session.
+
+### 2.3 RoleTemplateVersion
+
+**Proposed owner:** reusable role/template catalogue or project-owned role definition; unresolved.
+
+Defines the role context and semantic vocabulary: stable property codes, meaning, type, units, value shape, and applicability. It must not silently duplicate project requirements or candidate declarations. Whether it can provide default requirement levels is an explicit decision, not an assumed feature.
+
+### 2.4 Candidate declaration versus ContributionInput
+
+A candidate property may be:
+1. a direct profile declaration (for example, a language or availability statement);
+2. a value derived from contribution records;
+3. a claim requiring supporting Evidence;
+4. a contractual parameter negotiated for the project.
+
+These are not interchangeable. Do not force every property into ContributionInput.
+
+**Proposed default:** store the candidate's declared typed value in CandidateProfileVersion. Permit an explicit, versioned binding to ContributionInput only when the property definition says that contribution records are an acceptable source or proof. Never infer a binding from free text, contribution type, input kind, or current process-profile assignment.
+
+## 3. Property definition and typed values
+
+A stable property code identifies a semantic attribute, not a particular value or requirement level. A property definition should specify:
+- stable code and immutable definition version;
+- name and description;
+- value type (boolean, integer, decimal, string, date/time, enum, quantity, currency, or structured value);
+- unit/currency semantics;
+- cardinality (single or collection);
+- normalization and comparison rules;
+- whether candidate declaration is allowed;
+- whether ContributionInput-backed proof is allowed;
+- evidence policy and lifecycle status.
+
+A semantic change must not silently redefine an existing property code. It requires a new definition version or code and a documented compatibility rule.
+
+Do not store all values as untyped JSON without validation. JSON may hold snapshots, but the typed contract must be explicit and validated.
+
+## 4. Explicit property-to-input binding
+
+Where a property uses ContributionInput as a source, its binding must be explicit and versioned. A conceptual binding record needs:
+- binding ID;
+- owning CandidateProfileVersion (or another explicitly selected aggregate);
+- property code;
+- ContributionInput ID;
+- finite source role, such as DECLARATION, SUPPORTING_RECORD, or MEASURED_FACT;
+- collection order/aggregation metadata where approved;
+- creator and timestamp.
+
+Project scope and candidate ownership must be enforced. Exact composite foreign keys depend on the aggregate ownership decision.
+
+Do not assume one property maps to one input. The domain must choose among one, zero-or-one, many, or typed InputValues within one input. Multiple values require a defined aggregation rule; arbitrary row order is not a rule.
+
+**Safe proposal:** default to at most one binding. Allow multiple bindings only where the property definition declares collection cardinality and a deterministic aggregation rule.
+
+A session resolves bindings only through its pinned CandidateProfileVersion. It must not read the candidate's latest profile or current ProjectProcessProfile assignment to reinterpret a historical session.
+
+If an input or its verification changes during an active session, the domain must decide whether the session is refreshed, invalidated, or retains an evaluation snapshot. The current lifecycle supports evidence refresh but does not yet define a complete immutable evaluation snapshot.
+
+## 5. Evidence and verification semantics
+
+Existing persisted facts:
+- Evidence is an asset record.
+- `contribution_input_evidence` attaches an Evidence asset to a ContributionInput in a Project.
+- `verification_records` records the review outcome against a ContributionInput.
+- Only a current record with `record_status='CURRENT'` and `result='VERIFIED'` can establish a current verified result.
+- A historical/superseded verification or mere attachment cannot establish VERIFIED.
+
+For a property backed by ContributionInput, distinguish:
+1. value present;
+2. required Evidence attached;
+3. current verification positive;
+4. ownership and project scope valid.
+
+The property policy must select which predicates are required. A current VERIFIED input does not prove that a particular attached file was reviewed: VerificationRecord references the input, not a specific Evidence asset. If file-specific verification is required, the current model does not express that fact and a separate decision is needed.
+
+No adapter may convert an Evidence attachment into `EvidenceState.VERIFIED` without a current VERIFIED record and required scope checks.
+
+## 6. Matching Session evaluation contract
+
+A session pins one RequirementVersion, one CandidateProfileVersion, and one RoleTemplateVersion. All pins are immutable.
+
+Evaluation should be deterministic and explainable:
+- every requirement item produces a status and explanation;
+- MANDATORY mismatch blocks eligibility;
+- missing mandatory values remain unresolved and prevent completion;
+- required evidence not satisfying its explicit policy blocks completion;
+- CONTRACTUAL values/deviations require explicit negotiation decisions;
+- PREFERRED properties may inform ranking but cannot compensate for mandatory failure;
+- OPTIONAL and INFORMATIONAL properties do not block unless a separately approved policy says so.
+
+A score must never hide a mandatory mismatch. If ranking is introduced, it must be separate from eligibility and record its scoring-policy version.
+
+A completed session should preserve the version pins and an immutable evaluation outcome or reproducible snapshot. The persistence format and refresh semantics remain unapproved.
+
+## 7. Version lifecycle proposal
+
+Proposed for review, not approved:
+- Draft versions may be edited; publishing creates an immutable version.
+- Version numbers are monotonic within each owning aggregate.
+- A new published version affects new sessions only unless an explicit rebase/new-session command is approved.
+- Existing sessions retain their original pins.
+- Candidate profile changes create a new CandidateProfileVersion.
+- A session cannot silently replace a pin with a newer version.
+- Re-evaluation against newer versions creates a new session or an explicit superseding session, preserving history.
+
+Ownership of RequirementVersion and RoleTemplateVersion, candidate profile visibility, and publishing authority must be decided before schema design.
+
+## 8. Decisions required before schema implementation
+
+| ID | Decision | Why it blocks implementation |
+|---|---|---|
+| PM-D01 | Is the property catalogue global, project-scoped, or role-template-scoped? | Determines definition ownership and references. |
+| PM-D02 | Who owns CandidateProfile and CandidateProfileVersion? | Determines identity, privacy, and project boundaries. |
+| PM-D03 | Is RoleTemplateVersion global/reusable or project-owned? | Determines version numbering and lifecycle. |
+| PM-D04 | Which property types and comparison operators are in MVP? | Required for validation and deterministic evaluation. |
+| PM-D05 | Which cardinalities and collection aggregation rules are supported? | Prevents ambiguous multi-input matching. |
+| PM-D06 | Are ContributionInputs declarations, evidence sources, or only supporting records? | Avoids conflating profile facts with contribution accounting. |
+| PM-D07 | Which evidence predicates are required per property? | Distinguishes attachment, current verification, and file-specific proof. |
+| PM-D08 | What happens when a bound input or verification changes during an active session? | Defines refresh, snapshot, and reproducibility. |
+| PM-D09 | Can candidate properties be reused across projects, and what can each project see? | Defines access and data isolation. |
+| PM-D10 | Does a role template define properties only, or also default requirement levels? | Prevents overlapping authority. |
+| PM-D11 | What is the approval/publishing authority for each version type? | Needed for authorization and audit. |
+| PM-D12 | Is a completed session immutable, and how is a new evaluation linked to it? | Defines history and supersession. |
+
+## 9. Recommended implementation sequence after decisions
+
+1. Approve property-definition ownership, types, and version lifecycle.
+2. Define CandidateProfileVersion and typed candidate declarations without ContributionInput bindings.
+3. Define RoleTemplateVersion and its relationship to the property catalogue.
+4. Define RequirementVersion and requirement-item semantics.
+5. Approve explicit property-to-input binding cardinality and scope.
+6. Specify evidence policy using the existing Evidence and VerificationRecord model.
+7. Implement SQLite schema and repository contracts with full-schema tests.
+8. Implement read-side resolution and tests for project isolation, candidate ownership, current verification, superseded history, missing values, and cardinality.
+9. Integrate Matching Session commands through the shared CommandDispatcher and canonical authorization resolver.
+10. Add end-to-end tests before considering MCP publication.
+
+## 10. Explicit non-goals
+
+This proposal does not create canonical version tables, approve ACL permissions, use ProjectProcessProfileVersion as candidate profile, use the contract-condition registry as a candidate-property catalogue, infer property bindings from ContributionInput text/type, treat Evidence attachment as verification, change contribution/acceptance/measurement/economic lifecycle rules, introduce MySQL DDL or tests, or authorize a PR/merge.
+
+## 11. Repository references
+
+- `docs/PROJECT_PROCESS_PROFILE_LIFECYCLE.md` — process-profile lifecycle, separate from candidate matching.
+- `docs/contract-conditions/ATOMIC_CONDITIONS_REGISTRY.md` — atomic contractual condition catalogue.
+- `docs/contract-conditions/CONDITION_TAXONOMY.md` — condition taxonomy and versioning.
+- `docs/contract-conditions/PARTICIPANT_MATCHING_EVIDENCE_READ_BOUNDARY.md` — Evidence/VerificationRecord facts and read boundary.
+- `docs/contract-conditions/PARTICIPANT_MATCHING_SQLITE_IMPLEMENTATION.md` — current matching domain and SQLite persistence slice.
+- `tools/command_layer/participant_matching.py` — persistence-agnostic matching policy and session lifecycle.
+- `db/sqlite/schema.sql` — current ContributionInput, InputValue, Evidence, VerificationRecord, and Matching Session persistence.
