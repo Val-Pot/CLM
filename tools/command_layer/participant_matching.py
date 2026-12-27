@@ -112,6 +112,8 @@ class MatchingResult:
     contract_ready: bool
     blocking_properties: tuple[str, ...]
     unresolved_contractual_properties: tuple[str, ...]
+    unresolved_mandatory_properties: tuple[str, ...]
+    contractual_properties: tuple[str, ...]
 
 
 def evaluate_property(
@@ -184,12 +186,23 @@ def evaluate_matching(
         if item.level == RequirementLevel.CONTRACTUAL
         and item.status != PropertyMatchStatus.MATCH
     )
+    unresolved_mandatory = tuple(
+        item.property_code for item in results
+        if item.level == RequirementLevel.MANDATORY
+        and item.status in {PropertyMatchStatus.UNKNOWN, PropertyMatchStatus.UNVERIFIED}
+    )
+    contractual = tuple(
+        item.property_code for item in results
+        if item.level == RequirementLevel.CONTRACTUAL
+    )
     return MatchingResult(
         properties=results,
         eligible=not blocking,
         contract_ready=not unresolved_contractual and not blocking,
         blocking_properties=blocking,
         unresolved_contractual_properties=unresolved_contractual,
+        unresolved_mandatory_properties=unresolved_mandatory,
+        contractual_properties=contractual,
     )
 
 
@@ -271,10 +284,16 @@ def complete_matching_session(
         raise CommandError("DOMAIN_INVARIANT", "required Evidence must be VERIFIED before completion")
     if not matching_result.eligible:
         raise CommandError("DOMAIN_INVARIANT", "mandatory matching requirements are not satisfied")
+    if matching_result.unresolved_mandatory_properties:
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "mandatory properties require values and verified Evidence: "
+            + ", ".join(matching_result.unresolved_mandatory_properties),
+        )
     if not matching_result.contract_ready:
         raise CommandError("DOMAIN_INVARIANT", "contractual properties are not ready")
     unresolved = [
-        code for code in matching_result.unresolved_contractual_properties
+        code for code in matching_result.contractual_properties
         if contractual_decisions.get(code) != NegotiationState.AGREED
     ]
     if unresolved:
