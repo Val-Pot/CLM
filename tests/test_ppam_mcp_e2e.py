@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 
+import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -34,15 +35,16 @@ def unpack(result):
 
 
 async def connect(token: str):
-    transport = streamable_http_client(
-        MCP_URL,
+    http_client = httpx2.AsyncClient(
         headers={"Authorization": f"Bearer {token}"},
+        timeout=10.0,
     )
+    transport = streamable_http_client(MCP_URL, http_client=http_client)
     streams = await transport.__aenter__()
     session = ClientSession(streams[0], streams[1])
     await session.__aenter__()
     await session.initialize()
-    return transport, session
+    return transport, session, http_client
 
 
 async def call(session, name: str, arguments: dict | None = None):
@@ -51,9 +53,9 @@ async def call(session, name: str, arguments: dict | None = None):
 
 
 async def run():
-    project_transport, project = await connect("project-token")
-    candidate_transport, candidate = await connect("candidate-token")
-    unknown_transport, unknown = await connect("unmapped-ppam-token")
+    project_transport, project, project_http = await connect("project-token")
+    candidate_transport, candidate, candidate_http = await connect("candidate-token")
+    unknown_transport, unknown, unknown_http = await connect("unmapped-ppam-token")
     try:
         # CLM authenticates this identity, but PPAM's own identity mapping denies it.
         denied = await call(unknown, "ppam.negotiation.get")
@@ -168,6 +170,9 @@ async def run():
         await candidate_transport.__aexit__(None, None, None)
         await unknown.__aexit__(None, None, None)
         await unknown_transport.__aexit__(None, None, None)
+        await project_http.aclose()
+        await candidate_http.aclose()
+        await unknown_http.aclose()
 
 
 if __name__ == "__main__":
