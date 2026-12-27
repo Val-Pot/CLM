@@ -34,7 +34,7 @@ A requirement states what the project expects. It is not a candidate declaration
 
 ### 2.2 CandidateProfileVersion
 
-**Proposed owner:** candidate identity/profile aggregate; exact ownership is unresolved.
+**Confirmed owner:** ProjectParticipant in the relevant Project. CandidateProfile and its immutable versions are project-scoped; a global User-owned profile and implicit cross-project reuse are not part of the MVP.
 
 An immutable snapshot of candidate declarations. It contains a candidate identity reference, version number, typed property declarations keyed by stable property code, value state (NOT_PROVIDED / DECLARED), value, and provenance.
 
@@ -143,14 +143,14 @@ Proposed for review, not approved:
 - A session cannot silently replace a pin with a newer version.
 - Re-evaluation against newer versions creates a new session or an explicit superseding session, preserving history.
 
-Ownership of RequirementVersion and RoleTemplateVersion, candidate profile visibility, and publishing authority must be decided before schema design.
+Ownership of RequirementVersion and RoleTemplateVersion, typed property semantics, and publishing authority must be decided before schema design. CandidateProfile ownership is confirmed as ProjectParticipant-scoped; its exact version lifecycle and property schema remain to be specified.
 
 ## 8. Decisions required before schema implementation
 
 | ID | Decision | Why it blocks implementation |
 |---|---|---|
 | PM-D01 | Is the property catalogue global, project-scoped, or role-template-scoped? | Determines definition ownership and references. |
-| PM-D02 | Who owns CandidateProfile and CandidateProfileVersion? | Determines identity, privacy, and project boundaries. |
+| PM-D02 | Who owns CandidateProfile and CandidateProfileVersion? | **Resolved:** ProjectParticipant in the relevant Project. The schema must enforce ownership and project scope. |
 | PM-D03 | Is RoleTemplateVersion global/reusable or project-owned? | Determines version numbering and lifecycle. |
 | PM-D04 | Which property types and comparison operators are in MVP? | Required for validation and deterministic evaluation. |
 | PM-D05 | Which cardinalities and collection aggregation rules are supported? | Prevents ambiguous multi-input matching. |
@@ -165,7 +165,7 @@ Ownership of RequirementVersion and RoleTemplateVersion, candidate profile visib
 ## 9. Recommended implementation sequence after decisions
 
 1. Approve property-definition ownership, types, and version lifecycle.
-2. Define CandidateProfileVersion and typed candidate declarations without ContributionInput bindings.
+2. Define ProjectParticipant-owned CandidateProfileVersion and typed candidate declarations without ContributionInput bindings.
 3. Define RoleTemplateVersion and its relationship to the property catalogue.
 4. Define RequirementVersion and requirement-item semantics.
 5. Approve explicit property-to-input binding cardinality and scope.
