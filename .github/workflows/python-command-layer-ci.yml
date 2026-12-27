@@ -66,6 +66,23 @@ on:
   workflow_dispatch:
 
 jobs:
+  windows-mcp-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install MCP test dependencies
+        run: python -m pip install -r requirements-server-pilot.txt
+      - name: Compile MCP sources and tests
+        run: python -m compileall -q tools/mcp_server tools/command_layer tests/mcp
+      - name: Run complete MCP test suite on Windows
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests/mcp -p 'test_*.py' -v
+
   command-layer-contract:
     runs-on: ubuntu-latest
     steps:
@@ -104,6 +121,10 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.contribution_review_command_contract_test tests.contribution_process_application_e2e_test -v
       - name: Validate server-side Evidence upload capabilities
         run: PYTHONPATH=. python -m unittest tests.mcp.test_upload_capability -v
+      - name: Validate durable Evidence upload and filesystem portability
+        run: PYTHONPATH=. python -m unittest tests.mcp.test_durable_evidence_upload -v
+      - name: Validate MCP server boundary contract
+        run: PYTHONPATH=. python -m unittest tests.mcp.test_mcp_server_contract -v
       - name: Validate production MCP economic ACL deny-by-default E2E
         run: PYTHONPATH=. python -m unittest tests.mcp.test_production_economic_acl_deny_e2e -v
       - name: Validate authenticated protected pilot MCP composition and Contributor self-service
