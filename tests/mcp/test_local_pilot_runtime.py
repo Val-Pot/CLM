@@ -1,6 +1,6 @@
 """Real MCP SDK smoke test for the standalone local pilot launcher."""
 from __future__ import annotations
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, closing
 import os
 from pathlib import Path
 import tempfile
@@ -110,7 +110,7 @@ class LocalPilotMCPClientTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(active.query_allowed)
 
-        with sqlite3.connect(self.database) as db:
+        with closing(sqlite3.connect(self.database)) as db:
             db.execute(
                 "UPDATE projects SET status='PAUSED' WHERE project_id=?",
                 (project_id,),
