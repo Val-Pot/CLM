@@ -22,7 +22,7 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory()
         self.database=Path(self.temp.name)/"clm.sqlite"
         initialize_database(self.database)
-        self.uow_factory=SQLiteUnitOfWorkFactory(lambda:sqlite3.connect(self.database,timeout=30))
+        self.uow_factory=SQLiteUnitOfWorkFactory(lambda:sqlite3.connect(self.database,timeout=30),close_connections=True)
         manifest=load_economic_acl_manifest(
             ROOT/"config/acl/acl-manifest.v1.json",
             ROOT/"config/acl/economic-application-acl-extension.v1.json",
