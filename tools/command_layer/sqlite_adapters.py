@@ -18,8 +18,9 @@ from .persistence import UnitOfWork, UnitOfWorkFactory, ReadOnlySessionFactory
 class SQLiteUnitOfWork(AbstractContextManager["SQLiteUnitOfWork"]):
     """SQLite CI transaction owner; BEGIN IMMEDIATE is not a production lock proof."""
 
-    def __init__(self, connection: sqlite3.Connection):
+    def __init__(self, connection: sqlite3.Connection, *, close_connection: bool = False):
         self.__connection = connection
+        self.__close_connection = close_connection
         self.__active = False
         self.__committed = False
 
@@ -29,6 +30,8 @@ class SQLiteUnitOfWork(AbstractContextManager["SQLiteUnitOfWork"]):
 
     def __enter__(self) -> "SQLiteUnitOfWork":
         if self.__connection.in_transaction:
+            if self.__close_connection:
+                self.__connection.close()
             raise CommandError("STATE_CONFLICT", "connection already has an active transaction")
         self.__connection.execute("BEGIN IMMEDIATE")
         self.__active = True
@@ -57,8 +60,12 @@ class SQLiteUnitOfWork(AbstractContextManager["SQLiteUnitOfWork"]):
             self.__active = False
 
     def __exit__(self, exc_type, exc, traceback) -> bool:
-        if exc_type is not None or not self.__committed:
-            self._rollback()
+        try:
+            if exc_type is not None or not self.__committed:
+                self._rollback()
+        finally:
+            if self.__close_connection:
+                self.__connection.close()
         return False
 
 
@@ -74,7 +81,9 @@ class SQLiteUnitOfWorkFactory:
         connection = self._connection_provider()
         if not isinstance(connection, sqlite3.Connection):
             raise CommandError("INTERNAL_ERROR", "SQLite provider returned an invalid connection")
-        return SQLiteUnitOfWork(connection)
+        # A factory-created Unit of Work owns its connection and must release it
+        # on every exit path (including Windows, where open handles block cleanup).
+        return SQLiteUnitOfWork(connection, close_connection=True)
 
 
 _READ_ONLY_DENIED_ACTIONS = {
