@@ -19,3 +19,12 @@ This slice introduces deterministic domain policy for the participant matching c
 The module is persistence-agnostic and does not add tables, migrations, commands, MCP tools, or a second Evidence/Delegation model. The next implementation slice must connect it to SQLite repositories and the application dispatcher, using the existing Evidence, VerificationRecord and Delegation records. Until that integration is complete, this is a domain-policy layer, not an end-to-end Matching Session feature.
 
 SQLite only. No MySQL DDL or migrations are part of this work.
+
+
+## SQLite persistence boundary
+
+The current SQLite slice now includes a `matching_sessions` table and repository adapters for create, read and optimistic status transition. Session version pins and origin are immutable; terminal sessions cannot be changed or deleted. The requirement version is constrained to the existing `project_process_profile_versions` record.
+
+This is persistence for the lifecycle envelope, not yet a complete Matching Session application. The current schema has no canonical CandidateProfileVersion or RoleTemplateVersion entity, so those two identifiers are retained as opaque version pins and are not presented as referentially verified. The current ProjectProcessProfile configuration also does not define a canonical property-to-ContributionInput mapping. Consequently, the repository does not infer Evidence verification from a free-standing Evidence row. The eventual adapter must resolve the current ContributionInput-to-profile assignment, its attached Evidence, and the current `verification_records` row (`record_status='CURRENT'`, `result='VERIFIED'`) before constructing `EvidenceState.VERIFIED`.
+
+No new ACL permission has been introduced and no command is published by this persistence-only change. Existing Delegation remains the authorization source; end-to-end command integration must use the shared CommandDispatcher and its authorization resolver.
