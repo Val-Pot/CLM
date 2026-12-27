@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import closing
 import sqlite3
 import tempfile
 import threading
@@ -37,7 +38,7 @@ class EvidenceUploadRuntimeTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.core_db = self.root / "core.sqlite"
-        with sqlite3.connect(self.core_db) as db:
+        with closing(sqlite3.connect(self.core_db)) as db:
             db.execute("""CREATE TABLE evidence (
                 evidence_id BLOB PRIMARY KEY,
                 project_id BLOB NOT NULL,
