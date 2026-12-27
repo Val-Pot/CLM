@@ -199,6 +199,36 @@ class ParticipantMatchingDomainTests(unittest.TestCase):
 
 
 class ParticipantMatchingSQLiteRepositoryTests(unittest.TestCase):
+    def test_canonical_sqlite_schema_installs_matching_session_constraints(self):
+        import sqlite3
+        from pathlib import Path
+
+        schema_path = Path(__file__).resolve().parents[1] / "db" / "sqlite" / "schema.sql"
+        connection = sqlite3.connect(":memory:")
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.executescript(schema_path.read_text(encoding="utf-8"))
+
+        foreign_keys = connection.execute(
+            "PRAGMA foreign_key_list(matching_sessions)"
+        ).fetchall()
+        # The project scope and creator are real references. RequirementVersion,
+        # CandidateProfileVersion and RoleTemplateVersion remain opaque pins.
+        referenced_tables = {row[2] for row in foreign_keys}
+        self.assertEqual(referenced_tables, {"projects", "users"})
+        self.assertNotIn("project_process_profile_versions", referenced_tables)
+
+        triggers = {
+            row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger'"
+            )
+        }
+        self.assertTrue({
+            "trg_matching_session_pins_immutable",
+            "trg_matching_session_terminal_immutable",
+            "trg_matching_session_no_delete",
+        } <= triggers)
+        connection.close()
+
     def test_session_repository_round_trips_state_and_uses_optimistic_transition(self):
         import sqlite3
         from tools.command_layer.sqlite_domain_repositories import SQLiteMatchingSessionRepository
