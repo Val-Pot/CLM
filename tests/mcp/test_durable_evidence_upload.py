@@ -105,7 +105,7 @@ class DurableEvidenceUploadTests(unittest.TestCase):
             )
         ), True)
         self.assertEqual(self.object_status(), "REGISTERED")
-        with sqlite3.connect(self.root / "private" / "uploads.sqlite") as db:
+        with closing(sqlite3.connect(self.root / "private" / "uploads.sqlite")) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM upload_capabilities").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM upload_objects").fetchone()[0], 1)
         self.assertTrue(self.object_path().is_file())
@@ -248,7 +248,7 @@ class DurableEvidenceUploadTests(unittest.TestCase):
         self.now[0] += 61
         with self.assertRaises(CommandError):
             self.store.consume(capability=capability, actor=self.actor, project_id=self.project)
-        with sqlite3.connect(self.root / "private" / "uploads.sqlite") as db:
+        with closing(sqlite3.connect(self.root / "private" / "uploads.sqlite")) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM upload_capabilities").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM upload_cleanup_queue").fetchone()[0], 1)
 
