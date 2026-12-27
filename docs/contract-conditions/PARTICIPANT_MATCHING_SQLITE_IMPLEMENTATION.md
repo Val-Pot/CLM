@@ -31,3 +31,24 @@ No new ACL permission has been introduced and no command is published by this pe
 
 
 The repository test now installs the complete canonical `db/sqlite/schema.sql` in an in-memory SQLite database and inspects the actual Matching Session foreign keys and lifecycle triggers. This replaces schema-free confidence based solely on a hand-created test table for DDL validation; the repository round-trip test remains a separate adapter test.
+
+## Evidence resolution prerequisites
+
+The repository audit confirms the following persisted facts:
+
+1. The `evidence` table has no verification status column; it is an evidence asset record only.
+2. `contribution_input_evidence` associates an Evidence asset with a ContributionInput inside a Project.
+3. `verification_records` stores the verification outcome and lifecycle. Only the current record (`record_status='CURRENT'`) with `result='VERIFIED'` can support a VERIFIED conclusion.
+4. A verification record must be joined back through its ContributionInput and Project. A bare Evidence asset, filename, upload timestamp or historical/superseded verification must never be treated as verified.
+
+The missing link is the property binding. `ProjectProcessProfileVersion.profile_config_json` is accepted as an arbitrary JSON object today; the profile lifecycle contract does not define a property-code-to-ContributionInput mapping schema. The repository also has no canonical CandidateProfileVersion, RoleTemplateVersion or RequirementVersion tables. The matching implementation therefore must not guess a binding from `contribution_type_id`, `input_kind`, description text, or the current process profile assignment.
+
+Before the next executable integration slice, the domain contract must define:
+- the versioned requirements document and its property definitions;
+- the versioned candidate profile and the exact property-to-input binding rules;
+- the role template version and how its requirements are composed;
+- whether one property maps to one ContributionInput, multiple inputs, or a typed InputValue;
+- the rules for missing, duplicate, rejected and superseded verification records;
+- the project/participant ownership and authorization scope for reading those facts.
+
+Until those decisions exist, the safe implementation boundary is to keep EvidenceState supplied only by a trusted caller and to refuse to claim persisted Evidence verification. This is an explicit domain-contract gap, not a missing SQL query.
