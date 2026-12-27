@@ -42,7 +42,7 @@ Project-specific thresholds do not belong here. Candidate profile changes create
 
 ### 2.3 RoleTemplateVersion
 
-**Proposed owner:** reusable role/template catalogue or project-owned role definition; unresolved.
+**Confirmed owner:** global, reusable, versioned role-template catalogue shared across Projects. Published versions are immutable. A Project selects and pins the exact RoleTemplateVersion used by a Matching Session; project-specific criteria remain in its RequirementVersion.
 
 Defines the role context and semantic vocabulary: stable property codes, meaning, type, units, value shape, and applicability. It must not silently duplicate project requirements or candidate declarations. Whether it can provide default requirement levels is an explicit decision, not an assumed feature.
 
@@ -143,7 +143,7 @@ Proposed for review, not approved:
 - A session cannot silently replace a pin with a newer version.
 - Re-evaluation against newer versions creates a new session or an explicit superseding session, preserving history.
 
-Ownership of RequirementVersion and RoleTemplateVersion, typed property semantics, and publishing authority must be decided before schema design. CandidateProfile ownership is confirmed as ProjectParticipant-scoped; its exact version lifecycle and property schema remain to be specified.
+RequirementVersion ownership, typed property semantics, and publishing authority must be decided before schema design. CandidateProfile ownership is confirmed as ProjectParticipant-scoped; its exact version lifecycle and property schema remain to be specified. RoleTemplateVersion ownership is confirmed as a global reusable catalogue; its property vocabulary, version lifecycle details, and publishing authority still require specification.
 
 ## 8. Decisions required before schema implementation
 
@@ -151,7 +151,7 @@ Ownership of RequirementVersion and RoleTemplateVersion, typed property semantic
 |---|---|---|
 | PM-D01 | Is the property catalogue global, project-scoped, or role-template-scoped? | Determines definition ownership and references. |
 | PM-D02 | Who owns CandidateProfile and CandidateProfileVersion? | **Resolved:** ProjectParticipant in the relevant Project. The schema must enforce ownership and project scope. |
-| PM-D03 | Is RoleTemplateVersion global/reusable or project-owned? | Determines version numbering and lifecycle. |
+| PM-D03 | Is RoleTemplateVersion global/reusable or project-owned? | **Resolved:** global reusable catalogue shared across Projects; published versions are immutable and sessions pin an exact version. Version numbering and publishing authority still need specification. |
 | PM-D04 | Which property types and comparison operators are in MVP? | Required for validation and deterministic evaluation. |
 | PM-D05 | Which cardinalities and collection aggregation rules are supported? | Prevents ambiguous multi-input matching. |
 | PM-D06 | Are ContributionInputs declarations, evidence sources, or only supporting records? | Avoids conflating profile facts with contribution accounting. |
@@ -166,7 +166,7 @@ Ownership of RequirementVersion and RoleTemplateVersion, typed property semantic
 
 1. Approve property-definition ownership, types, and version lifecycle.
 2. Define ProjectParticipant-owned CandidateProfileVersion and typed candidate declarations without ContributionInput bindings.
-3. Define RoleTemplateVersion and its relationship to the property catalogue.
+3. Define the global RoleTemplateVersion catalogue, its stable property vocabulary, immutable publishing lifecycle, and relationship to the property catalogue.
 4. Define RequirementVersion and requirement-item semantics.
 5. Approve explicit property-to-input binding cardinality and scope.
 6. Specify evidence policy using the existing Evidence and VerificationRecord model.
@@ -191,8 +191,8 @@ This proposal does not create canonical version tables, approve ACL permissions,
 
 ## 13. Identity and ownership findings
 
-A separate repository-grounded note records the current User / ProjectParticipant / project_roles boundaries and the implications for CandidateProfile ownership:
+A separate repository-grounded note records the current User / ProjectParticipant / project_roles boundaries and the confirmed CandidateProfile and RoleTemplate ownership decisions:
 
 [PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md](PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md)
 
-The note is also **NOT APPROVED**. Its MVP recommendation is ProjectParticipant-owned CandidateProfileVersion only if candidates must be registered project participants. External candidates require an explicit Project-owned dossier model. No schema or ACL change is authorized by this finding.
+The note distinguishes confirmed ownership decisions from remaining design findings. No schema or ACL change is authorized by this finding.
