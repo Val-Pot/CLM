@@ -1154,6 +1154,29 @@ CREATE TABLE IF NOT EXISTS matching_sessions (
 CREATE INDEX IF NOT EXISTS idx_matching_sessions_project_status
   ON matching_sessions(project_id,status,created_at);
 
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_pins_immutable
+BEFORE UPDATE OF project_id,requirements_version_id,candidate_profile_version_id,
+                 role_template_version_id,created_by_user_id,created_at
+ON matching_sessions
+BEGIN
+  SELECT RAISE(ABORT, 'Matching Session version pins and origin are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_terminal_immutable
+BEFORE UPDATE ON matching_sessions
+WHEN OLD.status IN ('COMPLETED','CANCELLED')
+BEGIN
+  SELECT RAISE(ABORT, 'terminal Matching Session is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_no_delete
+BEFORE DELETE ON matching_sessions
+BEGIN
+  SELECT RAISE(ABORT, 'Matching Session history cannot be deleted');
+END;
+
+
 CREATE TABLE IF NOT EXISTS contribution_input_profile_assignments (
   contribution_input_profile_assignment_id BLOB NOT NULL CHECK (contribution_input_profile_assignment_id IS NULL OR (typeof(contribution_input_profile_assignment_id)='blob' AND length(contribution_input_profile_assignment_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
