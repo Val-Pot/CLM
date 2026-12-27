@@ -1,6 +1,6 @@
 # Participant Matching — versioned domain model proposal
 
-**Status:** design proposal / NOT APPROVED  
+**Status:** domain direction approved for PM-D01–PM-D15; detailed version contracts and schema remain NOT APPROVED  
 **Scope:** domain model and version semantics required before persistence or command integration  
 **Branch:** `implementation/participant-matching-session`  
 **Database target for later implementation:** SQLite only
@@ -44,7 +44,7 @@ Project-specific thresholds do not belong here. Candidate profile changes create
 
 **Confirmed owner:** global, reusable, versioned role-template catalogue shared across Projects. Published versions are immutable. A Project selects and pins the exact RoleTemplateVersion used by a Matching Session; project-specific criteria remain in its RequirementVersion.
 
-Defines the role context and semantic vocabulary: stable property codes, meaning, type, units, value shape, and applicability. It must not silently duplicate project requirements or candidate declarations. Whether it can provide default requirement levels is an explicit decision, not an assumed feature.
+Defines the role context and semantic vocabulary: stable property codes, meaning, type, units, value shape, and applicability. It must not silently duplicate project requirements or candidate declarations. It also contains recommended requirement levels for its properties. A Project may override these recommendations in its RequirementVersion; project-specific requirements are authoritative.
 
 ### 2.4 Candidate declaration versus ContributionInput
 
@@ -143,24 +143,24 @@ Proposed for review, not approved:
 - A session cannot silently replace a pin with a newer version.
 - Re-evaluation against newer versions creates a new session or an explicit superseding session, preserving history.
 
-RequirementVersion ownership, typed property semantics, and publishing authority must be decided before schema design. CandidateProfile ownership is confirmed as ProjectParticipant-scoped; its exact version lifecycle and property schema remain to be specified. RoleTemplateVersion ownership is confirmed as a global reusable catalogue; its property vocabulary, version lifecycle details, and publishing authority still require specification.
+RequirementVersion ownership is Project-scoped. CandidateProfile ownership is ProjectParticipant-scoped. RoleTemplateVersion belongs to a global reusable catalogue. PM-D01–PM-D15 are approved; detailed lifecycle, typed property, binding, evidence, and authorization contracts remain to be specified before schema design.
 
 ## 8. Decisions required before schema implementation
 
 | ID | Decision | Why it blocks implementation |
 |---|---|---|
-| PM-D01 | Is the property catalogue global, project-scoped, or role-template-scoped? | Determines definition ownership and references. |
+| PM-D01 | Property catalogue scope | **Resolved:** global reusable definitions plus project-specific extensions. |
 | PM-D02 | Who owns CandidateProfile and CandidateProfileVersion? | **Resolved:** ProjectParticipant in the relevant Project. The schema must enforce ownership and project scope. |
 | PM-D03 | Is RoleTemplateVersion global/reusable or project-owned? | **Resolved:** global reusable catalogue shared across Projects; published versions are immutable and sessions pin an exact version. Version numbering and publishing authority still need specification. |
-| PM-D04 | Which property types and comparison operators are in MVP? | Required for validation and deterministic evaluation. |
-| PM-D05 | Which cardinalities and collection aggregation rules are supported? | Prevents ambiguous multi-input matching. |
-| PM-D06 | Are ContributionInputs declarations, evidence sources, or only supporting records? | Avoids conflating profile facts with contribution accounting. |
-| PM-D07 | Which evidence predicates are required per property? | Distinguishes attachment, current verification, and file-specific proof. |
-| PM-D08 | What happens when a bound input or verification changes during an active session? | Defines refresh, snapshot, and reproducibility. |
-| PM-D09 | Can candidate properties be reused across projects, and what can each project see? | Defines access and data isolation. |
-| PM-D10 | Does a role template define properties only, or also default requirement levels? | Prevents overlapping authority. |
-| PM-D11 | What is the approval/publishing authority for each version type? | Needed for authorization and audit. |
-| PM-D12 | Is a completed session immutable, and how is a new evaluation linked to it? | Defines history and supersession. |
+| PM-D04 | Property types/operators | **Resolved:** typed scalars, enumerations, sets; ANY, ALL, EXACT, MIN, MAX. |
+| PM-D05 | Cardinalities/aggregation | **Resolved:** explicit per property; supported operators ANY, ALL, EXACT, MIN, MAX. |
+| PM-D06 | ContributionInput role | **Resolved:** may supply declarations and supporting records with explicit source roles. |
+| PM-D07 | Evidence predicates | **Resolved:** defined by Project-owned RequirementVersion; RoleTemplate recommendations are non-authoritative. |
+| PM-D08 | Active-session changes | **Resolved:** session becomes stale; explicit refresh or supersession/recreation required. |
+| PM-D09 | Cross-project reuse | **Resolved:** no implicit reuse; profiles remain ProjectParticipant-scoped. |
+| PM-D10 | RoleTemplate defaults | **Resolved:** professional properties plus recommended requirement levels; Project RequirementVersion may override. |
+| PM-D11 | Publishing authority | **Resolved:** per version type; see approved decisions below. |
+| PM-D12 | Completed-session lifecycle | **Resolved:** immutable; later evaluation is a linked superseding session. |
 
 ## 9. Recommended implementation sequence after decisions
 
@@ -196,3 +196,39 @@ A separate repository-grounded note records the current User / ProjectParticipan
 [PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md](PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md)
 
 The note distinguishes confirmed ownership decisions from remaining design findings. No schema or ACL change is authorized by this finding.
+
+
+## 12. Approved domain decisions (PM-D01–PM-D15)
+
+The product owner approved the following decisions. They supersede any earlier "open", "recommendation", or "not yet decided" wording for these decision IDs. Approval is of the domain direction; it is not authorization to create version tables until the detailed contracts, lifecycle transitions, and authorization checks are specified.
+
+| ID | Approved decision |
+|---|---|
+| PM-D01 | **Hybrid property catalogue:** globally reusable stable property definitions plus project-specific extensions. A project extension cannot silently redefine a global property. |
+| PM-D02 | CandidateProfile and CandidateProfileVersion are owned by the ProjectParticipant in the relevant Project. No implicit cross-project reuse. |
+| PM-D03 | RoleTemplateVersion belongs to a global reusable catalogue; published versions are immutable and sessions pin the exact version. |
+| PM-D04 | MVP property types include simple typed values plus enumerations and sets of values. |
+| PM-D05 | Cardinality and collection semantics are explicit per property. Supported MVP operators: ANY, ALL, EXACT, MIN, MAX. |
+| PM-D06 | ContributionInput can be a source of candidate declarations and supporting evidence/records. Source roles remain explicit and distinct: DECLARATION, SUPPORTING_RECORD, MEASURED_FACT. |
+| PM-D07 | Evidence predicates are specified in the Project-owned RequirementVersion. RoleTemplate recommendations do not override project policy. |
+| PM-D08 | A change to a bound input or its verification makes an active session stale. It requires explicit refresh or supersession/recreation; no silent recalculation. |
+| PM-D09 | No implicit cross-project reuse of candidate properties or profiles. |
+| PM-D10 | RoleTemplateVersion defines professional properties and recommended requirement levels. The Project may override the recommendations in RequirementVersion, which is authoritative. |
+| PM-D11 | Publishing authority is per version type: CandidateProfileVersion — owning candidate ProjectParticipant or authorized delegate; RequirementVersion — Project Founder or authorized project delegate; RoleTemplateVersion — catalogue author prepares, global CLM Admin publishes. |
+| PM-D12 | Completed sessions are immutable. A new evaluation creates a new session explicitly linked as superseding the previous one. |
+| PM-D13 | No implicit RoleTemplate-to-`project_roles` mapping. `project_roles` remains the authorization/participation role catalogue. |
+| PM-D14 | RoleTemplate versions are sequentially numbered within each template (1, 2, 3, ...). |
+| PM-D15 | A catalogue author may prepare a RoleTemplate version; only the global CLM Admin may publish it. |
+
+### Consequences and remaining specification work
+
+- RequirementVersion remains Project-owned.
+- The global property catalogue and project extensions need explicit ownership, immutable definition/version rules, and conflict handling.
+- The five comparison operators need precise typed semantics, including invalid-type behavior and collection handling.
+- ContributionInput bindings must encode the approved source role and explicit cardinality/aggregation; no inference from free text or contribution type is allowed.
+- Evidence policy must distinguish attachment from current verification and define scope and supersession behavior.
+- Stale-session behavior needs explicit state transitions, refresh preconditions, and an auditable record of the change that made the session stale.
+- Publishing authority must be enforced through the canonical authorization resolver, not caller-supplied role claims. The precise delegation scopes and commands must be specified.
+- Superseding sessions need a one-way link and immutable prior outcomes; concurrent supersession and cancellation rules must be specified.
+- RoleTemplate catalogue authorship and Admin publication need auditable draft/review/publish operations.
+- These decisions do not authorize MySQL work, a PR, or a merge. SQLite remains the only database target.
