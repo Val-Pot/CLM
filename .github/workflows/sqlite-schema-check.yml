@@ -18,7 +18,6 @@ on:
       - 'tools/command_layer/**'
       - 'tests/contribution_process_application_e2e_test.py'
       - 'tests/command_layer/**'
-      - 'tests/command_layer/**'
       - 'tools/mcp_server/**'
       - 'docs/MCP_SERVER_TRANSPORT_AND_APPLICATION_BOUNDARY_CONTRACT_2026-12-19.md'
       - 'tests/command_layer_core_test.py'
@@ -26,11 +25,8 @@ on:
       - 'tests/command_layer_repository_contract_test.py'
       - 'tests/lifecycle_queries_contract_test.py'
       - 'tests/sqlite_lifecycle_repository_adapter_contract_test.py'
-      - 'tests/contribution_review_command_contract_test.py'
-      - 'tests/contribution_recognition_command_contract_test.py'
       - 'tests/ledger_posting_correction_contract_test.py'
       - 'tests/command_layer_query_contract_test.py'
-      - 'tests/lifecycle_queries_contract_test.py'
       - 'tests/command_query_boundary_contract_test.py'
       - 'tests/command_layer_adapter_boundary_test.py'
       - 'tests/project_decision_command_query_contract_test.py'
@@ -61,13 +57,11 @@ on:
       - 'tests/evidence_registration_contract_test.py'
       - 'tests/measurement_evidence_contract_test.py'
       - 'tests/measurement_lifecycle_e2e_test.py'
-      - 'tests/evidence_measurement_composition_e2e_test.py'
       - 'tests/evidence_attach_own_contract_test.py'
       - 'tests/sqlite_review_closure_smoke.py'
       - 'tests/sqlite_review_closure_relational_smoke.py'
       - 'tests/governance_policy_command_smoke.py'
       - 'tests/governance_decision_command_smoke.py'
-      - 'tests/project_process_profile_lifecycle_test.py'
       - 'tests/sqlite_physical_spec_parity.py'
       - 'tests/sqlite_allocation_schema_smoke.py'
       - 'tests/pd12_allocation_decimal_invariant_smoke.py'
@@ -76,7 +70,6 @@ on:
       - 'config/acl/**'
       - 'tools/acl/**'
       - 'tests/acl/**'
-      - 'tests/governance_policy_command_smoke.py'
       - 'docs/CLM_ROLE_PERMISSION_SEED_MATRIX.md'
       - 'docs/CLM_PHYSICAL_TABLES_IDENTITY_ACL_MYSQL.md'
       - 'docs/CLM_ACL_SEED_VALIDATION_AND_TESTS.md'
@@ -85,15 +78,11 @@ on:
       - 'docs/sqlite-audit/**'
       - 'docs/CLM_PHYSICAL_ER_CATALOG_MYSQL.md'
       - 'docs/IDENTITY_ACL_GOVERNANCE_COMMAND_TEST_MATRIX.md'
-      - 'docs/sqlite-audit/**'
-      - 'docs/CLM_PHYSICAL_ER_CATALOG_MYSQL.md'
   pull_request:
     paths:
       - 'tests/sqlite_core_integrity_audit.py'
       - 'docs/SQLITE_CORE_INTEGRITY_AUDIT.md'
       - 'db/sqlite/schema.sql'
-      - 'tests/sqlite_core_integrity_audit.py'
-      - 'docs/SQLITE_CORE_INTEGRITY_AUDIT.md'
       - 'tools/command_layer/**'
       - 'tests/contract_economics_domain_test.py'
       - 'tests/command_layer_core_test.py'
@@ -166,6 +155,7 @@ jobs:
   full-regression:
     if: github.event_name == 'workflow_dispatch' && inputs.run_full_sqlite_regression
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
