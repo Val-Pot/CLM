@@ -1767,6 +1767,7 @@ CREATE INDEX IF NOT EXISTS ix_workspace_members_user_id_workspace_id ON workspac
 CREATE INDEX IF NOT EXISTS ix_workspace_role_assignments_workspace_member_id_valid_from ON workspace_role_assignments (workspace_member_id, valid_from);
 CREATE INDEX IF NOT EXISTS ix_workspace_role_assignments_workspace_role_id_valid_from ON workspace_role_assignments (workspace_role_id, valid_from);
 CREATE INDEX IF NOT EXISTS ix_workspace_role_assignments_assigned_by_user_id ON workspace_role_assignments (assigned_by_user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_project_participants_project_user ON project_participants (project_id, user_id);
 CREATE INDEX IF NOT EXISTS ix_project_participants_user_id_project_id ON project_participants (user_id, project_id);
 CREATE INDEX IF NOT EXISTS ix_contribution_inputs_project_id_submitted_at ON contribution_inputs (project_id, submitted_at);
 CREATE INDEX IF NOT EXISTS ix_contribution_inputs_project_participant_id_occurred_at ON contribution_inputs (project_participant_id, occurred_at);
