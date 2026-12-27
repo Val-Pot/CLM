@@ -1,5 +1,6 @@
 from __future__ import annotations
 import json, secrets, sqlite3, tempfile, time, unittest, uuid
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from tools.command_layer.core import ActorContext, AuthorizationGuard, CommandError
@@ -21,7 +22,7 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory()
         self.database=Path(self.temp.name)/"clm.sqlite"
         initialize_database(self.database)
-        self.uow_factory=SQLiteUnitOfWorkFactory(lambda:sqlite3.connect(self.database,timeout=30))
+        self.uow_factory=SQLiteUnitOfWorkFactory(lambda:sqlite3.connect(self.database,timeout=30),close_connections=True)
         manifest=load_economic_acl_manifest(
             ROOT/"config/acl/acl-manifest.v1.json",
             ROOT/"config/acl/economic-application-acl-extension.v1.json",
@@ -128,7 +129,7 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
             self.registration.create_project(principal=principal,idempotency_key=key,project_name="Changed")
     def test_project_manager_precedence_applies_when_member_has_multiple_roles(self):
         actor=ActorContext(self.freelancer_a["user_id"])
-        with sqlite3.connect(self.database) as db:
+        with closing(sqlite3.connect(self.database)) as db:
             role_id=uuid.UUID(uuid7_text()).bytes
             db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",(role_id,"PROJECT_MANAGER","Project Manager"))
             participant=self.freelancer_a["project_participant_id"]
@@ -136,6 +137,7 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
                 "INSERT INTO project_role_assignments(role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id) VALUES(?,?,?,?,NULL,?)",
                 (uuid.UUID(uuid7_text()).bytes,participant,role_id,"2026-01-01T00:00:00.000000Z",self.freelancer_a["user_id"])
             )
+            db.commit()
         # PROJECT_MANAGER precedence blocks inherited Founder economic permission.
         self.assertFalse(self._facts(actor,self.freelancer_a["project_id"],"agreement.close").direct_grant_valid)
         self.assertTrue(self._facts(actor,self.freelancer_a["project_id"],"project.process_profile.view").direct_grant_valid)

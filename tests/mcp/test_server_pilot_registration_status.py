@@ -1,5 +1,6 @@
 from __future__ import annotations
 import secrets, sqlite3, tempfile, time, unittest, uuid
+from contextlib import closing
 from pathlib import Path
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
 from tools.mcp_server.project_registration import SQLiteSelfServiceProjectRegistration
@@ -27,7 +28,7 @@ class InitialServerProjectStatusTests(unittest.TestCase):
                 principal=principal,idempotency_key=uuid7_text(),project_name="Active"
             )
             self.assertEqual(created["project_status"],"ACTIVE")
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db:
                 project=db.execute("SELECT status FROM projects WHERE project_id=?",(created["project_id"],)).fetchone()
                 transition=db.execute("SELECT to_status FROM project_status_transitions WHERE project_id=?",(created["project_id"],)).fetchone()
             self.assertEqual(project[0],"ACTIVE")

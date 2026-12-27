@@ -1,11 +1,13 @@
 """Durable SQLite capability, local object storage and cleanup-worker contracts."""
 import os
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import stat
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 from tools.command_layer.core import ActorContext, CommandError
 from tools.command_layer.evidence_upload import (
@@ -67,7 +69,7 @@ class DurableEvidenceUploadTests(unittest.TestCase):
         return self.root / "objects" / "evidence" / ("a" * 32)
 
     def object_status(self):
-        with sqlite3.connect(self.root / "private" / "uploads.sqlite") as db:
+        with closing(sqlite3.connect(self.root / "private" / "uploads.sqlite")) as db:
             return db.execute(
                 "SELECT status FROM upload_objects WHERE storage_key=?",
                 ("evidence/" + "a" * 32,),
@@ -104,7 +106,7 @@ class DurableEvidenceUploadTests(unittest.TestCase):
             )
         ), True)
         self.assertEqual(self.object_status(), "REGISTERED")
-        with sqlite3.connect(self.root / "private" / "uploads.sqlite") as db:
+        with closing(sqlite3.connect(self.root / "private" / "uploads.sqlite")) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM upload_capabilities").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM upload_objects").fetchone()[0], 1)
         self.assertTrue(self.object_path().is_file())
@@ -230,14 +232,29 @@ class DurableEvidenceUploadTests(unittest.TestCase):
         self.issue()
         metadata = self.object_path().stat()
         self.assertTrue(stat.S_ISREG(metadata.st_mode))
-        self.assertEqual(stat.S_IMODE(metadata.st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(metadata.st_mode), 0o600)
+        else:
+            # Windows exposes the effective file mode differently; access control
+            # is inherited from the storage directory's Windows ACL.
+            self.assertTrue(metadata.st_mode & stat.S_IWRITE)
         self.assertEqual(self.storage.read("evidence/" + "a" * 32), PDF)
+
+    def test_directory_sync_uses_no_posix_directory_handle_on_windows(self):
+        with mock.patch("tools.command_layer.evidence_upload.os.name", "nt"):
+            with mock.patch("tools.command_layer.evidence_upload.os.open") as open_path:
+                FilesystemEvidenceStorage._sync_directory(self.root)
+        open_path.assert_not_called()
 
     def test_registry_is_private_and_does_not_store_raw_capability(self):
         capability = self.issue()
         db_path = self.root / "private" / "uploads.sqlite"
-        self.assertEqual(stat.S_IMODE(db_path.stat().st_mode), 0o600)
-        with sqlite3.connect(db_path) as db:
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(db_path.stat().st_mode), 0o600)
+        else:
+            # Windows file access is governed by the inherited storage-directory ACL.
+            self.assertTrue(db_path.stat().st_mode & stat.S_IWRITE)
+        with closing(sqlite3.connect(db_path)) as db:
             stored = db.execute("SELECT capability_hash FROM upload_capabilities").fetchone()[0]
         self.assertNotEqual(stored, capability.encode("ascii"))
         self.assertEqual(len(stored), 32)
@@ -247,7 +264,7 @@ class DurableEvidenceUploadTests(unittest.TestCase):
         self.now[0] += 61
         with self.assertRaises(CommandError):
             self.store.consume(capability=capability, actor=self.actor, project_id=self.project)
-        with sqlite3.connect(self.root / "private" / "uploads.sqlite") as db:
+        with closing(sqlite3.connect(self.root / "private" / "uploads.sqlite")) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM upload_capabilities").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM upload_cleanup_queue").fetchone()[0], 1)
 

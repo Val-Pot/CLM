@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import closing
 import sqlite3
 import tempfile
 import threading
@@ -37,7 +38,7 @@ class EvidenceUploadRuntimeTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.core_db = self.root / "core.sqlite"
-        with sqlite3.connect(self.core_db) as db:
+        with closing(sqlite3.connect(self.core_db)) as db:
             db.execute("""CREATE TABLE evidence (
                 evidence_id BLOB PRIMARY KEY,
                 project_id BLOB NOT NULL,
@@ -52,11 +53,12 @@ class EvidenceUploadRuntimeTests(unittest.TestCase):
         lookup = SQLiteEvidenceReferenceLookup(self.core_db)
         key = "evidence/" + "a" * 32
         self.assertFalse(lookup("LOCAL_FS", key))
-        with sqlite3.connect(self.core_db) as db:
+        with closing(sqlite3.connect(self.core_db)) as db:
             db.execute(
                 "INSERT INTO evidence VALUES(?,?,?,?)",
                 (b"e" * 16, b"p" * 16, "LOCAL_FS", key),
             )
+            db.commit()
         self.assertTrue(lookup("LOCAL_FS", key))
         self.assertFalse(lookup("OTHER_PROVIDER", key))
 
@@ -124,11 +126,12 @@ class EvidenceUploadRuntimeTests(unittest.TestCase):
         # Simulate Core's Evidence transaction committing before the upload
         # registry can persist REGISTERED (process crash window).
         key = "evidence/" + "b" * 32
-        with sqlite3.connect(self.core_db) as db:
+        with closing(sqlite3.connect(self.core_db)) as db:
             db.execute(
                 "INSERT INTO evidence VALUES(?,?,?,?)",
                 (b"e" * 16, b"p" * 16, "LOCAL_FS", key),
             )
+            db.commit()
         now[0] += 61
         worker = EvidenceUploadCleanupWorker(
             store=store, coordinator=coordinator,
