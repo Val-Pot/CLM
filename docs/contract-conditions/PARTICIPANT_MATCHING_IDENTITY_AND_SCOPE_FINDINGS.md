@@ -1,6 +1,6 @@
 # Participant Matching — identity and ownership findings
 
-**Status:** identity and CandidateProfile ownership decisions confirmed; remaining recommendations and findings are NOT APPROVED  
+**Status:** identity, CandidateProfile ownership, and RoleTemplateVersion ownership decisions confirmed; remaining recommendations and findings are NOT APPROVED  
 **Scope:** identity boundary, candidate-profile ownership, project scope, and role-template relationship  
 **Branch:** `implementation/participant-matching-session`  
 **Database target for later implementation:** SQLite only
@@ -89,14 +89,16 @@ The existing `project_roles` table is a global catalogue: `code` is globally uni
 
 This is not a versioned role-template model. It does not define property semantics, units, cardinality, accepted values, evidence policy, or requirement defaults.
 
-### Recommendation — not approved
+### Confirmed RoleTemplateVersion ownership decision
+
+**RoleTemplateVersion belongs to a global, reusable catalogue shared across Projects.** Published versions are immutable. A Matching Session pins the exact version selected for that session. Project-specific requirements and thresholds remain in the Project-owned RequirementVersion; reusing a role template does not share or merge project requirements.
 
 Keep the concepts separate:
 
 - `project_roles` remains the authorization/participation role catalogue.
-- `RoleTemplateVersion` describes a matching context and its property vocabulary.
-- A future explicit mapping may associate a RoleTemplate with a project role code, but do not assume that a role code itself is a complete matching template.
-- Whether RoleTemplateVersion is global/reusable or Project-owned remains unresolved. A reusable global catalogue is plausible only if its definitions are immutable/versioned and project-specific requirements remain in RequirementVersion.
+- `RoleTemplateVersion` describes a matching context and its stable property vocabulary.
+- A future explicit mapping may associate a RoleTemplate with a project role code, but a role code is not itself a complete matching template.
+- Version numbering, property-catalogue relationship, and publishing authority remain to be specified.
 
 ## 5. Confirmed decisions and remaining open questions
 
@@ -108,6 +110,7 @@ Keep the concepts separate:
 | Participant cardinality | At most one ProjectParticipant per (Project, User). | Enforce uniqueness for `(project_id, user_id)` after checking existing data and application assumptions. |
 | Multiple roles | One ProjectParticipant may have multiple roles. | Keep role assignments separate; multiple roles do not create multiple participant or candidate-profile records. |
 | CandidateProfile ownership | ProjectParticipant owns CandidateProfile and CandidateProfileVersion. | Profile and versions are project-scoped through the owning ProjectParticipant; no implicit cross-project reuse. |
+| RoleTemplateVersion ownership | Global reusable catalogue shared across Projects; published versions immutable. | Sessions pin an exact RoleTemplateVersion; project-specific requirements remain in RequirementVersion. |
 
 ### Remaining design findings and open questions
 
@@ -115,7 +118,7 @@ Keep the concepts separate:
 |---|---|---|
 | PM-D01 Property catalogue scope | No canonical property catalogue found in the inspected schema; project roles and process profiles are different concepts. | Keep stable property definitions in a separately governed versioned catalogue; do not embed them in process profile JSON. |
 | PM-D02 CandidateProfile owner | **Confirmed:** ProjectParticipant owns CandidateProfile and CandidateProfileVersion. | Enforce immutable ProjectParticipant ownership and same-project scope for every profile version and Matching Session. |
-| PM-D03 RoleTemplate owner | Existing project_roles is a global role-code catalogue, not a matching template. | Separate RoleTemplateVersion; global immutable catalogue is a candidate, still unresolved. |
+| PM-D03 RoleTemplate owner | **Confirmed:** RoleTemplateVersion belongs to a global reusable catalogue; published versions are immutable. | Keep separate from `project_roles`; sessions pin an exact version; define version numbering and publishing authority. |
 | PM-D09 Cross-project reuse | User identity is global, participation is project-scoped. | Defer reuse; no implicit sharing. |
 | PM-D10 Role defaults | Existing role records contain no matching property or requirement defaults. | Do not infer defaults from project_roles; decide separately. |
 
@@ -127,7 +130,7 @@ Before creating canonical version tables:
 
 1. Inspect existing data and application/test assumptions before enforcing UNIQUE(project_id, user_id); resolve any existing duplicates without silently deleting or merging participant history.
 2. Implement the confirmed ProjectParticipant ownership boundary for candidate declarations and candidate profile versions, with project-scoped visibility.
-3. Decide whether RoleTemplateVersion is global or Project-owned and whether it maps to project_roles.
+3. Specify the global RoleTemplateVersion catalogue's property vocabulary, version numbering, publishing authority, and any explicit mapping to `project_roles`.
 4. Only then specify composite foreign keys, immutable version lifecycle, and ACL requirements.
 
 Until these decisions are approved:
