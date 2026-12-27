@@ -70,20 +70,30 @@ class SQLiteUnitOfWork(AbstractContextManager["SQLiteUnitOfWork"]):
 
 
 class SQLiteUnitOfWorkFactory:
-    """Creates a SQLite Unit of Work from a caller-owned connection provider."""
+    """Creates SQLite Unit of Work instances from an injected connection provider.
 
-    def __init__(self, connection_provider: Callable[[], sqlite3.Connection]):
+    Connections remain caller-managed by default for compatibility. Set
+    close_connections=True when the factory owns each newly opened connection.
+    """
+
+    def __init__(
+        self,
+        connection_provider: Callable[[], sqlite3.Connection],
+        *,
+        close_connections: bool = False,
+    ):
         if not callable(connection_provider):
             raise CommandError("INVALID_REQUEST", "SQLite connection provider is required")
+        if not isinstance(close_connections, bool):
+            raise CommandError("INVALID_REQUEST", "close_connections must be boolean")
         self._connection_provider = connection_provider
+        self._close_connections = close_connections
 
     def begin(self) -> SQLiteUnitOfWork:
         connection = self._connection_provider()
         if not isinstance(connection, sqlite3.Connection):
             raise CommandError("INTERNAL_ERROR", "SQLite provider returned an invalid connection")
-        # A factory-created Unit of Work owns its connection and must release it
-        # on every exit path (including Windows, where open handles block cleanup).
-        return SQLiteUnitOfWork(connection, close_connection=True)
+        return SQLiteUnitOfWork(connection, close_connection=self._close_connections)
 
 
 _READ_ONLY_DENIED_ACTIONS = {
