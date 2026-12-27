@@ -146,8 +146,6 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.labor_compensation_domain_test -v
       - name: Validate participant matching domain and session policy
         run: PYTHONPATH=. python -m unittest tests.participant_matching_domain_test -v
-      - name: Validate participant matching domain and session policy
-        run: PYTHONPATH=. python -m unittest tests.participant_matching_domain_test -v
       - name: Validate composed Evidence and Measurement domain lifecycle
         run: PYTHONPATH=. python -m unittest tests.evidence_measurement_composition_e2e_test tests.domain_ports_runtime_contract_test -v
       - name: Validate MeasurementRecord lifecycle application E2E
