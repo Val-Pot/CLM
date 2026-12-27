@@ -1124,6 +1124,36 @@ CREATE TABLE IF NOT EXISTS project_process_profile_versions (
   CHECK (profile_code IN ('BASIC','EXTENDED','FULL'))
 );
 
+CREATE TABLE IF NOT EXISTS matching_sessions (
+  matching_session_id BLOB NOT NULL CHECK(typeof(matching_session_id)='blob' AND length(matching_session_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  requirements_version_id BLOB NOT NULL CHECK(typeof(requirements_version_id)='blob' AND length(requirements_version_id)=16),
+  candidate_profile_version_id BLOB NOT NULL CHECK(typeof(candidate_profile_version_id)='blob' AND length(candidate_profile_version_id)=16),
+  role_template_version_id BLOB NOT NULL CHECK(typeof(role_template_version_id)='blob' AND length(role_template_version_id)=16),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('BLOCKED_EVIDENCE','ACTIVE','COMPLETED','CANCELLED')),
+  blocked_evidence_properties_json TEXT NOT NULL DEFAULT '[]'
+    CHECK(json_valid(blocked_evidence_properties_json) AND json_type(blocked_evidence_properties_json)='array'),
+  contractual_decisions_json TEXT NOT NULL DEFAULT '{}'
+    CHECK(json_valid(contractual_decisions_json) AND json_type(contractual_decisions_json)='object'),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT,
+  cancelled_at TEXT,
+  PRIMARY KEY(matching_session_id),
+  UNIQUE(project_id,matching_session_id),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(project_id,requirements_version_id)
+    REFERENCES project_process_profile_versions(project_id,project_process_profile_version_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  CHECK((status='COMPLETED' AND completed_at IS NOT NULL AND cancelled_at IS NULL)
+     OR (status='CANCELLED' AND cancelled_at IS NOT NULL AND completed_at IS NULL)
+     OR (status IN ('BLOCKED_EVIDENCE','ACTIVE') AND completed_at IS NULL AND cancelled_at IS NULL))
+);
+
+CREATE INDEX IF NOT EXISTS idx_matching_sessions_project_status
+  ON matching_sessions(project_id,status,created_at);
+
 CREATE TABLE IF NOT EXISTS contribution_input_profile_assignments (
   contribution_input_profile_assignment_id BLOB NOT NULL CHECK (contribution_input_profile_assignment_id IS NULL OR (typeof(contribution_input_profile_assignment_id)='blob' AND length(contribution_input_profile_assignment_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
