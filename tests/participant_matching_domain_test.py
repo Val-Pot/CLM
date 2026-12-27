@@ -125,6 +125,26 @@ class ParticipantMatchingDomainTests(unittest.TestCase):
         )
         self.assertEqual(completed.status, SessionStatus.COMPLETED)
 
+    def test_contractual_deviation_can_be_completed_after_explicit_agreement(self):
+        requirement = PropertyRequirement(
+            "rate", RequirementLevel.CONTRACTUAL, ("80 MAD/hour",)
+        )
+        candidate = {"rate": CandidateProperty(ValueState.DECLARED, "100 MAD/hour")}
+        session = create_matching_session(
+            session_id=uid(1), project_id=uid(2), requirements_version_id=uid(3),
+            candidate_profile_version_id=uid(4), role_template_version_id=uid(5),
+            requirements=(requirement,), candidate_properties=candidate,
+        )
+        result = evaluate_matching((requirement,), candidate)
+        self.assertTrue(result.contract_ready)
+        self.assertEqual(result.properties[0].status, PropertyMatchStatus.NEGOTIABLE)
+        with self.assertRaises(CommandError):
+            complete_matching_session(session, result, contractual_decisions={})
+        completed = complete_matching_session(
+            session, result, contractual_decisions={"rate": NegotiationState.AGREED}
+        )
+        self.assertEqual(completed.status, SessionStatus.COMPLETED)
+
     def test_include_omits_missing_optional_without_blocking_composition(self):
         requirements = (
             PropertyRequirement("optional_note", RequirementLevel.OPTIONAL),
