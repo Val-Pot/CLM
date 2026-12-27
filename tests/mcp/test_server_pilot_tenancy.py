@@ -49,6 +49,22 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
     def _facts(self,actor,project_id,permission):
         with self.uow_factory.begin() as uow:
             return self.acl(uow,actor,project_id,permission)
+    def test_owned_uow_factory_closes_connection_after_command(self):
+        connections = []
+
+        def connect():
+            connection = sqlite3.connect(self.database, timeout=30)
+            connections.append(connection)
+            return connection
+
+        factory = SQLiteUnitOfWorkFactory(connect, close_connections=True)
+        with factory.begin() as uow:
+            self.assertEqual(uow.execute("SELECT 1").fetchone()[0], 1)
+            uow._commit()
+
+        with self.assertRaises(sqlite3.ProgrammingError):
+            connections[0].execute("SELECT 1")
+
     def test_users_are_isolated_for_command_and_query_access(self):
         actor=ActorContext(self.freelancer_a["user_id"])
         own=self._facts(actor,self.freelancer_a["project_id"],"agreement.create")
