@@ -1,7 +1,7 @@
 # Participant Matching — SQLite domain slice
 
 **Branch:** `implementation/participant-matching-session`  
-**Status:** first implementation slice; not yet a persisted application workflow.
+**Status:** domain direction PM-D01–PM-D15 approved; current SQLite slice remains limited to the implemented Matching Session lifecycle envelope.
 
 This slice introduces deterministic domain policy for the participant matching concept:
 
@@ -60,13 +60,29 @@ The separate design proposal is recorded in [PARTICIPANT_MATCHING_VERSIONED_MODE
 
 ## Identity and ownership findings
 
-Before defining canonical version tables, see [PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md](PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md). It documents the existing User / ProjectParticipant / project_roles boundaries and unresolved candidate ownership choices. The findings are not approved domain contract and authorize no schema or ACL changes.
+Before defining canonical version tables, see [PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md](PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md). It documents the existing User / ProjectParticipant / project_roles boundaries and unresolved candidate ownership choices. The identity findings and PM-D01–PM-D15 decisions are approved domain direction; they authorize no schema or ACL changes by themselves.
 
 
 ## Confirmed ownership decisions (design only)
 
 - `CandidateProfile` and `CandidateProfileVersion` are owned by the `ProjectParticipant` in the relevant Project. Profiles are not implicitly reused across Projects.
 - `RoleTemplateVersion` belongs to a global reusable catalogue shared across Projects. Published versions are immutable, and each Matching Session pins the exact selected version.
-- `RequirementVersion` remains Project-owned as the current proposal; this ownership has not yet been confirmed.
+- `RequirementVersion` is Project-owned.
 
 These decisions settle ownership boundaries only. They do not approve canonical version tables, property types, role-template defaults, publishing permissions, or new ACL codes. SQLite remains the only database target for this workstream.
+
+
+## Approved domain decisions — implementation boundary
+
+The product owner approved PM-D01 through PM-D15. The approved direction is recorded in the versioned model proposal and identity/scope findings. In summary:
+
+- Global property catalogue with project-specific extensions.
+- MVP typed scalar values, enumerations, and sets; explicit per-property cardinality and ANY/ALL/EXACT/MIN/MAX operators.
+- ContributionInput may supply declarations and supporting records, with explicit source roles.
+- RequirementVersion controls project evidence policy and may override RoleTemplate's recommended requirement levels.
+- Active sessions become stale when a bound input or verification changes; refresh/recreation must be explicit.
+- Version publishing authority is separated by aggregate; RoleTemplate drafts may be prepared by catalogue authors but published only by global CLM Admin.
+- Completed sessions are immutable; a new evaluation is a linked superseding session.
+- RoleTemplate is separate from `project_roles`; its versions are sequential within each template.
+
+These decisions settle product direction, not the detailed executable contracts. Before changing SQLite schema, specify typed property-definition/version ownership, validation rules for each operator, binding cardinality and aggregation, evidence predicates, stale-session transitions, immutable evaluation snapshots, supersession concurrency rules, and exact authorization scopes. No canonical version tables or ACL codes are authorized by this summary alone.
