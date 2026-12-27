@@ -60,6 +60,40 @@ class LifecycleRepositoryAdapterTests(unittest.TestCase):
         self.db.close()
         self.temp.cleanup()
 
+    def test_read_review_verification_is_project_scoped_and_current_only(self):
+        with SQLiteUnitOfWork(self.db) as uow:
+            write = SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            write.reviews.create_verification({
+                "id": uid(30), "input_id": self.input_id, "result": "VERIFIED",
+                "reviewer_participant_id": self.participant, "reviewer_user_id": self.user,
+                "recorded_at": NOW, "comment": "checked", "supersedes_id": None,
+            })
+            uow._commit()
+
+        with SQLiteReadOnlySession.open(self.path) as session:
+            read = SQLiteDomainRepositoryBundleFactory().for_read(session)
+            self.assertIsInstance(read.reviews, ReviewReadRepository)
+            result = read.reviews.get_current_verification_result(self.project, self.input_id)
+            self.assertEqual(result[0], "VERIFIED")
+            self.assertEqual(result[1], self.participant)
+            self.assertIsNone(read.reviews.get_current_verification_result(uid(99), self.input_id))
+            self.assertFalse(hasattr(read.reviews, "create_verification"))
+
+        with SQLiteUnitOfWork(self.db) as uow:
+            write = SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            write.reviews.create_verification({
+                "id": uid(31), "input_id": self.input_id, "result": "NOT_VERIFIED",
+                "reviewer_participant_id": self.participant, "reviewer_user_id": self.user,
+                "recorded_at": NOW, "comment": "rechecked", "supersedes_id": uid(30),
+            })
+            uow._commit()
+
+        with SQLiteReadOnlySession.open(self.path) as session:
+            read = SQLiteDomainRepositoryBundleFactory().for_read(session)
+            result = read.reviews.get_current_verification_result(self.project, self.input_id)
+            self.assertEqual(result[0], "NOT_VERIFIED")
+            self.assertEqual(result[1], self.participant)
+
     def test_write_ports_share_uow_and_cover_four_lifecycle_aggregates(self):
         uow = SQLiteUnitOfWork(self.db)
         with uow:
