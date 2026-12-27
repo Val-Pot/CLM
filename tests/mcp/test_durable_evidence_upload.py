@@ -7,6 +7,7 @@ import stat
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 from tools.command_layer.core import ActorContext, CommandError
 from tools.command_layer.evidence_upload import (
@@ -231,8 +232,19 @@ class DurableEvidenceUploadTests(unittest.TestCase):
         self.issue()
         metadata = self.object_path().stat()
         self.assertTrue(stat.S_ISREG(metadata.st_mode))
-        self.assertEqual(stat.S_IMODE(metadata.st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(metadata.st_mode), 0o600)
+        else:
+            # Windows exposes the effective file mode differently; access control
+            # is inherited from the storage directory's Windows ACL.
+            self.assertTrue(metadata.st_mode & stat.S_IWRITE)
         self.assertEqual(self.storage.read("evidence/" + "a" * 32), PDF)
+
+    def test_directory_sync_uses_no_posix_directory_handle_on_windows(self):
+        with mock.patch("tools.command_layer.evidence_upload.os.name", "nt"):
+            with mock.patch("tools.command_layer.evidence_upload.os.open") as open_path:
+                FilesystemEvidenceStorage._sync_directory(self.root)
+        open_path.assert_not_called()
 
     def test_registry_is_private_and_does_not_store_raw_capability(self):
         capability = self.issue()
