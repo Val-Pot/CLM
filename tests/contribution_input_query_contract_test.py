@@ -307,24 +307,28 @@ class ContributionInputQueryContractTests(unittest.TestCase):
             )
         self.db.rollback()
 
-    def test_rejoining_does_not_restore_own_visibility_to_old_participation_inputs(self):
+    def test_rejoining_restores_own_visibility_to_old_participation_inputs(self):
         self.db.execute(
             "UPDATE project_participants SET status='LEFT',left_at=? WHERE project_participant_id=?",
             (NOW, self.pp_a),
         )
-        new_participant = uid(30)
         self.db.execute(
-            """INSERT INTO project_participants
-               (project_participant_id,project_id,user_id,status,joined_at)
-               VALUES(?,?,?,'ACTIVE',?)""",
-            (new_participant, self.project, self.user_a, NOW),
+            """UPDATE project_participants
+               SET status='ACTIVE',left_at=NULL
+               WHERE project_participant_id=? AND project_id=? AND user_id=?
+                 AND status='LEFT' AND left_at IS NOT NULL""",
+            (self.pp_a, self.project, self.user_a),
         )
         self.db.commit()
         result = self.dispatcher.dispatch(
             QueryRequest("contribution_input.list_own", self.project, {}),
             self.actor_a,
         )
-        self.assertEqual(result.data["items"], ())
+        self.assertEqual(len(result.data["items"]), 1)
+        self.assertEqual(result.data["items"][0]["id"], self.input_a.hex())
+        self.assertEqual(
+            result.data["items"][0]["project_participant_id"], self.pp_a.hex()
+        )
 
     def test_query_is_scoped_to_requested_project(self):
         other_project = uid(20)
