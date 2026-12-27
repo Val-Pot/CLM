@@ -52,3 +52,8 @@ Before the next executable integration slice, the domain contract must define:
 - the project/participant ownership and authorization scope for reading those facts.
 
 Until those decisions exist, the safe implementation boundary is to keep EvidenceState supplied only by a trusted caller and to refuse to claim persisted Evidence verification. This is an explicit domain-contract gap, not a missing SQL query.
+
+
+## Versioned domain model proposal
+
+The separate design proposal is recorded in [PARTICIPANT_MATCHING_VERSIONED_MODEL_PROPOSAL.md](PARTICIPANT_MATCHING_VERSIONED_MODEL_PROPOSAL.md). It is explicitly **NOT APPROVED** and introduces no schema or ACL changes. It documents the three opaque version pins, the separation between candidate declarations and project requirements, the proposed typed property model, explicit property-to-ContributionInput binding, Evidence/VerificationRecord semantics, and the decisions required before persistence work.
