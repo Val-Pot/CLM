@@ -218,13 +218,12 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             actor=self.founder_actor, project_id=self.project,
             participant_id=original_participant_id,
         )
-        self.assertEqual(
-            self.db.execute(
-                "SELECT status,left_at FROM project_participants WHERE project_participant_id=?",
-                (original_participant_id,),
-            ).fetchone()[0],
-            "LEFT",
-        )
+        left_state = self.db.execute(
+            "SELECT status,left_at FROM project_participants WHERE project_participant_id=?",
+            (original_participant_id,),
+        ).fetchone()
+        self.assertEqual(left_state[0], "LEFT")
+        self.assertIsNotNone(left_state[1])
         invitation = self.invite()
         claim = self.service.claim_invitation(
             principal=self.principal("returning-member"),
@@ -253,7 +252,7 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
         role_rows = self.db.execute(
             """SELECT pr.code,pra.valid_to FROM project_role_assignments pra
                  JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
-                WHERE pra.project_participant_id=? ORDER BY pra.valid_from,pr.code""",
+                WHERE pra.project_participant_id=? ORDER BY (pra.valid_to IS NULL),pra.valid_from,pr.code""",
             (original_participant_id,),
         ).fetchall()
         self.assertEqual(len(role_rows), 2)
