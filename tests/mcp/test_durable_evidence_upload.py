@@ -1,5 +1,6 @@
 """Durable SQLite capability, local object storage and cleanup-worker contracts."""
 import os
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 import stat
@@ -67,7 +68,7 @@ class DurableEvidenceUploadTests(unittest.TestCase):
         return self.root / "objects" / "evidence" / ("a" * 32)
 
     def object_status(self):
-        with sqlite3.connect(self.root / "private" / "uploads.sqlite") as db:
+        with closing(sqlite3.connect(self.root / "private" / "uploads.sqlite")) as db:
             return db.execute(
                 "SELECT status FROM upload_objects WHERE storage_key=?",
                 ("evidence/" + "a" * 32,),
@@ -237,7 +238,7 @@ class DurableEvidenceUploadTests(unittest.TestCase):
         capability = self.issue()
         db_path = self.root / "private" / "uploads.sqlite"
         self.assertEqual(stat.S_IMODE(db_path.stat().st_mode), 0o600)
-        with sqlite3.connect(db_path) as db:
+        with closing(sqlite3.connect(db_path)) as db:
             stored = db.execute("SELECT capability_hash FROM upload_capabilities").fetchone()[0]
         self.assertNotEqual(stored, capability.encode("ascii"))
         self.assertEqual(len(stored), 32)
