@@ -188,3 +188,11 @@ This proposal does not create canonical version tables, approve ACL permissions,
 - `docs/contract-conditions/PARTICIPANT_MATCHING_SQLITE_IMPLEMENTATION.md` — current matching domain and SQLite persistence slice.
 - `tools/command_layer/participant_matching.py` — persistence-agnostic matching policy and session lifecycle.
 - `db/sqlite/schema.sql` — current ContributionInput, InputValue, Evidence, VerificationRecord, and Matching Session persistence.
+
+## 13. Identity and ownership findings
+
+A separate repository-grounded note records the current User / ProjectParticipant / project_roles boundaries and the implications for CandidateProfile ownership:
+
+[PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md](PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md)
+
+The note is also **NOT APPROVED**. Its MVP recommendation is ProjectParticipant-owned CandidateProfileVersion only if candidates must be registered project participants. External candidates require an explicit Project-owned dossier model. No schema or ACL change is authorized by this finding.
