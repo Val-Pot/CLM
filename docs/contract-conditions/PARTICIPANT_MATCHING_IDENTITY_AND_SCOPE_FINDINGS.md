@@ -1,6 +1,6 @@
 # Participant Matching — identity and ownership findings
 
-**Status:** identity, CandidateProfile ownership, and RoleTemplateVersion ownership decisions confirmed; remaining recommendations and findings are NOT APPROVED  
+**Status:** identity and ownership findings plus PM-D01–PM-D15 domain decisions confirmed; detailed implementation contracts remain to be specified  
 **Scope:** identity boundary, candidate-profile ownership, project scope, and role-template relationship  
 **Branch:** `implementation/participant-matching-session`  
 **Database target for later implementation:** SQLite only
@@ -141,3 +141,28 @@ Until these decisions are approved:
 - do not add ACL permissions;
 - do not change the economic or contribution lifecycle;
 - do not create MySQL DDL or migrations.
+
+
+## 7. Approved Participant Matching decisions (PM-D01–PM-D15)
+
+The following decisions were approved by the product owner. They are domain-contract decisions for subsequent specification; they do not, by themselves, authorize schema changes or implementation before the detailed contracts are written.
+
+| ID | Approved decision |
+|---|---|
+| PM-D01 | **Hybrid property catalogue.** Stable property definitions are maintained in a global catalogue, while Projects may add project-specific extensions. Definitions and their semantic versions must remain explicit; a project extension does not silently redefine a global property. |
+| PM-D02 | **ProjectParticipant owns CandidateProfile and CandidateProfileVersion** in the relevant Project. |
+| PM-D03 | **RoleTemplateVersion belongs to a global reusable catalogue.** Published versions are immutable and sessions pin the exact version. |
+| PM-D04 | MVP supports simple typed values plus enumerations and sets of values. |
+| PM-D05 | Property cardinality and collection comparison are explicit per property. The MVP comparison operators are ANY, ALL, EXACT, MIN, and MAX; arbitrary implicit aggregation is prohibited. |
+| PM-D06 | ContributionInput may provide candidate declarations and supporting evidence/records. Declaration, supporting record, and measured fact remain distinct source roles. |
+| PM-D07 | Evidence requirements are defined by the Project's RequirementVersion. A RoleTemplate may supply recommendations, but the Project's requirement policy is authoritative. |
+| PM-D08 | If a bound input or its verification changes during an active session, the session is marked stale and must be refreshed or superseded/recreated under an explicit lifecycle command. No silent recalculation. |
+| PM-D09 | Candidate properties are not implicitly reused across Projects. ProjectParticipant-scoped profiles remain isolated by Project. |
+| PM-D10 | RoleTemplateVersion contains professional properties and recommended requirement levels. A Project may override those recommendations in its RequirementVersion; the Project's values are authoritative. |
+| PM-D11 | Publishing authority is defined separately by version type: CandidateProfileVersion is published by the candidate participant or an explicitly authorized delegate; RequirementVersion by the Project Founder or an explicitly authorized project delegate; RoleTemplateVersion by a catalogue author, with publication/approval by the global CLM Admin. |
+| PM-D12 | Completed Matching Sessions are immutable. A subsequent evaluation is a new session explicitly linked as superseding the prior session; the prior outcome and version pins remain intact. |
+| PM-D13 | RoleTemplate is not implicitly linked to `project_roles`. The latter remains the CLM authorization/participation role catalogue; RoleTemplate describes professional matching context. |
+| PM-D14 | RoleTemplate versions use monotonically increasing sequential numbers within each template (1, 2, 3, ...). |
+| PM-D15 | A catalogue author may prepare a RoleTemplate version, but only the global CLM Admin may publish it. |
+
+These decisions close the corresponding product questions. Detailed authorization checks, immutable snapshot contents, stale-session transition rules, and schema constraints must still be specified before persistence changes.
