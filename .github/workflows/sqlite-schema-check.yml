@@ -112,10 +112,61 @@ on:
       - 'docs/CLM_ACL_PERMISSION_COMMAND_AUDIT.md'
       - 'docs/CLM_ACL_COMMAND_MATRIX_MVP.md'
   workflow_dispatch:
+    inputs:
+      run_full_sqlite_regression:
+        description: "Run the complete SQLite / Command Layer / MCP regression suite"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
-  validate:
+  pr-smoke:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned official MCP Python SDK for focused protocol tests
+        run: python -m pip install 'mcp==2.4.0'
+      - name: Validate SQLite DDL and database integrity
+        run: |
+          python3 - <<'PY'
+          import sqlite3
+          from pathlib import Path
+
+          db = sqlite3.connect(":memory:")
+          db.execute("PRAGMA foreign_keys = ON")
+          db.executescript(Path("db/sqlite/schema.sql").read_text(encoding="utf-8"))
+          tables = db.execute("""
+              SELECT name FROM sqlite_master
+              WHERE type='table' AND name NOT LIKE 'sqlite_%'
+          """).fetchall()
+          if len(tables) != 101:
+              raise SystemExit(f"Expected 101 tables, got {len(tables)}")
+          integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+          if integrity != "ok":
+              raise SystemExit(f"integrity_check failed: {integrity}")
+          fk_errors = db.execute("PRAGMA foreign_key_check").fetchall()
+          if fk_errors:
+              raise SystemExit(f"foreign_key_check failed: {fk_errors[:10]}")
+          print(f"DDL_EXECUTION=PASS TABLE_COUNT={len(tables)} INTEGRITY_CHECK={integrity} FOREIGN_KEY_CHECK=PASS")
+          PY
+      - name: Run SQLite Core structural integrity audit
+        run: PYTHONPATH=. python3 -m unittest tests.sqlite_core_integrity_audit -v
+      - name: Run semantic constraint smoke tests
+        run: python3 tests/sqlite_semantic_smoke.py
+      - name: Run core Command Layer contracts
+        run: PYTHONPATH=. python3 -m unittest tests.command_layer_core_test tests.command_layer_repository_contract_test -v
+      - name: Run focused MCP runtime and connection-ownership contracts
+        run: PYTHONPATH=. python3 -m unittest tests.mcp.test_server_pilot_tenancy tests.mcp.test_local_pilot_runtime -v
+
+  full-regression:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_full_sqlite_regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
