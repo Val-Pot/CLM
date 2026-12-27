@@ -21,9 +21,9 @@ The ProjectParticipant is therefore not the same entity as the User. A User can 
 
 **Confirmed domain decisions:**
 - A candidate must be a registered CLM User before being included in Matching. Candidate discovery/matching must not create an anonymous or synthetic User.
-- Within one Project, a User has at most one ProjectParticipant record. That ProjectParticipant may hold multiple roles through multiple role assignments; roles do not create separate participant identities or candidate profiles.
+- Within one Project, a User has at most one ProjectParticipant record, including after leaving and later rejoining. Rejoining reactivates the same ProjectParticipant. That ProjectParticipant may hold multiple roles through multiple role assignments; roles do not create separate participant identities or candidate profiles.
 
-Important schema observation: `project_participants` currently has no UNIQUE(project_id, user_id) constraint. The DDL therefore does not yet enforce the confirmed one-participant-per-user-per-project rule. This is a schema/application enforcement gap, not an unresolved domain question.
+The SQLite schema now enforces this rule with a unique index on `(project_id, user_id)`. The onboarding approval path reactivates a prior `LEFT` participant record instead of inserting a second record. Existing databases must be checked for duplicate pairs before applying the updated canonical schema/index; this source-schema change is not a data migration.
 
 ## 2. Consequences for CandidateProfile ownership
 
@@ -132,7 +132,7 @@ Before creating canonical version tables:
 
 Until these decisions are approved:
 - do not add CandidateProfileVersion, RequirementVersion, or RoleTemplateVersion tables;
-- do not add a uniqueness constraint to `project_participants` until existing data and application/test assumptions have been inspected and a safe enforcement/migration path is specified;
+- do not apply the new unique index to an existing database until duplicate `(project_id, user_id)` pairs have been audited and a safe reconciliation path is specified;
 - do not repurpose project_roles or project_process_profile_versions;
 - do not infer property-to-ContributionInput bindings;
 - do not add ACL permissions;
