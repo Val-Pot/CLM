@@ -198,5 +198,54 @@ class ParticipantMatchingDomainTests(unittest.TestCase):
             )
 
 
+class ParticipantMatchingSQLiteRepositoryTests(unittest.TestCase):
+    def test_session_repository_round_trips_state_and_uses_optimistic_transition(self):
+        import sqlite3
+        from tools.command_layer.sqlite_domain_repositories import SQLiteMatchingSessionRepository
+
+        connection = sqlite3.connect(":memory:")
+        connection.execute("""CREATE TABLE matching_sessions (
+            matching_session_id BLOB PRIMARY KEY, project_id BLOB NOT NULL,
+            requirements_version_id BLOB NOT NULL, candidate_profile_version_id BLOB NOT NULL,
+            role_template_version_id BLOB NOT NULL, status TEXT NOT NULL,
+            blocked_evidence_properties_json TEXT NOT NULL,
+            contractual_decisions_json TEXT NOT NULL, created_by_user_id BLOB NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            completed_at TEXT, cancelled_at TEXT)""")
+
+        class FakeUnitOfWork:
+            active = True
+            def execute(self, sql, parameters=()):
+                return connection.execute(sql, parameters)
+
+        repository = SQLiteMatchingSessionRepository.__new__(SQLiteMatchingSessionRepository)
+        repository._uow = FakeUnitOfWork()
+        record = {
+            "session_id": uid(10), "project_id": uid(2),
+            "requirements_version_id": uid(3), "candidate_profile_version_id": uid(4),
+            "role_template_version_id": uid(5), "status": "BLOCKED_EVIDENCE",
+            "blocked_evidence_properties": ("license",),
+            "contractual_decisions": {"rate": "PROPOSED"},
+            "created_by_user_id": uid(6), "created_at": "2026-12-27T00:00:00.000000Z",
+            "updated_at": "2026-12-27T00:00:00.000000Z",
+        }
+        repository.create_session(record)
+        loaded = repository.get_session(uid(2), uid(10))
+        self.assertEqual(loaded["blocked_evidence_properties"], ("license",))
+        self.assertEqual(loaded["contractual_decisions"], {"rate": "PROPOSED"})
+        self.assertTrue(repository.transition_session(
+            project_id=uid(2), session_id=uid(10), expected_status="BLOCKED_EVIDENCE",
+            new_status="ACTIVE", blocked_evidence_properties=(),
+            contractual_decisions={"rate": "PROPOSED"},
+            updated_at="2026-12-27T00:01:00.000000Z",
+        ))
+        self.assertFalse(repository.transition_session(
+            project_id=uid(2), session_id=uid(10), expected_status="BLOCKED_EVIDENCE",
+            new_status="ACTIVE", updated_at="2026-12-27T00:02:00.000000Z",
+        ))
+        self.assertEqual(repository.get_session(uid(2), uid(10))["status"], "ACTIVE")
+        connection.close()
+
+
 if __name__ == "__main__":
     unittest.main()
