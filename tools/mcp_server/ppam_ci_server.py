@@ -155,7 +155,7 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
     @server.tool(name="ppam.negotiation.propose", description="CI-only PPAM contractual proposal")
     async def negotiation_propose(
         property_id: str,
-        value: float,
+        value: int | float,
         expected_property_revision: int,
         idempotency_key: str,
         ctx: Context,
