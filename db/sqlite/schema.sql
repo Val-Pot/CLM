@@ -1143,8 +1143,7 @@ CREATE TABLE IF NOT EXISTS matching_sessions (
   PRIMARY KEY(matching_session_id),
   UNIQUE(project_id,matching_session_id),
   FOREIGN KEY(project_id) REFERENCES projects(project_id),
-  FOREIGN KEY(project_id,requirements_version_id)
-    REFERENCES project_process_profile_versions(project_id,project_process_profile_version_id),
+  -- requirements_version_id remains an opaque pin until a canonical RequirementVersion entity exists.
   FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
   CHECK((status='COMPLETED' AND completed_at IS NOT NULL AND cancelled_at IS NULL)
      OR (status='CANCELLED' AND cancelled_at IS NOT NULL AND completed_at IS NULL)
