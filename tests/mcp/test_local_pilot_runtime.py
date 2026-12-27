@@ -115,6 +115,7 @@ class LocalPilotMCPClientTests(unittest.IsolatedAsyncioTestCase):
                 "UPDATE projects SET status='PAUSED' WHERE project_id=?",
                 (project_id,),
             )
+            db.commit()
 
         paused = _query_access(
             self.database, actor, project_id, "contract.agreement.summary",
