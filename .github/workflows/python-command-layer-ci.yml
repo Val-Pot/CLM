@@ -2,7 +2,7 @@ name: Python Command Layer CI harness
 
 on:
   push:
-    branches: [pilot-guard, physical/mysql-design, ci/python-command-layer-harness, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource, implementation/labor-compensation-mcp-e2e]
+    branches: [pilot-guard, physical/mysql-design, ci/python-command-layer-harness, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource, implementation/labor-compensation-mcp-e2e, implementation/participant-matching-session]
     paths:
       - 'tools/command_layer/**'
       - 'tests/contribution_review_command_contract_test.py'
@@ -144,6 +144,8 @@ jobs:
         run: python -m unittest discover -s tests/command_layer -p 'test_*.py' -v
       - name: Validate approved labor compensation domain rules
         run: PYTHONPATH=. python -m unittest tests.labor_compensation_domain_test -v
+      - name: Validate participant matching domain and session policy
+        run: PYTHONPATH=. python -m unittest tests.participant_matching_domain_test -v
       - name: Validate participant matching domain and session policy
         run: PYTHONPATH=. python -m unittest tests.participant_matching_domain_test -v
       - name: Validate composed Evidence and Measurement domain lifecycle
