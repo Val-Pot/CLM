@@ -1,6 +1,6 @@
 # Participant Matching — identity and ownership findings
 
-**Status:** design findings and recommendations / NOT APPROVED  
+**Status:** design findings with two confirmed domain decisions; remaining recommendations and findings are NOT APPROVED  
 **Scope:** identity boundary, candidate-profile ownership, project scope, and role-template relationship  
 **Branch:** `implementation/participant-matching-session`  
 **Database target for later implementation:** SQLite only
@@ -19,7 +19,11 @@ The SQLite reference schema currently distinguishes:
 
 The ProjectParticipant is therefore not the same entity as the User. A User can participate in multiple Projects through distinct ProjectParticipant records.
 
-Important schema observation: `project_participants` has no UNIQUE(project_id, user_id) constraint. The schema alone does not establish whether multiple participation records for the same User in one Project are permitted, historical, or prevented by application rules. Do not infer one-to-one cardinality from the current DDL.
+**Confirmed domain decisions:**
+- A candidate must be a registered CLM User before being included in Matching. Candidate discovery/matching must not create an anonymous or synthetic User.
+- Within one Project, a User has at most one ProjectParticipant record. That ProjectParticipant may hold multiple roles through multiple role assignments; roles do not create separate participant identities or candidate profiles.
+
+Important schema observation: `project_participants` currently has no UNIQUE(project_id, user_id) constraint. The DDL therefore does not yet enforce the confirmed one-participant-per-user-per-project rule. This is a schema/application enforcement gap, not an unresolved domain question.
 
 ## 2. Consequences for CandidateProfile ownership
 
@@ -62,11 +66,11 @@ Risks:
 
 ### Recommendation for MVP — not approved
 
-Use **ProjectParticipant as the ownership boundary** for the first CandidateProfileVersion implementation, provided the product requires candidates to be registered project participants before matching.
+Use **ProjectParticipant as the ownership boundary** for the first CandidateProfileVersion implementation. The confirmed registration rule means a candidate must already be a CLM User and must have a ProjectParticipant record in the relevant Project.
 
 The version should carry an immutable reference to the owning ProjectParticipant. The session's project and candidate ownership must be validated together. Do not use a bare User ID as the sole project-scoped candidate identity.
 
-If the product needs pre-invitation or external candidates, choose a Project-owned candidate dossier explicitly before implementation; do not overload ProjectParticipant or create a synthetic User.
+Pre-invitation or external candidates are outside the confirmed Matching model. Do not create a Project-owned external dossier or synthetic User as a workaround.
 
 Defer cross-project profile reuse. It can be added later as an explicit opt-in sharing model rather than being an accidental consequence of global User ownership.
 
@@ -95,7 +99,17 @@ Keep the concepts separate:
 - A future explicit mapping may associate a RoleTemplate with a project role code, but do not assume that a role code itself is a complete matching template.
 - Whether RoleTemplateVersion is global/reusable or Project-owned remains unresolved. A reusable global catalogue is plausible only if its definitions are immutable/versioned and project-specific requirements remain in RequirementVersion.
 
-## 5. Decisions clarified and still open
+## 5. Confirmed decisions and remaining open questions
+
+### Confirmed domain decisions
+
+| Decision | Confirmed rule | Implementation consequence |
+|---|---|---|
+| Candidate registration | Candidate must be a registered CLM User before entering Matching. | Resolve candidate identity through User and project participation through ProjectParticipant; no anonymous/synthetic candidate identity. |
+| Participant cardinality | At most one ProjectParticipant per (Project, User). | Enforce uniqueness for `(project_id, user_id)` after checking existing data and application assumptions. |
+| Multiple roles | One ProjectParticipant may have multiple roles. | Keep role assignments separate; multiple roles do not create multiple participant or candidate-profile records. |
+
+### Remaining design findings and open questions
 
 | Decision | Finding | Recommended direction |
 |---|---|---|
@@ -111,15 +125,14 @@ Other decisions remain open: value types, cardinality, ContributionInput meaning
 
 Before creating canonical version tables:
 
-1. Confirm whether candidates must be registered ProjectParticipants or may be external dossiers.
-2. Confirm whether duplicate ProjectParticipant rows for the same (Project, User) are valid and what their identity semantics are.
-3. Confirm ProjectParticipant ownership and visibility rules for candidate declarations and evidence.
-4. Decide whether RoleTemplateVersion is global or Project-owned and whether it maps to project_roles.
-5. Only then specify composite foreign keys, uniqueness, immutable version lifecycle, and ACL requirements.
+1. Inspect existing data and application/test assumptions before enforcing UNIQUE(project_id, user_id); resolve any existing duplicates without silently deleting or merging participant history.
+2. Confirm ProjectParticipant ownership and visibility rules for candidate declarations and evidence.
+3. Decide whether RoleTemplateVersion is global or Project-owned and whether it maps to project_roles.
+4. Only then specify composite foreign keys, immutable version lifecycle, and ACL requirements.
 
 Until these decisions are approved:
 - do not add CandidateProfileVersion, RequirementVersion, or RoleTemplateVersion tables;
-- do not add a uniqueness constraint to project_participants;
+- do not add a uniqueness constraint to `project_participants` until existing data and application/test assumptions have been inspected and a safe enforcement/migration path is specified;
 - do not repurpose project_roles or project_process_profile_versions;
 - do not infer property-to-ContributionInput bindings;
 - do not add ACL permissions;
