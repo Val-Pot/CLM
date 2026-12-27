@@ -6,7 +6,7 @@ import json
 import os
 
 from mcp import ClientSession
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client.streamable_http import streamable_http_client
 
 
 MCP_URL = os.environ.get("PPAM_MCP_URL", "http://127.0.0.1:8765/mcp")
@@ -34,7 +34,7 @@ def unpack(result):
 
 
 async def connect(token: str):
-    transport = streamablehttp_client(
+    transport = streamable_http_client(
         MCP_URL,
         headers={"Authorization": f"Bearer {token}"},
     )
