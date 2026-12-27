@@ -131,6 +131,7 @@ class EvidenceUploadRuntimeTests(unittest.TestCase):
                 "INSERT INTO evidence VALUES(?,?,?,?)",
                 (b"e" * 16, b"p" * 16, "LOCAL_FS", key),
             )
+            db.commit()
         now[0] += 61
         worker = EvidenceUploadCleanupWorker(
             store=store, coordinator=coordinator,
