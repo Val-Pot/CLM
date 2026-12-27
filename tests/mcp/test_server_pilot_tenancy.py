@@ -1,5 +1,6 @@
 from __future__ import annotations
 import json, secrets, sqlite3, tempfile, time, unittest, uuid
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from tools.command_layer.core import ActorContext, AuthorizationGuard, CommandError
@@ -128,7 +129,7 @@ class MultiFreelancerTenantIsolationTests(unittest.TestCase):
             self.registration.create_project(principal=principal,idempotency_key=key,project_name="Changed")
     def test_project_manager_precedence_applies_when_member_has_multiple_roles(self):
         actor=ActorContext(self.freelancer_a["user_id"])
-        with sqlite3.connect(self.database) as db:
+        with closing(sqlite3.connect(self.database)) as db:
             role_id=uuid.UUID(uuid7_text()).bytes
             db.execute("INSERT INTO project_roles(project_role_id,code,name) VALUES(?,?,?)",(role_id,"PROJECT_MANAGER","Project Manager"))
             participant=self.freelancer_a["project_participant_id"]
