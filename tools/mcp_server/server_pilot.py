@@ -26,7 +26,7 @@ from tools.command_layer.query import QueryAccessFacts
 from tools.command_layer.role_permissions import ApprovedRolePermissionResolver, SQLiteRoleAssignmentReader
 from tools.command_layer.economic_acl import load_economic_acl_manifest
 from tools.command_layer.sqlite_economic_authorization import SQLiteEconomicAuthorizationResolver
-from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWork, SQLiteUnitOfWorkFactory
+from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.mcp_server.auth import VerifiedPrincipal
 from tools.mcp_server.oidc_auth import OIDCConfig, OIDCJWTAccessTokenVerifier
 from tools.mcp_server.pilot_application import build_pilot_mcp_application
@@ -49,28 +49,14 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-class _ClosingSQLiteUnitOfWork(SQLiteUnitOfWork):
-    def __init__(self, connection):
-        super().__init__(connection)
-        self._connection_to_close = connection
-
-    def __exit__(self, exc_type, exc, traceback):
-        try:
-            return super().__exit__(exc_type, exc, traceback)
-        finally:
-            self._connection_to_close.close()
-
-
-class _ClosingUnitOfWorkFactory(SQLiteUnitOfWorkFactory):
-    def __init__(self, path: Path):
-        self.path = path
-
-    def begin(self):
-        connection = sqlite3.connect(self.path, timeout=30)
-        connection.execute("PRAGMA foreign_keys=ON")
-        connection.execute("PRAGMA busy_timeout=30000")
+def _open_uow_connection(path: Path, *, synchronous_full: bool = False):
+    """Open one command-scoped SQLite connection with the pilot's durability settings."""
+    connection = sqlite3.connect(path, timeout=30)
+    connection.execute("PRAGMA foreign_keys=ON")
+    connection.execute("PRAGMA busy_timeout=30000")
+    if synchronous_full:
         connection.execute("PRAGMA synchronous=FULL")
-        return _ClosingSQLiteUnitOfWork(connection)
+    return connection
 
 
 class _SQLiteWriteLockBackend(LockBackend):
@@ -245,7 +231,10 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
         allowed_origins=[],
     )
     reader = SQLiteReadOnlySessionFactory(database_path)
-    uow = _ClosingUnitOfWorkFactory(database_path)
+    uow = SQLiteUnitOfWorkFactory(
+        lambda: _open_uow_connection(database_path, synchronous_full=True),
+        close_connections=True,
+    )
     lock_factory = lambda _uow: _SQLiteWriteLockBackend()
     manifest_path = Path(os.environ.get("CLM_ACL_MANIFEST_PATH", str(ROOT / "config/acl/acl-manifest.v1.json")))
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
