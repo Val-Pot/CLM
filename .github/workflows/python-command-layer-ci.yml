@@ -64,9 +64,34 @@ on:
       - 'docs/DEPLOYMENT_CHECKLIST_RU.md'
       - 'tests/mcp/test_server_pilot_deployment_assets.py'
   workflow_dispatch:
+    inputs:
+      run_full_windows_regression:
+        description: 'Run the complete Windows MCP regression suite (about 30 minutes)'
+        required: true
+        type: boolean
+        default: false
 
 jobs:
-  windows-mcp-tests:
+  windows-mcp-targeted-tests:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install MCP test dependencies
+        run: python -m pip install -r requirements-server-pilot.txt
+      - name: Compile changed MCP sources and tests
+        run: python -m compileall -q tools/mcp_server tools/command_layer tests/mcp
+      - name: Validate SQLite UnitOfWork ownership and pilot runtime on Windows
+        env:
+          PYTHONPATH: .
+        run: python -m unittest tests.mcp.test_server_pilot_tenancy tests.mcp.test_local_pilot_runtime -v
+
+  windows-mcp-full-regression:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_full_windows_regression
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
