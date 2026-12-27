@@ -584,6 +584,67 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
         ))
 
 
+class SQLiteMatchingSessionRepository(_WriteBase):
+    """SQLite persistence for version-pinned Matching Session lifecycle state."""
+
+    def create_session(self, record: Mapping[str, Any]) -> None:
+        self._write(
+            """INSERT INTO matching_sessions
+               (matching_session_id,project_id,requirements_version_id,
+                candidate_profile_version_id,role_template_version_id,status,
+                blocked_evidence_properties_json,contractual_decisions_json,
+                created_by_user_id,created_at,updated_at,completed_at,cancelled_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (record["session_id"], record["project_id"], record["requirements_version_id"],
+             record["candidate_profile_version_id"], record["role_template_version_id"],
+             record["status"], json.dumps(record.get("blocked_evidence_properties", ()),
+                                          separators=(",", ":"), ensure_ascii=False),
+             json.dumps(record.get("contractual_decisions", {}), sort_keys=True,
+                        separators=(",", ":"), ensure_ascii=False),
+             record["created_by_user_id"], record["created_at"], record["updated_at"],
+             record.get("completed_at"), record.get("cancelled_at")),
+        )
+
+    def get_session(self, project_id: bytes, session_id: bytes):
+        row = self._one(
+            """SELECT matching_session_id,project_id,requirements_version_id,
+                      candidate_profile_version_id,role_template_version_id,status,
+                      blocked_evidence_properties_json,contractual_decisions_json,
+                      created_by_user_id,created_at,updated_at,completed_at,cancelled_at
+                 FROM matching_sessions
+                WHERE project_id=? AND matching_session_id=?""",
+            (project_id, session_id),
+        )
+        if row is None:
+            return None
+        return {
+            "session_id": row[0], "project_id": row[1],
+            "requirements_version_id": row[2], "candidate_profile_version_id": row[3],
+            "role_template_version_id": row[4], "status": row[5],
+            "blocked_evidence_properties": tuple(json.loads(row[6])),
+            "contractual_decisions": json.loads(row[7]),
+            "created_by_user_id": row[8], "created_at": row[9], "updated_at": row[10],
+            "completed_at": row[11], "cancelled_at": row[12],
+        }
+
+    def transition_session(
+        self, *, project_id: bytes, session_id: bytes, expected_status: str,
+        new_status: str, blocked_evidence_properties=(), contractual_decisions=None,
+        updated_at: str, completed_at: str | None = None, cancelled_at: str | None = None,
+    ) -> bool:
+        cursor = self._write(
+            """UPDATE matching_sessions
+                  SET status=?,blocked_evidence_properties_json=?,
+                      contractual_decisions_json=?,updated_at=?,completed_at=?,cancelled_at=?
+                WHERE project_id=? AND matching_session_id=? AND status=?""",
+            (new_status,
+             json.dumps(tuple(blocked_evidence_properties), separators=(",", ":"), ensure_ascii=False),
+             json.dumps(contractual_decisions or {}, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+             updated_at, completed_at, cancelled_at, project_id, session_id, expected_status),
+        )
+        return cursor.rowcount == 1
+
+
 class SQLiteEvidenceRepository(_WriteBase, EvidenceRepository):
     def find_registered_storage_object(self, project_id: bytes, storage_provider: str, storage_key: str) -> Any:
         return self._one(
@@ -3049,6 +3110,7 @@ class SQLiteWriteRepositoryBundle:
         self.memberships = SQLiteMembershipRepository(uow)
         self.contribution_inputs = SQLiteContributionInputRepository(uow)
         self.evidence = SQLiteEvidenceRepository(uow)
+        self.matching_sessions = SQLiteMatchingSessionRepository(uow)
         self.measurements = SQLiteMeasurementRepository(uow)
         self.agreements = SQLiteAgreementRepository(uow)
         self.onboarding = SQLiteOnboardingRepository(uow)
@@ -3189,6 +3251,7 @@ class SQLiteReadRepositoryBundle:
         self.memberships = _ReadMembershipRepository(session)
         self.contribution_inputs = SQLiteReadContributionInputRepository(session)
         self.evidence = _ReadEvidenceRepository(session)
+        self.matching_sessions = _ReadMatchingSessionRepository(session)
         self.measurements = _ReadMeasurementRepository(session)
         self.agreements = SQLiteReadAgreementRepository(session)
         self.work = SQLiteReadWorkRepository(session)
@@ -3214,6 +3277,32 @@ class _ReadMembershipRepository(_ReadBase):
     get_active_participant = SQLiteMembershipRepository.get_active_participant
     get_participant = SQLiteMembershipRepository.get_participant
     is_active_member = SQLiteMembershipRepository.is_active_member
+
+
+class _ReadMatchingSessionRepository(_ReadBase):
+    """Read-only Matching Session projection."""
+
+    def get_session(self, project_id: bytes, session_id: bytes):
+        row = self._one(
+            """SELECT matching_session_id,project_id,requirements_version_id,
+                      candidate_profile_version_id,role_template_version_id,status,
+                      blocked_evidence_properties_json,contractual_decisions_json,
+                      created_by_user_id,created_at,updated_at,completed_at,cancelled_at
+                 FROM matching_sessions
+                WHERE project_id=? AND matching_session_id=?""",
+            (project_id, session_id),
+        )
+        if row is None:
+            return None
+        return {
+            "session_id": row[0], "project_id": row[1],
+            "requirements_version_id": row[2], "candidate_profile_version_id": row[3],
+            "role_template_version_id": row[4], "status": row[5],
+            "blocked_evidence_properties": tuple(json.loads(row[6])),
+            "contractual_decisions": json.loads(row[7]),
+            "created_by_user_id": row[8], "created_at": row[9], "updated_at": row[10],
+            "completed_at": row[11], "cancelled_at": row[12],
+        }
 
 
 class _ReadEvidenceRepository(_ReadBase):
