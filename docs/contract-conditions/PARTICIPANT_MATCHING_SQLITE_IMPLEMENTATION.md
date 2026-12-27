@@ -25,7 +25,7 @@ SQLite only. No MySQL DDL or migrations are part of this work.
 
 The current SQLite slice now includes a `matching_sessions` table and repository adapters for create, read and optimistic status transition. Session version pins and origin are immutable; terminal sessions cannot be changed or deleted. `requirements_version_id` is retained as an opaque version pin. It is not constrained to `project_process_profile_versions`: a process profile version and a matching requirement version are different domain concepts, and no canonical `RequirementVersion` entity has been established yet.
 
-This is persistence for the lifecycle envelope, not yet a complete Matching Session application. The current schema has no canonical CandidateProfileVersion or RoleTemplateVersion entity, so those two identifiers are retained as opaque version pins and are not presented as referentially verified. The current ProjectProcessProfile configuration also does not define a canonical property-to-ContributionInput mapping. Consequently, the repository does not infer Evidence verification from a free-standing Evidence row. The eventual adapter must resolve the current ContributionInput-to-profile assignment, its attached Evidence, and the current `verification_records` row (`record_status='CURRENT'`, `result='VERIFIED'`) before constructing `EvidenceState.VERIFIED`.
+This is persistence for the lifecycle envelope, not yet a complete Matching Session application. The current schema has no canonical CandidateProfileVersion or RoleTemplateVersion entity, so those identifiers are retained as opaque version pins and are not presented as referentially verified. Ownership decisions are now confirmed: CandidateProfileVersion is owned by the project-scoped ProjectParticipant; RoleTemplateVersion belongs to a global reusable catalogue with immutable published versions. These decisions do not create the entities or authorize schema changes. The current ProjectProcessProfile configuration also does not define a canonical property-to-ContributionInput mapping. Consequently, the repository does not infer Evidence verification from a free-standing Evidence row. The eventual adapter must resolve the current ContributionInput-to-profile assignment, its attached Evidence, and the current `verification_records` row (`record_status='CURRENT'`, `result='VERIFIED'`) before constructing `EvidenceState.VERIFIED`.
 
 No new ACL permission has been introduced and no command is published by this persistence-only change. Existing Delegation remains the authorization source; end-to-end command integration must use the shared CommandDispatcher and its authorization resolver.
 
@@ -46,7 +46,7 @@ The missing link is the property binding. `ProjectProcessProfileVersion.profile_
 Before the next executable integration slice, the domain contract must define:
 - the versioned requirements document and its property definitions;
 - the versioned candidate profile and the exact property-to-input binding rules;
-- the role template version and how its requirements are composed;
+- the global role-template version's property vocabulary and lifecycle, and how its properties compose with project-owned requirements;
 - whether one property maps to one ContributionInput, multiple inputs, or a typed InputValue;
 - the rules for missing, duplicate, rejected and superseded verification records;
 - the project/participant ownership and authorization scope for reading those facts.
@@ -61,3 +61,12 @@ The separate design proposal is recorded in [PARTICIPANT_MATCHING_VERSIONED_MODE
 ## Identity and ownership findings
 
 Before defining canonical version tables, see [PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md](PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md). It documents the existing User / ProjectParticipant / project_roles boundaries and unresolved candidate ownership choices. The findings are not approved domain contract and authorize no schema or ACL changes.
+
+
+## Confirmed ownership decisions (design only)
+
+- `CandidateProfile` and `CandidateProfileVersion` are owned by the `ProjectParticipant` in the relevant Project. Profiles are not implicitly reused across Projects.
+- `RoleTemplateVersion` belongs to a global reusable catalogue shared across Projects. Published versions are immutable, and each Matching Session pins the exact selected version.
+- `RequirementVersion` remains Project-owned as the current proposal; this ownership has not yet been confirmed.
+
+These decisions settle ownership boundaries only. They do not approve canonical version tables, property types, role-template defaults, publishing permissions, or new ACL codes. SQLite remains the only database target for this workstream.
