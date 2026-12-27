@@ -21,7 +21,7 @@ from tools.command_layer.contribution_input_application import CREATE_OWN
 from tools.command_layer.pilot_guard import PILOT_COMMANDS
 from tools.command_layer.query import QueryAccessFacts
 from tools.command_layer.sqlite_adapters import (
-    SQLiteReadOnlySessionFactory, SQLiteUnitOfWork, SQLiteUnitOfWorkFactory,
+    SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory,
 )
 from tools.mcp_server.local_pilot_auth import LocalPilotTokenVerifier, ISSUER
 from tools.mcp_server.pilot_application import build_pilot_mcp_application
@@ -52,27 +52,12 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-class _ClosingSQLiteUnitOfWork(SQLiteUnitOfWork):
-    def __init__(self, connection):
-        super().__init__(connection)
-        self._connection_to_close = connection
-
-    def __exit__(self, exc_type, exc, traceback):
-        try:
-            return super().__exit__(exc_type, exc, traceback)
-        finally:
-            self._connection_to_close.close()
-
-
-class _ClosingUnitOfWorkFactory(SQLiteUnitOfWorkFactory):
-    def __init__(self, database_path: Path):
-        self.database_path = database_path
-
-    def begin(self):
-        connection = sqlite3.connect(self.database_path, timeout=30)
-        connection.execute("PRAGMA foreign_keys=ON")
-        connection.execute("PRAGMA busy_timeout=30000")
-        return _ClosingSQLiteUnitOfWork(connection)
+def _open_uow_connection(database_path: Path):
+    """Open a fresh command-scoped SQLite connection for the owning Unit of Work."""
+    connection = sqlite3.connect(database_path, timeout=30)
+    connection.execute("PRAGMA foreign_keys=ON")
+    connection.execute("PRAGMA busy_timeout=30000")
+    return connection
 
 
 class _SQLitePilotLockBackend(LockBackend):
@@ -225,7 +210,9 @@ def build_local_pilot_app(database_path: Path, journal_path: Path):
         raise FileNotFoundError(f"Pilot database not found: {database_path}. Run --init first.")
     verifier = LocalPilotTokenVerifier()
     read_factory = SQLiteReadOnlySessionFactory(database_path)
-    uow_factory = _ClosingUnitOfWorkFactory(database_path)
+    uow_factory = SQLiteUnitOfWorkFactory(
+        lambda: _open_uow_connection(database_path), close_connections=True
+    )
     lock_factory = lambda _uow: _SQLitePilotLockBackend()
     authorization = LocalPilotAuthorization(database_path)
 
