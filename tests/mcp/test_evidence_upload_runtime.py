@@ -58,6 +58,7 @@ class EvidenceUploadRuntimeTests(unittest.TestCase):
                 "INSERT INTO evidence VALUES(?,?,?,?)",
                 (b"e" * 16, b"p" * 16, "LOCAL_FS", key),
             )
+            db.commit()
         self.assertTrue(lookup("LOCAL_FS", key))
         self.assertFalse(lookup("OTHER_PROVIDER", key))
 
