@@ -76,6 +76,7 @@ class CandidateProfileSourceBinding:
     contribution_input_id: bytes
     contribution_input_value_id: bytes | None = None
     measurement_record_id: bytes | None = None
+    method_version_id: bytes | None = None
     source_value: object = None
     unit_code: str | None = None
     source_status: str | None = None
@@ -98,10 +99,15 @@ class CandidateProfileSourceBinding:
                 self, "measurement_record_id",
                 _id(self.measurement_record_id, "measurement_record_id"),
             )
+        if self.method_version_id is not None:
+            object.__setattr__(
+                self, "method_version_id", _id(self.method_version_id, "method_version_id")
+            )
 
         if self.source_role == CandidateProfileSourceRole.SUPPORTING_RECORD:
             if (self.contribution_input_value_id is not None
                     or self.measurement_record_id is not None
+                    or self.method_version_id is not None
                     or self.source_value is not None or self.unit_code is not None
                     or self.source_status is not None):
                 raise CommandError(
@@ -111,6 +117,7 @@ class CandidateProfileSourceBinding:
         elif self.source_role == CandidateProfileSourceRole.DECLARATION:
             if (self.contribution_input_value_id is None
                     or self.measurement_record_id is not None
+                    or self.method_version_id is not None
                     or self.source_value is None):
                 raise CommandError(
                     "DOMAIN_INVARIANT",
@@ -120,6 +127,7 @@ class CandidateProfileSourceBinding:
                 raise CommandError("INVALID_REQUEST", "DECLARATION has no lifecycle status pin")
         elif self.source_role == CandidateProfileSourceRole.MEASURED_FACT:
             if (self.measurement_record_id is None
+                    or self.method_version_id is None
                     or self.contribution_input_value_id is not None
                     or self.source_value is None
                     or self.source_status != "CURRENT"):
