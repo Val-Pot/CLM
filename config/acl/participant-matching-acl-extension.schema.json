@@ -227,8 +227,7 @@
         "matching.candidate_source.view",
         "matching.requirement.manage",
         "matching.session.manage",
-        "matching.session.view",
-        "matching.property_definition.manage_project"
+        "matching.session.view"
       ]
     },
     "delegation": {
