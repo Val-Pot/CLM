@@ -743,3 +743,241 @@ class CandidateProfileOwnershipTests(unittest.TestCase):
                 participant_user_id=self.owner, participant_status="ACTIVE",
                 participant_left_at=None, user_status="ACTIVE",
             )
+
+
+class CandidateProfileVersionDomainTests(unittest.TestCase):
+    NOW = "2026-12-28T08:00:00.000000Z"
+    LATER = "2026-12-28T08:01:00.000000Z"
+
+    @staticmethod
+    def uid(number):
+        raw = bytearray(number.to_bytes(16, "big"))
+        raw[6] = (raw[6] & 0x0F) | 0x70
+        raw[8] = (raw[8] & 0x3F) | 0x80
+        return bytes(raw)
+
+    def setUp(self):
+        from tools.command_layer.candidate_profile import (
+            CandidateProfile, CandidateProfileOwnershipStatus,
+        )
+        from tools.command_layer.core import ActorContext
+        self.owner = self.uid(4)
+        self.project = self.uid(2)
+        self.participant = self.uid(3)
+        self.actor = ActorContext(self.owner)
+        self.profile = CandidateProfile(
+            candidate_profile_id=self.uid(1), project_id=self.project,
+            project_participant_id=self.participant, owner_user_id=self.owner,
+            ownership_status=CandidateProfileOwnershipStatus.CONFIRMED,
+            created_by_user_id=self.owner, created_at=self.NOW,
+            ownership_confirmed_by_user_id=self.owner, ownership_confirmed_at=self.LATER,
+        )
+        from tools.command_layer.candidate_profile_version import (
+            CandidateProfileSourceBinding, CandidateProfileSourceRole,
+            CandidateProfileValueProvenance, CandidateProfilePropertySnapshot,
+            publish_candidate_profile_version,
+        )
+        from tools.command_layer.participant_matching import (
+            PropertyValueType, PropertyCardinality, TypedPropertyDefinition,
+        )
+        self.Binding = CandidateProfileSourceBinding
+        self.Role = CandidateProfileSourceRole
+        self.Provenance = CandidateProfileValueProvenance
+        self.Snapshot = CandidateProfilePropertySnapshot
+        self.publish = publish_candidate_profile_version
+        self.ValueType = PropertyValueType
+        self.Cardinality = PropertyCardinality
+        self.Definition = TypedPropertyDefinition
+
+    def publish_args(self, **overrides):
+        args = {
+            "profile": self.profile, "actor": self.actor,
+            "participant_project_id": self.project,
+            "participant_id_fact": self.participant,
+            "participant_user_id": self.owner,
+            "participant_status": "ACTIVE", "participant_left_at": None,
+            "user_status": "ACTIVE",
+            "candidate_profile_version_id": self.uid(20),
+            "version_no": 1, "created_at": self.NOW,
+            "published_at": self.LATER, "properties": (),
+        }
+        args.update(overrides)
+        return args
+
+    def test_owner_publishes_immutable_typed_direct_declaration(self):
+        from tools.command_layer.participant_matching import ValueState
+        definition = self.Definition("remote", self.ValueType.BOOLEAN)
+        prop = self.Snapshot(
+            self.uid(21), definition, ValueState.DECLARED, False,
+            self.Provenance.DIRECT_DECLARATION,
+        )
+        version = self.publish(**self.publish_args(properties=(prop,)))
+        self.assertEqual(version.version_no, 1)
+        self.assertEqual(version.owner_user_id, self.owner)
+        self.assertEqual(version.properties[0].value, False)
+        with self.assertRaises(Exception):
+            version.version_no = 2
+
+    def test_pending_profile_and_non_owner_cannot_publish(self):
+        from dataclasses import replace
+        from tools.command_layer.candidate_profile import CandidateProfileOwnershipStatus
+        from tools.command_layer.core import ActorContext
+        pending = replace(
+            self.profile, ownership_status=CandidateProfileOwnershipStatus.PENDING_CONFIRMATION,
+            ownership_confirmed_by_user_id=None, ownership_confirmed_at=None,
+        )
+        with self.assertRaises(CommandError):
+            self.publish(**self.publish_args(profile=pending))
+        with self.assertRaises(CommandError):
+            self.publish(**self.publish_args(actor=ActorContext(self.uid(99))))
+
+    def test_declaration_binding_pins_exact_input_value_and_normalized_value(self):
+        from tools.command_layer.participant_matching import ValueState
+        definition = self.Definition(
+            "hourly_rate", self.ValueType.DECIMAL, unit_code="MAD/hour"
+        )
+        binding = self.Binding(
+            binding_id=self.uid(30), project_id=self.project,
+            project_participant_id=self.participant,
+            property_definition_version_id=self.uid(31),
+            source_role=self.Role.DECLARATION,
+            contribution_input_id=self.uid(32),
+            contribution_input_value_id=self.uid(33),
+            source_value="120", unit_code="MAD/hour",
+        )
+        prop = self.Snapshot(
+            self.uid(31), definition, ValueState.DECLARED, "120",
+            self.Provenance.CONTRIBUTION_INPUT, (binding,),
+        )
+        version = self.publish(**self.publish_args(properties=(prop,)))
+        self.assertEqual(version.properties[0].source_bindings[0].contribution_input_value_id, self.uid(33))
+        forged = self.Snapshot(
+            self.uid(31), definition, ValueState.DECLARED, "121",
+            self.Provenance.CONTRIBUTION_INPUT, (binding,),
+        )
+        with self.assertRaises(CommandError):
+            self.publish(**self.publish_args(properties=(forged,)))
+
+    def test_measured_fact_requires_exact_current_measurement_and_matching_unit(self):
+        from tools.command_layer.participant_matching import ValueState
+        definition = self.Definition("hours", self.ValueType.DECIMAL, unit_code="HOUR")
+        binding = self.Binding(
+            binding_id=self.uid(40), project_id=self.project,
+            project_participant_id=self.participant,
+            property_definition_version_id=self.uid(41),
+            source_role=self.Role.MEASURED_FACT,
+            contribution_input_id=self.uid(42), measurement_record_id=self.uid(43),
+            source_value="8", unit_code="HOUR", source_status="CURRENT",
+        )
+        prop = self.Snapshot(
+            self.uid(41), definition, ValueState.DECLARED, "8",
+            self.Provenance.CONTRIBUTION_INPUT, (binding,),
+        )
+        self.publish(**self.publish_args(properties=(prop,)))
+        superseded = self.Binding(
+            binding_id=self.uid(44), project_id=self.project,
+            project_participant_id=self.participant,
+            property_definition_version_id=self.uid(41),
+            source_role=self.Role.MEASURED_FACT,
+            contribution_input_id=self.uid(42), measurement_record_id=self.uid(45),
+            source_value="8", unit_code="HOUR", source_status="SUPERSEDED",
+        )
+        with self.assertRaises(CommandError):
+            self.Snapshot(
+                self.uid(41), definition, ValueState.DECLARED, "8",
+                self.Provenance.CONTRIBUTION_INPUT, (superseded,),
+            )
+
+    def test_source_binding_cannot_cross_project_or_participant(self):
+        from tools.command_layer.participant_matching import ValueState
+        definition = self.Definition("years", self.ValueType.INTEGER)
+        binding = self.Binding(
+            binding_id=self.uid(50), project_id=self.project,
+            project_participant_id=self.uid(51),
+            property_definition_version_id=self.uid(52),
+            source_role=self.Role.DECLARATION,
+            contribution_input_id=self.uid(53),
+            contribution_input_value_id=self.uid(54), source_value=10,
+        )
+        prop = self.Snapshot(
+            self.uid(52), definition, ValueState.DECLARED, 10,
+            self.Provenance.CONTRIBUTION_INPUT, (binding,),
+        )
+        with self.assertRaises(CommandError):
+            self.publish(**self.publish_args(properties=(prop,)))
+
+    def test_single_property_rejects_multiple_value_sources(self):
+        from tools.command_layer.participant_matching import ValueState
+        definition = self.Definition("years", self.ValueType.INTEGER)
+        bindings = tuple(self.Binding(
+            binding_id=self.uid(n), project_id=self.project,
+            project_participant_id=self.participant,
+            property_definition_version_id=self.uid(60),
+            source_role=self.Role.DECLARATION,
+            contribution_input_id=self.uid(n + 1),
+            contribution_input_value_id=self.uid(n + 2), source_value=10,
+        ) for n in (61, 64))
+        with self.assertRaises(CommandError):
+            self.Snapshot(
+                self.uid(60), definition, ValueState.DECLARED, 10,
+                self.Provenance.CONTRIBUTION_INPUT, bindings,
+            )
+
+    def test_collection_source_values_are_a_set_and_must_match_snapshot(self):
+        from tools.command_layer.participant_matching import ValueState
+        definition = self.Definition(
+            "languages", self.ValueType.ENUM, self.Cardinality.COLLECTION,
+            enum_values=frozenset({"FR", "EN", "ES"}),
+        )
+        bindings = tuple(self.Binding(
+            binding_id=self.uid(n), project_id=self.project,
+            project_participant_id=self.participant,
+            property_definition_version_id=self.uid(70),
+            source_role=self.Role.DECLARATION,
+            contribution_input_id=self.uid(n + 1),
+            contribution_input_value_id=self.uid(n + 2), source_value=value,
+        ) for n, value in ((71, "FR"), (74, "EN")))
+        prop = self.Snapshot(
+            self.uid(70), definition, ValueState.DECLARED, ("EN", "FR"),
+            self.Provenance.CONTRIBUTION_INPUT, bindings,
+        )
+        version = self.publish(**self.publish_args(properties=(prop,)))
+        self.assertEqual(version.properties[0].value, ("EN", "FR"))
+        duplicate = (bindings[0], self.Binding(
+            binding_id=self.uid(77), project_id=self.project,
+            project_participant_id=self.participant,
+            property_definition_version_id=self.uid(70),
+            source_role=self.Role.DECLARATION,
+            contribution_input_id=self.uid(78),
+            contribution_input_value_id=self.uid(79), source_value="FR",
+        ))
+        with self.assertRaises(CommandError):
+            self.Snapshot(
+                self.uid(70), definition, ValueState.DECLARED, ("FR",),
+                self.Provenance.CONTRIBUTION_INPUT, duplicate,
+            )
+
+    def test_supporting_record_is_provenance_only_and_can_accompany_direct_value(self):
+        from tools.command_layer.participant_matching import ValueState
+        definition = self.Definition("license_class", self.ValueType.STRING)
+        supporting = self.Binding(
+            binding_id=self.uid(80), project_id=self.project,
+            project_participant_id=self.participant,
+            property_definition_version_id=self.uid(81),
+            source_role=self.Role.SUPPORTING_RECORD,
+            contribution_input_id=self.uid(82),
+        )
+        prop = self.Snapshot(
+            self.uid(81), definition, ValueState.DECLARED, "C",
+            self.Provenance.DIRECT_DECLARATION, (supporting,),
+        )
+        self.publish(**self.publish_args(properties=(prop,)))
+        with self.assertRaises(CommandError):
+            self.Binding(
+                binding_id=self.uid(83), project_id=self.project,
+                project_participant_id=self.participant,
+                property_definition_version_id=self.uid(81),
+                source_role=self.Role.SUPPORTING_RECORD,
+                contribution_input_id=self.uid(84), source_value="C",
+            )
+
