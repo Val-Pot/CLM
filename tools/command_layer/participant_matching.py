@@ -6,7 +6,10 @@ project-scoped facts and re-authorize delegated actions at every use.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from enum import Enum
+import re
 from typing import Callable, Iterable, Mapping
 
 try:
@@ -388,10 +391,6 @@ def require_session_authority(
 # Typed property evaluation (PM-D04/PM-D05/PM-D07).
 # This layer is intentionally independent of persistence and ACL. Published
 # aggregate validation must call these constructors before storing a snapshot.
-from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
-import re
-
 
 class PropertyValueType(str, Enum):
     BOOLEAN = "BOOLEAN"
@@ -444,6 +443,8 @@ class TypedPropertyDefinition:
                 raise ValueError("ENUM properties require non-empty enum codes")
         elif self.enum_values:
             raise ValueError("enum_values are valid only for ENUM properties")
+        if self.unit_code is not None and (not isinstance(self.unit_code, str) or not self.unit_code.strip()):
+            raise ValueError("unit_code must be a non-empty string when supplied")
         if self.unit_code is not None and self.value_type not in {
             PropertyValueType.INTEGER, PropertyValueType.DECIMAL
         }:
@@ -472,6 +473,8 @@ class TypedPropertyRequirement:
             raise ValueError("evidence_policy must be an EvidencePolicy")
         if not isinstance(self.accepted_values, tuple):
             raise ValueError("accepted_values must be a tuple")
+        if type(self.negotiable) is not bool:
+            raise ValueError("negotiable must be boolean")
         if self.negotiable and self.level != RequirementLevel.CONTRACTUAL:
             raise ValueError("only CONTRACTUAL requirements may be negotiable")
         _validate_operator_shape(self.definition, self.operator, self.accepted_values)
