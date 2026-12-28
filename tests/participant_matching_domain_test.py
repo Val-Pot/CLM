@@ -520,3 +520,189 @@ class ParticipantMatchingSessionSupersessionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CandidateProfileOwnershipTests(unittest.TestCase):
+    NOW = "2026-12-28T08:00:00.000000Z"
+    LATER = "2026-12-28T08:01:00.000000Z"
+
+    @staticmethod
+    def uid(number):
+        raw = bytearray(number.to_bytes(16, "big"))
+        raw[6] = (raw[6] & 0x0F) | 0x70
+        raw[8] = (raw[8] & 0x3F) | 0x80
+        return bytes(raw)
+
+    def setUp(self):
+        import sqlite3
+        from pathlib import Path
+        from tools.command_layer.candidate_profile import SQLiteCandidateProfileRepository
+        from tools.command_layer.core import ActorContext
+        self.sqlite3 = sqlite3
+        self.ActorContext = ActorContext
+        self.db = sqlite3.connect(":memory:")
+        self.db.execute("PRAGMA foreign_keys=ON")
+        schema = Path(__file__).resolve().parents[1] / "db" / "sqlite" / "schema.sql"
+        self.db.executescript(schema.read_text(encoding="utf-8"))
+        self.project, self.workspace = self.uid(1), self.uid(2)
+        self.owner, self.other = self.uid(3), self.uid(4)
+        self.participant, self.other_participant = self.uid(5), self.uid(6)
+        self.db.executemany(
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+            [(self.owner, self.NOW), (self.other, self.NOW)],
+        )
+        self.db.execute(
+            "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+            (self.workspace, "Workspace", "ACTIVE", self.NOW),
+        )
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (self.project, self.workspace, "Project", "ACTIVE", self.NOW),
+        )
+        self.db.executemany(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            [(self.participant,self.project,self.owner,self.NOW),
+             (self.other_participant,self.project,self.other,self.NOW)],
+        )
+        self.db.commit()
+        class Uow:
+            active = True
+            def __init__(inner, connection): inner.connection = connection
+            def execute(inner, sql, parameters=()): return inner.connection.execute(sql, parameters)
+        self.repo = SQLiteCandidateProfileRepository(Uow(self.db))
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_owner_creates_pending_profile_then_explicitly_confirms_it(self):
+        profile_id = self.uid(10)
+        pending = self.repo.create_profile(
+            actor=self.ActorContext(self.owner), project_id=self.project,
+            project_participant_id=self.participant,
+            candidate_profile_id=profile_id, created_at=self.NOW,
+        )
+        self.assertEqual(pending.ownership_status.value, "PENDING_CONFIRMATION")
+        confirmed = self.repo.confirm_ownership(
+            actor=self.ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=profile_id, ownership_confirmation_id=self.uid(11),
+            confirmed_at=self.LATER,
+        )
+        self.assertEqual(confirmed.ownership_status.value, "CONFIRMED")
+        self.assertEqual(confirmed.ownership_confirmed_by_user_id, self.owner)
+        self.assertEqual(self.repo.get_profile(project_id=self.project,
+                                               candidate_profile_id=profile_id), confirmed)
+        self.assertEqual(self.db.execute(
+            """SELECT owner_user_id,confirmed_by_user_id,confirmation_method
+                 FROM candidate_profile_ownership_confirmations WHERE candidate_profile_id=?""",
+            (profile_id,),
+        ).fetchone(), (self.owner,self.owner,"AUTHENTICATED_ACCOUNT_MATCH"))
+
+    def test_other_user_cannot_create_or_confirm_another_participants_profile(self):
+        with self.assertRaises(CommandError) as denied_create:
+            self.repo.create_profile(
+                actor=self.ActorContext(self.other), project_id=self.project,
+                project_participant_id=self.participant,
+                candidate_profile_id=self.uid(12), created_at=self.NOW,
+            )
+        self.assertEqual(denied_create.exception.code, "FORBIDDEN")
+        pending = self.repo.create_profile(
+            actor=self.ActorContext(self.owner), project_id=self.project,
+            project_participant_id=self.participant,
+            candidate_profile_id=self.uid(13), created_at=self.NOW,
+        )
+        with self.assertRaises(CommandError) as denied_confirm:
+            self.repo.confirm_ownership(
+                actor=self.ActorContext(self.other), project_id=self.project,
+                candidate_profile_id=pending.candidate_profile_id,
+                ownership_confirmation_id=self.uid(14), confirmed_at=self.LATER,
+            )
+        self.assertEqual(denied_confirm.exception.code, "FORBIDDEN")
+        self.assertEqual(self.repo.get_profile(project_id=self.project,
+            candidate_profile_id=pending.candidate_profile_id).ownership_status.value,
+            "PENDING_CONFIRMATION")
+        self.assertEqual(self.db.execute(
+            "SELECT count(*) FROM candidate_profile_ownership_confirmations"
+        ).fetchone()[0], 0)
+
+    def test_inactive_participant_cannot_confirm_ownership(self):
+        pending = self.repo.create_profile(
+            actor=self.ActorContext(self.owner), project_id=self.project,
+            project_participant_id=self.participant,
+            candidate_profile_id=self.uid(15), created_at=self.NOW,
+        )
+        self.db.execute(
+            "UPDATE project_participants SET status='LEFT',left_at=? WHERE project_participant_id=?",
+            (self.LATER,self.participant),
+        )
+        with self.assertRaises(CommandError) as denied:
+            self.repo.confirm_ownership(
+                actor=self.ActorContext(self.owner), project_id=self.project,
+                candidate_profile_id=pending.candidate_profile_id,
+                ownership_confirmation_id=self.uid(16), confirmed_at=self.LATER,
+            )
+        self.assertEqual(denied.exception.code, "FORBIDDEN")
+        self.assertEqual(self.db.execute(
+            "SELECT ownership_status FROM candidate_profiles WHERE candidate_profile_id=?",
+            (pending.candidate_profile_id,),
+        ).fetchone()[0], "PENDING_CONFIRMATION")
+
+    def test_duplicate_profile_per_project_participant_is_rejected(self):
+        self.repo.create_profile(
+            actor=self.ActorContext(self.owner), project_id=self.project,
+            project_participant_id=self.participant,
+            candidate_profile_id=self.uid(17), created_at=self.NOW,
+        )
+        with self.assertRaises(CommandError) as duplicate:
+            self.repo.create_profile(
+                actor=self.ActorContext(self.owner), project_id=self.project,
+                project_participant_id=self.participant,
+                candidate_profile_id=self.uid(18), created_at=self.NOW,
+            )
+        self.assertEqual(duplicate.exception.code, "STATE_CONFLICT")
+
+    def test_database_rejects_forged_confirmation_and_owner_reassignment(self):
+        pending = self.repo.create_profile(
+            actor=self.ActorContext(self.owner), project_id=self.project,
+            project_participant_id=self.participant,
+            candidate_profile_id=self.uid(19), created_at=self.NOW,
+        )
+        with self.assertRaises(self.sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO candidate_profile_ownership_confirmations
+                   (ownership_confirmation_id,project_id,candidate_profile_id,
+                    project_participant_id,owner_user_id,confirmed_by_user_id,
+                    confirmation_method,confirmed_at) VALUES(?,?,?,?,?,?,?,?)""",
+                (self.uid(20),self.project,pending.candidate_profile_id,self.participant,
+                 self.owner,self.other,"AUTHENTICATED_ACCOUNT_MATCH",self.LATER),
+            )
+        with self.assertRaises(self.sqlite3.IntegrityError):
+            self.db.execute(
+                "UPDATE candidate_profiles SET owner_user_id=? WHERE candidate_profile_id=?",
+                (self.other,pending.candidate_profile_id),
+            )
+
+    def test_confirmation_is_one_time_and_append_only(self):
+        pending = self.repo.create_profile(
+            actor=self.ActorContext(self.owner), project_id=self.project,
+            project_participant_id=self.participant,
+            candidate_profile_id=self.uid(21), created_at=self.NOW,
+        )
+        self.repo.confirm_ownership(
+            actor=self.ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=pending.candidate_profile_id,
+            ownership_confirmation_id=self.uid(22), confirmed_at=self.LATER,
+        )
+        with self.assertRaises(CommandError) as repeated:
+            self.repo.confirm_ownership(
+                actor=self.ActorContext(self.owner), project_id=self.project,
+                candidate_profile_id=pending.candidate_profile_id,
+                ownership_confirmation_id=self.uid(23), confirmed_at=self.LATER,
+            )
+        self.assertEqual(repeated.exception.code, "STATE_CONFLICT")
+        with self.assertRaises(self.sqlite3.IntegrityError):
+            self.db.execute(
+                "DELETE FROM candidate_profile_ownership_confirmations WHERE candidate_profile_id=?",
+                (pending.candidate_profile_id,),
+            )

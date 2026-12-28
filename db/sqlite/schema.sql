@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS project_participants (
   left_at TEXT CHECK (left_at IS NULL OR (length(left_at)=27 AND left_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(left_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(left_at,1,19))=substr(left_at,1,19))),
   PRIMARY KEY (project_participant_id),
   UNIQUE (project_id, project_participant_id),
+  UNIQUE (project_id, project_participant_id, user_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (user_id) REFERENCES users (user_id)
 );
@@ -1175,6 +1176,136 @@ BEGIN
   SELECT RAISE(ABORT, 'Matching Session history cannot be deleted');
 END;
 
+
+
+-- CandidateProfile ownership is project-participant scoped. A profile is inert
+-- until the authenticated account mapped to the participant explicitly confirms it.
+CREATE TABLE IF NOT EXISTS candidate_profiles (
+  candidate_profile_id BLOB NOT NULL CHECK(typeof(candidate_profile_id)='blob' AND length(candidate_profile_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  owner_user_id BLOB NOT NULL CHECK(typeof(owner_user_id)='blob' AND length(owner_user_id)=16),
+  ownership_status TEXT COLLATE BINARY NOT NULL CHECK(ownership_status IN ('PENDING_CONFIRMATION','CONFIRMED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  ownership_confirmed_by_user_id BLOB CHECK(ownership_confirmed_by_user_id IS NULL OR (typeof(ownership_confirmed_by_user_id)='blob' AND length(ownership_confirmed_by_user_id)=16)),
+  ownership_confirmed_at TEXT CHECK(ownership_confirmed_at IS NULL OR (length(ownership_confirmed_at)=27 AND ownership_confirmed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  PRIMARY KEY(candidate_profile_id),
+  UNIQUE(project_id,project_participant_id),
+  UNIQUE(project_id,candidate_profile_id),
+  UNIQUE(project_id,candidate_profile_id,project_participant_id,owner_user_id),
+  FOREIGN KEY(project_id,project_participant_id,owner_user_id)
+    REFERENCES project_participants(project_id,project_participant_id,user_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(ownership_confirmed_by_user_id) REFERENCES users(user_id),
+  CHECK(created_by_user_id=owner_user_id),
+  CHECK((ownership_status='PENDING_CONFIRMATION'
+         AND ownership_confirmed_by_user_id IS NULL AND ownership_confirmed_at IS NULL)
+     OR (ownership_status='CONFIRMED'
+         AND ownership_confirmed_by_user_id=owner_user_id AND ownership_confirmed_at IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS candidate_profile_ownership_confirmations (
+  ownership_confirmation_id BLOB NOT NULL CHECK(typeof(ownership_confirmation_id)='blob' AND length(ownership_confirmation_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  candidate_profile_id BLOB NOT NULL CHECK(typeof(candidate_profile_id)='blob' AND length(candidate_profile_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  owner_user_id BLOB NOT NULL CHECK(typeof(owner_user_id)='blob' AND length(owner_user_id)=16),
+  confirmed_by_user_id BLOB NOT NULL CHECK(typeof(confirmed_by_user_id)='blob' AND length(confirmed_by_user_id)=16),
+  confirmation_method TEXT COLLATE BINARY NOT NULL CHECK(confirmation_method='AUTHENTICATED_ACCOUNT_MATCH'),
+  confirmed_at TEXT NOT NULL CHECK(length(confirmed_at)=27 AND confirmed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  PRIMARY KEY(ownership_confirmation_id),
+  UNIQUE(candidate_profile_id),
+  FOREIGN KEY(project_id,candidate_profile_id,project_participant_id,owner_user_id)
+    REFERENCES candidate_profiles(project_id,candidate_profile_id,project_participant_id,owner_user_id),
+  FOREIGN KEY(project_id,project_participant_id,owner_user_id)
+    REFERENCES project_participants(project_id,project_participant_id,user_id),
+  FOREIGN KEY(confirmed_by_user_id) REFERENCES users(user_id),
+  CHECK(confirmed_by_user_id=owner_user_id)
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_insert_pending_owner_only
+BEFORE INSERT ON candidate_profiles
+WHEN NEW.ownership_status<>'PENDING_CONFIRMATION'
+  OR NEW.created_by_user_id<>NEW.owner_user_id
+  OR NOT EXISTS (
+    SELECT 1 FROM project_participants pp JOIN users u ON u.user_id=pp.user_id
+     WHERE pp.project_id=NEW.project_id
+       AND pp.project_participant_id=NEW.project_participant_id
+       AND pp.user_id=NEW.owner_user_id
+       AND pp.status='ACTIVE' AND pp.left_at IS NULL AND u.status='ACTIVE'
+  )
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile must be created by its active participant owner');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_identity_immutable
+BEFORE UPDATE OF candidate_profile_id,project_id,project_participant_id,owner_user_id,
+                 created_by_user_id,created_at
+ON candidate_profiles
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile identity and ownership anchor are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_ownership_transition
+BEFORE UPDATE ON candidate_profiles
+WHEN NOT (
+  OLD.ownership_status='PENDING_CONFIRMATION'
+  AND NEW.ownership_status='CONFIRMED'
+  AND NEW.ownership_confirmed_by_user_id=OLD.owner_user_id
+  AND NEW.ownership_confirmed_at IS NOT NULL
+  AND EXISTS (
+    SELECT 1 FROM candidate_profile_ownership_confirmations c
+     WHERE c.project_id=OLD.project_id
+       AND c.candidate_profile_id=OLD.candidate_profile_id
+       AND c.project_participant_id=OLD.project_participant_id
+       AND c.owner_user_id=OLD.owner_user_id
+       AND c.confirmed_by_user_id=OLD.owner_user_id
+       AND c.confirmed_at=NEW.ownership_confirmed_at
+  )
+)
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile ownership can only be confirmed once by its owner');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_no_delete
+BEFORE DELETE ON candidate_profiles
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile ownership history cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_confirmation_insert_guard
+BEFORE INSERT ON candidate_profile_ownership_confirmations
+WHEN NEW.confirmed_by_user_id<>NEW.owner_user_id
+  OR NOT EXISTS (
+    SELECT 1 FROM candidate_profiles cp
+      JOIN project_participants pp
+        ON pp.project_id=cp.project_id
+       AND pp.project_participant_id=cp.project_participant_id
+       AND pp.user_id=cp.owner_user_id
+      JOIN users u ON u.user_id=pp.user_id
+     WHERE cp.project_id=NEW.project_id
+       AND cp.candidate_profile_id=NEW.candidate_profile_id
+       AND cp.project_participant_id=NEW.project_participant_id
+       AND cp.owner_user_id=NEW.owner_user_id
+       AND cp.ownership_status='PENDING_CONFIRMATION'
+       AND pp.status='ACTIVE' AND pp.left_at IS NULL AND u.status='ACTIVE'
+  )
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile ownership confirmation does not match an active owner');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_confirmation_no_update
+BEFORE UPDATE ON candidate_profile_ownership_confirmations
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile ownership confirmation is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_confirmation_no_delete
+BEFORE DELETE ON candidate_profile_ownership_confirmations
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile ownership confirmation history cannot be deleted');
+END;
 
 CREATE TABLE IF NOT EXISTS contribution_input_profile_assignments (
   contribution_input_profile_assignment_id BLOB NOT NULL CHECK (contribution_input_profile_assignment_id IS NULL OR (typeof(contribution_input_profile_assignment_id)='blob' AND length(contribution_input_profile_assignment_id)=16)),
