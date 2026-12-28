@@ -196,4 +196,33 @@ The next required decision is to establish who operates platform-principal assig
 4. where the interface is deployed and how its credentials/identity are rotated and revoked.
 
 The accepted architecture still permits this control plane to share existing infrastructure and a physical database. Once the four points above are grounded in an actual deployment decision, implement and test the provider adapter. Until then, keep Matching grants inert and runtime commands disabled.
+## 12. Consolidated blocker decisions and implementation boundary
 
+The product authority rules are already approved in PM-D01–PM-D15 and represented by the candidate ACL package. They are not separate open questions to be raised serially. The implementation baseline is consolidated as follows:
+
+1. **Platform principals:** CLM_CATALOG_AUTHOR and CLM_ADMIN are distinct, registered CLM Users assigned only by the trusted platform provisioning authority. Neither is a ProjectRole, WorkspaceRole, nor PLATFORM_OPERATOR. Every assignment is time-bounded/revocable, attributed to a different registered User, and checked on every use.
+2. **Global catalogue:** CLM_CATALOG_AUTHOR prepares global RoleTemplate and PropertyDefinition drafts; a different User holding CLM_ADMIN publishes. Separation of duties applies even when one User holds both principals.
+3. **Project authority:** Founder has the baseline RequirementVersion, Matching Session, and project PropertyDefinition authority. Project Manager receives only the five operational/read permissions already listed in the candidate extension; it does not inherit Founder catalogue authority. Reviewer receives only explicit selection/session/source read grants.
+4. **Candidate ownership:** CandidateProfile authority follows the exact owning ProjectParticipant, not Project role membership. Own-profile reads and writes must re-read active membership and confirmed owner identity.
+5. **Delegation:** CandidateProfile delegation is restricted to one exact PROJECT_PARTICIPANT object and cannot be self-delegated, widened, or subdelegated. It remains non-executable until CandidateProfileVersion persistence, owner revalidation, and positive/negative unauthorized-access tests are complete. Project property-definition delegation is whole-Project scope and separately authorized; it never grants CandidateProfile access.
+6. **Read visibility:** no project-wide candidate directory is introduced. Selection reads are limited to candidates in an authorized Matching Session; source reads are limited to exact immutable bindings used by that session.
+7. **Platform provider protocol:** HTTPS REST over mTLS is selected. The read-only endpoint is GET /v1/platform-users/{user_id}/snapshot; the client adapter is implemented in tools/command_layer/platform_identity_http.py. The application certificate has snapshot-read capability only. Assignment writes belong to the external control plane.
+8. **Bootstrap and operations:** the first CLM_ADMIN is assigned through a one-time out-of-band deployment bootstrap credential, with a registered active User actor distinct from the target; the event is audited and the credential is consumed/revoked. Normal assignment/revocation requires an authenticated active CLM_ADMIN. OIDC scopes do not themselves grant platform authority.
+9. **Storage and trust:** platform assignments are not stored in project SQLite. The control plane may share hosting infrastructure but is a separate authority boundary. The application receives only a read-only mTLS identity; keys and bootstrap credentials are held by deployment secret management and rotated/revoked there.
+
+These decisions close the previously listed product/architecture questions without activating grants. The candidate extension remains inert until canonical manifest/resolver integration and the full command-level positive/negative test suite are complete. The external control-plane server, authoritative assignment store, bootstrap credential, and certificates are deployment-owned dependencies; they are not represented as existing repository components.
+
+### Final implementation block
+
+The remaining work is one integrated engineering block, not a sequence of new product questions:
+
+- persist RoleTemplate/RoleTemplateVersion and RequirementSet/RequirementVersion;
+- persist CandidateProfileVersion, typed property snapshots, and exact source bindings with atomic publication/version allocation;
+- replace opaque MatchingSession pins with same-project/same-participant composite references, immutable evaluation snapshots, append-only lifecycle events, STALE transitions, and one-successor enforcement;
+- connect Evidence and current VerificationRecord reads to exact bindings;
+- invalidate active sessions atomically in the same transaction as source changes;
+- integrate all Matching commands through the shared CommandDispatcher and canonical authorization resolver;
+- integrate PLATFORM scope and the two platform principals without role inheritance; keep CandidateProfile Delegation disabled until its ownership/security gate passes;
+- run complete SQLite schema, domain, ACL, concurrency, source-invalidation, dispatcher, and end-to-end tests.
+
+No MySQL artifacts, no main changes, and no merge are part of this block. PR #98 remains Draft until the complete block passes.
