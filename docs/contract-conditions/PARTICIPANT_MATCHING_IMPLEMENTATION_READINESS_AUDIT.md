@@ -174,3 +174,26 @@ The physical deployment boundary is not an open decision: the accepted architect
 The remaining implementation gate is repository-grounded: identify an existing administrative assignment interface and a workload/service identity mechanism that can authenticate the provider adapter with read-only snapshot access. The current repository review has not established either integration point. Do not invent an API, deployment credential, or local SQLite substitute. If no suitable control-plane interface exists, define the minimal administrative provisioning interface and its operational owner before implementing the adapter.
 
 Once those concrete integration points are established, implement the production provider adapter and its contract/integration tests. The candidate ACL extension remains inert; no grants, canonical ACL changes, runtime commands, or schema changes are activated by this document.
+
+## 11. Repository evidence: trusted control-plane integration is not present
+
+A review of the existing server-pilot deployment and identity composition establishes the following:
+
+- `docker-compose.server-pilot.yml` injects the application OIDC settings through `.env`, forces `CLM_PILOT_LOCAL_AUTH=0`, and exposes the MCP application only on the internal Docker network. It defines no administrative control-plane URL, workload identity, or service credential for platform-assignment reads.
+- `.env.server-pilot.example` contains only the public API's OIDC issuer, audience, JWKS URL, algorithm, and timeout settings, plus domain/ACME configuration. These settings authenticate external API users; they do not authenticate a backend provider to an administrative control plane.
+- `tools/mcp_server/oidc_auth.py` verifies user access tokens and extracts the external issuer/subject and scopes. `tools/mcp_server/sqlite_identity.py` resolves that external identity to a registered CLM User through a read-only project-database mapping. Neither component provisions platform principals or establishes a workload identity.
+- `tools/mcp_server/server_pilot.py` composes the OIDC verifier, SQLite external-identity resolver, project-role/economic ACL resolvers, and pilot application. It does not instantiate or inject a `PlatformIdentityProvider`.
+- `docs/CLM_SQLITE_MULTI_TENANT_AGENT_SERVER_PILOT.md` explicitly excludes IdP administration and a platform Admin console from the pilot.
+
+**Finding:** the repository contains a working pattern for authenticating external human/API clients, but no evidenced administrative assignment API, platform Admin console, or service-to-service identity path for a production `PlatformIdentityProvider`. The existing OIDC user-token flow and project-local identity mapping are not substitutes.
+
+**Implementation status: BLOCKED ON CONTROL-PLANE PRODUCT/OPERATIONS DECISION.** Do not implement a production adapter against guessed endpoints, reuse a user access token as a service credential, or add platform assignments to project SQLite.
+
+The next required decision is to establish who operates platform-principal assignment and which trusted runtime boundary owns it. That decision must specify:
+1. the administrative actor and approval/audit process for assigning and revoking `CLM_ADMIN` and `CLM_CATALOG_AUTHOR`;
+2. the authoritative control-plane interface that returns the current snapshot for one registered CLM User;
+3. the workload identity used by the application adapter, with read-only snapshot access and no assignment-write permission;
+4. where the interface is deployed and how its credentials/identity are rotated and revoked.
+
+The accepted architecture still permits this control plane to share existing infrastructure and a physical database. Once the four points above are grounded in an actual deployment decision, implement and test the provider adapter. Until then, keep Matching grants inert and runtime commands disabled.
+
