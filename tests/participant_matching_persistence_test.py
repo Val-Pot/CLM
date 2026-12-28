@@ -306,7 +306,7 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
                    (candidate_profile_source_binding_id,project_id,candidate_profile_version_id,
                     project_participant_id,property_definition_version_id,source_role,
                     contribution_input_id,contribution_input_value_id,created_by_user_id,created_at)
-                   VALUES(?,?,?,?,?,'DECLARATION',?,?,?,?,?)""",
+                   VALUES(?,?,?,?,?,'DECLARATION',?,?,?,?)""",
                 (uid(77), self.project, candidate_version_id, self.participant,
                  property_version_id, self.input_id, input_value_id, self.owner, NOW),
             )
