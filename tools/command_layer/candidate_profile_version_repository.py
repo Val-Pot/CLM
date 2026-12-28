@@ -156,18 +156,19 @@ class SQLiteCandidateProfileVersionRepository:
             raise CommandError("STATE_CONFLICT", "CandidateProfileVersion already exists or owner is no longer active") from exc
         return version_id
 
-    def _definition(self, property_version_id, project_id):
+    def _definition(self, property_version_id, project_id, *, require_active=False):
         row = self._one(
             """SELECT pd.scope,pd.owner_project_id,pd.property_code,pv.value_type,pv.cardinality,
                       pv.unit_code,pv.enum_values_json,pv.allow_empty_collection,
                       pv.candidate_declaration_allowed,pv.input_value_allowed,
-                      pv.display_name,pv.description,pv.semantic_meaning
+                      pv.display_name,pv.description,pv.semantic_meaning,pd.lifecycle_status
                  FROM property_definition_versions pv
                  JOIN property_definitions pd ON pd.property_definition_id=pv.property_definition_id
                 WHERE pv.property_definition_version_id=? AND pv.status='PUBLISHED'""",
             (property_version_id,),
         )
-        if row is None or not (row[0] == "GLOBAL" or (row[0] == "PROJECT" and row[1] == project_id)):
+        if (row is None or (require_active and row[13] != "ACTIVE")
+                or not (row[0] == "GLOBAL" or (row[0] == "PROJECT" and row[1] == project_id))):
             raise CommandError("FORBIDDEN", "property definition is not published and visible in this project")
         try:
             definition = TypedPropertyDefinition(
@@ -270,7 +271,7 @@ class SQLiteCandidateProfileVersionRepository:
             raise CommandError("STATE_CONFLICT", "published CandidateProfileVersion is immutable")
         if not isinstance(snapshot, CandidateProfilePropertySnapshot):
             raise CommandError("INVALID_REQUEST", "CandidateProfilePropertySnapshot is required")
-        definition = self._definition(snapshot.property_definition_version_id, profile.project_id)
+        definition = self._definition(snapshot.property_definition_version_id, profile.project_id, require_active=True)
         if snapshot.definition != definition:
             raise CommandError("DOMAIN_INVARIANT", "snapshot definition differs from the pinned published definition")
         if snapshot.provenance == CandidateProfileValueProvenance.DIRECT_DECLARATION and not definition.candidate_declaration_allowed:
@@ -355,7 +356,7 @@ class SQLiteCandidateProfileVersionRepository:
         )
         for value_row in value_rows:
             definition_id = value_row[0]
-            definition = self._definition(definition_id, profile.project_id)
+            definition = self._definition(definition_id, profile.project_id, require_active=True)
             binding_rows = self._all(
                 """SELECT b.candidate_profile_source_binding_id,b.project_id,b.project_participant_id,
                           b.property_definition_version_id,b.source_role,b.contribution_input_id,
