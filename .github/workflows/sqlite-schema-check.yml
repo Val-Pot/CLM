@@ -6,7 +6,7 @@ name: SQLite schema validation
 
 on:
   push:
-    branches: [main, physical/mysql-design, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource, implementation/labor-compensation-mcp-e2e]
+    branches: [main, physical/mysql-design, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource, implementation/labor-compensation-mcp-e2e, implementation/participant-matching-session]
     paths:
       - 'db/sqlite/schema.sql'
       - 'tests/sqlite_semantic_smoke.py'
@@ -81,6 +81,7 @@ on:
   pull_request:
     paths:
       - 'tests/sqlite_core_integrity_audit.py'
+      - 'tests/sqlite_review_closure_relational_smoke.py'
       - 'tests/sqlite_review_closure_relational_smoke.py'
       - 'docs/SQLITE_CORE_INTEGRITY_AUDIT.md'
       - 'db/sqlite/schema.sql'
