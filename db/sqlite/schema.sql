@@ -3922,6 +3922,7 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_verification_insert
 AFTER INSERT ON verification_records
+WHEN NEW.record_status='CURRENT'
 BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='VERIFICATION_RECORD',
@@ -3940,6 +3941,7 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_verification_update
 AFTER UPDATE ON verification_records
+WHEN NEW.record_status='CURRENT' OR OLD.record_status='CURRENT'
 BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='VERIFICATION_RECORD',
@@ -3958,6 +3960,7 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_verification_delete
 AFTER DELETE ON verification_records
+WHEN OLD.record_status='CURRENT'
 BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='VERIFICATION_RECORD',
