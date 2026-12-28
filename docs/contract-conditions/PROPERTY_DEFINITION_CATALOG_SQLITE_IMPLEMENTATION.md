@@ -22,8 +22,8 @@ Project delegation uses the exact permission matching.property_definition.manage
 - property_definition_versions stores display name, description, semantic meaning, and typed immutable semantic snapshots. DRAFT rows are editable only by their creator while current authority remains valid. PUBLISHED rows receive the next sequential version number and are immutable and undeletable.
 - Published global versions require distinct author and publisher. Both domain validation and SQLite trigger enforce this separation.
 - Property code, scope, and owner are immutable. Retirement is one-way ACTIVE → RETIRED; no new versions may be added after retirement.
-- ENUM values are stored as canonical sorted JSON arrays. Other types have an empty enum array. Type, cardinality, unit, empty-collection policy, candidate declaration permission, and ContributionInput source permission are explicit columns.
-- Reads through get_version return published versions only. Draft reads require the original author and current authorization.
+- ENUM values are stored as canonical sorted JSON arrays and SQLite rejects empty, duplicate, or non-text ENUM codes. Other types have an empty enum array. Type, cardinality, unit, empty-collection policy, candidate declaration permission, and ContributionInput source permission are explicit columns. Display name, description, and semantic meaning are versioned metadata. MVP string comparison is exact; no implicit normalization is performed.
+- Reads through get_version return published versions only. Draft reads require the original author and current authorization. Project operations require an active Project.
 
 ## Authorization integration boundary
 
