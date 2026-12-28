@@ -818,6 +818,37 @@ class CandidateProfileVersionDomainTests(unittest.TestCase):
         with self.assertRaises(Exception):
             version.version_no = 2
 
+    def test_pinned_property_definition_controls_allowed_value_sources(self):
+        from tools.command_layer.participant_matching import ValueState
+        direct_definition = self.Definition(
+            "private_note", self.ValueType.STRING, candidate_declaration_allowed=False
+        )
+        with self.assertRaises(CommandError):
+            self.Snapshot(
+                self.uid(22), direct_definition, ValueState.DECLARED, "text",
+                self.Provenance.DIRECT_DECLARATION,
+            )
+        input_definition = self.Definition(
+            "input_fact", self.ValueType.INTEGER, input_value_allowed=False
+        )
+        binding = self.Binding(
+            binding_id=self.uid(23), project_id=self.project,
+            project_participant_id=self.participant,
+            property_definition_version_id=self.uid(24),
+            source_role=self.Role.DECLARATION,
+            contribution_input_id=self.uid(25),
+            contribution_input_value_id=self.uid(26), source_value=5,
+        )
+        with self.assertRaises(CommandError):
+            self.Snapshot(
+                self.uid(24), input_definition, ValueState.DECLARED, 5,
+                self.Provenance.CONTRIBUTION_INPUT, (binding,),
+            )
+
+    def test_version_cannot_predate_confirmed_profile_ownership(self):
+        with self.assertRaises(CommandError):
+            self.publish(**self.publish_args(created_at="2026-12-28T07:59:00.000000Z"))
+
     def test_pending_profile_and_non_owner_cannot_publish(self):
         from dataclasses import replace
         from tools.command_layer.candidate_profile import CandidateProfileOwnershipStatus
