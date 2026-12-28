@@ -23,9 +23,9 @@ def migration_statements(schema: str) -> dict[str, str]:
     found: dict[str, str] = {}
     for name in TRIGGERS:
         match = re.search(
-            rf"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+{re.escape(name)}\b.*?\bEND\s*;",
+            rf"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+{re.escape(name)}\b.*?^\s*END\s*;",
             schema,
-            re.IGNORECASE | re.DOTALL,
+            re.IGNORECASE | re.DOTALL | re.MULTILINE,
         )
         if match is None:
             raise RuntimeError(f"Current schema does not define required trigger {name}")
