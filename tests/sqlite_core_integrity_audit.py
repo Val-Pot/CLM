@@ -55,6 +55,8 @@ class SQLiteCoreIntegrityAuditTests(unittest.TestCase):
         self.assertIn("projects", self.tables)
         self.assertIn("project_participants", self.tables)
         self.assertIn("compensation_scope_participant_shares", self.tables)
+        self.assertIn("property_definitions", self.tables)
+        self.assertIn("property_definition_versions", self.tables)
 
     def test_sqlite_integrity_and_foreign_key_checks_are_clean(self):
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
