@@ -133,6 +133,8 @@ class ApprovedPlatformPermissionResolver:
                 raise PlatformAuthorizationError("platform assignment issuer identity is invalid")
             if assignment.status not in {"ACTIVE", "REVOKED"}:
                 raise PlatformAuthorizationError("unknown platform assignment status")
+            if assignment.assigned_by_user_id == user_id:
+                raise PlatformAuthorizationError("platform self-assignment is forbidden")
             if assignment.revoked_at is not None:
                 _utc(assignment.revoked_at)
             if assignment.principal_code in seen:
@@ -146,8 +148,6 @@ class ApprovedPlatformPermissionResolver:
                 continue
             if instant < start or (end is not None and instant >= end):
                 continue
-            if assignment.assigned_by_user_id == user_id:
-                raise PlatformAuthorizationError("platform self-assignment is forbidden")
             if assignment.principal_code == principal:
                 matching.append(assignment)
         if len(matching) != 1:
