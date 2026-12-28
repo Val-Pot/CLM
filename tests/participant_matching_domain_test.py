@@ -851,12 +851,11 @@ class CandidateProfileVersionDomainTests(unittest.TestCase):
         )
         version = self.publish(**self.publish_args(properties=(prop,)))
         self.assertEqual(version.properties[0].source_bindings[0].contribution_input_value_id, self.uid(33))
-        forged = self.Snapshot(
-            self.uid(31), definition, ValueState.DECLARED, "121",
-            self.Provenance.CONTRIBUTION_INPUT, (binding,),
-        )
         with self.assertRaises(CommandError):
-            self.publish(**self.publish_args(properties=(forged,)))
+            self.Snapshot(
+                self.uid(31), definition, ValueState.DECLARED, "121",
+                self.Provenance.CONTRIBUTION_INPUT, (binding,),
+            )
 
     def test_measured_fact_requires_exact_current_measurement_and_matching_unit(self):
         from tools.command_layer.participant_matching import ValueState
@@ -874,18 +873,14 @@ class CandidateProfileVersionDomainTests(unittest.TestCase):
             self.Provenance.CONTRIBUTION_INPUT, (binding,),
         )
         self.publish(**self.publish_args(properties=(prop,)))
-        superseded = self.Binding(
-            binding_id=self.uid(44), project_id=self.project,
-            project_participant_id=self.participant,
-            property_definition_version_id=self.uid(41),
-            source_role=self.Role.MEASURED_FACT,
-            contribution_input_id=self.uid(42), measurement_record_id=self.uid(45),
-            source_value="8", unit_code="HOUR", source_status="SUPERSEDED",
-        )
         with self.assertRaises(CommandError):
-            self.Snapshot(
-                self.uid(41), definition, ValueState.DECLARED, "8",
-                self.Provenance.CONTRIBUTION_INPUT, (superseded,),
+            self.Binding(
+                binding_id=self.uid(44), project_id=self.project,
+                project_participant_id=self.participant,
+                property_definition_version_id=self.uid(41),
+                source_role=self.Role.MEASURED_FACT,
+                contribution_input_id=self.uid(42), measurement_record_id=self.uid(45),
+                source_value="8", unit_code="HOUR", source_status="SUPERSEDED",
             )
 
     def test_source_binding_cannot_cross_project_or_participant(self):
