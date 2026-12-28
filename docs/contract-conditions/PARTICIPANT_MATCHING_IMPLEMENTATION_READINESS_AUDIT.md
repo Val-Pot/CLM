@@ -116,7 +116,7 @@ The persistence-agnostic `tools/command_layer/participant_matching.py` now conta
 - invalid source data raises validation errors instead of being converted into candidate MISMATCH;
 - contractual deviations remain NEGOTIABLE; only CONTRACTUAL requirements may set the negotiable flag.
 
-This is a pure-domain policy layer. It is not yet wired to published version aggregates, SQLite persistence, source binding resolution, MatchingSession evaluation snapshots, or application authorization. The legacy untyped evaluator remains for compatibility until a deliberate migration replaces its callers.
+This is a pure-domain policy layer. Typed evaluation and stale/successor transitions are not yet wired to published version aggregates, SQLite persistence, source binding resolution, immutable MatchingSession evaluation snapshots, atomic source-mutation invalidation, or application authorization. The legacy untyped evaluator remains for compatibility until a deliberate migration replaces its callers.
 
 ## 7. Next implementation sequence
 
