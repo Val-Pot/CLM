@@ -1,0 +1,132 @@
+# Participant Matching — implementation readiness audit
+
+**Status:** repository-grounded technical audit; no schema or ACL changes authorized  
+**Branch:** `implementation/participant-matching-session`  
+**Database target:** SQLite only  
+**Normative product decisions:** PM-D01–PM-D15  
+**Normative domain contract:** [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md)
+
+This audit checks the proposed domain and SQLite table designs against the current repository schema, application lifecycle, and ACL policy. It separates confirmed reusable structures from blockers that must be resolved before a persistence/application integration block.
+
+## 1. Reusable key shapes confirmed in `db/sqlite/schema.sql`
+
+The following candidate keys required by the proposed source-binding design already exist:
+
+| Source | Existing key | Use in Matching |
+|---|---|---|
+| `project_participants` | `(project_id, project_participant_id)` | Enforce CandidateProfile owner and project scope. |
+| `contribution_inputs` | `(project_id, contribution_input_id, project_participant_id)` | Enforce that a bound input belongs to the same project participant who owns the candidate profile. |
+| `contribution_input_values` | `(contribution_input_id, contribution_input_value_id)` | Bind one exact input value, not an arbitrary value from another input. |
+| `measurement_records` | `(project_id, measurement_record_id)`; `(contribution_input_id, measurement_record_id)` | Two composite references can enforce exact project and input ownership of a measured fact. |
+| `verification_records` | `(contribution_input_id, verification_record_id)` | Preserve verification-chain scope to one input. |
+| `matching_sessions` | `(project_id, matching_session_id)` | Support project-scoped session self-reference and lookup. |
+
+The proposed table design can use these keys without inventing surrogate relationships or reusing ProcessProfile entities.
+
+## 2. Existing lifecycle facts and enforcement gaps
+
+### 2.1 VerificationRecord
+
+- The application model allows a current verification to be superseded by a new immutable record.
+- The SQLite schema protects the payload and allows only CURRENT → SUPERSEDED on the prior row.
+- The schema does not currently have a partial unique index guaranteeing at most one CURRENT verification per ContributionInput.
+- The read-side method `get_current_verification_result(project_id, input_id)` now reads all matching CURRENT rows and fails closed with `INTEGRITY_ERROR` if more than one exists. It does not silently select an arbitrary row.
+- Matching must preserve the exact current VerificationRecord ID and result in its immutable evaluation snapshot.
+
+**DDL requirement:** add a partial unique index on `verification_records(contribution_input_id) WHERE record_status='CURRENT'`, after checking existing data for violations. Keep the read-side fail-closed guard as defense in depth.
+
+### 2.2 MeasurementRecord
+
+- The command lifecycle creates one CURRENT record and rejects a second current record.
+- Corrections append a new record with an explicit supersession link and move the prior record to SUPERSEDED atomically.
+- The inspected SQLite table has project/input composite keys and a unique supersession successor constraint, but no database partial unique index for one CURRENT record per input and no dedicated payload-immutability trigger.
+- The Matching binding must point to one exact MeasurementRecord and exact MethodVersion; a later supersession makes sessions using the old binding stale.
+
+**DDL requirement:** add a partial unique index on `measurement_records(contribution_input_id) WHERE status='CURRENT'` after a data audit. Evaluate immutable-payload/status triggers against the existing command lifecycle before adding them.
+
+### 2.3 ContributionInput and ContributionInputValue
+
+The canonical access model declares both immutable after registration. The inspected SQLite schema has no dedicated no-update/no-delete triggers for these rows. Current application commands are the enforcement boundary.
+
+For Matching, any future mutation path that changes a bound input or input value must either remain prohibited or atomically invalidate affected active sessions. Do not assume the database already enforces immutability.
+
+### 2.4 Evidence attachment and verification changes
+
+- Evidence is an asset; `contribution_input_evidence` is the attachment relation; VerificationRecord is an input-level review fact.
+- A file attachment does not imply that its parent input is verified.
+- Evidence attachment changes and VerificationRecord current/superseded transitions can change a Matching evidence predicate.
+- The stale-session mechanism must be connected to the actual source mutation transactions or to a durable, idempotent event consumer. A best-effort post-commit callback is insufficient.
+- The snapshot must store the exact Evidence IDs observed and exact current VerificationRecord ID/result. The current model cannot claim file-specific verification.
+
+## 3. MatchingSession schema gap
+
+The current `matching_sessions` table contains three opaque version pins and a limited lifecycle state. It does not yet contain:
+
+- STALE status;
+- candidate ProjectParticipant owner pin;
+- same-project `supersedes_session_id`;
+- immutable evaluation snapshot;
+- append-only session lifecycle events.
+
+The existing triggers already protect version pins and origin, terminal sessions, and history deletion. The next schema patch must extend rather than replace these protections. A successor must be a new row; the predecessor row and its evaluation must remain unchanged.
+
+The proposed one-successor partial unique index must be paired with a transaction/locking rule so concurrent successor creation is deterministic. Completion and stale marking must serialize under the same project/session anchor.
+
+## 4. ACL compatibility blocker
+
+The approved PM-D11 business authorities are not yet represented by the current ACL catalogue.
+
+Repository facts:
+
+1. The canonical ACL manifest currently contains no Matching-specific permission codes.
+2. The current Delegation allowlist contains only `contribution_input.create_for_other`; all other permissions are non-transferable.
+3. Therefore, the domain contract's “explicitly authorized delegate” for CandidateProfileVersion and RequirementVersion cannot currently be implemented through the existing Delegation mechanism.
+4. The access model defines Workspace Administrator as Workspace-scoped and Platform Operator as a technical principal with no automatic business grants.
+5. The global CLM Admin named by PM-D15 is not currently a defined role/principal. Existing global catalogs use a versioned deployment/seed principal, which is not automatically equivalent to a human CLM Admin.
+6. Project Manager is operational-only and must not be treated as Founder or Project Admin.
+
+**Implementation rule:** do not add Matching permission codes, expand the Delegation allowlist, or map CLM Admin to another principal as an implementation convenience. A separate ACL decision must define:
+- the global CLM Admin principal and its authentication/audit identity;
+- whether catalogue authors are human users, trusted deployment principals, or both;
+- project-scoped Matching permissions and exact command mapping;
+- whether CandidateProfile/RequirementVersion delegation is permitted and, if so, the explicit transferable permission and object scope;
+- candidate profile and source-data read visibility.
+
+Until then, pure domain policy can be implemented and tested, but publication/session commands must remain unavailable through the application boundary.
+
+## 5. Table-design assumptions that still need confirmation
+
+These are technical/product clarifications, not permission to create DDL:
+
+- `project_requirement_sets` is currently proposed as unique per Project and RoleTemplate. PM-D01–PM-D15 do not decide whether a Project may maintain multiple independent selection tracks for the same RoleTemplate. The unique constraint must not be finalized until that use case is resolved.
+- Global RoleTemplateVersion can reference only global PropertyDefinitionVersions. This follows from the global/reusable template boundary; project extensions belong only in a Project's RequirementVersion.
+- Project PropertyDefinition publication is proposed as Founder/authorized-delegate controlled; global PropertyDefinition publication is proposed as catalogue-author prepared / global CLM Admin published. PM-D11 explicitly fixes the three version types but does not separately approve PropertyDefinition publication authority. Keep these property-catalogue authorities marked as proposed until separately confirmed.
+- Typed JSON needs a stable schema version and canonical serialization. Decimal values must use one canonical decimal string representation; binary floats and exponent notation are rejected.
+- Contractual negotiation history should be append-only before production command integration. The existing `contractual_decisions_json` field is not a negotiation audit log.
+
+## 6. Implemented pure-domain slice in this branch
+
+The persistence-agnostic `tools/command_layer/participant_matching.py` now contains a typed evaluation layer for PM-D04, PM-D05, and PM-D07:
+
+- scalar types BOOLEAN, INTEGER, DECIMAL, STRING, DATE, DATETIME, ENUM;
+- SINGLE and COLLECTION cardinality;
+- ANY, ALL, EXACT, MIN, MAX operators with shape validation;
+- strict type, enum-domain, unit, and collection-duplicate checks;
+- independent NONE, ATTACHED, VERIFIED_INPUT, ATTACHED_AND_VERIFIED evidence predicates;
+- invalid source data raises validation errors instead of being converted into candidate MISMATCH;
+- contractual deviations remain NEGOTIABLE; only CONTRACTUAL requirements may set the negotiable flag.
+
+This is a pure-domain policy layer. It is not yet wired to published version aggregates, SQLite persistence, source binding resolution, MatchingSession evaluation snapshots, or application authorization. The legacy untyped evaluator remains for compatibility until a deliberate migration replaces its callers.
+
+## 7. Next implementation sequence
+
+1. Finish and pass the typed-domain tests; keep this layer persistence-agnostic.
+2. Close the ACL identity/permission decision gap without borrowing unrelated grants.
+3. Resolve the RequirementSet multiplicity assumption.
+4. Complete a schema patch with all composite keys, partial unique indexes, immutability constraints, STALE/supersession, snapshots, and append-only events.
+5. Add full canonical-schema tests, including cross-project and cross-participant rejection, duplicate CURRENT records, concurrent version allocation, one-successor semantics, and stale/completion races.
+6. Implement source-binding and evidence read resolution in read-only repositories.
+7. Integrate commands through the shared CommandDispatcher and canonical authorization resolver.
+8. Run the complete SQLite and Python command-layer CI on the final branch head.
+
+No MySQL DDL, migration, or test is in scope. Do not change `main`, create a PR, or merge without explicit instruction.
