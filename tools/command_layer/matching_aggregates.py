@@ -180,9 +180,7 @@ class RequirementVersion:
         property_ids = [item.property_definition_version_id for item in self.items]
         if len(item_ids) != len(set(item_ids)) or len(property_ids) != len(set(property_ids)):
             raise CommandError("DOMAIN_INVARIANT", "RequirementVersion cannot repeat an item or property definition")
-        if self.created_by_user_id == self.published_by_user_id:
-            raise CommandError("FORBIDDEN", "RequirementVersion author and publisher must be different users")
-
+    
 
 def requirement_from_snapshot(
     *,
@@ -195,6 +193,7 @@ def requirement_from_snapshot(
     negotiable: bool,
 ) -> TypedPropertyRequirement:
     """Single validated construction path shared by draft and persisted snapshots."""
+    _id(property_definition_version_id, "property_definition_version_id")
     try:
         return TypedPropertyRequirement(
             definition=definition, level=level, operator=operator,
