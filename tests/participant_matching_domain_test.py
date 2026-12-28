@@ -10,6 +10,14 @@ from tools.command_layer.participant_matching import (
     RequirementLevel,
     SessionStatus,
     ValueState,
+    ComparisonOperator,
+    EvidencePolicy,
+    PropertyCardinality,
+    PropertyValueType,
+    TypedCandidateProperty,
+    TypedPropertyDefinition,
+    TypedPropertyRequirement,
+    evaluate_typed_property,
     complete_matching_session,
     compose_included_parameters,
     create_matching_session,
@@ -275,6 +283,139 @@ class ParticipantMatchingSQLiteRepositoryTests(unittest.TestCase):
         ))
         self.assertEqual(repository.get_session(uid(2), uid(10))["status"], "ACTIVE")
         connection.close()
+
+
+class ParticipantMatchingTypedEvaluationTests(unittest.TestCase):
+    def definition(self, code, value_type, cardinality=PropertyCardinality.SINGLE, **kwargs):
+        return TypedPropertyDefinition(code, value_type, cardinality, **kwargs)
+
+    def requirement(self, definition, operator, accepted, level=RequirementLevel.MANDATORY, **kwargs):
+        return TypedPropertyRequirement(definition, level, operator, accepted, **kwargs)
+
+    def candidate(self, value, unit_code=None, **kwargs):
+        return TypedCandidateProperty(ValueState.DECLARED, value, unit_code, **kwargs)
+
+    def test_any_matches_one_of_multiple_scalar_targets(self):
+        definition = self.definition("language", PropertyValueType.ENUM, enum_values=frozenset({"FR", "EN", "ES"}))
+        requirement = self.requirement(definition, ComparisonOperator.ANY, ("FR", "EN"))
+        result = evaluate_typed_property(requirement, self.candidate("EN"))
+        self.assertEqual(result.status, PropertyMatchStatus.MATCH)
+
+    def test_all_requires_every_required_collection_element(self):
+        definition = self.definition("skills", PropertyValueType.ENUM, PropertyCardinality.COLLECTION,
+                                     enum_values=frozenset({"PHP", "SQL", "GIT", "API"}))
+        requirement = self.requirement(definition, ComparisonOperator.ALL, ("PHP", "SQL"))
+        matched = evaluate_typed_property(requirement, self.candidate(("PHP", "SQL", "GIT")))
+        missed = evaluate_typed_property(requirement, self.candidate(("PHP", "GIT")))
+        self.assertEqual(matched.status, PropertyMatchStatus.MATCH)
+        self.assertEqual(missed.status, PropertyMatchStatus.MISMATCH)
+
+    def test_exact_collection_ignores_order_but_rejects_extra_values(self):
+        definition = self.definition("skills", PropertyValueType.STRING, PropertyCardinality.COLLECTION)
+        requirement = self.requirement(definition, ComparisonOperator.EXACT, ("PHP", "SQL"))
+        matched = evaluate_typed_property(requirement, self.candidate(("SQL", "PHP")))
+        missed = evaluate_typed_property(requirement, self.candidate(("PHP", "SQL", "GIT")))
+        self.assertEqual(matched.status, PropertyMatchStatus.MATCH)
+        self.assertEqual(missed.status, PropertyMatchStatus.MISMATCH)
+
+    def test_min_and_max_compare_numeric_values_without_float_coercion(self):
+        definition = self.definition("experience", PropertyValueType.DECIMAL, unit_code="YEAR")
+        minimum = self.requirement(definition, ComparisonOperator.MIN, ("5.5",))
+        maximum = self.requirement(definition, ComparisonOperator.MAX, ("8",))
+        self.assertEqual(evaluate_typed_property(minimum, self.candidate("6.25", "YEAR")).status,
+                         PropertyMatchStatus.MATCH)
+        self.assertEqual(evaluate_typed_property(maximum, self.candidate("9", "YEAR")).status,
+                         PropertyMatchStatus.MISMATCH)
+        with self.assertRaises(ValueError):
+            evaluate_typed_property(minimum, self.candidate(6.25, "YEAR"))
+
+    def test_type_and_unit_mismatch_are_invalid_source_data_not_candidate_mismatch(self):
+        definition = self.definition("licensed", PropertyValueType.BOOLEAN)
+        requirement = self.requirement(definition, ComparisonOperator.EXACT, (True,))
+        with self.assertRaises(ValueError):
+            evaluate_typed_property(requirement, self.candidate("true"))
+        numeric = self.definition("rate", PropertyValueType.INTEGER, unit_code="MAD")
+        numeric_requirement = self.requirement(numeric, ComparisonOperator.MIN, (100,))
+        with self.assertRaises(ValueError):
+            evaluate_typed_property(numeric_requirement, self.candidate(100, "EUR"))
+
+    def test_enum_domain_is_enforced(self):
+        definition = self.definition("level", PropertyValueType.ENUM, enum_values=frozenset({"JUNIOR", "SENIOR"}))
+        requirement = self.requirement(definition, ComparisonOperator.ANY, ("JUNIOR", "SENIOR"))
+        with self.assertRaises(ValueError):
+            evaluate_typed_property(requirement, self.candidate("LEAD"))
+
+    def test_boolean_false_and_numeric_zero_are_declared_values(self):
+        boolean = self.definition("remote", PropertyValueType.BOOLEAN)
+        bool_requirement = self.requirement(boolean, ComparisonOperator.EXACT, (False,))
+        number = self.definition("dependants", PropertyValueType.INTEGER)
+        number_requirement = self.requirement(number, ComparisonOperator.EXACT, (0,))
+        self.assertEqual(evaluate_typed_property(bool_requirement, self.candidate(False)).status,
+                         PropertyMatchStatus.MATCH)
+        self.assertEqual(evaluate_typed_property(number_requirement, self.candidate(0)).status,
+                         PropertyMatchStatus.MATCH)
+
+    def test_missing_value_remains_unknown(self):
+        definition = self.definition("experience", PropertyValueType.INTEGER)
+        requirement = self.requirement(definition, ComparisonOperator.MIN, (3,))
+        result = evaluate_typed_property(requirement, None)
+        self.assertEqual(result.status, PropertyMatchStatus.UNKNOWN)
+
+    def test_attached_and_verified_policy_requires_both_independent_facts(self):
+        definition = self.definition("portfolio", PropertyValueType.STRING)
+        requirement = self.requirement(
+            definition, ComparisonOperator.ANY, ("url-1",),
+            evidence_policy=EvidencePolicy.ATTACHED_AND_VERIFIED,
+        )
+        attached_only = evaluate_typed_property(
+            requirement, self.candidate("url-1", evidence_attached=True)
+        )
+        verified_only = evaluate_typed_property(
+            requirement, self.candidate("url-1", verification_result="VERIFIED")
+        )
+        both = evaluate_typed_property(
+            requirement, self.candidate("url-1", evidence_attached=True, verification_result="VERIFIED")
+        )
+        self.assertEqual(attached_only.status, PropertyMatchStatus.UNVERIFIED)
+        self.assertEqual(verified_only.status, PropertyMatchStatus.UNVERIFIED)
+        self.assertEqual(both.status, PropertyMatchStatus.MATCH)
+
+    def test_verified_input_policy_does_not_require_an_attachment(self):
+        definition = self.definition("experience", PropertyValueType.INTEGER)
+        requirement = self.requirement(
+            definition, ComparisonOperator.MIN, (5,),
+            evidence_policy=EvidencePolicy.VERIFIED_INPUT,
+        )
+        result = evaluate_typed_property(
+            requirement, self.candidate(7, verification_result="VERIFIED")
+        )
+        self.assertEqual(result.status, PropertyMatchStatus.MATCH)
+
+    def test_operator_cardinality_and_empty_collection_rules_are_validated(self):
+        scalar = self.definition("experience", PropertyValueType.INTEGER)
+        with self.assertRaises(ValueError):
+            self.requirement(scalar, ComparisonOperator.ALL, (1,))
+        collection = self.definition("tags", PropertyValueType.STRING, PropertyCardinality.COLLECTION)
+        with self.assertRaises(ValueError):
+            self.requirement(collection, ComparisonOperator.EXACT, ())
+        with self.assertRaises(ValueError):
+            evaluate_typed_property(
+                self.requirement(collection, ComparisonOperator.ANY, ("a",)),
+                self.candidate(("a", "a")),
+            )
+
+    def test_only_contractual_requirements_may_be_marked_negotiable(self):
+        definition = self.definition("rate", PropertyValueType.INTEGER)
+        with self.assertRaises(ValueError):
+            self.requirement(definition, ComparisonOperator.MIN, (10,), negotiable=True)
+        requirement = self.requirement(
+            definition, ComparisonOperator.MIN, (10,),
+            level=RequirementLevel.CONTRACTUAL, negotiable=True,
+        )
+        result = evaluate_typed_property(requirement, self.candidate(8))
+        self.assertEqual(result.status, PropertyMatchStatus.NEGOTIABLE)
+
+
 
 
 if __name__ == "__main__":
