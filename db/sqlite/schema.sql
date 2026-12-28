@@ -3702,7 +3702,7 @@ CREATE TABLE IF NOT EXISTS matching_session_events (
     ('CONTRIBUTION_INPUT','CONTRIBUTION_INPUT_VALUE','MEASUREMENT_RECORD','EVIDENCE_ATTACHMENT','VERIFICATION_RECORD')),
   source_id BLOB CHECK(source_id IS NULL OR (typeof(source_id)='blob' AND length(source_id)=16)),
   details_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(details_json) AND json_type(details_json)='object'),
-  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19)),
   PRIMARY KEY(matching_session_event_id),
   FOREIGN KEY(project_id,matching_session_id) REFERENCES matching_sessions(project_id,matching_session_id),
   CHECK((source_type IS NULL AND source_id IS NULL) OR (source_type IS NOT NULL AND source_id IS NOT NULL))
