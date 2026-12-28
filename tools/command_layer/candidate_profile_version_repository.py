@@ -87,7 +87,8 @@ class SQLiteCandidateProfileVersionRepository:
             """SELECT cp.candidate_profile_id,cp.project_id,cp.project_participant_id,
                       cp.owner_user_id,cp.ownership_status,cp.created_by_user_id,cp.created_at,
                       cp.ownership_confirmed_by_user_id,cp.ownership_confirmed_at,
-                      pp.project_id,pp.project_participant_id,pp.user_id,pp.status,pp.left_at,u.status
+                      pp.project_id,pp.project_participant_id,pp.user_id,pp.status,pp.left_at,u.status,
+                      (SELECT p.status FROM projects p WHERE p.project_id=cp.project_id)
                  FROM candidate_profiles cp
                  JOIN project_participants pp
                    ON pp.project_id=cp.project_id
@@ -111,6 +112,8 @@ class SQLiteCandidateProfileVersionRepository:
             participant_id_fact=row[10], participant_user_id=row[11],
             participant_status=row[12], participant_left_at=row[13], user_status=row[14],
         )
+        if row[15] != "ACTIVE":
+            raise CommandError("FORBIDDEN", "CandidateProfile version changes require an active Project")
         try:
             allowed = self._authorize(
                 action=action, actor_user_id=actor.actor_user_id, project_id=project_id,
