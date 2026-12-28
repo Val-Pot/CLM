@@ -84,10 +84,10 @@ EXPECTED = {
     },
     "matching.property_definition.manage_project": {
         "scope": "PROJECT",
-        "actor_policy": "PROJECT_ROLE_ASSIGNMENT",
-        "role_grants": {"FOUNDER": "AUTO", "PROJECT_MANAGER": "EXPLICIT"},
+        "actor_policy": "PROJECT_FOUNDER_OR_AUTHORIZED_PROJECT_DELEGATE",
+        "role_grants": {"FOUNDER": "AUTO"},
         "platform_principal_grants": {},
-        "delegable": False,
+        "delegable": True,
         "delegation_object_type": None,
     },
     "matching.catalog.author": {
@@ -199,21 +199,22 @@ def validate_extension(extension: dict[str, Any]) -> list[str]:
         "matching.requirement.manage",
         "matching.session.manage",
         "matching.session.view",
-        "matching.property_definition.manage_project",
     ]
     if extension.get("project_manager_command_allowlist_additions") != expected_pm_allowlist:
-        errors.append("Project Manager Matching permissions must be explicitly added to the operational command allowlist")
+        errors.append("Project Manager Matching command allowlist must exclude property catalog management")
 
     delegation = extension.get("delegation")
     if not isinstance(delegation, dict):
         errors.append("delegation must be an object")
         delegation = {}
-    if delegation.get("transferable_permission_codes") != ["matching.candidate_profile.manage"]:
-        errors.append("only candidate-profile management may be delegated")
+    if delegation.get("transferable_permission_codes") != ["matching.candidate_profile.manage", "matching.property_definition.manage_project"]:
+        errors.append("only candidate-profile and project property-definition management may be delegated")
     if delegation.get("object_scoped_delegation_permissions") != {
         "matching.candidate_profile.manage": "PROJECT_PARTICIPANT"
     }:
         errors.append("candidate-profile delegation must be scoped to one ProjectParticipant")
+    if delegation.get("project_scoped_delegation_permissions") != ["matching.property_definition.manage_project"]:
+        errors.append("project property-definition delegation must be scoped to the whole Project")
     for key in (
         "subdelegation_allowed", "self_delegation_allowed", "scope_may_be_widened",
     ):
