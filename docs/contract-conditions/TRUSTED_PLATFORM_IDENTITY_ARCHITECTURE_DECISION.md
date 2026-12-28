@@ -1,6 +1,6 @@
 # Trusted platform identity — architecture decision
 
-**Status:** accepted architectural direction; production adapter not implemented  
+**Status:** accepted architecture; HTTP/mTLS read adapter implemented; external control-plane service remains to be deployed  
 **Applies to:** Participant Matching platform principals `CLM_ADMIN` and `CLM_CATALOG_AUTHOR`  
 **Database target:** SQLite remains the only project database target
 
@@ -32,7 +32,7 @@ The existing persistence-neutral port in `tools/command_layer/platform_identity.
 - The resolver checks the provider on every authorization decision; it must not rely on a long-lived cached grant.
 - Separation of duties remains mandatory: the User preparing a global catalogue version cannot publish that same version.
 
-The production adapter must authenticate to the control plane using a service identity unavailable to project users. It must not accept caller-supplied role claims as authoritative.
+The application adapter uses HTTPS REST with mutual TLS and a dedicated client certificate authorized for snapshot reads only. The selected endpoint and response contract are defined in `TRUSTED_PLATFORM_IDENTITY_CONTROL_PLANE_CONTRACT.md`; the client implementation is `tools/command_layer/platform_identity_http.py`. It must not accept caller-supplied role claims as authoritative.
 
 ## Identity and audit requirements
 
@@ -44,22 +44,26 @@ The production adapter must authenticate to the control plane using a service id
 6. The provider must fail closed when unavailable, unable to establish User identity, or unable to establish current assignment status.
 7. No inheritance is allowed from FOUNDER, PROJECT_MANAGER, PROJECT_ADMIN, WORKSPACE_ADMINISTRATOR, or PLATFORM_OPERATOR.
 
-## Explicit non-decisions
+## Selected operational model
 
-This decision does not choose:
-- a physical database, schema, table layout, or hosting topology for the control plane;
-- a specific API protocol or service framework;
-- the human approval workflow or operator UI;
-- the production provisioning adapter implementation;
-- approval of any Matching permission grant.
+- The control plane is a separately authorized service boundary. It may share the CLM hosting infrastructure, but it is not the project-local SQLite database and project application credentials cannot mutate its assignments.
+- The provider read API is HTTPS REST: `GET /v1/platform-users/{user_id}/snapshot`.
+- The application adapter authenticates with mTLS. Its certificate is read-only; assignment writes are unavailable to it.
+- Assignment and revocation are performed only by the control plane's administrative API. Normal writes require an authenticated active registered CLM User with current `CLM_ADMIN); the actor and target must differ.
+- Initial bootstrap is a one-time out-of-band deployment operation. It requires a separate bootstrap credential, records an active registered CLM User actor and a different target User, and consumes/revokes the bootstrap credential after the first successful `CLM_ADMIN` assignment.
+- The control plane independently validates human OIDC identity mapping. OIDC scopes, Project/Workspace roles, and Platform Operator are not sources of platform authority.
+- mTLS private keys and the one-time bootstrap credential are held by deployment secret management, never in Git or the project database. Rotation uses an overlap window followed by revocation of the prior certificate.
 
-Those choices require implementation evidence or a separate product/operations decision. Until then, the candidate ACL extension remains inert and no Matching runtime command is enabled.
+The HTTP/mTLS client adapter is implemented. The external control-plane server, authoritative assignment store, bootstrap credential, and issued certificates remain deployment-owned dependencies. No platform principal is effective until that service is deployed and its contract tests pass.
+
+This decision does not approve any Matching permission grant. The candidate ACL extension remains inert and no Matching runtime command is enabled until the canonical ACL, ownership/delegation boundaries, dispatcher integration, and end-to-end tests are complete.
 
 ## Implementation sequence
 
 1. Preserve the current persistence-neutral provider port and its contract tests.
-2. Define the control-plane API/data contract and authenticated service-to-service boundary.
-3. Implement a production provider adapter against that contract, with integration tests for current assignment, revocation, expiry, inactive User, provider outage, and issuer attribution.
+2. Define the control-plane API/data contract and authenticated service-to-service boundary. (Completed in `TRUSTED_PLATFORM_IDENTITY_CONTROL_PLANE_CONTRACT.md`.)
+3. Implement the read-only HTTPS/mTLS provider adapter and unit tests. (Completed in `tools/command_layer/platform_identity_http.py` and `tests/acl/test_platform_identity_http_provider.py`.)
+4. Deploy the external control-plane service, provision its authoritative assignment store, and run contract integration tests for current assignment, revocation, expiry, inactive User, provider outage, and issuer attribution.
 4. Extend canonical ACL manifest/schema/resolver to represent PLATFORM scope and the two distinct platform principals, without inheritance from existing role families.
 5. Keep all Matching grants unapproved and empty until the complete ACL decision and command mapping are approved.
 6. Only after those gates, compose Matching commands into the shared CommandDispatcher.
