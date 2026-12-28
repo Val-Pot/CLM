@@ -32,7 +32,6 @@ PROJECT_MANAGER_COMMAND_ALLOWLIST = frozenset({
     "matching.requirement.manage",
     "matching.session.manage",
     "matching.session.view",
-    "matching.property_definition.manage_project",
 })
 
 
