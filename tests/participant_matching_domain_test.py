@@ -251,7 +251,8 @@ class ParticipantMatchingSQLiteRepositoryTests(unittest.TestCase):
             blocked_evidence_properties_json TEXT NOT NULL,
             contractual_decisions_json TEXT NOT NULL, created_by_user_id BLOB NOT NULL,
             created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-            completed_at TEXT, cancelled_at TEXT)""")
+            completed_at TEXT, cancelled_at TEXT, supersedes_session_id BLOB,
+            stale_source_type TEXT, stale_source_id BLOB)""")
 
         class FakeUnitOfWork:
             active = True
