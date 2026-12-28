@@ -299,6 +299,16 @@ class PropertyCatalogTests(unittest.TestCase):
             property_definition_version_id=uid(41), definition=self.definition("vehicle_class"),
             created_at=NOW,
         )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO property_definition_versions
+                   (property_definition_version_id,property_definition_id,version_no,status,
+                    value_type,cardinality,unit_code,enum_values_json,allow_empty_collection,
+                    candidate_declaration_allowed,input_value_allowed,created_by_user_id,created_at,
+                    published_by_user_id,published_at,publication_reason)
+                   VALUES(?,?,1,'PUBLISHED','STRING','SINGLE',NULL,'[]',0,1,1,?,?,?,?,'forged')""",
+                (uid(43), uid(40), self.founder, NOW, self.founder, LATER),
+            )
         one = repo.publish_version(
             actor=actor, property_definition_version_id=uid(41),
             published_at=LATER, publication_reason="Initial definition",
