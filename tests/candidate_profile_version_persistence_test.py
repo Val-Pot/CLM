@@ -185,6 +185,20 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
             candidate_profile_id=self.profile_id, candidate_profile_version_id=self.version_id,
             snapshot=self.snapshot(), created_at=CREATED,
         )
+        self.db.execute(
+            "UPDATE contribution_inputs SET status='CANCELLED' WHERE contribution_input_id=?",
+            (self.input_id,),
+        )
+        with self.assertRaises(CommandError):
+            repo.publish(
+                actor=ActorContext(self.owner), project_id=self.project,
+                candidate_profile_id=self.profile_id, candidate_profile_version_id=self.version_id,
+                published_at=PUBLISHED, publication_reason="Source changed before publication",
+            )
+        self.db.execute(
+            "UPDATE contribution_inputs SET status='SUBMITTED' WHERE contribution_input_id=?",
+            (self.input_id,),
+        )
         published = repo.publish(
             actor=ActorContext(self.owner), project_id=self.project,
             candidate_profile_id=self.profile_id, candidate_profile_version_id=self.version_id,
@@ -194,6 +208,18 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
         self.assertEqual(published.properties[0].value, 10)
         self.assertEqual(published.properties[0].source_bindings[0].contribution_input_value_id,
                          self.input_value_id)
+        self.db.execute(
+            "UPDATE contribution_inputs SET status='CANCELLED' WHERE contribution_input_id=?",
+            (self.input_id,),
+        )
+        historical = repo.get_published_version(
+            project_id=self.project, candidate_profile_version_id=self.version_id,
+        )
+        self.assertEqual(historical, published)
+        self.db.execute(
+            "UPDATE contribution_inputs SET status='SUBMITTED' WHERE contribution_input_id=?",
+            (self.input_id,),
+        )
         self.db.commit()
         self.db.close()
         self.db = sqlite3.connect(self.path)
