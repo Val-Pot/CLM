@@ -78,10 +78,10 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
             (uid(11), "DECLARATION", "Declaration"),
         )
         self.db.execute(
-            "INSERT INTO value_roles(value_role,dimension_kind,description) VALUES('EFFORT','TIME','Effort')"
+            "INSERT OR IGNORE INTO value_roles(value_role,dimension_kind,description) VALUES('EFFORT','TIME','Effort')"
         )
         self.db.execute(
-            "INSERT INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('HOUR','TIME',0,'Hour')"
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('HOUR','TIME',0,'Hour')"
         )
         self.db.execute(
             """INSERT INTO property_definitions
