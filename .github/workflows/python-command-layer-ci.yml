@@ -105,7 +105,7 @@ jobs:
         run: python -m unittest tests.mcp.test_durable_evidence_upload tests.mcp.test_evidence_upload_runtime tests.mcp.test_evidence_upload_core_command_integration tests.mcp.test_evidence_upload_http -v
 
   windows-mcp-full-regression:
-    if: github.event_name == 'workflow_dispatch' && inputs.run_full_windows_regression
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_full_windows_regression) || (github.event_name == 'push' && github.ref == 'refs/heads/implementation/participant-matching-session')
     runs-on: windows-latest
     timeout-minutes: 45
     steps:

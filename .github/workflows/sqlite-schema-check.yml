@@ -155,7 +155,7 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_server_pilot_tenancy tests.mcp.test_local_pilot_runtime -v
 
   full-regression:
-    if: (github.event_name == 'workflow_dispatch' && inputs.run_full_sqlite_regression) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_full_sqlite_regression) || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/implementation/participant-matching-session'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
