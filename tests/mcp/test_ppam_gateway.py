@@ -40,6 +40,26 @@ class PPAMGatewayTests(unittest.IsolatedAsyncioTestCase):
             idempotency_key="matching-1",
             ctx=ctx,
         )
+        await gateway.rank_matching_runs(
+            matching_run_ids=["matching-1"],
+            ranking_profile={
+                "profileId": "ranking-1",
+                "version": 1,
+                "requirementProfileId": "requirements-1",
+                "requirementProfileVersion": 2,
+                "minimumCoverageBasisPoints": 10000,
+                "rules": [{
+                    "propertyId": "p-language",
+                    "weight": 100,
+                    "matchScoreBasisPoints": 10000,
+                    "mismatchScoreBasisPoints": 0,
+                    "missingTreatment": "SCORE",
+                    "missingScoreBasisPoints": 0,
+                }],
+            },
+            idempotency_key="ranking-1",
+            ctx=ctx,
+        )
         await gateway.start_negotiation(
             matching_run_id="matching-1", idempotency_key="start-1", ctx=ctx
         )
@@ -55,7 +75,7 @@ class PPAMGatewayTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             [call[0] for call in fake.calls],
-            ["matching/run", "negotiations/start",
+            ["matching/run", "ranking/run", "negotiations/start",
              "negotiations/propose", "drafts/compose"],
         )
         self.assertTrue(all(call[2] is identity for call in fake.calls))
