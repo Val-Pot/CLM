@@ -12,7 +12,6 @@ from decimal import Decimal, InvalidOperation
 from .core import ActorContext, CommandError, canonical_uuid_bytes
 from .candidate_profile import (
     CandidateProfileOwnershipStatus,
-    SQLiteCandidateProfileRepository,
     require_confirmed_candidate_profile_owner,
 )
 from .candidate_profile_version import (
@@ -112,10 +111,14 @@ class SQLiteCandidateProfileVersionRepository:
             participant_id_fact=row[10], participant_user_id=row[11],
             participant_status=row[12], participant_left_at=row[13], user_status=row[14],
         )
-        if self._authorize(
-            action=action, actor_user_id=actor.actor_user_id, project_id=project_id,
-            candidate_profile_id=profile_id, project_participant_id=profile.project_participant_id,
-        ) is not True:
+        try:
+            allowed = self._authorize(
+                action=action, actor_user_id=actor.actor_user_id, project_id=project_id,
+                candidate_profile_id=profile_id, project_participant_id=profile.project_participant_id,
+            )
+        except Exception as exc:
+            raise CommandError("FORBIDDEN", "CandidateProfile authorization could not be resolved") from exc
+        if allowed is not True:
             raise CommandError("FORBIDDEN", "actor is not authorized for this CandidateProfile action")
         return profile
 

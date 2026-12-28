@@ -128,11 +128,16 @@ class SQLiteMatchingSessionApplicationService:
         session_id = canonical_uuid_bytes(session_id)
         from .candidate_profile import _timestamp
         created_at = _timestamp(created_at, "created_at")
-        require_session_authority(
-            self._authorize, action="matching.session.create",
-            actor_user_id=actor.actor_user_id, project_id=project_id,
-            delegation_id=delegation_id,
-        )
+        try:
+            require_session_authority(
+                self._authorize, action="matching.session.create",
+                actor_user_id=actor.actor_user_id, project_id=project_id,
+                delegation_id=delegation_id,
+            )
+        except CommandError:
+            raise
+        except Exception as exc:
+            raise CommandError("FORBIDDEN", "Matching Session authorization could not be resolved") from exc
         project = self._one("SELECT status FROM projects WHERE project_id=?", (project_id,))
         user = self._one("SELECT status FROM users WHERE user_id=?", (actor.actor_user_id,))
         if project is None or project[0] != "ACTIVE" or user is None or user[0] != "ACTIVE":
@@ -149,6 +154,8 @@ class SQLiteMatchingSessionApplicationService:
         )
         if role_version is None or role_version.role_template_id != requirement_version.role_template_id:
             raise CommandError("DOMAIN_INVARIANT", "RequirementVersion does not pin its exact published RoleTemplateVersion")
+        if created_at < requirement_version.published_at or created_at < role_version.published_at:
+            raise CommandError("INVALID_REQUEST", "Matching Session cannot predate its published requirement or role-template version")
 
         candidate_repo = SQLiteCandidateProfileVersionRepository(
             self._uow, authorize=lambda **kwargs: True,
@@ -159,6 +166,8 @@ class SQLiteMatchingSessionApplicationService:
         )
         if candidate_version is None:
             raise CommandError("NOT_FOUND", "published CandidateProfileVersion was not found in this Project")
+        if created_at < candidate_version.published_at:
+            raise CommandError("INVALID_REQUEST", "Matching Session cannot predate its published CandidateProfileVersion")
         owner = self._one(
             """SELECT cp.ownership_status,pp.user_id,pp.status,pp.left_at,u.status
                  FROM candidate_profiles cp
