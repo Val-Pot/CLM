@@ -3756,11 +3756,24 @@ END;
 -- is bound to the changed input/value/measurement. The UPDATE and event append
 -- happen inside the same SQLite transaction as the source mutation.
 CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_update
-AFTER UPDATE ON contribution_inputs
+AFTER UPDATE OF project_id,project_participant_id,agreement_contribution_rule_id,contribution_type_id,
+                input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status,parameters_json
+ON contribution_inputs
+WHEN OLD.project_id IS NOT NEW.project_id
+  OR OLD.project_participant_id IS NOT NEW.project_participant_id
+  OR OLD.agreement_contribution_rule_id IS NOT NEW.agreement_contribution_rule_id
+  OR OLD.contribution_type_id IS NOT NEW.contribution_type_id
+  OR OLD.input_kind IS NOT NEW.input_kind
+  OR OLD.description IS NOT NEW.description
+  OR OLD.occurred_at IS NOT NEW.occurred_at
+  OR OLD.submitted_at IS NOT NEW.submitted_at
+  OR OLD.submitted_by_user_id IS NOT NEW.submitted_by_user_id
+  OR OLD.status IS NOT NEW.status
+  OR OLD.parameters_json IS NOT NEW.parameters_json
 BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='CONTRIBUTION_INPUT',
-         stale_source_id=NEW.contribution_input_id,updated_at=NEW.submitted_at
+         stale_source_id=NEW.contribution_input_id,updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM candidate_profile_source_bindings b
@@ -3788,7 +3801,14 @@ BEGIN
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_value_update
-AFTER UPDATE ON contribution_input_values
+AFTER UPDATE OF contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code
+ON contribution_input_values
+WHEN OLD.contribution_input_value_id IS NOT NEW.contribution_input_value_id
+  OR OLD.contribution_input_id IS NOT NEW.contribution_input_id
+  OR OLD.value IS NOT NEW.value
+  OR OLD.unit IS NOT NEW.unit
+  OR OLD.value_role IS NOT NEW.value_role
+  OR OLD.currency_code IS NOT NEW.currency_code
 BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='CONTRIBUTION_INPUT_VALUE',
@@ -3820,11 +3840,23 @@ BEGIN
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_measurement_update
-AFTER UPDATE ON measurement_records
+AFTER UPDATE OF project_id,contribution_input_id,method_version_id,measured_value,unit,
+                measured_at,recorded_at,status,created_by_user_id,supersedes_measurement_record_id
+ON measurement_records
+WHEN OLD.project_id IS NOT NEW.project_id
+  OR OLD.contribution_input_id IS NOT NEW.contribution_input_id
+  OR OLD.method_version_id IS NOT NEW.method_version_id
+  OR OLD.measured_value IS NOT NEW.measured_value
+  OR OLD.unit IS NOT NEW.unit
+  OR OLD.measured_at IS NOT NEW.measured_at
+  OR OLD.recorded_at IS NOT NEW.recorded_at
+  OR OLD.status IS NOT NEW.status
+  OR OLD.created_by_user_id IS NOT NEW.created_by_user_id
+  OR OLD.supersedes_measurement_record_id IS NOT NEW.supersedes_measurement_record_id
 BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='MEASUREMENT_RECORD',
-         stale_source_id=NEW.measurement_record_id,updated_at=NEW.recorded_at
+         stale_source_id=NEW.measurement_record_id,updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM candidate_profile_source_bindings b
@@ -3927,7 +3959,7 @@ BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='VERIFICATION_RECORD',
          stale_source_id=NEW.verification_record_id,
-         updated_at=NEW.verified_at
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM contribution_inputs i
@@ -3940,8 +3972,20 @@ BEGIN
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_verification_update
-AFTER UPDATE ON verification_records
-WHEN NEW.record_status='CURRENT' OR OLD.record_status='CURRENT'
+AFTER UPDATE OF verification_record_id,contribution_input_id,result,record_status,
+                verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id
+ON verification_records
+WHEN (NEW.record_status='CURRENT' OR OLD.record_status='CURRENT') AND (
+     OLD.verification_record_id IS NOT NEW.verification_record_id
+  OR OLD.contribution_input_id IS NOT NEW.contribution_input_id
+  OR OLD.result IS NOT NEW.result
+  OR OLD.record_status IS NOT NEW.record_status
+  OR OLD.verified_by_participant_id IS NOT NEW.verified_by_participant_id
+  OR OLD.verified_by_user_id IS NOT NEW.verified_by_user_id
+  OR OLD.verified_at IS NOT NEW.verified_at
+  OR OLD.comment IS NOT NEW.comment
+  OR OLD.supersedes_verification_id IS NOT NEW.supersedes_verification_id
+)
 BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='VERIFICATION_RECORD',
