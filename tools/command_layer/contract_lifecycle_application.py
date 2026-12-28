@@ -766,7 +766,7 @@ class RecognizeContractWork:
             )
             if row is None or row[1] != agreement_id or (
                 row[2] != "PUBLISHED" and not (
-                    row[2] == "SUPERSEDED" and repositories.agreements.has_work_log_under_agreement(
+                    row[2] == "SUPERSEDED" and repositories.work.has_work_log_under_agreement(
                         context.project_id, source["contribution_input_id"], agreement_id,
                     )
                 )
