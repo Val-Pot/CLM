@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from hashlib import sha256
 from decimal import Decimal
 import json
 
@@ -121,6 +122,31 @@ def _agreement_version(repositories, project_id, agreement_id, version_id):
         raise CommandError("NOT_FOUND", "AgreementVersion was not found in this Project")
     return row
 
+def _confirmation_parameterized_hash(repositories, version_id, raw_text_hash, parameterized_text_hash):
+    policy = repositories.agreements.get_repayment_policy(version_id)
+    if policy is None:
+        raise CommandError("DOMAIN_INVARIANT", "repayment currency and principal must be fixed before confirmation")
+    rules = repositories.agreements.list_contribution_rules(version_id)
+    snapshot = {
+        "raw_text_hash": raw_text_hash.hex(),
+        "parameterized_text_hash": parameterized_text_hash.hex(),
+        "repayment_policy": {"currency": policy[0], "principal": str(money(policy[1]))},
+        "contribution_rules": [
+            {
+                "rule_id": row[0].hex(), "contribution_type_id": row[1].hex(),
+                "method_version_id": row[2].hex() if row[2] else None,
+                "measurement_required": bool(row[3]), "acceptance_required": bool(row[4]),
+                "valuation_required": bool(row[5]), "shared_result_allocation_required": bool(row[6]),
+                "allocation_unit_or_currency": row[7], "allocation_value_role": row[8],
+                "full_allocation_required": bool(row[9]),
+                "rule_parameters": json.loads(row[10]) if row[10] else {},
+            }
+            for row in rules
+        ],
+    }
+    encoded = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return sha256(encoded.encode("utf-8")).digest()
+
 
 
 class ConfirmAgreementVersion:
@@ -136,17 +162,21 @@ class ConfirmAgreementVersion:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a current draft AgreementVersion can be confirmed")
-        if not repositories.agreements.has_repayment_policy(version_id):
-            raise CommandError("DOMAIN_INVARIANT", "repayment currency and principal must be fixed before either party confirms the AgreementVersion")
+        agreement = repositories.agreements.get_agreement_in_project(context.project_id, agreement_id)
+        if agreement is None:
+            raise CommandError("NOT_FOUND", "Agreement was not found in this Project")
+        if agreement[3] == "SERVICE" and not repositories.agreements.has_contribution_rules(version_id):
+            raise CommandError("DOMAIN_INVARIANT", "SERVICE AgreementVersion requires at least one contribution accounting rule before confirmation")
+        confirmation_hash = _confirmation_parameterized_hash(repositories, version_id, version[2], version[3])
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         existing = repositories.agreements.get_version_confirmation(version_id, party[0])
         if existing is not None:
-            if existing != (version[2], version[3]):
-                raise CommandError("DOMAIN_INVARIANT", "existing confirmation is for a different version hash")
+            if existing != (version[2], confirmation_hash):
+                raise CommandError("DOMAIN_INVARIANT", "existing confirmation is for a different structured AgreementVersion snapshot")
             return ContractMutation(AGREEMENT_CONFIRM, "AGREEMENT_VERSION", version_id, agreement_id)
         repositories.agreements.create_version_confirmation({
             "version_id": version_id, "party_id": party[0], "party_role": party[1],
-            "raw_text_hash": version[2], "parameterized_text_hash": version[3],
+            "raw_text_hash": version[2], "parameterized_text_hash": confirmation_hash,
             "confirmed_by_user_id": context.actor.actor_user_id, "confirmed_at": self.clock(),
         })
         # When every AgreementParty has accepted this exact immutable version,
@@ -207,10 +237,13 @@ class PublishAgreementVersion:
         confirmed = {row[0]: row for row in confirmations}
         if len(confirmed) != len(parties):
             raise CommandError("DOMAIN_INVARIANT", "every AgreementParty must confirm the exact version")
+        expected_confirmation_hash = _confirmation_parameterized_hash(
+            repositories, version_id, version[2], version[3],
+        )
         for party_id, role in parties:
             row = confirmed.get(party_id)
-            if row is None or row[1] != role or row[2] != version[2] or row[3] != version[3]:
-                raise CommandError("DOMAIN_INVARIANT", "AgreementVersion confirmations do not match the current version")
+            if row is None or row[1] != role or row[2] != version[2] or row[3] != expected_confirmation_hash:
+                raise CommandError("DOMAIN_INVARIANT", "AgreementVersion confirmations do not match the current structured economic and accounting snapshot")
         repositories.agreements.publish_version(context.project_id, agreement_id, version_id)
         if version[0] == "ACTIVE" and self.id_factory is not None and self.clock is not None:
             case = context.repositories.onboarding.get_active_case_for_agreement(
