@@ -834,7 +834,7 @@ class CandidateProfileVersionDomainTests(unittest.TestCase):
     def test_declaration_binding_pins_exact_input_value_and_normalized_value(self):
         from tools.command_layer.participant_matching import ValueState
         definition = self.Definition(
-            "hourly_rate", self.ValueType.DECIMAL, unit_code="MAD/hour"
+            "hourly_rate", self.ValueType.DECIMAL, unit_code="MAD"
         )
         binding = self.Binding(
             binding_id=self.uid(30), project_id=self.project,
@@ -843,7 +843,7 @@ class CandidateProfileVersionDomainTests(unittest.TestCase):
             source_role=self.Role.DECLARATION,
             contribution_input_id=self.uid(32),
             contribution_input_value_id=self.uid(33),
-            source_value="120", unit_code="MAD/hour",
+            source_value="120", unit_code="MAD",
         )
         prop = self.Snapshot(
             self.uid(31), definition, ValueState.DECLARED, "120",
