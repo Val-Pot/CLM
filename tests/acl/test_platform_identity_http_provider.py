@@ -5,6 +5,8 @@ import uuid
 from unittest.mock import patch, MagicMock
 
 from tools.command_layer.platform_identity import (
+    ApprovedPlatformPermission,
+    ApprovedPlatformPermissionResolver,
     PlatformAuthorizationError,
     TRUSTED_ASSIGNMENT_SOURCE,
 )
@@ -135,8 +137,16 @@ class HTTPSPlatformIdentityProviderTests(unittest.TestCase):
         with patch("tools.command_layer.platform_identity_http.urlopen",
                    return_value=FakeResponse(json.dumps(payload(assignments=[row])).encode())):
             snapshot = provider.load_snapshot(USER.bytes)
-        self.assertNotEqual(snapshot.assignments[0].user_id, USER.bytes)
-        # The canonical resolver performs the final subject/source/role/time validation.
+        resolver = ApprovedPlatformPermissionResolver(
+            type("Provider", (), {"load_snapshot": lambda self, user_id: snapshot})(),
+            (ApprovedPlatformPermission("matching.catalog.author", "CLM_CATALOG_AUTHOR"),),
+        )
+        with self.assertRaises(PlatformAuthorizationError):
+            resolver.resolve(
+                user_id=USER.bytes,
+                permission_code="matching.catalog.author",
+                now=NOW,
+            )
 
     def test_oversized_response_fails_closed(self):
         provider, _ = self.provider()
