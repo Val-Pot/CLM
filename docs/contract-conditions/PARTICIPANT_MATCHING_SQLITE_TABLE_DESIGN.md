@@ -308,7 +308,7 @@ Application validation remains mandatory for JSON typed values, operator/type co
 These are engineering checks, not new product decisions:
 
 - Confirm all referenced composite candidate keys exist exactly as written; add UNIQUE candidate keys only where required and safe.
-- The source schema confirms `uq_project_participants_project_user` on `(project_id, user_id)`; audit deployed data before applying/rebuilding canonical schema.
+- The source schema confirms `uq_project_participants_project_user` on `(project_id, user_id)`; retain it and audit deployed data before applying/rebuilding canonical schema.
 - The inspected canonical schema has a status-domain trigger for ContributionInputValue, and VerificationRecord permits only CURRENT -> SUPERSEDED status changes plus append of a successor. The access model declares ContributionInput and ContributionInputValue immutable after registration, but the canonical SQLite schema has no dedicated no-update/no-delete trigger enforcing that declaration. No dedicated no-update/no-delete trigger was found for Evidence or contribution_input_evidence attachment rows either. The stale-session mechanism must therefore cover actual application mutation paths and any permitted attachment/verification changes, not assume all source facts are database-enforced immutable.
 - Confirm transaction and lock ordering for atomic version numbering, session stale marking, completion, and one-successor enforcement.
 - Decide whether contractual negotiation history must be normalized before the first command integration; do not treat the existing JSON field as append-only history.
