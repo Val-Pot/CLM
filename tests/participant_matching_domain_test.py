@@ -885,6 +885,17 @@ class CandidateProfileVersionDomainTests(unittest.TestCase):
                 source_status="SUPERSEDED",
             )
 
+    def test_measured_fact_requires_exact_method_version_pin(self):
+        with self.assertRaises(CommandError):
+            self.Binding(
+                binding_id=self.uid(48), project_id=self.project,
+                project_participant_id=self.participant,
+                property_definition_version_id=self.uid(49),
+                source_role=self.Role.MEASURED_FACT,
+                contribution_input_id=self.uid(50), measurement_record_id=self.uid(51),
+                source_value="8", unit_code="HOUR", source_status="CURRENT",
+            )
+
     def test_source_binding_cannot_cross_project_or_participant(self):
         from tools.command_layer.participant_matching import ValueState
         definition = self.Definition("years", self.ValueType.INTEGER)
