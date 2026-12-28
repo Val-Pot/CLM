@@ -312,6 +312,18 @@ class PropertyCatalogTests(unittest.TestCase):
                     enum_values_json,allow_empty_collection,candidate_declaration_allowed,
                     input_value_allowed,created_by_user_id,created_at,published_by_user_id,
                     published_at,publication_reason)
+                   VALUES(?,?,NULL,'DRAFT','Bad enum','Invalid values','Invalid enum domain',
+                          'ENUM','SINGLE',NULL,'[1]',0,1,1,?,?,NULL,NULL,NULL)""",
+                (uid(44), uid(40), self.founder, NOW),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO property_definition_versions
+                   (property_definition_version_id,property_definition_id,version_no,status,
+                    display_name,description,semantic_meaning,value_type,cardinality,unit_code,
+                    enum_values_json,allow_empty_collection,candidate_declaration_allowed,
+                    input_value_allowed,created_by_user_id,created_at,published_by_user_id,
+                    published_at,publication_reason)
                    VALUES(?,?,1,'PUBLISHED','Forged','Forged definition','Forged meaning',
                           'STRING','SINGLE',NULL,'[]',0,1,1,?,?,?,?,'forged')""",
                 (uid(43), uid(40), self.founder, NOW, self.founder, LATER),
