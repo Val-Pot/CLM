@@ -80,6 +80,22 @@ class ParticipantMatchingAclExtensionTests(unittest.TestCase):
         errors = validate_extension(extension)
         self.assertTrue(any("project_role_inheritance" in item for item in errors))
 
+
+    def test_project_manager_grants_are_explicit_and_allowlisted(self):
+        extension = copy.deepcopy(self.extension)
+        expected = {
+            "matching.candidate_profile.view_selection",
+            "matching.candidate_source.view",
+            "matching.requirement.manage",
+            "matching.session.manage",
+            "matching.session.view",
+            "matching.property_definition.manage_project",
+        }
+        self.assertEqual(set(extension["project_manager_command_allowlist_additions"]), expected)
+        for row in extension["permissions"]:
+            if "PROJECT_MANAGER" in row["role_grants"]:
+                self.assertEqual(row["role_grants"]["PROJECT_MANAGER"]["grant_type"], "EXPLICIT")
+
     def test_all_matching_permissions_are_unique_and_required(self):
         extension = copy.deepcopy(self.extension)
         extension["permissions"].pop()
