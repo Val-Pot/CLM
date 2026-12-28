@@ -654,6 +654,64 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         )
         self.assertEqual(self.session(session), ("STALE", "EVIDENCE_ATTACHMENT", evidence_id))
 
+    def test_input_evidence_attachment_update_invalidates_bound_session(self):
+        version = uid(80)
+        self.create_profile_version(version, 1, "SUPPORTING_RECORD")
+        old_evidence, new_evidence = uid(81), uid(82)
+        self.insert_evidence(old_evidence)
+        self.insert_evidence(new_evidence)
+        attachment_id, session = uid(83), uid(84)
+        self.db.execute(
+            """INSERT INTO contribution_input_evidence
+               (contribution_input_evidence_id,project_id,contribution_input_id,evidence_id)
+               VALUES(?,?,?,?)""",
+            (attachment_id, self.project, self.input_id, old_evidence),
+        )
+        self.create_session(session, version)
+
+        self.db.execute(
+            "UPDATE contribution_input_evidence SET evidence_id=? WHERE contribution_input_evidence_id=?",
+            (new_evidence, attachment_id),
+        )
+
+        self.assertEqual(
+            self.session(session),
+            ("STALE", "EVIDENCE_ATTACHMENT", old_evidence),
+        )
+
+    def test_measurement_evidence_attachment_update_invalidates_bound_session(self):
+        measurement_id = uid(85)
+        self.db.execute(
+            """INSERT INTO measurement_records
+               (measurement_record_id,project_id,contribution_input_id,method_version_id,measured_value,
+                unit,measured_at,recorded_at,status,created_by_user_id)
+               VALUES(?,?,?,?,?,'HOUR',?,?,'CURRENT',?)""",
+            (measurement_id, self.project, self.input_id, uid(16), "8", NOW, NOW, self.owner),
+        )
+        version = uid(86)
+        self.create_profile_version(version, 1, "MEASURED_FACT")
+        old_evidence, new_evidence = uid(87), uid(88)
+        self.insert_evidence(old_evidence)
+        self.insert_evidence(new_evidence)
+        attachment_id, session = uid(89), uid(90)
+        self.db.execute(
+            """INSERT INTO measurement_evidence
+               (measurement_evidence_id,project_id,measurement_record_id,evidence_id)
+               VALUES(?,?,?,?)""",
+            (attachment_id, self.project, measurement_id, old_evidence),
+        )
+        self.create_session(session, version)
+
+        self.db.execute(
+            "UPDATE measurement_evidence SET evidence_id=? WHERE measurement_evidence_id=?",
+            (new_evidence, attachment_id),
+        )
+
+        self.assertEqual(
+            self.session(session),
+            ("STALE", "EVIDENCE_ATTACHMENT", old_evidence),
+        )
+
     def test_verification_noop_is_ignored_but_current_fact_change_invalidates(self):
         self.db.execute(
             """INSERT INTO verification_records
