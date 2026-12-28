@@ -313,13 +313,13 @@ Do not create any of these tables until the table-level design is reviewed again
 
 - The existing MatchingSession schema does not yet include STALE or a superseding-session reference.
 - The existing MatchingSession table stores lifecycle fields but no immutable evaluation snapshot.
-- Existing Matching domain dataclasses do not yet express PropertyDefinitionVersion, typed values, source bindings, evidence-policy variants, or successor sessions.
+- Existing Matching domain dataclasses do not yet express persisted PropertyDefinitionVersion aggregates, source bindings, or successor sessions. A persistence-agnostic typed evaluation layer for typed values, cardinality, comparison operators, and evidence-policy variants is now implemented in `tools/command_layer/participant_matching.py`; it is not yet wired into published aggregate validation or MatchingSession snapshots.
 - MeasurementRecord is an immutable versioned measured fact at the command-contract level, but the current SQLite schema does not enforce one CURRENT MeasurementRecord per ContributionInput or its payload immutability.
-- `PropertyRequirement.evidence_required` is currently a boolean and cannot represent NONE / ATTACHED / VERIFIED_INPUT / ATTACHED_AND_VERIFIED.
-- `PropertyRequirement.negotiable` currently permits non-MANDATORY requirements to be marked negotiable; the target contract permits negotiation only for CONTRACTUAL requirements.
+- The legacy `PropertyRequirement.evidence_required` remains a boolean for compatibility; the new `TypedPropertyRequirement.evidence_policy` represents NONE / ATTACHED / VERIFIED_INPUT / ATTACHED_AND_VERIFIED.
+- The legacy `PropertyRequirement.negotiable` remains permissive for compatibility; the new `TypedPropertyRequirement` rejects negotiable flags on every level except CONTRACTUAL.
 - `refresh_session_evidence` currently refreshes the same session in place. The target contract requires a successor session with an immutable prior snapshot.
 - The current evaluator does not validate typed value/operator/cardinality compatibility and must reject invalid aggregate definitions before evaluation.
-- The existing current-verification read method is project-scoped but returns a single row and does not establish file-specific verification.
+- The current-verification read method is project-scoped and fails closed if more than one CURRENT record exists; it still does not establish file-specific verification. The schema has no partial unique index enforcing one CURRENT record per input.
 - Existing ContributionInputValue supports unit/value-role-constrained numeric/time/quantity/currency facts, not arbitrary typed profile declarations.
 - The global PropertyDefinition publication authority is a technical closure proposed here because PM-D11 did not separately enumerate the property catalogue; it follows the same catalogue-author/Admin-publisher split as RoleTemplate.
 - The exact ACL permission codes and the identity of the global CLM Admin must be mapped to the existing platform authorization model before command integration.
@@ -328,7 +328,8 @@ Do not create any of these tables until the table-level design is reviewed again
 
 - [PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md](PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md) — proposed relational table mapping; technical draft only.
 - [PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md](PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md) — current ACL catalogue gap and proposed permission families; no codes approved.
-- [PARTICIPANT_MATCHING_EVIDENCE_READ_BOUNDARY.md](PARTICIPANT_MATCHING_EVIDENCE_READ_BOUNDARY.md) — current project-scoped verification read adapter and Evidence/VerificationRecord facts.
+- [PARTICIPANT_MATCHING_EVIDENCE_READ_BOUNDARY.md](PARTICIPANT_MATCHING_EVIDENCE_READ_BOUNDARY.md) — project-scoped verification read adapter and Evidence/VerificationRecord facts.
+- [PARTICIPANT_MATCHING_IMPLEMENTATION_READINESS_AUDIT.md](PARTICIPANT_MATCHING_IMPLEMENTATION_READINESS_AUDIT.md) — verified key shapes, lifecycle enforcement gaps, and ACL blockers.
 
 ## 16. Non-goals
 
