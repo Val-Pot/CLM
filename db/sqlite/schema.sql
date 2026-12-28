@@ -3776,7 +3776,7 @@ AFTER DELETE ON contribution_inputs
 BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='CONTRIBUTION_INPUT',
-         stale_source_id=OLD.contribution_input_id,updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+         stale_source_id=OLD.contribution_input_id,updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM candidate_profile_source_bindings b
@@ -3793,7 +3793,7 @@ BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='CONTRIBUTION_INPUT_VALUE',
          stale_source_id=NEW.contribution_input_value_id,
-         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM candidate_profile_source_bindings b
@@ -3809,7 +3809,7 @@ BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='CONTRIBUTION_INPUT_VALUE',
          stale_source_id=OLD.contribution_input_value_id,
-         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM candidate_profile_source_bindings b
@@ -3841,7 +3841,7 @@ BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='MEASUREMENT_RECORD',
          stale_source_id=OLD.measurement_record_id,
-         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM candidate_profile_source_bindings b
@@ -3858,7 +3858,7 @@ BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
          stale_source_id=NEW.evidence_id,
-         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM candidate_profile_source_bindings b
@@ -3875,7 +3875,7 @@ BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
          stale_source_id=OLD.evidence_id,
-         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM candidate_profile_source_bindings b
@@ -3892,7 +3892,7 @@ BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
          stale_source_id=NEW.evidence_id,
-         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM candidate_profile_source_bindings b
@@ -3909,7 +3909,7 @@ BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
          stale_source_id=OLD.evidence_id,
-         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM candidate_profile_source_bindings b
@@ -3965,7 +3965,7 @@ BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='VERIFICATION_RECORD',
          stale_source_id=OLD.verification_record_id,
-         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM contribution_inputs i
