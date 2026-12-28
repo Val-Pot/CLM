@@ -135,10 +135,15 @@ class SQLiteCoreIntegrityAuditTests(unittest.TestCase):
             "trg_matching_session_event_created",
             "trg_matching_session_event_status",
             "trg_matching_stale_on_input_update",
+            "trg_matching_stale_on_input_delete",
             "trg_matching_stale_on_input_value_update",
+            "trg_matching_stale_on_input_value_delete",
             "trg_matching_stale_on_measurement_update",
+            "trg_matching_stale_on_measurement_delete",
             "trg_matching_stale_on_input_evidence_insert",
+            "trg_matching_stale_on_input_evidence_delete",
             "trg_matching_stale_on_measurement_evidence_insert",
+            "trg_matching_stale_on_measurement_evidence_delete",
             "trg_matching_stale_on_verification_insert",
             "trg_matching_stale_on_verification_update",
             "trg_matching_stale_on_verification_delete",
@@ -147,6 +152,10 @@ class SQLiteCoreIntegrityAuditTests(unittest.TestCase):
         self.assertIn("STATUS='PUBLISHED'", sql["trg_matching_session_validate_version_pins"])
         self.assertIn("PROJECT_PARTICIPANT_ID", sql["trg_matching_session_validate_successor"])
         self.assertIn("RECORD_STATUS='CURRENT'", sql["trg_matching_stale_on_verification_insert"])
+        self.assertIn("OLD.DESCRIPTION IS NOT NEW.DESCRIPTION", sql["trg_matching_stale_on_input_update"])
+        self.assertIn("OLD.VALUE IS NOT NEW.VALUE", sql["trg_matching_stale_on_input_value_update"])
+        self.assertIn("OLD.MEASURED_VALUE IS NOT NEW.MEASURED_VALUE", sql["trg_matching_stale_on_measurement_update"])
+        self.assertIn("OLD.RESULT IS NOT NEW.RESULT", sql["trg_matching_stale_on_verification_update"])
         session_sql = self.db.execute(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='matching_sessions'"
         ).fetchone()[0].upper()
