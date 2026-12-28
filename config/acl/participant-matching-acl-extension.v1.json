@@ -164,7 +164,8 @@
         }
       },
       "delegable": false,
-      "purpose": "Prepare global PropertyDefinitionVersion and RoleTemplateVersion drafts; cannot publish."
+      "purpose": "Prepare global PropertyDefinitionVersion and RoleTemplateVersion drafts; cannot publish.",
+      "role_grants": {}
     },
     {
       "code": "matching.catalog.publish",
@@ -177,7 +178,8 @@
         }
       },
       "delegable": false,
-      "purpose": "Publish global PropertyDefinitionVersion and RoleTemplateVersion; cannot alter published versions."
+      "purpose": "Publish global PropertyDefinitionVersion and RoleTemplateVersion; cannot alter published versions.",
+      "role_grants": {}
     }
   ],
   "delegation": {
