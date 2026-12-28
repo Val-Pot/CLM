@@ -3717,7 +3717,26 @@ class _ReadMembershipRepository(_ReadBase):
 
 
 class _ReadMatchingSessionRepository(_ReadBase):
-    """Read-only Matching Session projection."""
+    """Read-only Matching Session and immutable history projections."""
+
+    def list_session_events(self, project_id: bytes, session_id: bytes):
+        return tuple(self._all(
+            """SELECT matching_session_event_id,event_type,source_type,source_id,details_json,created_at
+                 FROM matching_session_events
+                WHERE project_id=? AND matching_session_id=?
+                ORDER BY sequence_no""",
+            (project_id, session_id),
+        ))
+
+    def list_session_evaluations(self, project_id: bytes, session_id: bytes):
+        return tuple(self._all(
+            """SELECT matching_session_evaluation_id,evaluation_no,result_json,
+                      evaluated_by_user_id,evaluated_at
+                 FROM matching_session_evaluations
+                WHERE project_id=? AND matching_session_id=?
+                ORDER BY evaluation_no""",
+            (project_id, session_id),
+        ))
 
     def list_session_events(self, project_id: bytes, session_id: bytes):
         return tuple(self._all(
