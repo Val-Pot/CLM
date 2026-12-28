@@ -3697,6 +3697,7 @@ CREATE TABLE IF NOT EXISTS matching_session_events (
   matching_session_event_id BLOB NOT NULL CHECK(typeof(matching_session_event_id)='blob' AND length(matching_session_event_id)=16),
   project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
   matching_session_id BLOB NOT NULL CHECK(typeof(matching_session_id)='blob' AND length(matching_session_id)=16),
+  sequence_no INTEGER NOT NULL CHECK(sequence_no>0),
   event_type TEXT COLLATE BINARY NOT NULL CHECK(event_type IN ('CREATED','STATUS_CHANGED','SOURCE_INVALIDATED','SUPERSEDED')),
   source_type TEXT COLLATE BINARY CHECK(source_type IS NULL OR source_type IN
     ('CONTRIBUTION_INPUT','CONTRIBUTION_INPUT_VALUE','MEASUREMENT_RECORD','EVIDENCE_ATTACHMENT','VERIFICATION_RECORD')),
@@ -3704,12 +3705,13 @@ CREATE TABLE IF NOT EXISTS matching_session_events (
   details_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(details_json) AND json_type(details_json)='object'),
   created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19)),
   PRIMARY KEY(matching_session_event_id),
+  UNIQUE(project_id,matching_session_id,sequence_no),
   FOREIGN KEY(project_id,matching_session_id) REFERENCES matching_sessions(project_id,matching_session_id),
   CHECK((source_type IS NULL AND source_id IS NULL) OR (source_type IS NOT NULL AND source_id IS NOT NULL))
 );
 
 CREATE INDEX IF NOT EXISTS ix_matching_session_events_order
-  ON matching_session_events(project_id,matching_session_id,created_at,matching_session_event_id);
+  ON matching_session_events(project_id,matching_session_id,sequence_no);
 
 CREATE TRIGGER IF NOT EXISTS trg_matching_session_events_no_update
 BEFORE UPDATE ON matching_session_events
@@ -3722,17 +3724,19 @@ CREATE TRIGGER IF NOT EXISTS trg_matching_session_event_created
 AFTER INSERT ON matching_sessions
 BEGIN
   INSERT INTO matching_session_events
-    (matching_session_event_id,project_id,matching_session_id,event_type,details_json,created_at)
+    (matching_session_event_id,project_id,matching_session_id,sequence_no,event_type,details_json,created_at)
   VALUES(
-    randomblob(16),NEW.project_id,NEW.matching_session_id,'CREATED',
+    randomblob(16),NEW.project_id,NEW.matching_session_id,
+    COALESCE((SELECT MAX(sequence_no)+1 FROM matching_session_events WHERE project_id=NEW.project_id AND matching_session_id=NEW.matching_session_id),1),'CREATED',
     json_object('requirements_version_id',hex(NEW.requirements_version_id),
                 'candidate_profile_version_id',hex(NEW.candidate_profile_version_id),
                 'role_template_version_id',hex(NEW.role_template_version_id)),
     NEW.created_at
   );
   INSERT INTO matching_session_events
-    (matching_session_event_id,project_id,matching_session_id,event_type,details_json,created_at)
-  SELECT randomblob(16),NEW.project_id,NEW.matching_session_id,'SUPERSEDED',
+    (matching_session_event_id,project_id,matching_session_id,sequence_no,event_type,details_json,created_at)
+  SELECT randomblob(16),NEW.project_id,NEW.matching_session_id,
+         (SELECT MAX(sequence_no)+1 FROM matching_session_events WHERE project_id=NEW.project_id AND matching_session_id=NEW.matching_session_id),'SUPERSEDED',
          json_object('supersedes_session_id',hex(NEW.supersedes_session_id)),NEW.created_at
    WHERE NEW.supersedes_session_id IS NOT NULL;
 END;
@@ -3742,9 +3746,10 @@ AFTER UPDATE OF status ON matching_sessions
 WHEN OLD.status<>NEW.status
 BEGIN
   INSERT INTO matching_session_events
-    (matching_session_event_id,project_id,matching_session_id,event_type,source_type,source_id,details_json,created_at)
+    (matching_session_event_id,project_id,matching_session_id,sequence_no,event_type,source_type,source_id,details_json,created_at)
   VALUES(
     randomblob(16),NEW.project_id,NEW.matching_session_id,
+    COALESCE((SELECT MAX(sequence_no)+1 FROM matching_session_events WHERE project_id=NEW.project_id AND matching_session_id=NEW.matching_session_id),1),
     CASE WHEN NEW.status='STALE' THEN 'SOURCE_INVALIDATED' ELSE 'STATUS_CHANGED' END,
     NEW.stale_source_type,NEW.stale_source_id,
     json_object('from',OLD.status,'to',NEW.status),
