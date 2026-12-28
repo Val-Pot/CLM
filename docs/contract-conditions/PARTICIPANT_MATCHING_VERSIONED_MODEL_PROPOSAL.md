@@ -1,6 +1,6 @@
 # Participant Matching — versioned domain model proposal
 
-**Status:** PM-D01–PM-D15 approved; detailed implementation contract is specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md); SQLite schema remains NOT APPROVED  
+**Status:** PM-D01–PM-D15 approved; CandidateProfile ownership and the first CandidateProfileVersion domain slice implemented; global/project PropertyDefinition catalogue persisted in SQLite; RoleTemplate and RequirementVersion schema remain NOT IMPLEMENTED  
 **Scope:** domain model and version semantics required before persistence or command integration  
 **Branch:** `implementation/participant-matching-session`  
 **Database target for later implementation:** SQLite only
@@ -166,10 +166,10 @@ RequirementVersion is Project-scoped; CandidateProfile is ProjectParticipant-sco
 
 1. Review the detailed contract in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md) against the existing schema and command-layer conventions.
 2. Review the proposed table-level SQLite design in [PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md](PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md) against actual candidate keys, source mutation paths, and repository conventions.
-3. Map approved publishing and session authorities to existing ACL resolver permissions; do not create codes until the mapping is verified.
-4. Resolve the technical verification items in the table-level design.
-5. Implement SQLite DDL and repositories only after the table-level design is accepted.
-6. Add full canonical-schema tests for ownership isolation, typed values/operators, input bindings, evidence predicates, stale detection, immutable snapshots, and supersession concurrency.
+3. The PropertyDefinition authority mapping is implemented as a candidate ACL policy: CLM_CATALOG_AUTHOR prepares global drafts; CLM_ADMIN publishes; Founder or a current exact project-scoped delegate manages project extensions. The ACL remains inert and grants are not activated.
+4. Complete RoleTemplate/RoleTemplateVersion and RequirementVersion table-level designs, including composite references to published PropertyDefinitionVersion rows.
+5. Implement remaining SQLite DDL and repositories only after each table-level design is reviewed.
+6. Add full canonical-schema tests for typed values/operators, input bindings, evidence predicates, stale detection, immutable snapshots, and supersession concurrency.
 7. Integrate commands through the shared CommandDispatcher and canonical authorization resolver.
 8. Add end-to-end tests before considering MCP publication.
 
