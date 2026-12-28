@@ -184,12 +184,20 @@ class CandidateProfilePropertySnapshot:
             if self.provenance is None:
                 raise CommandError("DOMAIN_INVARIANT", "DECLARED requires explicit provenance")
             if self.provenance == CandidateProfileValueProvenance.DIRECT_DECLARATION:
+                if not self.definition.candidate_declaration_allowed:
+                    raise CommandError(
+                        "FORBIDDEN", "the pinned property definition does not permit candidate declarations"
+                    )
                 if value_bindings:
                     raise CommandError(
                         "DOMAIN_INVARIANT",
                         "DIRECT_DECLARATION cannot have value-supplying source bindings",
                     )
             else:
+                if not self.definition.input_value_allowed:
+                    raise CommandError(
+                        "FORBIDDEN", "the pinned property definition does not permit ContributionInput values"
+                    )
                 if not value_bindings:
                     raise CommandError(
                         "DOMAIN_INVARIANT",
@@ -316,6 +324,11 @@ def publish_candidate_profile_version(
     )
     if not isinstance(properties, tuple):
         raise CommandError("INVALID_REQUEST", "properties must be an immutable tuple")
+    created_at = _timestamp(created_at, "created_at")
+    if profile.ownership_confirmed_at is None or created_at < profile.ownership_confirmed_at:
+        raise CommandError(
+            "DOMAIN_INVARIANT", "CandidateProfileVersion cannot predate confirmed profile ownership"
+        )
     return CandidateProfileVersion(
         candidate_profile_version_id=candidate_profile_version_id,
         candidate_profile_id=profile.candidate_profile_id,
