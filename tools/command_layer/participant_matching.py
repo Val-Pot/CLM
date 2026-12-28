@@ -383,3 +383,293 @@ def require_session_authority(
     )
     if allowed is not True:
         raise CommandError("FORBIDDEN", "actor is not authorized for this Matching Session action")
+
+
+# Typed property evaluation (PM-D04/PM-D05/PM-D07).
+# This layer is intentionally independent of persistence and ACL. Published
+# aggregate validation must call these constructors before storing a snapshot.
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+import re
+
+
+class PropertyValueType(str, Enum):
+    BOOLEAN = "BOOLEAN"
+    INTEGER = "INTEGER"
+    DECIMAL = "DECIMAL"
+    STRING = "STRING"
+    DATE = "DATE"
+    DATETIME = "DATETIME"
+    ENUM = "ENUM"
+
+
+class PropertyCardinality(str, Enum):
+    SINGLE = "SINGLE"
+    COLLECTION = "COLLECTION"
+
+
+class ComparisonOperator(str, Enum):
+    ANY = "ANY"
+    ALL = "ALL"
+    EXACT = "EXACT"
+    MIN = "MIN"
+    MAX = "MAX"
+
+
+class EvidencePolicy(str, Enum):
+    NONE = "NONE"
+    ATTACHED = "ATTACHED"
+    VERIFIED_INPUT = "VERIFIED_INPUT"
+    ATTACHED_AND_VERIFIED = "ATTACHED_AND_VERIFIED"
+
+
+@dataclass(frozen=True)
+class TypedPropertyDefinition:
+    property_code: str
+    value_type: PropertyValueType
+    cardinality: PropertyCardinality = PropertyCardinality.SINGLE
+    unit_code: str | None = None
+    enum_values: frozenset[str] = frozenset()
+    allow_empty_collection: bool = False
+
+    def __post_init__(self):
+        if not isinstance(self.property_code, str) or not self.property_code.strip():
+            raise ValueError("property_code is required")
+        if not isinstance(self.value_type, PropertyValueType):
+            raise ValueError("value_type must be a PropertyValueType")
+        if not isinstance(self.cardinality, PropertyCardinality):
+            raise ValueError("cardinality must be a PropertyCardinality")
+        if self.value_type == PropertyValueType.ENUM:
+            if not self.enum_values or any(not isinstance(item, str) or not item for item in self.enum_values):
+                raise ValueError("ENUM properties require non-empty enum codes")
+        elif self.enum_values:
+            raise ValueError("enum_values are valid only for ENUM properties")
+        if self.unit_code is not None and self.value_type not in {
+            PropertyValueType.INTEGER, PropertyValueType.DECIMAL
+        }:
+            raise ValueError("unit_code is supported only for numeric property types")
+        if self.allow_empty_collection and self.cardinality != PropertyCardinality.COLLECTION:
+            raise ValueError("allow_empty_collection requires COLLECTION cardinality")
+
+
+@dataclass(frozen=True)
+class TypedPropertyRequirement:
+    definition: TypedPropertyDefinition
+    level: RequirementLevel
+    operator: ComparisonOperator
+    accepted_values: tuple[object, ...]
+    evidence_policy: EvidencePolicy = EvidencePolicy.NONE
+    negotiable: bool = False
+
+    def __post_init__(self):
+        if not isinstance(self.definition, TypedPropertyDefinition):
+            raise ValueError("definition must be a TypedPropertyDefinition")
+        if not isinstance(self.level, RequirementLevel):
+            raise ValueError("level must be a RequirementLevel")
+        if not isinstance(self.operator, ComparisonOperator):
+            raise ValueError("operator must be a ComparisonOperator")
+        if not isinstance(self.evidence_policy, EvidencePolicy):
+            raise ValueError("evidence_policy must be an EvidencePolicy")
+        if not isinstance(self.accepted_values, tuple):
+            raise ValueError("accepted_values must be a tuple")
+        if self.negotiable and self.level != RequirementLevel.CONTRACTUAL:
+            raise ValueError("only CONTRACTUAL requirements may be negotiable")
+        _validate_operator_shape(self.definition, self.operator, self.accepted_values)
+        for value in self.accepted_values:
+            _validate_scalar_value(self.definition, value)
+
+
+@dataclass(frozen=True)
+class TypedCandidateProperty:
+    value_state: ValueState
+    value: object = None
+    unit_code: str | None = None
+    evidence_attached: bool = False
+    verification_result: str | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.value_state, ValueState):
+            raise ValueError("value_state must be a ValueState")
+        if type(self.evidence_attached) is not bool:
+            raise ValueError("evidence_attached must be boolean")
+        if self.verification_result not in {
+            None, "VERIFIED", "NOT_VERIFIED", "NEEDS_CLARIFICATION"
+        }:
+            raise ValueError("invalid current VerificationRecord result")
+        if self.value_state == ValueState.NOT_PROVIDED:
+            if self.value is not None or self.unit_code is not None:
+                raise ValueError("an unprovided property cannot carry a value or unit")
+
+
+def _validate_scalar_value(definition: TypedPropertyDefinition, value: object) -> None:
+    value_type = definition.value_type
+    valid = False
+    if value_type == PropertyValueType.BOOLEAN:
+        valid = type(value) is bool
+    elif value_type == PropertyValueType.INTEGER:
+        valid = type(value) is int
+    elif value_type == PropertyValueType.DECIMAL:
+        if isinstance(value, str) and re.fullmatch(r"-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?", value):
+            try:
+                parsed = Decimal(value)
+                valid = parsed.is_finite() and format(parsed.normalize(), "f") == value and value != "-0"
+            except InvalidOperation:
+                valid = False
+    elif value_type == PropertyValueType.STRING:
+        valid = isinstance(value, str)
+    elif value_type == PropertyValueType.DATE:
+        if isinstance(value, str):
+            try:
+                valid = date.fromisoformat(value).isoformat() == value
+            except ValueError:
+                valid = False
+    elif value_type == PropertyValueType.DATETIME:
+        if isinstance(value, str) and value.endswith("Z"):
+            try:
+                parsed = datetime.fromisoformat(value[:-1] + "+00:00")
+                valid = parsed.utcoffset() is not None and parsed.utcoffset().total_seconds() == 0
+            except ValueError:
+                valid = False
+    elif value_type == PropertyValueType.ENUM:
+        valid = isinstance(value, str) and value in definition.enum_values
+    if not valid:
+        raise ValueError(f"value is not a valid {value_type.value} value for {definition.property_code}")
+
+
+def _validate_property_value(definition: TypedPropertyDefinition, value: object) -> None:
+    if definition.cardinality == PropertyCardinality.SINGLE:
+        if isinstance(value, (tuple, list, set, frozenset)):
+            raise ValueError("SINGLE property requires one scalar value")
+        _validate_scalar_value(definition, value)
+        return
+    if not isinstance(value, tuple):
+        raise ValueError("COLLECTION property requires an immutable tuple of values")
+    if not value and not definition.allow_empty_collection:
+        raise ValueError("empty collection is not permitted for this property")
+    if len(set(value)) != len(value):
+        raise ValueError("COLLECTION property values must be distinct")
+    for item in value:
+        _validate_scalar_value(definition, item)
+
+
+def _validate_operator_shape(
+    definition: TypedPropertyDefinition,
+    operator: ComparisonOperator,
+    accepted_values: tuple[object, ...],
+) -> None:
+    cardinality = definition.cardinality
+    if operator == ComparisonOperator.ALL and cardinality != PropertyCardinality.COLLECTION:
+        raise ValueError("ALL is valid only for COLLECTION properties")
+    if operator in {ComparisonOperator.MIN, ComparisonOperator.MAX}:
+        if cardinality != PropertyCardinality.SINGLE or definition.value_type not in {
+            PropertyValueType.INTEGER, PropertyValueType.DECIMAL
+        }:
+            raise ValueError("MIN/MAX require a SINGLE numeric property")
+        if len(accepted_values) != 1:
+            raise ValueError("MIN/MAX require exactly one bound")
+        return
+    if operator == ComparisonOperator.EXACT and cardinality == PropertyCardinality.SINGLE:
+        if len(accepted_values) != 1:
+            raise ValueError("EXACT on SINGLE requires exactly one target")
+    elif operator == ComparisonOperator.EXACT and cardinality == PropertyCardinality.COLLECTION:
+        if not accepted_values and not definition.allow_empty_collection:
+            raise ValueError("empty EXACT target requires allow_empty_collection")
+        if len(set(accepted_values)) != len(accepted_values):
+            raise ValueError("EXACT collection target must contain distinct values")
+    elif operator in {ComparisonOperator.ANY, ComparisonOperator.ALL} and not accepted_values:
+        raise ValueError(f"{operator.value} requires at least one accepted value")
+    if cardinality == PropertyCardinality.COLLECTION and len(set(accepted_values)) != len(accepted_values):
+        raise ValueError("collection accepted values must be distinct")
+
+
+def _typed_evidence_state(candidate: TypedCandidateProperty) -> EvidenceState:
+    if candidate.verification_result == "VERIFIED":
+        return EvidenceState.VERIFIED
+    if candidate.verification_result == "NOT_VERIFIED":
+        return EvidenceState.REJECTED
+    if candidate.evidence_attached:
+        return EvidenceState.SUBMITTED
+    if candidate.verification_result == "NEEDS_CLARIFICATION":
+        return EvidenceState.PENDING
+    return EvidenceState.NOT_REQUIRED
+
+
+def _evidence_policy_satisfied(policy: EvidencePolicy, candidate: TypedCandidateProperty) -> bool:
+    attached = candidate.evidence_attached
+    verified = candidate.verification_result == "VERIFIED"
+    if policy == EvidencePolicy.NONE:
+        return True
+    if policy == EvidencePolicy.ATTACHED:
+        return attached
+    if policy == EvidencePolicy.VERIFIED_INPUT:
+        return verified
+    return attached and verified
+
+
+def evaluate_typed_property(
+    requirement: TypedPropertyRequirement,
+    candidate: TypedCandidateProperty | None,
+) -> PropertyMatch:
+    """Evaluate typed scalar/set semantics and evidence predicates deterministically.
+
+    This function rejects invalid type/operator/cardinality combinations instead
+    of converting malformed source data into a candidate MISMATCH.
+    """
+    if candidate is None:
+        candidate = TypedCandidateProperty(ValueState.NOT_PROVIDED)
+    if not isinstance(candidate, TypedCandidateProperty):
+        raise ValueError("candidate must be a TypedCandidateProperty")
+    definition = requirement.definition
+    evidence_state = _typed_evidence_state(candidate)
+
+    if candidate.value_state == ValueState.DECLARED:
+        _validate_property_value(definition, candidate.value)
+        if candidate.unit_code != definition.unit_code:
+            raise ValueError("candidate unit does not match the pinned property definition")
+    elif candidate.unit_code is not None:
+        raise ValueError("missing property cannot carry a unit")
+
+    if not _evidence_policy_satisfied(requirement.evidence_policy, candidate):
+        return PropertyMatch(
+            definition.property_code, requirement.level,
+            PropertyMatchStatus.UNVERIFIED, candidate.value, evidence_state,
+            f"Evidence policy {requirement.evidence_policy.value} is not satisfied.",
+        )
+    if candidate.value_state == ValueState.NOT_PROVIDED:
+        return PropertyMatch(
+            definition.property_code, requirement.level,
+            PropertyMatchStatus.UNKNOWN, None, evidence_state,
+            "The candidate has not supplied this property.",
+        )
+
+    actual = candidate.value
+    accepted = requirement.accepted_values
+    operator = requirement.operator
+    if operator == ComparisonOperator.ANY:
+        matched = actual in accepted if definition.cardinality == PropertyCardinality.SINGLE else bool(set(actual).intersection(accepted))
+    elif operator == ComparisonOperator.ALL:
+        matched = set(accepted).issubset(set(actual))
+    elif operator == ComparisonOperator.EXACT:
+        matched = actual == accepted[0] if definition.cardinality == PropertyCardinality.SINGLE else set(actual) == set(accepted)
+    elif operator == ComparisonOperator.MIN:
+        matched = Decimal(actual) >= Decimal(str(accepted[0]))
+    else:  # MAX
+        matched = Decimal(actual) <= Decimal(str(accepted[0]))
+
+    if matched:
+        return PropertyMatch(
+            definition.property_code, requirement.level,
+            PropertyMatchStatus.MATCH, actual, evidence_state,
+            "The typed value satisfies the configured comparison operator.",
+        )
+    if requirement.level == RequirementLevel.CONTRACTUAL:
+        return PropertyMatch(
+            definition.property_code, requirement.level,
+            PropertyMatchStatus.NEGOTIABLE, actual, evidence_state,
+            "The contractual value differs from the configured target and requires an explicit agreement.",
+        )
+    return PropertyMatch(
+        definition.property_code, requirement.level,
+        PropertyMatchStatus.MISMATCH, actual, evidence_state,
+        "The typed value does not satisfy the configured comparison operator.",
+    )
