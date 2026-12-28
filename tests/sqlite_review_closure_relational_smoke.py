@@ -509,6 +509,12 @@ print("WORKLOG_REVIEW_PENDING_ITEM_BLOCK=PASS")
 # A REVISED MeasurementRecord item must point to a replacement that is the
 # direct successor of the declared source, in the same Project and
 # ContributionInput. The FKs alone only prove that both rows exist.
+# The schema allows only one CURRENT measurement per ContributionInput.
+# Retire the existing current rows before inserting their direct successors.
+db.execute(
+    "UPDATE measurement_records SET status='SUPERSEDED' WHERE measurement_record_id IN (?, ?)",
+    (uid(31), uid(32)),
+)
 db.execute("""INSERT INTO measurement_records
   (measurement_record_id,project_id,contribution_input_id,method_version_id,
    measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
