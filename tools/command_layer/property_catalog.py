@@ -198,6 +198,9 @@ class SQLitePropertyDefinitionCatalog:
         if not isinstance(actor, ActorContext) or self._project_resolver is None:
             raise CommandError("FORBIDDEN", "trusted Project authorization is unavailable")
         project_id = _id(project_id, "project_id")
+        project = self._one("SELECT status FROM projects WHERE project_id=?", (project_id,))
+        if project is None or project[0] != "ACTIVE":
+            raise CommandError("FORBIDDEN", "an active Project is required for project property catalogue operations")
         facts = self._project_resolver(
             self._uow, actor, project_id, PROJECT_PERMISSION, _timestamp(now, "now")
         )
