@@ -11,6 +11,8 @@ OTHER = b"a" * 16
 class FakeTrustedIdentityProvider:
     def __init__(self, snapshot): self.snapshot = snapshot
     def load_snapshot(self, user_id): return self.snapshot
+class FailingTrustedIdentityProvider:
+    def load_snapshot(self, user_id): raise RuntimeError("control plane unavailable")
 def assignment(principal="CLM_CATALOG_AUTHOR", **changes):
     values = dict(user_id=USER, principal_code=principal, scope="PLATFORM",
         valid_from="2026-12-01T00:00:00.000000Z", valid_to=None, status="ACTIVE",
@@ -28,6 +30,13 @@ class PlatformIdentityResolverTests(unittest.TestCase):
         r = resolver([assignment()])
         self.assertEqual(r.resolve(user_id=USER, permission_code="matching.catalog.author", now=NOW).principal_code, "CLM_CATALOG_AUTHOR")
         self.assertIsNone(r.resolve(user_id=USER, permission_code="matching.catalog.publish", now=NOW))
+    def test_provider_outage_fails_closed_without_fallback(self):
+        r = ApprovedPlatformPermissionResolver(
+            FailingTrustedIdentityProvider(),
+            (ApprovedPlatformPermission("matching.catalog.author", "CLM_CATALOG_AUTHOR"),),
+        )
+        with self.assertRaises(PlatformAuthorizationError):
+            r.resolve(user_id=USER, permission_code="matching.catalog.author", now=NOW)
     def test_candidate_unapproved_permission_is_inert(self):
         self.assertIsNone(resolver([assignment()], approved=()).resolve(user_id=USER, permission_code="matching.catalog.author", now=NOW))
     def test_admin_is_distinct_from_catalog_author(self):
