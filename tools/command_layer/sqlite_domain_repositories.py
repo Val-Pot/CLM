@@ -1660,14 +1660,14 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
 
 class SQLiteWorkRepository(_WriteBase, WorkRepository):
     def get_work_item_for_agreement(self, project_id: bytes, work_item_id: bytes, agreement_id: bytes) -> Any:
-        """Return only work governed by the current published AgreementVersion."""
+        """Return existing work under its originating published or superseded version."""
         return self._one(
             """SELECT wi.status,cia.agreement_version_id,av.status
                FROM work_items wi JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
                JOIN agreements a ON a.agreement_id=av.agreement_id AND a.project_id=wi.project_id
                WHERE wi.project_id=? AND wi.work_item_id=? AND av.agreement_id=?
-                 AND av.status='PUBLISHED' AND a.status='ACTIVE'""",
+                 AND av.status IN ('PUBLISHED','SUPERSEDED') AND a.status='ACTIVE'""",
             (project_id, work_item_id, agreement_id),
         )
 
