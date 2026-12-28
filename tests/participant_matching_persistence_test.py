@@ -8,6 +8,7 @@ from pathlib import Path
 from tools.command_layer.core import ActorContext
 from tools.command_layer.candidate_profile import SQLiteCandidateProfileRepository
 from tools.command_layer.sqlite_domain_repositories import SQLiteMatchingSessionRepository
+from tools.command_layer.sqlite_domain_repositories import SQLiteReadRepositoryBundle
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +34,22 @@ class Uow:
 
     def executemany(self, sql, parameters):
         return self.connection.executemany(sql, parameters)
+
+
+class ReadSession:
+    active = True
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def fetch_one(self, sql, parameters=()):
+        return self.connection.execute(sql, parameters).fetchone()
+
+    def fetch_all(self, sql, parameters=()):
+        return self.connection.execute(sql, parameters).fetchall()
+
+    def close(self):
+        self.active = False
 
 
 class MatchingSessionPersistenceTests(unittest.TestCase):
@@ -352,6 +369,18 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
                          "matching_test_property")
         events = repository.list_session_events(self.project, session_id)
         self.assertEqual([row[1] for row in events], ["CREATED", "EVALUATED"])
+
+        read = SQLiteReadRepositoryBundle(ReadSession(self.db)).matching_sessions
+        projected = read.get_session(self.project, session_id)
+        self.assertEqual(projected["status"], "ACTIVE")
+        self.assertIsNone(projected["supersedes_session_id"])
+        self.assertEqual(
+            [row[1] for row in read.list_session_events(self.project, session_id)],
+            ["CREATED", "EVALUATED"],
+        )
+        projected_evaluations = read.list_session_evaluations(self.project, session_id)
+        self.assertEqual(len(projected_evaluations), 1)
+        self.assertEqual(projected_evaluations[0][1], 1)
 
     def test_typed_evaluation_rejects_candidate_snapshot_that_differs_from_exact_bound_input_value(self):
         session_id, _ = self.create_evaluation_fixture(
