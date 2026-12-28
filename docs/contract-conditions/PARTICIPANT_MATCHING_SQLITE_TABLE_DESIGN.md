@@ -278,6 +278,7 @@ The following invariants require a combination of composite FKs, partial unique 
 ## 4. Index and trigger plan
 
 Proposed indexes:
+- partial unique index on `verification_records(contribution_input_id)` WHERE `record_status='CURRENT'`, preventing multiple current verification roots/successors for one input;
 - global property code unique; project property code unique per Project;
 - property definition version number unique per definition;
 - RoleTemplate version number unique per template;
@@ -308,8 +309,8 @@ Application validation remains mandatory for JSON typed values, operator/type co
 These are engineering checks, not new product decisions:
 
 - Confirm all referenced composite candidate keys exist exactly as written; add UNIQUE candidate keys only where required and safe.
-- Confirm existing project_participants uniqueness for `(project_id, user_id)` and audit any deployed data before applying a canonical index.
-- The inspected canonical schema has a status-domain trigger for ContributionInputValue, and VerificationRecord permits only CURRENT -> SUPERSEDED status changes plus append of a successor. No dedicated no-update/no-delete trigger was found for ContributionInput, ContributionInputValue payload, Evidence, or contribution_input_evidence attachment rows. The stale-session mechanism must therefore cover these actual mutation paths (and any application command that writes them), not assume all source facts are immutable.
+- The source schema confirms `uq_project_participants_project_user` on `(project_id, user_id)`; audit deployed data before applying/rebuilding canonical schema.
+- The inspected canonical schema has a status-domain trigger for ContributionInputValue, and VerificationRecord permits only CURRENT -> SUPERSEDED status changes plus append of a successor. The access model declares ContributionInput and ContributionInputValue immutable after registration, but the canonical SQLite schema has no dedicated no-update/no-delete trigger enforcing that declaration. No dedicated no-update/no-delete trigger was found for Evidence or contribution_input_evidence attachment rows either. The stale-session mechanism must therefore cover actual application mutation paths and any permitted attachment/verification changes, not assume all source facts are database-enforced immutable.
 - Confirm transaction and lock ordering for atomic version numbering, session stale marking, completion, and one-successor enforcement.
 - Decide whether contractual negotiation history must be normalized before the first command integration; do not treat the existing JSON field as append-only history.
 - Determine how the platform represents global CLM Admin and catalogue-author permissions. Do not add new ACL codes until the canonical resolver mapping is documented.
