@@ -162,11 +162,6 @@ class ConfirmAgreementVersion:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a current draft AgreementVersion can be confirmed")
-        agreement = repositories.agreements.get_agreement_in_project(context.project_id, agreement_id)
-        if agreement is None:
-            raise CommandError("NOT_FOUND", "Agreement was not found in this Project")
-        if agreement[3] == "SERVICE" and not repositories.agreements.has_contribution_rules(version_id):
-            raise CommandError("DOMAIN_INVARIANT", "SERVICE AgreementVersion requires at least one contribution accounting rule before confirmation")
         confirmation_hash = _confirmation_parameterized_hash(repositories, version_id, version[2], version[3])
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         existing = repositories.agreements.get_version_confirmation(version_id, party[0])
