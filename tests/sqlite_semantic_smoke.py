@@ -958,6 +958,8 @@ verify_sql = """INSERT INTO verification_records
 VALUES(?,?,?,?,?,?,?,?,?)"""
 v_a,v_b=bytes([235])*16,bytes([236])*16
 fk_must_accept("Verification root",verify_sql,(v_a,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-01T00:00:00.000000Z",None,None))
+# Supersede the root before inserting its successor: only one CURRENT row may exist.
+fk_db.execute("UPDATE verification_records SET record_status='SUPERSEDED' WHERE verification_record_id=?",(v_a,))
 fk_must_accept("Verification same-Input successor",verify_sql,(v_b,fk_input,"NOT_VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-02T00:00:00.000000Z",None,v_a))
 fk_must_reject("Verification cross-Input predecessor",verify_sql,(bytes([237])*16,fk_input_2,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,v_a))
 fk_must_reject("Verification predecessor branch",verify_sql,(bytes([238])*16,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,v_a))
