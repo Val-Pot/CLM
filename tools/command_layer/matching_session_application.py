@@ -52,11 +52,34 @@ class SQLiteMatchingSessionApplicationService:
 
     def _source_evidence(self, profile_version, property_snapshot):
         input_ids = set()
+        supporting_input_ids = set()
         measurement_bindings = {}
+        source_values = []
         for binding in property_snapshot.source_bindings:
             input_ids.add(binding.contribution_input_id)
-            if binding.measurement_record_id is not None:
+            if binding.source_role.value == "SUPPORTING_RECORD":
+                supporting_input_ids.add(binding.contribution_input_id)
+            elif binding.source_role.value == "DECLARATION":
+                source = self._one(
+                    """SELECT v.value,COALESCE(v.unit,v.currency_code)
+                         FROM contribution_input_values v
+                         JOIN contribution_inputs i ON i.contribution_input_id=v.contribution_input_id
+                        WHERE i.project_id=? AND i.project_participant_id=?
+                          AND v.contribution_input_id=? AND v.contribution_input_value_id=?""",
+                    (profile_version.project_id, profile_version.project_participant_id,
+                     binding.contribution_input_id, binding.contribution_input_value_id),
+                )
+                from .candidate_profile_version_repository import _source_scalar
+                if source is None or source[1] != property_snapshot.definition.unit_code:
+                    raise CommandError("STATE_CONFLICT", "a pinned ContributionInputValue or its unit is no longer current")
+                source_value = _source_scalar(source[0], property_snapshot.definition)
+                if source_value != binding.source_value:
+                    raise CommandError("STATE_CONFLICT", "a pinned ContributionInputValue changed after profile publication")
+                source_values.append(source_value)
+            elif binding.source_role.value == "MEASURED_FACT":
                 measurement_bindings[binding.measurement_record_id] = binding
+            else:
+                raise CommandError("DOMAIN_INVARIANT", "unknown CandidateProfile source role")
         attached = False
         for input_id in input_ids:
             if self._one(
@@ -70,11 +93,6 @@ class SQLiteMatchingSessionApplicationService:
                 (input_id, profile_version.project_id, profile_version.project_participant_id),
             ) is None:
                 raise CommandError("STATE_CONFLICT", "a pinned ContributionInput is no longer current for the candidate participant")
-            if self._one(
-                "SELECT 1 FROM contribution_input_evidence WHERE project_id=? AND contribution_input_id=? LIMIT 1",
-                (profile_version.project_id, input_id),
-            ) is not None:
-                attached = True
         for measurement_id, binding in measurement_bindings.items():
             row = self._one(
                 """SELECT m.status,m.project_id,m.contribution_input_id,m.method_version_id,
@@ -90,9 +108,25 @@ class SQLiteMatchingSessionApplicationService:
                     or _source_scalar(row[4], property_snapshot.definition) != binding.source_value
                     or row[5] != binding.unit_code):
                 raise CommandError("STATE_CONFLICT", "a pinned MeasurementRecord or its method/value/unit is no longer current")
+
+        if property_snapshot.value_state == ValueState.DECLARED:
+            if property_snapshot.provenance.value == "CONTRIBUTION_INPUT":
+                expected = (
+                    source_values[0] if property_snapshot.definition.cardinality.value == "SINGLE"
+                    else tuple(sorted(source_values, key=lambda value: json.dumps(value, sort_keys=True, separators=(",", ":"))))
+                )
+                actual = property_snapshot.value
+                if property_snapshot.definition.cardinality.value != "SINGLE":
+                    actual = tuple(sorted(actual, key=lambda value: json.dumps(value, sort_keys=True, separators=(",", ":"))))
+                if not source_values or actual != expected:
+                    raise CommandError("STATE_CONFLICT", "CandidateProfile value no longer matches its exact source bindings")
+            elif source_values:
+                raise CommandError("DOMAIN_INVARIANT", "direct declaration cannot have value-supplying source bindings")
+
+        for input_id in supporting_input_ids:
             if self._one(
-                "SELECT 1 FROM measurement_evidence WHERE project_id=? AND measurement_record_id=? LIMIT 1",
-                (profile_version.project_id, measurement_id),
+                "SELECT 1 FROM contribution_input_evidence WHERE project_id=? AND contribution_input_id=? LIMIT 1",
+                (profile_version.project_id, input_id),
             ) is not None:
                 attached = True
 

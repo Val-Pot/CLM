@@ -240,7 +240,7 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         accepted_values=None, evidence_policy="NONE", source_value=None,
         applicability="APPLICABLE", verification_result=None,
         supporting_record=False, attach_evidence=False,
-        additional_supporting_input=False,
+        additional_supporting_input=False, create_session=True,
     ):
         property_id, property_version_id = uid(70), uid(71)
         requirement_version_id, requirement_item_id = uid(72), uid(73)
@@ -382,14 +382,15 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
                    VALUES(?,?,?,'CURRENT',?,?,?,'matching evaluation fixture')""",
                 (uid(78), self.input_id, verification_result, self.participant, self.owner, NOW),
             )
-        self.db.execute(
-            """INSERT INTO matching_sessions
-               (matching_session_id,project_id,requirements_version_id,candidate_profile_version_id,
-                role_template_version_id,status,created_by_user_id,created_at,updated_at)
-               VALUES(?,?,?,?,?,'ACTIVE',?,?,?)""",
-            (session_id, self.project, requirement_version_id, candidate_version_id,
-             self.role_version_id, self.owner, NOW, NOW),
-        )
+        if create_session:
+            self.db.execute(
+                """INSERT INTO matching_sessions
+                   (matching_session_id,project_id,requirements_version_id,candidate_profile_version_id,
+                    role_template_version_id,status,created_by_user_id,created_at,updated_at)
+                   VALUES(?,?,?,?,?,'ACTIVE',?,?,?)""",
+                (session_id, self.project, requirement_version_id, candidate_version_id,
+                 self.role_version_id, self.owner, NOW, NOW),
+            )
         self.db.commit()
         return session_id, property_version_id
 
@@ -917,6 +918,127 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
                 (uid(67), self.project, self.requirement_version_id, version,
                  self.role_version_id, self.owner, "not-a-timestamp", NOW),
             )
+
+
+    def test_application_service_pins_published_versions_and_persists_session_history(self):
+        from tools.command_layer.matching_session_application import SQLiteMatchingSessionApplicationService
+
+        self.create_evaluation_fixture(
+            candidate_value="A", accepted_values=["A"], create_session=False,
+        )
+        service = SQLiteMatchingSessionApplicationService(
+            Uow(self.db), authorize=lambda **kwargs: True,
+        )
+        session_id = uid(91)
+        session = service.create_session(
+            actor=ActorContext(self.owner), project_id=self.project,
+            requirement_version_id=uid(72), candidate_profile_version_id=uid(74),
+            session_id=session_id, created_at=LATER,
+        )
+        self.assertEqual(session.status.value, "ACTIVE")
+        row = self.db.execute(
+            """SELECT requirements_version_id,candidate_profile_version_id,
+                      role_template_version_id,status
+                 FROM matching_sessions WHERE matching_session_id=?""",
+            (session_id,),
+        ).fetchone()
+        self.assertEqual(row, (uid(72), uid(74), self.role_version_id, "ACTIVE"))
+        events = self.db.execute(
+            """SELECT event_type FROM matching_session_events
+                WHERE matching_session_id=? ORDER BY sequence_no""",
+            (session_id,),
+        ).fetchall()
+        self.assertEqual([item[0] for item in events], ["CREATED", "STATUS_CHANGED"])
+        self.db.commit()
+        self.db.close()
+        self.db = sqlite3.connect(self.path)
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("PRAGMA recursive_triggers=ON")
+        self.assertEqual(
+            self.db.execute(
+                """SELECT requirements_version_id,candidate_profile_version_id,
+                          role_template_version_id,status
+                     FROM matching_sessions WHERE matching_session_id=?""",
+                (session_id,),
+            ).fetchone(),
+            row,
+        )
+        self.assertEqual(
+            [item[0] for item in self.db.execute(
+                "SELECT event_type FROM matching_session_events WHERE matching_session_id=? ORDER BY sequence_no",
+                (session_id,),
+            ).fetchall()],
+            ["CREATED", "STATUS_CHANGED"],
+        )
+
+    def test_application_service_only_counts_evidence_bound_as_supporting_record(self):
+        from tools.command_layer.matching_session_application import SQLiteMatchingSessionApplicationService
+
+        self.create_evaluation_fixture(
+            candidate_value="A", accepted_values=["A"], evidence_policy="ATTACHED",
+            attach_evidence=True, create_session=False,
+        )
+        service = SQLiteMatchingSessionApplicationService(
+            Uow(self.db), authorize=lambda **kwargs: True,
+        )
+        session = service.create_session(
+            actor=ActorContext(self.owner), project_id=self.project,
+            requirement_version_id=uid(72), candidate_profile_version_id=uid(74),
+            session_id=uid(92), created_at=LATER,
+        )
+        self.assertEqual(session.status.value, "BLOCKED_EVIDENCE")
+        self.assertEqual(session.blocked_evidence_properties, ("matching_test_property",))
+
+    def test_application_service_rejects_source_value_changed_after_profile_publication(self):
+        from tools.command_layer.matching_session_application import SQLiteMatchingSessionApplicationService
+
+        self.create_evaluation_fixture(
+            value_type="DECIMAL", unit_code="MIN", candidate_value="30",
+            accepted_values=["30"], source_value="30", create_session=False,
+        )
+        self.db.execute(
+            "UPDATE contribution_input_values SET value='31' WHERE contribution_input_value_id=?",
+            (uid(76),),
+        )
+        service = SQLiteMatchingSessionApplicationService(
+            Uow(self.db), authorize=lambda **kwargs: True,
+        )
+        with self.assertRaisesRegex(Exception, "changed after profile publication"):
+            service.create_session(
+                actor=ActorContext(self.owner), project_id=self.project,
+                requirement_version_id=uid(72), candidate_profile_version_id=uid(74),
+                session_id=uid(93), created_at=LATER,
+            )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM matching_sessions WHERE matching_session_id=?",
+                            (uid(93),)).fetchone()[0],
+            0,
+        )
+
+    def test_application_service_rolls_back_provisional_session_when_candidate_acl_denies(self):
+        from tools.command_layer.matching_session_application import SQLiteMatchingSessionApplicationService
+
+        self.create_evaluation_fixture(create_session=False)
+        def authorize(**kwargs):
+            return kwargs.get("action") != "matching.candidate_source.view"
+        service = SQLiteMatchingSessionApplicationService(Uow(self.db), authorize=authorize)
+        with self.assertRaisesRegex(Exception, "cannot view this candidate profile"):
+            service.create_session(
+                actor=ActorContext(self.owner), project_id=self.project,
+                requirement_version_id=uid(72), candidate_profile_version_id=uid(74),
+                session_id=uid(94), created_at=LATER,
+            )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM matching_sessions WHERE matching_session_id=?",
+                            (uid(94),)).fetchone()[0],
+            0,
+        )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM matching_session_events WHERE matching_session_id=?",
+                            (uid(94),)).fetchone()[0],
+            0,
+        )
+
 
 
 if __name__ == "__main__":
