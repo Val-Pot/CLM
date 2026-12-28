@@ -81,6 +81,7 @@ on:
   pull_request:
     paths:
       - 'tests/sqlite_core_integrity_audit.py'
+      - 'tests/sqlite_review_closure_relational_smoke.py'
       - 'docs/SQLITE_CORE_INTEGRITY_AUDIT.md'
       - 'db/sqlite/schema.sql'
       - 'tools/command_layer/**'
