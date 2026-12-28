@@ -1,6 +1,6 @@
 # Trusted platform identity — control-plane integration contract
 
-**Status:** proposed integration contract; no production adapter or protocol selected  
+**Status:** selected HTTP/mTLS integration contract; read-only client adapter implemented; control-plane service remains an external deployment dependency  
 **Applies to:** `CLM_ADMIN` and `CLM_CATALOG_AUTHOR`  
 **Application port:** `tools/command_layer/platform_identity.py`  
 **Database target:** SQLite remains the only project database target
@@ -11,7 +11,7 @@ This document defines the minimum semantics required between the trusted CLM adm
 
 The control plane is the sole authority for platform-principal assignment and revocation. The provider adapter is the only application-facing read path. Project-local application credentials, Project roles, Workspace roles, OIDC token claims, and caller-supplied request fields are not sources of platform authority.
 
-This contract does not select REST, gRPC, message transport, a service framework, a physical database, or a hosting topology. Those are deployment decisions. Any transport selected later must preserve the semantics and security requirements below.
+The selected transport is HTTPS REST with mutual TLS. The application adapter uses a dedicated client certificate and has read-only access to the single-user snapshot endpoint. The control-plane implementation may share existing infrastructure, but it is a separate authority boundary and is not the project-local SQLite database. The control-plane service and its assignment store are provisioned independently of the CLM project application.
 
 ## 2. Supported identities and principals
 
@@ -109,7 +109,7 @@ Minimum requirements:
 - bounded request timeouts and response sizes;
 - no fallback to project SQLite, stale cache, caller claims, or default grants on timeout, authentication failure, malformed response, or provider outage.
 
-The exact mechanism (mTLS, workload identity, signed service tokens, or equivalent) must be selected for the deployment and documented with its threat model. A static shared secret embedded in source code or distributed to Project clients is not acceptable.
+The selected mechanism is mutual TLS. The adapter verifies the server certificate and hostname and presents a client certificate/key mounted as runtime secrets. The control plane authorizes that certificate for snapshot reads only. Certificate issuance, expiry, overlap rotation, revocation, and private-key storage are deployment responsibilities; private keys are never committed to the repository or included in the application image. A static shared secret embedded in source code or distributed to Project clients is not acceptable.
 
 ## 6. Failure contract
 
@@ -187,7 +187,7 @@ Tests must include positive and negative cases and verify that denied requests h
 This contract does not:
 
 - implement a production provider or control plane;
-- choose a transport, framework, database, schema, or hosting topology;
+- implement the external control-plane service, its authoritative assignment store, or its deployment;
 - add platform-assignment tables to project SQLite;
 - change the canonical ACL manifest or enable PLATFORM scope;
 - approve candidate Matching permissions or grants;
@@ -196,3 +196,63 @@ This contract does not:
 - authorize changes to `main` or merging this Draft PR.
 
 Until the separate ACL and implementation gates are approved, the candidate Matching extension remains inert with zero approved grants.
+
+
+## 11. Selected HTTP/mTLS wire contract
+
+The production adapter is implemented in `tools/command_layer/platform_identity_http.py` as `HTTPSPlatformIdentityProvider`. It reads only one User snapshot and exposes no assignment-write operation.
+
+### Read endpoint
+
+`GET /v1/platform-users/{user_id}/snapshot`
+
+- `user_id` is the canonical UUIDv7 string for the registered CLM User.
+- The request carries no user bearer token and no caller-supplied service identity.
+- The adapter presents its mTLS client certificate; the control plane authorizes it for this read endpoint only.
+- The response is limited to 64 KiB and must be one internally consistent snapshot.
+
+Example response:
+
+```json
+{
+  "user_id": "019b7e00-0000-7000-8000-000000000001",
+  "user_active": true,
+  "source": "TRUSTED_PLATFORM_IDENTITY_PROVISIONING",
+  "assignments": [
+    {
+      "user_id": "019b7e00-0000-7000-8000-000000000001",
+      "principal_code": "CLM_CATALOG_AUTHOR",
+      "scope": "PLATFORM",
+      "valid_from": "2026-12-01T00:00:00.000000Z",
+      "valid_to": null,
+      "status": "ACTIVE",
+      "revoked_at": null,
+      "assigned_by_user_id": "019b7e00-0000-7000-8000-000000000002",
+      "source": "TRUSTED_PLATFORM_IDENTITY_PROVISIONING"
+    }
+  ]
+}
+```
+
+Unknown/extra fields, wrong subject, malformed IDs, untrusted source, non-200 responses, invalid JSON, oversized responses, TLS failures, timeouts, and network errors fail closed. The adapter returns typed snapshot/assignment objects; the canonical resolver performs the final principal, scope, issuer, validity, revocation, and uniqueness checks. No fallback to project SQLite, caller claims, or cached grants is permitted.
+
+### Assignment administration
+
+The control plane owns two write operations, unavailable to the application adapter:
+
+- `POST /v1/platform-assignments` — assign `CLM_ADMIN` or `CLM_CATALOG_AUTHOR` to a different active registered CLM User, with validity interval, reason, and correlation ID.
+- `POST /v1/platform-assignments/{assignment_id}/revocation` — append a revocation event; never delete or overwrite assignment history.
+
+Normal assignment/revocation requires an authenticated active registered CLM User with a current `CLM_ADMIN` assignment. The control plane independently validates the user's OIDC token and exact issuer/subject-to-CLM-User mapping; token scopes are not platform authority. Actor and target must differ.
+
+### First-administrator bootstrap
+
+A first `CLM_ADMIN` cannot be created by an already existing `CLM_ADMIN`. The sole bootstrap exception is a one-time deployment operation guarded by a bootstrap credential held outside the application image and project runtime. The operator must identify an active registered CLM User as actor and a different active registered CLM User as the initial target. The control plane records the actor User ID, target User ID, reason, timestamp, bootstrap source, and correlation ID. The bootstrap credential is consumed/revoked after the first successful assignment and cannot be used for later assignment or revocation. It does not create a new business role or grant authority to the operator.
+
+### Deployment and rotation
+
+The CLM application receives only the read-only mTLS client certificate/key and server trust bundle through the deployment secret manager. The control-plane administrator receives separate write authority. Rotate by installing a new client certificate while the old certificate remains temporarily trusted, validating snapshot reads, then revoking the old certificate. Never place private keys in Git, `.env` committed to source, browser clients, or the project SQLite database.
+
+### Remaining external dependency
+
+This repository now contains the selected wire contract and the read-only client adapter. It does not contain the external control-plane server, its authoritative assignment store, bootstrap secret, or issued mTLS certificates. Those are deployment-owned resources. Until that service is deployed and its contract integration tests pass, platform authorization remains unavailable and the Matching candidate grants remain inert.
