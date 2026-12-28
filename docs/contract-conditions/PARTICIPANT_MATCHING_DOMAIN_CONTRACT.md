@@ -293,11 +293,11 @@ All commands enter through the shared CommandDispatcher and canonical authorizat
 | Create/refresh/cancel MatchingSession | Authorized project selection operator under an explicit Matching command permission |
 | Read candidate data | Project-scoped Matching permission plus the candidate's explicit profile/source visibility policy |
 
-Every publication, session creation, refresh, cancellation, and supersession records actor, authority/delegation reference where applicable, timestamp, aggregate/version IDs, and reason/correlation ID. The exact permission codes must be mapped to the existing ACL vocabulary before command implementation; this document does not create new ACL codes.
+Every publication, session creation, refresh, cancellation, and supersession records actor, authority/delegation reference where applicable, timestamp, aggregate/version IDs, and reason/correlation ID. The exact permission codes must be mapped to the existing ACL vocabulary before command implementation; this document does not create new ACL codes. The current mismatch is documented in [PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md](PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md).
 
 ## 13. SQLite implementation prerequisites
 
-Before schema changes, produce a table-level design and migration-free canonical-schema proposal for:
+A proposed table-level design is now recorded in [PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md](PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md). Before schema changes, review and verify that design against the actual canonical-schema keys, source mutation paths, transaction/locking conventions, and ACL mapping. The required design elements are:
 
 1. global and project PropertyDefinition aggregates and immutable versions;
 2. RoleTemplate and RoleTemplateVersion with publication metadata and sequential version numbers;
@@ -319,6 +319,12 @@ Do not create any of these tables until the table-level design is reviewed again
 - The global PropertyDefinition publication authority is a technical closure proposed here because PM-D11 did not separately enumerate the property catalogue; it follows the same catalogue-author/Admin-publisher split as RoleTemplate.
 - The exact ACL permission codes and the identity of the global CLM Admin must be mapped to the existing platform authorization model before command integration.
 
-## 15. Non-goals
+## 15. Related implementation findings
+
+- [PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md](PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md) — proposed relational table mapping; technical draft only.
+- [PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md](PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md) — current ACL catalogue gap and proposed permission families; no codes approved.
+- [PARTICIPANT_MATCHING_EVIDENCE_READ_BOUNDARY.md](PARTICIPANT_MATCHING_EVIDENCE_READ_BOUNDARY.md) — current project-scoped verification read adapter and Evidence/VerificationRecord facts.
+
+## 16. Non-goals
 
 This contract does not authorize external candidates, cross-project profile reuse, fuzzy matching, weighted ranking, implicit property-to-input discovery, file-specific verification, currency conversion, schema changes, MySQL work, PR creation, or merge to main.
