@@ -165,12 +165,13 @@ RequirementVersion is Project-scoped; CandidateProfile is ProjectParticipant-sco
 ## 9. Implementation sequence
 
 1. Review the detailed contract in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md) against the existing schema and command-layer conventions.
-2. Produce a table-level SQLite design with composite ownership FKs, immutable version lifecycle, source bindings, stale-session handling, successor links, and evaluation snapshots.
+2. Review the proposed table-level SQLite design in [PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md](PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md) against actual candidate keys, source mutation paths, and repository conventions.
 3. Map approved publishing and session authorities to existing ACL resolver permissions; do not create codes until the mapping is verified.
-4. Implement SQLite DDL and repositories only after the table-level design is accepted.
-5. Add full canonical-schema tests for ownership isolation, typed values/operators, input bindings, evidence predicates, stale detection, immutable snapshots, and supersession concurrency.
-6. Integrate commands through the shared CommandDispatcher and canonical authorization resolver.
-7. Add end-to-end tests before considering MCP publication.
+4. Resolve the technical verification items in the table-level design.
+5. Implement SQLite DDL and repositories only after the table-level design is accepted.
+6. Add full canonical-schema tests for ownership isolation, typed values/operators, input bindings, evidence predicates, stale detection, immutable snapshots, and supersession concurrency.
+7. Integrate commands through the shared CommandDispatcher and canonical authorization resolver.
+8. Add end-to-end tests before considering MCP publication.
 
 ## 10. Explicit non-goals
 
@@ -225,3 +226,8 @@ The implementation-level rules for all items above are now specified in [PARTICI
 ## 14. Detailed contract source
 
 The approved implementation-level rules for property namespaces, scalar/set types, comparison operators, source binding, evidence policy, immutable snapshots, stale-session handling, supersession, and authority are specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). If this proposal and that contract differ, the contract is the more detailed normative reference; reconcile any discrepancy before DDL.
+
+
+## 15. SQLite table-level design
+
+The proposed relational mapping is recorded in [PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md](PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md). It remains a technical draft and does not authorize DDL, migrations, a PR, or a merge.
