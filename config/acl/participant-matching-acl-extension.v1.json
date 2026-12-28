@@ -210,5 +210,13 @@
     "approved_grants": [],
     "all_role_mappings_candidate": true,
     "seed_generation_enabled": false
-  }
+  },
+  "project_manager_command_allowlist_additions": [
+    "matching.candidate_profile.view_selection",
+    "matching.candidate_source.view",
+    "matching.requirement.manage",
+    "matching.session.manage",
+    "matching.session.view",
+    "matching.property_definition.manage_project"
+  ]
 }
