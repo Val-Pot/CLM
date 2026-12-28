@@ -63,7 +63,7 @@ Candidate declarations are stored in CandidateProfileVersion. ContributionInput 
 A stable property code identifies a semantic attribute, not a particular value or requirement level. A property definition version specifies:
 - stable code and immutable definition version;
 - name and description;
-- value type (boolean, integer, decimal, string, date/time, enum, quantity, currency, or structured value);
+- MVP value types, cardinality, and canonical representations are defined in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md); do not extend the type list independently in this proposal.
 - unit/currency semantics;
 - cardinality (single or collection);
 - normalization and comparison rules;
@@ -88,13 +88,13 @@ Where a property uses ContributionInput as a source, its binding must be explici
 
 Project scope and candidate ownership must be enforced. Exact composite foreign keys depend on the aggregate ownership decision.
 
-Do not assume one property maps to one input. The domain must choose among one, zero-or-one, many, or typed InputValues within one input. Multiple values require a defined aggregation rule; arbitrary row order is not a rule.
+Do not assume one property maps to one input. The approved binding contract defines explicit source roles, SINGLE/COLLECTION cardinality, exact ContributionInputValue references for value-supplying bindings, and the allowed multiplicity rules. See [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md).
 
-**Safe proposal:** default to at most one binding. Allow multiple bindings only where the property definition declares collection cardinality and a deterministic aggregation rule.
+A SINGLE property permits at most one value-supplying binding. A COLLECTION property permits multiple compatible, distinct value-supplying bindings. SUPPORTING_RECORD bindings may be multiple. Exact rules are in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md).
 
 A session resolves bindings only through its pinned CandidateProfileVersion. It must not read the candidate's latest profile or current ProjectProcessProfile assignment to reinterpret a historical session.
 
-If an input or its verification changes during an active session, the domain must decide whether the session is refreshed, invalidated, or retains an evaluation snapshot. The current lifecycle supports evidence refresh but does not yet define a complete immutable evaluation snapshot.
+If a bound input, value, attachment, or current verification changes during an ACTIVE session, the session becomes STALE. Explicit refresh creates a successor session and immutable evaluation snapshot; it does not rewrite the stale session. See [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md).
 
 ## 5. Evidence and verification semantics
 
@@ -164,16 +164,13 @@ RequirementVersion is Project-scoped; CandidateProfile is ProjectParticipant-sco
 
 ## 9. Implementation sequence
 
-1. Approve property-definition ownership, types, and version lifecycle.
-2. Define ProjectParticipant-owned CandidateProfileVersion and typed candidate declarations without ContributionInput bindings.
-3. Define the global RoleTemplateVersion catalogue, its stable property vocabulary, immutable publishing lifecycle, and relationship to the property catalogue.
-4. Define RequirementVersion and requirement-item semantics.
-5. Approve explicit property-to-input binding cardinality and scope.
-6. Specify evidence policy using the existing Evidence and VerificationRecord model.
-7. Implement SQLite schema and repository contracts with full-schema tests.
-8. Implement read-side resolution and tests for project isolation, candidate ownership, current verification, superseded history, missing values, and cardinality.
-9. Integrate Matching Session commands through the shared CommandDispatcher and canonical authorization resolver.
-10. Add end-to-end tests before considering MCP publication.
+1. Review the detailed contract in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md) against the existing schema and command-layer conventions.
+2. Produce a table-level SQLite design with composite ownership FKs, immutable version lifecycle, source bindings, stale-session handling, successor links, and evaluation snapshots.
+3. Map approved publishing and session authorities to existing ACL resolver permissions; do not create codes until the mapping is verified.
+4. Implement SQLite DDL and repositories only after the table-level design is accepted.
+5. Add full canonical-schema tests for ownership isolation, typed values/operators, input bindings, evidence predicates, stale detection, immutable snapshots, and supersession concurrency.
+6. Integrate commands through the shared CommandDispatcher and canonical authorization resolver.
+7. Add end-to-end tests before considering MCP publication.
 
 ## 10. Explicit non-goals
 
@@ -195,7 +192,7 @@ A separate repository-grounded note records the current User / ProjectParticipan
 
 [PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md](PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md)
 
-The note distinguishes confirmed ownership decisions from remaining design findings. No schema or ACL change is authorized by this finding.
+The note distinguishes repository facts from approved product decisions. No schema or ACL change is authorized by that finding.
 
 
 ## 12. Approved domain decisions (PM-D01–PM-D15)
@@ -220,18 +217,9 @@ The product owner approved the following decisions. They supersede any earlier "
 | PM-D14 | RoleTemplate versions are sequentially numbered within each template (1, 2, 3, ...). |
 | PM-D15 | A catalogue author may prepare a RoleTemplate version; only the global CLM Admin may publish it. |
 
-### Consequences and remaining specification work
+### Consequences and remaining engineering work
 
-- RequirementVersion remains Project-owned.
-- The global property catalogue and project extensions need explicit ownership, immutable definition/version rules, and conflict handling.
-- The five comparison operators need precise typed semantics, including invalid-type behavior and collection handling.
-- ContributionInput bindings must encode the approved source role and explicit cardinality/aggregation; no inference from free text or contribution type is allowed.
-- Evidence policy must distinguish attachment from current verification and define scope and supersession behavior.
-- Stale-session behavior needs explicit state transitions, refresh preconditions, and an auditable record of the change that made the session stale.
-- Publishing authority must be enforced through the canonical authorization resolver, not caller-supplied role claims. The precise delegation scopes and commands must be specified.
-- Superseding sessions need a one-way link and immutable prior outcomes; concurrent supersession and cancellation rules must be specified.
-- RoleTemplate catalogue authorship and Admin publication need auditable draft/review/publish operations.
-- These decisions do not authorize MySQL work, a PR, or a merge. SQLite remains the only database target.
+The implementation-level rules for all items above are now specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). The next engineering gate is table-level SQLite design and review against existing repository conventions, including exact composite foreign keys, immutable snapshots, stale-session detection, one-successor enforcement, and ACL mapping. These are not additional product-choice questions. No MySQL work, PR, or merge is authorized; SQLite remains the only database target.
 
 
 ## 14. Detailed contract source
