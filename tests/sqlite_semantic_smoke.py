@@ -997,7 +997,7 @@ WHERE p.project_id<>i.project_id
 assert_guard_clean("VerificationRecord reviewer identity and Project scope",verification_guard_sql)
 assert_guard_clean("Acceptance actor identity, Project scope and no self-acceptance",acceptance_guard_sql)
 fk_must_accept("VerificationRecord mismatched actor user passes physical FKs",
-               verify_sql,(bytes([249])*16,fk_input,"VERIFIED","CURRENT",participant2,fk_user,
+               verify_sql,(bytes([249])*16,fk_input,"VERIFIED","SUPERSEDED",participant2,fk_user,
                            "2026-01-03T00:00:00.000000Z",None,None))
 assert_guard_flags("VerificationRecord command guard detects actor/user mismatch",
                    verification_guard_sql)
