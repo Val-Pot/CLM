@@ -950,8 +950,10 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         ).fetchall()
         self.assertEqual([item[0] for item in events], ["CREATED", "STATUS_CHANGED"])
         self.db.commit()
+        snapshot_bytes = self.db.serialize()
         self.db.close()
-        self.db = sqlite3.connect(self.path)
+        self.db = sqlite3.connect(":memory:")
+        self.db.deserialize(snapshot_bytes)
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA recursive_triggers=ON")
         self.assertEqual(
@@ -1003,7 +1005,7 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         service = SQLiteMatchingSessionApplicationService(
             Uow(self.db), authorize=lambda **kwargs: True,
         )
-        with self.assertRaisesRegex(Exception, "changed after profile publication"):
+        with self.assertRaisesRegex(Exception, "CandidateProfile snapshot must equal its exact bound source value"):
             service.create_session(
                 actor=ActorContext(self.owner), project_id=self.project,
                 requirement_version_id=uid(72), candidate_profile_version_id=uid(74),
