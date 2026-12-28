@@ -326,5 +326,82 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
             )
 
 
+    def insert_evidence(self, evidence_id):
+        self.db.execute(
+            """INSERT INTO evidence
+               (evidence_id,project_id,owner_user_id,evidence_type,storage_provider,
+                uri_or_storage_key,created_at)
+               VALUES(?,?,?,'DOCUMENT','TEST','evidence-key',?)""",
+            (evidence_id, self.project, self.owner, NOW),
+        )
+
+    def test_input_evidence_attachment_and_removal_invalidate_sessions(self):
+        version = uid(44)
+        self.create_profile_version(version, 1, "SUPPORTING_RECORD")
+        first_session, first_evidence = uid(45), uid(46)
+        self.create_session(first_session, version)
+        self.insert_evidence(first_evidence)
+        attachment = uid(47)
+        self.db.execute(
+            """INSERT INTO contribution_input_evidence
+               (contribution_input_evidence_id,project_id,contribution_input_id,evidence_id)
+               VALUES(?,?,?,?)""",
+            (attachment, self.project, self.input_id, first_evidence),
+        )
+        self.assertEqual(self.session(first_session), ("STALE", "EVIDENCE_ATTACHMENT", first_evidence))
+
+        second_session, second_evidence = uid(48), uid(49)
+        self.create_session(second_session, version)
+        self.insert_evidence(second_evidence)
+        second_attachment = uid(50)
+        self.db.execute(
+            """INSERT INTO contribution_input_evidence
+               (contribution_input_evidence_id,project_id,contribution_input_id,evidence_id)
+               VALUES(?,?,?,?)""",
+            (second_attachment, self.project, self.input_id, second_evidence),
+        )
+        self.assertEqual(self.session(second_session)[0], "STALE")
+
+    def test_measurement_evidence_attachment_invalidates_measurement_bound_session(self):
+        self.db.execute(
+            """INSERT INTO measurement_records
+               (measurement_record_id,project_id,contribution_input_id,method_version_id,measured_value,
+                unit,measured_at,recorded_at,status,created_by_user_id)
+               VALUES(?,?,?,?,?,'HOUR',?,?,'CURRENT',?)""",
+            (self.measurement_id, self.project, self.input_id, uid(16), "8", NOW, NOW, self.owner),
+        )
+        version = uid(51)
+        self.create_profile_version(version, 1, "MEASURED_FACT")
+        session, evidence_id = uid(52), uid(53)
+        self.create_session(session, version)
+        self.insert_evidence(evidence_id)
+        self.db.execute(
+            """INSERT INTO measurement_evidence
+               (measurement_evidence_id,project_id,measurement_record_id,evidence_id)
+               VALUES(?,?,?,?)""",
+            (uid(54), self.project, self.measurement_id, evidence_id),
+        )
+        self.assertEqual(self.session(session), ("STALE", "EVIDENCE_ATTACHMENT", evidence_id))
+
+    def test_verification_noop_is_ignored_but_current_fact_change_invalidates(self):
+        self.db.execute(
+            """INSERT INTO verification_records
+               (verification_record_id,contribution_input_id,result,record_status,
+                verified_by_participant_id,verified_by_user_id,verified_at,comment)
+               VALUES(?,?,'VERIFIED','CURRENT',?,?,?,'initial')""",
+            (uid(55), self.input_id, self.participant, self.owner, NOW),
+        )
+        version = uid(56)
+        self.create_profile_version(version, 1, "SUPPORTING_RECORD")
+        session = uid(57)
+        self.create_session(session, version)
+        self.db.execute("UPDATE verification_records SET comment=comment WHERE verification_record_id=?",
+                        (uid(55),))
+        self.assertEqual(self.session(session)[0], "ACTIVE")
+        self.db.execute("UPDATE verification_records SET comment='revised' WHERE verification_record_id=?",
+                        (uid(55),))
+        self.assertEqual(self.session(session), ("STALE", "VERIFICATION_RECORD", uid(55)))
+
+
 if __name__ == "__main__":
     unittest.main()
