@@ -51,7 +51,8 @@ project access.
 ## Operations wired by the gateway
 
 1. Create/read MatchingRun from a role assignment, requirement profile
-   snapshot and evaluation instant.
+   snapshot and evaluation instant; batch creation pins one server timestamp
+   across multiple candidate runs so the RankingEngine can compare one batch.
 2. Rank one or more authorized MatchingRuns against an explicit, pilot-safe
    RankingProfile; missing preferred values score zero and the run must pin
    one requirement profile version.
