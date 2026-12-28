@@ -17,6 +17,9 @@ from tools.command_layer.candidate_profile_version_repository import (
 from tools.command_layer.participant_matching import (
     PropertyCardinality, PropertyValueType, TypedPropertyDefinition,
 )
+from tools.command_layer.matching_session_application import (
+    SQLiteMatchingSessionApplicationService,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = "2026-12-28T08:00:00.000000Z"
@@ -246,6 +249,104 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
         repo = self.repository(authorize=lambda **kwargs: False)
         with self.assertRaises(CommandError):
             self.create_draft(repo)
+
+
+    def test_matching_session_pins_exact_published_versions_and_survives_reopen(self):
+        role_template_id, role_version_id = uid(30), uid(31)
+        requirement_set_id, requirement_version_id = uid(32), uid(33)
+        requirement_item_id, session_id = uid(34), uid(35)
+        self.db.execute(
+            """INSERT INTO role_templates
+               (role_template_id,role_template_code,display_name,lifecycle_status,created_by_user_id,created_at)
+               VALUES(?,?,?,'ACTIVE',?,?)""",
+            (role_template_id, "PROFILE_SESSION_TEST", "Profile session test", self.owner, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO role_template_versions
+               (role_template_version_id,role_template_id,version_no,status,created_by_user_id,created_at)
+               VALUES(?,?,NULL,'DRAFT',?,?)""",
+            (role_version_id, role_template_id, self.owner, NOW),
+        )
+        self.db.execute(
+            """UPDATE role_template_versions
+                  SET version_no=1,status='PUBLISHED',published_by_user_id=?,
+                      published_at=?,publication_reason='Session integration test'
+                WHERE role_template_version_id=?""",
+            (self.catalog_publisher, NOW, role_version_id),
+        )
+        self.db.execute(
+            """INSERT INTO project_requirement_sets
+               (project_requirement_set_id,project_id,role_template_id,lifecycle_status,created_by_user_id,created_at)
+               VALUES(?,?,?,'ACTIVE',?,?)""",
+            (requirement_set_id, self.project, role_template_id, self.owner, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO requirement_versions
+               (requirement_version_id,project_id,project_requirement_set_id,role_template_id,
+                role_template_version_id,version_no,status,created_by_user_id,created_at)
+               VALUES(?,?,?,?,?,NULL,'DRAFT',?,?)""",
+            (requirement_version_id, self.project, requirement_set_id, role_template_id,
+             role_version_id, self.owner, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO requirement_items
+               (requirement_item_id,project_id,requirement_version_id,property_definition_version_id,
+                requirement_level,comparison_operator,accepted_value_json,evidence_policy,
+                negotiable,applicability_state,source_marker)
+               VALUES(?,?,?,?,'MANDATORY','EXACT','[10]','NONE',0,'APPLICABLE','PROJECT_ADDITION')""",
+            (requirement_item_id, self.project, requirement_version_id, self.property_version_id),
+        )
+        self.db.execute(
+            """UPDATE requirement_versions
+                  SET version_no=1,status='PUBLISHED',published_by_user_id=?,
+                      published_at=?,publication_reason='Session integration test'
+                WHERE requirement_version_id=?""",
+            (self.catalog_publisher, NOW, requirement_version_id),
+        )
+
+        repo = self.repository()
+        self.create_draft(repo)
+        repo.add_property(
+            actor=ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=self.profile_id, candidate_profile_version_id=self.version_id,
+            snapshot=self.snapshot(), created_at=CREATED,
+        )
+        repo.publish(
+            actor=ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=self.profile_id, candidate_profile_version_id=self.version_id,
+            published_at=PUBLISHED, publication_reason="Candidate snapshot for session",
+        )
+        service = SQLiteMatchingSessionApplicationService(
+            Uow(self.db), authorize=lambda **kwargs: True,
+        )
+        session = service.create_session(
+            actor=ActorContext(self.owner), project_id=self.project,
+            requirement_version_id=requirement_version_id,
+            candidate_profile_version_id=self.version_id, session_id=session_id,
+            created_at="2026-12-28T08:03:00.000000Z",
+        )
+        self.assertEqual(session.status.value, "ACTIVE")
+        self.assertEqual(
+            self.db.execute(
+                """SELECT requirements_version_id,candidate_profile_version_id,role_template_version_id
+                     FROM matching_sessions WHERE matching_session_id=?""",
+                (session_id,),
+            ).fetchone(),
+            (requirement_version_id, self.version_id, role_version_id),
+        )
+        self.db.commit()
+        self.db.close()
+        self.db = sqlite3.connect(self.path)
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("PRAGMA recursive_triggers=ON")
+        self.assertEqual(
+            self.db.execute(
+                """SELECT requirements_version_id,candidate_profile_version_id,role_template_version_id
+                     FROM matching_sessions WHERE matching_session_id=?""",
+                (session_id,),
+            ).fetchone(),
+            (requirement_version_id, self.version_id, role_version_id),
+        )
 
 
 if __name__ == "__main__":

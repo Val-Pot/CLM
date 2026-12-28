@@ -1,0 +1,230 @@
+"""Application boundary for creating version-pinned Participant Matching Sessions."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import replace
+
+from .core import ActorContext, CommandError, canonical_uuid_bytes
+from .candidate_profile_version_repository import SQLiteCandidateProfileVersionRepository
+from .matching_aggregates import SQLiteMatchingAggregateRepository
+from .participant_matching import (
+    EvidencePolicy,
+    PropertyMatchStatus,
+    SessionStatus,
+    TypedCandidateProperty,
+    ValueState,
+    create_matching_session,
+    evaluate_typed_property,
+    require_session_authority,
+)
+
+
+def _definition_signature(definition):
+    return (
+        definition.property_code, definition.value_type, definition.cardinality,
+        definition.unit_code, definition.enum_values, definition.allow_empty_collection,
+        definition.candidate_declaration_allowed, definition.input_value_allowed,
+    )
+
+
+class SQLiteMatchingSessionApplicationService:
+    """Create a session only from current authority and exact published snapshots.
+
+    The service resolves both immutable versions in the same Unit of Work, rechecks
+    candidate ownership and source freshness, evaluates evidence policies, then
+    persists the exact version IDs atomically.
+    """
+
+    def __init__(self, unit_of_work, *, authorize):
+        if not getattr(unit_of_work, "active", False) or not callable(getattr(unit_of_work, "execute", None)):
+            raise CommandError("STATE_CONFLICT", "active Unit of Work is required")
+        if not callable(authorize):
+            raise CommandError("FORBIDDEN", "canonical Matching Session authorization resolver is required")
+        self._uow = unit_of_work
+        self._authorize = authorize
+
+    def _one(self, sql, parameters=()):
+        return self._uow.execute(sql, parameters).fetchone()
+
+    def _all(self, sql, parameters=()):
+        return tuple(self._uow.execute(sql, parameters).fetchall())
+
+    def _source_evidence(self, profile_version, property_snapshot):
+        input_ids = set()
+        measurement_ids = set()
+        for binding in property_snapshot.source_bindings:
+            input_ids.add(binding.contribution_input_id)
+            if binding.measurement_record_id is not None:
+                measurement_ids.add(binding.measurement_record_id)
+        attached = False
+        for input_id in input_ids:
+            if self._one(
+                """SELECT 1 FROM contribution_inputs i
+                    JOIN project_participants pp
+                      ON pp.project_id=i.project_id AND pp.project_participant_id=i.project_participant_id
+                    JOIN users u ON u.user_id=pp.user_id
+                   WHERE i.contribution_input_id=? AND i.project_id=? AND i.project_participant_id=?
+                     AND i.status NOT IN ('CANCELLED','REJECTED','WITHDRAWN','VOID')
+                     AND pp.status='ACTIVE' AND pp.left_at IS NULL AND u.status='ACTIVE'""",
+                (input_id, profile_version.project_id, profile_version.project_participant_id),
+            ) is None:
+                raise CommandError("STATE_CONFLICT", "a pinned ContributionInput is no longer current for the candidate participant")
+            if self._one(
+                "SELECT 1 FROM contribution_input_evidence WHERE contribution_input_id=? LIMIT 1",
+                (input_id,),
+            ) is not None:
+                attached = True
+        for measurement_id in measurement_ids:
+            row = self._one(
+                """SELECT m.status,m.project_id,m.contribution_input_id
+                     FROM measurement_records m
+                    WHERE m.measurement_record_id=?""",
+                (measurement_id,),
+            )
+            if row is None or row[0] != "CURRENT" or row[1] != profile_version.project_id:
+                raise CommandError("STATE_CONFLICT", "a pinned MeasurementRecord is no longer CURRENT")
+            if self._one(
+                "SELECT 1 FROM measurement_evidence WHERE measurement_record_id=? LIMIT 1",
+                (measurement_id,),
+            ) is not None:
+                attached = True
+
+        verification = []
+        for input_id in sorted(input_ids):
+            rows = self._all(
+                """SELECT result FROM verification_records
+                    WHERE contribution_input_id=? AND record_status='CURRENT'""",
+                (input_id,),
+            )
+            if len(rows) > 1:
+                raise CommandError("DOMAIN_INVARIANT", "multiple CURRENT VerificationRecords exist for one source input")
+            verification.append(rows[0][0] if rows else None)
+        if input_ids and all(value == "VERIFIED" for value in verification):
+            verification_result = "VERIFIED"
+        elif any(value == "NOT_VERIFIED" for value in verification):
+            verification_result = "NOT_VERIFIED"
+        elif any(value == "NEEDS_CLARIFICATION" for value in verification):
+            verification_result = "NEEDS_CLARIFICATION"
+        else:
+            verification_result = None
+        return attached, verification_result
+
+    def create_session(
+        self, *, actor, project_id, requirement_version_id,
+        candidate_profile_version_id, session_id, created_at, delegation_id=None,
+    ):
+        if not isinstance(actor, ActorContext):
+            raise CommandError("FORBIDDEN", "trusted authenticated ActorContext is required")
+        project_id = canonical_uuid_bytes(project_id)
+        requirement_version_id = canonical_uuid_bytes(requirement_version_id)
+        candidate_profile_version_id = canonical_uuid_bytes(candidate_profile_version_id)
+        session_id = canonical_uuid_bytes(session_id)
+        from .candidate_profile import _timestamp
+        created_at = _timestamp(created_at, "created_at")
+        require_session_authority(
+            self._authorize, action="matching.session.create",
+            actor_user_id=actor.actor_user_id, project_id=project_id,
+            delegation_id=delegation_id,
+        )
+        project = self._one("SELECT status FROM projects WHERE project_id=?", (project_id,))
+        user = self._one("SELECT status FROM users WHERE user_id=?", (actor.actor_user_id,))
+        if project is None or project[0] != "ACTIVE" or user is None or user[0] != "ACTIVE":
+            raise CommandError("FORBIDDEN", "an active project and authenticated user are required")
+
+        aggregate_repo = SQLiteMatchingAggregateRepository(
+            self._uow, authorize=lambda **kwargs: True,
+        )
+        requirement_version = aggregate_repo.get_requirement_version(requirement_version_id)
+        if requirement_version is None or requirement_version.project_id != project_id:
+            raise CommandError("NOT_FOUND", "published RequirementVersion was not found in this Project")
+        role_version = aggregate_repo.get_role_template_version(
+            requirement_version.role_template_version_id,
+        )
+        if role_version is None or role_version.role_template_id != requirement_version.role_template_id:
+            raise CommandError("DOMAIN_INVARIANT", "RequirementVersion does not pin its exact published RoleTemplateVersion")
+
+        candidate_repo = SQLiteCandidateProfileVersionRepository(
+            self._uow, authorize=lambda **kwargs: True,
+        )
+        candidate_version = candidate_repo.get_published_version(
+            project_id=project_id,
+            candidate_profile_version_id=candidate_profile_version_id,
+        )
+        if candidate_version is None:
+            raise CommandError("NOT_FOUND", "published CandidateProfileVersion was not found in this Project")
+        owner = self._one(
+            """SELECT cp.ownership_status,pp.user_id,pp.status,pp.left_at,u.status
+                 FROM candidate_profiles cp
+                 JOIN project_participants pp
+                   ON pp.project_id=cp.project_id AND pp.project_participant_id=cp.project_participant_id
+                  AND pp.user_id=cp.owner_user_id
+                 JOIN users u ON u.user_id=pp.user_id
+                WHERE cp.project_id=? AND cp.candidate_profile_id=?
+                  AND cp.project_participant_id=? AND cp.owner_user_id=?""",
+            (project_id, candidate_version.candidate_profile_id,
+             candidate_version.project_participant_id, candidate_version.owner_user_id),
+        )
+        if (owner is None or owner[0] != "CONFIRMED" or owner[1] != candidate_version.owner_user_id
+                or owner[2] != "ACTIVE" or owner[3] is not None or owner[4] != "ACTIVE"):
+            raise CommandError("FORBIDDEN", "candidate ownership and active participation must remain current")
+
+        candidate_by_id = {
+            item.property_definition_version_id: item for item in candidate_version.properties
+        }
+        blocked = []
+        for item in requirement_version.items:
+            if item.applicability_state == "NOT_APPLICABLE":
+                continue
+            if item.applicability_state != "APPLICABLE":
+                raise CommandError("DOMAIN_INVARIANT", "unsupported RequirementItem applicability state")
+            snapshot = candidate_by_id.get(item.property_definition_version_id)
+            if snapshot is None:
+                candidate = TypedCandidateProperty(ValueState.NOT_PROVIDED)
+            else:
+                if _definition_signature(snapshot.definition) != _definition_signature(item.requirement.definition):
+                    raise CommandError("DOMAIN_INVARIANT", "candidate and requirement use different pinned property definition versions")
+                attached, verification = self._source_evidence(candidate_version, snapshot)
+                candidate = TypedCandidateProperty(
+                    value_state=snapshot.value_state, value=snapshot.value,
+                    unit_code=(snapshot.definition.unit_code
+                               if snapshot.value_state == ValueState.DECLARED else None),
+                    evidence_attached=attached, verification_result=verification,
+                )
+            try:
+                result = evaluate_typed_property(item.requirement, candidate)
+            except (TypeError, ValueError) as exc:
+                raise CommandError("DOMAIN_INVARIANT", "published candidate snapshot cannot be evaluated against the pinned requirement") from exc
+            if result.status == PropertyMatchStatus.UNVERIFIED:
+                blocked.append(item.requirement.definition.property_code)
+
+        session = create_matching_session(
+            session_id=session_id, project_id=project_id,
+            requirements_version_id=requirement_version.requirement_version_id,
+            candidate_profile_version_id=candidate_version.candidate_profile_version_id,
+            role_template_version_id=requirement_version.role_template_version_id,
+            requirements=(), candidate_properties={},
+            candidate_project_participant_id=candidate_version.project_participant_id,
+        )
+        if blocked:
+            session = replace(
+                session, status=SessionStatus.BLOCKED_EVIDENCE,
+                blocked_evidence_properties=tuple(sorted(set(blocked))),
+            )
+        try:
+            self._uow.execute(
+                """INSERT INTO matching_sessions
+                   (matching_session_id,project_id,requirements_version_id,
+                    candidate_profile_version_id,role_template_version_id,status,
+                    blocked_evidence_properties_json,contractual_decisions_json,
+                    created_by_user_id,created_at,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (session.session_id, session.project_id, session.requirements_version_id,
+                 session.candidate_profile_version_id, session.role_template_version_id,
+                 session.status.value,
+                 json.dumps(session.blocked_evidence_properties, separators=(",", ":")),
+                 "{}", actor.actor_user_id, created_at, created_at),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise CommandError("STATE_CONFLICT", "Matching Session creation conflicted with current version pins or uniqueness") from exc
+        return session
