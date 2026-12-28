@@ -115,3 +115,21 @@ This is deliberately not yet a persisted CandidateProfileVersion aggregate. Ther
 The stable CandidateProfile root and its explicit ownership-confirmation record are implemented in the SQLite reference schema and `tools/command_layer/candidate_profile.py`. The root is unique per ProjectParticipant and stores an immutable owner User reference. Creation requires the trusted actor to be that active participant. A separate confirmation re-reads current User and ProjectParticipant state, records one immutable `AUTHENTICATED_ACCOUNT_MATCH` confirmation, and transitions the root from PENDING_CONFIRMATION to CONFIRMED.
 
 This slice does not implement CandidateProfileVersion publication, property values, source bindings, MatchingSession consumption, MCP routes, ACL grants, or Delegation. A confirmed profile is not by itself a Matching permission. See [CANDIDATE_PROFILE_OWNERSHIP_IMPLEMENTATION.md](CANDIDATE_PROFILE_OWNERSHIP_IMPLEMENTATION.md).
+
+
+## Consolidated SQLite persistence implementation — current branch
+
+The canonical SQLite schema now contains the first versioned aggregate persistence layer:
+
+- `role_templates`, `role_template_versions`, and `role_template_version_properties`;
+- `project_requirement_sets`, `requirement_versions`, and `requirement_items`;
+- `candidate_profile_versions`, `candidate_profile_values`, and `candidate_profile_source_bindings`;
+- `matching_session_events`, with immutable event history.
+
+The DDL enforces published-version immutability, sequential publication numbers, distinct global catalogue author/publisher identities, same-Project RequirementSet/RoleTemplateVersion references, confirmed active CandidateProfile ownership, published property-definition visibility, and CandidateProfile source/value consistency. MatchingSession creation now rejects opaque or cross-Project pins: it requires a published RequirementVersion, its exact published RoleTemplateVersion, and a published CandidateProfileVersion in the same Project. A successor must point to a STALE or COMPLETED predecessor, preserve the exact candidate ProjectParticipant, and use a new CandidateProfileVersion when an input/value/measurement source changed. A unique index permits at most one successor.
+
+Source mutations are handled in the same SQLite transaction by triggers. Changes to a bound ContributionInput, exact ContributionInputValue, CURRENT MeasurementRecord, Evidence attachment, or current VerificationRecord mark active Matching Sessions STALE and append a source-invalidation event. Historical verification rows do not invalidate sessions. Event rows are append-only.
+
+The SQLite Matching Session repository now exposes explicit optimistic stale transition, successor insertion, and event-history read methods. CandidateProfileVersion remains a pure-domain publication constructor; its full transactional repository and application command are still required. Requirement/RoleTemplate lifecycle repository methods and the end-to-end evaluation snapshot/dispatcher route also remain part of the final application block.
+
+The canonical SQLite schema validation and core structural audit include the new table inventory and Matching source-invalidation contract. No MySQL DDL or migrations are created.
