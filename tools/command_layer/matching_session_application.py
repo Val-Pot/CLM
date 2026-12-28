@@ -102,12 +102,17 @@ class SQLiteMatchingSessionApplicationService:
                 (profile_version.project_id, measurement_id),
             )
             from .candidate_profile_version_repository import _source_scalar
-            if (row is None or row[0] != "CURRENT" or row[1] != profile_version.project_id
+            if row is None:
+                raise CommandError("STATE_CONFLICT", "a pinned MeasurementRecord is no longer current")
+            measured_value = _source_scalar(row[4], property_snapshot.definition)
+            if (row[0] != "CURRENT" or row[1] != profile_version.project_id
                     or row[2] != binding.contribution_input_id
                     or row[3] != binding.method_version_id
-                    or _source_scalar(row[4], property_snapshot.definition) != binding.source_value
-                    or row[5] != binding.unit_code):
+                    or measured_value != binding.source_value
+                    or row[5] != binding.unit_code
+                    or binding.unit_code != property_snapshot.definition.unit_code):
                 raise CommandError("STATE_CONFLICT", "a pinned MeasurementRecord or its method/value/unit is no longer current")
+            source_values.append(measured_value)
 
         if property_snapshot.value_state == ValueState.DECLARED:
             if property_snapshot.provenance.value == "CONTRIBUTION_INPUT":
