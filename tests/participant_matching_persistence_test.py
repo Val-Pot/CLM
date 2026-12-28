@@ -680,7 +680,7 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         )
 
     def test_measurement_evidence_attachment_update_invalidates_bound_session(self):
-        measurement_id = uid(85)
+        measurement_id = self.measurement_id
         self.db.execute(
             """INSERT INTO measurement_records
                (measurement_record_id,project_id,contribution_input_id,method_version_id,measured_value,
