@@ -534,6 +534,8 @@ class TypedPropertyDefinition:
     unit_code: str | None = None
     enum_values: frozenset[str] = frozenset()
     allow_empty_collection: bool = False
+    candidate_declaration_allowed: bool = True
+    input_value_allowed: bool = True
 
     def __post_init__(self):
         if not isinstance(self.property_code, str) or not self.property_code.strip():
@@ -555,6 +557,8 @@ class TypedPropertyDefinition:
             raise ValueError("unit_code is supported only for numeric property types")
         if self.allow_empty_collection and self.cardinality != PropertyCardinality.COLLECTION:
             raise ValueError("allow_empty_collection requires COLLECTION cardinality")
+        if type(self.candidate_declaration_allowed) is not bool or type(self.input_value_allowed) is not bool:
+            raise ValueError("property source permissions must be boolean")
 
 
 @dataclass(frozen=True)
