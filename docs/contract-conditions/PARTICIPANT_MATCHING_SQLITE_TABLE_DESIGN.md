@@ -121,10 +121,13 @@ Fields:
 - status DRAFT/PUBLISHED;
 - creator/created-at and publisher/published-at/reason.
 
-Required composite keys:
+Required fields and composite keys:
+- Store `role_template_id` as an immutable identity alongside `role_template_version_id`;
 - UNIQUE `(project_id, requirement_version_id)`;
 - UNIQUE `(project_id, requirement_version_id, role_template_version_id)`;
-- UNIQUE `(requirement_set_id, version_no)`.
+- UNIQUE `(requirement_set_id, version_no)`;
+- composite FK `(requirement_set_id, project_id, role_template_id)` to the parent RequirementSet;
+- composite FK `(role_template_id, role_template_version_id)` to the exact RoleTemplateVersion.
 
 The requirement set must reference a RoleTemplate from the same stable template identity as the pinned RoleTemplateVersion. Published versions are immutable and undeletable.
 
@@ -306,7 +309,7 @@ These are engineering checks, not new product decisions:
 
 - Confirm all referenced composite candidate keys exist exactly as written; add UNIQUE candidate keys only where required and safe.
 - Confirm existing project_participants uniqueness for `(project_id, user_id)` and audit any deployed data before applying a canonical index.
-- Inspect existing trigger behavior for contribution_inputs, contribution_input_values, contribution_input_evidence, and verification_records to identify every source mutation that must stale an ACTIVE MatchingSession.
+- The inspected canonical schema has a status-domain trigger for ContributionInputValue, and VerificationRecord permits only CURRENT -> SUPERSEDED status changes plus append of a successor. No dedicated no-update/no-delete trigger was found for ContributionInput, ContributionInputValue payload, Evidence, or contribution_input_evidence attachment rows. The stale-session mechanism must therefore cover these actual mutation paths (and any application command that writes them), not assume all source facts are immutable.
 - Confirm transaction and lock ordering for atomic version numbering, session stale marking, completion, and one-successor enforcement.
 - Decide whether contractual negotiation history must be normalized before the first command integration; do not treat the existing JSON field as append-only history.
 - Determine how the platform represents global CLM Admin and catalogue-author permissions. Do not add new ACL codes until the canonical resolver mapping is documented.
