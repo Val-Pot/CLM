@@ -5,7 +5,7 @@
 **Branch:** `implementation/participant-matching-session`  
 **Database target for later implementation:** SQLite only
 
-This note records repository facts and the consequences for the Participant Matching model. It does not approve domain semantics, schema changes, ACL changes, or implementation.
+This note records repository facts and the consequences for the Participant Matching model. PM-D01–PM-D15 are approved product decisions; the detailed executable contract is recorded in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). This note does not independently authorize schema changes, ACL changes, or implementation.
 
 ## 1. Existing identity layers
 
@@ -79,9 +79,9 @@ The existing `project_process_profile_versions` pattern is project-owned and use
 
 This is useful precedent for version numbering and audit metadata, but not a substitute for RequirementVersion: process profiles govern ContributionInput assignment and have their own lifecycle.
 
-### Recommendation — not approved
+### Confirmed ownership and lifecycle direction
 
-Make RequirementVersion Project-owned, with project-scoped monotonic version numbers, immutable published snapshots, creator, timestamp, and reason. This aligns the criteria with the Project selection context and prevents requirements from being silently reused across Projects.
+RequirementVersion is Project-owned, with project-scoped monotonically increasing version numbers and immutable published snapshots. Creator, publisher, timestamps, and publication reason are audit facts. Detailed item semantics and publication rules are specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md).
 
 ## 4. RoleTemplate versus existing project_roles
 
@@ -97,8 +97,8 @@ Keep the concepts separate:
 
 - `project_roles` remains the authorization/participation role catalogue.
 - `RoleTemplateVersion` describes a matching context and its stable property vocabulary.
-- A future explicit mapping may associate a RoleTemplate with a project role code, but a role code is not itself a complete matching template.
-- Version numbering, property-catalogue relationship, and publishing authority remain to be specified.
+- No implicit mapping exists or is required between RoleTemplate and project_roles.
+- RoleTemplateVersion numbering is sequential within each template; a catalogue author prepares drafts and the global CLM Admin publishes. Its property references and recommended requirement levels are specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md).
 
 ## 5. Confirmed decisions and remaining open questions
 
@@ -112,29 +112,23 @@ Keep the concepts separate:
 | CandidateProfile ownership | ProjectParticipant owns CandidateProfile and CandidateProfileVersion. | Profile and versions are project-scoped through the owning ProjectParticipant; no implicit cross-project reuse. |
 | RoleTemplateVersion ownership | Global reusable catalogue shared across Projects; published versions immutable. | Sessions pin an exact RoleTemplateVersion; project-specific requirements remain in RequirementVersion. |
 
-### Remaining design findings and open questions
+### Approved decisions and detailed contract
 
-| Decision | Finding | Recommended direction |
-|---|---|---|
-| PM-D01 Property catalogue scope | No canonical property catalogue found in the inspected schema; project roles and process profiles are different concepts. | Keep stable property definitions in a separately governed versioned catalogue; do not embed them in process profile JSON. |
-| PM-D02 CandidateProfile owner | **Confirmed:** ProjectParticipant owns CandidateProfile and CandidateProfileVersion. | Enforce immutable ProjectParticipant ownership and same-project scope for every profile version and Matching Session. |
-| PM-D03 RoleTemplate owner | **Confirmed:** RoleTemplateVersion belongs to a global reusable catalogue; published versions are immutable. | Keep separate from `project_roles`; sessions pin an exact version; define version numbering and publishing authority. |
-| PM-D09 Cross-project reuse | User identity is global, participation is project-scoped. | Defer reuse; no implicit sharing. |
-| PM-D10 Role defaults | Existing role records contain no matching property or requirement defaults. | Do not infer defaults from project_roles; decide separately. |
+PM-D01–PM-D15 are all approved. The concise decision register is in Section 7 below; the full implementation-level semantics are in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). No PM-D item remains an open product choice.
 
-Other decisions remain open: value types, cardinality, ContributionInput meaning, evidence predicates, active-session refresh, publishing authority, and completed-session snapshot/supersession.
+The remaining work is engineering specification and verification, not another round of product-option selection: table-level ownership/FK design, exact typed-value validation, session snapshot persistence, and mapping approved authorities to the existing ACL resolver.
 
 ## 6. Implementation guardrails
 
 Before creating canonical version tables:
 
 1. Inspect existing data and application/test assumptions before enforcing UNIQUE(project_id, user_id); resolve any existing duplicates without silently deleting or merging participant history.
-2. Implement the confirmed ProjectParticipant ownership boundary for candidate declarations and candidate profile versions, with project-scoped visibility.
-3. Specify the global RoleTemplateVersion catalogue's property vocabulary, version numbering, publishing authority, and any explicit mapping to `project_roles`.
-4. Only then specify composite foreign keys, immutable version lifecycle, and ACL requirements.
+2. Use the detailed domain contract to design the global/project property catalogue, RoleTemplate, RequirementVersion, CandidateProfileVersion, explicit source bindings, and session snapshots.
+3. Map the approved per-aggregate publishing authorities to the canonical authorization resolver.
+4. Review composite foreign keys, immutable version lifecycle, stale-session handling, and supersession constraints before SQLite DDL.
 
-Until these decisions are approved:
-- do not add CandidateProfileVersion, RequirementVersion, or RoleTemplateVersion tables until the remaining version lifecycle, typed property, and authorization contracts are specified; CandidateProfile ownership itself is now confirmed;
+Until the table-level design is reviewed against the detailed contract:
+- do not add CandidateProfileVersion, RequirementVersion, or RoleTemplateVersion tables yet; the domain direction is approved, but the exact relational representation and lifecycle constraints still require review;
 - do not apply the new unique index to an existing database until duplicate `(project_id, user_id)` pairs have been audited and a safe reconciliation path is specified;
 - do not repurpose project_roles or project_process_profile_versions;
 - do not infer property-to-ContributionInput bindings;
@@ -166,3 +160,8 @@ The following decisions were approved by the product owner. They are domain-cont
 | PM-D15 | A catalogue author may prepare a RoleTemplate version, but only the global CLM Admin may publish it. |
 
 These decisions close the corresponding product questions. Detailed authorization checks, immutable snapshot contents, stale-session transition rules, and schema constraints must still be specified before persistence changes.
+
+
+## 8. Detailed contract reference
+
+The complete approved-decision implementation contract, including property types, operators, source binding, evidence predicates, publication authority, session lifecycle, snapshots, and SQLite prerequisites, is maintained in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md).
