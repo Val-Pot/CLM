@@ -315,6 +315,7 @@ Do not create any of these tables until the table-level design is reviewed again
 - The existing MatchingSession schema does not yet include STALE or a superseding-session reference.
 - The existing MatchingSession table stores lifecycle fields but no immutable evaluation snapshot.
 - Existing Matching domain dataclasses do not yet express PropertyDefinitionVersion, typed values, source bindings, evidence-policy variants, or successor sessions.
+- MeasurementRecord is an immutable versioned measured fact at the command-contract level, but the current SQLite schema does not enforce one CURRENT MeasurementRecord per ContributionInput or its payload immutability.
 - `PropertyRequirement.evidence_required` is currently a boolean and cannot represent NONE / ATTACHED / VERIFIED_INPUT / ATTACHED_AND_VERIFIED.
 - `PropertyRequirement.negotiable` currently permits non-MANDATORY requirements to be marked negotiable; the target contract permits negotiation only for CONTRACTUAL requirements.
 - `refresh_session_evidence` currently refreshes the same session in place. The target contract requires a successor session with an immutable prior snapshot.
