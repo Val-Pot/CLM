@@ -79,6 +79,7 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
             candidate_profile_id=self.profile_id,
             ownership_confirmation_id=uid(14), confirmed_at=NOW,
         )
+        self.db.commit()
 
         # This suite isolates Matching invalidation triggers. The referenced
         # property catalogue is outside this suite's subject, so the binding
