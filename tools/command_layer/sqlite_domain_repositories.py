@@ -1731,7 +1731,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                                   ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
                               ))
                WHERE wl.project_id=? AND wl.contribution_input_id=?
-                 AND av.agreement_id=? AND av.status='PUBLISHED' LIMIT 1""",
+                 AND av.agreement_id=? AND av.status IN ('PUBLISHED','SUPERSEDED') LIMIT 1""",
             (project_id, input_id, agreement_id),
         ) is not None
 
