@@ -911,7 +911,7 @@ class SQLiteMatchingSessionRepository(_WriteBase):
                     raise CommandError("DOMAIN_INVARIANT", "multiple CURRENT VerificationRecords exist for one bound input")
                 verification_values.append(current[0][0] if current else None)
 
-            evidence_attached = bool(attached_flags) and all(attached_flags)
+            evidence_attached = any(attached_flags)
             if all_inputs and all(value == "VERIFIED" for value in verification_values):
                 verification_result = "VERIFIED"
             elif any(value == "NOT_VERIFIED" for value in verification_values):
