@@ -22,13 +22,13 @@ Consequently, “Evidence attached” and “ContributionInput currently verifie
 ## 3. Existing adapter boundary
 
 - `EvidenceReadRepository` already exposes project-scoped Evidence attachment reads.
-- `SQLiteReadReviewRepository` is the read-side review adapter, but currently exposes review listing/process facts and does not expose `get_current_verification_result`.
-- `SQLiteReviewRepository.get_current_verification_result(input_id)` is a write-bundle adapter method. Its current query is keyed only by input ID and is not a suitable read-side contract for Matching Session.
+- `SQLiteReadReviewRepository` is the read-side review adapter and exposes `get_current_verification_result(project_id, input_id)`.
+- The write-bundle `SQLiteReviewRepository` also has a legacy input-keyed lookup; Matching must use the project-scoped read-side method, not that legacy method.
 - `ReadRepositoryBundle.reviews` is currently typed as `ReviewRepository`, a protocol that also includes mutation methods. This is an existing type-boundary weakness; adding Matching reads should not deepen it.
 
 ## 4. Minimum read contract proposed
 
-Add a dedicated read protocol (or extract a properly read-only review protocol) with a project-scoped method equivalent to:
+The implemented read-side method has the following contract:
 
 ```python
 get_current_verification_result(project_id: bytes, input_id: bytes) -> Any
@@ -72,8 +72,8 @@ The distinction remains material: verification is recorded against a Contributio
 
 This read adapter is not an authorization mechanism. Matching Session commands must continue to enter through the shared CommandDispatcher and its canonical authorization resolver, including delegation validity checks, audit, and the established lock plan. A local callback or direct repository invocation must not become an alternate command path.
 
-## 7. Decision status
+## 7. Current implementation status
 
-The product-level evidence policy and source-binding semantics are approved and specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). This note remains a repository finding about the existing Evidence/VerificationRecord read boundary. It does not authorize new permission codes or schema tables. The read-only verification method must be integrated into the Matching resolver only after the table-level design and query contract are reviewed.
+The project-scoped read method is implemented in `SQLiteReadReviewRepository.get_current_verification_result(project_id, input_id)`. The repository test `test_read_review_verification_is_project_scoped_and_current_only` verifies project scope and current-record semantics, including supersession to a new NOT_VERIFIED result. The method returns verification facts, not an Evidence status. The approved product-level evidence policy and source-binding semantics are specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). This note does not authorize new permission codes or schema tables. Matching integration must wait for table-level design and review.
 
 SQLite remains the only database target in this workstream. No MySQL DDL or migrations are in scope.
