@@ -101,8 +101,14 @@ class ApprovedPlatformPermissionResolver:
         snapshot = self._identity_provider.load_snapshot(user_id)
         if not isinstance(snapshot, TrustedPlatformIdentitySnapshot):
             raise PlatformAuthorizationError("trusted platform identity snapshot is required")
-        if snapshot.user_id != user_id or snapshot.source != TRUSTED_ASSIGNMENT_SOURCE:
-            raise PlatformAuthorizationError("untrusted or mismatched platform identity source")
+        if (
+            not isinstance(snapshot.user_id, bytes) or len(snapshot.user_id) != 16
+            or snapshot.user_id != user_id
+            or not isinstance(snapshot.user_active, bool)
+            or snapshot.source != TRUSTED_ASSIGNMENT_SOURCE
+            or not isinstance(snapshot.assignments, tuple)
+        ):
+            raise PlatformAuthorizationError("untrusted or malformed platform identity snapshot")
         if not snapshot.user_active:
             return None
         matching = []
@@ -110,8 +116,10 @@ class ApprovedPlatformPermissionResolver:
         for assignment in snapshot.assignments:
             if not isinstance(assignment, TrustedPlatformAssignment):
                 raise PlatformAuthorizationError("trusted platform assignment records are required")
-            if assignment.user_id != user_id:
+            if not isinstance(assignment.user_id, bytes) or len(assignment.user_id) != 16 or assignment.user_id != user_id:
                 raise PlatformAuthorizationError("platform assignment subject mismatch")
+            if not isinstance(assignment.principal_code, str) or not isinstance(assignment.scope, str):
+                raise PlatformAuthorizationError("platform assignment identity fields are invalid")
             if assignment.source != TRUSTED_ASSIGNMENT_SOURCE:
                 raise PlatformAuthorizationError("untrusted platform assignment source")
             if assignment.scope != PLATFORM_SCOPE or assignment.principal_code not in PLATFORM_PRINCIPALS:
