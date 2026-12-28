@@ -259,13 +259,21 @@ class LifecycleChecks(unittest.TestCase):
         c = self.fixture(Core)
         start(c)
         v1 = draft(c, c.version, '100.00')
-        rule(c, v1, 42)
-        terms(c, v1, '100.00')
-        v2 = draft(c, uid(432), '1200.00')
-        rule(c, v2, 43)
-        terms(c, v2, '1200.00')
-        confirm(c, v2)
-        c.founder(api.AGREEMENT_PUBLISH, v2)
+        # Recreate a legacy state that normal commands now prevent: v1 is still
+        # DRAFT while a later v2 has already been published.
+        v2_id = uid(432)
+        c.db.execute("UPDATE agreements SET status='ACTIVE' WHERE agreement_id=?", (c.agreement,))
+        c.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+                raw_agreed_text,parameterized_agreed_text,raw_text_hash,parameterized_text_hash,
+                created_at,created_by_user_id,change_reason)
+               VALUES(?,?,2,'PUBLISHED','2026-12-20',NULL,?,?,?,?,
+                      '2026-12-20T00:00:00.000000Z',?,'legacy published v2')""",
+            (v2_id, c.agreement, 'Published v2', 'Principal=1200.00 TST',
+             b'\\0' * 32, b'\\1' * 32, c.founder_user),
+        )
+        c.db.commit()
         with self.assertRaises(CommandError):
             c.founder(api.AGREEMENT_PUBLISH, v1)
         v3 = draft(c, uid(433), '1500.00')
