@@ -3012,8 +3012,8 @@ class SQLiteReadReviewRepository(_ReadBase):
     get_active_reviewer_participant = SQLiteReviewRepository.get_active_reviewer_participant
 
     def get_current_verification_result(self, project_id: bytes, input_id: bytes) -> Any:
-        """Return current verification facts only when the input belongs to project_id."""
-        return self._one(
+        """Return the sole current verification; fail closed on broken chain cardinality."""
+        rows = self._all(
             """SELECT v.result,v.verified_by_participant_id,v.verified_by_user_id,
                       i.project_id,i.contribution_input_id,
                       pp.project_id,pp.project_participant_id,pp.user_id
@@ -3027,6 +3027,12 @@ class SQLiteReadReviewRepository(_ReadBase):
                 WHERE i.project_id=? AND i.contribution_input_id=?""",
             (project_id, input_id),
         )
+        if len(rows) > 1:
+            raise CommandError(
+                "INTEGRITY_ERROR",
+                "multiple current verification records exist for one ContributionInput",
+            )
+        return rows[0] if rows else None
     list_active_contract_work_reviewer_assignments = SQLiteReviewRepository.list_active_contract_work_reviewer_assignments
     get_active_contract_work_consultant_assignment = SQLiteReviewRepository.get_active_contract_work_consultant_assignment
 
