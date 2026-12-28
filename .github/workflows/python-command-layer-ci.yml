@@ -98,7 +98,7 @@ jobs:
       - name: Validate signed PPAM application client and gateway
         env:
           PYTHONPATH: .
-        run: python -m unittest tests.mcp.test_ppam_internal_client tests.mcp.test_ppam_gateway -v
+        run: python -m unittest tests.mcp.test_ppam_internal_client tests.mcp.test_ppam_gateway tests.mcp.test_ppam_ci_strict_arguments -v
       - name: Validate SQLite UnitOfWork ownership and pilot runtime on Windows
         env:
           PYTHONPATH: .
