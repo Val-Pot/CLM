@@ -7,6 +7,7 @@ from pathlib import Path
 
 from tools.command_layer.core import ActorContext
 from tools.command_layer.candidate_profile import SQLiteCandidateProfileRepository
+from tools.command_layer.sqlite_domain_repositories import SQLiteMatchingSessionRepository
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -216,6 +217,160 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
                 ORDER BY sequence_no""",
             (session_id,),
         ).fetchall()
+
+    def create_evaluation_fixture(
+        self, *, value_type="STRING", unit_code=None, candidate_value="A",
+        accepted_values=None, evidence_policy="NONE", source_value=None,
+        applicability="APPLICABLE",
+    ):
+        property_id, property_version_id = uid(70), uid(71)
+        requirement_version_id, requirement_item_id = uid(72), uid(73)
+        candidate_version_id, session_id = uid(74), uid(75)
+        self.db.execute(
+            """INSERT INTO property_definitions
+               (property_definition_id,scope,owner_project_id,property_code,lifecycle_status,
+                created_by_user_id,created_at)
+               VALUES(?,'PROJECT',?,?,'ACTIVE',?,?)""",
+            (property_id, self.project, "matching_test_property", self.owner, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO property_definition_versions
+               (property_definition_version_id,property_definition_id,version_no,status,
+                display_name,description,semantic_meaning,value_type,cardinality,unit_code,
+                enum_values_json,allow_empty_collection,candidate_declaration_allowed,
+                input_value_allowed,created_by_user_id,created_at)
+               VALUES(?,?,NULL,'DRAFT','Test property','Test description','Test semantic meaning',
+                      ?, 'SINGLE',?,'[]',0,1,1,?,?)""",
+            (property_version_id, property_id, value_type, unit_code, self.owner, NOW),
+        )
+        self.db.execute(
+            """UPDATE property_definition_versions
+                  SET version_no=1,status='PUBLISHED',published_by_user_id=?,
+                      published_at=?,publication_reason='Matching evaluation test'
+                WHERE property_definition_version_id=?""",
+            (self.owner, NOW, property_version_id),
+        )
+        self.db.execute(
+            """INSERT INTO requirement_versions
+               (requirement_version_id,project_id,project_requirement_set_id,role_template_id,
+                role_template_version_id,version_no,status,created_by_user_id,created_at)
+               VALUES(?,?,?,?,?,NULL,'DRAFT',?,?)""",
+            (requirement_version_id, self.project, self.requirement_set_id,
+             self.role_template_id, self.role_version_id, self.owner, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO requirement_items
+               (requirement_item_id,project_id,requirement_version_id,property_definition_version_id,
+                requirement_level,comparison_operator,accepted_value_json,evidence_policy,
+                negotiable,applicability_state,source_marker)
+               VALUES(?,?,?,?,'MANDATORY','EXACT',?,?,0,?,'PROJECT_ADDITION')""",
+            (requirement_item_id, self.project, requirement_version_id, property_version_id,
+             json.dumps(accepted_values if accepted_values is not None else [candidate_value]),
+             evidence_policy, applicability),
+        )
+        self.db.execute(
+            """UPDATE requirement_versions
+                  SET version_no=2,status='PUBLISHED',published_by_user_id=?,
+                      published_at=?,publication_reason='Matching evaluation test'
+                WHERE requirement_version_id=?""",
+            (self.owner, NOW, requirement_version_id),
+        )
+        self.db.execute(
+            """INSERT INTO candidate_profile_versions
+               (candidate_profile_version_id,project_id,candidate_profile_id,project_participant_id,
+                owner_user_id,version_no,status,created_by_user_id,created_at)
+               VALUES(?,?,?,?,?,NULL,'DRAFT',?,?)""",
+            (candidate_version_id, self.project, self.profile_id, self.participant,
+             self.owner, self.owner, NOW),
+        )
+        provenance = "CONTRIBUTION_INPUT" if source_value is not None else "DIRECT_DECLARATION"
+        stored_value = candidate_value if source_value is None else candidate_value
+        self.db.execute(
+            """INSERT INTO candidate_profile_values
+               (project_id,candidate_profile_version_id,property_definition_version_id,
+                value_state,value_json,provenance)
+               VALUES(?,?,?,'DECLARED',?,?)""",
+            (self.project, candidate_version_id, property_version_id,
+             json.dumps(stored_value, ensure_ascii=False, separators=(",", ":")), provenance),
+        )
+        if source_value is not None:
+            input_value_id = uid(76)
+            self.db.execute(
+                """INSERT INTO contribution_input_values
+                   (contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code)
+                   VALUES(?,?,?,?,'EFFORT',NULL)""",
+                (input_value_id, self.input_id, source_value, unit_code),
+            )
+            self.db.execute(
+                """INSERT INTO candidate_profile_source_bindings
+                   (candidate_profile_source_binding_id,project_id,candidate_profile_version_id,
+                    project_participant_id,property_definition_version_id,source_role,
+                    contribution_input_id,contribution_input_value_id,created_by_user_id,created_at)
+                   VALUES(?,?,?,?,?,'DECLARATION',?,?,?,?,?)""",
+                (uid(77), self.project, candidate_version_id, self.participant,
+                 property_version_id, self.input_id, input_value_id, self.owner, NOW),
+            )
+        self.db.execute(
+            """UPDATE candidate_profile_versions
+                  SET version_no=1,status='PUBLISHED',published_by_user_id=?,
+                      published_at=?,publication_reason='Matching evaluation test'
+                WHERE candidate_profile_version_id=?""",
+            (self.owner, NOW, candidate_version_id),
+        )
+        self.db.execute(
+            """INSERT INTO matching_sessions
+               (matching_session_id,project_id,requirements_version_id,candidate_profile_version_id,
+                role_template_version_id,status,created_by_user_id,created_at,updated_at)
+               VALUES(?,?,?,?,?,'ACTIVE',?,?,?)""",
+            (session_id, self.project, requirement_version_id, candidate_version_id,
+             self.role_version_id, self.owner, NOW, NOW),
+        )
+        self.db.commit()
+        return session_id, property_version_id
+
+    def test_typed_evaluation_uses_pinned_versions_and_appends_snapshot_and_event(self):
+        session_id, _ = self.create_evaluation_fixture(candidate_value="B", accepted_values=["A"])
+        repository = SQLiteMatchingSessionRepository(Uow(self.db))
+        result = repository.evaluate_and_append_snapshot(
+            project_id=self.project, session_id=session_id, evaluation_id=uid(78),
+            evaluated_by_user_id=self.owner, evaluated_at=LATER,
+        )
+        self.assertEqual(result["evaluation_no"], 1)
+        self.assertFalse(result["eligible"])
+        self.assertEqual(result["properties"][0]["status"], "MISMATCH")
+        snapshots = repository.list_session_evaluations(self.project, session_id)
+        self.assertEqual(len(snapshots), 1)
+        self.assertEqual(json.loads(snapshots[0][2])["properties"][0]["property_code"],
+                         "matching_test_property")
+        events = repository.list_session_events(self.project, session_id)
+        self.assertEqual([row[1] for row in events], ["CREATED", "EVALUATED"])
+
+    def test_typed_evaluation_rejects_candidate_snapshot_that_differs_from_exact_bound_input_value(self):
+        session_id, _ = self.create_evaluation_fixture(
+            value_type="DECIMAL", unit_code="MIN", candidate_value="45",
+            accepted_values=["45"], source_value="30",
+        )
+        repository = SQLiteMatchingSessionRepository(Uow(self.db))
+        with self.assertRaisesRegex(Exception, "CandidateProfile value differs from its exact source"):
+            repository.evaluate_and_append_snapshot(
+                project_id=self.project, session_id=session_id, evaluation_id=uid(79),
+                evaluated_by_user_id=self.owner, evaluated_at=LATER,
+            )
+        self.assertEqual(repository.list_session_evaluations(self.project, session_id), ())
+        self.assertEqual([row[1] for row in repository.list_session_events(self.project, session_id)],
+                         ["CREATED"])
+
+    def test_not_applicable_requirement_is_recorded_without_becoming_a_match(self):
+        session_id, _ = self.create_evaluation_fixture(
+            candidate_value="A", accepted_values=["A"], applicability="NOT_APPLICABLE",
+        )
+        repository = SQLiteMatchingSessionRepository(Uow(self.db))
+        result = repository.evaluate_and_append_snapshot(
+            project_id=self.project, session_id=session_id, evaluation_id=uid(80),
+            evaluated_by_user_id=self.owner, evaluated_at=LATER,
+        )
+        self.assertEqual(result["properties"][0]["status"], "NOT_APPLICABLE")
+        self.assertTrue(result["eligible"])
 
     def test_input_noop_update_preserves_session_and_real_change_invalidates_atomically(self):
         version = uid(30)
