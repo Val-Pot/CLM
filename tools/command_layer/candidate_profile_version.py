@@ -21,6 +21,7 @@ from .participant_matching import (
     TypedPropertyDefinition,
     ValueState,
     _validate_property_value,
+    _validate_scalar_value,
 )
 
 
@@ -150,6 +151,9 @@ class CandidateProfilePropertySnapshot:
         ):
             raise CommandError("INVALID_REQUEST", "invalid CandidateProfile value provenance")
 
+        binding_ids = [item.binding_id for item in self.source_bindings]
+        if len(set(binding_ids)) != len(binding_ids):
+            raise CommandError("DOMAIN_INVARIANT", "source binding IDs must be unique within a property")
         value_bindings = tuple(
             item for item in self.source_bindings if item.source_role in _VALUE_SOURCE_ROLES
         )
@@ -189,6 +193,11 @@ class CandidateProfilePropertySnapshot:
                         "source binding unit does not match the pinned property definition",
                     )
                 supplied = tuple(item.source_value for item in value_bindings)
+                try:
+                    for source_value in supplied:
+                        _validate_scalar_value(self.definition, source_value)
+                except ValueError as exc:
+                    raise CommandError("INVALID_REQUEST", str(exc)) from exc
                 if self.definition.cardinality.value == "SINGLE":
                     normalized = supplied[0]
                 else:
@@ -247,7 +256,12 @@ class CandidateProfileVersion:
             raise CommandError("FORBIDDEN", "only the CandidateProfile owner may prepare and publish a version")
         if not isinstance(self.properties, tuple):
             raise CommandError("INVALID_REQUEST", "properties must be an immutable tuple")
+        if any(not isinstance(item, CandidateProfilePropertySnapshot) for item in self.properties):
+            raise CommandError("INVALID_REQUEST", "invalid CandidateProfile property snapshot")
         definition_ids = [item.property_definition_version_id for item in self.properties]
+        binding_ids = [binding.binding_id for item in self.properties for binding in item.source_bindings]
+        if len(set(binding_ids)) != len(binding_ids):
+            raise CommandError("DOMAIN_INVARIANT", "a source binding cannot be reused across properties")
         if len(set(definition_ids)) != len(definition_ids):
             raise CommandError("DOMAIN_INVARIANT", "a version may contain one entry per property definition")
         for item in self.properties:
