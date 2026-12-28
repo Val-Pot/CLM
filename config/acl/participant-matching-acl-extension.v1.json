@@ -1,0 +1,214 @@
+{
+  "$schema": "./participant-matching-acl-extension.schema.json",
+  "extension_id": "clm-participant-matching-acl",
+  "extension_version": "1.0.0",
+  "parent_manifest": "config/acl/acl-manifest.v1.json",
+  "parent_manifest_version": "1.0.0",
+  "status": "CANDIDATE_NOT_APPROVED",
+  "effective_authorization": false,
+  "role_codes": {
+    "project_roles": [
+      "FOUNDER",
+      "PROJECT_MANAGER",
+      "PROJECT_ADMIN",
+      "CONTRIBUTOR",
+      "REVIEWER",
+      "OBSERVER",
+      "CONSULTANT"
+    ],
+    "platform_principals": [
+      "CLM_ADMIN",
+      "CLM_CATALOG_AUTHOR"
+    ]
+  },
+  "permissions": [
+    {
+      "code": "matching.candidate_profile.manage",
+      "scope": "PROJECT",
+      "actor_policy": "OWNING_PROJECT_PARTICIPANT_OR_ACTIVE_OBJECT_SCOPED_DELEGATE",
+      "role_grants": {},
+      "delegable": true,
+      "delegation_object_type": "PROJECT_PARTICIPANT",
+      "purpose": "Create, edit, and publish versions only for the actor's own ProjectParticipant profile, or under a current object-scoped Delegation."
+    },
+    {
+      "code": "matching.candidate_profile.view_own",
+      "scope": "PROJECT",
+      "actor_policy": "OWNING_PROJECT_PARTICIPANT",
+      "role_grants": {},
+      "delegable": false,
+      "purpose": "Read only the actor's own CandidateProfile and versions."
+    },
+    {
+      "code": "matching.candidate_profile.view_selection",
+      "scope": "PROJECT",
+      "actor_policy": "PROJECT_SELECTION_SCOPE",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      },
+      "delegable": false,
+      "purpose": "Read candidate profiles included in an authorized Matching Session; not a general project-wide profile directory."
+    },
+    {
+      "code": "matching.candidate_source.view",
+      "scope": "PROJECT",
+      "actor_policy": "PROJECT_SELECTION_SCOPE_AND_SOURCE_VISIBILITY",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      },
+      "delegable": false,
+      "purpose": "Read only exact bound ContributionInput, Evidence attachment metadata, current VerificationRecord, and MeasurementRecord sources required by the session."
+    },
+    {
+      "code": "matching.requirement.manage",
+      "scope": "PROJECT",
+      "actor_policy": "PROJECT_ROLE_ASSIGNMENT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      },
+      "delegable": false,
+      "purpose": "Prepare and publish Project-owned RequirementVersion and project PropertyDefinitionVersion."
+    },
+    {
+      "code": "matching.session.manage",
+      "scope": "PROJECT",
+      "actor_policy": "PROJECT_ROLE_ASSIGNMENT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      },
+      "delegable": false,
+      "purpose": "Create, cancel, and explicitly supersede Matching Sessions; refresh is permitted only for BLOCKED_EVIDENCE sessions."
+    },
+    {
+      "code": "matching.session.view",
+      "scope": "PROJECT",
+      "actor_policy": "PROJECT_ROLE_ASSIGNMENT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        },
+        "REVIEWER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      },
+      "delegable": false,
+      "purpose": "Read Matching Session state, immutable pins, evaluation snapshot, and outcome within project scope."
+    },
+    {
+      "code": "matching.property_definition.manage_project",
+      "scope": "PROJECT",
+      "actor_policy": "PROJECT_ROLE_ASSIGNMENT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "AUTO",
+          "approval_status": "candidate"
+        },
+        "PROJECT_MANAGER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      },
+      "delegable": false,
+      "purpose": "Prepare and publish project-specific PropertyDefinitionVersions; global definitions cannot be overridden."
+    },
+    {
+      "code": "matching.catalog.author",
+      "scope": "PLATFORM",
+      "actor_policy": "PLATFORM_PRINCIPAL_ASSIGNMENT",
+      "platform_principal_grants": {
+        "CLM_CATALOG_AUTHOR": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      },
+      "delegable": false,
+      "purpose": "Prepare global PropertyDefinitionVersion and RoleTemplateVersion drafts; cannot publish."
+    },
+    {
+      "code": "matching.catalog.publish",
+      "scope": "PLATFORM",
+      "actor_policy": "PLATFORM_PRINCIPAL_ASSIGNMENT",
+      "platform_principal_grants": {
+        "CLM_ADMIN": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      },
+      "delegable": false,
+      "purpose": "Publish global PropertyDefinitionVersion and RoleTemplateVersion; cannot alter published versions."
+    }
+  ],
+  "delegation": {
+    "transferable_permission_codes": [
+      "matching.candidate_profile.manage"
+    ],
+    "object_scoped_delegation_permissions": {
+      "matching.candidate_profile.manage": "PROJECT_PARTICIPANT"
+    },
+    "subdelegation_allowed": false,
+    "self_delegation_allowed": false,
+    "delegator_must_hold_permission_directly": true,
+    "scope_may_be_widened": false,
+    "validity_must_be_checked_on_each_use": true,
+    "subject_must_equal_delegator_participant": true
+  },
+  "platform_identity": {
+    "principal_type": "REGISTERED_USER",
+    "assignment_source": "TRUSTED_PLATFORM_IDENTITY_PROVISIONING",
+    "project_role_inheritance": false,
+    "workspace_role_inheritance": false,
+    "platform_operator_equivalence": false,
+    "self_assignment_allowed": false,
+    "assignment_audit_required": true,
+    "active_user_required": true,
+    "valid_interval_required": true,
+    "per_version_separation_of_duties": true
+  },
+  "approval_policy": {
+    "approved_grants": [],
+    "all_role_mappings_candidate": true,
+    "seed_generation_enabled": false
+  }
+}
