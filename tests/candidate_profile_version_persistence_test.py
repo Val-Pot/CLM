@@ -51,13 +51,13 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
         self.db.executescript((ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8"))
 
         self.project, self.workspace = uid(1), uid(2)
-        self.owner, self.participant = uid(3), uid(4)
+        self.owner, self.participant, self.catalog_publisher = uid(3), uid(4), uid(13)
         self.profile_id, self.input_id, self.input_value_id = uid(5), uid(6), uid(7)
         self.property_id, self.property_version_id = uid(8), uid(9)
         self.version_id = uid(10)
         self.db.executemany(
             "INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
-            [(self.owner, NOW)],
+            [(self.owner, NOW), (self.catalog_publisher, NOW)],
         )
         self.db.execute(
             "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
@@ -105,7 +105,7 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
                   SET version_no=1,status='PUBLISHED',published_by_user_id=?,
                       published_at=?,publication_reason='Candidate profile test'
                 WHERE property_definition_version_id=?""",
-            (self.owner, NOW, self.property_version_id),
+            (self.catalog_publisher, NOW, self.property_version_id),
         )
         self.db.execute(
             """INSERT INTO contribution_inputs
