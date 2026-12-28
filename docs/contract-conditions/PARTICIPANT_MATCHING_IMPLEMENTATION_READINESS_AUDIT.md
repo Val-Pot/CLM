@@ -146,7 +146,9 @@ This is a pure-domain policy layer. Typed evaluation and stale/successor transit
 8. Run the complete SQLite and Python command-layer CI on the final branch head.
 
 No MySQL DDL, migration, or test is in scope. Do not change `main`, create a PR, or merge without explicit instruction.
-\n\n## 8. Candidate ACL extension status\n\nThe separate Matching ACL package is now defined in [CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md](../CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md) and `config/acl/participant-matching-acl-extension.v1.json`. It remains candidate-only, with no approved grants and no effective authorization. The remaining integration gates are enumerated in [PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md](PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md).\n
+
+
+## 8. Candidate ACL extension status\n\nThe separate Matching ACL package is now defined in [CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md](../CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md) and `config/acl/participant-matching-acl-extension.v1.json`. It remains candidate-only, with no approved grants and no effective authorization. The remaining integration gates are enumerated in [PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md](PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md).\n
 
 ## 9. Trusted platform identity architecture decision
 
@@ -167,8 +169,8 @@ or a human approval workflow. The current `PlatformIdentityProvider` port remain
 the application boundary; any additional snapshot metadata must be added to that
 typed port deliberately rather than passed through untyped data.
 
-The next implementation gate is to select and document the actual administrative
-control-plane deployment and service identity mechanism. Only after that evidence
-exists should a production adapter and integration tests be implemented. The
-candidate ACL extension remains inert; no grants, canonical ACL changes, runtime
-commands, or schema changes are activated by this document.
+The physical deployment boundary is not an open decision: the accepted architecture permits the trusted control plane to share existing infrastructure and a physical database, provided project application credentials cannot mutate platform assignments.
+
+The remaining implementation gate is repository-grounded: identify an existing administrative assignment interface and a workload/service identity mechanism that can authenticate the provider adapter with read-only snapshot access. The current repository review has not established either integration point. Do not invent an API, deployment credential, or local SQLite substitute. If no suitable control-plane interface exists, define the minimal administrative provisioning interface and its operational owner before implementing the adapter.
+
+Once those concrete integration points are established, implement the production provider adapter and its contract/integration tests. The candidate ACL extension remains inert; no grants, canonical ACL changes, runtime commands, or schema changes are activated by this document.
