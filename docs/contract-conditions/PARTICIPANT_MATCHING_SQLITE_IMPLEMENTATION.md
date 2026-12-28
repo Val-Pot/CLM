@@ -50,7 +50,7 @@ Until those decisions exist, the safe implementation boundary is to keep Evidenc
 
 ## Versioned domain model proposal
 
-The separate design proposal is recorded in [PARTICIPANT_MATCHING_VERSIONED_MODEL_PROPOSAL.md](PARTICIPANT_MATCHING_VERSIONED_MODEL_PROPOSAL.md). It is explicitly **NOT APPROVED** and introduces no schema or ACL changes. It documents the three opaque version pins, the separation between candidate declarations and project requirements, the proposed typed property model, explicit property-to-ContributionInput binding, Evidence/VerificationRecord semantics, and the decisions required before persistence work.
+The separate versioned model proposal is recorded in [PARTICIPANT_MATCHING_VERSIONED_MODEL_PROPOSAL.md](PARTICIPANT_MATCHING_VERSIONED_MODEL_PROPOSAL.md). The approved implementation-level domain contract is recorded in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). Neither document authorizes schema or ACL changes before the table-level design is reviewed.
 
 ## Identity and ownership findings
 
