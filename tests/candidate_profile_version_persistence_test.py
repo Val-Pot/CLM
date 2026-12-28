@@ -460,5 +460,255 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
         )
 
 
+    def _prepare_matching_race_fixture(self):
+        role_template_id, role_version_id = uid(80), uid(81)
+        requirement_set_id, requirement_version_id = uid(82), uid(83)
+        requirement_item_id = uid(84)
+        self.db.execute(
+            """INSERT INTO role_templates
+               (role_template_id,role_template_code,display_name,lifecycle_status,created_by_user_id,created_at)
+               VALUES(?,?,?,'ACTIVE',?,?)""",
+            (role_template_id, "MATCHING_RACE_TEST", "Matching race test", self.owner, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO role_template_versions
+               (role_template_version_id,role_template_id,version_no,status,created_by_user_id,created_at)
+               VALUES(?,?,NULL,'DRAFT',?,?)""",
+            (role_version_id, role_template_id, self.owner, NOW),
+        )
+        self.db.execute(
+            """UPDATE role_template_versions
+                  SET version_no=1,status='PUBLISHED',published_by_user_id=?,
+                      published_at=?,publication_reason='Concurrency fixture'
+                WHERE role_template_version_id=?""",
+            (self.catalog_publisher, PUBLISHED, role_version_id),
+        )
+        self.db.execute(
+            """INSERT INTO project_requirement_sets
+               (project_requirement_set_id,project_id,role_template_id,lifecycle_status,created_by_user_id,created_at)
+               VALUES(?,?,?,'ACTIVE',?,?)""",
+            (requirement_set_id, self.project, role_template_id, self.owner, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO requirement_versions
+               (requirement_version_id,project_id,project_requirement_set_id,role_template_id,
+                role_template_version_id,version_no,status,created_by_user_id,created_at)
+               VALUES(?,?,?,?,?,NULL,'DRAFT',?,?)""",
+            (requirement_version_id, self.project, requirement_set_id, role_template_id,
+             role_version_id, self.owner, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO requirement_items
+               (requirement_item_id,project_id,requirement_version_id,property_definition_version_id,
+                requirement_level,comparison_operator,accepted_value_json,evidence_policy,
+                negotiable,applicability_state,source_marker)
+               VALUES(?,?,?,?,'MANDATORY','EXACT','[10]','NONE',0,'APPLICABLE','PROJECT_ADDITION')""",
+            (requirement_item_id, self.project, requirement_version_id, self.property_version_id),
+        )
+        self.db.execute(
+            """UPDATE requirement_versions
+                  SET version_no=1,status='PUBLISHED',published_by_user_id=?,
+                      published_at=?,publication_reason='Concurrency fixture'
+                WHERE requirement_version_id=?""",
+            (self.catalog_publisher, PUBLISHED, requirement_version_id),
+        )
+        profile_version_id = uid(85)
+        repository = self.repository()
+        self.create_draft(repository, profile_version_id)
+        repository.add_property(
+            actor=ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=self.profile_id, candidate_profile_version_id=profile_version_id,
+            snapshot=self.snapshot(), created_at=CREATED,
+        )
+        repository.publish(
+            actor=ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=self.profile_id, candidate_profile_version_id=profile_version_id,
+            published_at=PUBLISHED, publication_reason="Concurrency fixture",
+        )
+        self.db.commit()
+        return requirement_version_id, profile_version_id
+
+    def _independent_connection(self):
+        connection = sqlite3.connect(self.path, timeout=15, check_same_thread=False)
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA recursive_triggers=ON")
+        return connection
+
+    def test_two_connections_serialize_candidate_profile_publication_sequence(self):
+        version_ids = (uid(90), uid(91))
+        for version_id in version_ids:
+            repository = self.repository()
+            self.create_draft(repository, version_id)
+            repository.add_property(
+                actor=ActorContext(self.owner), project_id=self.project,
+                candidate_profile_id=self.profile_id, candidate_profile_version_id=version_id,
+                snapshot=self.snapshot(), created_at=CREATED,
+            )
+        self.db.commit()
+
+        import threading
+        barrier = threading.Barrier(2)
+        outcomes = []
+        errors = []
+
+        def publish(version_id):
+            connection = self._independent_connection()
+            try:
+                barrier.wait(timeout=10)
+                connection.execute("BEGIN IMMEDIATE")
+                result = self.repository(connection).publish(
+                    actor=ActorContext(self.owner), project_id=self.project,
+                    candidate_profile_id=self.profile_id, candidate_profile_version_id=version_id,
+                    published_at=PUBLISHED, publication_reason="Concurrent publication",
+                )
+                connection.commit()
+                outcomes.append((version_id, result.version_no))
+            except Exception as exc:
+                if connection.in_transaction:
+                    connection.rollback()
+                errors.append(exc)
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=publish, args=(version_id,)) for version_id in version_ids]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=20)
+        self.assertTrue(all(not thread.is_alive() for thread in threads), "publication workers did not finish")
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(number for _, number in outcomes), [1, 2])
+        rows = self.db.execute(
+            "SELECT version_no FROM candidate_profile_versions WHERE candidate_profile_id=? AND status='PUBLISHED' ORDER BY version_no",
+            (self.profile_id,),
+        ).fetchall()
+        self.assertEqual(rows, [(1,), (2,)])
+
+    def test_concurrent_session_create_and_source_change_never_leave_stale_session_active(self):
+        requirement_version_id, profile_version_id = self._prepare_matching_race_fixture()
+        import threading
+        barrier = threading.Barrier(2)
+        errors = []
+        outcomes = []
+        session_id = uid(86)
+
+        def create_session():
+            connection = self._independent_connection()
+            try:
+                barrier.wait(timeout=10)
+                connection.execute("BEGIN IMMEDIATE")
+                service = SQLiteMatchingSessionApplicationService(
+                    Uow(connection), authorize=lambda **kwargs: True,
+                )
+                service.create_session(
+                    actor=ActorContext(self.owner), project_id=self.project,
+                    requirement_version_id=requirement_version_id,
+                    candidate_profile_version_id=profile_version_id,
+                    session_id=session_id, created_at="2026-12-28T08:03:00.000000Z",
+                )
+                connection.commit()
+                outcomes.append("created")
+            except CommandError as exc:
+                if connection.in_transaction:
+                    connection.rollback()
+                outcomes.append(exc.code)
+            except Exception as exc:
+                if connection.in_transaction:
+                    connection.rollback()
+                errors.append(exc)
+            finally:
+                connection.close()
+
+        def mutate_source():
+            connection = self._independent_connection()
+            try:
+                barrier.wait(timeout=10)
+                connection.execute("BEGIN IMMEDIATE")
+                connection.execute(
+                    "UPDATE contribution_input_values SET value='11' WHERE contribution_input_value_id=?",
+                    (self.input_value_id,),
+                )
+                connection.commit()
+                outcomes.append("source_changed")
+            except Exception as exc:
+                if connection.in_transaction:
+                    connection.rollback()
+                errors.append(exc)
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=create_session), threading.Thread(target=mutate_source)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=20)
+        self.assertTrue(all(not thread.is_alive() for thread in threads), "race workers did not finish")
+        self.assertEqual(errors, [])
+        self.assertIn("source_changed", outcomes)
+        row = self.db.execute(
+            "SELECT status FROM matching_sessions WHERE matching_session_id=?", (session_id,)
+        ).fetchone()
+        # If the source writer wins, the snapshot is rejected before insertion.
+        # If session creation wins, the source trigger must invalidate it atomically.
+        self.assertIn(row, [None, ("STALE",)])
+        if row is not None:
+            events = self.db.execute(
+                "SELECT event_type FROM matching_session_events WHERE matching_session_id=? ORDER BY sequence_no",
+                (session_id,),
+            ).fetchall()
+            self.assertTrue(any(event[0] in ("CREATED", "SOURCE_INVALIDATED", "STATUS_CHANGED") for event in events))
+
+    def test_two_connections_racing_same_matching_session_id_create_only_one_history(self):
+        requirement_version_id, profile_version_id = self._prepare_matching_race_fixture()
+        import threading
+        barrier = threading.Barrier(2)
+        outcomes = []
+        errors = []
+        session_id = uid(87)
+
+        def create():
+            connection = self._independent_connection()
+            try:
+                barrier.wait(timeout=10)
+                connection.execute("BEGIN IMMEDIATE")
+                service = SQLiteMatchingSessionApplicationService(
+                    Uow(connection), authorize=lambda **kwargs: True,
+                )
+                service.create_session(
+                    actor=ActorContext(self.owner), project_id=self.project,
+                    requirement_version_id=requirement_version_id,
+                    candidate_profile_version_id=profile_version_id,
+                    session_id=session_id, created_at="2026-12-28T08:03:00.000000Z",
+                )
+                connection.commit()
+                outcomes.append("created")
+            except CommandError as exc:
+                if connection.in_transaction:
+                    connection.rollback()
+                outcomes.append(exc.code)
+            except Exception as exc:
+                if connection.in_transaction:
+                    connection.rollback()
+                errors.append(exc)
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=create), threading.Thread(target=create)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=20)
+        self.assertTrue(all(not thread.is_alive() for thread in threads), "session workers did not finish")
+        self.assertEqual(errors, [])
+        self.assertEqual(outcomes.count("created"), 1)
+        self.assertEqual(outcomes.count("STATE_CONFLICT"), 1)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM matching_sessions WHERE matching_session_id=?", (session_id,)
+        ).fetchone()[0], 1)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM matching_session_events WHERE matching_session_id=?", (session_id,)
+        ).fetchone()[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
