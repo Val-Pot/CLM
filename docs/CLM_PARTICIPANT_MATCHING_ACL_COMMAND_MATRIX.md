@@ -71,19 +71,19 @@ All role mappings in the machine-readable extension are marked `candidate`. The 
 
 ## 4. Delegation rules
 
-Two distinct delegation scopes are permitted in this candidate package: `matching.candidate_profile.manage` is object-scoped to one ProjectParticipant; `matching.property_definition.manage_project` is project-scoped to the whole Project. They are separate permissions and neither widens the other.
+Two separate permission scopes may be delegated in this candidate package:
 
-- Delegation object type is exactly `PROJECT_PARTICIPANT`; object ID is the delegator's ProjectParticipant ID.
-- Delegator must be the owner of that ProjectParticipant's CandidateProfile and must hold the permission directly through the owner policy.
-- Delegate acts only for that one ProjectParticipant in the same Project.
-- The requested subject ProjectParticipant must equal the delegator ProjectParticipant.
-- No Project-wide or cross-participant scope widening.
+- `matching.candidate_profile.manage` is object-scoped to exactly one ProjectParticipant. The delegator must own that participant's CandidateProfile and hold the permission directly. The delegate may act only for that participant in the same Project.
+- `matching.property_definition.manage_project` is project-scoped to the whole Project. The delegator must be the Project Founder (or another principal holding this exact permission directly); the delegate may prepare/edit/publish project PropertyDefinition drafts and versions within that Project only.
+
+For both permissions:
 - No self-delegation, subdelegation, or delegated re-delegation.
-- Expiry, revocation, active membership, and direct owner authority are rechecked on every use.
-- Audit preserves the actual delegate actor, delegator participant, delegation ID, target profile/version, and result.
-- RequirementVersion delegation is represented by an explicit Project role-permission grant, not by broadening CandidateProfile Delegation.
+- The delegator must hold the source permission directly; delegated rights cannot be re-delegated.
+- Expiry, revocation, active membership, and source permission are rechecked on every use.
+- Audit preserves the actual delegate actor, delegator, delegation ID, target object/project, and result.
+- CandidateProfile object scope does not widen to Project scope; project catalogue scope does not grant access to CandidateProfiles.
 
-The existing Delegation runtime currently hard-codes `contribution_input.create_for_other`. The Matching extension does not claim that candidate-profile Delegation is already executable. A separate adapter change must generalize object-scoped Delegation without changing the existing contribution-input contract.
+The extension describes candidate policy only. Neither permission is activated by this change. Runtime authorization requires canonical permission approval, permission-catalog registration, and shared delegation resolver integration. No local SQLite platform-principal assignment substitute is introduced.
 
 ## 5. Project Manager precedence
 
@@ -103,7 +103,7 @@ No CandidateProfile owner permission is added to the Project Manager role allowl
 2. Add trusted platform identity provisioning/read adapter for time-bounded platform role assignments. Do not use `PLATFORM_OPERATOR` as the assignment mechanism.
 3. Extend the permission catalog and resolver with a platform-principal resolution path that is independent of Project/Workspace role resolution.
 4. Extend Project Manager precedence by the exact five-command allowlist above. Project property catalogue authority is Founder-only by baseline or granted through a separate project-scoped Delegation; it is not a Project Manager role grant.
-5. Generalize Delegation policy and use authorization to support `PROJECT_PARTICIPANT` object scope for CandidateProfile only; retain all current ContributionInput constraints.
+5. Integrate both the existing `PROJECT_PARTICIPANT` object scope for CandidateProfile and whole-Project scope for project PropertyDefinition management; retain all current ContributionInput constraints.
 6. Add command handlers through the shared CommandDispatcher and canonical authorization resolver.
 7. Add tests for platform identity inactivity/revocation/expiry, role separation, no self-publish, cross-project denial, owner/delegate scope, Delegation revocation, PM precedence, and no side effects on deny.
 8. Only after those tests pass should the ACL extension be reviewed for promotion into the canonical manifest and any effective seed generation.
