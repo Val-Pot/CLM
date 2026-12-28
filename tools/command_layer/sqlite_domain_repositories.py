@@ -3029,7 +3029,7 @@ class SQLiteReadReviewRepository(_ReadBase):
         )
         if len(rows) > 1:
             raise CommandError(
-                "INTEGRITY_ERROR",
+                "DOMAIN_INVARIANT",
                 "multiple current verification records exist for one ContributionInput",
             )
         return rows[0] if rows else None
