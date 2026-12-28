@@ -60,6 +60,10 @@ class PlatformIdentityResolverTests(unittest.TestCase):
         with self.assertRaises(PlatformAuthorizationError): resolver([assignment(), assignment()]).resolve(user_id=USER, permission_code="matching.catalog.author", now=NOW)
     def test_self_assignment_fails_closed(self):
         with self.assertRaises(PlatformAuthorizationError): resolver([assignment(assigned_by_user_id=USER)]).resolve(user_id=USER, permission_code="matching.catalog.author", now=NOW)
+    def test_revoked_self_issued_assignment_still_fails_closed(self):
+        row = assignment(status="REVOKED", revoked_at="2026-12-27T00:00:00.000000Z", assigned_by_user_id=USER)
+        with self.assertRaises(PlatformAuthorizationError):
+            resolver([row]).resolve(user_id=USER, permission_code="matching.catalog.author", now=NOW)
     def test_snapshot_subject_mismatch_fails_closed(self):
         with self.assertRaises(PlatformAuthorizationError): resolver([assignment()], user_id=OTHER).resolve(user_id=USER, permission_code="matching.catalog.author", now=NOW)
     def test_author_cannot_publish_own_version(self):
