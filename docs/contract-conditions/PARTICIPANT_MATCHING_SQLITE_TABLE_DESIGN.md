@@ -56,10 +56,9 @@ Immutable semantic definition snapshots.
 | `version_no` | NULL while DRAFT; sequential positive integer when PUBLISHED |
 | `status` | DRAFT or PUBLISHED |
 | `value_type` | BOOLEAN, INTEGER, DECIMAL, STRING, DATE, DATETIME, ENUM (scalar element type) |
-| `cardinality` | SINGLE or COLLECTION; COLLECTION stores a set of distinct values of value_type |
-| `cardinality` | SINGLE or COLLECTION |
+| `cardinality` | SINGLE or COLLECTION; COLLECTION stores a set of distinct values of `value_type` |
 | `unit_code` | Optional; must match numeric property semantics |
-| `enum_values_json` | Required for ENUM / SET-of-ENUM |
+| `enum_values_json` | Required for ENUM; applies to both SINGLE and COLLECTION cardinality |
 | `candidate_declaration_allowed` | Boolean |
 | `input_value_allowed` | Boolean |
 | `created_by_user_id`, `created_at` | Draft audit |
