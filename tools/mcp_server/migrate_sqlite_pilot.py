@@ -23,7 +23,7 @@ def migration_statements(schema: str) -> dict[str, str]:
     found: dict[str, str] = {}
     for name in TRIGGERS:
         match = re.search(
-            rf"CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\s+{re.escape(name)}\\b.*?\\bEND\\s*;",
+            rf"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+{re.escape(name)}\b.*?\bEND\s*;",
             schema,
             re.IGNORECASE | re.DOTALL,
         )
@@ -56,9 +56,11 @@ def migrate(database: Path) -> Path | None:
             raise RuntimeError("Database is not a supported CLM pilot schema; missing " + ", ".join(sorted(missing)))
         if backup.exists():
             raise FileExistsError(f"Refusing to overwrite existing backup: {backup}")
-        with sqlite3.connect(":memory:") as snapshot:
-            connection.backup(snapshot)
-            snapshot.backup(sqlite3.connect(backup))
+        backup_connection = sqlite3.connect(backup)
+        try:
+            connection.backup(backup_connection)
+        finally:
+            backup_connection.close()
         connection.execute("BEGIN IMMEDIATE")
         try:
             for name, statement in statements.items():
