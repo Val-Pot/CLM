@@ -536,13 +536,13 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
 
     def test_two_connections_serialize_candidate_profile_publication_sequence(self):
         version_ids = (uid(90), uid(91))
-        for version_id in version_ids:
+        for index, version_id in enumerate(version_ids):
             repository = self.repository()
             self.create_draft(repository, version_id)
             repository.add_property(
                 actor=ActorContext(self.owner), project_id=self.project,
                 candidate_profile_id=self.profile_id, candidate_profile_version_id=version_id,
-                snapshot=self.snapshot(), created_at=CREATED,
+                snapshot=self.snapshot(binding_id=uid(92 + index)), created_at=CREATED,
             )
         self.db.commit()
 
@@ -705,9 +705,11 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
         self.assertEqual(self.db.execute(
             "SELECT COUNT(*) FROM matching_sessions WHERE matching_session_id=?", (session_id,)
         ).fetchone()[0], 1)
-        self.assertEqual(self.db.execute(
-            "SELECT COUNT(*) FROM matching_session_events WHERE matching_session_id=?", (session_id,)
-        ).fetchone()[0], 1)
+        event_types = self.db.execute(
+            "SELECT event_type FROM matching_session_events WHERE matching_session_id=? ORDER BY sequence_no",
+            (session_id,),
+        ).fetchall()
+        self.assertEqual([row[0] for row in event_types], ["CREATED", "STATUS_CHANGED"])
 
 
 if __name__ == "__main__":
