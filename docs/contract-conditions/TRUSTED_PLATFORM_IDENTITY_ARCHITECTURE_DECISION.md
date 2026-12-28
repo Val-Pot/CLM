@@ -49,7 +49,7 @@ The application adapter uses HTTPS REST with mutual TLS and a dedicated client c
 - The control plane is a separately authorized service boundary. It may share the CLM hosting infrastructure, but it is not the project-local SQLite database and project application credentials cannot mutate its assignments.
 - The provider read API is HTTPS REST: `GET /v1/platform-users/{user_id}/snapshot`.
 - The application adapter authenticates with mTLS. Its certificate is read-only; assignment writes are unavailable to it.
-- Assignment and revocation are performed only by the control plane's administrative API. Normal writes require an authenticated active registered CLM User with current `CLM_ADMIN); the actor and target must differ.
+- Assignment and revocation are performed only by the control plane's administrative API. Normal writes require an authenticated active registered CLM User with current `CLM_ADMIN`; the actor and target must differ.
 - Initial bootstrap is a one-time out-of-band deployment operation. It requires a separate bootstrap credential, records an active registered CLM User actor and a different target User, and consumes/revokes the bootstrap credential after the first successful `CLM_ADMIN` assignment.
 - The control plane independently validates human OIDC identity mapping. OIDC scopes, Project/Workspace roles, and Platform Operator are not sources of platform authority.
 - mTLS private keys and the one-time bootstrap credential are held by deployment secret management, never in Git or the project database. Rotation uses an overlap window followed by revocation of the prior certificate.
@@ -64,7 +64,7 @@ This decision does not approve any Matching permission grant. The candidate ACL 
 2. Define the control-plane API/data contract and authenticated service-to-service boundary. (Completed in `TRUSTED_PLATFORM_IDENTITY_CONTROL_PLANE_CONTRACT.md`.)
 3. Implement the read-only HTTPS/mTLS provider adapter and unit tests. (Completed in `tools/command_layer/platform_identity_http.py` and `tests/acl/test_platform_identity_http_provider.py`.)
 4. Deploy the external control-plane service, provision its authoritative assignment store, and run contract integration tests for current assignment, revocation, expiry, inactive User, provider outage, and issuer attribution.
-4. Extend canonical ACL manifest/schema/resolver to represent PLATFORM scope and the two distinct platform principals, without inheritance from existing role families.
+5. Extend canonical ACL manifest/schema/resolver to represent PLATFORM scope and the two distinct platform principals, without inheritance from existing role families.
 5. Keep all Matching grants unapproved and empty until the complete ACL decision and command mapping are approved.
 6. Only after those gates, compose Matching commands into the shared CommandDispatcher.
 
