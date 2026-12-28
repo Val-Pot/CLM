@@ -117,6 +117,13 @@ class MatchingAggregateTests(unittest.TestCase):
                 uid(6), NOW, uid(7), LATER, "Duplicate property", (one, two),
             )
 
+    def test_requirement_version_rejects_same_author_and_publisher(self):
+        with self.assertRaises(CommandError):
+            RequirementVersion(
+                uid(1), uid(2), uid(3), uid(4), uid(5), 1,
+                uid(6), NOW, uid(6), LATER, "Invalid separation of duties", (),
+            )
+
     def test_published_aggregates_reject_noncanonical_timestamps(self):
         with self.assertRaises(CommandError):
             ProjectRequirementSet(uid(1), uid(2), uid(3), uid(4), "2026-12-28")

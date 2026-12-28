@@ -19,6 +19,7 @@ on:
       - 'tests/labor_compensation_domain_test.py'
       - 'tests/participant_matching_domain_test.py'
       - 'tests/matching_aggregates_test.py'
+      - 'tests/matching_aggregates_persistence_test.py'
       - 'tests/participant_matching_persistence_test.py'
       - 'tests/property_catalog_domain_test.py'
       - 'config/acl/**'
@@ -155,6 +156,8 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.participant_matching_domain_test -v
       - name: Validate immutable RoleTemplate and RequirementVersion aggregates
         run: PYTHONPATH=. python -m unittest tests.matching_aggregates_test -v
+      - name: Validate persisted RoleTemplate and RequirementVersion lifecycle
+        run: PYTHONPATH=. python -m unittest tests.matching_aggregates_persistence_test -v
       - name: Validate persisted Participant Matching Session lifecycle
         run: PYTHONPATH=. python -m unittest tests.participant_matching_persistence_test -v
       - name: Validate global and project PropertyDefinition catalog lifecycle
