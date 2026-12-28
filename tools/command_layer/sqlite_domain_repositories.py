@@ -1214,6 +1214,12 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
             (version_id,),
         ) is not None
 
+    def has_contribution_rules(self, version_id: bytes) -> bool:
+        return self._one(
+            "SELECT 1 FROM agreement_contribution_rules WHERE agreement_version_id=? LIMIT 1",
+            (version_id,),
+        ) is not None
+
     def list_agreement_parties(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]:
         return tuple(self._all(
             """SELECT agreement_party_id,party_role FROM agreement_parties
@@ -1234,6 +1240,18 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
                FROM repayment_policies WHERE agreement_version_id=?""",
             (version_id,),
         )
+
+    def list_contribution_rules(self, version_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT agreement_contribution_rule_id,contribution_type_id,method_version_id,
+                      measurement_required,acceptance_required,valuation_required,
+                      shared_result_allocation_required,allocation_unit_or_currency,
+                      allocation_value_role,full_allocation_required,rule_parameters
+               FROM agreement_contribution_rules
+               WHERE agreement_version_id=?
+               ORDER BY contribution_type_id,agreement_contribution_rule_id""",
+            (version_id,),
+        ))
 
     def get_agreement_status(self, project_id: bytes, agreement_id: bytes) -> Any:
         return self._one(
@@ -1295,8 +1313,15 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
         ) is not None
 
     def has_draft_version(self, agreement_id: bytes) -> bool:
+        # Only the latest draft is a pending amendment. Superseded historical
+        # drafts remain immutable audit history and must not block a later version.
         return self._one(
-            "SELECT 1 FROM agreement_versions WHERE agreement_id=? AND status='DRAFT' LIMIT 1",
+            """SELECT 1 FROM agreement_versions v
+               WHERE v.agreement_id=? AND v.status='DRAFT'
+                 AND v.version_no=(SELECT MAX(latest.version_no)
+                                   FROM agreement_versions latest
+                                   WHERE latest.agreement_id=v.agreement_id)
+               LIMIT 1""",
             (agreement_id,),
         ) is not None
 
@@ -1635,13 +1660,26 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
 
 class SQLiteWorkRepository(_WriteBase, WorkRepository):
     def get_work_item_for_agreement(self, project_id: bytes, work_item_id: bytes, agreement_id: bytes) -> Any:
+        """Return existing work under its originating published or superseded version."""
         return self._one(
-            """SELECT wi.status,cia.agreement_version_id
+            """SELECT wi.status,cia.agreement_version_id,av.status
                FROM work_items wi JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
                JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
                JOIN agreements a ON a.agreement_id=av.agreement_id AND a.project_id=wi.project_id
                WHERE wi.project_id=? AND wi.work_item_id=? AND av.agreement_id=?
-                 AND av.status='PUBLISHED'""",
+                 AND av.status IN ('PUBLISHED','SUPERSEDED') AND a.status='ACTIVE'""",
+            (project_id, work_item_id, agreement_id),
+        )
+
+    def get_work_item_for_completion(self, project_id: bytes, work_item_id: bytes, agreement_id: bytes) -> Any:
+        """Allow completion under the originating published or superseded version."""
+        return self._one(
+            """SELECT wi.status,cia.agreement_version_id,av.status
+               FROM work_items wi JOIN work_item_agreements cia ON cia.work_item_id=wi.work_item_id
+               JOIN agreement_versions av ON av.agreement_version_id=cia.agreement_version_id
+               JOIN agreements a ON a.agreement_id=av.agreement_id AND a.project_id=wi.project_id
+               WHERE wi.project_id=? AND wi.work_item_id=? AND av.agreement_id=?
+                 AND av.status IN ('PUBLISHED','SUPERSEDED') AND a.status='ACTIVE'""",
             (project_id, work_item_id, agreement_id),
         )
 
@@ -1693,7 +1731,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                                   ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
                               ))
                WHERE wl.project_id=? AND wl.contribution_input_id=?
-                 AND av.agreement_id=? AND av.status='PUBLISHED' LIMIT 1""",
+                 AND av.agreement_id=? AND av.status IN ('PUBLISHED','SUPERSEDED') LIMIT 1""",
             (project_id, input_id, agreement_id),
         ) is not None
 
@@ -2551,6 +2589,7 @@ class SQLiteReadAgreementRepository(_ReadBase):
     list_agreement_parties = SQLiteAgreementRepository.list_agreement_parties
     list_version_confirmations = SQLiteAgreementRepository.list_version_confirmations
     get_repayment_policy = SQLiteAgreementRepository.get_repayment_policy
+    list_contribution_rules = SQLiteAgreementRepository.list_contribution_rules
     get_agreement_status = SQLiteAgreementRepository.get_agreement_status
     get_agreement_version_parent = SQLiteAgreementRepository.get_agreement_version_parent
     get_recognition_source_context = SQLiteAgreementRepository.get_recognition_source_context

@@ -1,0 +1,177 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import unittest
+
+import httpx
+
+from tools.mcp_server.auth import VerifiedExternalIdentity
+from tools.mcp_server.ppam_internal_client import (
+    PPAMApplicationClient,
+    PPAMClientConfig,
+    PPAMClientError,
+)
+
+
+SECRET = b"test-identity-hmac-secret-which-is-long-enough"
+TOKEN = "test-service-token-with-at-least-thirty-two-characters"
+
+
+class PPAMApplicationClientTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.identity = VerifiedExternalIdentity(
+            "https://identity.example/", "verified-user-123"
+        )
+        self.requests = []
+
+    def client(self, handler):
+        transport = httpx.MockTransport(handler)
+        http = httpx.AsyncClient(transport=transport)
+        return PPAMApplicationClient(
+            PPAMClientConfig(
+                "http://127.0.0.1:8081",
+                TOKEN,
+                SECRET,
+            ),
+            http_client=http,
+        )
+
+    async def test_request_is_signed_and_uses_only_verified_identity(self):
+        def handler(request):
+            raw = request.content
+            expected = hmac.new(SECRET, raw, hashlib.sha256).hexdigest()
+            self.assertEqual(
+                request.headers["X-CLM-Signature"], f"sha256={expected}"
+            )
+            self.assertEqual(request.headers["Authorization"], f"Bearer {TOKEN}")
+            body = json.loads(raw)
+            self.assertEqual(body["verified_identity"], {
+                "issuer": self.identity.issuer,
+                "subject": self.identity.subject,
+            })
+            self.assertNotIn("actor_id", body)
+            self.assertEqual(body["idempotency_key"], "command-001")
+            self.requests.append(request)
+            return httpx.Response(200, json={
+                "schema_version": "1",
+                "request_id": body["request_id"],
+                "ok": True,
+                "data": {"runId": "matching-001", "eligibility": "ELIGIBLE"},
+            })
+
+        client = self.client(handler)
+        try:
+            result = await client.call(
+                "matching/run",
+                {
+                    "roleAssignmentId": "role-001",
+                    "requirementProfileId": "requirements-001",
+                    "requirementProfileVersion": 1,
+                    "evaluationInstant": "2026-12-28T10:00:00Z",
+                },
+                self.identity,
+                idempotency_key="command-001",
+                request_id="2e7e7d38-b10c-4a39-9f73-cff0b2f8e2a1",
+            )
+            self.assertEqual(result["runId"], "matching-001")
+            self.assertEqual(len(self.requests), 1)
+            self.assertEqual(
+                str(self.requests[0].url),
+                "http://127.0.0.1:8081/internal/v1/matching/run",
+            )
+        finally:
+            await client.aclose()
+
+    async def test_command_timeout_is_not_retried_and_is_outcome_unknown(self):
+        calls = 0
+
+        def handler(_request):
+            nonlocal calls
+            calls += 1
+            raise httpx.ReadTimeout("remote may have committed")
+
+        client = self.client(handler)
+        try:
+            with self.assertRaises(PPAMClientError) as caught:
+                await client.call(
+                    "negotiations/complete",
+                    {"sessionId": "session-1", "expectedSessionRevision": 4},
+                    self.identity,
+                    idempotency_key="complete-001",
+                )
+            self.assertEqual(caught.exception.code, "OUTCOME_UNKNOWN")
+            self.assertFalse(caught.exception.retryable)
+            self.assertEqual(calls, 1)
+        finally:
+            await client.aclose()
+
+    async def test_rejects_unverified_identity_and_unlisted_route(self):
+        client = self.client(lambda _request: httpx.Response(200))
+        try:
+            with self.assertRaises(PPAMClientError) as caught:
+                await client.call("matching/run", {"runId": "x"}, object(),
+                                  idempotency_key="x")
+            self.assertEqual(caught.exception.code, "FORBIDDEN")
+            with self.assertRaises(PPAMClientError) as caught:
+                await client.call("admin/provision", {"actorId": "x"}, self.identity,
+                                  idempotency_key="x")
+            self.assertEqual(caught.exception.code, "INVALID_REQUEST")
+        finally:
+            await client.aclose()
+
+    async def test_rejects_response_with_wrong_correlation_id(self):
+        def handler(_request):
+            return httpx.Response(200, json={
+                "schema_version": "1",
+                "request_id": "different-request",
+                "ok": True,
+                "data": {},
+            })
+
+        client = self.client(handler)
+        try:
+            with self.assertRaises(PPAMClientError) as caught:
+                await client.call(
+                    "negotiations/get",
+                    {"sessionId": "session-1"},
+                    self.identity,
+                    request_id="2e7e7d38-b10c-4a39-9f73-cff0b2f8e2a1",
+                )
+            self.assertEqual(caught.exception.code, "INVALID_RESPONSE")
+        finally:
+            await client.aclose()
+
+    async def test_maps_domain_errors_without_leaking_remote_text(self):
+        def handler(request):
+            body = json.loads(request.content)
+            return httpx.Response(409, json={
+                "schema_version": "1",
+                "request_id": body["request_id"],
+                "ok": False,
+                "error": {
+                    "code": "STATE_CONFLICT",
+                    "message": "private SQL or stack trace must not cross boundary",
+                    "retryable": False,
+                },
+            })
+
+        client = self.client(handler)
+        try:
+            with self.assertRaises(PPAMClientError) as caught:
+                await client.call(
+                    "negotiations/accept",
+                    {"sessionId": "session-1", "propertyId": "rate",
+                     "proposalRevision": 2, "expectedPropertyRevision": 1},
+                    self.identity,
+                    idempotency_key="accept-001",
+                )
+            self.assertEqual(caught.exception.code, "STATE_CONFLICT")
+            self.assertNotIn("private SQL", str(caught.exception))
+        finally:
+            await client.aclose()
+
+
+if __name__ == "__main__":
+    unittest.main()

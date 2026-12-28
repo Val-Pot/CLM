@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from hashlib import sha256
 from decimal import Decimal
 import json
 
@@ -121,6 +122,31 @@ def _agreement_version(repositories, project_id, agreement_id, version_id):
         raise CommandError("NOT_FOUND", "AgreementVersion was not found in this Project")
     return row
 
+def _confirmation_parameterized_hash(repositories, version_id, raw_text_hash, parameterized_text_hash):
+    policy = repositories.agreements.get_repayment_policy(version_id)
+    if policy is None:
+        raise CommandError("DOMAIN_INVARIANT", "repayment currency and principal must be fixed before confirmation")
+    rules = repositories.agreements.list_contribution_rules(version_id)
+    snapshot = {
+        "raw_text_hash": raw_text_hash.hex(),
+        "parameterized_text_hash": parameterized_text_hash.hex(),
+        "repayment_policy": {"currency": policy[0], "principal": str(money(policy[1]))},
+        "contribution_rules": [
+            {
+                "rule_id": row[0].hex(), "contribution_type_id": row[1].hex(),
+                "method_version_id": row[2].hex() if row[2] else None,
+                "measurement_required": bool(row[3]), "acceptance_required": bool(row[4]),
+                "valuation_required": bool(row[5]), "shared_result_allocation_required": bool(row[6]),
+                "allocation_unit_or_currency": row[7], "allocation_value_role": row[8],
+                "full_allocation_required": bool(row[9]),
+                "rule_parameters": json.loads(row[10]) if row[10] else {},
+            }
+            for row in rules
+        ],
+    }
+    encoded = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return sha256(encoded.encode("utf-8")).digest()
+
 
 
 class ConfirmAgreementVersion:
@@ -136,15 +162,16 @@ class ConfirmAgreementVersion:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a current draft AgreementVersion can be confirmed")
+        confirmation_hash = _confirmation_parameterized_hash(repositories, version_id, version[2], version[3])
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         existing = repositories.agreements.get_version_confirmation(version_id, party[0])
         if existing is not None:
-            if existing != (version[2], version[3]):
-                raise CommandError("DOMAIN_INVARIANT", "existing confirmation is for a different version hash")
+            if existing != (version[2], confirmation_hash):
+                raise CommandError("DOMAIN_INVARIANT", "existing confirmation is for a different structured AgreementVersion snapshot")
             return ContractMutation(AGREEMENT_CONFIRM, "AGREEMENT_VERSION", version_id, agreement_id)
         repositories.agreements.create_version_confirmation({
             "version_id": version_id, "party_id": party[0], "party_role": party[1],
-            "raw_text_hash": version[2], "parameterized_text_hash": version[3],
+            "raw_text_hash": version[2], "parameterized_text_hash": confirmation_hash,
             "confirmed_by_user_id": context.actor.actor_user_id, "confirmed_at": self.clock(),
         })
         # When every AgreementParty has accepted this exact immutable version,
@@ -194,6 +221,9 @@ class PublishAgreementVersion:
             raise CommandError("FORBIDDEN", "only the Founder party may publish an AgreementVersion")
         if not repositories.agreements.has_repayment_policy(version_id):
             raise CommandError("DOMAIN_INVARIANT", "published contract requires an immutable repayment policy")
+        latest = repositories.agreements.get_latest_version_summary(context.project_id, agreement_id)
+        if latest is None or latest[3] != version_id:
+            raise CommandError("DOMAIN_INVARIANT", "an older AgreementVersion draft cannot be published after a newer version exists")
         parties = repositories.agreements.list_agreement_parties(context.project_id, agreement_id)
         roles = {row[1] for row in parties}
         if not {"FOUNDER", "EXECUTOR"}.issubset(roles):
@@ -202,10 +232,13 @@ class PublishAgreementVersion:
         confirmed = {row[0]: row for row in confirmations}
         if len(confirmed) != len(parties):
             raise CommandError("DOMAIN_INVARIANT", "every AgreementParty must confirm the exact version")
+        expected_confirmation_hash = _confirmation_parameterized_hash(
+            repositories, version_id, version[2], version[3],
+        )
         for party_id, role in parties:
             row = confirmed.get(party_id)
-            if row is None or row[1] != role or row[2] != version[2] or row[3] != version[3]:
-                raise CommandError("DOMAIN_INVARIANT", "AgreementVersion confirmations do not match the current version")
+            if row is None or row[1] != role or row[2] != version[2] or row[3] != expected_confirmation_hash:
+                raise CommandError("DOMAIN_INVARIANT", "AgreementVersion confirmations do not match the current structured economic and accounting snapshot")
         repositories.agreements.publish_version(context.project_id, agreement_id, version_id)
         if version[0] == "ACTIVE" and self.id_factory is not None and self.clock is not None:
             case = context.repositories.onboarding.get_active_case_for_agreement(
@@ -258,8 +291,10 @@ class CreateAgreementContributionRule:
             raise CommandError("INVALID_REQUEST", "AgreementContributionRule flags must be booleans")
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
-        if version[0] != "DRAFT" or version[1] != "DRAFT":
-            raise CommandError("DOMAIN_INVARIANT", "contribution rules can only be added to a draft AgreementVersion")
+        if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
+            raise CommandError("DOMAIN_INVARIANT", "contribution rules can only be added to a current draft AgreementVersion")
+        if repositories.agreements.list_version_confirmations(version_id):
+            raise CommandError("DOMAIN_INVARIANT", "contribution rules are immutable after the first party confirms the AgreementVersion")
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may configure contribution rules")
@@ -325,6 +360,8 @@ class ConfigureRepaymentPolicy:
         principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion principal must be positive")
+        if repositories.agreements.list_version_confirmations(version_id):
+            raise CommandError("DOMAIN_INVARIANT", "repayment currency and principal are immutable after the first party confirms the AgreementVersion")
         repositories.agreements.create_repayment_policy({
             "version_id": version_id, "currency": currency, "principal": str(principal),
             "configured_by_user_id": context.actor.actor_user_id,
@@ -381,6 +418,8 @@ class CreateContractWorkItem:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
             raise CommandError("DOMAIN_INVARIANT", "WorkItem requires a published AgreementVersion")
+        if not repositories.agreements.has_contribution_rules(version_id):
+            raise CommandError("DOMAIN_INVARIANT", "WorkItem cannot be created until the published AgreementVersion contains at least one ContributionType accounting rule")
         is_project_manager = _is_active_project_manager(
             repositories, context.actor, context.project_id, self.clock(),
         )
@@ -421,9 +460,9 @@ class CompleteContractWorkItem:
             party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
             if party[1] != "FOUNDER":
                 raise CommandError("FORBIDDEN", "only the Founder party or active Project Manager may complete a contract WorkItem")
-        row = repositories.work.get_work_item_for_agreement(context.project_id, work_item_id, agreement_id)
+        row = repositories.work.get_work_item_for_completion(context.project_id, work_item_id, agreement_id)
         if row is None or row[0] not in ("OPEN", "IN_PROGRESS"):
-            raise CommandError("DOMAIN_INVARIANT", "WorkItem is not open under this published Agreement")
+            raise CommandError("DOMAIN_INVARIANT", "WorkItem is not open under this active Agreement")
         counts = repositories.work.get_work_item_completion_counts(context.project_id, work_item_id)
         if counts[0] == 0 or counts[1] != 0:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem requires at least one WorkLog and all logged work accepted")
@@ -720,8 +759,14 @@ class RecognizeContractWork:
             row = repositories.agreements.get_recognition_source_context(
                 context.project_id, source["contribution_input_id"],
             )
-            if row is None or row[1] != agreement_id or row[2] != "PUBLISHED":
-                raise CommandError("DOMAIN_INVARIANT", "recognition source must be governed by this published Agreement")
+            if row is None or row[1] != agreement_id or (
+                row[2] != "PUBLISHED" and not (
+                    row[2] == "SUPERSEDED" and repositories.work.has_work_log_under_agreement(
+                        context.project_id, source["contribution_input_id"], agreement_id,
+                    )
+                )
+            ):
+                raise CommandError("DOMAIN_INVARIANT", "recognition source must be governed by the published AgreementVersion or by a superseded version with work already logged before amendment")
             if not repositories.agreements.is_executor_party(context.project_id, agreement_id, row[0]):
                 raise CommandError("DOMAIN_INVARIANT", "recognition source must belong to the Agreement Executor")
         return self.recognition_handler(context, {"sources": sources})
@@ -928,6 +973,11 @@ class CloseContractAgreement:
         unresolved_allocations = repositories.settlements.count_unresolved_agreement_allocations(
             context.project_id, agreement_id,
         )
+        if unresolved_work or pending_settlements or unresolved_allocations:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Agreement cannot close while WorkItems, pending settlements, or unresolved allocations remain",
+            )
         try:
             for row in obligations:
                 if row[7] != context.project_id or row[8] != row[3]:
@@ -1479,10 +1529,20 @@ def _contract_agreement_summary(repo, actor, project_id, filters):
     row = repo.agreements.get_latest_version_summary(project_id, agreement_id)
     if row is None:
         raise CommandError("NOT_FOUND", "Agreement was not found")
+    policy = repo.agreements.get_repayment_policy(row[3]) if row[3] else None
+    rules = repo.agreements.list_contribution_rules(row[3]) if row[3] else ()
     return ReadModel({"agreement_id": row[0].hex(), "agreement_type": row[1],
                       "status": row[2], "current_version_id": row[3].hex() if row[3] else None,
                       "version_no": row[4], "version_status": row[5],
-                      "valid_from": row[6], "valid_to": row[7]})
+                      "valid_from": row[6], "valid_to": row[7],
+                      "repayment_policy": ({"currency": policy[0], "principal": str(money(policy[1]))} if policy else None),
+                      "contribution_rules": [{"rule_id": rule[0].hex(), "contribution_type_id": rule[1].hex(),
+                          "method_version_id": rule[2].hex() if rule[2] else None,
+                          "measurement_required": bool(rule[3]), "acceptance_required": bool(rule[4]),
+                          "valuation_required": bool(rule[5]), "shared_result_allocation_required": bool(rule[6]),
+                          "allocation_unit_or_currency": rule[7], "allocation_value_role": rule[8],
+                          "full_allocation_required": bool(rule[9]), "rule_parameters": json.loads(rule[10]) if rule[10] else {}}
+                          for rule in rules]})
 
 
 def _contract_work_list(repo, actor, project_id, filters):

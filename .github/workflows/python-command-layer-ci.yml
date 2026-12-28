@@ -2,7 +2,7 @@ name: Python Command Layer CI harness
 
 on:
   push:
-    branches: [pilot-guard, physical/mysql-design, ci/python-command-layer-harness, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource, implementation/labor-compensation-mcp-e2e, implementation/participant-matching-session]
+    branches: [pilot-guard, physical/mysql-design, ci/python-command-layer-harness, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource, implementation/labor-compensation-mcp-e2e, implementation/participant-matching-session, integration/ppam-production-client]
     paths:
       - 'tools/command_layer/**'
       - 'tests/contribution_review_command_contract_test.py'
@@ -45,6 +45,7 @@ on:
       - 'docs/DEPLOYMENT_RUNBOOK_RU.md'
       - 'docs/DEPLOYMENT_CHECKLIST_RU.md'
       - 'tests/mcp/test_server_pilot_deployment_assets.py'
+      - 'tests/review/**'
   pull_request:
     paths:
       - 'tests/contract_economics_persistence_test.py'
@@ -73,6 +74,7 @@ on:
       - 'docs/DEPLOYMENT_RUNBOOK_RU.md'
       - 'docs/DEPLOYMENT_CHECKLIST_RU.md'
       - 'tests/mcp/test_server_pilot_deployment_assets.py'
+      - 'tests/review/**'
   workflow_dispatch:
     inputs:
       run_full_windows_regression:
@@ -95,6 +97,10 @@ jobs:
         run: python -m pip install -r requirements-server-pilot.txt
       - name: Compile changed MCP sources and tests
         run: python -m compileall -q tools/mcp_server tools/command_layer tests/mcp
+      - name: Validate signed PPAM application client and gateway
+        env:
+          PYTHONPATH: .
+        run: python -m unittest tests.mcp.test_ppam_internal_client tests.mcp.test_ppam_gateway tests.mcp.test_ppam_ci_strict_arguments -v
       - name: Validate SQLite UnitOfWork ownership and pilot runtime on Windows
         env:
           PYTHONPATH: .
@@ -123,6 +129,33 @@ jobs:
           PYTHONPATH: .
         run: python -m unittest discover -s tests/mcp -p 'test_*.py' -v
 
+  ppam-bridge-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: CLM
+      - uses: actions/checkout@v4
+        with:
+          repository: Val-Pot/CLM-PPAM
+          ref: fix/review-domain-bridge-2026-12-28
+          path: CLM-PPAM
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Set up PHP 8.2 with SQLite
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_sqlite, sqlite3
+          coverage: none
+      - name: Install CLM MCP test dependencies
+        run: python -m pip install -r CLM/requirements-server-pilot.txt
+      - name: Run CLM to PPAM HTTP/MCP bridge regression scenarios
+        run: python CLM/tests/review/check_bridge.py
+
   command-layer-contract:
     runs-on: ubuntu-latest
     steps:
@@ -149,6 +182,8 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.mcp.test_local_pilot_runtime -v
       - name: Validate protected pilot mode
         run: PYTHONPATH=. python -m unittest tests.test_pilot_guard tests.pilot_guard_e2e_test -v
+      - name: Run independent contract lifecycle review regressions
+        run: PYTHONPATH=. python tests/review/check_lifecycle.py
       - name: Run Command Layer orchestration contract tests
         run: python -m unittest discover -s tests/command_layer -p 'test_*.py' -v
       - name: Validate approved labor compensation domain rules

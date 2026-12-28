@@ -201,7 +201,9 @@ class CreateAgreementDraftVersion:
         if agreement is None or agreement[2] not in {"DRAFT", "ACTIVE"}:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion requires a draft Agreement or an active Agreement amendment")
         if agreement[2] == "ACTIVE" and repo.has_draft_version(agreement_id):
-            raise CommandError("DOMAIN_INVARIANT", "an active Agreement can have only one pending amendment draft")
+            raise CommandError("DOMAIN_INVARIANT", "an active Agreement can have only one current pending amendment draft")
+        if agreement[2] == "DRAFT" and repo.has_draft_version(agreement_id):
+            raise CommandError("DOMAIN_INVARIANT", "initial Agreement already has a draft version; resolve or archive the existing draft before creating another")
         if agreement[2] == "DRAFT" and repo.has_non_draft_version(agreement_id):
             raise CommandError("DOMAIN_INVARIANT", "initial Agreement draft already has a non-draft version")
         if repo.count_parties(agreement_id) == 0:
