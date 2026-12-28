@@ -1,7 +1,27 @@
 # Participant Matching — SQLite domain slice
 
 **Branch:** `implementation/participant-matching-session`  
-**Status:** domain direction PM-D01–PM-D15 approved; current SQLite slice remains limited to the implemented Matching Session lifecycle envelope.
+**Current implementation status — 28 December 2026**
+
+The earlier design-only and lifecycle-envelope descriptions in this document are historical. The current branch contains an integrated SQLite implementation of the versioned Matching model:
+
+- Immutable RoleTemplateVersion and RequirementVersion aggregates, with exact published-version pins and typed property snapshots.
+- Project-scoped CandidateProfile ownership and immutable CandidateProfileVersion publication, including exact ContributionInputValue, MeasurementRecord, and supporting-record provenance bindings.
+- MatchingSession application orchestration that pins one published RequirementVersion, its exact RoleTemplateVersion, and one published CandidateProfileVersion.
+- Source freshness revalidation at profile publication and session creation. Candidate owner membership and user status are checked again at session creation.
+- Canonical authorization is injected into the application boundary. Session creation requires matching.session.manage; candidate selection and source visibility are separately checked inside a savepoint. Denial rolls back the provisional session and its automatically recorded event.
+- Evidence requirements are evaluated against the exact source bindings. Evidence attached to an unrelated input is not treated as supporting evidence. Only bound supporting records contribute to the ATTACHED predicate; current verification records contribute to VERIFIED_INPUT.
+- SQLite triggers append CREATED and status-change events, preserve version pins, and invalidate sessions when bound facts change.
+
+The integrated implementation is covered by tests/matching_aggregates_test.py, tests/matching_aggregates_persistence_test.py, tests/candidate_profile_version_persistence_test.py, tests/participant_matching_domain_test.py, and tests/participant_matching_persistence_test.py.
+
+**Remaining integration boundary:** the CLM SQLite schema does not currently define a candidate-disclosure record or disclosure-expiry model. The application service rechecks candidate-profile and source visibility permissions, but it cannot independently revalidate a separate PPAM disclosure grant that is not represented in this schema. If PPAM disclosure freshness is required for production Matching Sessions, that contract and its authoritative resolver must be connected before release; it must not be simulated with a client-supplied flag.
+
+SQLite only. No MySQL DDL, migrations, or MySQL test runs are part of this workstream. This PR remains Draft and must not be merged until the full required CI checks pass and the disclosure integration decision is resolved.
+
+---
+
+**Historical design notes follow. Where they conflict with the current status above, the current status is authoritative.**
 
 This slice introduces deterministic domain policy for the participant matching concept:
 
