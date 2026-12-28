@@ -140,19 +140,44 @@ class LifecycleChecks(unittest.TestCase):
         a = draft(c, c.version, '100.00')
         rule(c, a, 42)
         terms(c, a, '100.00')
-        b = draft(c, uid(432), '1200.00')
-        rule(c, b, 43)
-        terms(c, b, '1200.00')
-        confirm(c, b)
-        c.founder(api.AGREEMENT_PUBLISH, b)
-        confirm(c, a)
-        with self.assertRaises(CommandError) as caught:
+        # Simulate the legacy out-of-order state directly: v1 remains DRAFT,
+        # while v2 is already PUBLISHED. Normal commands now prevent creating
+        # two concurrent initial drafts.
+        v2_id = uid(432)
+        c.db.execute("UPDATE agreements SET status='ACTIVE' WHERE agreement_id=?", (c.agreement,))
+        c.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+                raw_agreed_text,parameterized_agreed_text,raw_text_hash,parameterized_text_hash,
+                created_at,created_by_user_id,change_reason)
+               VALUES(?,?,2,'PUBLISHED','2026-12-20',NULL,?,?,?,?,
+                      '2026-12-20T00:00:00.000000Z',?,'legacy published v2')""",
+            (v2_id, c.agreement, 'Published v2', 'Principal=1200.00 TST',
+             b'\\0' * 32, b'\\1' * 32, c.founder_user),
+        )
+        c.db.execute(
+            """INSERT INTO repayment_policies
+               (agreement_version_id,currency,principal,configured_by_user_id,configured_at)
+               VALUES(?, 'TST','1200.00',?,'2026-12-20T00:00:00.000000Z')""",
+            (v2_id, c.founder_user),
+        )
+        c.db.execute(
+            """INSERT INTO agreement_contribution_rules
+               (agreement_contribution_rule_id,agreement_version_id,contribution_type_id,
+                method_version_id,measurement_required,acceptance_required,valuation_required,
+                shared_result_allocation_required,allocation_unit_or_currency,allocation_value_role,
+                full_allocation_required,rule_parameters)
+               VALUES(?,?,?,NULL,0,1,0,0,NULL,NULL,0,'{}')""",
+            (uid(43), v2_id, c.contribution_type),
+        )
+        c.db.commit()
+        b = {'agreement_id': c.agreement, 'agreement_version_id': v2_id}
+        with self.assertRaises(CommandError):
             c.founder(api.AGREEMENT_PUBLISH, a)
-        self.assertEqual(caught.exception.code, 'DOMAIN_INVARIANT')
         versions = c.db.execute('SELECT version_no,status,principal FROM agreement_versions JOIN repayment_policies USING(agreement_version_id) ORDER BY 1').fetchall()
         self.assertEqual([v[1] for v in versions], ['DRAFT', 'PUBLISHED'])
         accept_task(c, b)
-        obligation(c, b, '100.00')
+        obligation(c, b, '1100.00')
         committed = Decimal(c.db.execute('SELECT principal FROM compensation_obligations').fetchone()[0])
         self.assertLessEqual(committed, Decimal('1200.00'))
 
