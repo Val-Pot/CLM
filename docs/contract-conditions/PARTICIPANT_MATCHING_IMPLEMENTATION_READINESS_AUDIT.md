@@ -78,11 +78,11 @@ The approved PM-D11 business authorities are not yet represented by the current 
 
 Repository facts:
 
-1. The canonical ACL manifest currently contains no Matching-specific permission codes.
+1. The canonical base ACL manifest still contains no Matching-specific permission codes. A separate candidate-only extension now defines ten Matching permissions; it is not merged into the base manifest and is not effective.
 2. The current Delegation allowlist contains only `contribution_input.create_for_other`; all other permissions are non-transferable.
 3. Therefore, the domain contract's “explicitly authorized delegate” for CandidateProfileVersion and RequirementVersion cannot currently be implemented through the existing Delegation mechanism.
 4. The access model defines Workspace Administrator as Workspace-scoped and Platform Operator as a technical principal with no automatic business grants.
-5. The global CLM Admin named by PM-D15 is not currently a defined role/principal. Existing global catalogs use a versioned deployment/seed principal, which is not automatically equivalent to a human CLM Admin.
+5. The global CLM Admin named by PM-D15 is not a defined role in the canonical base ACL. The candidate extension now defines CLM_ADMIN and CLM_CATALOG_AUTHOR as distinct registered-User platform principals, but trusted identity provisioning and resolver support are not implemented.
 6. Project Manager is operational-only and must not be treated as Founder or Project Admin.
 
 **Implementation rule:** do not add Matching permission codes, expand the Delegation allowlist, or map CLM Admin to another principal as an implementation convenience. A separate ACL decision must define:
@@ -92,7 +92,7 @@ Repository facts:
 - whether CandidateProfile/RequirementVersion delegation is permitted and, if so, the explicit transferable permission and object scope;
 - candidate profile and source-data read visibility.
 
-Until then, pure domain policy can be implemented and tested, but publication/session commands must remain unavailable through the application boundary.
+The candidate extension is structurally validated but inert. Until platform identity provisioning, PLATFORM-scope resolution, PM precedence, and object-scoped Delegation are integrated and tested, publication/session commands must remain unavailable through the application boundary.
 
 ## 5. Table-design assumptions that still need confirmation
 
@@ -121,7 +121,7 @@ This is a pure-domain policy layer. Typed evaluation and stale/successor transit
 ## 7. Next implementation sequence
 
 1. Finish and pass the typed-domain tests; keep this layer persistence-agnostic.
-2. Close the ACL identity/permission decision gap without borrowing unrelated grants.
+2. Integrate the candidate ACL extension with trusted platform identity provisioning, the canonical resolver, Project Manager precedence, and narrowly scoped CandidateProfile Delegation.
 3. Resolve the RequirementSet multiplicity assumption.
 4. Complete a schema patch with all composite keys, partial unique indexes, immutability constraints, STALE/supersession, snapshots, and append-only events.
 5. Add full canonical-schema tests, including cross-project and cross-participant rejection, duplicate CURRENT records, concurrent version allocation, one-successor semantics, and stale/completion races.
@@ -130,3 +130,4 @@ This is a pure-domain policy layer. Typed evaluation and stale/successor transit
 8. Run the complete SQLite and Python command-layer CI on the final branch head.
 
 No MySQL DDL, migration, or test is in scope. Do not change `main`, create a PR, or merge without explicit instruction.
+\n\n## 8. Candidate ACL extension status\n\nThe separate Matching ACL package is now defined in [CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md](../CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md) and `config/acl/participant-matching-acl-extension.v1.json`. It remains candidate-only, with no approved grants and no effective authorization. The remaining integration gates are enumerated in [PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md](PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md).\n
