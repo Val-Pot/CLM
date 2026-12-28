@@ -208,7 +208,7 @@ class SQLitePropertyDefinitionCatalog:
     @staticmethod
     def _version_from_row(row) -> PropertyDefinitionVersion:
         try:
-            enum_values = json.loads(row[7])
+            enum_values = json.loads(row[10])
             if not isinstance(enum_values, list) or any(not isinstance(item, str) for item in enum_values):
                 raise ValueError("invalid enum values")
             definition = TypedPropertyDefinition(
@@ -355,10 +355,11 @@ class SQLitePropertyDefinitionCatalog:
             self._write(
                 """INSERT INTO property_definition_versions
                    (property_definition_version_id,property_definition_id,version_no,status,
-                    value_type,cardinality,unit_code,enum_values_json,allow_empty_collection,
-                    candidate_declaration_allowed,input_value_allowed,created_by_user_id,created_at,
-                    published_by_user_id,published_at,publication_reason)
-                   VALUES(?,?,NULL,'DRAFT',?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)""",
+                    display_name,description,semantic_meaning,value_type,cardinality,unit_code,
+                    enum_values_json,allow_empty_collection,candidate_declaration_allowed,
+                    input_value_allowed,created_by_user_id,created_at,published_by_user_id,
+                    published_at,publication_reason)
+                   VALUES(?,?,NULL,'DRAFT',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)""",
                 (draft.property_definition_version_id, draft.property_definition_id,
                  *payload, draft.created_by_user_id, draft.created_at),
             )
