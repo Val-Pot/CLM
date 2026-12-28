@@ -27,6 +27,12 @@ PROJECT_MANAGER_COMMAND_ALLOWLIST = frozenset({
     "work_item.complete",
     "project.process_profile.view",
     "project.process_profile.manage",
+    "matching.candidate_profile.view_selection",
+    "matching.candidate_source.view",
+    "matching.requirement.manage",
+    "matching.session.manage",
+    "matching.session.view",
+    "matching.property_definition.manage_project",
 })
 
 
