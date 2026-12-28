@@ -1,6 +1,6 @@
 # Participant Matching — final engineering gates
 
-**Status:** implementation iteration; SQLite reference adapter only  
+**Status:** implementation iteration completed for CLM SQLite slice; PPAM disclosure persistence submitted separately; production cross-service release gate remains open  
 **Branch:** `implementation/participant-matching-session`  
 **PR:** #98 (Draft; not merged)  
 **Updated:** 2026-12-28
@@ -13,8 +13,8 @@ This document records the four engineering blocks requested for one implementati
 |---|---|---|
 | 1. SQLite independent-connection concurrency | Implemented as targeted race tests | CandidateProfile publication sequence, duplicate MatchingSession creation, and source mutation racing session creation. This proves the SQLite adapter behavior only; it is not an InnoDB/MySQL concurrency proof. |
 | 2. Matching application E2E | Implemented in the SQLite application/persistence suite | CandidateProfile draft → typed source binding → publication → exact Requirement/RoleTemplate pins → MatchingSession creation, evidence blocking, ACL denial rollback, source freshness rejection, and persisted read-back. It is not a production MCP/PPAM protocol E2E. |
-| 3. PPAM disclosure freshness | **Blocked by missing authoritative PPAM implementation** | The inspected PPAM integration branch defines the domain contract, but the current PPAM source tree has no durable ProfileDisclosureGrant repository, grant-revision lifecycle, revocation persistence, or server-side resolver callable by CLM. CLM must not fabricate these records or trust a client boolean. |
-| 4. Final verification and documentation | Documentation updated; CI verification pending for the current test commit | Targeted workflows must finish successfully. Full regression remains distinct and must not be described as passed when skipped by path filters. |
+| 3. PPAM disclosure freshness | **PPAM persistence/resolver implemented in separate Draft PR #12; production bridge still open** | PPAM PR #12 adds immutable SQLite grant revisions, append-only revocation history, and a server-side DisclosureResolver with scope/expiry/revocation enforcement and projection filtering. It is not merged, CI is being completed, and there is still no production private HTTP route, provider-backed PPAM identity mapping, or trusted MatchingRun orchestration. CLM must not fabricate these records or trust a client boolean. |
+| 4. Final verification and documentation | **CLM targeted CI passed on bd84ca…; full regression not run** | Command-layer contract, Windows targeted tests, SQLite reference tests, and PR smoke passed on the exact head. Full regression jobs were skipped by their workflow conditions; this is not a full-regression pass. PPAM PR #12 has its own new CI run after a test-only correction. |
 
 ## 1. SQLite concurrency coverage
 
@@ -54,14 +54,13 @@ PPAM is the owner of profile disclosure. The inspected PPAM domain contract defi
 
 A MatchingRun must pin exact grant revisions and the authorized property projection. Hidden properties must be unavailable to the matching engine and must resolve to UNKNOWN, never MISMATCH. Revocation affects future snapshots and does not rewrite historical runs.
 
-The current PPAM branch's domain model and Matching specification describe these rules, but the current implementation does not supply durable grant storage or an authoritative grant resolver. The CLM-side project-participant and ACL model is not a substitute: CLM identifiers and permissions do not prove PPAM participant consent or PPAM property scope.
+PPAM has now submitted a separate implementation in [CLM-PPAM PR #12](https://github.com/Val-Pot/CLM-PPAM/pull/12), branch feat/p6-disclosure-persistence, commit a30ddfe17ab74e634dbf8cf6cb9a58e0e127d68a. It adds PPAM-owned SQLite grant revision storage, append-only revocation events, and a DisclosureResolver that filters the exact authorized property projection. The PR is Draft and not merged. The production private HTTP route, provider-backed PPAM identity/authorization mapping, and trusted MatchingRun creation are not yet implemented. The CLM-side project-participant and ACL model is not a substitute: CLM identifiers and permissions do not prove PPAM participant consent or PPAM property scope.
 
-Therefore the release gate remains open until PPAM supplies:
-1. durable immutable grant revisions and append-only revocation history;
-2. a trusted server-side resolver that validates participant/project/role/property/purpose scope and the validity interval at a server-derived evaluation instant;
-3. a versioned private application DTO that returns the exact grant revisions and authorized property projection, not a caller-provided boolean;
-4. tests for missing, expired, revoked, wrong-project, wrong-role, wrong-purpose, partial-property, and valid grants;
-5. an end-to-end CLM-to-PPAM integration test proving the matching engine cannot inspect undisclosed values and that a grant revocation affects only future sessions/runs.
+The release gate remains open until:
+1. PPAM PR #12 passes its PHP 8.2 CI and is reviewed/merged or otherwise made available as an approved dependency;
+2. PPAM adds a private application route that invokes the resolver only after trusted PPAM identity and authorization checks, derives server time, and returns a versioned grant/projection DTO;
+3. CLM's trusted application boundary consumes that DTO and pins exact grant revisions/projection into MatchingSession/MatchingRun creation;
+4. an end-to-end CLM-to-PPAM test proves that undisclosed values never enter the matching engine and revocation affects future sessions/runs only.
 
 Until that dependency exists, this PR is not production-ready and must remain Draft. Do not add a local CLM disclosure table, invent a PPAM grant ID, accept a client-supplied authorization flag, or silently treat CLM ACL as PPAM consent.
 
@@ -69,11 +68,17 @@ Until that dependency exists, this PR is not production-ready and must remain Dr
 
 - SQLite only. No MySQL DDL, migrations, or MySQL test runs.
 - No PHP version matrix was added.
-- Targeted CI results are reported per exact commit.
-- A skipped full-regression job is not a pass.
+- CLM targeted CI results are reported against exact head bd84ca694272ea934ffd60e755933b41f48fab8e: command-layer contract, Windows targeted tests, SQLite reference tests and PR smoke passed.
+- Full Windows regression and the separate full-regression job were skipped; no claim of full-regression completion is made.
+- PPAM disclosure CI is tracked independently in PPAM PR #12.
 - PR #98 remains Draft and unmerged.
 - `main` is not modified.
 - Production MCP exposure remains governed by the existing default-deny allow-list; this PR does not approve any new production tool.
+
+## Cross-repository implementation
+
+- PPAM disclosure persistence: [CLM-PPAM PR #12](https://github.com/Val-Pot/CLM-PPAM/pull/12), branch feat/p6-disclosure-persistence. Draft; not merged.
+- CLM PR #98 remains the consumer-side SQLite implementation and remains Draft.
 
 ## Normative references
 
