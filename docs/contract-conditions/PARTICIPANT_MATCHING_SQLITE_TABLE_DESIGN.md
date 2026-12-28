@@ -55,8 +55,8 @@ Immutable semantic definition snapshots.
 | `property_definition_id` | Parent stable identity |
 | `version_no` | NULL while DRAFT; sequential positive integer when PUBLISHED |
 | `status` | DRAFT or PUBLISHED |
-| `value_type` | BOOLEAN, INTEGER, DECIMAL, STRING, DATE, DATETIME, ENUM, SET |
-| `element_type` | Required only for SET |
+| `value_type` | BOOLEAN, INTEGER, DECIMAL, STRING, DATE, DATETIME, ENUM (scalar element type) |
+| `cardinality` | SINGLE or COLLECTION; COLLECTION stores a set of distinct values of value_type |
 | `cardinality` | SINGLE or COLLECTION |
 | `unit_code` | Optional; must match numeric property semantics |
 | `enum_values_json` | Required for ENUM / SET-of-ENUM |
