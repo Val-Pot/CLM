@@ -328,6 +328,79 @@ class SQLiteCandidateProfileVersionRepository:
                 raise CommandError("STATE_CONFLICT", "duplicate or invalid CandidateProfile property/source binding") from exc
             raise
 
+    def _validate_draft_snapshot_sources(self, *, profile, version_id):
+        """Re-read every exact source immediately before immutable publication."""
+        orphan = self._one(
+            """SELECT 1 FROM candidate_profile_source_bindings b
+                LEFT JOIN candidate_profile_values v
+                  ON v.project_id=b.project_id
+                 AND v.candidate_profile_version_id=b.candidate_profile_version_id
+                 AND v.property_definition_version_id=b.property_definition_version_id
+               WHERE b.project_id=? AND b.candidate_profile_version_id=?
+                 AND v.property_definition_version_id IS NULL LIMIT 1""",
+            (profile.project_id, version_id),
+        )
+        if orphan is not None:
+            raise CommandError("DOMAIN_INVARIANT", "source bindings cannot exist without a CandidateProfile property snapshot")
+
+        value_rows = self._all(
+            """SELECT property_definition_version_id,value_state,value_json,provenance
+                 FROM candidate_profile_values
+                WHERE project_id=? AND candidate_profile_version_id=?
+                ORDER BY property_definition_version_id""",
+            (profile.project_id, version_id),
+        )
+        for value_row in value_rows:
+            definition_id = value_row[0]
+            definition = self._definition(definition_id, profile.project_id)
+            binding_rows = self._all(
+                """SELECT b.candidate_profile_source_binding_id,b.project_id,b.project_participant_id,
+                          b.property_definition_version_id,b.source_role,b.contribution_input_id,
+                          b.contribution_input_value_id,b.measurement_record_id,b.method_version_id,
+                          iv.value,iv.unit,iv.currency_code,m.measured_value,m.unit
+                     FROM candidate_profile_source_bindings b
+                     LEFT JOIN contribution_input_values iv
+                       ON iv.contribution_input_id=b.contribution_input_id
+                      AND iv.contribution_input_value_id=b.contribution_input_value_id
+                     LEFT JOIN measurement_records m
+                       ON m.project_id=b.project_id AND m.measurement_record_id=b.measurement_record_id
+                    WHERE b.project_id=? AND b.candidate_profile_version_id=?
+                      AND b.property_definition_version_id=?
+                    ORDER BY b.candidate_profile_source_binding_id""",
+                (profile.project_id, version_id, definition_id),
+            )
+            bindings = []
+            for row in binding_rows:
+                role = CandidateProfileSourceRole(row[4])
+                raw = row[9] if role == CandidateProfileSourceRole.DECLARATION else row[12]
+                unit = (row[10] if row[10] is not None else row[11]) if role == CandidateProfileSourceRole.DECLARATION else row[13]
+                source_value = None if role == CandidateProfileSourceRole.SUPPORTING_RECORD else _source_scalar(raw, definition)
+                binding = CandidateProfileSourceBinding(
+                    binding_id=row[0], project_id=row[1], project_participant_id=row[2],
+                    property_definition_version_id=row[3], source_role=role,
+                    contribution_input_id=row[5], contribution_input_value_id=row[6],
+                    measurement_record_id=row[7], method_version_id=row[8],
+                    source_value=source_value, unit_code=unit,
+                    source_status="CURRENT" if role == CandidateProfileSourceRole.MEASURED_FACT else None,
+                )
+                self._validate_binding(
+                    binding, definition, project_id=profile.project_id,
+                    participant_id=profile.project_participant_id,
+                    owner_user_id=profile.owner_user_id,
+                )
+                bindings.append(binding)
+
+            state = ValueState(value_row[1])
+            decoded = None if value_row[2] is None else json.loads(value_row[2])
+            if definition.cardinality.value == "COLLECTION" and decoded is not None:
+                decoded = tuple(decoded)
+            CandidateProfilePropertySnapshot(
+                property_definition_version_id=definition_id, definition=definition,
+                value_state=state, value=decoded,
+                provenance=None if value_row[3] is None else CandidateProfileValueProvenance(value_row[3]),
+                source_bindings=tuple(bindings),
+            )
+
     def publish(self, *, actor, project_id, candidate_profile_id,
                 candidate_profile_version_id, published_at, publication_reason):
         profile = self._authorized_owner(
@@ -352,6 +425,7 @@ class SQLiteCandidateProfileVersionRepository:
         published_at = _timestamp(published_at, "published_at")
         if published_at < row[1]:
             raise CommandError("INVALID_REQUEST", "publication cannot predate version creation")
+        self._validate_draft_snapshot_sources(profile=profile, version_id=version_id)
         version_no = self._one(
             """SELECT COALESCE(MAX(version_no),0)+1 FROM candidate_profile_versions
                 WHERE candidate_profile_id=? AND status='PUBLISHED'""",
@@ -427,7 +501,7 @@ class SQLiteCandidateProfileVersionRepository:
                     contribution_input_id=b[5], contribution_input_value_id=b[6],
                     measurement_record_id=b[7], method_version_id=b[8],
                     source_value=source_value, unit_code=unit,
-                    source_status=b[14] if role == CandidateProfileSourceRole.MEASURED_FACT else None,
+                    source_status="CURRENT" if role == CandidateProfileSourceRole.MEASURED_FACT else None,
                 ))
             state = ValueState(value_row[1])
             decoded = None if value_row[2] is None else json.loads(value_row[2])
