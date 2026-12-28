@@ -122,6 +122,41 @@ class SQLiteCoreIntegrityAuditTests(unittest.TestCase):
                 missing.append((table, update_guard, delete_guard))
         self.assertEqual(missing, [])
 
+    def test_matching_version_pins_and_source_invalidation_are_database_enforced(self):
+        sql = {
+            name: (statement or "").upper()
+            for name, statement in self.db.execute(
+                "SELECT name,sql FROM sqlite_master WHERE type='trigger'"
+            )
+        }
+        required = {
+            "trg_matching_session_validate_version_pins",
+            "trg_matching_session_validate_successor",
+            "trg_matching_session_event_created",
+            "trg_matching_session_event_status",
+            "trg_matching_stale_on_input_update",
+            "trg_matching_stale_on_input_value_update",
+            "trg_matching_stale_on_measurement_update",
+            "trg_matching_stale_on_input_evidence_insert",
+            "trg_matching_stale_on_measurement_evidence_insert",
+            "trg_matching_stale_on_verification_insert",
+            "trg_matching_stale_on_verification_update",
+            "trg_matching_stale_on_verification_delete",
+        }
+        self.assertTrue(required <= set(sql), sorted(required - set(sql)))
+        self.assertIn("STATUS='PUBLISHED'", sql["trg_matching_session_validate_version_pins"])
+        self.assertIn("PROJECT_PARTICIPANT_ID", sql["trg_matching_session_validate_successor"])
+        self.assertIn("RECORD_STATUS='CURRENT'", sql["trg_matching_stale_on_verification_insert"])
+        session_sql = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='matching_sessions'"
+        ).fetchone()[0].upper()
+        self.assertIn("'STALE'", session_sql)
+        self.assertIn("UX_MATCHING_SESSION_ONE_SUCCESSOR", {
+            row[1].upper() for row in self.db.execute("PRAGMA index_list('matching_sessions')")
+        } if False else {row[1].upper() for row in self.db.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND name='ux_matching_session_one_successor'"
+        )})
+
     def test_schema_has_no_unexpected_foreign_key_enforcement_mode(self):
         self.assertEqual(self.db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
         self.assertEqual(self.db.execute("PRAGMA recursive_triggers").fetchone()[0], 1)
