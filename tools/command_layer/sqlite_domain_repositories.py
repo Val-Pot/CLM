@@ -1021,7 +1021,8 @@ class SQLiteMatchingSessionRepository(_WriteBase):
             """SELECT matching_session_id,project_id,requirements_version_id,
                       candidate_profile_version_id,role_template_version_id,status,
                       blocked_evidence_properties_json,contractual_decisions_json,
-                      created_by_user_id,created_at,updated_at,completed_at,cancelled_at
+                      created_by_user_id,created_at,updated_at,completed_at,cancelled_at,
+                      supersedes_session_id,stale_source_type,stale_source_id
                  FROM matching_sessions
                 WHERE project_id=? AND matching_session_id=?""",
             (project_id, session_id),
@@ -1036,6 +1037,8 @@ class SQLiteMatchingSessionRepository(_WriteBase):
             "contractual_decisions": json.loads(row[7]),
             "created_by_user_id": row[8], "created_at": row[9], "updated_at": row[10],
             "completed_at": row[11], "cancelled_at": row[12],
+            "supersedes_session_id": row[13], "stale_source_type": row[14],
+            "stale_source_id": row[15],
         }
 
     def transition_session(
