@@ -390,6 +390,8 @@ class CreateContractWorkItem:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
             raise CommandError("DOMAIN_INVARIANT", "WorkItem requires a published AgreementVersion")
+        if not repositories.agreements.has_contribution_rules(version_id):
+            raise CommandError("DOMAIN_INVARIANT", "WorkItem cannot be created until the published AgreementVersion contains at least one ContributionType accounting rule")
         is_project_manager = _is_active_project_manager(
             repositories, context.actor, context.project_id, self.clock(),
         )
@@ -729,8 +731,14 @@ class RecognizeContractWork:
             row = repositories.agreements.get_recognition_source_context(
                 context.project_id, source["contribution_input_id"],
             )
-            if row is None or row[1] != agreement_id or row[2] != "PUBLISHED":
-                raise CommandError("DOMAIN_INVARIANT", "recognition source must be governed by this published Agreement")
+            if row is None or row[1] != agreement_id or (
+                row[2] != "PUBLISHED" and not (
+                    row[2] == "SUPERSEDED" and repositories.agreements.has_work_log_under_agreement(
+                        context.project_id, source["contribution_input_id"], agreement_id,
+                    )
+                )
+            ):
+                raise CommandError("DOMAIN_INVARIANT", "recognition source must be governed by the published AgreementVersion or by a superseded version with work already logged before amendment")
             if not repositories.agreements.is_executor_party(context.project_id, agreement_id, row[0]):
                 raise CommandError("DOMAIN_INVARIANT", "recognition source must belong to the Agreement Executor")
         return self.recognition_handler(context, {"sources": sources})
@@ -1493,10 +1501,20 @@ def _contract_agreement_summary(repo, actor, project_id, filters):
     row = repo.agreements.get_latest_version_summary(project_id, agreement_id)
     if row is None:
         raise CommandError("NOT_FOUND", "Agreement was not found")
+    policy = repo.agreements.get_repayment_policy(row[3]) if row[3] else None
+    rules = repo.agreements.list_contribution_rules(row[3]) if row[3] else ()
     return ReadModel({"agreement_id": row[0].hex(), "agreement_type": row[1],
                       "status": row[2], "current_version_id": row[3].hex() if row[3] else None,
                       "version_no": row[4], "version_status": row[5],
-                      "valid_from": row[6], "valid_to": row[7]})
+                      "valid_from": row[6], "valid_to": row[7],
+                      "repayment_policy": ({"currency": policy[0], "principal": str(money(policy[1]))} if policy else None),
+                      "contribution_rules": [{"rule_id": rule[0].hex(), "contribution_type_id": rule[1].hex(),
+                          "method_version_id": rule[2].hex() if rule[2] else None,
+                          "measurement_required": bool(rule[3]), "acceptance_required": bool(rule[4]),
+                          "valuation_required": bool(rule[5]), "shared_result_allocation_required": bool(rule[6]),
+                          "allocation_unit_or_currency": rule[7], "allocation_value_role": rule[8],
+                          "full_allocation_required": bool(rule[9]), "rule_parameters": json.loads(rule[10]) if rule[10] else {}}
+                          for rule in rules]})
 
 
 def _contract_work_list(repo, actor, project_id, filters):
