@@ -102,6 +102,7 @@
               "PROJECT_SELECTION_SCOPE",
               "PROJECT_SELECTION_SCOPE_AND_SOURCE_VISIBILITY",
               "PROJECT_ROLE_ASSIGNMENT",
+              "PROJECT_FOUNDER_OR_AUTHORIZED_PROJECT_DELEGATE",
               "PLATFORM_PRINCIPAL_ASSIGNMENT"
             ]
           },
@@ -236,6 +237,7 @@
       "required": [
         "transferable_permission_codes",
         "object_scoped_delegation_permissions",
+        "project_scoped_delegation_permissions",
         "subdelegation_allowed",
         "self_delegation_allowed",
         "delegator_must_hold_permission_directly",
@@ -246,13 +248,19 @@
       "properties": {
         "transferable_permission_codes": {
           "const": [
-            "matching.candidate_profile.manage"
+            "matching.candidate_profile.manage",
+            "matching.property_definition.manage_project"
           ]
         },
         "object_scoped_delegation_permissions": {
           "const": {
             "matching.candidate_profile.manage": "PROJECT_PARTICIPANT"
           }
+        },
+        "project_scoped_delegation_permissions": {
+          "const": [
+            "matching.property_definition.manage_project"
+          ]
         },
         "subdelegation_allowed": {
           "const": false
