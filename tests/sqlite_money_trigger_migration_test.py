@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from tools.mcp_server.migrate_sqlite_pilot import MIGRATION_VERSION, migrate
-from tools.mcp_server.server_pilot import ROOT
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class MoneyTriggerMigrationTests(unittest.TestCase):
