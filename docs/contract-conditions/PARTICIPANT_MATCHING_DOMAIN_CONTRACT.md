@@ -65,7 +65,7 @@ The canonical authorization resolver must establish the actor's current authorit
 
 ## 3. Typed values and canonical representation
 
-MVP value types:
+MVP scalar value types:
 
 | Type | Canonical value | Notes |
 |---|---|---|
@@ -76,7 +76,6 @@ MVP value types:
 | DATE | ISO-8601 calendar date | No timezone |
 | DATETIME | ISO-8601 UTC timestamp | Normalize to UTC |
 | ENUM | One declared enum code | Exact code match |
-| COLLECTION | Unique set of values of the declared scalar type | Cardinality is COLLECTION; order-independent; duplicate elements invalid |
 
 The value type remains the scalar element type (BOOLEAN, INTEGER, DECIMAL, STRING, DATE, DATETIME, or ENUM); cardinality determines whether the property contains one scalar or a collection/set of distinct values. ENUM collections are supported. Collection order is never meaningful in MVP; no coercion is permitted.
 
