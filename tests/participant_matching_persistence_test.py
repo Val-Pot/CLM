@@ -337,6 +337,65 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
                          ["CREATED", "SOURCE_INVALIDATED"])
         self.assertEqual([row[0] for row in self.event_rows(session_unbound)], ["CREATED"])
 
+    def test_evaluation_snapshots_are_sequential_immutable_and_bound_to_live_session(self):
+        version = uid(80)
+        self.create_profile_version(version, 1)
+        session = uid(81)
+        self.create_session(session, version)
+        result = '{"properties":[],"eligible":true,"contract_ready":false,"blocking_properties":[],"unresolved_contractual_properties":["rate"],"unresolved_mandatory_properties":[],"contractual_properties":["rate"]}'
+
+        self.db.execute(
+            """INSERT INTO matching_session_evaluations
+               (matching_session_evaluation_id,project_id,matching_session_id,evaluation_no,
+                result_json,evaluated_by_user_id,evaluated_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (uid(82), self.project, session, 1, result, self.owner, LATER),
+        )
+        rows = self.db.execute(
+            """SELECT evaluation_no,result_json FROM matching_session_evaluations
+                WHERE matching_session_id=? ORDER BY evaluation_no""",
+            (session,),
+        ).fetchall()
+        self.assertEqual(rows, [(1, result)])
+        self.assertEqual([row[0] for row in self.event_rows(session)], ["CREATED", "EVALUATED"])
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "UPDATE matching_session_evaluations SET result_json=? WHERE matching_session_id=?",
+                (result, session),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "DELETE FROM matching_session_evaluations WHERE matching_session_id=?",
+                (session,),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO matching_session_evaluations
+                   (matching_session_evaluation_id,project_id,matching_session_id,evaluation_no,
+                    result_json,evaluated_by_user_id,evaluated_at)
+                   VALUES(?,?,?,?,?,?,?)""",
+                (uid(83), self.project, session, 3, result, self.owner, LATER),
+            )
+
+        self.db.execute(
+            "UPDATE contribution_inputs SET description='Invalidate after evaluation' WHERE contribution_input_id=?",
+            (self.input_id,),
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO matching_session_evaluations
+                   (matching_session_evaluation_id,project_id,matching_session_id,evaluation_no,
+                    result_json,evaluated_by_user_id,evaluated_at)
+                   VALUES(?,?,?,?,?,?,?)""",
+                (uid(84), self.project, session, 2, result, self.owner, LATER),
+            )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM matching_session_evaluations WHERE matching_session_id=?",
+                            (session,)).fetchone()[0],
+            1,
+        )
+
     def test_matching_session_rejects_unpublished_or_cross_project_version_pins(self):
         version = uid(42)
         self.create_profile_version(version, 1)
