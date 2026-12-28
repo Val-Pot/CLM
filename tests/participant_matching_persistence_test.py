@@ -1092,7 +1092,7 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
             (self.measurement_id,),
         )
         service = SQLiteMatchingSessionApplicationService(Uow(self.db), authorize=lambda **kwargs: True)
-        with self.assertRaisesRegex(Exception, "MeasurementRecord or its method/value/unit is no longer current"):
+        with self.assertRaisesRegex(Exception, "CandidateProfile snapshot must equal its exact bound source value"):
             service.create_session(
                 actor=ActorContext(self.owner), project_id=self.project,
                 requirement_version_id=uid(72), candidate_profile_version_id=uid(74),
