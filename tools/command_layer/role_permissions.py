@@ -151,16 +151,23 @@ class ApprovedRolePermissionResolver:
                 approved_matches[assignment.role_code] = grant_type
 
         if "PROJECT_MANAGER" in active_role_codes:
-            # Project Manager is operational-only. If the same participant
-            # also holds another role, PM precedence prevents inheriting that
-            # role's economic permissions.
-            if permission_code not in PROJECT_MANAGER_COMMAND_ALLOWLIST:
-                return None
-            approved_matches = {
-                role_code: grant_type
-                for role_code, grant_type in approved_matches.items()
-                if role_code == "PROJECT_MANAGER"
-            }
+            # Project Manager is operational-only. The one governance exception
+            # below preserves a direct Founder grant when a participant also has
+            # the PM role; it never grants the permission to PM by itself.
+            if permission_code == "matching.property_definition.manage_project":
+                approved_matches = {
+                    role_code: grant_type
+                    for role_code, grant_type in approved_matches.items()
+                    if role_code == "FOUNDER"
+                }
+            else:
+                if permission_code not in PROJECT_MANAGER_COMMAND_ALLOWLIST:
+                    return None
+                approved_matches = {
+                    role_code: grant_type
+                    for role_code, grant_type in approved_matches.items()
+                    if role_code == "PROJECT_MANAGER"
+                }
         if not approved_matches:
             return None
         # Conflicting approved grant types for one permission fail closed.
