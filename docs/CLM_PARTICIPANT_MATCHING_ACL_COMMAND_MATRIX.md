@@ -14,7 +14,7 @@ This document defines the separate Matching ACL package. It does not modify the 
 Matching uses the existing Project roles only where an operation is a project selection/administration operation:
 
 - `FOUNDER` — baseline authority for Project-owned requirements, project property definitions, and Matching Session management.
-- `PROJECT_MANAGER` — only explicit grants for operational Matching commands. The existing Project Manager precedence rule must be extended only by the exact allowlist declared in the extension.
+- `PROJECT_MANAGER` — only explicit grants for operational Matching commands. The existing Project Manager precedence rule must be extended only by the five-command allowlist declared in the extension. Project property catalogue management is excluded from that allowlist.
 - `REVIEWER` — only explicit read grants for candidate selection and session/source review. It does not gain requirement editing or session management.
 - Other Project roles receive no Matching selection or source-read grants by default.
 
@@ -44,7 +44,7 @@ The current repository has no platform-principal assignment table or identity-pr
 | `matching.requirement.manage` | PROJECT | Founder AUTO; Project Manager EXPLICIT | Project-owned RequirementSet/RequirementVersion |
 | `matching.session.manage` | PROJECT | Founder AUTO; Project Manager EXPLICIT | Create, cancel, supersede; refresh only BLOCKED_EVIDENCE; no silent recalculation |
 | `matching.session.view` | PROJECT | Founder AUTO; Project Manager and Reviewer EXPLICIT | Session pins, snapshot, status and outcome |
-| `matching.property_definition.manage_project` | PROJECT | Founder AUTO; Project Manager EXPLICIT | Project-specific extensions; cannot redefine a global property |
+| `matching.property_definition.manage_project` | PROJECT | Founder AUTO; explicit project-scoped Delegate | Project-specific extensions; cannot redefine a global property |
 | `matching.catalog.author` | PLATFORM | CLM_CATALOG_AUTHOR EXPLICIT | Prepare global catalogue drafts only |
 | `matching.catalog.publish` | PLATFORM | CLM_ADMIN EXPLICIT | Publish global catalogue versions only |
 
@@ -60,7 +60,7 @@ All role mappings in the machine-readable extension are marked `candidate`. The 
 | Read candidate in a Matching Session | `matching.candidate_profile.view_selection` | Session membership/selection scope; no general candidate directory |
 | Read bound source data | `matching.candidate_source.view` | Exact versioned binding; source Project and ProjectParticipant match profile owner; Evidence and VerificationRecord remain separate facts |
 | Prepare/publish RequirementVersion | `matching.requirement.manage` | Founder baseline or explicit PM grant; RequirementVersion remains Project-owned; project policy is authoritative |
-| Prepare/publish project PropertyDefinitionVersion | `matching.property_definition.manage_project` | Founder baseline or explicit PM grant; global definitions cannot be silently overridden |
+| Prepare/publish project PropertyDefinitionVersion | `matching.property_definition.manage_project` | Founder baseline or current exact project-scoped Delegation; Project Manager role alone is insufficient; global definitions cannot be silently overridden |
 | Create Matching Session | `matching.session.manage` | Exact version pins; candidate ProjectParticipant/profile ownership; source bindings validated |
 | Refresh blocked session | `matching.session.manage` | Only BLOCKED_EVIDENCE; explicit command; pins unchanged; no refresh of STALE or terminal sessions |
 | Supersede stale/completed session | `matching.session.manage` | New session row; same project and candidate participant; explicit predecessor; one successor maximum; predecessor snapshot immutable |
@@ -71,7 +71,7 @@ All role mappings in the machine-readable extension are marked `candidate`. The 
 
 ## 4. Delegation rules
 
-Only `matching.candidate_profile.manage` is transferable in this candidate package.
+Two distinct delegation scopes are permitted in this candidate package: `matching.candidate_profile.manage` is object-scoped to one ProjectParticipant; `matching.property_definition.manage_project` is project-scoped to the whole Project. They are separate permissions and neither widens the other.
 
 - Delegation object type is exactly `PROJECT_PARTICIPANT`; object ID is the delegator's ProjectParticipant ID.
 - Delegator must be the owner of that ProjectParticipant's CandidateProfile and must hold the permission directly through the owner policy.
@@ -87,14 +87,13 @@ The existing Delegation runtime currently hard-codes `contribution_input.create_
 
 ## 5. Project Manager precedence
 
-The current role resolver intentionally restricts Project Manager to a small operational allowlist. The extension lists the exact additional Matching commands that may be granted explicitly to Project Manager:
+The current role resolver intentionally restricts Project Manager to a small operational allowlist. The extension lists the exact five additional Matching commands that may be granted explicitly to Project Manager:
 
 - `matching.candidate_profile.view_selection`
 - `matching.candidate_source.view`
 - `matching.requirement.manage`
 - `matching.session.manage`
 - `matching.session.view`
-- `matching.property_definition.manage_project`
 
 No CandidateProfile owner permission is added to the Project Manager role allowlist: owner access is resolved from ProjectParticipant ownership, not role inheritance.
 
@@ -103,7 +102,7 @@ No CandidateProfile owner permission is added to the Project Manager role allowl
 1. Extend the canonical ACL manifest/schema with a `PLATFORM` permission scope and a separate platform-principal inventory. Do not put CLM_ADMIN or CLM_CATALOG_AUTHOR into ProjectRole, WorkspaceRole, or technical-principal lists.
 2. Add trusted platform identity provisioning/read adapter for time-bounded platform role assignments. Do not use `PLATFORM_OPERATOR` as the assignment mechanism.
 3. Extend the permission catalog and resolver with a platform-principal resolution path that is independent of Project/Workspace role resolution.
-4. Extend Project Manager precedence by the exact six-command allowlist above.
+4. Extend Project Manager precedence by the exact five-command allowlist above. Project property catalogue authority is Founder-only by baseline or granted through a separate project-scoped Delegation; it is not a Project Manager role grant.
 5. Generalize Delegation policy and use authorization to support `PROJECT_PARTICIPANT` object scope for CandidateProfile only; retain all current ContributionInput constraints.
 6. Add command handlers through the shared CommandDispatcher and canonical authorization resolver.
 7. Add tests for platform identity inactivity/revocation/expiry, role separation, no self-publish, cross-project denial, owner/delegate scope, Delegation revocation, PM precedence, and no side effects on deny.
