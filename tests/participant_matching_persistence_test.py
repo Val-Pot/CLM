@@ -311,6 +311,31 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("DELETE FROM matching_session_events WHERE matching_session_id=?",
                             (successor,))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.create_session(uid(68), new_version, supersedes=old_session)
+
+    def test_one_source_change_invalidates_all_and_only_bound_active_sessions(self):
+        bound_one, bound_two, unbound = uid(69), uid(70), uid(71)
+        self.create_profile_version(bound_one, 1, "SUPPORTING_RECORD")
+        self.create_profile_version(bound_two, 2, "SUPPORTING_RECORD")
+        self.create_profile_version(unbound, 3)
+        session_one, session_two, session_unbound = uid(72), uid(73), uid(74)
+        self.create_session(session_one, bound_one)
+        self.create_session(session_two, bound_two)
+        self.create_session(session_unbound, unbound)
+
+        self.db.execute(
+            "UPDATE contribution_inputs SET description='Fanout change' WHERE contribution_input_id=?",
+            (self.input_id,),
+        )
+        self.assertEqual(self.session(session_one)[0], "STALE")
+        self.assertEqual(self.session(session_two)[0], "STALE")
+        self.assertEqual(self.session(session_unbound)[0], "ACTIVE")
+        self.assertEqual([row[0] for row in self.event_rows(session_one)],
+                         ["CREATED", "SOURCE_INVALIDATED"])
+        self.assertEqual([row[0] for row in self.event_rows(session_two)],
+                         ["CREATED", "SOURCE_INVALIDATED"])
+        self.assertEqual([row[0] for row in self.event_rows(session_unbound)], ["CREATED"])
 
     def test_matching_session_rejects_unpublished_or_cross_project_version_pins(self):
         version = uid(42)
