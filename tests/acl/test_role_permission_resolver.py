@@ -144,7 +144,6 @@ class ApprovedRolePermissionResolverTests(unittest.TestCase):
             "matching.requirement.manage",
             "matching.session.manage",
             "matching.session.view",
-            "matching.property_definition.manage_project",
         )
         # Simulate approved grants in an isolated manifest: the extension's
         # actual candidate mappings remain unapproved and are not activated.
@@ -190,6 +189,35 @@ class ApprovedRolePermissionResolverTests(unittest.TestCase):
             user_active=True, participant_active=True,
             workspace_member_active=True,
             permission_code="matching.catalog.publish",
+            assignments=assignments, now=NOW,
+        ))
+        # Even if a stale or over-broad manifest proposes a Project Manager
+        # grant, the governance permission is Founder-only at runtime.
+        governance_manifest = json.loads(json.dumps(manifest))
+        governance_manifest["permissions"].append({
+            "code": "matching.property_definition.manage_project",
+            "scope": "PROJECT",
+            "role_grants": {
+                "PROJECT_MANAGER": {
+                    "grant_type": "EXPLICIT",
+                    "approval_status": "approved",
+                }
+            },
+        })
+        governance_manifest["approval_policy"]["approved_grants"].append({
+            "permission_code": "matching.property_definition.manage_project",
+            "role_code": "PROJECT_MANAGER",
+            "grant_type": "EXPLICIT",
+            "decision": "TEST_ONLY",
+        })
+        governance_resolver = ApprovedRolePermissionResolver(governance_manifest)
+        self.assertIsNone(governance_resolver.resolve(
+            actor=ActorContext(USER), project_id=PROJECT,
+            workspace_id=WORKSPACE, participant_id=PARTICIPANT,
+            participant_user_id=USER, participant_project_id=PROJECT,
+            user_active=True, participant_active=True,
+            workspace_member_active=True,
+            permission_code="matching.property_definition.manage_project",
             assignments=assignments, now=NOW,
         ))
 
