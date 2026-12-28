@@ -101,21 +101,27 @@ class LifecycleRepositoryAdapterTests(unittest.TestCase):
             self.assertEqual(result[1], self.participant)
 
 
-    def test_read_review_verification_fails_closed_on_multiple_current_records(self):
+    def test_sqlite_rejects_multiple_current_verification_records(self):
         with SQLiteUnitOfWork(self.db) as uow:
             write = SQLiteDomainRepositoryBundleFactory().for_write(uow)
-            for record_id, result in ((uid(40), "VERIFIED"), (uid(41), "NOT_VERIFIED")):
+            write.reviews.create_verification({
+                "id": uid(40), "input_id": self.input_id, "result": "VERIFIED",
+                "reviewer_participant_id": self.participant, "reviewer_user_id": self.user,
+                "recorded_at": NOW, "comment": "first current record", "supersedes_id": None,
+            })
+            with self.assertRaises(sqlite3.IntegrityError):
                 write.reviews.create_verification({
-                    "id": record_id, "input_id": self.input_id, "result": result,
+                    "id": uid(41), "input_id": self.input_id, "result": "NOT_VERIFIED",
                     "reviewer_participant_id": self.participant, "reviewer_user_id": self.user,
-                    "recorded_at": NOW, "comment": "duplicate current fixture", "supersedes_id": None,
+                    "recorded_at": NOW, "comment": "duplicate current record", "supersedes_id": None,
                 })
             uow._commit()
 
         with SQLiteReadOnlySession.open(self.path) as session:
             read = SQLiteDomainRepositoryBundleFactory().for_read(session)
-            with self.assertRaisesRegex(CommandError, "multiple current verification records"):
-                read.reviews.get_current_verification_result(self.project, self.input_id)
+            result = read.reviews.get_current_verification_result(self.project, self.input_id)
+            self.assertEqual(result[0], "VERIFIED")
+            self.assertEqual(result[1], self.participant)
 
     def test_write_ports_share_uow_and_cover_four_lifecycle_aggregates(self):
         uow = SQLiteUnitOfWork(self.db)
