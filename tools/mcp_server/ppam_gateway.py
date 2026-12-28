@@ -62,6 +62,18 @@ class PPAMApplicationGateway:
             "rankingProfile": dict(ranking_profile),
         }, ctx, idempotency_key=idempotency_key)
 
+    async def create_matching_batch(
+        self, *, role_assignment_ids: list[str], requirement_profile_id: str,
+        requirement_profile_version: int, evaluation_instant: str,
+        idempotency_key: str, ctx,
+    ) -> dict[str, Any]:
+        return await self._call("matching/batch", {
+            "roleAssignmentIds": role_assignment_ids,
+            "requirementProfileId": requirement_profile_id,
+            "requirementProfileVersion": requirement_profile_version,
+            "evaluationInstant": evaluation_instant,
+        }, ctx, idempotency_key=idempotency_key)
+
     async def get_matching_run(self, *, run_id: str, ctx) -> dict[str, Any]:
         return await self._call("matching/get", {"runId": run_id}, ctx)
 
