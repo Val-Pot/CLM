@@ -1,6 +1,6 @@
 # Participant Matching — identity and ownership findings
 
-**Status:** identity and ownership findings plus PM-D01–PM-D15 domain decisions confirmed; detailed implementation contracts remain to be specified  
+**Status:** identity and ownership findings plus PM-D01–PM-D15 domain decisions confirmed; detailed domain contract and SQLite table-level design drafted  
 **Scope:** identity boundary, candidate-profile ownership, project scope, and role-template relationship  
 **Branch:** `implementation/participant-matching-session`  
 **Database target for later implementation:** SQLite only
@@ -100,7 +100,7 @@ Keep the concepts separate:
 - No implicit mapping exists or is required between RoleTemplate and project_roles.
 - RoleTemplateVersion numbering is sequential within each template; a catalogue author prepares drafts and the global CLM Admin publishes. Its property references and recommended requirement levels are specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md).
 
-## 5. Confirmed decisions and remaining open questions
+## 5. Confirmed decisions and engineering work
 
 ### Confirmed domain decisions
 
@@ -116,7 +116,7 @@ Keep the concepts separate:
 
 PM-D01–PM-D15 are all approved. The concise decision register is in Section 7 below; the full implementation-level semantics are in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). No PM-D item remains an open product choice.
 
-The remaining work is engineering specification and verification, not another round of product-option selection: table-level ownership/FK design, exact typed-value validation, session snapshot persistence, and mapping approved authorities to the existing ACL resolver.
+The table-level design is now drafted in [PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md](PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md). Remaining work is technical verification against actual repository keys/triggers, review of the snapshot model, and mapping approved authorities to the existing ACL resolver.
 
 ## 6. Implementation guardrails
 
@@ -165,3 +165,8 @@ These decisions close the corresponding product questions. Detailed authorizatio
 ## 8. Detailed contract reference
 
 The complete approved-decision implementation contract, including property types, operators, source binding, evidence predicates, publication authority, session lifecycle, snapshots, and SQLite prerequisites, is maintained in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md).
+
+
+## 9. SQLite table-level design
+
+The proposed relational mapping of the approved domain contract is recorded in [PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md](PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md). It is a technical draft only; it does not authorize DDL or migrations.
