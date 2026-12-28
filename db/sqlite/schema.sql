@@ -3146,3 +3146,32 @@ WHEN NEW.status='PUBLISHED'
 BEGIN
   SELECT RAISE(ABORT,'property definition versions must be created as drafts and published through the authorized transition');
 END;
+
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_enum_domain_insert
+BEFORE INSERT ON property_definition_versions
+WHEN NEW.value_type='ENUM' AND (
+  EXISTS(
+    SELECT 1 FROM json_each(NEW.enum_values_json)
+     WHERE type<>'text' OR length(trim(value))=0
+  )
+  OR (SELECT COUNT(*) FROM json_each(NEW.enum_values_json))
+     <> (SELECT COUNT(DISTINCT value) FROM json_each(NEW.enum_values_json))
+)
+BEGIN
+  SELECT RAISE(ABORT,'ENUM property values must be non-empty distinct text codes');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_enum_domain_update
+BEFORE UPDATE ON property_definition_versions
+WHEN OLD.status='DRAFT' AND NEW.value_type='ENUM' AND (
+  EXISTS(
+    SELECT 1 FROM json_each(NEW.enum_values_json)
+     WHERE type<>'text' OR length(trim(value))=0
+  )
+  OR (SELECT COUNT(*) FROM json_each(NEW.enum_values_json))
+     <> (SELECT COUNT(DISTINCT value) FROM json_each(NEW.enum_values_json))
+)
+BEGIN
+  SELECT RAISE(ABORT,'ENUM property values must be non-empty distinct text codes');
+END;
