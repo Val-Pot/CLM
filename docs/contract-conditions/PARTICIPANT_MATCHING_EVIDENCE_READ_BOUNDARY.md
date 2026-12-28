@@ -1,6 +1,6 @@
 # Participant Matching — Evidence Read Boundary
 
-**Status:** design finding / not an approved domain contract  
+**Status:** repository-grounded read-boundary finding; normative evidence policy approved in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md)  
 **Scope:** SQLite read-side integration for Participant Matching  
 **Branch:** `implementation/participant-matching-session`
 
@@ -57,7 +57,7 @@ Do not infer bindings from:
 - free-text `description`;
 - whichever process profile happens to be currently assigned.
 
-Before Evidence can be resolved for a Matching property, the domain must decide and version:
+The approved domain contract now requires the following to be explicit and versioned:
 
 - the property definition and its stable code;
 - the candidate profile version and its explicit bindings;
@@ -66,7 +66,7 @@ Before Evidence can be resolved for a Matching property, the domain must decide 
 - whether verification is sufficient by itself or whether attached Evidence is also mandatory;
 - participant ownership and project authorization scope.
 
-The last point is material: verification is recorded against a ContributionInput, while the attached Evidence is a separate asset. The policy must say whether the property requires a verified input, an attachment, or both.
+The distinction remains material: verification is recorded against a ContributionInput, while attached Evidence is a separate asset. RequirementVersion selects NONE, ATTACHED, VERIFIED_INPUT, or ATTACHED_AND_VERIFIED. A current VERIFIED record does not establish file-specific review.
 
 ## 6. Authorization and command integration
 
@@ -74,6 +74,6 @@ This read adapter is not an authorization mechanism. Matching Session commands m
 
 ## 7. Decision status
 
-No new permission codes, schema tables, version entities, or property-binding semantics are approved by this note. The read contract above is a technical proposal, not a domain decision. Implementation should wait until the versioned property-binding contract is agreed; the read-only verification method can then be implemented and tested as a self-contained adapter change.
+The product-level evidence policy and source-binding semantics are approved and specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). This note remains a repository finding about the existing Evidence/VerificationRecord read boundary. It does not authorize new permission codes or schema tables. The read-only verification method must be integrated into the Matching resolver only after the table-level design and query contract are reviewed.
 
 SQLite remains the only database target in this workstream. No MySQL DDL or migrations are in scope.
