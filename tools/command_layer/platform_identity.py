@@ -98,7 +98,12 @@ class ApprovedPlatformPermissionResolver:
         if principal is None or (permission_code, principal) not in self._approved:
             return None
         instant = _utc(now)
-        snapshot = self._identity_provider.load_snapshot(user_id)
+        try:
+            snapshot = self._identity_provider.load_snapshot(user_id)
+        except Exception as exc:
+            # An unavailable or failing authority source must never fall back to
+            # project-local state or be interpreted as an absent/approved grant.
+            raise PlatformAuthorizationError("trusted platform identity provider is unavailable") from exc
         if not isinstance(snapshot, TrustedPlatformIdentitySnapshot):
             raise PlatformAuthorizationError("trusted platform identity snapshot is required")
         if (
