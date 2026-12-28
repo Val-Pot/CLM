@@ -571,7 +571,15 @@ print("WORKLOG_REVIEW_REVISED_WRONG_SUCCESSOR_REJECTED=PASS")
 # satisfy their individual FKs; command predicates check cross-table lineage.
 
 # Each source is retired before a replacement becomes the one CURRENT record.
-db.execute("UPDATE verification_records SET record_status='SUPERSEDED' WHERE verification_record_id IN (?,?)", (uid(41), uid(42)))
+retired_verifications = db.execute(
+    "UPDATE verification_records SET record_status='SUPERSEDED' "
+    "WHERE contribution_input_id IN (?,?) AND record_status='CURRENT'",
+    (uid(11), uid(12)),
+).rowcount
+if retired_verifications != 2:
+    raise AssertionError(
+        f"expected to retire exactly two current VerificationRecords, got {retired_verifications}"
+    )
 
 db.execute("""INSERT INTO verification_records
   (verification_record_id,contribution_input_id,result,record_status,verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id)
