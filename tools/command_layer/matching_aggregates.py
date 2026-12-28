@@ -443,7 +443,7 @@ class SQLiteMatchingAggregateRepository:
             """SELECT v.project_id,v.created_by_user_id,v.status,p.status,p.value_type,p.cardinality,
                       p.unit_code,p.enum_values_json,p.allow_empty_collection,
                       p.candidate_declaration_allowed,p.input_value_allowed,d.property_code,
-                      d.scope,d.owner_project_id
+                      d.scope,d.owner_project_id,v.role_template_version_id
                  FROM requirement_versions v
                  JOIN property_definition_versions p ON p.property_definition_version_id=?
                  JOIN property_definitions d ON d.property_definition_id=p.property_definition_id
@@ -482,6 +482,17 @@ class SQLiteMatchingAggregateRepository:
             raise CommandError("DOMAIN_INVARIANT", "typed requirement must match the pinned PropertyDefinitionVersion")
         if not isinstance(source_marker, RequirementSourceMarker):
             raise CommandError("INVALID_REQUEST", "RequirementSourceMarker is required")
+        in_template = self._one(
+            """SELECT 1 FROM role_template_version_properties
+                WHERE role_template_version_id=? AND property_definition_version_id=?""",
+            (row[14], property_id),
+        ) is not None
+        if source_marker == RequirementSourceMarker.ROLE_TEMPLATE_DEFAULT and not in_template:
+            raise CommandError("DOMAIN_INVARIANT", "ROLE_TEMPLATE_DEFAULT must exist in the pinned RoleTemplateVersion")
+        if source_marker == RequirementSourceMarker.PROJECT_OVERRIDE and not in_template:
+            raise CommandError("DOMAIN_INVARIANT", "PROJECT_OVERRIDE must replace a property from the pinned RoleTemplateVersion")
+        if source_marker == RequirementSourceMarker.PROJECT_ADDITION and in_template:
+            raise CommandError("DOMAIN_INVARIANT", "PROJECT_ADDITION cannot duplicate a pinned RoleTemplate property")
         try:
             accepted_json = json.dumps(
                 list(requirement.accepted_values), ensure_ascii=False, separators=(",", ":"),
