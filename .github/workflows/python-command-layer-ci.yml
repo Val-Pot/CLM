@@ -202,7 +202,7 @@ jobs:
       - name: Validate verified self-service Founder and Project registration
         run: PYTHONPATH=. python -m unittest tests.mcp.test_project_self_service_registration -v
       - name: Validate economic ACL matrix coverage and deny-by-default policy
-        run: PYTHONPATH=. python -m unittest tests.acl.test_seed_matrix tests.acl.test_role_permission_resolver tests.acl.test_acl_complete_grant_resolution tests.acl.test_sqlite_role_assignment_reader tests.acl.test_sqlite_economic_authorization_runtime tests.acl.test_economic_acl_publication_contract tests.acl.test_platform_identity_resolver -v
+        run: PYTHONPATH=. python -m unittest tests.acl.test_seed_matrix tests.acl.test_role_permission_resolver tests.acl.test_acl_complete_grant_resolution tests.acl.test_sqlite_role_assignment_reader tests.acl.test_sqlite_economic_authorization_runtime tests.acl.test_economic_acl_publication_contract tests.acl.test_platform_identity_resolver tests.acl.test_platform_identity_http_provider -v
       - name: Validate deployment assets and Docker image initialization
         run: |
           cp .env.server-pilot.example .env
