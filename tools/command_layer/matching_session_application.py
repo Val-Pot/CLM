@@ -52,11 +52,11 @@ class SQLiteMatchingSessionApplicationService:
 
     def _source_evidence(self, profile_version, property_snapshot):
         input_ids = set()
-        measurement_ids = set()
+        measurement_bindings = {}
         for binding in property_snapshot.source_bindings:
             input_ids.add(binding.contribution_input_id)
             if binding.measurement_record_id is not None:
-                measurement_ids.add(binding.measurement_record_id)
+                measurement_bindings[binding.measurement_record_id] = binding
         attached = False
         for input_id in input_ids:
             if self._one(
@@ -75,15 +75,21 @@ class SQLiteMatchingSessionApplicationService:
                 (input_id,),
             ) is not None:
                 attached = True
-        for measurement_id in measurement_ids:
+        for measurement_id, binding in measurement_bindings.items():
             row = self._one(
-                """SELECT m.status,m.project_id,m.contribution_input_id
+                """SELECT m.status,m.project_id,m.contribution_input_id,m.method_version_id,
+                          m.measured_value,m.unit
                      FROM measurement_records m
                     WHERE m.measurement_record_id=?""",
                 (measurement_id,),
             )
-            if row is None or row[0] != "CURRENT" or row[1] != profile_version.project_id:
-                raise CommandError("STATE_CONFLICT", "a pinned MeasurementRecord is no longer CURRENT")
+            from .candidate_profile_version_repository import _source_scalar
+            if (row is None or row[0] != "CURRENT" or row[1] != profile_version.project_id
+                    or row[2] != binding.contribution_input_id
+                    or row[3] != binding.method_version_id
+                    or _source_scalar(row[4], property_snapshot.definition) != binding.source_value
+                    or row[5] != binding.unit_code):
+                raise CommandError("STATE_CONFLICT", "a pinned MeasurementRecord or its method/value/unit is no longer current")
             if self._one(
                 "SELECT 1 FROM measurement_evidence WHERE measurement_record_id=? LIMIT 1",
                 (measurement_id,),

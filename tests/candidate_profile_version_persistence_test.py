@@ -334,6 +334,39 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
             ).fetchone(),
             (requirement_version_id, self.version_id, role_version_id),
         )
+
+        requirement_version_id_2, requirement_item_id_2, session_id_2 = uid(36), uid(37), uid(38)
+        self.db.execute(
+            """INSERT INTO requirement_versions
+               (requirement_version_id,project_id,project_requirement_set_id,role_template_id,
+                role_template_version_id,version_no,status,created_by_user_id,created_at)
+               VALUES(?,?,?,?,?,NULL,'DRAFT',?,?)""",
+            (requirement_version_id_2, self.project, requirement_set_id, role_template_id,
+             role_version_id, self.owner, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO requirement_items
+               (requirement_item_id,project_id,requirement_version_id,property_definition_version_id,
+                requirement_level,comparison_operator,accepted_value_json,evidence_policy,
+                negotiable,applicability_state,source_marker)
+               VALUES(?,?,?,?,'MANDATORY','EXACT','[10]','ATTACHED',0,'APPLICABLE','PROJECT_ADDITION')""",
+            (requirement_item_id_2, self.project, requirement_version_id_2, self.property_version_id),
+        )
+        self.db.execute(
+            """UPDATE requirement_versions
+                  SET version_no=2,status='PUBLISHED',published_by_user_id=?,
+                      published_at=?,publication_reason='Evidence policy test'
+                WHERE requirement_version_id=?""",
+            (self.catalog_publisher, NOW, requirement_version_id_2),
+        )
+        blocked_session = service.create_session(
+            actor=ActorContext(self.owner), project_id=self.project,
+            requirement_version_id=requirement_version_id_2,
+            candidate_profile_version_id=self.version_id, session_id=session_id_2,
+            created_at="2026-12-28T08:04:00.000000Z",
+        )
+        self.assertEqual(blocked_session.status.value, "BLOCKED_EVIDENCE")
+        self.assertEqual(blocked_session.blocked_evidence_properties, ("experience_years",))
         self.db.commit()
         self.db.close()
         self.db = sqlite3.connect(self.path)
