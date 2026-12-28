@@ -151,3 +151,24 @@ No MySQL DDL, migration, or test is in scope. Do not change `main`, create a PR,
 ## 9. Trusted platform identity architecture decision
 
 The trust boundary is now explicitly decided in [TRUSTED_PLATFORM_IDENTITY_ARCHITECTURE_DECISION.md](TRUSTED_PLATFORM_IDENTITY_ARCHITECTURE_DECISION.md): use a trusted CLM administrative control plane, but do not require a separate physical database. The control plane may share infrastructure or a physical database if project application credentials cannot mutate platform assignments and all reads pass through the trusted provider boundary. The existing provider port remains persistence-neutral. Its production adapter and canonical PLATFORM-scope ACL integration are still not implemented; candidate grants remain inert.
+
+
+## 10. Trusted control-plane integration contract
+
+The protocol-neutral integration contract is now recorded in
+[TRUSTED_PLATFORM_IDENTITY_CONTROL_PLANE_CONTRACT.md](TRUSTED_PLATFORM_IDENTITY_CONTROL_PLANE_CONTRACT.md).
+It defines the provider's logical snapshot read, subject/principal identity rules,
+assignment lifecycle semantics, service-to-service trust requirements, fail-closed
+error behavior, audit requirements, and production adapter acceptance tests.
+
+This is a proposed integration contract, not a production implementation. It
+deliberately does not choose REST/gRPC, a framework, database, hosting topology,
+or a human approval workflow. The current `PlatformIdentityProvider` port remains
+the application boundary; any additional snapshot metadata must be added to that
+typed port deliberately rather than passed through untyped data.
+
+The next implementation gate is to select and document the actual administrative
+control-plane deployment and service identity mechanism. Only after that evidence
+exists should a production adapter and integration tests be implemented. The
+candidate ACL extension remains inert; no grants, canonical ACL changes, runtime
+commands, or schema changes are activated by this document.
