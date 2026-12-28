@@ -798,7 +798,7 @@ class CandidateProfileVersionDomainTests(unittest.TestCase):
             "participant_status": "ACTIVE", "participant_left_at": None,
             "user_status": "ACTIVE",
             "candidate_profile_version_id": self.uid(20),
-            "version_no": 1, "created_at": self.NOW,
+            "version_no": 1, "created_at": self.LATER,
             "published_at": self.LATER, "properties": (),
         }
         args.update(overrides)
