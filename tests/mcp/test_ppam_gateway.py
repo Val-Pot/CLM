@@ -80,8 +80,8 @@ class PPAMGatewayTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(all(call[2] is identity for call in fake.calls))
         self.assertEqual(fake.calls[0][1]["roleAssignmentId"], "role-1")
-        self.assertEqual(fake.calls[2][1]["sessionId"], "session-1")
-        self.assertEqual(fake.calls[3][1]["draftVersion"], 1)
+        self.assertEqual(fake.calls[3][1]["sessionId"], "session-1")
+        self.assertEqual(fake.calls[4][1]["draftVersion"], 1)
 
     async def test_missing_verified_identity_fails_closed(self):
         fake = FakeClient()
