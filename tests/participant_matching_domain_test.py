@@ -224,7 +224,7 @@ class ParticipantMatchingSQLiteRepositoryTests(unittest.TestCase):
         # The project scope and creator are real foreign keys; canonical published-version
         # and same-project checks are enforced by matching-session insert triggers.
         referenced_tables = {row[2] for row in foreign_keys}
-        self.assertEqual(referenced_tables, {"projects", "users"})
+        self.assertEqual(referenced_tables, {"projects", "users", "matching_sessions"})
         self.assertNotIn("project_process_profile_versions", referenced_tables)
 
         triggers = {
