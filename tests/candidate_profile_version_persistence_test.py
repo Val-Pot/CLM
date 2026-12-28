@@ -367,6 +367,31 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
         )
         self.assertEqual(blocked_session.status.value, "BLOCKED_EVIDENCE")
         self.assertEqual(blocked_session.blocked_evidence_properties, ("experience_years",))
+
+        self.db.execute("UPDATE users SET status='DISABLED' WHERE user_id=?", (self.owner,))
+        with self.assertRaises(CommandError):
+            service.create_session(
+                actor=ActorContext(self.catalog_publisher), project_id=self.project,
+                requirement_version_id=requirement_version_id,
+                candidate_profile_version_id=self.version_id, session_id=uid(39),
+                created_at="2026-12-28T08:05:00.000000Z",
+            )
+        self.db.execute("UPDATE users SET status='ACTIVE' WHERE user_id=?", (self.owner,))
+        self.db.execute(
+            "UPDATE contribution_inputs SET status='CANCELLED' WHERE contribution_input_id=?",
+            (self.input_id,),
+        )
+        with self.assertRaises(CommandError):
+            service.create_session(
+                actor=ActorContext(self.owner), project_id=self.project,
+                requirement_version_id=requirement_version_id,
+                candidate_profile_version_id=self.version_id, session_id=uid(40),
+                created_at="2026-12-28T08:06:00.000000Z",
+            )
+        self.db.execute(
+            "UPDATE contribution_inputs SET status='SUBMITTED' WHERE contribution_input_id=?",
+            (self.input_id,),
+        )
         self.db.commit()
         self.db.close()
         self.db = sqlite3.connect(self.path)
