@@ -203,6 +203,35 @@ class LifecycleChecks(unittest.TestCase):
         self.assertEqual(len(data['contribution_rules']), 1)
         self.assertEqual(data['contribution_rules'][0]['contribution_type_id'], c.contribution_type.hex())
 
+    def test_c1_confirmation_hash_pins_structured_economics(self):
+        hashes = []
+        summaries = []
+        for principal in ('1200.00', '10.00'):
+            c = self.fixture(Pilot)
+            start(c)
+            ref = draft(c, c.version, '1200.00')
+            rule(c, ref, 42)
+            terms(c, ref, principal)
+            confirm(c, ref)
+            hashes.append(c.db.execute(
+                'SELECT parameterized_text_hash FROM agreement_version_confirmations ORDER BY party_role LIMIT 1'
+            ).fetchone()[0])
+            summaries.append(c.app.query_endpoint.handle(
+                QueryRequest('contract.agreement.summary', c.project, {'agreement_id': c.agreement}),
+                ActorContext(c.founder_user),
+            ).data['repayment_policy'])
+        self.assertNotEqual(hashes[0], hashes[1])
+        self.assertEqual(summaries, [
+            {'currency': 'TST', 'principal': '1200.00'},
+            {'currency': 'TST', 'principal': '10.00'},
+        ])
+
+    def test_c2_minor_unit_boundary_is_rejected_before_sqlite_overflow(self):
+        from tools.command_layer.contract_economics import money, EconomicRuleError
+        self.assertEqual(str(money('92233720368547758.07')), '92233720368547758.07')
+        with self.assertRaises(EconomicRuleError):
+            money('92233720368547758.08')
+
     def test_c4_legacy_duplicate_drafts_do_not_block_another_agreement(self):
         c = self.fixture(Pilot)
         start(c)
