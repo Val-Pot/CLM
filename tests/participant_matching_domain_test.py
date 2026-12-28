@@ -221,8 +221,8 @@ class ParticipantMatchingSQLiteRepositoryTests(unittest.TestCase):
         foreign_keys = connection.execute(
             "PRAGMA foreign_key_list(matching_sessions)"
         ).fetchall()
-        # The project scope and creator are real references. RequirementVersion,
-        # CandidateProfileVersion and RoleTemplateVersion remain opaque pins.
+        # The project scope and creator are real foreign keys; canonical published-version
+        # and same-project checks are enforced by matching-session insert triggers.
         referenced_tables = {row[2] for row in foreign_keys}
         self.assertEqual(referenced_tables, {"projects", "users"})
         self.assertNotIn("project_process_profile_versions", referenced_tables)
@@ -284,6 +284,71 @@ class ParticipantMatchingSQLiteRepositoryTests(unittest.TestCase):
             new_status="ACTIVE", updated_at="2026-12-27T00:02:00.000000Z",
         ))
         self.assertEqual(repository.get_session(uid(2), uid(10))["status"], "ACTIVE")
+        connection.close()
+
+
+    def test_repository_marks_stale_and_creates_one_linked_successor(self):
+        import sqlite3
+        from tools.command_layer.sqlite_domain_repositories import SQLiteMatchingSessionRepository
+
+        connection = sqlite3.connect(":memory:")
+        connection.execute("""CREATE TABLE matching_sessions (
+            matching_session_id BLOB PRIMARY KEY, project_id BLOB NOT NULL,
+            requirements_version_id BLOB NOT NULL, candidate_profile_version_id BLOB NOT NULL,
+            role_template_version_id BLOB NOT NULL, status TEXT NOT NULL,
+            blocked_evidence_properties_json TEXT NOT NULL,
+            contractual_decisions_json TEXT NOT NULL, created_by_user_id BLOB NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            completed_at TEXT, cancelled_at TEXT, supersedes_session_id BLOB,
+            stale_source_type TEXT, stale_source_id BLOB)""")
+        connection.execute("CREATE UNIQUE INDEX ux_one_successor ON matching_sessions(supersedes_session_id) WHERE supersedes_session_id IS NOT NULL")
+
+        class FakeUnitOfWork:
+            active = True
+            def execute(self, sql, parameters=()):
+                return connection.execute(sql, parameters)
+            def all(self, sql, parameters=()):
+                return connection.execute(sql, parameters).fetchall()
+
+        repository = SQLiteMatchingSessionRepository.__new__(SQLiteMatchingSessionRepository)
+        repository._uow = FakeUnitOfWork()
+        base = {
+            "session_id": uid(30), "project_id": uid(2),
+            "requirements_version_id": uid(3), "candidate_profile_version_id": uid(4),
+            "role_template_version_id": uid(5), "status": "ACTIVE",
+            "created_by_user_id": uid(6), "created_at": "2026-12-27T00:00:00.000000Z",
+            "updated_at": "2026-12-27T00:00:00.000000Z",
+        }
+        repository.create_session(base)
+        self.assertTrue(repository.mark_session_stale(
+            project_id=uid(2), session_id=uid(30), source_type="VERIFICATION_RECORD",
+            source_id=uid(31), updated_at="2026-12-27T00:01:00.000000Z",
+        ))
+        self.assertFalse(repository.mark_session_stale(
+            project_id=uid(2), session_id=uid(30), source_type="VERIFICATION_RECORD",
+            source_id=uid(32), updated_at="2026-12-27T00:02:00.000000Z",
+        ))
+        successor = dict(base)
+        successor.update({
+            "session_id": uid(33), "candidate_profile_version_id": uid(34),
+            "status": "ACTIVE", "created_at": "2026-12-27T00:03:00.000000Z",
+            "updated_at": "2026-12-27T00:03:00.000000Z",
+            "supersedes_session_id": uid(30),
+        })
+        repository.create_successor_session(successor)
+        row = connection.execute(
+            "SELECT status,stale_source_type,stale_source_id FROM matching_sessions WHERE matching_session_id=?",
+            (uid(30),),
+        ).fetchone()
+        self.assertEqual(row, ("STALE", "VERIFICATION_RECORD", uid(31)))
+        self.assertEqual(connection.execute(
+            "SELECT supersedes_session_id FROM matching_sessions WHERE matching_session_id=?",
+            (uid(33),),
+        ).fetchone()[0], uid(30))
+        with self.assertRaises(sqlite3.IntegrityError):
+            duplicate = dict(successor)
+            duplicate["session_id"] = uid(35)
+            repository.create_successor_session(duplicate)
         connection.close()
 
 
