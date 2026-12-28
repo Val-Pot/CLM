@@ -241,6 +241,7 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         applicability="APPLICABLE", verification_result=None,
         supporting_record=False, attach_evidence=False,
         additional_supporting_input=False, create_session=True,
+        measured_source_value=None,
     ):
         property_id, property_version_id = uid(70), uid(71)
         requirement_version_id, requirement_item_id = uid(72), uid(73)
@@ -302,7 +303,7 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
             (candidate_version_id, self.project, self.profile_id, self.participant,
              self.owner, self.owner, NOW),
         )
-        provenance = "CONTRIBUTION_INPUT" if source_value is not None else "DIRECT_DECLARATION"
+        provenance = "CONTRIBUTION_INPUT" if source_value is not None or measured_source_value is not None else "DIRECT_DECLARATION"
         stored_value = candidate_value if source_value is None else candidate_value
         self.db.execute(
             """INSERT INTO candidate_profile_values
@@ -328,6 +329,27 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
                    VALUES(?,?,?,?,?,'DECLARATION',?,?,?,?)""",
                 (uid(77), self.project, candidate_version_id, self.participant,
                  property_version_id, self.input_id, input_value_id, self.owner, NOW),
+            )
+        elif measured_source_value is not None:
+            method_version_id = uid(16)
+            self.db.execute(
+                """INSERT INTO measurement_records
+                   (measurement_record_id,project_id,contribution_input_id,method_version_id,
+                    measured_value,unit,measured_at,recorded_at,status,created_by_user_id)
+                   VALUES(?,?,?,?,?,?,?,?,'CURRENT',?)""",
+                (self.measurement_id, self.project, self.input_id, method_version_id,
+                 measured_source_value, unit_code, NOW, NOW, self.owner),
+            )
+            self.db.execute(
+                """INSERT INTO candidate_profile_source_bindings
+                   (candidate_profile_source_binding_id,project_id,candidate_profile_version_id,
+                    project_participant_id,property_definition_version_id,source_role,
+                    contribution_input_id,measurement_record_id,method_version_id,
+                    created_by_user_id,created_at)
+                   VALUES(?,?,?,?,?,'MEASURED_FACT',?,?,?,?,?)""",
+                (uid(77), self.project, candidate_version_id, self.participant,
+                 property_version_id, self.input_id, self.measurement_id,
+                 method_version_id, self.owner, NOW),
             )
         if supporting_record:
             supporting_inputs = [self.input_id]
@@ -1038,6 +1060,47 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         self.assertEqual(
             self.db.execute("SELECT COUNT(*) FROM matching_session_events WHERE matching_session_id=?",
                             (uid(94),)).fetchone()[0],
+            0,
+        )
+
+
+
+    def test_application_service_revalidates_measured_fact_and_accepts_exact_published_value(self):
+        from tools.command_layer.matching_session_application import SQLiteMatchingSessionApplicationService
+
+        self.create_evaluation_fixture(
+            value_type="DECIMAL", unit_code="MIN", candidate_value="30",
+            accepted_values=["30"], measured_source_value="30", create_session=False,
+        )
+        service = SQLiteMatchingSessionApplicationService(Uow(self.db), authorize=lambda **kwargs: True)
+        session = service.create_session(
+            actor=ActorContext(self.owner), project_id=self.project,
+            requirement_version_id=uid(72), candidate_profile_version_id=uid(74),
+            session_id=uid(95), created_at=LATER,
+        )
+        self.assertEqual(session.status.value, "ACTIVE")
+
+    def test_application_service_rejects_changed_measured_fact_before_session_creation(self):
+        from tools.command_layer.matching_session_application import SQLiteMatchingSessionApplicationService
+
+        self.create_evaluation_fixture(
+            value_type="DECIMAL", unit_code="MIN", candidate_value="30",
+            accepted_values=["30"], measured_source_value="30", create_session=False,
+        )
+        self.db.execute(
+            "UPDATE measurement_records SET measured_value='31' WHERE measurement_record_id=?",
+            (self.measurement_id,),
+        )
+        service = SQLiteMatchingSessionApplicationService(Uow(self.db), authorize=lambda **kwargs: True)
+        with self.assertRaisesRegex(Exception, "MeasurementRecord or its method/value/unit is no longer current"):
+            service.create_session(
+                actor=ActorContext(self.owner), project_id=self.project,
+                requirement_version_id=uid(72), candidate_profile_version_id=uid(74),
+                session_id=uid(96), created_at=LATER,
+            )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM matching_sessions WHERE matching_session_id=?",
+                            (uid(96),)).fetchone()[0],
             0,
         )
 
