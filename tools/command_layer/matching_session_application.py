@@ -100,8 +100,8 @@ class SQLiteMatchingSessionApplicationService:
         for input_id in sorted(input_ids):
             rows = self._all(
                 """SELECT result FROM verification_records
-                    WHERE project_id=? AND contribution_input_id=? AND record_status='CURRENT'""",
-                (profile_version.project_id, input_id),
+                    WHERE contribution_input_id=? AND record_status='CURRENT'""",
+                (input_id,),
             )
             if len(rows) > 1:
                 raise CommandError("DOMAIN_INVARIANT", "multiple CURRENT VerificationRecords exist for one source input")
