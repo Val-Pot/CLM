@@ -656,6 +656,50 @@ class SQLiteMatchingSessionRepository(_WriteBase):
             (project_id, session_id),
         ))
 
+    def append_evaluation_snapshot(
+        self, *, project_id: bytes, session_id: bytes, evaluation_id: bytes,
+        evaluated_by_user_id: bytes, evaluated_at: str, result: Mapping[str, Any],
+    ) -> int:
+        """Append one immutable evaluation result to a live, version-pinned session."""
+        identifiers = (project_id, session_id, evaluation_id, evaluated_by_user_id)
+        if any(not isinstance(value, bytes) or len(value) != 16 for value in identifiers):
+            raise CommandError("INVALID_REQUEST", "Matching evaluation identifiers must be 16-byte IDs")
+        if not isinstance(evaluated_at, str) or len(evaluated_at) != 27 or not evaluated_at.endswith("Z"):
+            raise CommandError("INVALID_REQUEST", "evaluated_at must be a canonical UTC timestamp")
+        required = {
+            "properties", "eligible", "contract_ready", "blocking_properties",
+            "unresolved_contractual_properties", "unresolved_mandatory_properties",
+            "contractual_properties",
+        }
+        if not isinstance(result, Mapping) or not required.issubset(result):
+            raise CommandError("INVALID_REQUEST", "evaluation result is missing required snapshot fields")
+        next_no = self._one(
+            """SELECT COALESCE(MAX(evaluation_no),0)+1
+                 FROM matching_session_evaluations
+                WHERE project_id=? AND matching_session_id=?""",
+            (project_id, session_id),
+        )[0]
+        self._write(
+            """INSERT INTO matching_session_evaluations
+               (matching_session_evaluation_id,project_id,matching_session_id,evaluation_no,
+                result_json,evaluated_by_user_id,evaluated_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (evaluation_id, project_id, session_id, next_no,
+             json.dumps(dict(result), sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+             evaluated_by_user_id, evaluated_at),
+        )
+        return next_no
+
+    def list_session_evaluations(self, project_id: bytes, session_id: bytes):
+        return tuple(self._all(
+            """SELECT matching_session_evaluation_id,evaluation_no,result_json,
+                      evaluated_by_user_id,evaluated_at
+                 FROM matching_session_evaluations
+                WHERE project_id=? AND matching_session_id=?
+                ORDER BY evaluation_no""",
+            (project_id, session_id),
+        ))
+
     def get_session(self, project_id: bytes, session_id: bytes):
         row = self._one(
             """SELECT matching_session_id,project_id,requirements_version_id,
@@ -3355,6 +3399,25 @@ class _ReadMembershipRepository(_ReadBase):
 
 class _ReadMatchingSessionRepository(_ReadBase):
     """Read-only Matching Session projection."""
+
+    def list_session_events(self, project_id: bytes, session_id: bytes):
+        return tuple(self._all(
+            """SELECT matching_session_event_id,event_type,source_type,source_id,details_json,created_at
+                 FROM matching_session_events
+                WHERE project_id=? AND matching_session_id=?
+                ORDER BY sequence_no""",
+            (project_id, session_id),
+        ))
+
+    def list_session_evaluations(self, project_id: bytes, session_id: bytes):
+        return tuple(self._all(
+            """SELECT matching_session_evaluation_id,evaluation_no,result_json,
+                      evaluated_by_user_id,evaluated_at
+                 FROM matching_session_evaluations
+                WHERE project_id=? AND matching_session_id=?
+                ORDER BY evaluation_no""",
+            (project_id, session_id),
+        ))
 
     def get_session(self, project_id: bytes, session_id: bytes):
         row = self._one(
