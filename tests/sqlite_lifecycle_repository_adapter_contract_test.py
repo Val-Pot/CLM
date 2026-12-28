@@ -6,6 +6,7 @@ from pathlib import Path
 
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteReadOnlySession
 from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
+from tools.command_layer.core import CommandError
 from tools.command_layer.domain_ports import (
     ReviewRepository, ReviewReadRepository, ContributionRepository, ContributionReadRepository,
     ValuationRepository, ValuationReadRepository, LedgerRepository, LedgerReadRepository,
@@ -98,6 +99,23 @@ class LifecycleRepositoryAdapterTests(unittest.TestCase):
             result = read.reviews.get_current_verification_result(self.project, self.input_id)
             self.assertEqual(result[0], "NOT_VERIFIED")
             self.assertEqual(result[1], self.participant)
+
+
+    def test_read_review_verification_fails_closed_on_multiple_current_records(self):
+        with SQLiteUnitOfWork(self.db) as uow:
+            write = SQLiteDomainRepositoryBundleFactory().for_write(uow)
+            for record_id, result in ((uid(40), "VERIFIED"), (uid(41), "NOT_VERIFIED")):
+                write.reviews.create_verification({
+                    "id": record_id, "input_id": self.input_id, "result": result,
+                    "reviewer_participant_id": self.participant, "reviewer_user_id": self.user,
+                    "recorded_at": NOW, "comment": "duplicate current fixture", "supersedes_id": None,
+                })
+            uow._commit()
+
+        with SQLiteReadOnlySession.open(self.path) as session:
+            read = SQLiteDomainRepositoryBundleFactory().for_read(session)
+            with self.assertRaisesRegex(CommandError, "multiple current verification records"):
+                read.reviews.get_current_verification_result(self.project, self.input_id)
 
     def test_write_ports_share_uow_and_cover_four_lifecycle_aggregates(self):
         uow = SQLiteUnitOfWork(self.db)
