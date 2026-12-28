@@ -1,5 +1,6 @@
 """Runtime contract tests for persisted Participant Matching Session lifecycle."""
 
+import json
 import sqlite3
 import unittest
 from pathlib import Path
@@ -28,6 +29,9 @@ class Uow:
 
     def execute(self, sql, parameters=()):
         return self.connection.execute(sql, parameters)
+
+    def executemany(self, sql, parameters):
+        return self.connection.executemany(sql, parameters)
 
 
 class MatchingSessionPersistenceTests(unittest.TestCase):
@@ -344,19 +348,24 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         self.create_session(session, version)
         result = '{"properties":[],"eligible":true,"contract_ready":false,"blocking_properties":[],"unresolved_contractual_properties":["rate"],"unresolved_mandatory_properties":[],"contractual_properties":["rate"]}'
 
-        self.db.execute(
-            """INSERT INTO matching_session_evaluations
-               (matching_session_evaluation_id,project_id,matching_session_id,evaluation_no,
-                result_json,evaluated_by_user_id,evaluated_at)
-               VALUES(?,?,?,?,?,?,?)""",
-            (uid(82), self.project, session, 1, result, self.owner, LATER),
+        from tools.command_layer.sqlite_domain_repositories import SQLiteMatchingSessionRepository
+        repository = SQLiteMatchingSessionRepository(Uow(self.db))
+        result_payload = {
+            "properties": [], "eligible": True, "contract_ready": False,
+            "blocking_properties": [], "unresolved_contractual_properties": ["rate"],
+            "unresolved_mandatory_properties": [], "contractual_properties": ["rate"],
+        }
+        self.assertEqual(
+            repository.append_evaluation_snapshot(
+                project_id=self.project, session_id=session, evaluation_id=uid(82),
+                evaluated_by_user_id=self.owner, evaluated_at=LATER, result=result_payload,
+            ),
+            1,
         )
-        rows = self.db.execute(
-            """SELECT evaluation_no,result_json FROM matching_session_evaluations
-                WHERE matching_session_id=? ORDER BY evaluation_no""",
-            (session,),
-        ).fetchall()
-        self.assertEqual(rows, [(1, result)])
+        rows = repository.list_session_evaluations(self.project, session)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][1], 1)
+        self.assertEqual(json.loads(rows[0][2]), result_payload)
         self.assertEqual([row[0] for row in self.event_rows(session)], ["CREATED", "EVALUATED"])
 
         with self.assertRaises(sqlite3.IntegrityError):
