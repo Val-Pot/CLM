@@ -2589,6 +2589,7 @@ class SQLiteReadAgreementRepository(_ReadBase):
     list_agreement_parties = SQLiteAgreementRepository.list_agreement_parties
     list_version_confirmations = SQLiteAgreementRepository.list_version_confirmations
     get_repayment_policy = SQLiteAgreementRepository.get_repayment_policy
+    list_contribution_rules = SQLiteAgreementRepository.list_contribution_rules
     get_agreement_status = SQLiteAgreementRepository.get_agreement_status
     get_agreement_version_parent = SQLiteAgreementRepository.get_agreement_version_parent
     get_recognition_source_context = SQLiteAgreementRepository.get_recognition_source_context
