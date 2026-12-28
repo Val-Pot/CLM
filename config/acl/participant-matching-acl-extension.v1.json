@@ -139,19 +139,16 @@
     {
       "code": "matching.property_definition.manage_project",
       "scope": "PROJECT",
-      "actor_policy": "PROJECT_ROLE_ASSIGNMENT",
+      "actor_policy": "PROJECT_FOUNDER_OR_AUTHORIZED_PROJECT_DELEGATE",
       "role_grants": {
         "FOUNDER": {
           "grant_type": "AUTO",
           "approval_status": "candidate"
-        },
-        "PROJECT_MANAGER": {
-          "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
         }
       },
-      "delegable": false,
-      "purpose": "Prepare and publish project-specific PropertyDefinitionVersions; global definitions cannot be overridden."
+      "delegable": true,
+      "purpose": "Prepare and publish project-specific PropertyDefinitionVersions; global definitions cannot be overridden.",
+      "delegation_object_type": null
     },
     {
       "code": "matching.catalog.author",
@@ -184,7 +181,8 @@
   ],
   "delegation": {
     "transferable_permission_codes": [
-      "matching.candidate_profile.manage"
+      "matching.candidate_profile.manage",
+      "matching.property_definition.manage_project"
     ],
     "object_scoped_delegation_permissions": {
       "matching.candidate_profile.manage": "PROJECT_PARTICIPANT"
@@ -194,7 +192,10 @@
     "delegator_must_hold_permission_directly": true,
     "scope_may_be_widened": false,
     "validity_must_be_checked_on_each_use": true,
-    "subject_must_equal_delegator_participant": true
+    "subject_must_equal_delegator_participant": true,
+    "project_scoped_delegation_permissions": [
+      "matching.property_definition.manage_project"
+    ]
   },
   "platform_identity": {
     "principal_type": "REGISTERED_USER",
@@ -218,7 +219,6 @@
     "matching.candidate_source.view",
     "matching.requirement.manage",
     "matching.session.manage",
-    "matching.session.view",
-    "matching.property_definition.manage_project"
+    "matching.session.view"
   ]
 }
