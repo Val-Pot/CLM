@@ -1,82 +1,80 @@
 # Participant Matching — final engineering gates
 
-**Status:** implementation iteration; SQLite reference adapter only  
+**Status:** CLM SQLite implementation and targeted/full SQLite verification completed; PPAM disclosure persistence implemented in a separate Draft PR; production cross-service release gate remains open.  
 **Branch:** `implementation/participant-matching-session`  
-**PR:** #98 (Draft; not merged)  
+**CLM PR:** [#98](https://github.com/Val-Pot/CLM/pull/98) — Draft, not merged  
+**PPAM PR:** [#12](https://github.com/Val-Pot/CLM-PPAM/pull/12) — Draft, not merged  
 **Updated:** 2026-12-28
 
-## Scope and release decision
-
-This document records the four engineering blocks requested for one implementation iteration. It distinguishes completed CLM-side work from the cross-repository PPAM dependency that cannot be truthfully marked complete from the current repositories.
+## Four engineering blocks
 
 | Block | Result | Evidence / remaining boundary |
 |---|---|---|
-| 1. SQLite independent-connection concurrency | Implemented as targeted race tests | CandidateProfile publication sequence, duplicate MatchingSession creation, and source mutation racing session creation. This proves the SQLite adapter behavior only; it is not an InnoDB/MySQL concurrency proof. |
-| 2. Matching application E2E | Implemented in the SQLite application/persistence suite | CandidateProfile draft → typed source binding → publication → exact Requirement/RoleTemplate pins → MatchingSession creation, evidence blocking, ACL denial rollback, source freshness rejection, and persisted read-back. It is not a production MCP/PPAM protocol E2E. |
-| 3. PPAM disclosure freshness | **Blocked by missing authoritative PPAM implementation** | The inspected PPAM integration branch defines the domain contract, but the current PPAM source tree has no durable ProfileDisclosureGrant repository, grant-revision lifecycle, revocation persistence, or server-side resolver callable by CLM. CLM must not fabricate these records or trust a client boolean. |
-| 4. Final verification and documentation | Documentation updated; CI verification pending for the current test commit | Targeted workflows must finish successfully. Full regression remains distinct and must not be described as passed when skipped by path filters. |
+| 1. SQLite independent-connection concurrency | Implemented and passed | CandidateProfile publication sequencing, duplicate MatchingSession creation, and source mutation racing session creation. This proves SQLite adapter behavior only, not MySQL/InnoDB lock equivalence. |
+| 2. Matching application E2E | Implemented and passed | Source-bound CandidateProfile draft → publication → exact Requirement/RoleTemplate pins → MatchingSession creation, evidence blocking, ACL denial rollback, freshness rejection, and persisted read-back. It is an application-level SQLite E2E, not a production PPAM protocol E2E. |
+| 3. PPAM disclosure freshness | PPAM-owned persistence and resolver implemented; production bridge remains open | PPAM PR #12 provides immutable SQLite grant revisions, append-only revocation history, and a server-side resolver that filters the authorized property projection. PHP 8.2 acceptance tests and CI MCP E2E pass. There is still no production private HTTP route, provider-backed identity mapping, or trusted MatchingRun orchestration. |
+| 4. Final verification and documentation | Full SQLite regression passed; Windows full regression pending | On CLM head `c5afba1ed328f79418e68925c31f44177945543e`, the full SQLite schema regression and SQLite reference suite passed. Command-layer contract and Windows targeted tests passed on `4f14b710dd4e213d21948acbc7a257d19774ff21`; the MCP sources/tests were unchanged after that head. The full Windows MCP regression is still running and is not reported as passed. |
 
 ## 1. SQLite concurrency coverage
 
-The persistence suite now uses two independent SQLite connections to the same file-backed database and starts competing writers with `BEGIN IMMEDIATE`.
+The persistence suite uses two independent SQLite connections to the same file-backed database and starts competing writers with `BEGIN IMMEDIATE`.
 
-The new cases assert:
+The cases assert:
+1. Two CandidateProfileVersion publications for one CandidateProfile receive consecutive version numbers (1 and 2).
+2. A MatchingSession creation racing a change to its exact bound ContributionInputValue has only two acceptable outcomes: the source change wins and session creation rejects the stale snapshot, or session creation wins and the invalidation trigger moves the session out of ACTIVE.
+3. Two requests racing to create the same MatchingSession ID produce one session and one CREATED event; the competing request receives STATE_CONFLICT.
 
-1. Two CandidateProfileVersion publications for one CandidateProfile receive consecutive version numbers (1 and 2), with no duplicate sequence allocation.
-2. A MatchingSession creation racing a change to its exact bound ContributionInputValue has only two acceptable outcomes:
-   - the source change commits first and session creation rejects the now-stale CandidateProfile snapshot; or
-   - session creation commits first and the source-invalidation trigger moves the session out of ACTIVE.
-   A session left ACTIVE against the changed source is a test failure.
-3. Two requests racing to create the same MatchingSession ID produce one session and one CREATED event; the competing request receives a stable STATE_CONFLICT.
-
-SQLite serializes writers differently from MySQL/InnoDB. These tests are scoped to the SQLite reference implementation and do not claim production lock equivalence.
+These tests are SQLite-specific and do not claim production MySQL lock equivalence.
 
 ## 2. Matching application E2E boundary
 
-The current application-level integration path is:
+The application-level integration path is:
 
 `CandidateProfileVersion repository → published source-bound snapshot → published RequirementVersion + pinned RoleTemplateVersion → MatchingSession application service → SQLite lifecycle/event triggers → read-back`.
 
 The suite also exercises evidence-policy blocking, exact source/value revalidation, active owner/participant checks, candidate-selection/source ACL denial, savepoint rollback, and persistence after connection reopen.
 
-The ACL callback in the SQLite reference tests is an injected test boundary. This does not constitute a provider-backed identity test or a full MCP transport E2E. PPAM P6.2's companion MCP test remains a CI-only synthetic fixture and does not provide production MatchingRun/disclosure orchestration.
+The ACL callback is an injected test boundary. This does not constitute a provider-backed identity test or a production MCP/PPAM transport E2E.
 
 ## 3. PPAM disclosure — authoritative dependency and fail-closed rule
 
-PPAM is the owner of profile disclosure. The inspected PPAM domain contract defines ProfileDisclosureGrant as an immutable, revocable authorization scoped to:
-- participant;
-- PPAM project;
-- optional RoleAssignment;
-- property IDs;
-- purpose (MATCHING and/or NEGOTIATION);
-- validity interval;
-- grantor and revocation event.
+PPAM owns profile disclosure. The separate [CLM-PPAM PR #12](https://github.com/Val-Pot/CLM-PPAM/pull/12), branch `feat/p6-disclosure-persistence`, commit `c7ee188d95b917d8227244f88463efa910c98eb0`, implements:
 
-A MatchingRun must pin exact grant revisions and the authorized property projection. Hidden properties must be unavailable to the matching engine and must resolve to UNKNOWN, never MISMATCH. Revocation affects future snapshots and does not rewrite historical runs.
+- immutable SQLite ProfileDisclosureGrant revisions scoped to participant, project, optional role assignment, exact property IDs, purpose, and validity interval;
+- append-only revocation events with database-enforced immutability;
+- server-side DisclosureResolver and exact authorized property projection;
+- tests for participant/project/role/property/purpose scope, expiry, revocation, historical replay, latest revision selection, hidden-value exclusion, and immutable history.
 
-The current PPAM branch's domain model and Matching specification describe these rules, but the current implementation does not supply durable grant storage or an authoritative grant resolver. The CLM-side project-participant and ACL model is not a substitute: CLM identifiers and permissions do not prove PPAM participant consent or PPAM property scope.
+PPAM PHP 8.2 tests and its CI-only MCP E2E both pass. However, PR #12 remains Draft and unmerged. It does not yet include a production private HTTP route, provider-backed PPAM identity/authorization mapping, or trusted MatchingRun orchestration.
 
-Therefore the release gate remains open until PPAM supplies:
-1. durable immutable grant revisions and append-only revocation history;
-2. a trusted server-side resolver that validates participant/project/role/property/purpose scope and the validity interval at a server-derived evaluation instant;
-3. a versioned private application DTO that returns the exact grant revisions and authorized property projection, not a caller-provided boolean;
-4. tests for missing, expired, revoked, wrong-project, wrong-role, wrong-purpose, partial-property, and valid grants;
-5. an end-to-end CLM-to-PPAM integration test proving the matching engine cannot inspect undisclosed values and that a grant revocation affects only future sessions/runs.
+A MatchingRun must pin exact grant revisions and the authorized property projection. Hidden properties must not enter the matching engine and must resolve to UNKNOWN, never MISMATCH. Revocation affects future snapshots and does not rewrite historical runs.
 
-Until that dependency exists, this PR is not production-ready and must remain Draft. Do not add a local CLM disclosure table, invent a PPAM grant ID, accept a client-supplied authorization flag, or silently treat CLM ACL as PPAM consent.
+The production release gate remains open until:
+1. PPAM's private application route invokes the resolver only after trusted PPAM identity and authorization checks, derives server time, and returns a versioned grant/projection DTO;
+2. CLM's trusted application boundary consumes that DTO and pins exact grant revisions/projection into MatchingSession/MatchingRun creation;
+3. a real end-to-end CLM-to-PPAM test proves undisclosed values never enter the matching engine and revocation affects future sessions/runs only.
+
+Do not add a local CLM disclosure table, invent a PPAM grant ID, accept a client-supplied authorization flag, or treat CLM ACL as PPAM consent.
 
 ## 4. Verification and deployment boundaries
 
+- Full SQLite schema/Command Layer/MCP regression passed: run `52317295153`, head `c5afba1ed328f79418e68925c31f44177945543e`.
+- SQLite reference suite passed: run `52317295156`, same head.
+- Command-layer contract and Windows targeted tests passed: run `52315600329`, head `4f14b710dd4e213d21948acbc7a257d19774ff21`.
+- The full Windows MCP regression in run `52315600329` is still in progress; it is not marked passed.
+- PPAM PHP tests and MCP E2E passed on head `c7ee188d95b917d8227244f88463efa910c98eb0`.
 - SQLite only. No MySQL DDL, migrations, or MySQL test runs.
 - No PHP version matrix was added.
-- Targeted CI results are reported per exact commit.
-- A skipped full-regression job is not a pass.
-- PR #98 remains Draft and unmerged.
-- `main` is not modified.
-- Production MCP exposure remains governed by the existing default-deny allow-list; this PR does not approve any new production tool.
+- PR #98 and PR #12 remain Draft and unmerged. Neither repository's `main` branch was modified.
+- Production MCP exposure remains default-deny; no new production tool is approved by these PRs.
+
+## Cross-repository implementation
+
+- PPAM disclosure persistence: [CLM-PPAM PR #12](https://github.com/Val-Pot/CLM-PPAM/pull/12).
+- CLM Matching implementation: [CLM PR #98](https://github.com/Val-Pot/CLM/pull/98).
 
 ## Normative references
 
 - PPAM `docs/DOMAIN_MODEL.md`, §2.13 and §3: ProfileDisclosureGrant and context/disclosure resolution.
-- PPAM `docs/MATCHING_SPEC.md`, §10: evidence and disclosure snapshot contract; §11: disclosure regression cases.
-- PPAM `docs/P6_CLM_MCP_INTEGRATION.md`, §§3–4 and §§7–9: domain ownership, trusted bridge, CI-only proof, and production readiness gates.
+- PPAM `docs/MATCHING_SPEC.md`, §10: disclosure snapshots and matching projection.
+- PPAM `docs/P6_CLM_MCP_INTEGRATION.md`: domain ownership, trusted bridge, CI-only proof, and production readiness gates.
