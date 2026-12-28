@@ -57,8 +57,10 @@ Changing meaning, type, cardinality, unit dimension, or enum domain is a semanti
 
 To close the publishing-authority gap for PM-D11:
 
-- Global PropertyDefinitionVersion: a catalogue author may prepare a draft; the global CLM Admin publishes it.
-- Project PropertyDefinitionVersion: the Project Founder or an explicitly authorized project delegate prepares and publishes it.
+- Global PropertyDefinitionVersion: a trusted CLM_CATALOG_AUTHOR prepares and edits drafts; a different registered User with a trusted CLM_ADMIN assignment publishes. Author and publisher must be distinct Users for every global version.
+- Project PropertyDefinitionVersion: the Project Founder or an explicitly authorized delegate with the exact whole-Project catalogue permission prepares, edits their draft, and publishes it. Project Manager role alone does not grant this authority.
+- Project catalogue delegation is scoped to the whole Project, requires the delegator to hold the permission directly, and is revalidated on every use. It cannot be self-delegated, subdelegated, or widened.
+- Platform principals are provisioned through the trusted platform identity source; Project and Workspace roles do not confer global catalogue authority.
 - A published version cannot be edited or deleted. Retirement prevents new references but does not invalidate existing pins.
 
 The canonical authorization resolver must establish the actor's current authority. A caller-supplied role string is never sufficient.
