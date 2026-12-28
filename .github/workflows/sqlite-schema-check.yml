@@ -133,8 +133,8 @@ jobs:
               SELECT name FROM sqlite_master
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
           """).fetchall()
-          if len(tables) != 102:
-              raise SystemExit(f"Expected 102 tables, got {len(tables)}")
+          if len(tables) != 104:
+              raise SystemExit(f"Expected 104 tables, got {len(tables)}")
           integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
           if integrity != "ok":
               raise SystemExit(f"integrity_check failed: {integrity}")
@@ -179,7 +179,7 @@ jobs:
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
               ORDER BY name
           """).fetchall()
-          expected = 102  # includes self-service registration, Project join-request, and Matching Session tables
+          expected = 104  # includes CandidateProfile and immutable ownership-confirmation tables
           actual = len(tables)
           if actual != expected:
               raise SystemExit(f"Expected {expected} tables, got {actual}")
