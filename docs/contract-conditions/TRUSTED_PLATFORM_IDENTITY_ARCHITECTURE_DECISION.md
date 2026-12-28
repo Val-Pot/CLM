@@ -70,3 +70,7 @@ Those choices require implementation evidence or a separate product/operations d
 - Do not require a separate physical database merely to establish the trust boundary.
 - Do not activate candidate Matching permissions or grants as part of provider implementation.
 - Do not change `main`, create MySQL DDL/migrations, or merge the Draft PR without explicit authorization.
+
+## Snapshot cardinality and outage behavior
+
+The provider snapshot is an authorization read model, not the assignment audit ledger. It must return at most one current/latest assignment record per principal for the requested User. Historical assignment and revocation events remain in the administrative audit history and must not be flattened into the snapshot as multiple rows for the same principal. If the provider cannot determine the authoritative current assignment, it must return an error; the resolver fails closed and does not consult project-local data or a cached grant.
