@@ -1137,10 +1137,10 @@ CREATE TABLE IF NOT EXISTS matching_sessions (
   contractual_decisions_json TEXT NOT NULL DEFAULT '{}'
     CHECK(json_valid(contractual_decisions_json) AND json_type(contractual_decisions_json)='object'),
   created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  completed_at TEXT,
-  cancelled_at TEXT,
+  created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19)),
+  updated_at TEXT NOT NULL CHECK(length(updated_at)=27 AND updated_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(updated_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(updated_at,1,19))=substr(updated_at,1,19) AND updated_at>=created_at),
+  completed_at TEXT CHECK(completed_at IS NULL OR (length(completed_at)=27 AND completed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND strftime('%Y-%m-%dT%H:%M:%S',substr(completed_at,1,19))=substr(completed_at,1,19) AND completed_at>=created_at)),
+  cancelled_at TEXT CHECK(cancelled_at IS NULL OR (length(cancelled_at)=27 AND cancelled_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND strftime('%Y-%m-%dT%H:%M:%S',substr(cancelled_at,1,19))=substr(cancelled_at,1,19) AND cancelled_at>=created_at)),
   supersedes_session_id BLOB CHECK(supersedes_session_id IS NULL OR (typeof(supersedes_session_id)='blob' AND length(supersedes_session_id)=16)),
   stale_source_type TEXT COLLATE BINARY CHECK(stale_source_type IS NULL OR stale_source_type IN
     ('CONTRIBUTION_INPUT','CONTRIBUTION_INPUT_VALUE','MEASUREMENT_RECORD','EVIDENCE_ATTACHMENT','VERIFICATION_RECORD')),
@@ -1176,6 +1176,40 @@ BEFORE UPDATE ON matching_sessions
 WHEN OLD.status IN ('COMPLETED','CANCELLED')
 BEGIN
   SELECT RAISE(ABORT, 'terminal Matching Session is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_transition_guard
+BEFORE UPDATE OF status ON matching_sessions
+WHEN OLD.status<>NEW.status
+ AND NOT (
+   (OLD.status='BLOCKED_EVIDENCE' AND NEW.status IN ('ACTIVE','CANCELLED'))
+   OR (OLD.status='ACTIVE' AND NEW.status IN ('STALE','COMPLETED','CANCELLED'))
+ )
+BEGIN
+  SELECT RAISE(ABORT, 'invalid Matching Session lifecycle transition; stale and terminal sessions require a successor');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_successor_link_immutable
+BEFORE UPDATE OF supersedes_session_id ON matching_sessions
+WHEN OLD.supersedes_session_id IS NOT NEW.supersedes_session_id
+BEGIN
+  SELECT RAISE(ABORT, 'Matching Session successor link is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_stale_origin_immutable
+BEFORE UPDATE OF stale_source_type,stale_source_id ON matching_sessions
+WHEN OLD.status='STALE'
+  OR (NEW.status<>'STALE' AND (NEW.stale_source_type IS NOT NULL OR NEW.stale_source_id IS NOT NULL))
+  OR (NEW.status='STALE' AND OLD.status<>'ACTIVE')
+BEGIN
+  SELECT RAISE(ABORT, 'Matching Session stale source is set only once during ACTIVE to STALE transition');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_updated_at_monotonic
+BEFORE UPDATE ON matching_sessions
+WHEN NEW.updated_at<OLD.updated_at
+BEGIN
+  SELECT RAISE(ABORT, 'Matching Session updated_at cannot move backwards');
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_matching_session_no_delete
