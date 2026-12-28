@@ -314,6 +314,10 @@ Do not create any of these tables until the table-level design is reviewed again
 - The existing MatchingSession schema does not yet include STALE or a superseding-session reference.
 - The existing MatchingSession table stores lifecycle fields but no immutable evaluation snapshot.
 - Existing Matching domain dataclasses do not yet express PropertyDefinitionVersion, typed values, source bindings, evidence-policy variants, or successor sessions.
+- `PropertyRequirement.evidence_required` is currently a boolean and cannot represent NONE / ATTACHED / VERIFIED_INPUT / ATTACHED_AND_VERIFIED.
+- `PropertyRequirement.negotiable` currently permits non-MANDATORY requirements to be marked negotiable; the target contract permits negotiation only for CONTRACTUAL requirements.
+- `refresh_session_evidence` currently refreshes the same session in place. The target contract requires a successor session with an immutable prior snapshot.
+- The current evaluator does not validate typed value/operator/cardinality compatibility and must reject invalid aggregate definitions before evaluation.
 - The existing current-verification read method is project-scoped but returns a single row and does not establish file-specific verification.
 - Existing ContributionInputValue supports unit/value-role-constrained numeric/time/quantity/currency facts, not arbitrary typed profile declarations.
 - The global PropertyDefinition publication authority is a technical closure proposed here because PM-D11 did not separately enumerate the property catalogue; it follows the same catalogue-author/Admin-publisher split as RoleTemplate.
