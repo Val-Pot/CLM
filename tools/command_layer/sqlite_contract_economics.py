@@ -99,7 +99,7 @@ class SQLiteContractEconomicsRepository:
             """SELECT p.principal
                FROM repayment_policies p
                JOIN agreement_versions v ON v.agreement_version_id=p.agreement_version_id
-               WHERE v.agreement_id=? AND v.status IN ('PUBLISHED','SUPERSEDED')
+               WHERE v.agreement_id=? AND v.status='PUBLISHED'
                  AND p.currency=?
                ORDER BY v.version_no DESC LIMIT 1""",
             (policy_row[2], currency),
