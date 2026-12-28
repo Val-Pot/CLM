@@ -3180,3 +3180,463 @@ WHEN OLD.status='DRAFT' AND NEW.value_type='ENUM' AND (
 BEGIN
   SELECT RAISE(ABORT,'ENUM property values must be non-empty distinct text codes');
 END;
+
+
+-- Participant Matching final persistence block: versioned catalogues, requirements, and candidate snapshots.
+
+CREATE TABLE IF NOT EXISTS role_templates (
+  role_template_id BLOB NOT NULL CHECK(typeof(role_template_id)='blob' AND length(role_template_id)=16),
+  role_template_code TEXT COLLATE BINARY NOT NULL CHECK(length(trim(role_template_code)) BETWEEN 1 AND 64),
+  display_name TEXT NOT NULL CHECK(length(trim(display_name)) BETWEEN 1 AND 160),
+  lifecycle_status TEXT COLLATE BINARY NOT NULL CHECK(lifecycle_status IN ('ACTIVE','RETIRED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  PRIMARY KEY(role_template_id),
+  UNIQUE(role_template_code),
+  UNIQUE(role_template_id,role_template_code),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS role_template_versions (
+  role_template_version_id BLOB NOT NULL CHECK(typeof(role_template_version_id)='blob' AND length(role_template_version_id)=16),
+  role_template_id BLOB NOT NULL CHECK(typeof(role_template_id)='blob' AND length(role_template_id)=16),
+  version_no INTEGER CHECK(version_no IS NULL OR version_no>0),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('DRAFT','PUBLISHED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  published_by_user_id BLOB CHECK(published_by_user_id IS NULL OR (typeof(published_by_user_id)='blob' AND length(published_by_user_id)=16)),
+  published_at TEXT CHECK(published_at IS NULL OR length(published_at)=27),
+  publication_reason TEXT,
+  PRIMARY KEY(role_template_version_id),
+  UNIQUE(role_template_id,role_template_version_id),
+  UNIQUE(role_template_id,version_no),
+  FOREIGN KEY(role_template_id) REFERENCES role_templates(role_template_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(published_by_user_id) REFERENCES users(user_id),
+  CHECK((status='DRAFT' AND version_no IS NULL AND published_by_user_id IS NULL AND published_at IS NULL AND publication_reason IS NULL)
+     OR (status='PUBLISHED' AND version_no IS NOT NULL AND published_by_user_id IS NOT NULL AND published_at IS NOT NULL
+         AND length(trim(publication_reason))>0 AND created_by_user_id<>published_by_user_id))
+);
+
+CREATE TABLE IF NOT EXISTS role_template_version_properties (
+  role_template_version_id BLOB NOT NULL CHECK(typeof(role_template_version_id)='blob' AND length(role_template_version_id)=16),
+  property_definition_version_id BLOB NOT NULL CHECK(typeof(property_definition_version_id)='blob' AND length(property_definition_version_id)=16),
+  recommended_requirement_level TEXT COLLATE BINARY NOT NULL
+    CHECK(recommended_requirement_level IN ('MANDATORY','CONTRACTUAL','PREFERRED','OPTIONAL','INFORMATIONAL')),
+  recommendation_rationale TEXT CHECK(recommendation_rationale IS NULL OR length(recommendation_rationale)<=2000),
+  display_order INTEGER NOT NULL DEFAULT 0 CHECK(display_order>=0),
+  PRIMARY KEY(role_template_version_id,property_definition_version_id),
+  UNIQUE(role_template_version_id,display_order),
+  FOREIGN KEY(role_template_version_id) REFERENCES role_template_versions(role_template_version_id),
+  FOREIGN KEY(property_definition_version_id) REFERENCES property_definition_versions(property_definition_version_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_requirement_sets (
+  project_requirement_set_id BLOB NOT NULL CHECK(typeof(project_requirement_set_id)='blob' AND length(project_requirement_set_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  role_template_id BLOB NOT NULL CHECK(typeof(role_template_id)='blob' AND length(role_template_id)=16),
+  lifecycle_status TEXT COLLATE BINARY NOT NULL CHECK(lifecycle_status IN ('ACTIVE','RETIRED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  PRIMARY KEY(project_requirement_set_id),
+  UNIQUE(project_id,role_template_id),
+  UNIQUE(project_requirement_set_id,project_id,role_template_id),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(role_template_id) REFERENCES role_templates(role_template_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS requirement_versions (
+  requirement_version_id BLOB NOT NULL CHECK(typeof(requirement_version_id)='blob' AND length(requirement_version_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  project_requirement_set_id BLOB NOT NULL CHECK(typeof(project_requirement_set_id)='blob' AND length(project_requirement_set_id)=16),
+  role_template_id BLOB NOT NULL CHECK(typeof(role_template_id)='blob' AND length(role_template_id)=16),
+  role_template_version_id BLOB NOT NULL CHECK(typeof(role_template_version_id)='blob' AND length(role_template_version_id)=16),
+  version_no INTEGER CHECK(version_no IS NULL OR version_no>0),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('DRAFT','PUBLISHED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  published_by_user_id BLOB CHECK(published_by_user_id IS NULL OR (typeof(published_by_user_id)='blob' AND length(published_by_user_id)=16)),
+  published_at TEXT CHECK(published_at IS NULL OR length(published_at)=27),
+  publication_reason TEXT,
+  PRIMARY KEY(requirement_version_id),
+  UNIQUE(project_id,requirement_version_id),
+  UNIQUE(project_id,requirement_version_id,role_template_version_id),
+  UNIQUE(project_requirement_set_id,version_no),
+  FOREIGN KEY(project_requirement_set_id,project_id,role_template_id)
+    REFERENCES project_requirement_sets(project_requirement_set_id,project_id,role_template_id),
+  FOREIGN KEY(role_template_id,role_template_version_id)
+    REFERENCES role_template_versions(role_template_id,role_template_version_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(published_by_user_id) REFERENCES users(user_id),
+  CHECK((status='DRAFT' AND version_no IS NULL AND published_by_user_id IS NULL AND published_at IS NULL AND publication_reason IS NULL)
+     OR (status='PUBLISHED' AND version_no IS NOT NULL AND published_by_user_id IS NOT NULL AND published_at IS NOT NULL
+         AND length(trim(publication_reason))>0))
+);
+
+CREATE TABLE IF NOT EXISTS requirement_items (
+  requirement_item_id BLOB NOT NULL CHECK(typeof(requirement_item_id)='blob' AND length(requirement_item_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  requirement_version_id BLOB NOT NULL CHECK(typeof(requirement_version_id)='blob' AND length(requirement_version_id)=16),
+  property_definition_version_id BLOB NOT NULL CHECK(typeof(property_definition_version_id)='blob' AND length(property_definition_version_id)=16),
+  requirement_level TEXT COLLATE BINARY NOT NULL CHECK(requirement_level IN ('MANDATORY','CONTRACTUAL','PREFERRED','OPTIONAL','INFORMATIONAL')),
+  comparison_operator TEXT COLLATE BINARY NOT NULL CHECK(comparison_operator IN ('ANY','ALL','EXACT','MIN','MAX')),
+  accepted_value_json TEXT NOT NULL CHECK(json_valid(accepted_value_json)),
+  evidence_policy TEXT COLLATE BINARY NOT NULL CHECK(evidence_policy IN ('NONE','ATTACHED','VERIFIED_INPUT','ATTACHED_AND_VERIFIED')),
+  negotiable INTEGER NOT NULL CHECK(negotiable IN (0,1)),
+  applicability_state TEXT COLLATE BINARY NOT NULL CHECK(length(trim(applicability_state)) BETWEEN 1 AND 32),
+  source_marker TEXT COLLATE BINARY NOT NULL CHECK(source_marker IN ('ROLE_TEMPLATE_DEFAULT','PROJECT_OVERRIDE','PROJECT_ADDITION')),
+  rationale TEXT CHECK(rationale IS NULL OR length(rationale)<=4000),
+  PRIMARY KEY(requirement_item_id),
+  UNIQUE(requirement_version_id,property_definition_version_id),
+  FOREIGN KEY(project_id,requirement_version_id) REFERENCES requirement_versions(project_id,requirement_version_id),
+  FOREIGN KEY(property_definition_version_id) REFERENCES property_definition_versions(property_definition_version_id),
+  CHECK(requirement_level='CONTRACTUAL' OR negotiable=0)
+);
+
+CREATE TABLE IF NOT EXISTS candidate_profile_versions (
+  candidate_profile_version_id BLOB NOT NULL CHECK(typeof(candidate_profile_version_id)='blob' AND length(candidate_profile_version_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  candidate_profile_id BLOB NOT NULL CHECK(typeof(candidate_profile_id)='blob' AND length(candidate_profile_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  owner_user_id BLOB NOT NULL CHECK(typeof(owner_user_id)='blob' AND length(owner_user_id)=16),
+  version_no INTEGER CHECK(version_no IS NULL OR version_no>0),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('DRAFT','PUBLISHED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  published_by_user_id BLOB CHECK(published_by_user_id IS NULL OR (typeof(published_by_user_id)='blob' AND length(published_by_user_id)=16)),
+  published_at TEXT CHECK(published_at IS NULL OR length(published_at)=27),
+  publication_reason TEXT,
+  PRIMARY KEY(candidate_profile_version_id),
+  UNIQUE(project_id,candidate_profile_version_id),
+  UNIQUE(project_id,candidate_profile_version_id,project_participant_id),
+  UNIQUE(candidate_profile_id,version_no),
+  FOREIGN KEY(project_id,candidate_profile_id,project_participant_id,owner_user_id)
+    REFERENCES candidate_profiles(project_id,candidate_profile_id,project_participant_id,owner_user_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(published_by_user_id) REFERENCES users(user_id),
+  CHECK(created_by_user_id=owner_user_id),
+  CHECK((status='DRAFT' AND version_no IS NULL AND published_by_user_id IS NULL AND published_at IS NULL AND publication_reason IS NULL)
+     OR (status='PUBLISHED' AND version_no IS NOT NULL AND published_by_user_id=owner_user_id
+         AND published_at IS NOT NULL AND length(trim(publication_reason))>0))
+);
+
+CREATE TABLE IF NOT EXISTS candidate_profile_values (
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  candidate_profile_version_id BLOB NOT NULL CHECK(typeof(candidate_profile_version_id)='blob' AND length(candidate_profile_version_id)=16),
+  property_definition_version_id BLOB NOT NULL CHECK(typeof(property_definition_version_id)='blob' AND length(property_definition_version_id)=16),
+  value_state TEXT COLLATE BINARY NOT NULL CHECK(value_state IN ('NOT_PROVIDED','DECLARED')),
+  value_json TEXT CHECK(value_json IS NULL OR json_valid(value_json)),
+  provenance TEXT COLLATE BINARY CHECK(provenance IS NULL OR provenance IN ('DIRECT_DECLARATION','CONTRIBUTION_INPUT')),
+  PRIMARY KEY(candidate_profile_version_id,property_definition_version_id),
+  FOREIGN KEY(project_id,candidate_profile_version_id) REFERENCES candidate_profile_versions(project_id,candidate_profile_version_id),
+  FOREIGN KEY(property_definition_version_id) REFERENCES property_definition_versions(property_definition_version_id),
+  CHECK((value_state='NOT_PROVIDED' AND value_json IS NULL AND provenance IS NULL)
+     OR (value_state='DECLARED' AND value_json IS NOT NULL AND provenance IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS candidate_profile_source_bindings (
+  candidate_profile_source_binding_id BLOB NOT NULL CHECK(typeof(candidate_profile_source_binding_id)='blob' AND length(candidate_profile_source_binding_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  candidate_profile_version_id BLOB NOT NULL CHECK(typeof(candidate_profile_version_id)='blob' AND length(candidate_profile_version_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  property_definition_version_id BLOB NOT NULL CHECK(typeof(property_definition_version_id)='blob' AND length(property_definition_version_id)=16),
+  source_role TEXT COLLATE BINARY NOT NULL CHECK(source_role IN ('DECLARATION','SUPPORTING_RECORD','MEASURED_FACT')),
+  contribution_input_id BLOB NOT NULL CHECK(typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16),
+  contribution_input_value_id BLOB CHECK(contribution_input_value_id IS NULL OR (typeof(contribution_input_value_id)='blob' AND length(contribution_input_value_id)=16)),
+  measurement_record_id BLOB CHECK(measurement_record_id IS NULL OR (typeof(measurement_record_id)='blob' AND length(measurement_record_id)=16)),
+  method_version_id BLOB CHECK(method_version_id IS NULL OR (typeof(method_version_id)='blob' AND length(method_version_id)=16)),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  PRIMARY KEY(candidate_profile_source_binding_id),
+  UNIQUE(candidate_profile_version_id,candidate_profile_source_binding_id),
+  FOREIGN KEY(project_id,candidate_profile_version_id,project_participant_id)
+    REFERENCES candidate_profile_versions(project_id,candidate_profile_version_id,project_participant_id),
+  FOREIGN KEY(project_id,contribution_input_id,project_participant_id)
+    REFERENCES contribution_inputs(project_id,contribution_input_id,project_participant_id),
+  FOREIGN KEY(contribution_input_id,contribution_input_value_id)
+    REFERENCES contribution_input_values(contribution_input_id,contribution_input_value_id),
+  FOREIGN KEY(project_id,measurement_record_id)
+    REFERENCES measurement_records(project_id,measurement_record_id),
+  FOREIGN KEY(contribution_input_id,measurement_record_id)
+    REFERENCES measurement_records(contribution_input_id,measurement_record_id),
+  FOREIGN KEY(method_version_id) REFERENCES method_versions(method_version_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  CHECK(
+    (source_role='SUPPORTING_RECORD' AND contribution_input_value_id IS NULL AND measurement_record_id IS NULL AND method_version_id IS NULL)
+    OR (source_role='DECLARATION' AND contribution_input_value_id IS NOT NULL AND measurement_record_id IS NULL AND method_version_id IS NULL)
+    OR (source_role='MEASURED_FACT' AND contribution_input_value_id IS NULL AND measurement_record_id IS NOT NULL AND method_version_id IS NOT NULL)
+  )
+);
+
+CREATE INDEX IF NOT EXISTS ix_role_template_versions_parent
+  ON role_template_versions(role_template_id,status,version_no);
+CREATE INDEX IF NOT EXISTS ix_requirement_versions_project_set
+  ON requirement_versions(project_id,project_requirement_set_id,status,version_no);
+CREATE INDEX IF NOT EXISTS ix_requirement_items_version
+  ON requirement_items(project_id,requirement_version_id);
+CREATE INDEX IF NOT EXISTS ix_candidate_profile_versions_owner
+  ON candidate_profile_versions(project_id,project_participant_id,status,version_no);
+CREATE INDEX IF NOT EXISTS ix_candidate_profile_source_bindings_input
+  ON candidate_profile_source_bindings(project_id,contribution_input_id,contribution_input_value_id,measurement_record_id);
+
+CREATE TRIGGER IF NOT EXISTS trg_role_templates_identity_immutable
+BEFORE UPDATE ON role_templates
+WHEN NEW.role_template_id<>OLD.role_template_id OR NEW.role_template_code<>OLD.role_template_code
+  OR NEW.created_by_user_id<>OLD.created_by_user_id OR NEW.created_at<>OLD.created_at
+  OR NOT (OLD.lifecycle_status='ACTIVE' AND NEW.lifecycle_status='RETIRED')
+BEGIN SELECT RAISE(ABORT,'RoleTemplate identity is immutable; only ACTIVE to RETIRED is allowed'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_templates_no_delete
+BEFORE DELETE ON role_templates BEGIN SELECT RAISE(ABORT,'RoleTemplate identity cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_role_template_versions_parent_active
+BEFORE INSERT ON role_template_versions
+WHEN NOT EXISTS(SELECT 1 FROM role_templates t WHERE t.role_template_id=NEW.role_template_id AND t.lifecycle_status='ACTIVE')
+BEGIN SELECT RAISE(ABORT,'new RoleTemplate versions require an active template'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_versions_no_direct_publish
+BEFORE INSERT ON role_template_versions WHEN NEW.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'RoleTemplate versions must be created as drafts'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_versions_draft_identity_immutable
+BEFORE UPDATE ON role_template_versions
+WHEN OLD.status='DRAFT' AND (
+  NEW.role_template_version_id<>OLD.role_template_version_id OR NEW.role_template_id<>OLD.role_template_id
+  OR NEW.created_by_user_id<>OLD.created_by_user_id OR NEW.created_at<>OLD.created_at
+  OR NEW.status NOT IN ('DRAFT','PUBLISHED')
+)
+BEGIN SELECT RAISE(ABORT,'RoleTemplate draft identity and creator are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_versions_publish_sequence
+BEFORE UPDATE ON role_template_versions WHEN OLD.status='DRAFT' AND NEW.status='PUBLISHED'
+BEGIN
+  SELECT CASE WHEN NEW.version_no<>(SELECT COALESCE(MAX(version_no),0)+1 FROM role_template_versions
+    WHERE role_template_id=OLD.role_template_id AND status='PUBLISHED')
+    THEN RAISE(ABORT,'RoleTemplate version number must be sequential') END;
+  SELECT CASE WHEN NEW.created_by_user_id=NEW.published_by_user_id
+    THEN RAISE(ABORT,'catalogue author cannot publish own RoleTemplate version') END;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_versions_published_immutable
+BEFORE UPDATE ON role_template_versions WHEN OLD.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'published RoleTemplate versions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_versions_published_no_delete
+BEFORE DELETE ON role_template_versions WHEN OLD.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'published RoleTemplate versions cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_role_template_version_properties_insert_guard
+BEFORE INSERT ON role_template_version_properties
+WHEN NOT EXISTS(
+  SELECT 1 FROM role_template_versions v
+   WHERE v.role_template_version_id=NEW.role_template_version_id AND v.status='DRAFT'
+) OR NOT EXISTS(
+  SELECT 1 FROM property_definition_versions pv
+  JOIN property_definitions p ON p.property_definition_id=pv.property_definition_id
+   WHERE pv.property_definition_version_id=NEW.property_definition_version_id
+     AND pv.status='PUBLISHED' AND p.scope='GLOBAL' AND p.lifecycle_status='ACTIVE'
+)
+BEGIN SELECT RAISE(ABORT,'RoleTemplate properties require a draft and published global property definitions'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_version_properties_update_guard
+BEFORE UPDATE ON role_template_version_properties
+WHEN NOT EXISTS(SELECT 1 FROM role_template_versions v WHERE v.role_template_version_id=OLD.role_template_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published RoleTemplate properties are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_version_properties_delete_guard
+BEFORE DELETE ON role_template_version_properties
+WHEN NOT EXISTS(SELECT 1 FROM role_template_versions v WHERE v.role_template_version_id=OLD.role_template_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published RoleTemplate properties cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_project_requirement_sets_identity_immutable
+BEFORE UPDATE ON project_requirement_sets
+WHEN NEW.project_requirement_set_id<>OLD.project_requirement_set_id OR NEW.project_id<>OLD.project_id
+  OR NEW.role_template_id<>OLD.role_template_id OR NEW.created_by_user_id<>OLD.created_by_user_id
+  OR NEW.created_at<>OLD.created_at OR NOT(OLD.lifecycle_status='ACTIVE' AND NEW.lifecycle_status='RETIRED')
+BEGIN SELECT RAISE(ABORT,'RequirementSet identity is immutable; only ACTIVE to RETIRED is allowed'); END;
+CREATE TRIGGER IF NOT EXISTS trg_project_requirement_sets_no_delete
+BEFORE DELETE ON project_requirement_sets BEGIN SELECT RAISE(ABORT,'RequirementSet identity cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_requirement_versions_parent_active
+BEFORE INSERT ON requirement_versions
+WHEN NOT EXISTS(
+  SELECT 1 FROM project_requirement_sets s
+   WHERE s.project_requirement_set_id=NEW.project_requirement_set_id
+     AND s.project_id=NEW.project_id AND s.role_template_id=NEW.role_template_id
+     AND s.lifecycle_status='ACTIVE'
+) OR NOT EXISTS(
+  SELECT 1 FROM role_template_versions tv
+   WHERE tv.role_template_id=NEW.role_template_id
+     AND tv.role_template_version_id=NEW.role_template_version_id AND tv.status='PUBLISHED'
+)
+BEGIN SELECT RAISE(ABORT,'RequirementVersion requires an active RequirementSet and published RoleTemplateVersion'); END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_versions_no_direct_publish
+BEFORE INSERT ON requirement_versions WHEN NEW.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'RequirementVersions must be created as drafts'); END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_versions_draft_identity_immutable
+BEFORE UPDATE ON requirement_versions
+WHEN OLD.status='DRAFT' AND (
+  NEW.requirement_version_id<>OLD.requirement_version_id OR NEW.project_id<>OLD.project_id
+  OR NEW.project_requirement_set_id<>OLD.project_requirement_set_id
+  OR NEW.role_template_id<>OLD.role_template_id
+  OR NEW.role_template_version_id<>OLD.role_template_version_id
+  OR NEW.created_by_user_id<>OLD.created_by_user_id OR NEW.created_at<>OLD.created_at
+  OR NEW.status NOT IN ('DRAFT','PUBLISHED')
+)
+BEGIN SELECT RAISE(ABORT,'RequirementVersion draft identity and creator are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_versions_publish_sequence
+BEFORE UPDATE ON requirement_versions WHEN OLD.status='DRAFT' AND NEW.status='PUBLISHED'
+BEGIN
+  SELECT CASE WHEN NEW.version_no<>(SELECT COALESCE(MAX(version_no),0)+1 FROM requirement_versions
+    WHERE project_requirement_set_id=OLD.project_requirement_set_id AND status='PUBLISHED')
+    THEN RAISE(ABORT,'RequirementVersion number must be sequential within its RequirementSet') END;
+  SELECT CASE WHEN NOT EXISTS(
+    SELECT 1 FROM project_requirement_sets s
+     WHERE s.project_requirement_set_id=OLD.project_requirement_set_id AND s.lifecycle_status='ACTIVE'
+  ) THEN RAISE(ABORT,'RequirementSet must remain active at publication') END;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_versions_published_immutable
+BEFORE UPDATE ON requirement_versions WHEN OLD.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'published RequirementVersions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_versions_published_no_delete
+BEFORE DELETE ON requirement_versions WHEN OLD.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'published RequirementVersions cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_requirement_items_insert_guard
+BEFORE INSERT ON requirement_items
+WHEN NOT EXISTS(
+  SELECT 1 FROM requirement_versions v
+   WHERE v.project_id=NEW.project_id AND v.requirement_version_id=NEW.requirement_version_id AND v.status='DRAFT'
+) OR NOT EXISTS(
+  SELECT 1 FROM property_definition_versions pv
+  JOIN property_definitions p ON p.property_definition_id=pv.property_definition_id
+   WHERE pv.property_definition_version_id=NEW.property_definition_version_id
+     AND pv.status='PUBLISHED'
+     AND (p.scope='GLOBAL' OR (p.scope='PROJECT' AND p.owner_project_id=NEW.project_id))
+)
+BEGIN SELECT RAISE(ABORT,'Requirement item requires a draft and a published visible property definition'); END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_items_update_guard
+BEFORE UPDATE ON requirement_items
+WHEN NOT EXISTS(SELECT 1 FROM requirement_versions v WHERE v.project_id=OLD.project_id AND v.requirement_version_id=OLD.requirement_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published Requirement items are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_items_delete_guard
+BEFORE DELETE ON requirement_items
+WHEN NOT EXISTS(SELECT 1 FROM requirement_versions v WHERE v.project_id=OLD.project_id AND v.requirement_version_id=OLD.requirement_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published Requirement items cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_versions_insert_guard
+BEFORE INSERT ON candidate_profile_versions
+WHEN NEW.status<>'DRAFT' OR NEW.created_by_user_id<>NEW.owner_user_id
+  OR NOT EXISTS(
+    SELECT 1 FROM candidate_profiles cp
+    JOIN project_participants pp ON pp.project_id=cp.project_id
+      AND pp.project_participant_id=cp.project_participant_id AND pp.user_id=cp.owner_user_id
+    JOIN users u ON u.user_id=pp.user_id
+    WHERE cp.project_id=NEW.project_id AND cp.candidate_profile_id=NEW.candidate_profile_id
+      AND cp.project_participant_id=NEW.project_participant_id AND cp.owner_user_id=NEW.owner_user_id
+      AND cp.ownership_status='CONFIRMED'
+      AND pp.status='ACTIVE' AND pp.left_at IS NULL AND u.status='ACTIVE'
+  )
+BEGIN SELECT RAISE(ABORT,'CandidateProfileVersion requires a confirmed active owner and must start as draft'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_versions_draft_identity_immutable
+BEFORE UPDATE ON candidate_profile_versions
+WHEN OLD.status='DRAFT' AND (
+  NEW.candidate_profile_version_id<>OLD.candidate_profile_version_id OR NEW.project_id<>OLD.project_id
+  OR NEW.candidate_profile_id<>OLD.candidate_profile_id OR NEW.project_participant_id<>OLD.project_participant_id
+  OR NEW.owner_user_id<>OLD.owner_user_id OR NEW.created_by_user_id<>OLD.created_by_user_id
+  OR NEW.created_at<>OLD.created_at OR NEW.status NOT IN ('DRAFT','PUBLISHED')
+)
+BEGIN SELECT RAISE(ABORT,'CandidateProfileVersion draft identity and owner are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_versions_publish_sequence
+BEFORE UPDATE ON candidate_profile_versions WHEN OLD.status='DRAFT' AND NEW.status='PUBLISHED'
+BEGIN
+  SELECT CASE WHEN NEW.version_no<>(SELECT COALESCE(MAX(version_no),0)+1 FROM candidate_profile_versions
+    WHERE candidate_profile_id=OLD.candidate_profile_id AND status='PUBLISHED')
+    THEN RAISE(ABORT,'CandidateProfileVersion number must be sequential') END;
+  SELECT CASE WHEN NEW.published_by_user_id<>OLD.owner_user_id
+    THEN RAISE(ABORT,'only the CandidateProfile owner may publish until Delegation is implemented') END;
+  SELECT CASE WHEN NOT EXISTS(
+    SELECT 1 FROM candidate_profiles cp
+    JOIN project_participants pp ON pp.project_id=cp.project_id
+      AND pp.project_participant_id=cp.project_participant_id AND pp.user_id=cp.owner_user_id
+    JOIN users u ON u.user_id=pp.user_id
+    WHERE cp.project_id=OLD.project_id AND cp.candidate_profile_id=OLD.candidate_profile_id
+      AND cp.ownership_status='CONFIRMED' AND pp.status='ACTIVE' AND pp.left_at IS NULL AND u.status='ACTIVE'
+  ) THEN RAISE(ABORT,'CandidateProfile owner must remain active at publication') END;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_versions_published_immutable
+BEFORE UPDATE ON candidate_profile_versions WHEN OLD.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'published CandidateProfileVersions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_versions_published_no_delete
+BEFORE DELETE ON candidate_profile_versions WHEN OLD.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'published CandidateProfileVersions cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_values_insert_guard
+BEFORE INSERT ON candidate_profile_values
+WHEN NOT EXISTS(
+  SELECT 1 FROM candidate_profile_versions v
+   WHERE v.project_id=NEW.project_id AND v.candidate_profile_version_id=NEW.candidate_profile_version_id AND v.status='DRAFT'
+) OR NOT EXISTS(
+  SELECT 1 FROM property_definition_versions pv
+  JOIN property_definitions p ON p.property_definition_id=pv.property_definition_id
+   WHERE pv.property_definition_version_id=NEW.property_definition_version_id
+     AND pv.status='PUBLISHED'
+     AND (p.scope='GLOBAL' OR (p.scope='PROJECT' AND p.owner_project_id=NEW.project_id))
+)
+BEGIN SELECT RAISE(ABORT,'CandidateProfile value requires a draft and a published visible property definition'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_values_update_guard
+BEFORE UPDATE ON candidate_profile_values
+WHEN NOT EXISTS(SELECT 1 FROM candidate_profile_versions v WHERE v.project_id=OLD.project_id AND v.candidate_profile_version_id=OLD.candidate_profile_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published CandidateProfile values are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_values_delete_guard
+BEFORE DELETE ON candidate_profile_values
+WHEN NOT EXISTS(SELECT 1 FROM candidate_profile_versions v WHERE v.project_id=OLD.project_id AND v.candidate_profile_version_id=OLD.candidate_profile_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published CandidateProfile values cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_source_bindings_insert_guard
+BEFORE INSERT ON candidate_profile_source_bindings
+WHEN NOT EXISTS(
+  SELECT 1 FROM candidate_profile_versions v
+   WHERE v.project_id=NEW.project_id AND v.candidate_profile_version_id=NEW.candidate_profile_version_id
+     AND v.project_participant_id=NEW.project_participant_id AND v.status='DRAFT'
+) OR (
+  NEW.source_role='MEASURED_FACT' AND NOT EXISTS(
+    SELECT 1 FROM measurement_records m
+     WHERE m.project_id=NEW.project_id AND m.contribution_input_id=NEW.contribution_input_id
+       AND m.measurement_record_id=NEW.measurement_record_id
+       AND m.method_version_id=NEW.method_version_id AND m.status='CURRENT'
+  )
+) OR NOT EXISTS(
+  SELECT 1 FROM property_definition_versions pv
+  JOIN property_definitions p ON p.property_definition_id=pv.property_definition_id
+   WHERE pv.property_definition_version_id=NEW.property_definition_version_id
+     AND pv.status='PUBLISHED'
+     AND (p.scope='GLOBAL' OR (p.scope='PROJECT' AND p.owner_project_id=NEW.project_id))
+)
+BEGIN SELECT RAISE(ABORT,'CandidateProfile source binding scope, property, or measurement state is invalid'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_source_bindings_update_guard
+BEFORE UPDATE ON candidate_profile_source_bindings
+WHEN NOT EXISTS(SELECT 1 FROM candidate_profile_versions v WHERE v.project_id=OLD.project_id AND v.candidate_profile_version_id=OLD.candidate_profile_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published CandidateProfile source bindings are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_source_bindings_delete_guard
+BEFORE DELETE ON candidate_profile_source_bindings
+WHEN NOT EXISTS(SELECT 1 FROM candidate_profile_versions v WHERE v.project_id=OLD.project_id AND v.candidate_profile_version_id=OLD.candidate_profile_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published CandidateProfile source bindings cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_versions_publish_bindings_complete
+BEFORE UPDATE ON candidate_profile_versions WHEN OLD.status='DRAFT' AND NEW.status='PUBLISHED'
+BEGIN
+  SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM candidate_profile_values v
+     WHERE v.project_id=OLD.project_id AND v.candidate_profile_version_id=OLD.candidate_profile_version_id
+       AND ((v.value_state='NOT_PROVIDED' AND EXISTS(
+         SELECT 1 FROM candidate_profile_source_bindings b
+          WHERE b.project_id=v.project_id AND b.candidate_profile_version_id=v.candidate_profile_version_id
+            AND b.property_definition_version_id=v.property_definition_version_id
+            AND b.source_role IN ('DECLARATION','MEASURED_FACT')
+       )) OR (v.value_state='DECLARED' AND v.provenance='DIRECT_DECLARATION' AND EXISTS(
+         SELECT 1 FROM candidate_profile_source_bindings b
+          WHERE b.project_id=v.project_id AND b.candidate_profile_version_id=v.candidate_profile_version_id
+            AND b.property_definition_version_id=v.property_definition_version_id
+            AND b.source_role IN ('DECLARATION','MEASURED_FACT')
+       )) OR (v.value_state='DECLARED' AND v.provenance='CONTRIBUTION_INPUT' AND NOT EXISTS(
+         SELECT 1 FROM candidate_profile_source_bindings b
+          WHERE b.project_id=v.project_id AND b.candidate_profile_version_id=v.candidate_profile_version_id
+            AND b.property_definition_version_id=v.property_definition_version_id
+            AND b.source_role IN ('DECLARATION','MEASURED_FACT')
+       )))
+  ) THEN RAISE(ABORT,'CandidateProfile value provenance and source bindings disagree') END;
+END;
