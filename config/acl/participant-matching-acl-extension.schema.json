@@ -167,7 +167,7 @@
             "type": "boolean"
           },
           "delegation_object_type": {
-            "const": "PROJECT_PARTICIPANT"
+            "enum": ["PROJECT_PARTICIPANT", null]
           },
           "purpose": {
             "type": "string",
