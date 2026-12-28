@@ -294,7 +294,7 @@ class SQLitePropertyDefinitionCatalog:
                     enum_values_json,allow_empty_collection,candidate_declaration_allowed,
                     input_value_allowed,created_by_user_id,created_at,published_by_user_id,
                     published_at,publication_reason)
-                   VALUES(?,?,NULL,'DRAFT',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)""",
+                   VALUES(?,?,NULL,'DRAFT',?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)""",
                 (draft.property_definition_version_id, draft.property_definition_id,
                  *payload, draft.created_by_user_id, draft.created_at),
             )
@@ -359,7 +359,7 @@ class SQLitePropertyDefinitionCatalog:
                     enum_values_json,allow_empty_collection,candidate_declaration_allowed,
                     input_value_allowed,created_by_user_id,created_at,published_by_user_id,
                     published_at,publication_reason)
-                   VALUES(?,?,NULL,'DRAFT',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)""",
+                   VALUES(?,?,NULL,'DRAFT',?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)""",
                 (draft.property_definition_version_id, draft.property_definition_id,
                  *payload, draft.created_by_user_id, draft.created_at),
             )
