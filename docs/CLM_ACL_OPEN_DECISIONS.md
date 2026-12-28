@@ -84,3 +84,19 @@
 - Recognition, review и Ledger Posting используют текущую запись назначения; поле ContributionInput.agreement_contribution_rule_id не переписывается.
 
 Это решение дополняет I-01 и не отменяет независимость регистрации первичного факта от наличия AgreementContributionRule.
+
+
+## 7. Participant Matching ACL package — accepted implementation direction
+
+**Status:** package direction accepted by the product owner; candidate extension prepared, runtime integration pending.
+
+- CandidateProfile authority is ProjectParticipant-owned. The owner may manage their own profile; delegation is restricted to the exact ProjectParticipant object.
+- RequirementVersion, project property definitions, and Matching Session operations use Project scope: Founder baseline, Project Manager only by explicit grant.
+- Reviewer may receive explicit read-only candidate/session/source permissions; no requirement or session management.
+- Global catalogue preparation and publication are separate platform authorities: `CLM_CATALOG_AUTHOR` prepares; `CLM_ADMIN` publishes. Both are registered User identities assigned only through trusted platform identity provisioning.
+- Platform Operator remains technical-only and is not a substitute for CLM_ADMIN.
+- The author and publisher of one immutable global version must be different Users.
+- Only CandidateProfile management may be delegated, and only for one ProjectParticipant object; no subdelegation, self-delegation, or scope widening.
+- All six Project Manager Matching commands are explicitly listed in the extension's operational precedence allowlist.
+
+The candidate package is in `config/acl/participant-matching-acl-extension.v1.json` with a separate schema, command matrix, validator, and tests. It does not change the base ACL manifest or activate grants. Platform identity provisioning, canonical PLATFORM-scope resolution, Delegation runtime integration, and Matching command integration remain engineering work before promotion.
