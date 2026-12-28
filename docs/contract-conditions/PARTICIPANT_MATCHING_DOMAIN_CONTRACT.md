@@ -76,9 +76,9 @@ MVP value types:
 | DATE | ISO-8601 calendar date | No timezone |
 | DATETIME | ISO-8601 UTC timestamp | Normalize to UTC |
 | ENUM | One declared enum code | Exact code match |
-| SET | Unique collection of one declared scalar element type | Order-independent; duplicate elements invalid |
+| COLLECTION | Unique set of values of the declared scalar type | Cardinality is COLLECTION; order-independent; duplicate elements invalid |
 
-A SET definition must specify its element type. MVP enum sets are supported. Other set element types may be stored only when the same strict type and comparison rules are available; no coercion is permitted.
+The value type remains the scalar element type (BOOLEAN, INTEGER, DECIMAL, STRING, DATE, DATETIME, or ENUM); cardinality determines whether the property contains one scalar or a collection/set of distinct values. ENUM collections are supported. Collection order is never meaningful in MVP; no coercion is permitted.
 
 Numeric values with a unit must carry the unit declared by the property definition. Values with different units are not comparable unless an explicit, versioned conversion rule is introduced. Currency values are never converted using a live exchange rate during Matching. A currency mismatch is a type/unit validation error, not a candidate mismatch.
 
