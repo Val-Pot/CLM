@@ -14,7 +14,7 @@
 - Each entry is either NOT_PROVIDED or DECLARED. DECLARED values are validated against the pinned typed definition: scalar type, enum domain, cardinality, collection uniqueness, canonical decimal/date forms, and units.
 - DIRECT_DECLARATION carries a typed value and no value-supplying source binding.
 - CONTRIBUTION_INPUT carries exact source bindings and a normalized immutable value snapshot equal to those bound values.
-- DECLARATION binds one exact ContributionInputValue. MEASURED_FACT binds one exact CURRENT MeasurementRecord. SUPPORTING_RECORD is provenance only and cannot supply a value.
+- DECLARATION binds one exact ContributionInputValue. MEASURED_FACT binds one exact CURRENT MeasurementRecord and its exact MethodVersion. SUPPORTING_RECORD is provenance only and cannot supply a value.
 - SINGLE properties accept exactly one value-supplying binding. COLLECTION properties accept distinct values as an order-independent set.
 - Every binding is checked against the same Project, ProjectParticipant, and exact property-definition version as its owning snapshot.
 
@@ -36,6 +36,6 @@ No opaque version ID is evidence of ownership or source validity. A future SQLit
 
 ## Tests
 
-The Participant Matching domain test suite covers owner-only publication, confirmed ownership, immutable snapshots, exact ContributionInputValue and CURRENT MeasurementRecord bindings, typed and unit validation, same-participant/project constraints, SINGLE/COLLECTION binding cardinality, set normalization, and supporting-record provenance.
+The Participant Matching domain test suite covers owner-only publication, confirmed ownership, immutable snapshots, exact ContributionInputValue and CURRENT MeasurementRecord bindings, typed and unit validation, exact MethodVersion pinning, same-participant/project constraints, SINGLE/COLLECTION binding cardinality, set normalization, and supporting-record provenance.
 
 SQLite only. No MySQL DDL or migrations. No main changes or merge.
