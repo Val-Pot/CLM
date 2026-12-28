@@ -174,6 +174,8 @@ class PropertyCatalogTests(unittest.TestCase):
         )
         self.assertEqual(published.version_no, 1)
         self.assertEqual(published.published_by_user_id, self.admin)
+        self.assertEqual(published.definition.display_name, "Spoken Languages")
+        self.assertEqual(published.definition.description, "Test catalogue definition for spoken_languages.")
         self.assertEqual(repo.get_version(property_definition_version_id=uid(11)), published)
 
     def test_global_admin_cannot_prepare_and_catalog_author_cannot_publish(self):
