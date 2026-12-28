@@ -176,7 +176,7 @@ Typed direct declarations for one profile version.
 
 Fields: candidate-profile-version ID, project ID, property-definition-version ID, value state, canonical typed value JSON, provenance marker DIRECT_DECLARATION or CONTRIBUTION_INPUT.
 
-Unique `(candidate_profile_version_id, property_definition_version_id)`. NOT_PROVIDED has no value; DECLARED requires a validated value. The table must reference only property definitions visible to the same Project: global definitions or project extensions owned by the version's Project. This ownership check requires a trigger or a normalized catalogue-scope key.
+Unique `(candidate_profile_version_id, property_definition_version_id)`. NOT_PROVIDED has no value and no value-supplying binding; DECLARED requires a validated value snapshot. `provenance=DIRECT_DECLARATION` requires no value-supplying binding; `provenance=CONTRIBUTION_INPUT` requires one or more source bindings whose normalized source values equal the stored snapshot. SUPPORTING_RECORD bindings may accompany either provenance. The table must reference only property definitions visible to the same Project: global definitions or project extensions owned by the version's Project. This ownership check requires a trigger or a normalized catalogue-scope key.
 
 #### `candidate_profile_source_bindings`
 
@@ -204,7 +204,7 @@ Checks and references:
 - Composite FKs to MeasurementRecord must validate both `(project_id, measurement_record_id)` and `(contribution_input_id, measurement_record_id)` so the bound record belongs to the exact bound input and Project.
 - One value-supplying binding at most for SINGLE properties.
 - Multiple value-supplying bindings only for COLLECTION properties.
-- A direct CandidateProfileValue and a value-supplying binding cannot coexist for the same property.
+- A CandidateProfileValue with provenance DIRECT_DECLARATION cannot have a value-supplying binding; provenance CONTRIBUTION_INPUT requires bindings and a matching normalized snapshot.
 - Multiple SUPPORTING_RECORD bindings are allowed.
 - Bindings are immutable after CandidateProfileVersion publication.
 
