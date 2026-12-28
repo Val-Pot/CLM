@@ -218,3 +218,31 @@ The remaining work is one integrated engineering block, not a sequence of new pr
 - run complete SQLite schema, domain, ACL, concurrency, source-invalidation, dispatcher, and end-to-end tests.
 
 No MySQL artifacts, no main changes, and no merge are part of this block. PR #98 remains Draft until the complete block passes.
+
+## 13. Current repository status — 2026-12-28
+
+This section supersedes earlier progress statements in this audit where they describe Matching Session persistence, source invalidation, or the platform HTTP adapter as not yet implemented.
+
+### Implemented in the current PR branch
+
+- SQLite schema contains RoleTemplate/RoleTemplateVersion, ProjectRequirementSet/RequirementVersion/RequirementItem, CandidateProfileVersion/value/source-binding, and MatchingSession/event tables.
+- RoleTemplate, RequirementVersion, and CandidateProfileVersion schema guards enforce draft-first publication, sequential published version numbers, immutable published versions, and the relevant project/owner constraints. These are database contracts; they do not imply that all corresponding application repositories or commands exist.
+- MatchingSession insert validation resolves the requirement, role-template, and candidate-profile version pins against published rows and the same Project. Successor validation retains the exact candidate ProjectParticipant and requires a new CandidateProfileVersion after input/value/measurement changes.
+- MatchingSession lifecycle persistence includes STALE, append-only events with per-session sequence numbers, source invalidation triggers for ContributionInput, ContributionInputValue, MeasurementRecord, Evidence attachments, and current VerificationRecord changes.
+- Source invalidation and event insertion occur in the same SQLite transaction as the source mutation. No-op updates to the relevant mutable source fields do not invalidate sessions.
+- Lifecycle guards now constrain transitions to BLOCKED_EVIDENCE → ACTIVE/CANCELLED and ACTIVE → STALE/COMPLETED/CANCELLED. STALE and terminal sessions cannot be reactivated; successor links and stale-source attribution are immutable. Lifecycle timestamps are canonical UTC values and cannot move backwards.
+- Runtime tests cover version-pin rejection, atomic rollback, source invalidation, evidence attachment changes, verification supersession, successor constraints, append-only event history, event order, fan-out to multiple bound sessions, and lifecycle transition restrictions.
+- The trusted platform identity HTTP client uses the selected HTTPS/mTLS snapshot-read contract. It is a client adapter only; it does not create the external control plane or deployment credentials.
+
+### Still not implemented — do not treat schema presence as application completion
+
+- There is no complete SQLite repository/application path that constructs, resolves, persists, and reads a CandidateProfileVersion from typed PropertyDefinition snapshots and exact source facts. The current test fixture constructs parts of this graph directly and disables foreign-key enforcement for those fixture inserts; this is not an acceptable production persistence path.
+- RoleTemplate/RequirementVersion persistence and publication still need application repositories and command-level validation; their schema triggers are not a substitute.
+- Matching does not yet persist an immutable typed evaluation result/snapshot derived from the pinned RequirementVersion and CandidateProfileVersion plus the exact current Evidence/Verification facts.
+- Exact source binding resolution into typed candidate values, including current VerificationRecord and MeasurementRecord semantics, remains to be wired to the evaluator.
+- Matching commands are not yet composed through the shared CommandDispatcher and canonical ACL resolver. The candidate ACL extension remains unapproved and inert; no Matching grants or routes are enabled.
+- CandidateProfile object-scoped Delegation remains disabled. The external trusted platform control-plane service, authoritative assignment store, bootstrap credential, and mTLS certificates remain deployment-owned dependencies.
+
+### Validation boundary
+
+The current tests establish SQLite schema and targeted persistence contracts. They do not establish full Matching application readiness, dispatcher authorization, concurrent publication/successor behavior under separate connections, or end-to-end matching through MCP. SQLite only; no MySQL DDL/migrations, no changes to main, and no merge.
