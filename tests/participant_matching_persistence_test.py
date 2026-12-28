@@ -521,7 +521,7 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
 
     def test_evaluation_snapshots_are_sequential_immutable_and_bound_to_live_session(self):
         version = uid(80)
-        self.create_profile_version(version, 1)
+        self.create_profile_version(version, 1, "SUPPORTING_RECORD")
         session = uid(81)
         self.create_session(session, version)
         result = '{"properties":[],"eligible":true,"contract_ready":false,"blocking_properties":[],"unresolved_contractual_properties":["rate"],"unresolved_mandatory_properties":[],"contractual_properties":["rate"]}'
