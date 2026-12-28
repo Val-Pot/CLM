@@ -3732,7 +3732,7 @@ CREATE TABLE IF NOT EXISTS matching_session_events (
   project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
   matching_session_id BLOB NOT NULL CHECK(typeof(matching_session_id)='blob' AND length(matching_session_id)=16),
   sequence_no INTEGER NOT NULL CHECK(sequence_no>0),
-  event_type TEXT COLLATE BINARY NOT NULL CHECK(event_type IN ('CREATED','STATUS_CHANGED','SOURCE_INVALIDATED','SUPERSEDED')),
+  event_type TEXT COLLATE BINARY NOT NULL CHECK(event_type IN ('CREATED','STATUS_CHANGED','SOURCE_INVALIDATED','SUPERSEDED','EVALUATED')),
   source_type TEXT COLLATE BINARY CHECK(source_type IS NULL OR source_type IN
     ('CONTRIBUTION_INPUT','CONTRIBUTION_INPUT_VALUE','MEASUREMENT_RECORD','EVIDENCE_ATTACHMENT','VERIFICATION_RECORD')),
   source_id BLOB CHECK(source_id IS NULL OR (typeof(source_id)='blob' AND length(source_id)=16)),
@@ -3753,6 +3753,75 @@ BEGIN SELECT RAISE(ABORT,'Matching Session events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS trg_matching_session_events_no_delete
 BEFORE DELETE ON matching_session_events
 BEGIN SELECT RAISE(ABORT,'Matching Session events are append-only'); END;
+
+CREATE TABLE IF NOT EXISTS matching_session_evaluations (
+  matching_session_evaluation_id BLOB NOT NULL CHECK(typeof(matching_session_evaluation_id)='blob' AND length(matching_session_evaluation_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  matching_session_id BLOB NOT NULL CHECK(typeof(matching_session_id)='blob' AND length(matching_session_id)=16),
+  evaluation_no INTEGER NOT NULL CHECK(evaluation_no>0),
+  result_json TEXT NOT NULL CHECK(
+    json_valid(result_json) AND json_type(result_json)='object'
+    AND json_type(result_json,'$.properties')='array'
+    AND json_type(result_json,'$.eligible') IN ('true','false')
+    AND json_type(result_json,'$.contract_ready') IN ('true','false')
+    AND json_type(result_json,'$.blocking_properties')='array'
+    AND json_type(result_json,'$.unresolved_contractual_properties')='array'
+    AND json_type(result_json,'$.unresolved_mandatory_properties')='array'
+    AND json_type(result_json,'$.contractual_properties')='array'
+  ),
+  evaluated_by_user_id BLOB NOT NULL CHECK(typeof(evaluated_by_user_id)='blob' AND length(evaluated_by_user_id)=16),
+  evaluated_at TEXT NOT NULL CHECK(length(evaluated_at)=27 AND evaluated_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(evaluated_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(evaluated_at,1,19))=substr(evaluated_at,1,19)),
+  PRIMARY KEY(matching_session_evaluation_id),
+  UNIQUE(project_id,matching_session_id,evaluation_no),
+  FOREIGN KEY(project_id,matching_session_id) REFERENCES matching_sessions(project_id,matching_session_id),
+  FOREIGN KEY(evaluated_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_matching_session_evaluations_order
+  ON matching_session_evaluations(project_id,matching_session_id,evaluation_no);
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_evaluations_insert_guard
+BEFORE INSERT ON matching_session_evaluations
+WHEN NOT EXISTS(
+  SELECT 1 FROM matching_sessions s
+   WHERE s.project_id=NEW.project_id
+     AND s.matching_session_id=NEW.matching_session_id
+     AND s.status IN ('BLOCKED_EVIDENCE','ACTIVE')
+     AND NEW.evaluated_at>=s.created_at
+     AND NEW.evaluation_no=(
+       SELECT COALESCE(MAX(e.evaluation_no),0)+1
+         FROM matching_session_evaluations e
+        WHERE e.project_id=NEW.project_id AND e.matching_session_id=NEW.matching_session_id
+     )
+)
+BEGIN
+  SELECT RAISE(ABORT,'evaluation snapshot requires a live session and the next per-session sequence');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_evaluations_no_update
+BEFORE UPDATE ON matching_session_evaluations
+BEGIN SELECT RAISE(ABORT,'Matching Session evaluation snapshots are immutable'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_evaluations_no_delete
+BEFORE DELETE ON matching_session_evaluations
+BEGIN SELECT RAISE(ABORT,'Matching Session evaluation snapshots are append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_evaluation_event
+AFTER INSERT ON matching_session_evaluations
+BEGIN
+  INSERT INTO matching_session_events
+    (matching_session_event_id,project_id,matching_session_id,sequence_no,event_type,details_json,created_at)
+  VALUES(
+    randomblob(16),NEW.project_id,NEW.matching_session_id,
+    (SELECT COALESCE(MAX(sequence_no),0)+1 FROM matching_session_events
+      WHERE project_id=NEW.project_id AND matching_session_id=NEW.matching_session_id),
+    'EVALUATED',
+    json_object('evaluation_id',hex(NEW.matching_session_evaluation_id),
+                'evaluation_no',NEW.evaluation_no,
+                'evaluated_by_user_id',hex(NEW.evaluated_by_user_id)),
+    NEW.evaluated_at
+  );
+END;
 
 CREATE TRIGGER IF NOT EXISTS trg_matching_session_event_created
 AFTER INSERT ON matching_sessions
