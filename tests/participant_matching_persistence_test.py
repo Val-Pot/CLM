@@ -395,10 +395,13 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         self.create_profile_version(version, 1, "SUPPORTING_RECORD")
         session = uid(57)
         self.create_session(session, version)
-        self.db.execute("UPDATE verification_records SET comment=comment WHERE verification_record_id=?",
-                        (uid(55),))
+        # Verification history is immutable: a no-op payload UPDATE is rejected.
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE verification_records SET comment=comment WHERE verification_record_id=?",
+                            (uid(55),))
         self.assertEqual(self.session(session)[0], "ACTIVE")
-        self.db.execute("UPDATE verification_records SET comment='revised' WHERE verification_record_id=?",
+        # The only permitted mutation is closing the current fact as SUPERSEDED.
+        self.db.execute("UPDATE verification_records SET record_status='SUPERSEDED' WHERE verification_record_id=?",
                         (uid(55),))
         self.assertEqual(self.session(session), ("STALE", "VERIFICATION_RECORD", uid(55)))
 
