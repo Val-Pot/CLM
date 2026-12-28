@@ -512,7 +512,7 @@ def _validate_scalar_value(definition: TypedPropertyDefinition, value: object) -
     elif value_type == PropertyValueType.INTEGER:
         valid = type(value) is int
     elif value_type == PropertyValueType.DECIMAL:
-        if isinstance(value, str) and re.fullmatch(r"-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?", value):
+        if isinstance(value, str) and re.fullmatch(r"-?(?:0|[1-9][0-9]*)(?:[.][0-9]+)?", value):
             try:
                 parsed = Decimal(value)
                 valid = parsed.is_finite() and format(parsed.normalize(), "f") == value and value != "-0"
