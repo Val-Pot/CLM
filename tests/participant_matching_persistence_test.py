@@ -221,7 +221,7 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
     def create_evaluation_fixture(
         self, *, value_type="STRING", unit_code=None, candidate_value="A",
         accepted_values=None, evidence_policy="NONE", source_value=None,
-        applicability="APPLICABLE",
+        applicability="APPLICABLE", verification_result=None,
     ):
         property_id, property_version_id = uid(70), uid(71)
         requirement_version_id, requirement_item_id = uid(72), uid(73)
@@ -317,6 +317,14 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
                 WHERE candidate_profile_version_id=?""",
             (self.owner, NOW, candidate_version_id),
         )
+        if verification_result is not None:
+            self.db.execute(
+                """INSERT INTO verification_records
+                   (verification_record_id,contribution_input_id,result,record_status,
+                    verified_by_participant_id,verified_by_user_id,verified_at,comment)
+                   VALUES(?,?,?,'CURRENT',?,?,?,'matching evaluation fixture')""",
+                (uid(78), self.input_id, verification_result, self.participant, self.owner, NOW),
+            )
         self.db.execute(
             """INSERT INTO matching_sessions
                (matching_session_id,project_id,requirements_version_id,candidate_profile_version_id,
@@ -359,6 +367,21 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         self.assertEqual(repository.list_session_evaluations(self.project, session_id), ())
         self.assertEqual([row[1] for row in repository.list_session_events(self.project, session_id)],
                          ["CREATED"])
+
+    def test_typed_evaluation_resolves_exact_input_value_and_current_verification(self):
+        session_id, _ = self.create_evaluation_fixture(
+            value_type="DECIMAL", unit_code="MIN", candidate_value="30",
+            accepted_values=["30"], evidence_policy="VERIFIED_INPUT",
+            source_value="30", verification_result="VERIFIED",
+        )
+        repository = SQLiteMatchingSessionRepository(Uow(self.db))
+        result = repository.evaluate_and_append_snapshot(
+            project_id=self.project, session_id=session_id, evaluation_id=uid(81),
+            evaluated_by_user_id=self.owner, evaluated_at=LATER,
+        )
+        self.assertTrue(result["eligible"])
+        self.assertEqual(result["properties"][0]["status"], "MATCH")
+        self.assertEqual(result["properties"][0]["evidence_state"], "VERIFIED")
 
     def test_not_applicable_requirement_is_recorded_without_becoming_a_match(self):
         session_id, _ = self.create_evaluation_fixture(
