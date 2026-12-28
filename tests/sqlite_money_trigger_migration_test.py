@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from tools.mcp_server.migrate_sqlite_pilot import MIGRATION_VERSION, migrate
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools.mcp_server.migrate_sqlite_pilot import MIGRATION_VERSION, migrate
 
 
 class MoneyTriggerMigrationTests(unittest.TestCase):
