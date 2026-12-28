@@ -89,7 +89,7 @@ class MatchingAggregatePersistenceTests(unittest.TestCase):
         )
         self.uow = Uow(self.db)
         self.catalog = SQLitePropertyDefinitionCatalog(
-            self.uow, platform_permission_resolver=self.platform, project=False,
+            self.uow, platform_permission_resolver=self.platform,
         )
         self.property_definition = TypedPropertyDefinition(
             property_code="language", value_type=PropertyValueType.STRING,
