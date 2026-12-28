@@ -207,7 +207,19 @@ class LifecycleChecks(unittest.TestCase):
         c = self.fixture(Pilot)
         start(c)
         draft(c, c.version, '100.00')
-        draft(c, uid(432), '1200.00')
+        # Recreate the legacy duplicate-draft state directly; the new command
+        # guard correctly prevents creating this state through normal commands.
+        c.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+                raw_agreed_text,parameterized_agreed_text,raw_text_hash,parameterized_text_hash,
+                created_at,created_by_user_id,change_reason)
+               VALUES(?,?,2,'DRAFT','2026-12-20',NULL,?,?,?,?,
+                      '2026-12-20T00:00:00.000000Z',?,'legacy duplicate')""",
+            (uid(432), c.agreement, 'Legacy duplicate draft', 'Legacy duplicate draft',
+             b'\\0' * 32, b'\\0' * 32, c.founder_user),
+        )
+        c.db.commit()
         other = uid(501)
         c.founder(api.AGREEMENT_CREATE, dict(agreement_id=other, agreement_type='SERVICE'))
         self.assertIsNotNone(c.db.execute(
