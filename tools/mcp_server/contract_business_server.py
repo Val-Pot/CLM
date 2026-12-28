@@ -375,6 +375,27 @@ class WorkItemReadDTO(BaseModel):
     accepted_work_count: int = Field(ge=0, le=10000)
 
 
+class AgreementRepaymentPolicyDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    principal: Money
+
+
+class AgreementContributionRuleDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rule_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    contribution_type_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    method_version_id: str | None = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    measurement_required: bool
+    acceptance_required: bool
+    valuation_required: bool
+    shared_result_allocation_required: bool
+    allocation_unit_or_currency: str | None = Field(max_length=64)
+    allocation_value_role: str | None = Field(max_length=64)
+    full_allocation_required: bool
+    rule_parameters: dict[str, Any]
+
+
 class AgreementSummaryDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
     agreement_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
@@ -385,6 +406,8 @@ class AgreementSummaryDTO(BaseModel):
     version_status: str | None = Field(max_length=32)
     valid_from: str | None = Field(max_length=10)
     valid_to: str | None = Field(max_length=10)
+    repayment_policy: AgreementRepaymentPolicyDTO | None
+    contribution_rules: list[AgreementContributionRuleDTO] = Field(max_length=100)
 
 
 class AgreementSummaryResult(BaseModel):
