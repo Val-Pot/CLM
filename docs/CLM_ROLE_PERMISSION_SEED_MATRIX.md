@@ -136,3 +136,16 @@ Reviewer назначается на конкретную WorkLogCorrection, н�
 ### 6.4. Project onboarding permissions
 
 Founder и Project Admin имеют approved AUTO grants на `project.view`, `project.participant.manage` и `project.role.assign`. Project Admin может управлять приглашениями и участниками и назначать только разрешённые нижестоящие роли; он не может назначать Founder или другого Project Admin. Project Manager остаётся operational-only и не получает onboarding полномочий. Решение: `FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21`.
+
+
+## 7. Participant Matching ACL extension — separate candidate package
+
+Participant Matching permissions are maintained separately from the base role seed matrix in [CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md](CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md) and `config/acl/participant-matching-acl-extension.v1.json`.
+
+This extension does not change the base 58-permission catalogue, base role columns, or approved-grant register. All extension grants remain candidate; seed generation and effective authorization are disabled.
+
+The two platform principals `CLM_CATALOG_AUTHOR` and `CLM_ADMIN` are not Project roles, Workspace roles, or Platform Operator. The former prepares global catalogue drafts; the latter publishes. The same User cannot prepare and publish the same version.
+
+CandidateProfile owner permissions are ProjectParticipant-based and therefore are not represented as generic role grants. Candidate-profile delegation is the only proposed transferable Matching permission and is restricted to one ProjectParticipant object. The existing Delegation runtime must be extended and tested before activation.
+
+Run `python tools/acl/validate_participant_matching_acl.py` to validate this candidate extension. Do not add its rows to the base seed until the canonical platform identity and resolver integration is approved and complete.
