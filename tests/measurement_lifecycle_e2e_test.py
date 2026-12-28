@@ -91,4 +91,33 @@ class MeasurementLifecycleE2E(unittest.TestCase):
         with self.assertRaises(CommandError):self.record(supersedes_measurement_record_id=first.measurement_record_id)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM measurement_records").fetchone()[0],1)
         self.assertEqual(self.db.execute("SELECT status FROM measurement_records WHERE measurement_record_id=?",(first.measurement_record_id,)).fetchone()[0],"CURRENT")
+    def test_database_rejects_multiple_current_measurements_and_verifications(self):
+        measurement = self.record()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("""INSERT INTO measurement_records
+                (measurement_record_id,project_id,contribution_input_id,method_version_id,
+                 measured_value,unit,measured_at,recorded_at,status,created_by_user_id)
+                VALUES(?,?,?,?,?,?,?,?,'CURRENT',?)""",
+                (uid(80),self.project,self.input_id,self.method_version_id,
+                 "14.0","ITEM",NOW,NOW,self.actor_id))
+
+        self.db.execute("""INSERT INTO verification_records
+            (verification_record_id,contribution_input_id,result,record_status,
+             verified_by_participant_id,verified_by_user_id,verified_at,comment)
+            VALUES(?,?,'VERIFIED','CURRENT',?,?,?,NULL)""",
+            (uid(81),self.input_id,self.participant_id,self.actor_id,NOW))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("""INSERT INTO verification_records
+                (verification_record_id,contribution_input_id,result,record_status,
+                 verified_by_participant_id,verified_by_user_id,verified_at,comment)
+                VALUES(?,?,'NOT_VERIFIED','CURRENT',?,?,?,NULL)""",
+                (uid(82),self.input_id,self.participant_id,self.actor_id,NOW))
+
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM measurement_records WHERE contribution_input_id=? AND status='CURRENT'",
+            (self.input_id,)).fetchone()[0],1)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM verification_records WHERE contribution_input_id=? AND record_status='CURRENT'",
+            (self.input_id,)).fetchone()[0],1)
+
 if __name__=="__main__":unittest.main(verbosity=2)

@@ -29,20 +29,20 @@ The proposed table design can use these keys without inventing surrogate relatio
 
 - The application model allows a current verification to be superseded by a new immutable record.
 - The SQLite schema protects the payload and allows only CURRENT → SUPERSEDED on the prior row.
-- The schema does not currently have a partial unique index guaranteeing at most one CURRENT verification per ContributionInput.
+- The schema now has a partial unique index guaranteeing at most one CURRENT verification per ContributionInput.
 - The read-side method `get_current_verification_result(project_id, input_id)` now reads all matching CURRENT rows and fails closed with `INTEGRITY_ERROR` if more than one exists. It does not silently select an arbitrary row.
 - Matching must preserve the exact current VerificationRecord ID and result in its immutable evaluation snapshot.
 
-**DDL requirement:** add a partial unique index on `verification_records(contribution_input_id) WHERE record_status='CURRENT'`, after checking existing data for violations. Keep the read-side fail-closed guard as defense in depth.
+**Implemented:** `ux_verification_records_one_current_per_input` enforces the invariant in SQLite. The read-side fail-closed guard remains defense in depth. Before applying this schema change to any already-populated pilot database, run the duplicate-current preflight query documented below; this repository does not contain that database.
 
 ### 2.2 MeasurementRecord
 
 - The command lifecycle creates one CURRENT record and rejects a second current record.
 - Corrections append a new record with an explicit supersession link and move the prior record to SUPERSEDED atomically.
-- The inspected SQLite table has project/input composite keys and a unique supersession successor constraint, but no database partial unique index for one CURRENT record per input and no dedicated payload-immutability trigger.
+- The inspected SQLite table has project/input composite keys and a unique supersession successor constraint. A partial unique index now enforces one CURRENT record per input. A dedicated payload-immutability trigger is still absent.
 - The Matching binding must point to one exact MeasurementRecord and exact MethodVersion; a later supersession makes sessions using the old binding stale.
 
-**DDL requirement:** add a partial unique index on `measurement_records(contribution_input_id) WHERE status='CURRENT'` after a data audit. Evaluate immutable-payload/status triggers against the existing command lifecycle before adding them.
+**Implemented:** `ux_measurement_records_one_current_per_input` enforces one CURRENT record per input. A dedicated payload-immutability trigger remains a separate review item. Before applying this schema change to any already-populated pilot database, run the duplicate-current preflight query documented below.
 
 ### 2.3 ContributionInput and ContributionInputValue
 
@@ -57,6 +57,22 @@ For Matching, any future mutation path that changes a bound input or input value
 - Evidence attachment changes and VerificationRecord current/superseded transitions can change a Matching evidence predicate.
 - The stale-session mechanism must be connected to the actual source mutation transactions or to a durable, idempotent event consumer. A best-effort post-commit callback is insufficient.
 - The snapshot must store the exact Evidence IDs observed and exact current VerificationRecord ID/result. The current model cannot claim file-specific verification.
+
+### 2.5 Existing-database preflight before schema rollout
+
+The canonical schema now declares both partial unique indexes. Before applying equivalent DDL to an already-populated SQLite database, execute and resolve both queries:
+
+```sql
+SELECT contribution_input_id, COUNT(*) AS current_count
+FROM verification_records WHERE record_status='CURRENT'
+GROUP BY contribution_input_id HAVING COUNT(*) > 1;
+
+SELECT contribution_input_id, COUNT(*) AS current_count
+FROM measurement_records WHERE status='CURRENT'
+GROUP BY contribution_input_id HAVING COUNT(*) > 1;
+```
+
+Both must return zero rows. Do not silently choose a current record or delete history to make the index creation succeed.
 
 ## 3. MatchingSession schema gap
 
@@ -98,7 +114,7 @@ The candidate extension is structurally validated but inert. Until platform iden
 
 These are technical/product clarifications, not permission to create DDL:
 
-- `project_requirement_sets` is currently proposed as unique per Project and RoleTemplate. PM-D01–PM-D15 do not decide whether a Project may maintain multiple independent selection tracks for the same RoleTemplate. The unique constraint must not be finalized until that use case is resolved.
+- `project_requirement_sets` is confirmed to be unique per Project and RoleTemplate for the MVP. One project has one current requirement-set lineage for each stable RoleTemplate; later independent selection tracks require an explicit product extension.
 - Global RoleTemplateVersion can reference only global PropertyDefinitionVersions. This follows from the global/reusable template boundary; project extensions belong only in a Project's RequirementVersion.
 - Project PropertyDefinition publication is proposed as Founder/authorized-delegate controlled; global PropertyDefinition publication is proposed as catalogue-author prepared / global CLM Admin published. PM-D11 explicitly fixes the three version types but does not separately approve PropertyDefinition publication authority. Keep these property-catalogue authorities marked as proposed until separately confirmed.
 - Typed JSON needs a stable schema version and canonical serialization. Decimal values must use one canonical decimal string representation; binary floats and exponent notation are rejected.
@@ -122,7 +138,7 @@ This is a pure-domain policy layer. Typed evaluation and stale/successor transit
 
 1. Finish and pass the typed-domain tests; keep this layer persistence-agnostic.
 2. Integrate the candidate ACL extension with trusted platform identity provisioning, the canonical resolver, Project Manager precedence, and narrowly scoped CandidateProfile Delegation.
-3. Resolve the RequirementSet multiplicity assumption.
+3. RequirementSet multiplicity is resolved for MVP: one RequirementSet per Project + RoleTemplate.
 4. Complete a schema patch with all composite keys, partial unique indexes, immutability constraints, STALE/supersession, snapshots, and append-only events.
 5. Add full canonical-schema tests, including cross-project and cross-participant rejection, duplicate CURRENT records, concurrent version allocation, one-successor semantics, and stale/completion races.
 6. Implement source-binding and evidence read resolution in read-only repositories.

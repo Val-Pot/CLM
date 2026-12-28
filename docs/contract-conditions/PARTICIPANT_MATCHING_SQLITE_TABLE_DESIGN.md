@@ -5,6 +5,8 @@
 **Canonical schema inspected:** `db/sqlite/schema.sql` on `implementation/participant-matching-session`  
 **Database target:** SQLite only
 
+**MVP decision:** one `project_requirement_sets` row per `(project_id, role_template_id)`.
+
 This document maps the approved domain contract to a proposed relational design. It is not DDL and does not authorize schema changes. Table and column names are proposed; existing repository conventions and exact key shapes must be checked before implementation.
 
 ## 1. Existing schema facts that constrain the design
@@ -106,7 +108,7 @@ Only the global CLM Admin publishes a RoleTemplateVersion. The catalogue author 
 
 One project selection context for one stable RoleTemplate.
 
-Fields: ID, project ID, role-template ID, status, created-by/at. Unique `(project_id, role_template_id)` unless a later product decision explicitly permits multiple independent requirement sets for the same template in one Project.
+Fields: ID, project ID, role-template ID, status, created-by/at. Unique `(project_id, role_template_id)`. MVP decision confirmed: exactly one RequirementSet per Project + stable RoleTemplate. Independent tracks are out of scope and require a later explicit product extension.
 
 #### `requirement_versions`
 

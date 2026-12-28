@@ -1917,6 +1917,11 @@ CREATE INDEX IF NOT EXISTS ix_work_log_revisions_changed_by_user_id_changed_at O
 CREATE INDEX IF NOT EXISTS ix_work_log_measurements_measurement_record_id_work_log_id ON work_log_measurements (measurement_record_id, work_log_id);
 CREATE INDEX IF NOT EXISTS ix_work_log_corrections_downstream_review_status_corrected_at ON work_log_corrections (downstream_review_status, corrected_at);
 CREATE INDEX IF NOT EXISTS ix_work_log_correction_review_items_work_log_correction_id_stage_code_decision ON work_log_correction_review_items (work_log_correction_id, stage_code, decision);
+-- At most one current fact may exist for an input; history remains append-only.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_verification_records_one_current_per_input
+  ON verification_records (contribution_input_id) WHERE record_status='CURRENT';
+CREATE UNIQUE INDEX IF NOT EXISTS ux_measurement_records_one_current_per_input
+  ON measurement_records (contribution_input_id) WHERE status='CURRENT';
 CREATE INDEX IF NOT EXISTS ix_verification_records_contribution_input_id_verified_at ON verification_records (contribution_input_id, verified_at);
 CREATE INDEX IF NOT EXISTS ix_verification_records_verified_by_participant_id_verified_at ON verification_records (verified_by_participant_id, verified_at);
 CREATE INDEX IF NOT EXISTS ix_contributions_project_id_project_participant_id_recognized_at ON contributions (project_id, project_participant_id, recognized_at);
