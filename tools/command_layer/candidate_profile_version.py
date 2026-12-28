@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from enum import Enum
 import json
 import re
+from datetime import datetime
 
 from .candidate_profile import (
     CandidateProfile,
@@ -54,6 +55,10 @@ def _timestamp(value: str, field: str) -> str:
         r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z", value
     ):
         raise CommandError("INVALID_REQUEST", f"{field} must be a canonical UTC timestamp")
+    try:
+        datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ")
+    except ValueError as exc:
+        raise CommandError("INVALID_REQUEST", f"{field} is not a valid UTC timestamp") from exc
     return value
 
 
