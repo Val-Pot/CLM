@@ -3990,7 +3990,7 @@ BEGIN
   UPDATE matching_sessions
      SET status='STALE',stale_source_type='VERIFICATION_RECORD',
          stale_source_id=NEW.verification_record_id,
-         updated_at=NEW.verified_at
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
    WHERE status='ACTIVE'
      AND EXISTS(
        SELECT 1 FROM contribution_inputs i
