@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "db" / "sqlite" / "schema.sql"
-EXPECTED_TABLE_COUNT = 101
+EXPECTED_TABLE_COUNT = 117  # includes Matching versioned aggregates, candidate snapshots and session events
 
 APPEND_ONLY_TABLES = {
     "compensation_scope_terms",
@@ -29,6 +29,8 @@ APPEND_ONLY_TABLES = {
     "project_participation_type_membership_events",
     "labor_accrual_sources",
     "settlement_cancellations",
+    "matching_session_events",
+    "matching_session_evaluations",
 }
 
 
@@ -55,6 +57,13 @@ class SQLiteCoreIntegrityAuditTests(unittest.TestCase):
         self.assertIn("projects", self.tables)
         self.assertIn("project_participants", self.tables)
         self.assertIn("compensation_scope_participant_shares", self.tables)
+        self.assertIn("property_definitions", self.tables)
+        self.assertIn("property_definition_versions", self.tables)
+        for table in ("role_templates", "role_template_versions", "role_template_version_properties",
+                      "project_requirement_sets", "requirement_versions", "requirement_items",
+                      "candidate_profile_versions", "candidate_profile_values", "candidate_profile_source_bindings",
+                      "matching_session_events", "matching_session_evaluations"):
+            self.assertIn(table, self.tables, table)
 
     def test_sqlite_integrity_and_foreign_key_checks_are_clean(self):
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
@@ -113,6 +122,70 @@ class SQLiteCoreIntegrityAuditTests(unittest.TestCase):
             if not update_guard or not delete_guard:
                 missing.append((table, update_guard, delete_guard))
         self.assertEqual(missing, [])
+
+    def test_matching_version_pins_and_source_invalidation_are_database_enforced(self):
+        sql = {
+            name: (statement or "").upper()
+            for name, statement in self.db.execute(
+                "SELECT name,sql FROM sqlite_master WHERE type='trigger'"
+            )
+        }
+        required = {
+            "trg_matching_session_validate_version_pins",
+            "trg_matching_session_validate_successor",
+            "trg_matching_session_event_created",
+            "trg_matching_session_event_status",
+            "trg_matching_session_evaluation_event",
+            "trg_matching_session_evaluations_insert_guard",
+            "trg_matching_session_evaluations_no_update",
+            "trg_matching_session_evaluations_no_delete",
+            "trg_matching_session_transition_guard",
+            "trg_matching_session_successor_link_immutable",
+            "trg_matching_session_stale_origin_immutable",
+            "trg_matching_session_updated_at_monotonic",
+            "trg_matching_stale_on_input_update",
+            "trg_matching_stale_on_input_delete",
+            "trg_matching_stale_on_input_value_update",
+            "trg_matching_stale_on_input_value_delete",
+            "trg_matching_stale_on_measurement_update",
+            "trg_matching_stale_on_measurement_delete",
+            "trg_matching_stale_on_input_evidence_insert",
+            "trg_matching_stale_on_input_evidence_delete",
+            "trg_matching_stale_on_measurement_evidence_insert",
+            "trg_matching_stale_on_measurement_evidence_delete",
+            "trg_matching_stale_on_verification_insert",
+            "trg_matching_stale_on_verification_update",
+            "trg_matching_stale_on_verification_delete",
+        }
+        self.assertTrue(required <= set(sql), sorted(required - set(sql)))
+        self.assertIn("STATUS='PUBLISHED'", sql["trg_matching_session_validate_version_pins"])
+        self.assertIn("PROJECT_PARTICIPANT_ID", sql["trg_matching_session_validate_successor"])
+        self.assertIn("RECORD_STATUS='CURRENT'", sql["trg_matching_stale_on_verification_insert"])
+        self.assertIn("OLD.DESCRIPTION IS NOT NEW.DESCRIPTION", sql["trg_matching_stale_on_input_update"])
+        self.assertIn("OLD.VALUE IS NOT NEW.VALUE", sql["trg_matching_stale_on_input_value_update"])
+        self.assertIn("OLD.MEASURED_VALUE IS NOT NEW.MEASURED_VALUE", sql["trg_matching_stale_on_measurement_update"])
+        self.assertIn("OLD.RESULT IS NOT NEW.RESULT", sql["trg_matching_stale_on_verification_update"])
+        session_sql = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='matching_sessions'"
+        ).fetchone()[0].upper()
+        self.assertIn("'STALE'", session_sql)
+        self.assertIn("UPDATED_AT>=CREATED_AT", session_sql)
+        event_sql = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='matching_session_events'"
+        ).fetchone()[0].upper()
+        self.assertIn("SEQUENCE_NO", event_sql)
+        self.assertIn("UNIQUE(PROJECT_ID,MATCHING_SESSION_ID,SEQUENCE_NO)", event_sql)
+        evaluation_sql = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='matching_session_evaluations'"
+        ).fetchone()[0].upper()
+        self.assertIn("UNIQUE(PROJECT_ID,MATCHING_SESSION_ID,EVALUATION_NO)", evaluation_sql)
+        self.assertIn("JSON_TYPE(RESULT_JSON,'$.PROPERTIES')='ARRAY'", evaluation_sql)
+        self.assertIn("NEW.STATUS IN ('ACTIVE','CANCELLED')", sql["trg_matching_session_transition_guard"])
+        self.assertIn("OLD.STATUS='STALE'", sql["trg_matching_session_stale_origin_immutable"])
+        successor_index = self.db.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND name='ux_matching_session_one_successor'"
+        ).fetchone()
+        self.assertIsNotNone(successor_index)
 
     def test_schema_has_no_unexpected_foreign_key_enforcement_mode(self):
         self.assertEqual(self.db.execute("PRAGMA foreign_keys").fetchone()[0], 1)

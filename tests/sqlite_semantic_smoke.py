@@ -958,6 +958,8 @@ verify_sql = """INSERT INTO verification_records
 VALUES(?,?,?,?,?,?,?,?,?)"""
 v_a,v_b=bytes([235])*16,bytes([236])*16
 fk_must_accept("Verification root",verify_sql,(v_a,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-01T00:00:00.000000Z",None,None))
+# Supersede the root before inserting its successor: only one CURRENT row may exist.
+fk_db.execute("UPDATE verification_records SET record_status='SUPERSEDED' WHERE verification_record_id=?",(v_a,))
 fk_must_accept("Verification same-Input successor",verify_sql,(v_b,fk_input,"NOT_VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-02T00:00:00.000000Z",None,v_a))
 fk_must_reject("Verification cross-Input predecessor",verify_sql,(bytes([237])*16,fk_input_2,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,v_a))
 fk_must_reject("Verification predecessor branch",verify_sql,(bytes([238])*16,fk_input,"VERIFIED","CURRENT",fk_participant,fk_user,"2026-01-03T00:00:00.000000Z",None,v_a))
@@ -995,7 +997,7 @@ WHERE p.project_id<>i.project_id
 assert_guard_clean("VerificationRecord reviewer identity and Project scope",verification_guard_sql)
 assert_guard_clean("Acceptance actor identity, Project scope and no self-acceptance",acceptance_guard_sql)
 fk_must_accept("VerificationRecord mismatched actor user passes physical FKs",
-               verify_sql,(bytes([249])*16,fk_input,"VERIFIED","CURRENT",participant2,fk_user,
+               verify_sql,(bytes([249])*16,fk_input,"VERIFIED","SUPERSEDED",participant2,fk_user,
                            "2026-01-03T00:00:00.000000Z",None,None))
 assert_guard_flags("VerificationRecord command guard detects actor/user mismatch",
                    verification_guard_sql)
@@ -2380,7 +2382,7 @@ def actor_assert_flags(label,kind):
 actor_assert_clean("Verification and Acceptance external actor identity")
 # The actor's User must be the User bound to the supplied ProjectParticipant.
 actor_exec("Verification mismatched participant/user identity passes independent FKs",
-           actor_verify_sql,(bytes([100])*16,actor_input,"VERIFIED","CURRENT",
+           actor_verify_sql,(bytes([100])*16,actor_input,"VERIFIED","SUPERSEDED",
                              actor_part_b,actor_user_a,actor_time,None,None))
 actor_assert_flags("Verification rejects mismatched participant/user", "VERIFICATION")
 actor_db.execute("DELETE FROM verification_records WHERE verification_record_id=?",(bytes([100])*16,))

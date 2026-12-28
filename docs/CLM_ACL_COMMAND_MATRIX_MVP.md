@@ -832,3 +832,16 @@ Close recomputes the affected set under current reads, requires one decision for
 ### 2.53.8. Correction-only Allocation remediation
 
 The affected AllocationLine snapshot is created at WorkLogCorrection review-open using system-authored `work_log_correction.allocation_source.discovered` AuditEvents, one per effective CONFIRMED line. Reviewer decision events are separate. Normal allocation mutations against ContributionInputs held by an active correction review are denied. The only exception is a PD-12 remediation command carrying that correction_id and backed by an existing `impact_detected` decision for a discovered line; it may supersede/withdraw the affected Allocation and create a replacement version. It uses the Project anchor and existing PT-03 InputValue locks and emits its own audit event. Replacement lines do not enter the original snapshot. Close checks the immutable snapshot rather than current allocation membership.
+
+
+## 4.2. Participant Matching command matrix
+
+Participant Matching has its own candidate ACL matrix: [CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md](CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md). It is intentionally separate from the base command inventory until the platform-principal and Delegation integration is complete.
+
+The extension uses:
+- ProjectParticipant ownership for own CandidateProfile operations;
+- Founder baseline and explicit Project Manager grants for Project-owned requirements and Matching Sessions;
+- explicit Reviewer read-only grants for candidate/session/source review;
+- separate `CLM_CATALOG_AUTHOR` and `CLM_ADMIN` platform principals for global catalogue draft and publication respectively.
+
+All permissions remain candidate-only. No base permission is repurposed, no Platform Operator business grant is introduced, and no command is authorized until the extension is promoted and integrated with the canonical resolver.

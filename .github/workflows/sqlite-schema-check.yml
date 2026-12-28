@@ -6,7 +6,7 @@ name: SQLite schema validation
 
 on:
   push:
-    branches: [main, physical/mysql-design, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource, implementation/labor-compensation-mcp-e2e]
+    branches: [main, physical/mysql-design, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource, implementation/labor-compensation-mcp-e2e, implementation/participant-matching-session]
     paths:
       - 'db/sqlite/schema.sql'
       - 'tests/sqlite_semantic_smoke.py'
@@ -81,6 +81,8 @@ on:
   pull_request:
     paths:
       - 'tests/sqlite_core_integrity_audit.py'
+      - 'tests/sqlite_review_closure_relational_smoke.py'
+      - 'tests/sqlite_review_closure_relational_smoke.py'
       - 'docs/SQLITE_CORE_INTEGRITY_AUDIT.md'
       - 'db/sqlite/schema.sql'
       - 'tools/command_layer/**'
@@ -133,8 +135,8 @@ jobs:
               SELECT name FROM sqlite_master
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
           """).fetchall()
-          if len(tables) != 101:
-              raise SystemExit(f"Expected 101 tables, got {len(tables)}")
+          if len(tables) != 117:
+              raise SystemExit(f"Expected 117 tables, got {len(tables)}")
           integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
           if integrity != "ok":
               raise SystemExit(f"integrity_check failed: {integrity}")
@@ -153,7 +155,7 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.mcp.test_server_pilot_tenancy tests.mcp.test_local_pilot_runtime -v
 
   full-regression:
-    if: (github.event_name == 'workflow_dispatch' && inputs.run_full_sqlite_regression) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_full_sqlite_regression) || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/implementation/participant-matching-session'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -179,7 +181,7 @@ jobs:
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
               ORDER BY name
           """).fetchall()
-          expected = 101  # includes self-service registration ledger and Project join-request workflow
+          expected = 117  # includes Matching versioned aggregates, candidate snapshots and session events
           actual = len(tables)
           if actual != expected:
               raise SystemExit(f"Expected {expected} tables, got {actual}")

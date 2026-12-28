@@ -8,6 +8,7 @@ on:
       - implementation/labor-compensation-lifecycle
       - implementation/labor-compensation-scopes-multisource
       - implementation/labor-compensation-mcp-e2e
+      - implementation/participant-matching-session
   pull_request:
     branches:
       - physical/mysql-design

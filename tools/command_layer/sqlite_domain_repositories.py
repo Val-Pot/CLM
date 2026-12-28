@@ -584,6 +584,483 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
         ))
 
 
+class SQLiteMatchingSessionRepository(_WriteBase):
+    """SQLite persistence for version-pinned Matching Session lifecycle state."""
+
+    def create_session(self, record: Mapping[str, Any]) -> None:
+        self._write(
+            """INSERT INTO matching_sessions
+               (matching_session_id,project_id,requirements_version_id,
+                candidate_profile_version_id,role_template_version_id,status,
+                blocked_evidence_properties_json,contractual_decisions_json,
+                created_by_user_id,created_at,updated_at,completed_at,cancelled_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (record["session_id"], record["project_id"], record["requirements_version_id"],
+             record["candidate_profile_version_id"], record["role_template_version_id"],
+             record["status"], json.dumps(record.get("blocked_evidence_properties", ()),
+                                          separators=(",", ":"), ensure_ascii=False),
+             json.dumps(record.get("contractual_decisions", {}), sort_keys=True,
+                        separators=(",", ":"), ensure_ascii=False),
+             record["created_by_user_id"], record["created_at"], record["updated_at"],
+             record.get("completed_at"), record.get("cancelled_at")),
+        )
+
+    def create_successor_session(self, record: Mapping[str, Any]) -> None:
+        """Create one linked successor; SQLite enforces predecessor and owner scope."""
+        if record.get("supersedes_session_id") is None:
+            raise CommandError("INVALID_REQUEST", "supersedes_session_id is required")
+        self._write(
+            """INSERT INTO matching_sessions
+               (matching_session_id,project_id,requirements_version_id,
+                candidate_profile_version_id,role_template_version_id,status,
+                blocked_evidence_properties_json,contractual_decisions_json,
+                created_by_user_id,created_at,updated_at,completed_at,cancelled_at,
+                supersedes_session_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (record["session_id"], record["project_id"], record["requirements_version_id"],
+             record["candidate_profile_version_id"], record["role_template_version_id"],
+             record["status"], json.dumps(record.get("blocked_evidence_properties", ()),
+                                          separators=(",", ":"), ensure_ascii=False),
+             json.dumps(record.get("contractual_decisions", {}), sort_keys=True,
+                        separators=(",", ":"), ensure_ascii=False),
+             record["created_by_user_id"], record["created_at"], record["updated_at"],
+             record.get("completed_at"), record.get("cancelled_at"),
+             record["supersedes_session_id"]),
+        )
+
+    def mark_session_stale(
+        self, *, project_id: bytes, session_id: bytes,
+        source_type: str, source_id: bytes, updated_at: str,
+    ) -> bool:
+        """Optimistically mark an active session stale and append its event atomically."""
+        allowed = {
+            "CONTRIBUTION_INPUT", "CONTRIBUTION_INPUT_VALUE", "MEASUREMENT_RECORD",
+            "EVIDENCE_ATTACHMENT", "VERIFICATION_RECORD",
+        }
+        if source_type not in allowed or not isinstance(source_id, bytes) or len(source_id) != 16:
+            raise CommandError("INVALID_REQUEST", "a supported exact Matching source reference is required")
+        cursor = self._write(
+            """UPDATE matching_sessions
+                  SET status='STALE',stale_source_type=?,stale_source_id=?,updated_at=?
+                WHERE project_id=? AND matching_session_id=? AND status='ACTIVE'""",
+            (source_type, source_id, updated_at, project_id, session_id),
+        )
+        return cursor.rowcount == 1
+
+    def list_session_events(self, project_id: bytes, session_id: bytes):
+        return tuple(self._all(
+            """SELECT matching_session_event_id,event_type,source_type,source_id,details_json,created_at
+                 FROM matching_session_events
+                WHERE project_id=? AND matching_session_id=?
+                ORDER BY sequence_no""",
+            (project_id, session_id),
+        ))
+
+    def evaluate_and_append_snapshot(
+        self, *, project_id: bytes, session_id: bytes, evaluation_id: bytes,
+        evaluated_by_user_id: bytes, evaluated_at: str,
+    ) -> Mapping[str, Any]:
+        """Resolve pinned SQLite facts, run the typed evaluator, and append one immutable snapshot.
+
+        This is a repository operation, not an authorization boundary. It must only
+        be called from a future CommandDispatcher handler after the canonical ACL
+        resolver has authorized the actor and candidate/source visibility.
+        """
+        from .participant_matching import (
+            ComparisonOperator, EvidencePolicy, EvidenceState, PropertyCardinality,
+            PropertyMatch, PropertyMatchStatus, PropertyValueType, RequirementLevel,
+            TypedCandidateProperty, TypedPropertyDefinition, TypedPropertyRequirement,
+            ValueState, evaluate_typed_property,
+        )
+
+        identifiers = (project_id, session_id, evaluation_id, evaluated_by_user_id)
+        if any(not isinstance(value, bytes) or len(value) != 16 for value in identifiers):
+            raise CommandError("INVALID_REQUEST", "Matching evaluation identifiers must be 16-byte IDs")
+        session = self._one(
+            """SELECT s.status,s.requirements_version_id,s.candidate_profile_version_id,
+                      s.role_template_version_id,s.created_at,rv.role_template_version_id,
+                      cpv.project_participant_id
+                 FROM matching_sessions s
+                 JOIN requirement_versions rv
+                   ON rv.project_id=s.project_id
+                  AND rv.requirement_version_id=s.requirements_version_id
+                  AND rv.status='PUBLISHED'
+                 JOIN candidate_profile_versions cpv
+                   ON cpv.project_id=s.project_id
+                  AND cpv.candidate_profile_version_id=s.candidate_profile_version_id
+                  AND cpv.status='PUBLISHED'
+                WHERE s.project_id=? AND s.matching_session_id=?""",
+            (project_id, session_id),
+        )
+        if session is None:
+            raise CommandError("NOT_FOUND", "Matching Session or its published version pins were not found")
+        if session[0] not in {"BLOCKED_EVIDENCE", "ACTIVE"}:
+            raise CommandError("STATE_CONFLICT", "only a live Matching Session can be evaluated")
+        if session[3] != session[5]:
+            raise CommandError("DOMAIN_INVARIANT", "Matching Session role pin differs from its RequirementVersion")
+        actor = self._one(
+            "SELECT status FROM users WHERE user_id=?",
+            (evaluated_by_user_id,),
+        )
+        if actor is None or actor[0] != "ACTIVE":
+            raise CommandError("FORBIDDEN", "an active registered User is required to record an evaluation")
+
+        rows = self._all(
+            """SELECT ri.property_definition_version_id,ri.requirement_level,
+                      ri.comparison_operator,ri.accepted_value_json,ri.evidence_policy,
+                      ri.negotiable,ri.applicability_state,
+                      pd.property_code,pv.value_type,pv.cardinality,pv.unit_code,
+                      pv.enum_values_json,pv.allow_empty_collection,
+                      pv.candidate_declaration_allowed,pv.input_value_allowed,
+                      pv.display_name,pv.description,pv.semantic_meaning,
+                      cv.value_state,cv.value_json,cv.provenance
+                 FROM requirement_items ri
+                 JOIN property_definition_versions pv
+                   ON pv.property_definition_version_id=ri.property_definition_version_id
+                  AND pv.status='PUBLISHED'
+                 JOIN property_definitions pd
+                   ON pd.property_definition_id=pv.property_definition_id
+                 LEFT JOIN candidate_profile_values cv
+                   ON cv.project_id=ri.project_id
+                  AND cv.candidate_profile_version_id=?
+                  AND cv.property_definition_version_id=ri.property_definition_version_id
+                WHERE ri.project_id=? AND ri.requirement_version_id=?
+                ORDER BY pd.property_code""",
+            (session[2], project_id, session[1]),
+        )
+
+        def source_scalar(raw: str, value_type: str):
+            if value_type == "INTEGER":
+                try:
+                    parsed = int(raw)
+                except (TypeError, ValueError) as exc:
+                    raise CommandError("DOMAIN_INVARIANT", "bound source is not a canonical INTEGER") from exc
+                if str(parsed) != raw:
+                    raise CommandError("DOMAIN_INVARIANT", "bound INTEGER source is not canonical")
+                return parsed
+            return raw
+
+        def json_value(value):
+            if isinstance(value, tuple):
+                return [json_value(item) for item in value]
+            if isinstance(value, list):
+                return [json_value(item) for item in value]
+            return value
+
+        matches = []
+        for row in rows:
+            (definition_id, level, operator, accepted_json, evidence_policy,
+             negotiable, applicability, property_code, value_type, cardinality,
+             unit_code, enum_json, allow_empty, declaration_allowed, input_allowed,
+             display_name, description, semantic_meaning, value_state, value_json,
+             provenance) = row
+            try:
+                definition = TypedPropertyDefinition(
+                    property_code=property_code,
+                    value_type=PropertyValueType(value_type),
+                    cardinality=PropertyCardinality(cardinality),
+                    unit_code=unit_code,
+                    enum_values=frozenset(json.loads(enum_json)),
+                    allow_empty_collection=bool(allow_empty),
+                    candidate_declaration_allowed=bool(declaration_allowed),
+                    input_value_allowed=bool(input_allowed),
+                    display_name=display_name, description=description,
+                    semantic_meaning=semantic_meaning,
+                )
+                level_value = RequirementLevel(level)
+                operator_value = ComparisonOperator(operator)
+                evidence_value = EvidencePolicy(evidence_policy)
+                accepted = json.loads(accepted_json)
+                accepted_values = tuple(accepted) if isinstance(accepted, list) else (accepted,)
+                requirement = TypedPropertyRequirement(
+                    definition=definition, level=level_value,
+                    operator=operator_value, accepted_values=accepted_values,
+                    evidence_policy=evidence_value, negotiable=bool(negotiable),
+                )
+            except (TypeError, ValueError, KeyError) as exc:
+                raise CommandError("DOMAIN_INVARIANT", f"published RequirementItem {property_code} is invalid") from exc
+
+            if applicability == "NOT_APPLICABLE":
+                matches.append(PropertyMatch(
+                    property_code, level_value, PropertyMatchStatus.NOT_APPLICABLE,
+                    None, EvidenceState.NOT_REQUIRED, "The published RequirementItem is not applicable.",
+                ))
+                continue
+            if applicability != "APPLICABLE":
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    f"unsupported RequirementItem applicability state: {applicability}",
+                )
+
+            candidate_value = None
+            candidate_state = ValueState.NOT_PROVIDED
+            if value_state is not None:
+                candidate_state = ValueState(value_state)
+                if value_json is not None:
+                    candidate_value = json.loads(value_json)
+                    if cardinality == "COLLECTION":
+                        if not isinstance(candidate_value, list):
+                            raise CommandError("DOMAIN_INVARIANT", "stored COLLECTION snapshot must be a JSON array")
+                        candidate_value = tuple(candidate_value)
+
+            bindings = self._all(
+                """SELECT b.source_role,b.contribution_input_id,b.contribution_input_value_id,
+                          b.measurement_record_id,b.method_version_id
+                     FROM candidate_profile_source_bindings b
+                    WHERE b.project_id=? AND b.candidate_profile_version_id=?
+                      AND b.property_definition_version_id=?
+                    ORDER BY b.candidate_profile_source_binding_id""",
+                (project_id, session[2], definition_id),
+            )
+            input_ids = set()
+            supporting_input_ids = set()
+            measurements_by_input = {}
+            source_values = []
+            for binding in bindings:
+                source_role, input_id, input_value_id, measurement_id, method_id = binding
+                input_row = self._one(
+                    """SELECT project_id,project_participant_id
+                         FROM contribution_inputs
+                        WHERE project_id=? AND contribution_input_id=?""",
+                    (project_id, input_id),
+                )
+                if input_row is None or input_row[1] != session[6]:
+                    raise CommandError("DOMAIN_INVARIANT", "bound ContributionInput is outside the candidate ProjectParticipant")
+                input_ids.add(input_id)
+                if source_role == "DECLARATION":
+                    if not input_allowed:
+                        raise CommandError("DOMAIN_INVARIANT", "pinned property does not permit input-value bindings")
+                    source = self._one(
+                        """SELECT v.value,COALESCE(v.unit,v.currency_code)
+                             FROM contribution_input_values v
+                             JOIN contribution_inputs i ON i.contribution_input_id=v.contribution_input_id
+                            WHERE i.project_id=? AND i.project_participant_id=?
+                              AND v.contribution_input_id=? AND v.contribution_input_value_id=?""",
+                        (project_id, session[6], input_id, input_value_id),
+                    )
+                    if source is None:
+                        raise CommandError("DOMAIN_INVARIANT", "exact bound ContributionInputValue is missing")
+                    if source[1] != unit_code:
+                        raise CommandError("DOMAIN_INVARIANT", "bound ContributionInputValue unit differs from the pinned property")
+                    source_values.append(source_scalar(source[0], value_type))
+                elif source_role == "MEASURED_FACT":
+                    if not input_allowed:
+                        raise CommandError("DOMAIN_INVARIANT", "pinned property does not permit measured input values")
+                    source = self._one(
+                        """SELECT measured_value,unit,status,method_version_id
+                             FROM measurement_records
+                            WHERE project_id=? AND contribution_input_id=?
+                              AND measurement_record_id=?""",
+                        (project_id, input_id, measurement_id),
+                    )
+                    if source is None or source[2] != "CURRENT" or source[3] != method_id:
+                        raise CommandError("DOMAIN_INVARIANT", "exact bound MeasurementRecord is not CURRENT")
+                    if source[1] != unit_code:
+                        raise CommandError("DOMAIN_INVARIANT", "bound MeasurementRecord unit differs from the pinned property")
+                    measured_ids.add(measurement_id)
+                    measurements_by_input.setdefault(input_id, set()).add(measurement_id)
+                    source_values.append(source_scalar(source[0], value_type))
+                elif source_role == "SUPPORTING_RECORD":
+                    supporting_input_ids.add(input_id)
+                else:
+                    raise CommandError("DOMAIN_INVARIANT", "unknown CandidateProfile source role")
+
+            if candidate_state == ValueState.DECLARED and provenance == "DIRECT_DECLARATION" and not declaration_allowed:
+                raise CommandError("DOMAIN_INVARIANT", "pinned property does not permit direct candidate declarations")
+            if candidate_state == ValueState.DECLARED and provenance == "CONTRIBUTION_INPUT":
+                if not input_allowed:
+                    raise CommandError("DOMAIN_INVARIANT", "pinned property does not permit ContributionInput values")
+                if not source_values:
+                    raise CommandError("DOMAIN_INVARIANT", "CONTRIBUTION_INPUT snapshot has no value-supplying source")
+                if cardinality == "SINGLE":
+                    if len(source_values) != 1 or candidate_value != source_values[0]:
+                        raise CommandError("DOMAIN_INVARIANT", "CandidateProfile value differs from its exact source")
+                else:
+                    normalized_sources = sorted(source_values, key=lambda item: json.dumps(item, sort_keys=True, separators=(",", ":")))
+                    normalized_snapshot = sorted(candidate_value, key=lambda item: json.dumps(item, sort_keys=True, separators=(",", ":")))
+                    if normalized_sources != normalized_snapshot:
+                        raise CommandError("DOMAIN_INVARIANT", "CandidateProfile collection differs from its exact sources")
+            elif source_values:
+                raise CommandError("DOMAIN_INVARIANT", "direct or missing CandidateProfile value has value-supplying bindings")
+
+            all_inputs = tuple(input_ids)
+            attached_flags = []
+            verification_values = []
+            for input_id in all_inputs:
+                current = self._all(
+                    """SELECT result FROM verification_records
+                        WHERE contribution_input_id=? AND record_status='CURRENT'""",
+                    (input_id,),
+                )
+                if len(current) > 1:
+                    raise CommandError("DOMAIN_INVARIANT", "multiple CURRENT VerificationRecords exist for one bound input")
+                verification_values.append(current[0][0] if current else None)
+            for input_id in supporting_input_ids:
+                attached = self._one(
+                    """SELECT EXISTS(SELECT 1 FROM contribution_input_evidence
+                                      WHERE project_id=? AND contribution_input_id=?)""",
+                    (project_id, input_id),
+                )[0]
+                attached_flags.append(bool(attached))
+                current = self._all(
+                    """SELECT result FROM verification_records
+                        WHERE contribution_input_id=? AND record_status='CURRENT'""",
+                    (input_id,),
+                )
+                if len(current) > 1:
+                    raise CommandError("DOMAIN_INVARIANT", "multiple CURRENT VerificationRecords exist for one bound input")
+                verification_values.append(current[0][0] if current else None)
+
+            evidence_attached = any(attached_flags)
+            if all_inputs and all(value == "VERIFIED" for value in verification_values):
+                verification_result = "VERIFIED"
+            elif any(value == "NOT_VERIFIED" for value in verification_values):
+                verification_result = "NOT_VERIFIED"
+            elif any(value == "NEEDS_CLARIFICATION" for value in verification_values):
+                verification_result = "NEEDS_CLARIFICATION"
+            else:
+                verification_result = None
+
+            candidate = TypedCandidateProperty(
+                value_state=candidate_state, value=candidate_value,
+                unit_code=unit_code if candidate_state == ValueState.DECLARED else None,
+                evidence_attached=evidence_attached,
+                verification_result=verification_result,
+            )
+            try:
+                matches.append(evaluate_typed_property(requirement, candidate))
+            except (TypeError, ValueError) as exc:
+                raise CommandError("DOMAIN_INVARIANT", f"CandidateProfile property {property_code} is invalid") from exc
+
+        blocking = tuple(
+            item.property_code for item in matches
+            if item.level == RequirementLevel.MANDATORY
+            and item.status in {PropertyMatchStatus.MISMATCH, PropertyMatchStatus.UNVERIFIED}
+        )
+        unresolved_contractual = tuple(
+            item.property_code for item in matches
+            if item.level == RequirementLevel.CONTRACTUAL
+            and item.status in {PropertyMatchStatus.UNKNOWN, PropertyMatchStatus.UNVERIFIED}
+        )
+        unresolved_mandatory = tuple(
+            item.property_code for item in matches
+            if item.level == RequirementLevel.MANDATORY
+            and item.status in {PropertyMatchStatus.UNKNOWN, PropertyMatchStatus.UNVERIFIED}
+        )
+        contractual = tuple(
+            item.property_code for item in matches
+            if item.level == RequirementLevel.CONTRACTUAL
+        )
+        result = {
+            "properties": [{
+                "property_code": item.property_code,
+                "level": item.level.value,
+                "status": item.status.value,
+                "value": json_value(item.value),
+                "evidence_state": item.evidence_state.value,
+                "explanation": item.explanation,
+            } for item in matches],
+            "eligible": not blocking,
+            "contract_ready": not unresolved_contractual and not blocking,
+            "blocking_properties": list(blocking),
+            "unresolved_contractual_properties": list(unresolved_contractual),
+            "unresolved_mandatory_properties": list(unresolved_mandatory),
+            "contractual_properties": list(contractual),
+        }
+        number = self.append_evaluation_snapshot(
+            project_id=project_id, session_id=session_id,
+            evaluation_id=evaluation_id, evaluated_by_user_id=evaluated_by_user_id,
+            evaluated_at=evaluated_at, result=result,
+        )
+        return {**result, "evaluation_no": number}
+
+    def append_evaluation_snapshot(
+        self, *, project_id: bytes, session_id: bytes, evaluation_id: bytes,
+        evaluated_by_user_id: bytes, evaluated_at: str, result: Mapping[str, Any],
+    ) -> int:
+        """Append one immutable evaluation result to a live, version-pinned session."""
+        identifiers = (project_id, session_id, evaluation_id, evaluated_by_user_id)
+        if any(not isinstance(value, bytes) or len(value) != 16 for value in identifiers):
+            raise CommandError("INVALID_REQUEST", "Matching evaluation identifiers must be 16-byte IDs")
+        if not isinstance(evaluated_at, str) or len(evaluated_at) != 27 or not evaluated_at.endswith("Z"):
+            raise CommandError("INVALID_REQUEST", "evaluated_at must be a canonical UTC timestamp")
+        required = {
+            "properties", "eligible", "contract_ready", "blocking_properties",
+            "unresolved_contractual_properties", "unresolved_mandatory_properties",
+            "contractual_properties",
+        }
+        if not isinstance(result, Mapping) or not required.issubset(result):
+            raise CommandError("INVALID_REQUEST", "evaluation result is missing required snapshot fields")
+        next_no = self._one(
+            """SELECT COALESCE(MAX(evaluation_no),0)+1
+                 FROM matching_session_evaluations
+                WHERE project_id=? AND matching_session_id=?""",
+            (project_id, session_id),
+        )[0]
+        self._write(
+            """INSERT INTO matching_session_evaluations
+               (matching_session_evaluation_id,project_id,matching_session_id,evaluation_no,
+                result_json,evaluated_by_user_id,evaluated_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (evaluation_id, project_id, session_id, next_no,
+             json.dumps(dict(result), sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+             evaluated_by_user_id, evaluated_at),
+        )
+        return next_no
+
+    def list_session_evaluations(self, project_id: bytes, session_id: bytes):
+        return tuple(self._all(
+            """SELECT matching_session_evaluation_id,evaluation_no,result_json,
+                      evaluated_by_user_id,evaluated_at
+                 FROM matching_session_evaluations
+                WHERE project_id=? AND matching_session_id=?
+                ORDER BY evaluation_no""",
+            (project_id, session_id),
+        ))
+
+    def get_session(self, project_id: bytes, session_id: bytes):
+        row = self._one(
+            """SELECT matching_session_id,project_id,requirements_version_id,
+                      candidate_profile_version_id,role_template_version_id,status,
+                      blocked_evidence_properties_json,contractual_decisions_json,
+                      created_by_user_id,created_at,updated_at,completed_at,cancelled_at,
+                      supersedes_session_id,stale_source_type,stale_source_id
+                 FROM matching_sessions
+                WHERE project_id=? AND matching_session_id=?""",
+            (project_id, session_id),
+        )
+        if row is None:
+            return None
+        return {
+            "session_id": row[0], "project_id": row[1],
+            "requirements_version_id": row[2], "candidate_profile_version_id": row[3],
+            "role_template_version_id": row[4], "status": row[5],
+            "blocked_evidence_properties": tuple(json.loads(row[6])),
+            "contractual_decisions": json.loads(row[7]),
+            "created_by_user_id": row[8], "created_at": row[9], "updated_at": row[10],
+            "completed_at": row[11], "cancelled_at": row[12],
+            "supersedes_session_id": row[13], "stale_source_type": row[14],
+            "stale_source_id": row[15],
+        }
+
+    def transition_session(
+        self, *, project_id: bytes, session_id: bytes, expected_status: str,
+        new_status: str, blocked_evidence_properties=(), contractual_decisions=None,
+        updated_at: str, completed_at: str | None = None, cancelled_at: str | None = None,
+    ) -> bool:
+        cursor = self._write(
+            """UPDATE matching_sessions
+                  SET status=?,blocked_evidence_properties_json=?,
+                      contractual_decisions_json=?,updated_at=?,completed_at=?,cancelled_at=?
+                WHERE project_id=? AND matching_session_id=? AND status=?""",
+            (new_status,
+             json.dumps(tuple(blocked_evidence_properties), separators=(",", ":"), ensure_ascii=False),
+             json.dumps(contractual_decisions or {}, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+             updated_at, completed_at, cancelled_at, project_id, session_id, expected_status),
+        )
+        return cursor.rowcount == 1
+
+
 class SQLiteEvidenceRepository(_WriteBase, EvidenceRepository):
     def find_registered_storage_object(self, project_id: bytes, storage_provider: str, storage_key: str) -> Any:
         return self._one(
@@ -2949,6 +3426,29 @@ class SQLiteReadReviewRepository(_ReadBase):
     list_project_reviews = SQLiteReviewRepository.list_project_reviews
     get_review_process_facts = SQLiteReviewRepository.get_review_process_facts
     get_active_reviewer_participant = SQLiteReviewRepository.get_active_reviewer_participant
+
+    def get_current_verification_result(self, project_id: bytes, input_id: bytes) -> Any:
+        """Return the sole current verification; fail closed on broken chain cardinality."""
+        rows = self._all(
+            """SELECT v.result,v.verified_by_participant_id,v.verified_by_user_id,
+                      i.project_id,i.contribution_input_id,
+                      pp.project_id,pp.project_participant_id,pp.user_id
+                 FROM contribution_inputs i
+                 JOIN verification_records v
+                   ON v.contribution_input_id=i.contribution_input_id
+                  AND v.record_status='CURRENT'
+                 LEFT JOIN project_participants pp
+                   ON pp.project_participant_id=v.verified_by_participant_id
+                  AND pp.project_id=i.project_id
+                WHERE i.project_id=? AND i.contribution_input_id=?""",
+            (project_id, input_id),
+        )
+        if len(rows) > 1:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "multiple current verification records exist for one ContributionInput",
+            )
+        return rows[0] if rows else None
     list_active_contract_work_reviewer_assignments = SQLiteReviewRepository.list_active_contract_work_reviewer_assignments
     get_active_contract_work_consultant_assignment = SQLiteReviewRepository.get_active_contract_work_consultant_assignment
 
@@ -3049,6 +3549,7 @@ class SQLiteWriteRepositoryBundle:
         self.memberships = SQLiteMembershipRepository(uow)
         self.contribution_inputs = SQLiteContributionInputRepository(uow)
         self.evidence = SQLiteEvidenceRepository(uow)
+        self.matching_sessions = SQLiteMatchingSessionRepository(uow)
         self.measurements = SQLiteMeasurementRepository(uow)
         self.agreements = SQLiteAgreementRepository(uow)
         self.onboarding = SQLiteOnboardingRepository(uow)
@@ -3189,6 +3690,7 @@ class SQLiteReadRepositoryBundle:
         self.memberships = _ReadMembershipRepository(session)
         self.contribution_inputs = SQLiteReadContributionInputRepository(session)
         self.evidence = _ReadEvidenceRepository(session)
+        self.matching_sessions = _ReadMatchingSessionRepository(session)
         self.measurements = _ReadMeasurementRepository(session)
         self.agreements = SQLiteReadAgreementRepository(session)
         self.work = SQLiteReadWorkRepository(session)
@@ -3214,6 +3716,55 @@ class _ReadMembershipRepository(_ReadBase):
     get_active_participant = SQLiteMembershipRepository.get_active_participant
     get_participant = SQLiteMembershipRepository.get_participant
     is_active_member = SQLiteMembershipRepository.is_active_member
+
+
+class _ReadMatchingSessionRepository(_ReadBase):
+    """Read-only Matching Session, event, and immutable evaluation projections."""
+
+    def get_session(self, project_id: bytes, session_id: bytes):
+        row = self._one(
+            """SELECT matching_session_id,project_id,requirements_version_id,
+                      candidate_profile_version_id,role_template_version_id,status,
+                      blocked_evidence_properties_json,contractual_decisions_json,
+                      created_by_user_id,created_at,updated_at,completed_at,cancelled_at,
+                      supersedes_session_id,stale_source_type,stale_source_id
+                 FROM matching_sessions
+                WHERE project_id=? AND matching_session_id=?""",
+            (project_id, session_id),
+        )
+        if row is None:
+            return None
+        return {
+            "session_id": row[0], "project_id": row[1],
+            "requirements_version_id": row[2], "candidate_profile_version_id": row[3],
+            "role_template_version_id": row[4], "status": row[5],
+            "blocked_evidence_properties": tuple(json.loads(row[6])),
+            "contractual_decisions": json.loads(row[7]),
+            "created_by_user_id": row[8], "created_at": row[9], "updated_at": row[10],
+            "completed_at": row[11], "cancelled_at": row[12],
+            "supersedes_session_id": row[13], "stale_source_type": row[14],
+            "stale_source_id": row[15],
+        }
+
+    def list_session_events(self, project_id: bytes, session_id: bytes):
+        return tuple(self._all(
+            """SELECT matching_session_event_id,event_type,source_type,source_id,
+                      details_json,created_at
+                 FROM matching_session_events
+                WHERE project_id=? AND matching_session_id=?
+                ORDER BY sequence_no""",
+            (project_id, session_id),
+        ))
+
+    def list_session_evaluations(self, project_id: bytes, session_id: bytes):
+        return tuple(self._all(
+            """SELECT matching_session_evaluation_id,evaluation_no,result_json,
+                      evaluated_by_user_id,evaluated_at
+                 FROM matching_session_evaluations
+                WHERE project_id=? AND matching_session_id=?
+                ORDER BY evaluation_no""",
+            (project_id, session_id),
+        ))
 
 
 class _ReadEvidenceRepository(_ReadBase):

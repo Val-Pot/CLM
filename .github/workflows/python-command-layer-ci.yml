@@ -2,7 +2,7 @@ name: Python Command Layer CI harness
 
 on:
   push:
-    branches: [pilot-guard, physical/mysql-design, ci/python-command-layer-harness, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource, implementation/labor-compensation-mcp-e2e]
+    branches: [pilot-guard, physical/mysql-design, ci/python-command-layer-harness, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource, implementation/labor-compensation-mcp-e2e, implementation/participant-matching-session]
     paths:
       - 'tools/command_layer/**'
       - 'tests/contribution_review_command_contract_test.py'
@@ -17,8 +17,16 @@ on:
       - 'tests/test_pilot_guard.py'
       - 'tests/pilot_guard_e2e_test.py'
       - 'tests/labor_compensation_domain_test.py'
+      - 'tests/participant_matching_domain_test.py'
+      - 'tests/matching_aggregates_test.py'
+      - 'tests/matching_aggregates_persistence_test.py'
+      - 'tests/participant_matching_persistence_test.py'
+      - 'tests/candidate_profile_version_persistence_test.py'
+      - 'tests/property_catalog_domain_test.py'
       - 'config/acl/**'
+      - 'tools/acl/**'
       - 'tests/acl/**'
+      - 'tests/participant_matching_acl_extension_test.py'
       - 'tools/mcp_server/**'
       - 'tools/pilot/**'
       - 'tests/mcp/test_pilot_operations.py'
@@ -46,7 +54,9 @@ on:
       - 'tests/command_layer/**'
       - 'tests/production_economic_application_contract_test.py'
       - 'config/acl/**'
+      - 'tools/acl/**'
       - 'tests/acl/**'
+      - 'tests/participant_matching_acl_extension_test.py'
       - 'tools/mcp_server/**'
       - 'tests/mcp/**'
       - 'docs/mcp_tool_catalog.v1.json'
@@ -95,7 +105,7 @@ jobs:
         run: python -m unittest tests.mcp.test_durable_evidence_upload tests.mcp.test_evidence_upload_runtime tests.mcp.test_evidence_upload_core_command_integration tests.mcp.test_evidence_upload_http -v
 
   windows-mcp-full-regression:
-    if: github.event_name == 'workflow_dispatch' && inputs.run_full_windows_regression
+    if: (github.event_name == 'workflow_dispatch' && inputs.run_full_windows_regression) || (github.event_name == 'push' && github.ref == 'refs/heads/implementation/participant-matching-session')
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -132,7 +142,7 @@ jobs:
       - name: Validate active self-service Project bootstrap for server pilot
         run: PYTHONPATH=. python -m unittest tests.mcp.test_server_pilot_registration_status -v
       - name: Compile Python sources
-        run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp tests/acl tests/production_economic_application_contract_test.py tests/labor_compensation_domain_test.py
+        run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp tests/acl tests/production_economic_application_contract_test.py tests/labor_compensation_domain_test.py tests/matching_aggregates_test.py
       - name: Validate local MCP pilot authentication adapter
         run: PYTHONPATH=. python -m unittest tests.mcp.test_local_pilot_auth -v
       - name: Validate standalone local MCP pilot launcher and two-agent client path
@@ -143,6 +153,22 @@ jobs:
         run: python -m unittest discover -s tests/command_layer -p 'test_*.py' -v
       - name: Validate approved labor compensation domain rules
         run: PYTHONPATH=. python -m unittest tests.labor_compensation_domain_test -v
+      - name: Validate participant matching domain and session policy
+        run: PYTHONPATH=. python -m unittest tests.participant_matching_domain_test -v
+      - name: Validate immutable RoleTemplate and RequirementVersion aggregates
+        run: PYTHONPATH=. python -m unittest tests.matching_aggregates_test -v
+      - name: Validate persisted RoleTemplate and RequirementVersion lifecycle
+        run: PYTHONPATH=. python -m unittest tests.matching_aggregates_persistence_test -v
+      - name: Validate persisted Participant Matching Session lifecycle
+        run: PYTHONPATH=. python -m unittest tests.participant_matching_persistence_test -v
+      - name: Validate immutable source-bound CandidateProfileVersion persistence
+        run: PYTHONPATH=. python -m unittest tests.candidate_profile_version_persistence_test -v
+      - name: Validate global and project PropertyDefinition catalog lifecycle
+        run: PYTHONPATH=. python -m unittest tests.property_catalog_domain_test -v
+      - name: Validate candidate Participant Matching ACL extension
+        run: |
+          python tools/acl/validate_participant_matching_acl.py
+          PYTHONPATH=. python -m unittest tests.participant_matching_acl_extension_test -v
       - name: Validate composed Evidence and Measurement domain lifecycle
         run: PYTHONPATH=. python -m unittest tests.evidence_measurement_composition_e2e_test tests.domain_ports_runtime_contract_test -v
       - name: Validate MeasurementRecord lifecycle application E2E
@@ -188,7 +214,7 @@ jobs:
       - name: Validate verified self-service Founder and Project registration
         run: PYTHONPATH=. python -m unittest tests.mcp.test_project_self_service_registration -v
       - name: Validate economic ACL matrix coverage and deny-by-default policy
-        run: PYTHONPATH=. python -m unittest tests.acl.test_seed_matrix tests.acl.test_role_permission_resolver tests.acl.test_acl_complete_grant_resolution tests.acl.test_sqlite_role_assignment_reader tests.acl.test_sqlite_economic_authorization_runtime tests.acl.test_economic_acl_publication_contract -v
+        run: PYTHONPATH=. python -m unittest tests.acl.test_seed_matrix tests.acl.test_role_permission_resolver tests.acl.test_acl_complete_grant_resolution tests.acl.test_sqlite_role_assignment_reader tests.acl.test_sqlite_economic_authorization_runtime tests.acl.test_economic_acl_publication_contract tests.acl.test_platform_identity_resolver tests.acl.test_platform_identity_http_provider -v
       - name: Validate deployment assets and Docker image initialization
         run: |
           cp .env.server-pilot.example .env

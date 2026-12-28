@@ -1,0 +1,353 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CLM Participant Matching ACL Extension",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "extension_id",
+    "extension_version",
+    "parent_manifest",
+    "parent_manifest_version",
+    "status",
+    "effective_authorization",
+    "role_codes",
+    "permissions",
+    "project_manager_command_allowlist_additions",
+    "delegation",
+    "platform_identity",
+    "approval_policy"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "extension_id": {
+      "const": "clm-participant-matching-acl"
+    },
+    "extension_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "parent_manifest": {
+      "const": "config/acl/acl-manifest.v1.json"
+    },
+    "parent_manifest_version": {
+      "const": "1.0.0"
+    },
+    "status": {
+      "const": "CANDIDATE_NOT_APPROVED"
+    },
+    "effective_authorization": {
+      "const": false
+    },
+    "role_codes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_roles",
+        "platform_principals"
+      ],
+      "properties": {
+        "project_roles": {
+          "const": [
+            "FOUNDER",
+            "PROJECT_MANAGER",
+            "PROJECT_ADMIN",
+            "CONTRIBUTOR",
+            "REVIEWER",
+            "OBSERVER",
+            "CONSULTANT"
+          ]
+        },
+        "platform_principals": {
+          "const": [
+            "CLM_ADMIN",
+            "CLM_CATALOG_AUTHOR"
+          ]
+        }
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "minItems": 10,
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "scope",
+          "actor_policy",
+          "role_grants",
+          "delegable",
+          "purpose"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^matching\\.[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$"
+          },
+          "scope": {
+            "enum": [
+              "PROJECT",
+              "PLATFORM"
+            ]
+          },
+          "actor_policy": {
+            "enum": [
+              "OWNING_PROJECT_PARTICIPANT_OR_ACTIVE_OBJECT_SCOPED_DELEGATE",
+              "OWNING_PROJECT_PARTICIPANT",
+              "PROJECT_SELECTION_SCOPE",
+              "PROJECT_SELECTION_SCOPE_AND_SOURCE_VISIBILITY",
+              "PROJECT_ROLE_ASSIGNMENT",
+              "PROJECT_FOUNDER_OR_AUTHORIZED_PROJECT_DELEGATE",
+              "PLATFORM_PRINCIPAL_ASSIGNMENT"
+            ]
+          },
+          "role_grants": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "FOUNDER",
+                "PROJECT_MANAGER",
+                "PROJECT_ADMIN",
+                "CONTRIBUTOR",
+                "REVIEWER",
+                "OBSERVER",
+                "CONSULTANT"
+              ]
+            },
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "grant_type",
+                "approval_status"
+              ],
+              "properties": {
+                "grant_type": {
+                  "enum": [
+                    "AUTO",
+                    "OWN",
+                    "EXPLICIT"
+                  ]
+                },
+                "approval_status": {
+                  "const": "candidate"
+                }
+              }
+            }
+          },
+          "platform_principal_grants": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "CLM_ADMIN",
+                "CLM_CATALOG_AUTHOR"
+              ]
+            },
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "grant_type",
+                "approval_status"
+              ],
+              "properties": {
+                "grant_type": {
+                  "const": "EXPLICIT"
+                },
+                "approval_status": {
+                  "const": "candidate"
+                }
+              }
+            }
+          },
+          "delegable": {
+            "type": "boolean"
+          },
+          "delegation_object_type": {
+            "enum": ["PROJECT_PARTICIPANT", null]
+          },
+          "purpose": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "scope": {
+                  "const": "PROJECT"
+                }
+              },
+              "required": [
+                "scope"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "platform_principal_grants"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "scope": {
+                  "const": "PLATFORM"
+                }
+              },
+              "required": [
+                "scope"
+              ]
+            },
+            "then": {
+              "required": [
+                "platform_principal_grants"
+              ],
+              "properties": {
+                "role_grants": {
+                  "maxProperties": 0
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "project_manager_command_allowlist_additions": {
+      "const": [
+        "matching.candidate_profile.view_selection",
+        "matching.candidate_source.view",
+        "matching.requirement.manage",
+        "matching.session.manage",
+        "matching.session.view"
+      ]
+    },
+    "delegation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transferable_permission_codes",
+        "object_scoped_delegation_permissions",
+        "project_scoped_delegation_permissions",
+        "subdelegation_allowed",
+        "self_delegation_allowed",
+        "delegator_must_hold_permission_directly",
+        "scope_may_be_widened",
+        "validity_must_be_checked_on_each_use",
+        "subject_must_equal_delegator_participant"
+      ],
+      "properties": {
+        "transferable_permission_codes": {
+          "const": [
+            "matching.candidate_profile.manage",
+            "matching.property_definition.manage_project"
+          ]
+        },
+        "object_scoped_delegation_permissions": {
+          "const": {
+            "matching.candidate_profile.manage": "PROJECT_PARTICIPANT"
+          }
+        },
+        "project_scoped_delegation_permissions": {
+          "const": [
+            "matching.property_definition.manage_project"
+          ]
+        },
+        "subdelegation_allowed": {
+          "const": false
+        },
+        "self_delegation_allowed": {
+          "const": false
+        },
+        "delegator_must_hold_permission_directly": {
+          "const": true
+        },
+        "scope_may_be_widened": {
+          "const": false
+        },
+        "validity_must_be_checked_on_each_use": {
+          "const": true
+        },
+        "subject_must_equal_delegator_participant": {
+          "const": true
+        }
+      }
+    },
+    "platform_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "principal_type",
+        "assignment_source",
+        "project_role_inheritance",
+        "workspace_role_inheritance",
+        "platform_operator_equivalence",
+        "self_assignment_allowed",
+        "assignment_audit_required",
+        "active_user_required",
+        "valid_interval_required",
+        "per_version_separation_of_duties"
+      ],
+      "properties": {
+        "principal_type": {
+          "const": "REGISTERED_USER"
+        },
+        "assignment_source": {
+          "const": "TRUSTED_PLATFORM_IDENTITY_PROVISIONING"
+        },
+        "project_role_inheritance": {
+          "const": false
+        },
+        "workspace_role_inheritance": {
+          "const": false
+        },
+        "platform_operator_equivalence": {
+          "const": false
+        },
+        "self_assignment_allowed": {
+          "const": false
+        },
+        "assignment_audit_required": {
+          "const": true
+        },
+        "active_user_required": {
+          "const": true
+        },
+        "valid_interval_required": {
+          "const": true
+        },
+        "per_version_separation_of_duties": {
+          "const": true
+        }
+      }
+    },
+    "approval_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "approved_grants",
+        "all_role_mappings_candidate",
+        "seed_generation_enabled"
+      ],
+      "properties": {
+        "approved_grants": {
+          "const": []
+        },
+        "all_role_mappings_candidate": {
+          "const": true
+        },
+        "seed_generation_enabled": {
+          "const": false
+        }
+      }
+    }
+  }
+}

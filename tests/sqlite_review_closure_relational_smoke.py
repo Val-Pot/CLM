@@ -509,6 +509,12 @@ print("WORKLOG_REVIEW_PENDING_ITEM_BLOCK=PASS")
 # A REVISED MeasurementRecord item must point to a replacement that is the
 # direct successor of the declared source, in the same Project and
 # ContributionInput. The FKs alone only prove that both rows exist.
+# The schema allows only one CURRENT measurement per ContributionInput.
+# Retire the existing current rows before inserting their direct successors.
+db.execute(
+    "UPDATE measurement_records SET status='SUPERSEDED' WHERE measurement_record_id IN (?, ?)",
+    (uid(31), uid(32)),
+)
 db.execute("""INSERT INTO measurement_records
   (measurement_record_id,project_id,contribution_input_id,method_version_id,
    measured_value,unit,measured_at,recorded_at,status,created_by_user_id,
@@ -564,6 +570,17 @@ print("WORKLOG_REVIEW_REVISED_WRONG_SUCCESSOR_REJECTED=PASS")
 # Five additional REVISED-stage lineage predicates. Positive and negative rows
 # satisfy their individual FKs; command predicates check cross-table lineage.
 
+# Each source is retired before a replacement becomes the one CURRENT record.
+retired_verifications = db.execute(
+    "UPDATE verification_records SET record_status='SUPERSEDED' "
+    "WHERE contribution_input_id IN (?,?) AND record_status='CURRENT'",
+    (uid(11), uid(12)),
+).rowcount
+if retired_verifications != 2:
+    raise AssertionError(
+        f"expected to retire exactly two current VerificationRecords, got {retired_verifications}"
+    )
+
 db.execute("""INSERT INTO verification_records
   (verification_record_id,contribution_input_id,result,record_status,verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id)
   VALUES (?,?,'VERIFIED','CURRENT',?,?,?,NULL,?)""",(uid(197),uid(11),uid(4),uid(1),TS,uid(41)))
@@ -582,6 +599,8 @@ def revised_verification_lineage_is_valid(item_id):
     return row==(1,)
 if not revised_verification_lineage_is_valid(uid(211)) or revised_verification_lineage_is_valid(uid(212)):
     raise AssertionError("VerificationRecord direct-successor lineage predicate failed")
+
+db.execute("UPDATE acceptances SET record_status='SUPERSEDED' WHERE acceptance_id IN (?,?)", (uid(51), uid(52)))
 
 db.execute("""INSERT INTO acceptances
   (acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)

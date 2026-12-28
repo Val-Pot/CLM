@@ -203,6 +203,72 @@ class SQLiteProjectOnboardingTests(unittest.TestCase):
             "ACTIVE",
         )
 
+    def test_rejoining_user_reactivates_existing_participant_and_preserves_role_history(self):
+        # Establish an external identity mapping for the existing project member.
+        self.db.execute(
+            """INSERT INTO external_identity_mappings
+               (identity_mapping_id,issuer,subject,user_id,status,created_at,created_by_user_id)
+               VALUES(?,?,?,?,'ACTIVE',?,?)""",
+            (uid(51), "https://issuer.example", "returning-member", self.existing_user, NOW, self.founder),
+        )
+        self.db.commit()
+        original_participant_id = self.existing_participant
+
+        self.service.remove_participant(
+            actor=self.founder_actor, project_id=self.project,
+            participant_id=original_participant_id,
+        )
+        left_state = self.db.execute(
+            "SELECT status,left_at FROM project_participants WHERE project_participant_id=?",
+            (original_participant_id,),
+        ).fetchone()
+        self.assertEqual(left_state[0], "LEFT")
+        self.assertIsNotNone(left_state[1])
+        invitation = self.invite()
+        claim = self.service.claim_invitation(
+            principal=self.principal("returning-member"),
+            invitation_token=invitation["token"],
+        )
+        approved = self.service.review_join_request(
+            actor=self.founder_actor, project_id=self.project,
+            join_request_id=claim["join_request_id"], decision="APPROVE",
+            reason="Reactivation approved",
+        )
+        self.assertEqual(approved["project_participant_id"], original_participant_id)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM project_participants WHERE project_id=? AND user_id=?",
+                (self.project, self.existing_user),
+            ).fetchone()[0],
+            1,
+        )
+        self.assertEqual(
+            self.db.execute(
+                "SELECT status,left_at FROM project_participants WHERE project_participant_id=?",
+                (original_participant_id,),
+            ).fetchone(),
+            ("ACTIVE", None),
+        )
+        role_rows = self.db.execute(
+            """SELECT pr.code,pra.valid_to FROM project_role_assignments pra
+                 JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
+                WHERE pra.project_participant_id=? ORDER BY (pra.valid_to IS NULL),pra.valid_from,pr.code""",
+            (original_participant_id,),
+        ).fetchall()
+        self.assertEqual(len(role_rows), 2)
+        self.assertEqual(role_rows[0][0], "CONTRIBUTOR")
+        self.assertIsNotNone(role_rows[0][1])
+        self.assertEqual(role_rows[1], ("CONTRIBUTOR", None))
+
+    def test_project_user_participant_identity_is_unique(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO project_participants
+                   (project_participant_id,project_id,user_id,status,joined_at,left_at)
+                   VALUES(?,?,?,'ACTIVE',?,NULL)""",
+                (uid(99), self.project, self.existing_user, NOW),
+            )
+
     def test_founder_can_reject_join_request_without_granting_project_access(self):
         invitation = self.invite()
         claim = self.service.claim_invitation(

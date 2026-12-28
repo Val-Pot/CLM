@@ -137,6 +137,126 @@ class ApprovedRolePermissionResolverTests(unittest.TestCase):
     def test_no_assignment_denies(self):
         self.assertIsNone(self.resolve([]))
 
+    def test_project_manager_matching_allowlist_is_exact_and_candidate_grants_stay_inert(self):
+        matching_permissions = (
+            "matching.candidate_profile.view_selection",
+            "matching.candidate_source.view",
+            "matching.requirement.manage",
+            "matching.session.manage",
+            "matching.session.view",
+        )
+        # Simulate approved grants in an isolated manifest: the extension's
+        # actual candidate mappings remain unapproved and are not activated.
+        manifest = json.loads(json.dumps(self.manifest))
+        for permission in matching_permissions:
+            manifest["permissions"].append({
+                "code": permission,
+                "scope": "PROJECT",
+                "role_grants": {
+                    "PROJECT_MANAGER": {
+                        "grant_type": "EXPLICIT",
+                        "approval_status": "approved",
+                    }
+                },
+            })
+            manifest["approval_policy"]["approved_grants"].append({
+                "permission_code": permission,
+                "role_code": "PROJECT_MANAGER",
+                "grant_type": "EXPLICIT",
+                "decision": "TEST_ONLY",
+            })
+        resolver = ApprovedRolePermissionResolver(manifest)
+        assignments = [
+            RoleAssignment("PROJECT_MANAGER", "PROJECT", PROJECT,
+                           "2026-12-01T00:00:00.000000Z"),
+        ]
+        for permission in matching_permissions:
+            with self.subTest(permission=permission):
+                result = resolver.resolve(
+                    actor=ActorContext(USER), project_id=PROJECT,
+                    workspace_id=WORKSPACE, participant_id=PARTICIPANT,
+                    participant_user_id=USER, participant_project_id=PROJECT,
+                    user_active=True, participant_active=True,
+                    workspace_member_active=True, permission_code=permission,
+                    assignments=assignments, now=NOW,
+                )
+                self.assertIsNotNone(result)
+                self.assertEqual(result.source_role_codes, ("PROJECT_MANAGER",))
+        self.assertIsNone(resolver.resolve(
+            actor=ActorContext(USER), project_id=PROJECT,
+            workspace_id=WORKSPACE, participant_id=PARTICIPANT,
+            participant_user_id=USER, participant_project_id=PROJECT,
+            user_active=True, participant_active=True,
+            workspace_member_active=True,
+            permission_code="matching.catalog.publish",
+            assignments=assignments, now=NOW,
+        ))
+        # Even if a stale or over-broad manifest proposes a Project Manager
+        # grant, the governance permission is Founder-only at runtime.
+        governance_manifest = json.loads(json.dumps(manifest))
+        governance_manifest["permissions"].append({
+            "code": "matching.property_definition.manage_project",
+            "scope": "PROJECT",
+            "role_grants": {
+                "PROJECT_MANAGER": {
+                    "grant_type": "EXPLICIT",
+                    "approval_status": "approved",
+                }
+            },
+        })
+        governance_manifest["approval_policy"]["approved_grants"].append({
+            "permission_code": "matching.property_definition.manage_project",
+            "role_code": "PROJECT_MANAGER",
+            "grant_type": "EXPLICIT",
+            "decision": "TEST_ONLY",
+        })
+        governance_resolver = ApprovedRolePermissionResolver(governance_manifest)
+        self.assertIsNone(governance_resolver.resolve(
+            actor=ActorContext(USER), project_id=PROJECT,
+            workspace_id=WORKSPACE, participant_id=PARTICIPANT,
+            participant_user_id=USER, participant_project_id=PROJECT,
+            user_active=True, participant_active=True,
+            workspace_member_active=True,
+            permission_code="matching.property_definition.manage_project",
+            assignments=assignments, now=NOW,
+        ))
+
+    def test_project_manager_precedence_still_blocks_unlisted_matching_command(self):
+        manifest = json.loads(json.dumps(self.manifest))
+        manifest["permissions"].append({
+            "code": "matching.catalog.publish",
+            "scope": "PROJECT",
+            "role_grants": {
+                "FOUNDER": {
+                    "grant_type": "EXPLICIT",
+                    "approval_status": "approved",
+                }
+            },
+        })
+        manifest["approval_policy"]["approved_grants"].append({
+            "permission_code": "matching.catalog.publish",
+            "role_code": "FOUNDER",
+            "grant_type": "EXPLICIT",
+            "decision": "TEST_ONLY",
+        })
+        resolver = ApprovedRolePermissionResolver(manifest)
+        result = resolver.resolve(
+            actor=ActorContext(USER), project_id=PROJECT,
+            workspace_id=WORKSPACE, participant_id=PARTICIPANT,
+            participant_user_id=USER, participant_project_id=PROJECT,
+            user_active=True, participant_active=True,
+            workspace_member_active=True,
+            permission_code="matching.catalog.publish",
+            assignments=[
+                RoleAssignment("PROJECT_MANAGER", "PROJECT", PROJECT,
+                               "2026-12-01T00:00:00.000000Z"),
+                RoleAssignment("FOUNDER", "PROJECT", PROJECT,
+                               "2026-12-01T00:00:00.000000Z"),
+            ],
+            now=NOW,
+        )
+        self.assertIsNone(result)
+
 
 if __name__ == "__main__":
     unittest.main()

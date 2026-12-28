@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS project_participants (
   left_at TEXT CHECK (left_at IS NULL OR (length(left_at)=27 AND left_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(left_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(left_at,1,19))=substr(left_at,1,19))),
   PRIMARY KEY (project_participant_id),
   UNIQUE (project_id, project_participant_id),
+  UNIQUE (project_id, project_participant_id, user_id),
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (user_id) REFERENCES users (user_id)
 );
@@ -1124,6 +1125,230 @@ CREATE TABLE IF NOT EXISTS project_process_profile_versions (
   CHECK (profile_code IN ('BASIC','EXTENDED','FULL'))
 );
 
+CREATE TABLE IF NOT EXISTS matching_sessions (
+  matching_session_id BLOB NOT NULL CHECK(typeof(matching_session_id)='blob' AND length(matching_session_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  requirements_version_id BLOB NOT NULL CHECK(typeof(requirements_version_id)='blob' AND length(requirements_version_id)=16),
+  candidate_profile_version_id BLOB NOT NULL CHECK(typeof(candidate_profile_version_id)='blob' AND length(candidate_profile_version_id)=16),
+  role_template_version_id BLOB NOT NULL CHECK(typeof(role_template_version_id)='blob' AND length(role_template_version_id)=16),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('BLOCKED_EVIDENCE','ACTIVE','STALE','COMPLETED','CANCELLED')),
+  blocked_evidence_properties_json TEXT NOT NULL DEFAULT '[]'
+    CHECK(json_valid(blocked_evidence_properties_json) AND json_type(blocked_evidence_properties_json)='array'),
+  contractual_decisions_json TEXT NOT NULL DEFAULT '{}'
+    CHECK(json_valid(contractual_decisions_json) AND json_type(contractual_decisions_json)='object'),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19)),
+  updated_at TEXT NOT NULL CHECK(length(updated_at)=27 AND updated_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(updated_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(updated_at,1,19))=substr(updated_at,1,19) AND updated_at>=created_at),
+  completed_at TEXT CHECK(completed_at IS NULL OR (length(completed_at)=27 AND completed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND strftime('%Y-%m-%dT%H:%M:%S',substr(completed_at,1,19))=substr(completed_at,1,19) AND completed_at>=created_at)),
+  cancelled_at TEXT CHECK(cancelled_at IS NULL OR (length(cancelled_at)=27 AND cancelled_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND strftime('%Y-%m-%dT%H:%M:%S',substr(cancelled_at,1,19))=substr(cancelled_at,1,19) AND cancelled_at>=created_at)),
+  supersedes_session_id BLOB CHECK(supersedes_session_id IS NULL OR (typeof(supersedes_session_id)='blob' AND length(supersedes_session_id)=16)),
+  stale_source_type TEXT COLLATE BINARY CHECK(stale_source_type IS NULL OR stale_source_type IN
+    ('CONTRIBUTION_INPUT','CONTRIBUTION_INPUT_VALUE','MEASUREMENT_RECORD','EVIDENCE_ATTACHMENT','VERIFICATION_RECORD')),
+  stale_source_id BLOB CHECK(stale_source_id IS NULL OR (typeof(stale_source_id)='blob' AND length(stale_source_id)=16)),
+  PRIMARY KEY(matching_session_id),
+  UNIQUE(project_id,matching_session_id),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(project_id,supersedes_session_id) REFERENCES matching_sessions(project_id,matching_session_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  CHECK((status='COMPLETED' AND completed_at IS NOT NULL AND cancelled_at IS NULL AND stale_source_type IS NULL AND stale_source_id IS NULL)
+     OR (status='CANCELLED' AND cancelled_at IS NOT NULL AND completed_at IS NULL AND stale_source_type IS NULL AND stale_source_id IS NULL)
+     OR (status='STALE' AND completed_at IS NULL AND cancelled_at IS NULL AND stale_source_type IS NOT NULL AND stale_source_id IS NOT NULL)
+     OR (status IN ('BLOCKED_EVIDENCE','ACTIVE') AND completed_at IS NULL AND cancelled_at IS NULL AND stale_source_type IS NULL AND stale_source_id IS NULL))
+);
+
+CREATE INDEX IF NOT EXISTS idx_matching_sessions_project_status
+  ON matching_sessions(project_id,status,created_at);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_matching_session_one_successor
+  ON matching_sessions(supersedes_session_id) WHERE supersedes_session_id IS NOT NULL;
+
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_pins_immutable
+BEFORE UPDATE OF project_id,requirements_version_id,candidate_profile_version_id,
+                 role_template_version_id,created_by_user_id,created_at
+ON matching_sessions
+BEGIN
+  SELECT RAISE(ABORT, 'Matching Session version pins and origin are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_terminal_immutable
+BEFORE UPDATE ON matching_sessions
+WHEN OLD.status IN ('COMPLETED','CANCELLED')
+BEGIN
+  SELECT RAISE(ABORT, 'terminal Matching Session is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_transition_guard
+BEFORE UPDATE OF status ON matching_sessions
+WHEN OLD.status<>NEW.status
+ AND NOT (
+   (OLD.status='BLOCKED_EVIDENCE' AND NEW.status IN ('ACTIVE','CANCELLED'))
+   OR (OLD.status='ACTIVE' AND NEW.status IN ('STALE','COMPLETED','CANCELLED'))
+ )
+BEGIN
+  SELECT RAISE(ABORT, 'invalid Matching Session lifecycle transition; stale and terminal sessions require a successor');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_successor_link_immutable
+BEFORE UPDATE OF supersedes_session_id ON matching_sessions
+WHEN OLD.supersedes_session_id IS NOT NEW.supersedes_session_id
+BEGIN
+  SELECT RAISE(ABORT, 'Matching Session successor link is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_stale_origin_immutable
+BEFORE UPDATE OF stale_source_type,stale_source_id ON matching_sessions
+WHEN OLD.status='STALE'
+  OR (NEW.status<>'STALE' AND (NEW.stale_source_type IS NOT NULL OR NEW.stale_source_id IS NOT NULL))
+  OR (NEW.status='STALE' AND OLD.status<>'ACTIVE')
+BEGIN
+  SELECT RAISE(ABORT, 'Matching Session stale source is set only once during ACTIVE to STALE transition');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_updated_at_monotonic
+BEFORE UPDATE ON matching_sessions
+WHEN NEW.updated_at<OLD.updated_at
+BEGIN
+  SELECT RAISE(ABORT, 'Matching Session updated_at cannot move backwards');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_no_delete
+BEFORE DELETE ON matching_sessions
+BEGIN
+  SELECT RAISE(ABORT, 'Matching Session history cannot be deleted');
+END;
+
+
+
+-- CandidateProfile ownership is project-participant scoped. A profile is inert
+-- until the authenticated account mapped to the participant explicitly confirms it.
+CREATE TABLE IF NOT EXISTS candidate_profiles (
+  candidate_profile_id BLOB NOT NULL CHECK(typeof(candidate_profile_id)='blob' AND length(candidate_profile_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  owner_user_id BLOB NOT NULL CHECK(typeof(owner_user_id)='blob' AND length(owner_user_id)=16),
+  ownership_status TEXT COLLATE BINARY NOT NULL CHECK(ownership_status IN ('PENDING_CONFIRMATION','CONFIRMED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  ownership_confirmed_by_user_id BLOB CHECK(ownership_confirmed_by_user_id IS NULL OR (typeof(ownership_confirmed_by_user_id)='blob' AND length(ownership_confirmed_by_user_id)=16)),
+  ownership_confirmed_at TEXT CHECK(ownership_confirmed_at IS NULL OR (length(ownership_confirmed_at)=27 AND ownership_confirmed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z')),
+  PRIMARY KEY(candidate_profile_id),
+  UNIQUE(project_id,project_participant_id),
+  UNIQUE(project_id,candidate_profile_id),
+  UNIQUE(project_id,candidate_profile_id,project_participant_id,owner_user_id),
+  FOREIGN KEY(project_id,project_participant_id,owner_user_id)
+    REFERENCES project_participants(project_id,project_participant_id,user_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(ownership_confirmed_by_user_id) REFERENCES users(user_id),
+  CHECK(created_by_user_id=owner_user_id),
+  CHECK((ownership_status='PENDING_CONFIRMATION'
+         AND ownership_confirmed_by_user_id IS NULL AND ownership_confirmed_at IS NULL)
+     OR (ownership_status='CONFIRMED'
+         AND ownership_confirmed_by_user_id=owner_user_id AND ownership_confirmed_at IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS candidate_profile_ownership_confirmations (
+  ownership_confirmation_id BLOB NOT NULL CHECK(typeof(ownership_confirmation_id)='blob' AND length(ownership_confirmation_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  candidate_profile_id BLOB NOT NULL CHECK(typeof(candidate_profile_id)='blob' AND length(candidate_profile_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  owner_user_id BLOB NOT NULL CHECK(typeof(owner_user_id)='blob' AND length(owner_user_id)=16),
+  confirmed_by_user_id BLOB NOT NULL CHECK(typeof(confirmed_by_user_id)='blob' AND length(confirmed_by_user_id)=16),
+  confirmation_method TEXT COLLATE BINARY NOT NULL CHECK(confirmation_method='AUTHENTICATED_ACCOUNT_MATCH'),
+  confirmed_at TEXT NOT NULL CHECK(length(confirmed_at)=27 AND confirmed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  PRIMARY KEY(ownership_confirmation_id),
+  UNIQUE(candidate_profile_id),
+  FOREIGN KEY(project_id,candidate_profile_id,project_participant_id,owner_user_id)
+    REFERENCES candidate_profiles(project_id,candidate_profile_id,project_participant_id,owner_user_id),
+  FOREIGN KEY(project_id,project_participant_id,owner_user_id)
+    REFERENCES project_participants(project_id,project_participant_id,user_id),
+  FOREIGN KEY(confirmed_by_user_id) REFERENCES users(user_id),
+  CHECK(confirmed_by_user_id=owner_user_id)
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_insert_pending_owner_only
+BEFORE INSERT ON candidate_profiles
+WHEN NEW.ownership_status<>'PENDING_CONFIRMATION'
+  OR NEW.created_by_user_id<>NEW.owner_user_id
+  OR NOT EXISTS (
+    SELECT 1 FROM project_participants pp JOIN users u ON u.user_id=pp.user_id
+     WHERE pp.project_id=NEW.project_id
+       AND pp.project_participant_id=NEW.project_participant_id
+       AND pp.user_id=NEW.owner_user_id
+       AND pp.status='ACTIVE' AND pp.left_at IS NULL AND u.status='ACTIVE'
+  )
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile must be created by its active participant owner');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_identity_immutable
+BEFORE UPDATE OF candidate_profile_id,project_id,project_participant_id,owner_user_id,
+                 created_by_user_id,created_at
+ON candidate_profiles
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile identity and ownership anchor are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_ownership_transition
+BEFORE UPDATE ON candidate_profiles
+WHEN NOT (
+  OLD.ownership_status='PENDING_CONFIRMATION'
+  AND NEW.ownership_status='CONFIRMED'
+  AND NEW.ownership_confirmed_by_user_id=OLD.owner_user_id
+  AND NEW.ownership_confirmed_at IS NOT NULL
+  AND EXISTS (
+    SELECT 1 FROM candidate_profile_ownership_confirmations c
+     WHERE c.project_id=OLD.project_id
+       AND c.candidate_profile_id=OLD.candidate_profile_id
+       AND c.project_participant_id=OLD.project_participant_id
+       AND c.owner_user_id=OLD.owner_user_id
+       AND c.confirmed_by_user_id=OLD.owner_user_id
+       AND c.confirmed_at=NEW.ownership_confirmed_at
+  )
+)
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile ownership can only be confirmed once by its owner');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_no_delete
+BEFORE DELETE ON candidate_profiles
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile ownership history cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_confirmation_insert_guard
+BEFORE INSERT ON candidate_profile_ownership_confirmations
+WHEN NEW.confirmed_by_user_id<>NEW.owner_user_id
+  OR NOT EXISTS (
+    SELECT 1 FROM candidate_profiles cp
+      JOIN project_participants pp
+        ON pp.project_id=cp.project_id
+       AND pp.project_participant_id=cp.project_participant_id
+       AND pp.user_id=cp.owner_user_id
+      JOIN users u ON u.user_id=pp.user_id
+     WHERE cp.project_id=NEW.project_id
+       AND cp.candidate_profile_id=NEW.candidate_profile_id
+       AND cp.project_participant_id=NEW.project_participant_id
+       AND cp.owner_user_id=NEW.owner_user_id
+       AND cp.ownership_status='PENDING_CONFIRMATION'
+       AND pp.status='ACTIVE' AND pp.left_at IS NULL AND u.status='ACTIVE'
+  )
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile ownership confirmation does not match an active owner');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_confirmation_no_update
+BEFORE UPDATE ON candidate_profile_ownership_confirmations
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile ownership confirmation is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_confirmation_no_delete
+BEFORE DELETE ON candidate_profile_ownership_confirmations
+BEGIN
+  SELECT RAISE(ABORT,'CandidateProfile ownership confirmation history cannot be deleted');
+END;
+
 CREATE TABLE IF NOT EXISTS contribution_input_profile_assignments (
   contribution_input_profile_assignment_id BLOB NOT NULL CHECK (contribution_input_profile_assignment_id IS NULL OR (typeof(contribution_input_profile_assignment_id)='blob' AND length(contribution_input_profile_assignment_id)=16)),
   project_id BLOB NOT NULL CHECK (project_id IS NULL OR (typeof(project_id)='blob' AND length(project_id)=16)),
@@ -1715,6 +1940,7 @@ CREATE INDEX IF NOT EXISTS ix_workspace_members_user_id_workspace_id ON workspac
 CREATE INDEX IF NOT EXISTS ix_workspace_role_assignments_workspace_member_id_valid_from ON workspace_role_assignments (workspace_member_id, valid_from);
 CREATE INDEX IF NOT EXISTS ix_workspace_role_assignments_workspace_role_id_valid_from ON workspace_role_assignments (workspace_role_id, valid_from);
 CREATE INDEX IF NOT EXISTS ix_workspace_role_assignments_assigned_by_user_id ON workspace_role_assignments (assigned_by_user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_project_participants_project_user ON project_participants (project_id, user_id);
 CREATE INDEX IF NOT EXISTS ix_project_participants_user_id_project_id ON project_participants (user_id, project_id);
 CREATE INDEX IF NOT EXISTS ix_contribution_inputs_project_id_submitted_at ON contribution_inputs (project_id, submitted_at);
 CREATE INDEX IF NOT EXISTS ix_contribution_inputs_project_participant_id_occurred_at ON contribution_inputs (project_participant_id, occurred_at);
@@ -1733,6 +1959,11 @@ CREATE INDEX IF NOT EXISTS ix_work_log_revisions_changed_by_user_id_changed_at O
 CREATE INDEX IF NOT EXISTS ix_work_log_measurements_measurement_record_id_work_log_id ON work_log_measurements (measurement_record_id, work_log_id);
 CREATE INDEX IF NOT EXISTS ix_work_log_corrections_downstream_review_status_corrected_at ON work_log_corrections (downstream_review_status, corrected_at);
 CREATE INDEX IF NOT EXISTS ix_work_log_correction_review_items_work_log_correction_id_stage_code_decision ON work_log_correction_review_items (work_log_correction_id, stage_code, decision);
+-- At most one current fact may exist for an input; history remains append-only.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_verification_records_one_current_per_input
+  ON verification_records (contribution_input_id) WHERE record_status='CURRENT';
+CREATE UNIQUE INDEX IF NOT EXISTS ux_measurement_records_one_current_per_input
+  ON measurement_records (contribution_input_id) WHERE status='CURRENT';
 CREATE INDEX IF NOT EXISTS ix_verification_records_contribution_input_id_verified_at ON verification_records (contribution_input_id, verified_at);
 CREATE INDEX IF NOT EXISTS ix_verification_records_verified_by_participant_id_verified_at ON verification_records (verified_by_participant_id, verified_at);
 CREATE INDEX IF NOT EXISTS ix_contributions_project_id_project_participant_id_recognized_at ON contributions (project_id, project_participant_id, recognized_at);
@@ -2805,3 +3036,1144 @@ CREATE TRIGGER IF NOT EXISTS trg_project_participation_type_membership_events_no
 CREATE TRIGGER IF NOT EXISTS trg_project_participation_type_membership_events_no_delete BEFORE DELETE ON project_participation_type_membership_events BEGIN SELECT RAISE(ABORT,'membership events are immutable'); END;
 CREATE TRIGGER IF NOT EXISTS trg_labor_accrual_sources_no_update BEFORE UPDATE ON labor_accrual_sources BEGIN SELECT RAISE(ABORT,'accrual source evidence is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS trg_labor_accrual_sources_no_delete BEFORE DELETE ON labor_accrual_sources BEGIN SELECT RAISE(ABORT,'accrual source evidence is immutable'); END;
+
+
+-- Participant Matching: stable global/project property identities and immutable semantic versions.
+CREATE TABLE IF NOT EXISTS property_definitions (
+  property_definition_id BLOB NOT NULL CHECK(typeof(property_definition_id)='blob' AND length(property_definition_id)=16),
+  scope TEXT NOT NULL CHECK(scope IN ('GLOBAL','PROJECT')),
+  owner_project_id BLOB CHECK(owner_project_id IS NULL OR (typeof(owner_project_id)='blob' AND length(owner_project_id)=16)),
+  property_code TEXT NOT NULL CHECK(length(property_code) BETWEEN 1 AND 64 AND property_code GLOB '[a-z]*' AND property_code NOT GLOB '*[^a-z0-9_]*'),
+  lifecycle_status TEXT NOT NULL CHECK(lifecycle_status IN ('ACTIVE','RETIRED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  PRIMARY KEY(property_definition_id),
+  UNIQUE(scope,owner_project_id,property_definition_id),
+  FOREIGN KEY(owner_project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  CHECK((scope='GLOBAL' AND owner_project_id IS NULL) OR (scope='PROJECT' AND owner_project_id IS NOT NULL))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_property_definitions_global_code
+  ON property_definitions(property_code) WHERE scope='GLOBAL';
+CREATE UNIQUE INDEX IF NOT EXISTS ux_property_definitions_project_code
+  ON property_definitions(owner_project_id,property_code) WHERE scope='PROJECT';
+
+CREATE TABLE IF NOT EXISTS property_definition_versions (
+  property_definition_version_id BLOB NOT NULL CHECK(typeof(property_definition_version_id)='blob' AND length(property_definition_version_id)=16),
+  property_definition_id BLOB NOT NULL CHECK(typeof(property_definition_id)='blob' AND length(property_definition_id)=16),
+  version_no INTEGER CHECK(version_no IS NULL OR version_no>0),
+  status TEXT NOT NULL CHECK(status IN ('DRAFT','PUBLISHED')),
+  display_name TEXT NOT NULL CHECK(length(trim(display_name)) BETWEEN 1 AND 120),
+  description TEXT NOT NULL CHECK(length(trim(description)) BETWEEN 1 AND 2000),
+  semantic_meaning TEXT NOT NULL CHECK(length(trim(semantic_meaning)) BETWEEN 1 AND 4000),
+  value_type TEXT NOT NULL CHECK(value_type IN ('BOOLEAN','INTEGER','DECIMAL','STRING','DATE','DATETIME','ENUM')),
+  cardinality TEXT NOT NULL CHECK(cardinality IN ('SINGLE','COLLECTION')),
+  unit_code TEXT CHECK(unit_code IS NULL OR length(trim(unit_code))>0),
+  enum_values_json TEXT NOT NULL CHECK(json_valid(enum_values_json) AND json_type(enum_values_json)='array'),
+  allow_empty_collection INTEGER NOT NULL CHECK(allow_empty_collection IN (0,1)),
+  candidate_declaration_allowed INTEGER NOT NULL CHECK(candidate_declaration_allowed IN (0,1)),
+  input_value_allowed INTEGER NOT NULL CHECK(input_value_allowed IN (0,1)),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  published_by_user_id BLOB CHECK(published_by_user_id IS NULL OR (typeof(published_by_user_id)='blob' AND length(published_by_user_id)=16)),
+  published_at TEXT CHECK(published_at IS NULL OR (length(published_at)=27 AND published_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z')),
+  publication_reason TEXT,
+  PRIMARY KEY(property_definition_version_id),
+  UNIQUE(property_definition_id,version_no),
+  UNIQUE(property_definition_id,property_definition_version_id),
+  FOREIGN KEY(property_definition_id) REFERENCES property_definitions(property_definition_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(published_by_user_id) REFERENCES users(user_id),
+  CHECK((value_type IN ('INTEGER','DECIMAL') AND unit_code IS NULL OR value_type IN ('INTEGER','DECIMAL'))
+     OR (value_type NOT IN ('INTEGER','DECIMAL') AND unit_code IS NULL)),
+  CHECK((value_type='ENUM' AND json_array_length(enum_values_json)>0)
+     OR (value_type<>'ENUM' AND json_array_length(enum_values_json)=0)),
+  CHECK((cardinality='COLLECTION' OR allow_empty_collection=0)),
+  CHECK(
+    (status='DRAFT' AND version_no IS NULL AND published_by_user_id IS NULL
+      AND published_at IS NULL AND publication_reason IS NULL)
+    OR
+    (status='PUBLISHED' AND version_no IS NOT NULL AND published_by_user_id IS NOT NULL
+      AND published_at IS NOT NULL AND length(trim(publication_reason))>0)
+  )
+);
+
+CREATE INDEX IF NOT EXISTS ix_property_definition_versions_parent
+  ON property_definition_versions(property_definition_id,status,version_no);
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definitions_no_delete
+BEFORE DELETE ON property_definitions
+BEGIN
+  SELECT RAISE(ABORT,'property definition identity cannot be deleted; retire it instead');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definitions_identity_immutable
+BEFORE UPDATE ON property_definitions
+WHEN NEW.property_definition_id<>OLD.property_definition_id
+  OR NEW.scope<>OLD.scope
+  OR NEW.owner_project_id IS NOT OLD.owner_project_id
+  OR NEW.property_code<>OLD.property_code
+  OR NEW.created_by_user_id<>OLD.created_by_user_id
+  OR NEW.created_at<>OLD.created_at
+  OR NOT (OLD.lifecycle_status='ACTIVE' AND NEW.lifecycle_status='RETIRED')
+BEGIN
+  SELECT RAISE(ABORT,'property definition identity is immutable; only ACTIVE to RETIRED is allowed');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definitions_no_global_shadow
+BEFORE INSERT ON property_definitions
+WHEN (NEW.scope='GLOBAL' AND EXISTS(
+       SELECT 1 FROM property_definitions p WHERE p.scope='PROJECT' AND p.property_code=NEW.property_code
+     ))
+  OR (NEW.scope='PROJECT' AND EXISTS(
+       SELECT 1 FROM property_definitions p WHERE p.scope='GLOBAL' AND p.property_code=NEW.property_code
+     ))
+BEGIN
+  SELECT RAISE(ABORT,'project extensions cannot shadow global property codes');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_parent_active
+BEFORE INSERT ON property_definition_versions
+WHEN NOT EXISTS(
+  SELECT 1 FROM property_definitions p
+   WHERE p.property_definition_id=NEW.property_definition_id AND p.lifecycle_status='ACTIVE'
+)
+BEGIN
+  SELECT RAISE(ABORT,'new property versions require an active definition');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_published_immutable
+BEFORE UPDATE ON property_definition_versions
+WHEN OLD.status='PUBLISHED'
+BEGIN
+  SELECT RAISE(ABORT,'published property definition versions are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_published_no_delete
+BEFORE DELETE ON property_definition_versions
+WHEN OLD.status='PUBLISHED'
+BEGIN
+  SELECT RAISE(ABORT,'published property definition versions cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_draft_identity_immutable
+BEFORE UPDATE ON property_definition_versions
+WHEN OLD.status='DRAFT' AND (
+  NEW.property_definition_version_id<>OLD.property_definition_version_id
+  OR NEW.property_definition_id<>OLD.property_definition_id
+  OR NEW.created_by_user_id<>OLD.created_by_user_id
+  OR NEW.created_at<>OLD.created_at
+  OR (NEW.status NOT IN ('DRAFT','PUBLISHED'))
+)
+BEGIN
+  SELECT RAISE(ABORT,'property definition draft identity and creator are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_publish_sequence
+BEFORE UPDATE ON property_definition_versions
+WHEN OLD.status='DRAFT' AND NEW.status='PUBLISHED'
+BEGIN
+  SELECT CASE WHEN NEW.version_no<>(
+    SELECT COALESCE(MAX(version_no),0)+1
+      FROM property_definition_versions
+     WHERE property_definition_id=OLD.property_definition_id AND status='PUBLISHED'
+  ) THEN RAISE(ABORT,'property definition version number must be the next sequential number') END;
+  SELECT CASE WHEN (
+    SELECT scope FROM property_definitions
+     WHERE property_definition_id=OLD.property_definition_id
+  )='GLOBAL' AND NEW.created_by_user_id=NEW.published_by_user_id
+    THEN RAISE(ABORT,'global property catalogue author cannot publish own version') END;
+END;
+
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_no_direct_publish
+BEFORE INSERT ON property_definition_versions
+WHEN NEW.status='PUBLISHED'
+BEGIN
+  SELECT RAISE(ABORT,'property definition versions must be created as drafts and published through the authorized transition');
+END;
+
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_enum_domain_insert
+BEFORE INSERT ON property_definition_versions
+WHEN NEW.value_type='ENUM' AND (
+  EXISTS(
+    SELECT 1 FROM json_each(NEW.enum_values_json)
+     WHERE type<>'text' OR length(trim(value))=0
+  )
+  OR (SELECT COUNT(*) FROM json_each(NEW.enum_values_json))
+     <> (SELECT COUNT(DISTINCT value) FROM json_each(NEW.enum_values_json))
+)
+BEGIN
+  SELECT RAISE(ABORT,'ENUM property values must be non-empty distinct text codes');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_enum_domain_update
+BEFORE UPDATE ON property_definition_versions
+WHEN OLD.status='DRAFT' AND NEW.value_type='ENUM' AND (
+  EXISTS(
+    SELECT 1 FROM json_each(NEW.enum_values_json)
+     WHERE type<>'text' OR length(trim(value))=0
+  )
+  OR (SELECT COUNT(*) FROM json_each(NEW.enum_values_json))
+     <> (SELECT COUNT(DISTINCT value) FROM json_each(NEW.enum_values_json))
+)
+BEGIN
+  SELECT RAISE(ABORT,'ENUM property values must be non-empty distinct text codes');
+END;
+
+
+-- Participant Matching final persistence block: versioned catalogues, requirements, and candidate snapshots.
+
+CREATE TABLE IF NOT EXISTS role_templates (
+  role_template_id BLOB NOT NULL CHECK(typeof(role_template_id)='blob' AND length(role_template_id)=16),
+  role_template_code TEXT COLLATE BINARY NOT NULL CHECK(length(trim(role_template_code)) BETWEEN 1 AND 64),
+  display_name TEXT NOT NULL CHECK(length(trim(display_name)) BETWEEN 1 AND 160),
+  lifecycle_status TEXT COLLATE BINARY NOT NULL CHECK(lifecycle_status IN ('ACTIVE','RETIRED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  PRIMARY KEY(role_template_id),
+  UNIQUE(role_template_code),
+  UNIQUE(role_template_id,role_template_code),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS role_template_versions (
+  role_template_version_id BLOB NOT NULL CHECK(typeof(role_template_version_id)='blob' AND length(role_template_version_id)=16),
+  role_template_id BLOB NOT NULL CHECK(typeof(role_template_id)='blob' AND length(role_template_id)=16),
+  version_no INTEGER CHECK(version_no IS NULL OR version_no>0),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('DRAFT','PUBLISHED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  published_by_user_id BLOB CHECK(published_by_user_id IS NULL OR (typeof(published_by_user_id)='blob' AND length(published_by_user_id)=16)),
+  published_at TEXT CHECK(published_at IS NULL OR length(published_at)=27),
+  publication_reason TEXT,
+  PRIMARY KEY(role_template_version_id),
+  UNIQUE(role_template_id,role_template_version_id),
+  UNIQUE(role_template_id,version_no),
+  FOREIGN KEY(role_template_id) REFERENCES role_templates(role_template_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(published_by_user_id) REFERENCES users(user_id),
+  CHECK((status='DRAFT' AND version_no IS NULL AND published_by_user_id IS NULL AND published_at IS NULL AND publication_reason IS NULL)
+     OR (status='PUBLISHED' AND version_no IS NOT NULL AND published_by_user_id IS NOT NULL AND published_at IS NOT NULL
+         AND length(trim(publication_reason))>0 AND created_by_user_id<>published_by_user_id))
+);
+
+CREATE TABLE IF NOT EXISTS role_template_version_properties (
+  role_template_version_id BLOB NOT NULL CHECK(typeof(role_template_version_id)='blob' AND length(role_template_version_id)=16),
+  property_definition_version_id BLOB NOT NULL CHECK(typeof(property_definition_version_id)='blob' AND length(property_definition_version_id)=16),
+  recommended_requirement_level TEXT COLLATE BINARY NOT NULL
+    CHECK(recommended_requirement_level IN ('MANDATORY','CONTRACTUAL','PREFERRED','OPTIONAL','INFORMATIONAL')),
+  recommendation_rationale TEXT CHECK(recommendation_rationale IS NULL OR length(recommendation_rationale)<=2000),
+  display_order INTEGER NOT NULL DEFAULT 0 CHECK(display_order>=0),
+  PRIMARY KEY(role_template_version_id,property_definition_version_id),
+  UNIQUE(role_template_version_id,display_order),
+  FOREIGN KEY(role_template_version_id) REFERENCES role_template_versions(role_template_version_id),
+  FOREIGN KEY(property_definition_version_id) REFERENCES property_definition_versions(property_definition_version_id)
+);
+
+CREATE TABLE IF NOT EXISTS project_requirement_sets (
+  project_requirement_set_id BLOB NOT NULL CHECK(typeof(project_requirement_set_id)='blob' AND length(project_requirement_set_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  role_template_id BLOB NOT NULL CHECK(typeof(role_template_id)='blob' AND length(role_template_id)=16),
+  lifecycle_status TEXT COLLATE BINARY NOT NULL CHECK(lifecycle_status IN ('ACTIVE','RETIRED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  PRIMARY KEY(project_requirement_set_id),
+  UNIQUE(project_id,role_template_id),
+  UNIQUE(project_requirement_set_id,project_id,role_template_id),
+  FOREIGN KEY(project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(role_template_id) REFERENCES role_templates(role_template_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS requirement_versions (
+  requirement_version_id BLOB NOT NULL CHECK(typeof(requirement_version_id)='blob' AND length(requirement_version_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  project_requirement_set_id BLOB NOT NULL CHECK(typeof(project_requirement_set_id)='blob' AND length(project_requirement_set_id)=16),
+  role_template_id BLOB NOT NULL CHECK(typeof(role_template_id)='blob' AND length(role_template_id)=16),
+  role_template_version_id BLOB NOT NULL CHECK(typeof(role_template_version_id)='blob' AND length(role_template_version_id)=16),
+  version_no INTEGER CHECK(version_no IS NULL OR version_no>0),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('DRAFT','PUBLISHED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  published_by_user_id BLOB CHECK(published_by_user_id IS NULL OR (typeof(published_by_user_id)='blob' AND length(published_by_user_id)=16)),
+  published_at TEXT CHECK(published_at IS NULL OR length(published_at)=27),
+  publication_reason TEXT,
+  PRIMARY KEY(requirement_version_id),
+  UNIQUE(project_id,requirement_version_id),
+  UNIQUE(project_id,requirement_version_id,role_template_version_id),
+  UNIQUE(project_requirement_set_id,version_no),
+  FOREIGN KEY(project_requirement_set_id,project_id,role_template_id)
+    REFERENCES project_requirement_sets(project_requirement_set_id,project_id,role_template_id),
+  FOREIGN KEY(role_template_id,role_template_version_id)
+    REFERENCES role_template_versions(role_template_id,role_template_version_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(published_by_user_id) REFERENCES users(user_id),
+  CHECK((status='DRAFT' AND version_no IS NULL AND published_by_user_id IS NULL AND published_at IS NULL AND publication_reason IS NULL)
+     OR (status='PUBLISHED' AND version_no IS NOT NULL AND published_by_user_id IS NOT NULL AND published_at IS NOT NULL
+         AND length(trim(publication_reason))>0))
+);
+
+CREATE TABLE IF NOT EXISTS requirement_items (
+  requirement_item_id BLOB NOT NULL CHECK(typeof(requirement_item_id)='blob' AND length(requirement_item_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  requirement_version_id BLOB NOT NULL CHECK(typeof(requirement_version_id)='blob' AND length(requirement_version_id)=16),
+  property_definition_version_id BLOB NOT NULL CHECK(typeof(property_definition_version_id)='blob' AND length(property_definition_version_id)=16),
+  requirement_level TEXT COLLATE BINARY NOT NULL CHECK(requirement_level IN ('MANDATORY','CONTRACTUAL','PREFERRED','OPTIONAL','INFORMATIONAL')),
+  comparison_operator TEXT COLLATE BINARY NOT NULL CHECK(comparison_operator IN ('ANY','ALL','EXACT','MIN','MAX')),
+  accepted_value_json TEXT NOT NULL CHECK(json_valid(accepted_value_json)),
+  evidence_policy TEXT COLLATE BINARY NOT NULL CHECK(evidence_policy IN ('NONE','ATTACHED','VERIFIED_INPUT','ATTACHED_AND_VERIFIED')),
+  negotiable INTEGER NOT NULL CHECK(negotiable IN (0,1)),
+  applicability_state TEXT COLLATE BINARY NOT NULL CHECK(length(trim(applicability_state)) BETWEEN 1 AND 32),
+  source_marker TEXT COLLATE BINARY NOT NULL CHECK(source_marker IN ('ROLE_TEMPLATE_DEFAULT','PROJECT_OVERRIDE','PROJECT_ADDITION')),
+  rationale TEXT CHECK(rationale IS NULL OR length(rationale)<=4000),
+  PRIMARY KEY(requirement_item_id),
+  UNIQUE(requirement_version_id,property_definition_version_id),
+  FOREIGN KEY(project_id,requirement_version_id) REFERENCES requirement_versions(project_id,requirement_version_id),
+  FOREIGN KEY(property_definition_version_id) REFERENCES property_definition_versions(property_definition_version_id),
+  CHECK(requirement_level='CONTRACTUAL' OR negotiable=0)
+);
+
+CREATE TABLE IF NOT EXISTS candidate_profile_versions (
+  candidate_profile_version_id BLOB NOT NULL CHECK(typeof(candidate_profile_version_id)='blob' AND length(candidate_profile_version_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  candidate_profile_id BLOB NOT NULL CHECK(typeof(candidate_profile_id)='blob' AND length(candidate_profile_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  owner_user_id BLOB NOT NULL CHECK(typeof(owner_user_id)='blob' AND length(owner_user_id)=16),
+  version_no INTEGER CHECK(version_no IS NULL OR version_no>0),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('DRAFT','PUBLISHED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  published_by_user_id BLOB CHECK(published_by_user_id IS NULL OR (typeof(published_by_user_id)='blob' AND length(published_by_user_id)=16)),
+  published_at TEXT CHECK(published_at IS NULL OR length(published_at)=27),
+  publication_reason TEXT,
+  PRIMARY KEY(candidate_profile_version_id),
+  UNIQUE(project_id,candidate_profile_version_id),
+  UNIQUE(project_id,candidate_profile_version_id,project_participant_id),
+  UNIQUE(candidate_profile_id,version_no),
+  FOREIGN KEY(project_id,candidate_profile_id,project_participant_id,owner_user_id)
+    REFERENCES candidate_profiles(project_id,candidate_profile_id,project_participant_id,owner_user_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(published_by_user_id) REFERENCES users(user_id),
+  CHECK(created_by_user_id=owner_user_id),
+  CHECK((status='DRAFT' AND version_no IS NULL AND published_by_user_id IS NULL AND published_at IS NULL AND publication_reason IS NULL)
+     OR (status='PUBLISHED' AND version_no IS NOT NULL AND published_by_user_id=owner_user_id
+         AND published_at IS NOT NULL AND length(trim(publication_reason))>0))
+);
+
+CREATE TABLE IF NOT EXISTS candidate_profile_values (
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  candidate_profile_version_id BLOB NOT NULL CHECK(typeof(candidate_profile_version_id)='blob' AND length(candidate_profile_version_id)=16),
+  property_definition_version_id BLOB NOT NULL CHECK(typeof(property_definition_version_id)='blob' AND length(property_definition_version_id)=16),
+  value_state TEXT COLLATE BINARY NOT NULL CHECK(value_state IN ('NOT_PROVIDED','DECLARED')),
+  value_json TEXT CHECK(value_json IS NULL OR json_valid(value_json)),
+  provenance TEXT COLLATE BINARY CHECK(provenance IS NULL OR provenance IN ('DIRECT_DECLARATION','CONTRIBUTION_INPUT')),
+  PRIMARY KEY(candidate_profile_version_id,property_definition_version_id),
+  FOREIGN KEY(project_id,candidate_profile_version_id) REFERENCES candidate_profile_versions(project_id,candidate_profile_version_id),
+  FOREIGN KEY(property_definition_version_id) REFERENCES property_definition_versions(property_definition_version_id),
+  CHECK((value_state='NOT_PROVIDED' AND value_json IS NULL AND provenance IS NULL)
+     OR (value_state='DECLARED' AND value_json IS NOT NULL AND provenance IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS candidate_profile_source_bindings (
+  candidate_profile_source_binding_id BLOB NOT NULL CHECK(typeof(candidate_profile_source_binding_id)='blob' AND length(candidate_profile_source_binding_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  candidate_profile_version_id BLOB NOT NULL CHECK(typeof(candidate_profile_version_id)='blob' AND length(candidate_profile_version_id)=16),
+  project_participant_id BLOB NOT NULL CHECK(typeof(project_participant_id)='blob' AND length(project_participant_id)=16),
+  property_definition_version_id BLOB NOT NULL CHECK(typeof(property_definition_version_id)='blob' AND length(property_definition_version_id)=16),
+  source_role TEXT COLLATE BINARY NOT NULL CHECK(source_role IN ('DECLARATION','SUPPORTING_RECORD','MEASURED_FACT')),
+  contribution_input_id BLOB NOT NULL CHECK(typeof(contribution_input_id)='blob' AND length(contribution_input_id)=16),
+  contribution_input_value_id BLOB CHECK(contribution_input_value_id IS NULL OR (typeof(contribution_input_value_id)='blob' AND length(contribution_input_value_id)=16)),
+  measurement_record_id BLOB CHECK(measurement_record_id IS NULL OR (typeof(measurement_record_id)='blob' AND length(measurement_record_id)=16)),
+  method_version_id BLOB CHECK(method_version_id IS NULL OR (typeof(method_version_id)='blob' AND length(method_version_id)=16)),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  PRIMARY KEY(candidate_profile_source_binding_id),
+  UNIQUE(candidate_profile_version_id,candidate_profile_source_binding_id),
+  FOREIGN KEY(project_id,candidate_profile_version_id,project_participant_id)
+    REFERENCES candidate_profile_versions(project_id,candidate_profile_version_id,project_participant_id),
+  FOREIGN KEY(project_id,contribution_input_id,project_participant_id)
+    REFERENCES contribution_inputs(project_id,contribution_input_id,project_participant_id),
+  FOREIGN KEY(contribution_input_id,contribution_input_value_id)
+    REFERENCES contribution_input_values(contribution_input_id,contribution_input_value_id),
+  FOREIGN KEY(project_id,measurement_record_id)
+    REFERENCES measurement_records(project_id,measurement_record_id),
+  FOREIGN KEY(contribution_input_id,measurement_record_id)
+    REFERENCES measurement_records(contribution_input_id,measurement_record_id),
+  FOREIGN KEY(method_version_id) REFERENCES method_versions(method_version_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  CHECK(
+    (source_role='SUPPORTING_RECORD' AND contribution_input_value_id IS NULL AND measurement_record_id IS NULL AND method_version_id IS NULL)
+    OR (source_role='DECLARATION' AND contribution_input_value_id IS NOT NULL AND measurement_record_id IS NULL AND method_version_id IS NULL)
+    OR (source_role='MEASURED_FACT' AND contribution_input_value_id IS NULL AND measurement_record_id IS NOT NULL AND method_version_id IS NOT NULL)
+  )
+);
+
+CREATE INDEX IF NOT EXISTS ix_role_template_versions_parent
+  ON role_template_versions(role_template_id,status,version_no);
+CREATE INDEX IF NOT EXISTS ix_requirement_versions_project_set
+  ON requirement_versions(project_id,project_requirement_set_id,status,version_no);
+CREATE INDEX IF NOT EXISTS ix_requirement_items_version
+  ON requirement_items(project_id,requirement_version_id);
+CREATE INDEX IF NOT EXISTS ix_candidate_profile_versions_owner
+  ON candidate_profile_versions(project_id,project_participant_id,status,version_no);
+CREATE INDEX IF NOT EXISTS ix_candidate_profile_source_bindings_input
+  ON candidate_profile_source_bindings(project_id,contribution_input_id,contribution_input_value_id,measurement_record_id);
+
+CREATE TRIGGER IF NOT EXISTS trg_role_templates_identity_immutable
+BEFORE UPDATE ON role_templates
+WHEN NEW.role_template_id<>OLD.role_template_id OR NEW.role_template_code<>OLD.role_template_code
+  OR NEW.created_by_user_id<>OLD.created_by_user_id OR NEW.created_at<>OLD.created_at
+  OR NOT (OLD.lifecycle_status='ACTIVE' AND NEW.lifecycle_status='RETIRED')
+BEGIN SELECT RAISE(ABORT,'RoleTemplate identity is immutable; only ACTIVE to RETIRED is allowed'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_templates_no_delete
+BEFORE DELETE ON role_templates BEGIN SELECT RAISE(ABORT,'RoleTemplate identity cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_role_template_versions_parent_active
+BEFORE INSERT ON role_template_versions
+WHEN NOT EXISTS(SELECT 1 FROM role_templates t WHERE t.role_template_id=NEW.role_template_id AND t.lifecycle_status='ACTIVE')
+BEGIN SELECT RAISE(ABORT,'new RoleTemplate versions require an active template'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_versions_no_direct_publish
+BEFORE INSERT ON role_template_versions WHEN NEW.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'RoleTemplate versions must be created as drafts'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_versions_draft_identity_immutable
+BEFORE UPDATE ON role_template_versions
+WHEN OLD.status='DRAFT' AND (
+  NEW.role_template_version_id<>OLD.role_template_version_id OR NEW.role_template_id<>OLD.role_template_id
+  OR NEW.created_by_user_id<>OLD.created_by_user_id OR NEW.created_at<>OLD.created_at
+  OR NEW.status NOT IN ('DRAFT','PUBLISHED')
+)
+BEGIN SELECT RAISE(ABORT,'RoleTemplate draft identity and creator are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_versions_publish_sequence
+BEFORE UPDATE ON role_template_versions WHEN OLD.status='DRAFT' AND NEW.status='PUBLISHED'
+BEGIN
+  SELECT CASE WHEN NEW.version_no<>(SELECT COALESCE(MAX(version_no),0)+1 FROM role_template_versions
+    WHERE role_template_id=OLD.role_template_id AND status='PUBLISHED')
+    THEN RAISE(ABORT,'RoleTemplate version number must be sequential') END;
+  SELECT CASE WHEN NEW.created_by_user_id=NEW.published_by_user_id
+    THEN RAISE(ABORT,'catalogue author cannot publish own RoleTemplate version') END;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_versions_published_immutable
+BEFORE UPDATE ON role_template_versions WHEN OLD.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'published RoleTemplate versions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_versions_published_no_delete
+BEFORE DELETE ON role_template_versions WHEN OLD.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'published RoleTemplate versions cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_role_template_version_properties_insert_guard
+BEFORE INSERT ON role_template_version_properties
+WHEN NOT EXISTS(
+  SELECT 1 FROM role_template_versions v
+   WHERE v.role_template_version_id=NEW.role_template_version_id AND v.status='DRAFT'
+) OR NOT EXISTS(
+  SELECT 1 FROM property_definition_versions pv
+  JOIN property_definitions p ON p.property_definition_id=pv.property_definition_id
+   WHERE pv.property_definition_version_id=NEW.property_definition_version_id
+     AND pv.status='PUBLISHED' AND p.scope='GLOBAL' AND p.lifecycle_status='ACTIVE'
+)
+BEGIN SELECT RAISE(ABORT,'RoleTemplate properties require a draft and published global property definitions'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_version_properties_update_guard
+BEFORE UPDATE ON role_template_version_properties
+WHEN NOT EXISTS(SELECT 1 FROM role_template_versions v WHERE v.role_template_version_id=OLD.role_template_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published RoleTemplate properties are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_role_template_version_properties_delete_guard
+BEFORE DELETE ON role_template_version_properties
+WHEN NOT EXISTS(SELECT 1 FROM role_template_versions v WHERE v.role_template_version_id=OLD.role_template_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published RoleTemplate properties cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_project_requirement_sets_identity_immutable
+BEFORE UPDATE ON project_requirement_sets
+WHEN NEW.project_requirement_set_id<>OLD.project_requirement_set_id OR NEW.project_id<>OLD.project_id
+  OR NEW.role_template_id<>OLD.role_template_id OR NEW.created_by_user_id<>OLD.created_by_user_id
+  OR NEW.created_at<>OLD.created_at OR NOT(OLD.lifecycle_status='ACTIVE' AND NEW.lifecycle_status='RETIRED')
+BEGIN SELECT RAISE(ABORT,'RequirementSet identity is immutable; only ACTIVE to RETIRED is allowed'); END;
+CREATE TRIGGER IF NOT EXISTS trg_project_requirement_sets_no_delete
+BEFORE DELETE ON project_requirement_sets BEGIN SELECT RAISE(ABORT,'RequirementSet identity cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_requirement_versions_parent_active
+BEFORE INSERT ON requirement_versions
+WHEN NOT EXISTS(
+  SELECT 1 FROM project_requirement_sets s
+   WHERE s.project_requirement_set_id=NEW.project_requirement_set_id
+     AND s.project_id=NEW.project_id AND s.role_template_id=NEW.role_template_id
+     AND s.lifecycle_status='ACTIVE'
+) OR NOT EXISTS(
+  SELECT 1 FROM role_template_versions tv
+   WHERE tv.role_template_id=NEW.role_template_id
+     AND tv.role_template_version_id=NEW.role_template_version_id AND tv.status='PUBLISHED'
+)
+BEGIN SELECT RAISE(ABORT,'RequirementVersion requires an active RequirementSet and published RoleTemplateVersion'); END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_versions_no_direct_publish
+BEFORE INSERT ON requirement_versions WHEN NEW.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'RequirementVersions must be created as drafts'); END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_versions_draft_identity_immutable
+BEFORE UPDATE ON requirement_versions
+WHEN OLD.status='DRAFT' AND (
+  NEW.requirement_version_id<>OLD.requirement_version_id OR NEW.project_id<>OLD.project_id
+  OR NEW.project_requirement_set_id<>OLD.project_requirement_set_id
+  OR NEW.role_template_id<>OLD.role_template_id
+  OR NEW.role_template_version_id<>OLD.role_template_version_id
+  OR NEW.created_by_user_id<>OLD.created_by_user_id OR NEW.created_at<>OLD.created_at
+  OR NEW.status NOT IN ('DRAFT','PUBLISHED')
+)
+BEGIN SELECT RAISE(ABORT,'RequirementVersion draft identity and creator are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_versions_publish_sequence
+BEFORE UPDATE ON requirement_versions WHEN OLD.status='DRAFT' AND NEW.status='PUBLISHED'
+BEGIN
+  SELECT CASE WHEN NEW.version_no<>(SELECT COALESCE(MAX(version_no),0)+1 FROM requirement_versions
+    WHERE project_requirement_set_id=OLD.project_requirement_set_id AND status='PUBLISHED')
+    THEN RAISE(ABORT,'RequirementVersion number must be sequential within its RequirementSet') END;
+  SELECT CASE WHEN NOT EXISTS(
+    SELECT 1 FROM project_requirement_sets s
+     WHERE s.project_requirement_set_id=OLD.project_requirement_set_id AND s.lifecycle_status='ACTIVE'
+  ) THEN RAISE(ABORT,'RequirementSet must remain active at publication') END;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_versions_published_immutable
+BEFORE UPDATE ON requirement_versions WHEN OLD.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'published RequirementVersions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_versions_published_no_delete
+BEFORE DELETE ON requirement_versions WHEN OLD.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'published RequirementVersions cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_requirement_items_insert_guard
+BEFORE INSERT ON requirement_items
+WHEN NOT EXISTS(
+  SELECT 1 FROM requirement_versions v
+   WHERE v.project_id=NEW.project_id AND v.requirement_version_id=NEW.requirement_version_id AND v.status='DRAFT'
+) OR NOT EXISTS(
+  SELECT 1 FROM property_definition_versions pv
+  JOIN property_definitions p ON p.property_definition_id=pv.property_definition_id
+   WHERE pv.property_definition_version_id=NEW.property_definition_version_id
+     AND pv.status='PUBLISHED'
+     AND (p.scope='GLOBAL' OR (p.scope='PROJECT' AND p.owner_project_id=NEW.project_id))
+)
+BEGIN SELECT RAISE(ABORT,'Requirement item requires a draft and a published visible property definition'); END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_items_update_guard
+BEFORE UPDATE ON requirement_items
+WHEN NOT EXISTS(SELECT 1 FROM requirement_versions v WHERE v.project_id=OLD.project_id AND v.requirement_version_id=OLD.requirement_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published Requirement items are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_requirement_items_delete_guard
+BEFORE DELETE ON requirement_items
+WHEN NOT EXISTS(SELECT 1 FROM requirement_versions v WHERE v.project_id=OLD.project_id AND v.requirement_version_id=OLD.requirement_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published Requirement items cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_versions_insert_guard
+BEFORE INSERT ON candidate_profile_versions
+WHEN NEW.status<>'DRAFT' OR NEW.created_by_user_id<>NEW.owner_user_id
+  OR NOT EXISTS(
+    SELECT 1 FROM candidate_profiles cp
+    JOIN project_participants pp ON pp.project_id=cp.project_id
+      AND pp.project_participant_id=cp.project_participant_id AND pp.user_id=cp.owner_user_id
+    JOIN users u ON u.user_id=pp.user_id
+    WHERE cp.project_id=NEW.project_id AND cp.candidate_profile_id=NEW.candidate_profile_id
+      AND cp.project_participant_id=NEW.project_participant_id AND cp.owner_user_id=NEW.owner_user_id
+      AND cp.ownership_status='CONFIRMED'
+      AND pp.status='ACTIVE' AND pp.left_at IS NULL AND u.status='ACTIVE'
+  )
+BEGIN SELECT RAISE(ABORT,'CandidateProfileVersion requires a confirmed active owner and must start as draft'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_versions_draft_identity_immutable
+BEFORE UPDATE ON candidate_profile_versions
+WHEN OLD.status='DRAFT' AND (
+  NEW.candidate_profile_version_id<>OLD.candidate_profile_version_id OR NEW.project_id<>OLD.project_id
+  OR NEW.candidate_profile_id<>OLD.candidate_profile_id OR NEW.project_participant_id<>OLD.project_participant_id
+  OR NEW.owner_user_id<>OLD.owner_user_id OR NEW.created_by_user_id<>OLD.created_by_user_id
+  OR NEW.created_at<>OLD.created_at OR NEW.status NOT IN ('DRAFT','PUBLISHED')
+)
+BEGIN SELECT RAISE(ABORT,'CandidateProfileVersion draft identity and owner are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_versions_publish_sequence
+BEFORE UPDATE ON candidate_profile_versions WHEN OLD.status='DRAFT' AND NEW.status='PUBLISHED'
+BEGIN
+  SELECT CASE WHEN NEW.version_no<>(SELECT COALESCE(MAX(version_no),0)+1 FROM candidate_profile_versions
+    WHERE candidate_profile_id=OLD.candidate_profile_id AND status='PUBLISHED')
+    THEN RAISE(ABORT,'CandidateProfileVersion number must be sequential') END;
+  SELECT CASE WHEN NEW.published_by_user_id<>OLD.owner_user_id
+    THEN RAISE(ABORT,'only the CandidateProfile owner may publish until Delegation is implemented') END;
+  SELECT CASE WHEN NOT EXISTS(
+    SELECT 1 FROM candidate_profiles cp
+    JOIN project_participants pp ON pp.project_id=cp.project_id
+      AND pp.project_participant_id=cp.project_participant_id AND pp.user_id=cp.owner_user_id
+    JOIN users u ON u.user_id=pp.user_id
+    WHERE cp.project_id=OLD.project_id AND cp.candidate_profile_id=OLD.candidate_profile_id
+      AND cp.ownership_status='CONFIRMED' AND pp.status='ACTIVE' AND pp.left_at IS NULL AND u.status='ACTIVE'
+  ) THEN RAISE(ABORT,'CandidateProfile owner must remain active at publication') END;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_versions_published_immutable
+BEFORE UPDATE ON candidate_profile_versions WHEN OLD.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'published CandidateProfileVersions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_versions_published_no_delete
+BEFORE DELETE ON candidate_profile_versions WHEN OLD.status='PUBLISHED'
+BEGIN SELECT RAISE(ABORT,'published CandidateProfileVersions cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_values_insert_guard
+BEFORE INSERT ON candidate_profile_values
+WHEN NOT EXISTS(
+  SELECT 1 FROM candidate_profile_versions v
+   WHERE v.project_id=NEW.project_id AND v.candidate_profile_version_id=NEW.candidate_profile_version_id AND v.status='DRAFT'
+) OR NOT EXISTS(
+  SELECT 1 FROM property_definition_versions pv
+  JOIN property_definitions p ON p.property_definition_id=pv.property_definition_id
+   WHERE pv.property_definition_version_id=NEW.property_definition_version_id
+     AND pv.status='PUBLISHED'
+     AND (p.scope='GLOBAL' OR (p.scope='PROJECT' AND p.owner_project_id=NEW.project_id))
+)
+BEGIN SELECT RAISE(ABORT,'CandidateProfile value requires a draft and a published visible property definition'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_values_update_guard
+BEFORE UPDATE ON candidate_profile_values
+WHEN NOT EXISTS(SELECT 1 FROM candidate_profile_versions v WHERE v.project_id=OLD.project_id AND v.candidate_profile_version_id=OLD.candidate_profile_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published CandidateProfile values are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_values_delete_guard
+BEFORE DELETE ON candidate_profile_values
+WHEN NOT EXISTS(SELECT 1 FROM candidate_profile_versions v WHERE v.project_id=OLD.project_id AND v.candidate_profile_version_id=OLD.candidate_profile_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published CandidateProfile values cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_source_bindings_insert_guard
+BEFORE INSERT ON candidate_profile_source_bindings
+WHEN NOT EXISTS(
+  SELECT 1 FROM candidate_profile_versions v
+   WHERE v.project_id=NEW.project_id AND v.candidate_profile_version_id=NEW.candidate_profile_version_id
+     AND v.project_participant_id=NEW.project_participant_id AND v.status='DRAFT'
+) OR (
+  NEW.source_role='MEASURED_FACT' AND NOT EXISTS(
+    SELECT 1 FROM measurement_records m
+     WHERE m.project_id=NEW.project_id AND m.contribution_input_id=NEW.contribution_input_id
+       AND m.measurement_record_id=NEW.measurement_record_id
+       AND m.method_version_id=NEW.method_version_id AND m.status='CURRENT'
+  )
+) OR NOT EXISTS(
+  SELECT 1 FROM property_definition_versions pv
+  JOIN property_definitions p ON p.property_definition_id=pv.property_definition_id
+   WHERE pv.property_definition_version_id=NEW.property_definition_version_id
+     AND pv.status='PUBLISHED'
+     AND (p.scope='GLOBAL' OR (p.scope='PROJECT' AND p.owner_project_id=NEW.project_id))
+)
+BEGIN SELECT RAISE(ABORT,'CandidateProfile source binding scope, property, or measurement state is invalid'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_source_bindings_update_guard
+BEFORE UPDATE ON candidate_profile_source_bindings
+WHEN NOT EXISTS(SELECT 1 FROM candidate_profile_versions v WHERE v.project_id=OLD.project_id AND v.candidate_profile_version_id=OLD.candidate_profile_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published CandidateProfile source bindings are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_source_bindings_delete_guard
+BEFORE DELETE ON candidate_profile_source_bindings
+WHEN NOT EXISTS(SELECT 1 FROM candidate_profile_versions v WHERE v.project_id=OLD.project_id AND v.candidate_profile_version_id=OLD.candidate_profile_version_id AND v.status='DRAFT')
+BEGIN SELECT RAISE(ABORT,'published CandidateProfile source bindings cannot be deleted'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_candidate_profile_versions_publish_bindings_complete
+BEFORE UPDATE ON candidate_profile_versions WHEN OLD.status='DRAFT' AND NEW.status='PUBLISHED'
+BEGIN
+  SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM candidate_profile_values v
+     WHERE v.project_id=OLD.project_id AND v.candidate_profile_version_id=OLD.candidate_profile_version_id
+       AND ((v.value_state='NOT_PROVIDED' AND EXISTS(
+         SELECT 1 FROM candidate_profile_source_bindings b
+          WHERE b.project_id=v.project_id AND b.candidate_profile_version_id=v.candidate_profile_version_id
+            AND b.property_definition_version_id=v.property_definition_version_id
+            AND b.source_role IN ('DECLARATION','MEASURED_FACT')
+       )) OR (v.value_state='DECLARED' AND v.provenance='DIRECT_DECLARATION' AND EXISTS(
+         SELECT 1 FROM candidate_profile_source_bindings b
+          WHERE b.project_id=v.project_id AND b.candidate_profile_version_id=v.candidate_profile_version_id
+            AND b.property_definition_version_id=v.property_definition_version_id
+            AND b.source_role IN ('DECLARATION','MEASURED_FACT')
+       )) OR (v.value_state='DECLARED' AND v.provenance='CONTRIBUTION_INPUT' AND NOT EXISTS(
+         SELECT 1 FROM candidate_profile_source_bindings b
+          WHERE b.project_id=v.project_id AND b.candidate_profile_version_id=v.candidate_profile_version_id
+            AND b.property_definition_version_id=v.property_definition_version_id
+            AND b.source_role IN ('DECLARATION','MEASURED_FACT')
+       )))
+  ) THEN RAISE(ABORT,'CandidateProfile value provenance and source bindings disagree') END;
+END;
+
+
+-- Matching Session references are resolved against canonical, published version
+-- aggregates. Opaque UUID pins are never accepted as proof of same-project ownership.
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_validate_version_pins
+BEFORE INSERT ON matching_sessions
+WHEN NOT EXISTS(
+  SELECT 1
+    FROM requirement_versions rv
+    JOIN role_template_versions rtv
+      ON rtv.role_template_id=rv.role_template_id
+     AND rtv.role_template_version_id=rv.role_template_version_id
+    JOIN candidate_profile_versions cpv
+      ON cpv.project_id=rv.project_id
+   WHERE rv.project_id=NEW.project_id
+     AND rv.requirement_version_id=NEW.requirements_version_id
+     AND rv.status='PUBLISHED'
+     AND rtv.role_template_version_id=NEW.role_template_version_id
+     AND rtv.status='PUBLISHED'
+     AND cpv.candidate_profile_version_id=NEW.candidate_profile_version_id
+     AND cpv.status='PUBLISHED'
+)
+BEGIN SELECT RAISE(ABORT,'Matching Session requires published same-project RequirementVersion, CandidateProfileVersion and RoleTemplateVersion pins'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_validate_successor
+BEFORE INSERT ON matching_sessions
+WHEN NEW.supersedes_session_id IS NOT NULL AND NOT EXISTS(
+  SELECT 1
+    FROM matching_sessions prior
+    JOIN candidate_profile_versions prior_cpv
+      ON prior_cpv.candidate_profile_version_id=prior.candidate_profile_version_id
+    JOIN candidate_profile_versions next_cpv
+      ON next_cpv.candidate_profile_version_id=NEW.candidate_profile_version_id
+   WHERE prior.project_id=NEW.project_id
+     AND prior.matching_session_id=NEW.supersedes_session_id
+     AND prior.status IN ('STALE','COMPLETED')
+     AND prior_cpv.project_participant_id=next_cpv.project_participant_id
+     AND NOT (
+       prior.status='STALE'
+       AND prior.stale_source_type IN ('CONTRIBUTION_INPUT','CONTRIBUTION_INPUT_VALUE','MEASUREMENT_RECORD')
+       AND prior.candidate_profile_version_id=NEW.candidate_profile_version_id
+     )
+)
+BEGIN SELECT RAISE(ABORT,'Matching Session successor must follow a stale/completed predecessor for the same candidate participant and refresh changed source versions'); END;
+
+CREATE TABLE IF NOT EXISTS matching_session_events (
+  matching_session_event_id BLOB NOT NULL CHECK(typeof(matching_session_event_id)='blob' AND length(matching_session_event_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  matching_session_id BLOB NOT NULL CHECK(typeof(matching_session_id)='blob' AND length(matching_session_id)=16),
+  sequence_no INTEGER NOT NULL CHECK(sequence_no>0),
+  event_type TEXT COLLATE BINARY NOT NULL CHECK(event_type IN ('CREATED','STATUS_CHANGED','SOURCE_INVALIDATED','SUPERSEDED','EVALUATED')),
+  source_type TEXT COLLATE BINARY CHECK(source_type IS NULL OR source_type IN
+    ('CONTRIBUTION_INPUT','CONTRIBUTION_INPUT_VALUE','MEASUREMENT_RECORD','EVIDENCE_ATTACHMENT','VERIFICATION_RECORD')),
+  source_id BLOB CHECK(source_id IS NULL OR (typeof(source_id)='blob' AND length(source_id)=16)),
+  details_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(details_json) AND json_type(details_json)='object'),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(created_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(created_at,1,19))=substr(created_at,1,19)),
+  PRIMARY KEY(matching_session_event_id),
+  UNIQUE(project_id,matching_session_id,sequence_no),
+  FOREIGN KEY(project_id,matching_session_id) REFERENCES matching_sessions(project_id,matching_session_id),
+  CHECK((source_type IS NULL AND source_id IS NULL) OR (source_type IS NOT NULL AND source_id IS NOT NULL))
+);
+
+CREATE INDEX IF NOT EXISTS ix_matching_session_events_order
+  ON matching_session_events(project_id,matching_session_id,sequence_no);
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_events_no_update
+BEFORE UPDATE ON matching_session_events
+BEGIN SELECT RAISE(ABORT,'Matching Session events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_events_no_delete
+BEFORE DELETE ON matching_session_events
+BEGIN SELECT RAISE(ABORT,'Matching Session events are append-only'); END;
+
+CREATE TABLE IF NOT EXISTS matching_session_evaluations (
+  matching_session_evaluation_id BLOB NOT NULL CHECK(typeof(matching_session_evaluation_id)='blob' AND length(matching_session_evaluation_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  matching_session_id BLOB NOT NULL CHECK(typeof(matching_session_id)='blob' AND length(matching_session_id)=16),
+  evaluation_no INTEGER NOT NULL CHECK(evaluation_no>0),
+  result_json TEXT NOT NULL CHECK(
+    json_valid(result_json) AND json_type(result_json)='object'
+    AND json_type(result_json,'$.properties')='array'
+    AND json_type(result_json,'$.eligible') IN ('true','false')
+    AND json_type(result_json,'$.contract_ready') IN ('true','false')
+    AND json_type(result_json,'$.blocking_properties')='array'
+    AND json_type(result_json,'$.unresolved_contractual_properties')='array'
+    AND json_type(result_json,'$.unresolved_mandatory_properties')='array'
+    AND json_type(result_json,'$.contractual_properties')='array'
+  ),
+  evaluated_by_user_id BLOB NOT NULL CHECK(typeof(evaluated_by_user_id)='blob' AND length(evaluated_by_user_id)=16),
+  evaluated_at TEXT NOT NULL CHECK(length(evaluated_at)=27 AND evaluated_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z' AND substr(evaluated_at,1,4)>='1000' AND strftime('%Y-%m-%dT%H:%M:%S',substr(evaluated_at,1,19))=substr(evaluated_at,1,19)),
+  PRIMARY KEY(matching_session_evaluation_id),
+  UNIQUE(project_id,matching_session_id,evaluation_no),
+  FOREIGN KEY(project_id,matching_session_id) REFERENCES matching_sessions(project_id,matching_session_id),
+  FOREIGN KEY(evaluated_by_user_id) REFERENCES users(user_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_matching_session_evaluations_order
+  ON matching_session_evaluations(project_id,matching_session_id,evaluation_no);
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_evaluations_insert_guard
+BEFORE INSERT ON matching_session_evaluations
+WHEN NOT EXISTS(
+  SELECT 1 FROM matching_sessions s
+   WHERE s.project_id=NEW.project_id
+     AND s.matching_session_id=NEW.matching_session_id
+     AND s.status IN ('BLOCKED_EVIDENCE','ACTIVE')
+     AND NEW.evaluated_at>=s.created_at
+     AND NEW.evaluation_no=(
+       SELECT COALESCE(MAX(e.evaluation_no),0)+1
+         FROM matching_session_evaluations e
+        WHERE e.project_id=NEW.project_id AND e.matching_session_id=NEW.matching_session_id
+     )
+)
+BEGIN
+  SELECT RAISE(ABORT,'evaluation snapshot requires a live session and the next per-session sequence');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_evaluations_no_update
+BEFORE UPDATE ON matching_session_evaluations
+BEGIN SELECT RAISE(ABORT,'Matching Session evaluation snapshots are immutable'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_evaluations_no_delete
+BEFORE DELETE ON matching_session_evaluations
+BEGIN SELECT RAISE(ABORT,'Matching Session evaluation snapshots are append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_evaluation_event
+AFTER INSERT ON matching_session_evaluations
+BEGIN
+  INSERT INTO matching_session_events
+    (matching_session_event_id,project_id,matching_session_id,sequence_no,event_type,details_json,created_at)
+  VALUES(
+    randomblob(16),NEW.project_id,NEW.matching_session_id,
+    (SELECT COALESCE(MAX(sequence_no),0)+1 FROM matching_session_events
+      WHERE project_id=NEW.project_id AND matching_session_id=NEW.matching_session_id),
+    'EVALUATED',
+    json_object('evaluation_id',hex(NEW.matching_session_evaluation_id),
+                'evaluation_no',NEW.evaluation_no,
+                'evaluated_by_user_id',hex(NEW.evaluated_by_user_id)),
+    NEW.evaluated_at
+  );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_event_created
+AFTER INSERT ON matching_sessions
+BEGIN
+  INSERT INTO matching_session_events
+    (matching_session_event_id,project_id,matching_session_id,sequence_no,event_type,details_json,created_at)
+  VALUES(
+    randomblob(16),NEW.project_id,NEW.matching_session_id,
+    COALESCE((SELECT MAX(sequence_no)+1 FROM matching_session_events WHERE project_id=NEW.project_id AND matching_session_id=NEW.matching_session_id),1),'CREATED',
+    json_object('requirements_version_id',hex(NEW.requirements_version_id),
+                'candidate_profile_version_id',hex(NEW.candidate_profile_version_id),
+                'role_template_version_id',hex(NEW.role_template_version_id)),
+    NEW.created_at
+  );
+  INSERT INTO matching_session_events
+    (matching_session_event_id,project_id,matching_session_id,sequence_no,event_type,details_json,created_at)
+  SELECT randomblob(16),NEW.project_id,NEW.matching_session_id,
+         (SELECT MAX(sequence_no)+1 FROM matching_session_events WHERE project_id=NEW.project_id AND matching_session_id=NEW.matching_session_id),'SUPERSEDED',
+         json_object('supersedes_session_id',hex(NEW.supersedes_session_id)),NEW.created_at
+   WHERE NEW.supersedes_session_id IS NOT NULL;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_event_status
+AFTER UPDATE OF status ON matching_sessions
+WHEN OLD.status<>NEW.status
+BEGIN
+  INSERT INTO matching_session_events
+    (matching_session_event_id,project_id,matching_session_id,sequence_no,event_type,source_type,source_id,details_json,created_at)
+  VALUES(
+    randomblob(16),NEW.project_id,NEW.matching_session_id,
+    COALESCE((SELECT MAX(sequence_no)+1 FROM matching_session_events WHERE project_id=NEW.project_id AND matching_session_id=NEW.matching_session_id),1),
+    CASE WHEN NEW.status='STALE' THEN 'SOURCE_INVALIDATED' ELSE 'STATUS_CHANGED' END,
+    NEW.stale_source_type,NEW.stale_source_id,
+    json_object('from',OLD.status,'to',NEW.status),
+    NEW.updated_at
+  );
+END;
+
+-- Source changes invalidate every active session whose immutable profile snapshot
+-- is bound to the changed input/value/measurement. The UPDATE and event append
+-- happen inside the same SQLite transaction as the source mutation.
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_update
+AFTER UPDATE OF project_id,project_participant_id,agreement_contribution_rule_id,contribution_type_id,
+                input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status,parameters_json
+ON contribution_inputs
+WHEN OLD.project_id IS NOT NEW.project_id
+  OR OLD.project_participant_id IS NOT NEW.project_participant_id
+  OR OLD.agreement_contribution_rule_id IS NOT NEW.agreement_contribution_rule_id
+  OR OLD.contribution_type_id IS NOT NEW.contribution_type_id
+  OR OLD.input_kind IS NOT NEW.input_kind
+  OR OLD.description IS NOT NEW.description
+  OR OLD.occurred_at IS NOT NEW.occurred_at
+  OR OLD.submitted_at IS NOT NEW.submitted_at
+  OR OLD.submitted_by_user_id IS NOT NEW.submitted_by_user_id
+  OR OLD.status IS NOT NEW.status
+  OR OLD.parameters_json IS NOT NEW.parameters_json
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='CONTRIBUTION_INPUT',
+         stale_source_id=NEW.contribution_input_id,updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=OLD.project_id
+         AND b.contribution_input_id=OLD.contribution_input_id
+         AND b.project_id=matching_sessions.project_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_delete
+AFTER DELETE ON contribution_inputs
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='CONTRIBUTION_INPUT',
+         stale_source_id=OLD.contribution_input_id,updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=OLD.project_id
+         AND b.contribution_input_id=OLD.contribution_input_id
+         AND b.project_id=matching_sessions.project_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_value_update
+AFTER UPDATE OF contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code
+ON contribution_input_values
+WHEN OLD.contribution_input_value_id IS NOT NEW.contribution_input_value_id
+  OR OLD.contribution_input_id IS NOT NEW.contribution_input_id
+  OR OLD.value IS NOT NEW.value
+  OR OLD.unit IS NOT NEW.unit
+  OR OLD.value_role IS NOT NEW.value_role
+  OR OLD.currency_code IS NOT NEW.currency_code
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='CONTRIBUTION_INPUT_VALUE',
+         stale_source_id=NEW.contribution_input_value_id,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.contribution_input_id=OLD.contribution_input_id
+         AND b.contribution_input_value_id=OLD.contribution_input_value_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_value_delete
+AFTER DELETE ON contribution_input_values
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='CONTRIBUTION_INPUT_VALUE',
+         stale_source_id=OLD.contribution_input_value_id,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.contribution_input_id=OLD.contribution_input_id
+         AND b.contribution_input_value_id=OLD.contribution_input_value_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_measurement_update
+AFTER UPDATE OF project_id,contribution_input_id,method_version_id,measured_value,unit,
+                measured_at,recorded_at,status,created_by_user_id,supersedes_measurement_record_id
+ON measurement_records
+WHEN OLD.project_id IS NOT NEW.project_id
+  OR OLD.contribution_input_id IS NOT NEW.contribution_input_id
+  OR OLD.method_version_id IS NOT NEW.method_version_id
+  OR OLD.measured_value IS NOT NEW.measured_value
+  OR OLD.unit IS NOT NEW.unit
+  OR OLD.measured_at IS NOT NEW.measured_at
+  OR OLD.recorded_at IS NOT NEW.recorded_at
+  OR OLD.status IS NOT NEW.status
+  OR OLD.created_by_user_id IS NOT NEW.created_by_user_id
+  OR OLD.supersedes_measurement_record_id IS NOT NEW.supersedes_measurement_record_id
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='MEASUREMENT_RECORD',
+         stale_source_id=NEW.measurement_record_id,updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=OLD.project_id
+         AND b.measurement_record_id=OLD.measurement_record_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_measurement_delete
+AFTER DELETE ON measurement_records
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='MEASUREMENT_RECORD',
+         stale_source_id=OLD.measurement_record_id,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=OLD.project_id
+         AND b.measurement_record_id=OLD.measurement_record_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_evidence_insert
+AFTER INSERT ON contribution_input_evidence
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
+         stale_source_id=NEW.evidence_id,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=NEW.project_id
+         AND b.contribution_input_id=NEW.contribution_input_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_evidence_delete
+AFTER DELETE ON contribution_input_evidence
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
+         stale_source_id=OLD.evidence_id,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=OLD.project_id
+         AND b.contribution_input_id=OLD.contribution_input_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_evidence_update
+AFTER UPDATE OF contribution_input_evidence_id,project_id,contribution_input_id,evidence_id,relation_description
+ON contribution_input_evidence
+WHEN OLD.contribution_input_evidence_id IS NOT NEW.contribution_input_evidence_id
+  OR OLD.project_id IS NOT NEW.project_id
+  OR OLD.contribution_input_id IS NOT NEW.contribution_input_id
+  OR OLD.evidence_id IS NOT NEW.evidence_id
+  OR OLD.relation_description IS NOT NEW.relation_description
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
+         stale_source_id=CASE WHEN OLD.evidence_id IS NOT NEW.evidence_id
+                              THEN OLD.evidence_id ELSE NEW.evidence_id END,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+         AND ((b.project_id=OLD.project_id AND b.contribution_input_id=OLD.contribution_input_id)
+           OR (b.project_id=NEW.project_id AND b.contribution_input_id=NEW.contribution_input_id))
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_measurement_evidence_insert
+AFTER INSERT ON measurement_evidence
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
+         stale_source_id=NEW.evidence_id,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=NEW.project_id
+         AND b.measurement_record_id=NEW.measurement_record_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_measurement_evidence_delete
+AFTER DELETE ON measurement_evidence
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
+         stale_source_id=OLD.evidence_id,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=OLD.project_id
+         AND b.measurement_record_id=OLD.measurement_record_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_measurement_evidence_update
+AFTER UPDATE OF measurement_evidence_id,project_id,measurement_record_id,evidence_id,relation_description
+ON measurement_evidence
+WHEN OLD.measurement_evidence_id IS NOT NEW.measurement_evidence_id
+  OR OLD.project_id IS NOT NEW.project_id
+  OR OLD.measurement_record_id IS NOT NEW.measurement_record_id
+  OR OLD.evidence_id IS NOT NEW.evidence_id
+  OR OLD.relation_description IS NOT NEW.relation_description
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
+         stale_source_id=CASE WHEN OLD.evidence_id IS NOT NEW.evidence_id
+                              THEN OLD.evidence_id ELSE NEW.evidence_id END,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+         AND ((b.project_id=OLD.project_id AND b.measurement_record_id=OLD.measurement_record_id)
+           OR (b.project_id=NEW.project_id AND b.measurement_record_id=NEW.measurement_record_id))
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_verification_insert
+AFTER INSERT ON verification_records
+WHEN NEW.record_status='CURRENT'
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='VERIFICATION_RECORD',
+         stale_source_id=NEW.verification_record_id,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM contribution_inputs i
+       JOIN candidate_profile_source_bindings b
+         ON b.project_id=i.project_id AND b.contribution_input_id=i.contribution_input_id
+       WHERE i.contribution_input_id=NEW.contribution_input_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_verification_update
+AFTER UPDATE OF verification_record_id,contribution_input_id,result,record_status,
+                verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id
+ON verification_records
+WHEN (NEW.record_status='CURRENT' OR OLD.record_status='CURRENT') AND (
+     OLD.verification_record_id IS NOT NEW.verification_record_id
+  OR OLD.contribution_input_id IS NOT NEW.contribution_input_id
+  OR OLD.result IS NOT NEW.result
+  OR OLD.record_status IS NOT NEW.record_status
+  OR OLD.verified_by_participant_id IS NOT NEW.verified_by_participant_id
+  OR OLD.verified_by_user_id IS NOT NEW.verified_by_user_id
+  OR OLD.verified_at IS NOT NEW.verified_at
+  OR OLD.comment IS NOT NEW.comment
+  OR OLD.supersedes_verification_id IS NOT NEW.supersedes_verification_id
+)
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='VERIFICATION_RECORD',
+         stale_source_id=NEW.verification_record_id,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM contribution_inputs i
+       JOIN candidate_profile_source_bindings b
+         ON b.project_id=i.project_id AND b.contribution_input_id=i.contribution_input_id
+       WHERE i.contribution_input_id=OLD.contribution_input_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_verification_delete
+AFTER DELETE ON verification_records
+WHEN OLD.record_status='CURRENT'
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='VERIFICATION_RECORD',
+         stale_source_id=OLD.verification_record_id,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM contribution_inputs i
+       JOIN candidate_profile_source_bindings b
+         ON b.project_id=i.project_id AND b.contribution_input_id=i.contribution_input_id
+       WHERE i.contribution_input_id=OLD.contribution_input_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
