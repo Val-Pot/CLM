@@ -175,3 +175,51 @@ This is contract-level groundwork, not activation:
 
 CI includes the platform identity contract tests. No SQLite schema, MySQL DDL, migration,
 canonical approved grant, PR, or merge was introduced by this step.
+
+
+
+## 11. CandidateProfile Delegation runtime gate — verified
+
+A targeted inspection of the current SQLite schema and Delegation composition confirms that
+CandidateProfile Delegation must remain non-executable for now. The missing pieces are
+structural, not merely an allowlist omission:
+
+1. The current schema contains `project_candidates`, which represents project onboarding
+   candidates and may include unregistered people. It is not the approved
+   `CandidateProfile` aggregate owned by a registered `ProjectParticipant`; there are no
+   `candidate_profiles` or `candidate_profile_versions` tables.
+2. `delegations.permission_code` has a foreign key to the canonical `permissions(code)`
+   registry. The canonical `acl-manifest.v1.json` does not define
+   `matching.candidate_profile.manage`; that permission exists only in the separate
+   `CANDIDATE_NOT_APPROVED` extension with no approved grants. A CandidateProfile
+   Delegation cannot be persisted by adding the candidate code to the runtime path.
+3. `build_delegation_ci_application` composes Delegation from the canonical ACL manifest
+   and economic application extension. It deliberately does not load the
+   Participant Matching candidate extension.
+4. `DelegationPolicy` currently accepts only the existing `WORK_ITEM` object-scoped map,
+   while `authorize_delegated_use` explicitly permits only
+   `contribution_input.create_for_other`. Both boundaries need a controlled extension,
+   with regression coverage for the existing ContributionInput path.
+5. The current direct-permission resolver call is keyed by User, Project, and permission.
+   That alone cannot establish that the delegator owns the exact `ProjectParticipant`
+   whose CandidateProfile is being managed. A trusted owner-specific fact must be checked
+   at creation and on every delegated use.
+
+### Required order
+
+- Implement and persist the approved ProjectParticipant-owned CandidateProfile and immutable
+  CandidateProfileVersion relationship first.
+- Add an owner-aware authorization fact/port that proves the delegator is the exact
+  ProjectParticipant owner; do not infer ownership from a Project-level role grant.
+- Only after canonical approval and permission-registry integration, extend the Delegation
+  policy and use reader to permit exactly
+  `matching.candidate_profile.manage` on `PROJECT_PARTICIPANT`, with
+  `object_id == delegator_participant_id` and requested subject equal to that same ID.
+- Validate the target ProjectParticipant in the same Project when creating the Delegation,
+  then reload ownership, active membership, direct owner authority, delegate activity,
+  revocation, and expiry on every use.
+- Keep the candidate extension inert until those integrations and deny/no-side-effect tests
+  are complete.
+
+No CandidateProfile Delegation runtime support, permission activation, or schema change is
+introduced by this finding.
