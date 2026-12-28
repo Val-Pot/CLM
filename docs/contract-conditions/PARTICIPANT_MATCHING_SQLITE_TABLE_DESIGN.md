@@ -338,7 +338,7 @@ composite foreign keys:
 | `contribution_input_values` | `(contribution_input_id, contribution_input_value_id)` | Ensures a declared value belongs to the exact bound input |
 | `measurement_records` | `(project_id, measurement_record_id)` and `(contribution_input_id, measurement_record_id)` | Two composite FKs can jointly enforce the exact Project and ContributionInput for a measured fact |
 
-The following distinctions and design corrections are required before DDL:
+The following distinctions and design corrections remain prerequisites for the unimplemented RoleTemplate, RequirementVersion, CandidateProfileVersion, and MatchingSession persistence slices:
 
 1. `project_candidates` is an onboarding-candidate registry. It allows unlinked candidates
    and stores display/contact fields; it is not the approved registered-User,
