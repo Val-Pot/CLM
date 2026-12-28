@@ -41,7 +41,7 @@ The repository audit confirms the following persisted facts:
 3. `verification_records` stores the verification outcome and lifecycle. Only the current record (`record_status='CURRENT'`) with `result='VERIFIED'` can support a VERIFIED conclusion.
 4. A verification record must be joined back through its ContributionInput and Project. A bare Evidence asset, filename, upload timestamp or historical/superseded verification must never be treated as verified.
 
-The missing link is the property binding. `ProjectProcessProfileVersion.profile_config_json` is accepted as an arbitrary JSON object today; the profile lifecycle contract does not define a property-code-to-ContributionInput mapping schema. The repository also has no canonical CandidateProfileVersion, RoleTemplateVersion or RequirementVersion tables. The matching implementation therefore must not guess a binding from `contribution_type_id`, `input_kind`, description text, or the current process profile assignment.
+The missing link is the property binding. `ProjectProcessProfileVersion.profile_config_json` is accepted as an arbitrary JSON object today; the profile lifecycle contract does not define a property-code-to-ContributionInput mapping schema. The repository also has no canonical CandidateProfileVersion, RoleTemplateVersion or RequirementVersion tables. The matching implementation therefore must use only the explicit bindings defined by the approved domain contract; it must not guess a binding from `contribution_type_id`, `input_kind`, description text, `parameters_json`, or the current process profile assignment.
 
 The approved domain contract now defines the versioned requirement, candidate profile, global role template, typed property catalogue, exact source-binding roles/cardinality, evidence predicates, and ownership boundaries. The next step is a table-level SQLite design and repository contract review, not ad hoc binding inference.
 
@@ -84,7 +84,7 @@ These decisions settle product direction, not the detailed executable contracts.
 
 ## Detailed contract and next engineering gate
 
-The product owner has approved PM-D01–PM-D15. The detailed target contract is recorded in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). The next gate is to review [PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md](PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md) against actual candidate keys, source mutation paths, and the authorization resolver. No DDL should be written until those technical checks are complete.
+The product owner has approved PM-D01–PM-D15. The detailed target contract is recorded in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). The next gate is to review [PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md](PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md) against actual candidate keys, source mutation paths, and the authorization resolver, using [PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md](PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md) for the ACL work. No DDL should be written until those technical checks are complete.
 
 
 ## SQLite table-level design
