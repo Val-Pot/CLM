@@ -406,5 +406,82 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         self.assertEqual(self.session(session), ("STALE", "VERIFICATION_RECORD", uid(55)))
 
 
+    def test_session_lifecycle_graph_rejects_reactivation_and_illegal_status_changes(self):
+        version = uid(60)
+        self.create_profile_version(version, 1)
+        session = uid(61)
+        self.create_session(session, version)
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """UPDATE matching_sessions
+                      SET status='BLOCKED_EVIDENCE',updated_at=?
+                    WHERE matching_session_id=?""",
+                (LATER, session),
+            )
+        self.db.execute(
+            """UPDATE matching_sessions
+                  SET status='STALE',stale_source_type='CONTRIBUTION_INPUT',
+                      stale_source_id=?,updated_at=?
+                WHERE matching_session_id=?""",
+            (self.input_id, LATER, session),
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """UPDATE matching_sessions
+                      SET status='ACTIVE',stale_source_type=NULL,stale_source_id=NULL,
+                          updated_at='2026-12-28T08:02:00.000000Z'
+                    WHERE matching_session_id=?""",
+                (session,),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """UPDATE matching_sessions SET stale_source_id=?
+                    WHERE matching_session_id=?""",
+                (uid(62), session),
+            )
+        self.assertEqual(self.session(session), ("STALE", "CONTRIBUTION_INPUT", self.input_id))
+
+    def test_successor_link_is_immutable_and_timestamp_is_monotonic(self):
+        version = uid(63)
+        self.create_profile_version(version, 1)
+        prior = uid(64)
+        self.create_session(prior, version)
+        self.db.execute(
+            """UPDATE matching_sessions
+                  SET status='COMPLETED',completed_at=?,updated_at=?
+                WHERE matching_session_id=?""",
+            (LATER, LATER, prior),
+        )
+
+        successor = uid(65)
+        self.create_session(successor, version, supersedes=prior)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "UPDATE matching_sessions SET supersedes_session_id=NULL WHERE matching_session_id=?",
+                (successor,),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """UPDATE matching_sessions
+                      SET updated_at='2026-12-28T07:59:00.000000Z'
+                    WHERE matching_session_id=?""",
+                (successor,),
+            )
+
+    def test_matching_session_rejects_noncanonical_lifecycle_timestamps(self):
+        version = uid(66)
+        self.create_profile_version(version, 1)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                """INSERT INTO matching_sessions
+                   (matching_session_id,project_id,requirements_version_id,candidate_profile_version_id,
+                    role_template_version_id,status,created_by_user_id,created_at,updated_at)
+                   VALUES(?,?,?,?,?,'ACTIVE',?,?,?)""",
+                (uid(67), self.project, self.requirement_version_id, version,
+                 self.role_version_id, self.owner, "not-a-timestamp", NOW),
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
