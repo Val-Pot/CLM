@@ -45,7 +45,7 @@ The missing link is the property binding. `ProjectProcessProfileVersion.profile_
 
 The approved domain contract now defines the versioned requirement, candidate profile, global role template, typed property catalogue, exact source-binding roles/cardinality, evidence predicates, and ownership boundaries. The next step is a table-level SQLite design and repository contract review, not ad hoc binding inference.
 
-Until those decisions exist, the safe implementation boundary is to keep EvidenceState supplied only by a trusted caller and to refuse to claim persisted Evidence verification. This is an explicit domain-contract gap, not a missing SQL query.
+Until the table-level design is accepted and the source-binding/evidence adapters are implemented, the safe boundary is to keep EvidenceState supplied only by a trusted caller and to refuse to claim persisted Evidence verification. This is an implementation gap, not an unresolved product decision.
 
 
 ## Versioned domain model proposal
@@ -63,7 +63,7 @@ Before defining canonical version tables, see [PARTICIPANT_MATCHING_IDENTITY_AND
 - `RoleTemplateVersion` belongs to a global reusable catalogue shared across Projects. Published versions are immutable, and each Matching Session pins the exact selected version.
 - `RequirementVersion` is Project-owned.
 
-These decisions settle ownership boundaries only. They do not approve canonical version tables, property types, role-template defaults, publishing permissions, or new ACL codes. SQLite remains the only database target for this workstream.
+These decisions settle the ownership boundaries. PM-D01–PM-D15 also approve the product semantics recorded in the detailed domain contract. They do not approve canonical version tables, new ACL codes, or runtime command changes. SQLite remains the only database target for this workstream.
 
 
 ## Approved domain decisions — implementation boundary
@@ -79,7 +79,7 @@ The product owner approved PM-D01 through PM-D15. The approved direction is reco
 - Completed sessions are immutable; a new evaluation is a linked superseding session.
 - RoleTemplate is separate from `project_roles`; its versions are sequential within each template.
 
-These decisions settle product direction, not the detailed executable contracts. Before changing SQLite schema, specify typed property-definition/version ownership, validation rules for each operator, binding cardinality and aggregation, evidence predicates, stale-session transitions, immutable evaluation snapshots, supersession concurrency rules, and exact authorization scopes. No canonical version tables or ACL codes are authorized by this summary alone.
+The detailed executable domain contract now specifies typed property definitions, comparison rules, source binding, evidence predicates, stale-session transitions, immutable evaluation snapshots, supersession, and authority. Before changing SQLite schema, review the table-level design against actual keys, source mutation paths, transaction/locking behavior, and ACL mapping. No canonical version tables or ACL codes are authorized by this summary alone.
 
 
 ## Detailed contract and next engineering gate
