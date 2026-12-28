@@ -1189,7 +1189,7 @@ CREATE TABLE IF NOT EXISTS candidate_profiles (
   created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
   created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
   ownership_confirmed_by_user_id BLOB CHECK(ownership_confirmed_by_user_id IS NULL OR (typeof(ownership_confirmed_by_user_id)='blob' AND length(ownership_confirmed_by_user_id)=16)),
-  ownership_confirmed_at TEXT CHECK(ownership_confirmed_at IS NULL OR (length(ownership_confirmed_at)=27 AND ownership_confirmed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  ownership_confirmed_at TEXT CHECK(ownership_confirmed_at IS NULL OR (length(ownership_confirmed_at)=27 AND ownership_confirmed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z')),
   PRIMARY KEY(candidate_profile_id),
   UNIQUE(project_id,project_participant_id),
   UNIQUE(project_id,candidate_profile_id),
