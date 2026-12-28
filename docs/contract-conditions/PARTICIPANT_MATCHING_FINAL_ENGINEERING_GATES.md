@@ -1,6 +1,6 @@
 # Participant Matching — final engineering gates
 
-**Status:** CLM SQLite implementation and targeted/full SQLite verification completed; PPAM disclosure persistence implemented in a separate Draft PR; production cross-service release gate remains open.  
+**Status:** CLM SQLite implementation, full SQLite regression, SQLite reference suite, PR smoke, Command Layer contracts, and Windows targeted tests passed on current PR head; PPAM disclosure persistence implemented in a separate Draft PR; production cross-service release gate remains open.  
 **Branch:** `implementation/participant-matching-session`  
 **CLM PR:** [#98](https://github.com/Val-Pot/CLM/pull/98) — Draft, not merged  
 **PPAM PR:** [#12](https://github.com/Val-Pot/CLM-PPAM/pull/12) — Draft, not merged  
@@ -13,7 +13,7 @@
 | 1. SQLite independent-connection concurrency | Implemented and passed | CandidateProfile publication sequencing, duplicate MatchingSession creation, and source mutation racing session creation. This proves SQLite adapter behavior only, not MySQL/InnoDB lock equivalence. |
 | 2. Matching application E2E | Implemented and passed | Source-bound CandidateProfile draft → publication → exact Requirement/RoleTemplate pins → MatchingSession creation, evidence blocking, ACL denial rollback, freshness rejection, and persisted read-back. It is an application-level SQLite E2E, not a production PPAM protocol E2E. |
 | 3. PPAM disclosure freshness | PPAM-owned persistence and resolver implemented; production bridge remains open | PPAM PR #12 provides immutable SQLite grant revisions, append-only revocation history, and a server-side resolver that filters the authorized property projection. PHP 8.2 acceptance tests and CI MCP E2E pass. There is still no production private HTTP route, provider-backed identity mapping, or trusted MatchingRun orchestration. |
-| 4. Final verification and documentation | Full SQLite regression passed; Windows full regression pending | On CLM head `c5afba1ed328f79418e68925c31f44177945543e`, the full SQLite schema regression and SQLite reference suite passed. Command-layer contract and Windows targeted tests passed on `4f14b710dd4e213d21948acbc7a257d19774ff21`; the MCP sources/tests were unchanged after that head. The full Windows MCP regression is still running and is not reported as passed. |
+| 4. Final verification and documentation | Full SQLite regression, SQLite reference suite, PR smoke, Command Layer contracts, and Windows targeted tests passed | Current CLM PR head `62bf1db334bd64496a1a72b80f3f2c904ca7dbfb`: full regression run `52318621228` passed (72 successful steps), SQLite reference run `52318621045` passed, PR schema smoke run `52318635236` passed, and Command Layer + Windows targeted run `52318635288` passed. Windows full regression was skipped by workflow conditions and is not claimed as passed. |
 
 ## 1. SQLite concurrency coverage
 
@@ -58,10 +58,12 @@ Do not add a local CLM disclosure table, invent a PPAM grant ID, accept a client
 
 ## 4. Verification and deployment boundaries
 
-- Full SQLite schema/Command Layer/MCP regression passed: run `52317295153`, head `c5afba1ed328f79418e68925c31f44177945543e`.
-- SQLite reference suite passed: run `52317295156`, same head.
-- Command-layer contract and Windows targeted tests passed: run `52315600329`, head `4f14b710dd4e213d21948acbc7a257d19774ff21`.
-- The full Windows MCP regression in run `52315600329` is still in progress; it is not marked passed.
+- Full SQLite schema/Command Layer/MCP regression passed on current CLM PR head `62bf1db334bd64496a1a72b80f3f2c904ca7dbfb`: run `52318621228` (72 successful steps).
+- SQLite reference suite passed on the same head: run `52318621045`.
+- PR-triggered SQLite schema smoke passed: run `52318635236`.
+- Command Layer contracts and Windows targeted tests passed: run `52318635288`.
+- Windows MCP full regression was skipped by workflow conditions; it is not marked passed.
+- The full regression caught a stale VerificationRecord test fixture that attempted a second CURRENT row for one ContributionInput. The fixture now supersedes the existing CURRENT rows for both test inputs before inserting their successor rows; the corrected full regression passed.
 - PPAM PHP tests and MCP E2E passed on head `c7ee188d95b917d8227244f88463efa910c98eb0`.
 - SQLite only. No MySQL DDL, migrations, or MySQL test runs.
 - No PHP version matrix was added.
