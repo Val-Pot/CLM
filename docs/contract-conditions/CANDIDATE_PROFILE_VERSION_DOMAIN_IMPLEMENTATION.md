@@ -26,8 +26,8 @@ This is a domain constructor, not yet a persistence or application feature:
 
 - No CandidateProfileVersion, CandidateProfileValue, or source-binding SQLite tables have been added.
 - No draft repository, atomic sequential version allocator, publication command, dispatcher route, or MCP tool exists.
-- The typed property definition is supplied by the caller as a resolved snapshot; no canonical PropertyDefinitionVersion catalogue is persisted yet.
-- The source-binding values/statuses are trusted facts supplied by a future repository adapter. This module does not query ContributionInputValue or MeasurementRecord itself.
+- The typed property definition is supplied to this domain constructor as a resolved snapshot. The canonical PropertyDefinition/PropertyDefinitionVersion catalogue is now persisted by the separate SQLite property-catalogue repository; this module is not yet wired to load only published versions from that repository.
+- The source-binding values/statuses are trusted facts supplied by a future repository adapter. This module does not query ContributionInputValue or MeasurementRecord itself, nor verify the referenced PropertyDefinitionVersion row and status in the same transaction.
 - CandidateProfileVersion is not yet referenced by MatchingSession through a composite same-Project/same-ProjectParticipant foreign key.
 - Source mutations do not yet mark sessions STALE atomically; MatchingSession still does not consume this version.
 - CandidateProfile Delegation, Matching ACL activation, and RequirementVersion/RoleTemplateVersion persistence remain disabled.
