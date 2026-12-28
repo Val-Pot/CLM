@@ -813,7 +813,7 @@ class SQLiteMatchingSessionRepository(_WriteBase):
                 (project_id, session[2], definition_id),
             )
             input_ids = set()
-            measured_ids = set()
+            supporting_input_ids = set()
             measurements_by_input = {}
             source_values = []
             for binding in bindings:
@@ -860,7 +860,9 @@ class SQLiteMatchingSessionRepository(_WriteBase):
                     measured_ids.add(measurement_id)
                     measurements_by_input.setdefault(input_id, set()).add(measurement_id)
                     source_values.append(source_scalar(source[0], value_type))
-                elif source_role != "SUPPORTING_RECORD":
+                elif source_role == "SUPPORTING_RECORD":
+                    supporting_input_ids.add(input_id)
+                else:
                     raise CommandError("DOMAIN_INVARIANT", "unknown CandidateProfile source role")
 
             if candidate_state == ValueState.DECLARED and provenance == "DIRECT_DECLARATION" and not declaration_allowed:
@@ -885,21 +887,21 @@ class SQLiteMatchingSessionRepository(_WriteBase):
             attached_flags = []
             verification_values = []
             for input_id in all_inputs:
-                input_attached = self._one(
+                current = self._all(
+                    """SELECT result FROM verification_records
+                        WHERE contribution_input_id=? AND record_status='CURRENT'""",
+                    (input_id,),
+                )
+                if len(current) > 1:
+                    raise CommandError("DOMAIN_INVARIANT", "multiple CURRENT VerificationRecords exist for one bound input")
+                verification_values.append(current[0][0] if current else None)
+            for input_id in supporting_input_ids:
+                attached = self._one(
                     """SELECT EXISTS(SELECT 1 FROM contribution_input_evidence
                                       WHERE project_id=? AND contribution_input_id=?)""",
                     (project_id, input_id),
                 )[0]
-                measurement_ids = tuple(measurements_by_input.get(input_id, ()))
-                measurement_attached = False
-                if measurement_ids:
-                    placeholders = ",".join("?" for _ in measurement_ids)
-                    measurement_attached = self._one(
-                        f"""SELECT EXISTS(SELECT 1 FROM measurement_evidence
-                                           WHERE project_id=? AND measurement_record_id IN ({placeholders}))""",
-                        (project_id, *measurement_ids),
-                    )[0]
-                attached_flags.append(bool(input_attached or measurement_attached))
+                attached_flags.append(bool(attached))
                 current = self._all(
                     """SELECT result FROM verification_records
                         WHERE contribution_input_id=? AND record_status='CURRENT'""",
