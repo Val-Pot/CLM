@@ -189,6 +189,7 @@ Fields:
 - source role DECLARATION / SUPPORTING_RECORD / MEASURED_FACT;
 - contribution-input ID;
 - optional contribution-input-value ID;
+- optional MeasurementRecord ID;
 - created-by/at.
 
 Required FK shapes:
@@ -196,9 +197,11 @@ Required FK shapes:
 - `(project_id, contribution_input_id, project_participant_id)` to ContributionInput;
 - `(contribution_input_id, contribution_input_value_id)` to ContributionInputValue.
 
-Checks:
-- SUPPORTING_RECORD requires NULL input-value ID.
-- DECLARATION and MEASURED_FACT require non-NULL input-value ID.
+Checks and references:
+- SUPPORTING_RECORD requires both value and MeasurementRecord IDs to be NULL.
+- DECLARATION requires a ContributionInputValue ID and NULL MeasurementRecord ID.
+- MEASURED_FACT requires a MeasurementRecord ID and NULL ContributionInputValue ID; it must be CURRENT at CandidateProfileVersion publication.
+- Composite FKs to MeasurementRecord must validate both `(project_id, measurement_record_id)` and `(contribution_input_id, measurement_record_id)` so the bound record belongs to the exact bound input and Project.
 - One value-supplying binding at most for SINGLE properties.
 - Multiple value-supplying bindings only for COLLECTION properties.
 - A direct CandidateProfileValue and a value-supplying binding cannot coexist for the same property.
@@ -278,6 +281,7 @@ The following invariants require a combination of composite FKs, partial unique 
 
 Proposed indexes:
 - partial unique index on `verification_records(contribution_input_id)` WHERE `record_status='CURRENT'`, preventing multiple current verification roots/successors for one input;
+- partial unique index on `measurement_records(contribution_input_id)` WHERE `status='CURRENT'`, matching the MeasurementRecord lifecycle contract;
 - global property code unique; project property code unique per Project;
 - property definition version number unique per definition;
 - RoleTemplate version number unique per template;
@@ -309,7 +313,7 @@ These are engineering checks, not new product decisions:
 
 - Confirm all referenced composite candidate keys exist exactly as written; add UNIQUE candidate keys only where required and safe.
 - The source schema confirms `uq_project_participants_project_user` on `(project_id, user_id)`; retain it and audit deployed data before applying/rebuilding canonical schema.
-- The inspected canonical schema has a status-domain trigger for ContributionInputValue, and VerificationRecord permits only CURRENT -> SUPERSEDED status changes plus append of a successor. The access model declares ContributionInput and ContributionInputValue immutable after registration, but the canonical SQLite schema has no dedicated no-update/no-delete trigger enforcing that declaration. No dedicated no-update/no-delete trigger was found for Evidence or contribution_input_evidence attachment rows either. The stale-session mechanism must therefore cover actual application mutation paths and any permitted attachment/verification changes, not assume all source facts are database-enforced immutable.
+- The inspected canonical schema has a status-domain trigger for ContributionInputValue, and VerificationRecord permits only CURRENT -> SUPERSEDED status changes plus append of a successor. MeasurementRecord lifecycle documentation specifies one CURRENT record, explicit supersession, and immutable payload, but those rules are command-level; the inspected schema has no dedicated one-CURRENT-per-input index or immutability trigger. The access model declares ContributionInput and ContributionInputValue immutable after registration, but the canonical SQLite schema has no dedicated no-update/no-delete trigger enforcing that declaration. No dedicated no-update/no-delete trigger was found for Evidence or contribution_input_evidence attachment rows either. The stale-session mechanism must therefore cover actual application mutation paths and any permitted attachment/verification/measurement changes, not assume all source facts are database-enforced immutable.
 - Confirm transaction and lock ordering for atomic version numbering, session stale marking, completion, and one-successor enforcement.
 - Decide whether contractual negotiation history must be normalized before the first command integration; do not treat the existing JSON field as append-only history.
 - Determine how the platform represents global CLM Admin and catalogue-author permissions. Do not add new ACL codes until the canonical resolver mapping is documented.
