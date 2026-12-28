@@ -4026,6 +4026,30 @@ BEGIN
      );
 END;
 
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_evidence_update
+AFTER UPDATE OF contribution_input_evidence_id,project_id,contribution_input_id,evidence_id,relation_description
+ON contribution_input_evidence
+WHEN OLD.contribution_input_evidence_id IS NOT NEW.contribution_input_evidence_id
+  OR OLD.project_id IS NOT NEW.project_id
+  OR OLD.contribution_input_id IS NOT NEW.contribution_input_id
+  OR OLD.evidence_id IS NOT NEW.evidence_id
+  OR OLD.relation_description IS NOT NEW.relation_description
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
+         stale_source_id=CASE WHEN OLD.evidence_id IS NOT NEW.evidence_id
+                              THEN OLD.evidence_id ELSE NEW.evidence_id END,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+         AND ((b.project_id=OLD.project_id AND b.contribution_input_id=OLD.contribution_input_id)
+           OR (b.project_id=NEW.project_id AND b.contribution_input_id=NEW.contribution_input_id))
+     );
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_measurement_evidence_insert
 AFTER INSERT ON measurement_evidence
 BEGIN
@@ -4057,6 +4081,30 @@ BEGIN
          AND b.measurement_record_id=OLD.measurement_record_id
          AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
          AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_measurement_evidence_update
+AFTER UPDATE OF measurement_evidence_id,project_id,measurement_record_id,evidence_id,relation_description
+ON measurement_evidence
+WHEN OLD.measurement_evidence_id IS NOT NEW.measurement_evidence_id
+  OR OLD.project_id IS NOT NEW.project_id
+  OR OLD.measurement_record_id IS NOT NEW.measurement_record_id
+  OR OLD.evidence_id IS NOT NEW.evidence_id
+  OR OLD.relation_description IS NOT NEW.relation_description
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
+         stale_source_id=CASE WHEN OLD.evidence_id IS NOT NEW.evidence_id
+                              THEN OLD.evidence_id ELSE NEW.evidence_id END,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z'
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+         AND ((b.project_id=OLD.project_id AND b.measurement_record_id=OLD.measurement_record_id)
+           OR (b.project_id=NEW.project_id AND b.measurement_record_id=NEW.measurement_record_id))
      );
 END;
 
