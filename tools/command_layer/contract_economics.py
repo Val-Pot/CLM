@@ -48,6 +48,10 @@ def money(value: Decimal | str | int) -> Decimal:
     quantized = result.quantize(CENT, rounding=ROUND_HALF_UP)
     if quantized != result:
         raise EconomicRuleError("amount supports at most two decimal places")
+    # SQLite INTEGER stores cents in a signed 64-bit value. Reject the first
+    # unrepresentable cent at the domain boundary instead of failing in SQL.
+    if abs(int(quantized * 100)) > (1 << 63) - 1:
+        raise EconomicRuleError("amount exceeds the supported signed 64-bit minor-unit range")
     return quantized
 
 

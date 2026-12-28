@@ -149,6 +149,10 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.sqlite_core_integrity_audit -v
       - name: Run semantic constraint smoke tests
         run: python3 tests/sqlite_semantic_smoke.py
+      - name: Verify versioned migration of legacy money triggers
+        run: python3 tests/sqlite_money_trigger_migration_test.py
+      - name: Run CLM contract lifecycle re-review scenarios
+        run: python3 -B tests/review/check_lifecycle.py
       - name: Run core Command Layer contracts
         run: PYTHONPATH=. python3 -m unittest tests.command_layer_core_test tests.command_layer_repository_contract_test -v
       - name: Run focused MCP runtime and connection-ownership contracts

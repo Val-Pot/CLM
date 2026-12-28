@@ -203,6 +203,12 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             summary = await call(founder, "clm.agreement.get_summary", {"agreement_id": agreement}, query=True)
             self.assertEqual(summary["data"]["status"], "ACTIVE")
             self.assertEqual(summary["data"]["version_status"], "PUBLISHED")
+            self.assertEqual(summary["data"]["repayment_policy"], {"currency": "TST", "principal": "1000.00"})
+            self.assertEqual(len(summary["data"]["contribution_rules"]), 1)
+            self.assertEqual(
+                summary["data"]["contribution_rules"][0]["contribution_type_id"],
+                str(uuid.UUID(bytes=self.fixture.contribution_type)),
+            )
 
             work_item_ids = (work_item, work_item_two)
             for index, work_item_id in enumerate(work_item_ids):
