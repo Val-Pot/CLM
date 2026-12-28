@@ -240,6 +240,7 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         accepted_values=None, evidence_policy="NONE", source_value=None,
         applicability="APPLICABLE", verification_result=None,
         supporting_record=False, attach_evidence=False,
+        additional_supporting_input=False,
     ):
         property_id, property_version_id = uid(70), uid(71)
         requirement_version_id, requirement_item_id = uid(72), uid(73)
@@ -329,15 +330,28 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
                  property_version_id, self.input_id, input_value_id, self.owner, NOW),
             )
         if supporting_record:
-            self.db.execute(
-                """INSERT INTO candidate_profile_source_bindings
-                   (candidate_profile_source_binding_id,project_id,candidate_profile_version_id,
-                    project_participant_id,property_definition_version_id,source_role,
-                    contribution_input_id,created_by_user_id,created_at)
-                   VALUES(?,?,?,?,?,'SUPPORTING_RECORD',?,?,?)""",
-                (uid(82), self.project, candidate_version_id, self.participant,
-                 property_version_id, self.input_id, self.owner, NOW),
-            )
+            supporting_inputs = [self.input_id]
+            if additional_supporting_input:
+                second_input_id = uid(87)
+                self.db.execute(
+                    """INSERT INTO contribution_inputs
+                       (contribution_input_id,project_id,project_participant_id,contribution_type_id,
+                        input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status,parameters_json)
+                       VALUES(?,?,?,?,?,?,NULL,?,?,?,?)""",
+                    (second_input_id, self.project, self.participant, uid(90), "DECLARATION",
+                     "Second supporting source", NOW, self.owner, "SUBMITTED", "{}"),
+                )
+                supporting_inputs.append(second_input_id)
+            for index, input_id in enumerate(supporting_inputs):
+                self.db.execute(
+                    """INSERT INTO candidate_profile_source_bindings
+                       (candidate_profile_source_binding_id,project_id,candidate_profile_version_id,
+                        project_participant_id,property_definition_version_id,source_role,
+                        contribution_input_id,created_by_user_id,created_at)
+                       VALUES(?,?,?,?,?,'SUPPORTING_RECORD',?,?,?)""",
+                    (uid(82 + index), self.project, candidate_version_id, self.participant,
+                     property_version_id, input_id, self.owner, NOW),
+                )
         if attach_evidence:
             evidence_id = uid(83)
             self.db.execute(
@@ -458,6 +472,19 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         repository = SQLiteMatchingSessionRepository(Uow(self.db))
         result = repository.evaluate_and_append_snapshot(
             project_id=self.project, session_id=session_id, evaluation_id=uid(86),
+            evaluated_by_user_id=self.owner, evaluated_at=LATER,
+        )
+        self.assertEqual(result["properties"][0]["status"], "MATCH")
+        self.assertEqual(result["properties"][0]["evidence_state"], "SUBMITTED")
+
+    def test_attached_evidence_policy_accepts_one_of_multiple_supporting_records(self):
+        session_id, _ = self.create_evaluation_fixture(
+            candidate_value="A", accepted_values=["A"], evidence_policy="ATTACHED",
+            supporting_record=True, attach_evidence=True, additional_supporting_input=True,
+        )
+        repository = SQLiteMatchingSessionRepository(Uow(self.db))
+        result = repository.evaluate_and_append_snapshot(
+            project_id=self.project, session_id=session_id, evaluation_id=uid(89),
             evaluated_by_user_id=self.owner, evaluated_at=LATER,
         )
         self.assertEqual(result["properties"][0]["status"], "MATCH")
