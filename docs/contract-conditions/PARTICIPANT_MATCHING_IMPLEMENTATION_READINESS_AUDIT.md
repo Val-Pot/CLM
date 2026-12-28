@@ -185,17 +185,9 @@ A review of the existing server-pilot deployment and identity composition establ
 - `tools/mcp_server/server_pilot.py` composes the OIDC verifier, SQLite external-identity resolver, project-role/economic ACL resolvers, and pilot application. It does not instantiate or inject a `PlatformIdentityProvider`.
 - `docs/CLM_SQLITE_MULTI_TENANT_AGENT_SERVER_PILOT.md` explicitly excludes IdP administration and a platform Admin console from the pilot.
 
-**Finding:** the repository contains a working pattern for authenticating external human/API clients, but no evidenced administrative assignment API, platform Admin console, or service-to-service identity path for a production `PlatformIdentityProvider`. The existing OIDC user-token flow and project-local identity mapping are not substitutes.
+**Finding at initial review:** the repository had no administrative assignment API, platform Admin console, or service-to-service identity path. The subsequent consolidated architecture decision resolves the protocol and trust model without pretending that those external resources already exist.
 
-**Implementation status: BLOCKED ON CONTROL-PLANE PRODUCT/OPERATIONS DECISION.** Do not implement a production adapter against guessed endpoints, reuse a user access token as a service credential, or add platform assignments to project SQLite.
-
-The next required decision is to establish who operates platform-principal assignment and which trusted runtime boundary owns it. That decision must specify:
-1. the administrative actor and approval/audit process for assigning and revoking `CLM_ADMIN` and `CLM_CATALOG_AUTHOR`;
-2. the authoritative control-plane interface that returns the current snapshot for one registered CLM User;
-3. the workload identity used by the application adapter, with read-only snapshot access and no assignment-write permission;
-4. where the interface is deployed and how its credentials/identity are rotated and revoked.
-
-The accepted architecture still permits this control plane to share existing infrastructure and a physical database. Once the four points above are grounded in an actual deployment decision, implement and test the provider adapter. Until then, keep Matching grants inert and runtime commands disabled.
+**Current status:** HTTPS REST over mTLS is selected, the read-only provider client is implemented, and the wire contract defines snapshot reads, assignment administration, one-time bootstrap, and certificate rotation. The external control-plane service, authoritative assignment store, bootstrap credential, and certificates remain deployment-owned dependencies. Do not substitute the public user OIDC token flow or project-local SQLite for them.
 ## 12. Consolidated blocker decisions and implementation boundary
 
 The product authority rules are already approved in PM-D01–PM-D15 and represented by the candidate ACL package. They are not separate open questions to be raised serially. The implementation baseline is consolidated as follows:
