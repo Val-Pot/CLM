@@ -209,7 +209,7 @@ class MatchingSessionPersistenceTests(unittest.TestCase):
         return self.db.execute(
             """SELECT event_type,source_type,source_id,created_at
                  FROM matching_session_events WHERE matching_session_id=?
-                ORDER BY created_at,matching_session_event_id""",
+                ORDER BY sequence_no""",
             (session_id,),
         ).fetchall()
 
