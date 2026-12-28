@@ -5,7 +5,7 @@ project-scoped facts and re-authorize delegated actions at every use.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import Enum
@@ -60,6 +60,7 @@ class PropertyMatchStatus(str, Enum):
 class SessionStatus(str, Enum):
     BLOCKED_EVIDENCE = "BLOCKED_EVIDENCE"
     ACTIVE = "ACTIVE"
+    STALE = "STALE"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
 
@@ -218,6 +219,10 @@ class MatchingSession:
     role_template_version_id: bytes
     status: SessionStatus
     blocked_evidence_properties: tuple[str, ...] = ()
+    candidate_project_participant_id: bytes | None = None
+    supersedes_session_id: bytes | None = None
+    stale_source_type: str | None = None
+    stale_source_id: bytes | None = None
 
 
 def create_matching_session(
@@ -229,6 +234,7 @@ def create_matching_session(
     role_template_version_id: bytes,
     requirements: Iterable[PropertyRequirement],
     candidate_properties: Mapping[str, CandidateProperty],
+    candidate_project_participant_id: bytes | None = None,
 ) -> MatchingSession:
     """Create a version-pinned session, blocked immediately by missing verified Evidence."""
     identifiers = (
@@ -237,6 +243,11 @@ def create_matching_session(
     )
     if any(not isinstance(value, bytes) or len(value) != 16 for value in identifiers):
         raise CommandError("INVALID_REQUEST", "Matching Session identifiers must be 16-byte IDs")
+    if candidate_project_participant_id is not None and (
+        not isinstance(candidate_project_participant_id, bytes)
+        or len(candidate_project_participant_id) != 16
+    ):
+        raise CommandError("INVALID_REQUEST", "candidate ProjectParticipant ID must be a 16-byte ID")
 
     required_evidence = tuple(
         requirement.property_code for requirement in requirements
@@ -251,6 +262,7 @@ def create_matching_session(
         candidate_profile_version_id, role_template_version_id,
         SessionStatus.BLOCKED_EVIDENCE if required_evidence else SessionStatus.ACTIVE,
         required_evidence,
+        candidate_project_participant_id=candidate_project_participant_id,
     )
 
 
@@ -261,8 +273,8 @@ def refresh_session_evidence(
     candidate_properties: Mapping[str, CandidateProperty],
 ) -> MatchingSession:
     """Re-evaluate current trusted Evidence states; preserve all pinned versions."""
-    if session.status in {SessionStatus.COMPLETED, SessionStatus.CANCELLED}:
-        raise CommandError("STATE_CONFLICT", "a terminal Matching Session cannot be refreshed")
+    if session.status in {SessionStatus.STALE, SessionStatus.COMPLETED, SessionStatus.CANCELLED}:
+        raise CommandError("STATE_CONFLICT", "a stale or terminal Matching Session cannot be refreshed in place")
     refreshed = create_matching_session(
         session_id=session.session_id,
         project_id=session.project_id,
@@ -271,6 +283,7 @@ def refresh_session_evidence(
         role_template_version_id=session.role_template_version_id,
         requirements=requirements,
         candidate_properties=candidate_properties,
+        candidate_project_participant_id=session.candidate_project_participant_id,
     )
     return refreshed
 
@@ -304,11 +317,102 @@ def complete_matching_session(
             "DOMAIN_INVARIANT",
             "contractual properties require AGREED decisions: " + ", ".join(unresolved),
         )
-    return MatchingSession(
-        session.session_id, session.project_id, session.requirements_version_id,
-        session.candidate_profile_version_id, session.role_template_version_id,
-        SessionStatus.COMPLETED, (),
+    return replace(
+        session, status=SessionStatus.COMPLETED, blocked_evidence_properties=(),
+        stale_source_type=None, stale_source_id=None,
     )
+
+
+
+_MATCHING_STALE_SOURCE_TYPES = frozenset({
+    "CONTRIBUTION_INPUT",
+    "CONTRIBUTION_INPUT_VALUE",
+    "EVIDENCE_ATTACHMENT",
+    "VERIFICATION_RECORD",
+    "MEASUREMENT_RECORD",
+})
+
+
+def mark_matching_session_stale(
+    session: MatchingSession,
+    *,
+    changed_source_type: str,
+    changed_source_id: bytes,
+) -> MatchingSession:
+    """Return an ACTIVE session's stale state with the exact changed source reference.
+
+    Persistence must append the matching session event and perform this transition
+    atomically with the source mutation, or through a durable idempotent consumer.
+    """
+    if session.status != SessionStatus.ACTIVE:
+        raise CommandError("STATE_CONFLICT", "only an ACTIVE Matching Session can become STALE")
+    if changed_source_type not in _MATCHING_STALE_SOURCE_TYPES:
+        raise CommandError("INVALID_REQUEST", "unsupported Matching stale-source type")
+    if not isinstance(changed_source_id, bytes) or len(changed_source_id) != 16:
+        raise CommandError("INVALID_REQUEST", "stale-source ID must be a 16-byte ID")
+    return replace(
+        session,
+        status=SessionStatus.STALE,
+        stale_source_type=changed_source_type,
+        stale_source_id=changed_source_id,
+    )
+
+
+def create_successor_matching_session(
+    prior_session: MatchingSession,
+    *,
+    session_id: bytes,
+    requirements_version_id: bytes,
+    candidate_profile_version_id: bytes,
+    role_template_version_id: bytes,
+    candidate_project_participant_id: bytes,
+    requirements: Iterable[PropertyRequirement],
+    candidate_properties: Mapping[str, CandidateProperty],
+) -> MatchingSession:
+    """Create a new session linked to a stale/completed predecessor.
+
+    Evidence attachment or verification changes may reuse the same immutable
+    CandidateProfileVersion. Changes to the bound input/value or measured fact
+    require a newly published CandidateProfileVersion.
+    """
+    if prior_session.status not in {SessionStatus.STALE, SessionStatus.COMPLETED}:
+        raise CommandError(
+            "STATE_CONFLICT",
+            "only a STALE or COMPLETED Matching Session can have a successor",
+        )
+    if prior_session.session_id == session_id:
+        raise CommandError("INVALID_REQUEST", "a Matching Session cannot supersede itself")
+    if prior_session.candidate_project_participant_id is None:
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "the predecessor must pin its candidate ProjectParticipant",
+        )
+    if candidate_project_participant_id != prior_session.candidate_project_participant_id:
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "a successor must retain the same candidate ProjectParticipant",
+        )
+    if prior_session.status == SessionStatus.STALE and (
+        prior_session.stale_source_type in {
+            "CONTRIBUTION_INPUT", "CONTRIBUTION_INPUT_VALUE", "MEASUREMENT_RECORD"
+        }
+        and candidate_profile_version_id == prior_session.candidate_profile_version_id
+    ):
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "a changed input/value/measurement requires a new CandidateProfileVersion",
+        )
+    successor = create_matching_session(
+        session_id=session_id,
+        project_id=prior_session.project_id,
+        requirements_version_id=requirements_version_id,
+        candidate_profile_version_id=candidate_profile_version_id,
+        role_template_version_id=role_template_version_id,
+        requirements=requirements,
+        candidate_properties=candidate_properties,
+        candidate_project_participant_id=candidate_project_participant_id,
+    )
+    return replace(successor, supersedes_session_id=prior_session.session_id)
 
 
 @dataclass(frozen=True)
