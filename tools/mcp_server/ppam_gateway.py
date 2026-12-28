@@ -53,6 +53,15 @@ class PPAMApplicationGateway:
             "evaluationInstant": evaluation_instant,
         }, ctx, idempotency_key=idempotency_key)
 
+    async def rank_matching_runs(
+        self, *, matching_run_ids: list[str], ranking_profile: Mapping[str, Any],
+        idempotency_key: str, ctx,
+    ) -> dict[str, Any]:
+        return await self._call("ranking/run", {
+            "matchingRunIds": matching_run_ids,
+            "rankingProfile": dict(ranking_profile),
+        }, ctx, idempotency_key=idempotency_key)
+
     async def get_matching_run(self, *, run_id: str, ctx) -> dict[str, Any]:
         return await self._call("matching/get", {"runId": run_id}, ctx)
 
