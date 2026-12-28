@@ -60,7 +60,7 @@ All role mappings in the machine-readable extension are marked `candidate`. The 
 | Read candidate in a Matching Session | `matching.candidate_profile.view_selection` | Session membership/selection scope; no general candidate directory |
 | Read bound source data | `matching.candidate_source.view` | Exact versioned binding; source Project and ProjectParticipant match profile owner; Evidence and VerificationRecord remain separate facts |
 | Prepare/publish RequirementVersion | `matching.requirement.manage` | Founder baseline or explicit PM grant; RequirementVersion remains Project-owned; project policy is authoritative |
-| Prepare/publish project PropertyDefinitionVersion | `matching.property_definition.manage_project` | Founder baseline or current exact project-scoped Delegation; Project Manager role alone is insufficient; global definitions cannot be silently overridden |
+| Prepare/publish project PropertyDefinitionVersion | `matching.property_definition.manage_project` | Founder baseline or current exact project-scoped Delegation; Project Manager role alone is insufficient; a direct Founder grant remains valid even if the same participant also has a PM assignment; global definitions cannot be silently overridden |
 | Create Matching Session | `matching.session.manage` | Exact version pins; candidate ProjectParticipant/profile ownership; source bindings validated |
 | Refresh blocked session | `matching.session.manage` | Only BLOCKED_EVIDENCE; explicit command; pins unchanged; no refresh of STALE or terminal sessions |
 | Supersede stale/completed session | `matching.session.manage` | New session row; same project and candidate participant; explicit predecessor; one successor maximum; predecessor snapshot immutable |
