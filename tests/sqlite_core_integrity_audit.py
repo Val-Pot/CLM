@@ -134,6 +134,10 @@ class SQLiteCoreIntegrityAuditTests(unittest.TestCase):
             "trg_matching_session_validate_successor",
             "trg_matching_session_event_created",
             "trg_matching_session_event_status",
+            "trg_matching_session_transition_guard",
+            "trg_matching_session_successor_link_immutable",
+            "trg_matching_session_stale_origin_immutable",
+            "trg_matching_session_updated_at_monotonic",
             "trg_matching_stale_on_input_update",
             "trg_matching_stale_on_input_delete",
             "trg_matching_stale_on_input_value_update",
@@ -160,6 +164,14 @@ class SQLiteCoreIntegrityAuditTests(unittest.TestCase):
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='matching_sessions'"
         ).fetchone()[0].upper()
         self.assertIn("'STALE'", session_sql)
+        self.assertIn("UPDATED_AT>=CREATED_AT", session_sql)
+        event_sql = self.db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='matching_session_events'"
+        ).fetchone()[0].upper()
+        self.assertIn("SEQUENCE_NO", event_sql)
+        self.assertIn("UNIQUE(PROJECT_ID,MATCHING_SESSION_ID,SEQUENCE_NO)", event_sql)
+        self.assertIn("NEW.STATUS IN ('ACTIVE','CANCELLED')", sql["trg_matching_session_transition_guard"])
+        self.assertIn("OLD.STATUS='STALE'", sql["trg_matching_session_stale_origin_immutable"])
         successor_index = self.db.execute(
             "SELECT name FROM sqlite_master WHERE type='index' AND name='ux_matching_session_one_successor'"
         ).fetchone()
