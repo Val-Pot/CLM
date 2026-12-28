@@ -25,7 +25,7 @@ SQLite only. No MySQL DDL or migrations are part of this work.
 
 The current SQLite slice now includes a `matching_sessions` table and repository adapters for create, read and optimistic status transition. Session version pins and origin are immutable; terminal sessions cannot be changed or deleted. `requirements_version_id` is retained as an opaque version pin. It is not constrained to `project_process_profile_versions`: a process profile version and a matching requirement version are different domain concepts, and no canonical `RequirementVersion` entity has been established yet.
 
-This is persistence for the lifecycle envelope, not yet a complete Matching Session application. The current schema has no canonical CandidateProfileVersion or RoleTemplateVersion entity, so those identifiers are retained as opaque version pins and are not presented as referentially verified. Ownership decisions are now confirmed: CandidateProfileVersion is owned by the project-scoped ProjectParticipant; RoleTemplateVersion belongs to a global reusable catalogue with immutable published versions. These decisions do not create the entities or authorize schema changes. The current ProjectProcessProfile configuration also does not define a canonical property-to-ContributionInput mapping. Consequently, the repository does not infer Evidence verification from a free-standing Evidence row. The eventual adapter must resolve the current ContributionInput-to-profile assignment, its attached Evidence, and the current `verification_records` row (`record_status='CURRENT'`, `result='VERIFIED'`) before constructing `EvidenceState.VERIFIED`.
+This is persistence for the lifecycle envelope, not yet a complete Matching Session application. The current schema has no canonical CandidateProfileVersion or RoleTemplateVersion entity, so those identifiers are retained as opaque version pins and are not presented as referentially verified. Ownership decisions are now confirmed: CandidateProfileVersion is owned by the project-scoped ProjectParticipant; RoleTemplateVersion belongs to a global reusable catalogue with immutable published versions. These decisions do not create the entities or authorize schema changes. The current ProjectProcessProfile configuration does not define a canonical property-to-ContributionInput mapping. The approved mapping contract is now specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). The repository still must not infer Evidence verification from a free-standing Evidence row. The eventual adapter must resolve the current ContributionInput-to-profile assignment, its attached Evidence, and the current `verification_records` row (`record_status='CURRENT'`, `result='VERIFIED'`) before constructing `EvidenceState.VERIFIED`.
 
 No new ACL permission has been introduced and no command is published by this persistence-only change. Existing Delegation remains the authorization source; end-to-end command integration must use the shared CommandDispatcher and its authorization resolver.
 
@@ -43,13 +43,7 @@ The repository audit confirms the following persisted facts:
 
 The missing link is the property binding. `ProjectProcessProfileVersion.profile_config_json` is accepted as an arbitrary JSON object today; the profile lifecycle contract does not define a property-code-to-ContributionInput mapping schema. The repository also has no canonical CandidateProfileVersion, RoleTemplateVersion or RequirementVersion tables. The matching implementation therefore must not guess a binding from `contribution_type_id`, `input_kind`, description text, or the current process profile assignment.
 
-Before the next executable integration slice, the domain contract must define:
-- the versioned requirements document and its property definitions;
-- the versioned candidate profile and the exact property-to-input binding rules;
-- the global role-template version's property vocabulary and lifecycle, and how its properties compose with project-owned requirements;
-- whether one property maps to one ContributionInput, multiple inputs, or a typed InputValue;
-- the rules for missing, duplicate, rejected and superseded verification records;
-- the project/participant ownership and authorization scope for reading those facts.
+The approved domain contract now defines the versioned requirement, candidate profile, global role template, typed property catalogue, exact source-binding roles/cardinality, evidence predicates, and ownership boundaries. The next step is a table-level SQLite design and repository contract review, not ad hoc binding inference.
 
 Until those decisions exist, the safe implementation boundary is to keep EvidenceState supplied only by a trusted caller and to refuse to claim persisted Evidence verification. This is an explicit domain-contract gap, not a missing SQL query.
 
@@ -60,7 +54,7 @@ The separate design proposal is recorded in [PARTICIPANT_MATCHING_VERSIONED_MODE
 
 ## Identity and ownership findings
 
-Before defining canonical version tables, see [PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md](PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md). It documents the existing User / ProjectParticipant / project_roles boundaries and unresolved candidate ownership choices. The identity findings and PM-D01–PM-D15 decisions are approved domain direction; they authorize no schema or ACL changes by themselves.
+Before defining canonical version tables, see [PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md](PARTICIPANT_MATCHING_IDENTITY_AND_SCOPE_FINDINGS.md) and [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). They document the existing User / ProjectParticipant / project_roles boundaries and approved domain contract. They authorize no schema or ACL changes by themselves.
 
 
 ## Confirmed ownership decisions (design only)
@@ -86,3 +80,8 @@ The product owner approved PM-D01 through PM-D15. The approved direction is reco
 - RoleTemplate is separate from `project_roles`; its versions are sequential within each template.
 
 These decisions settle product direction, not the detailed executable contracts. Before changing SQLite schema, specify typed property-definition/version ownership, validation rules for each operator, binding cardinality and aggregation, evidence predicates, stale-session transitions, immutable evaluation snapshots, supersession concurrency rules, and exact authorization scopes. No canonical version tables or ACL codes are authorized by this summary alone.
+
+
+## Detailed contract and next engineering gate
+
+The product owner has approved PM-D01–PM-D15. The detailed target contract is recorded in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). The next gate is to produce and review a table-level SQLite design covering immutable property definitions, RoleTemplateVersion, RequirementVersion, CandidateProfileVersion, source bindings, MatchingSession successor links, and evaluation snapshots. No DDL should be written until that design is checked against the existing canonical schema, foreign-key conventions, and authorization resolver.
