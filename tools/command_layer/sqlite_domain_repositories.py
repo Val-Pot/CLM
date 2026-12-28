@@ -3717,52 +3717,15 @@ class _ReadMembershipRepository(_ReadBase):
 
 
 class _ReadMatchingSessionRepository(_ReadBase):
-    """Read-only Matching Session and immutable history projections."""
-
-    def list_session_events(self, project_id: bytes, session_id: bytes):
-        return tuple(self._all(
-            """SELECT matching_session_event_id,event_type,source_type,source_id,details_json,created_at
-                 FROM matching_session_events
-                WHERE project_id=? AND matching_session_id=?
-                ORDER BY sequence_no""",
-            (project_id, session_id),
-        ))
-
-    def list_session_evaluations(self, project_id: bytes, session_id: bytes):
-        return tuple(self._all(
-            """SELECT matching_session_evaluation_id,evaluation_no,result_json,
-                      evaluated_by_user_id,evaluated_at
-                 FROM matching_session_evaluations
-                WHERE project_id=? AND matching_session_id=?
-                ORDER BY evaluation_no""",
-            (project_id, session_id),
-        ))
-
-    def list_session_events(self, project_id: bytes, session_id: bytes):
-        return tuple(self._all(
-            """SELECT matching_session_event_id,event_type,source_type,source_id,details_json,created_at
-                 FROM matching_session_events
-                WHERE project_id=? AND matching_session_id=?
-                ORDER BY sequence_no""",
-            (project_id, session_id),
-        ))
-
-    def list_session_evaluations(self, project_id: bytes, session_id: bytes):
-        return tuple(self._all(
-            """SELECT matching_session_evaluation_id,evaluation_no,result_json,
-                      evaluated_by_user_id,evaluated_at
-                 FROM matching_session_evaluations
-                WHERE project_id=? AND matching_session_id=?
-                ORDER BY evaluation_no""",
-            (project_id, session_id),
-        ))
+    """Read-only Matching Session, event, and immutable evaluation projections."""
 
     def get_session(self, project_id: bytes, session_id: bytes):
         row = self._one(
             """SELECT matching_session_id,project_id,requirements_version_id,
                       candidate_profile_version_id,role_template_version_id,status,
                       blocked_evidence_properties_json,contractual_decisions_json,
-                      created_by_user_id,created_at,updated_at,completed_at,cancelled_at
+                      created_by_user_id,created_at,updated_at,completed_at,cancelled_at,
+                      supersedes_session_id,stale_source_type,stale_source_id
                  FROM matching_sessions
                 WHERE project_id=? AND matching_session_id=?""",
             (project_id, session_id),
@@ -3777,7 +3740,29 @@ class _ReadMatchingSessionRepository(_ReadBase):
             "contractual_decisions": json.loads(row[7]),
             "created_by_user_id": row[8], "created_at": row[9], "updated_at": row[10],
             "completed_at": row[11], "cancelled_at": row[12],
+            "supersedes_session_id": row[13], "stale_source_type": row[14],
+            "stale_source_id": row[15],
         }
+
+    def list_session_events(self, project_id: bytes, session_id: bytes):
+        return tuple(self._all(
+            """SELECT matching_session_event_id,event_type,source_type,source_id,
+                      details_json,created_at
+                 FROM matching_session_events
+                WHERE project_id=? AND matching_session_id=?
+                ORDER BY sequence_no""",
+            (project_id, session_id),
+        ))
+
+    def list_session_evaluations(self, project_id: bytes, session_id: bytes):
+        return tuple(self._all(
+            """SELECT matching_session_evaluation_id,evaluation_no,result_json,
+                      evaluated_by_user_id,evaluated_at
+                 FROM matching_session_evaluations
+                WHERE project_id=? AND matching_session_id=?
+                ORDER BY evaluation_no""",
+            (project_id, session_id),
+        ))
 
 
 class _ReadEvidenceRepository(_ReadBase):
