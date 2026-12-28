@@ -814,9 +814,8 @@ class SQLiteMatchingSessionRepository(_WriteBase):
             )
             input_ids = set()
             measured_ids = set()
+            measurements_by_input = {}
             source_values = []
-            input_evidence = {}
-            verification_results = {}
             for binding in bindings:
                 source_role, input_id, input_value_id, measurement_id, method_id = binding
                 input_row = self._one(
@@ -843,6 +842,8 @@ class SQLiteMatchingSessionRepository(_WriteBase):
                         raise CommandError("DOMAIN_INVARIANT", "bound ContributionInputValue unit differs from the pinned property")
                     source_values.append(source_scalar(source[0], value_type))
                 elif source_role == "MEASURED_FACT":
+                    if not input_allowed:
+                        raise CommandError("DOMAIN_INVARIANT", "pinned property does not permit measured input values")
                     source = self._one(
                         """SELECT measured_value,unit,status,method_version_id
                              FROM measurement_records
@@ -855,11 +856,16 @@ class SQLiteMatchingSessionRepository(_WriteBase):
                     if source[1] != unit_code:
                         raise CommandError("DOMAIN_INVARIANT", "bound MeasurementRecord unit differs from the pinned property")
                     measured_ids.add(measurement_id)
+                    measurements_by_input.setdefault(input_id, set()).add(measurement_id)
                     source_values.append(source_scalar(source[0], value_type))
                 elif source_role != "SUPPORTING_RECORD":
                     raise CommandError("DOMAIN_INVARIANT", "unknown CandidateProfile source role")
 
+            if candidate_state == ValueState.DECLARED and provenance == "DIRECT_DECLARATION" and not declaration_allowed:
+                raise CommandError("DOMAIN_INVARIANT", "pinned property does not permit direct candidate declarations")
             if candidate_state == ValueState.DECLARED and provenance == "CONTRIBUTION_INPUT":
+                if not input_allowed:
+                    raise CommandError("DOMAIN_INVARIANT", "pinned property does not permit ContributionInput values")
                 if not source_values:
                     raise CommandError("DOMAIN_INVARIANT", "CONTRIBUTION_INPUT snapshot has no value-supplying source")
                 if cardinality == "SINGLE":
@@ -877,17 +883,21 @@ class SQLiteMatchingSessionRepository(_WriteBase):
             attached_flags = []
             verification_values = []
             for input_id in all_inputs:
-                attached = self._one(
+                input_attached = self._one(
                     """SELECT EXISTS(SELECT 1 FROM contribution_input_evidence
-                                      WHERE project_id=? AND contribution_input_id=?)
-                       OR EXISTS(
-                         SELECT 1 FROM measurement_evidence me
-                         JOIN measurement_records mr ON mr.project_id=me.project_id
-                           AND mr.measurement_record_id=me.measurement_record_id
-                        WHERE me.project_id=? AND mr.contribution_input_id=?)""",
-                    (project_id, input_id, project_id, input_id),
+                                      WHERE project_id=? AND contribution_input_id=?)""",
+                    (project_id, input_id),
                 )[0]
-                attached_flags.append(bool(attached))
+                measurement_ids = tuple(measurements_by_input.get(input_id, ()))
+                measurement_attached = False
+                if measurement_ids:
+                    placeholders = ",".join("?" for _ in measurement_ids)
+                    measurement_attached = self._one(
+                        f"""SELECT EXISTS(SELECT 1 FROM measurement_evidence
+                                           WHERE project_id=? AND measurement_record_id IN ({placeholders}))""",
+                        (project_id, *measurement_ids),
+                    )[0]
+                attached_flags.append(bool(input_attached or measurement_attached))
                 current = self._all(
                     """SELECT result FROM verification_records
                         WHERE contribution_input_id=? AND record_status='CURRENT'""",
