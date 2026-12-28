@@ -13,6 +13,7 @@
     "effective_authorization",
     "role_codes",
     "permissions",
+    "project_manager_command_allowlist_additions",
     "delegation",
     "platform_identity",
     "approval_policy"
@@ -218,6 +219,16 @@
           }
         ]
       }
+    },
+    "project_manager_command_allowlist_additions": {
+      "const": [
+        "matching.candidate_profile.view_selection",
+        "matching.candidate_source.view",
+        "matching.requirement.manage",
+        "matching.session.manage",
+        "matching.session.view",
+        "matching.property_definition.manage_project"
+      ]
     },
     "delegation": {
       "type": "object",
