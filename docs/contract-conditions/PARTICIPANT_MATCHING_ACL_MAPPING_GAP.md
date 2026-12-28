@@ -86,3 +86,18 @@ The same authority boundary applies to publishing global PropertyDefinitionVersi
 - No Workspace Administrator, Project Founder, or Platform Operator receives global catalogue authority by inference.
 - SQLite remains the only database target; no MySQL DDL or tests.
 - No PR or merge is authorized.
+
+
+## 8. Verified ACL schema boundary
+
+The current `config/acl/acl-manifest.schema.json` defines only three permission scopes: `WORKSPACE`, `PROJECT`, and `BOTH`. Its role inventory separates `workspace_roles`, `project_roles`, and `technical_principals`; the only technical principal currently declared is `PLATFORM_OPERATOR`.
+
+There is no `PLATFORM`/catalogue scope and no `CLM_ADMIN` or catalogue-author principal. The manifest constraint `platform_operator_business_grants_allowed=false` also prevents treating Platform Operator as a substitute.
+
+Therefore PM-D15 cannot be implemented by merely adding a permission row. The ACL change must explicitly decide whether to:
+- extend the manifest and resolver with a distinct platform/catalogue scope and a CLM Admin principal; or
+- represent global catalogue publication as a trusted versioned deployment principal while preserving the product-facing CLM Admin approval boundary through a separately authenticated approval record.
+
+The second option must not silently equate a deployment credential with a human CLM Admin. The chosen identity must be attributable in the audit record and must not inherit Platform Operator business access.
+
+The complete key-shape, source-lifecycle, and ACL implementation findings are consolidated in [PARTICIPANT_MATCHING_IMPLEMENTATION_READINESS_AUDIT.md](PARTICIPANT_MATCHING_IMPLEMENTATION_READINESS_AUDIT.md).
