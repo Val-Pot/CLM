@@ -323,3 +323,46 @@ These are engineering checks, not new product decisions:
 ## 6. Implementation gate
 
 No schema changes should be made from this draft alone. The next safe work is to verify the listed keys/triggers/authorization facts against the repository, resolve the technical verification items, and then prepare a complete SQLite-only schema patch with full-schema tests. Keep `main` unchanged, do not create MySQL DDL/migrations/tests, and do not create or merge a PR without explicit instruction.
+
+
+## 6. Preliminary key-compatibility review
+
+The existing SQLite schema was rechecked against the proposed source-binding and ownership
+relationships. The following candidate keys are present and can support the corresponding
+composite foreign keys:
+
+| Existing table | Verified candidate key | Matching use |
+|---|---|---|
+| `project_participants` | `(project_id, project_participant_id)` | CandidateProfile ownership anchor |
+| `contribution_inputs` | `(project_id, contribution_input_id, project_participant_id)` | Ensures every bound input belongs to the same ProjectParticipant |
+| `contribution_input_values` | `(contribution_input_id, contribution_input_value_id)` | Ensures a declared value belongs to the exact bound input |
+| `measurement_records` | `(project_id, measurement_record_id)` and `(contribution_input_id, measurement_record_id)` | Two composite FKs can jointly enforce the exact Project and ContributionInput for a measured fact |
+
+The following distinctions and design corrections are required before DDL:
+
+1. `project_candidates` is an onboarding-candidate registry. It allows unlinked candidates
+   and stores display/contact fields; it is not the approved registered-User,
+   ProjectParticipant-owned CandidateProfile aggregate. It must not be reused.
+2. `candidate_profiles` must expose a composite candidate key
+   `(project_id, candidate_profile_id, project_participant_id)` in addition to its
+   one-profile-per-participant uniqueness. `candidate_profile_versions` must reference
+   that exact triple. Without this key, a version could reference a profile ID and a
+   different ProjectParticipant while each separate FK remained valid.
+3. Keep the proposed unique key
+   `(project_id, candidate_profile_version_id, project_participant_id)` on
+   `candidate_profile_versions`; it is needed by source bindings and MatchingSession
+   ownership pins.
+4. The existing `matching_sessions` table has only opaque version pins and currently
+   permits four statuses. It does not yet enforce the CandidateProfileVersion/owner
+   relationship or STALE/successor semantics.
+5. The existing `permissions` table permits only WORKSPACE, PROJECT, and BOTH scopes,
+   and `delegations.permission_code` references its canonical permission registry.
+   The candidate Matching ACL extension is not in that registry and remains inert. No
+   CandidateProfile Delegation can be made executable as part of a schema-only change.
+
+This is a preliminary key-shape review, not approval to apply DDL. Property catalogue
+cross-project visibility, immutable version publication, sequential version allocation,
+source-binding cardinality, one-CURRENT MeasurementRecord enforcement, and atomic stale
+session invalidation still require dedicated trigger/application design and tests. The
+table design remains a technical draft until those invariants and transaction boundaries
+are reviewed together.
