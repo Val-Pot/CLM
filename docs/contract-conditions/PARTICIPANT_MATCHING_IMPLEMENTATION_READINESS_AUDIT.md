@@ -231,7 +231,7 @@ This section supersedes earlier progress statements in this audit where they des
 - MatchingSession lifecycle persistence includes STALE, append-only events with per-session sequence numbers, source invalidation triggers for ContributionInput, ContributionInputValue, MeasurementRecord, Evidence attachments, and current VerificationRecord changes.
 - Source invalidation and event insertion occur in the same SQLite transaction as the source mutation. No-op updates to the relevant mutable source fields do not invalidate sessions.
 - Lifecycle guards now constrain transitions to BLOCKED_EVIDENCE → ACTIVE/CANCELLED and ACTIVE → STALE/COMPLETED/CANCELLED. STALE and terminal sessions cannot be reactivated; successor links and stale-source attribution are immutable. Lifecycle timestamps are canonical UTC values and cannot move backwards.
-- Runtime tests cover version-pin rejection, atomic rollback, source invalidation, evidence attachment changes, verification supersession, successor constraints, append-only event history, event order, fan-out to multiple bound sessions, and lifecycle transition restrictions.
+- Runtime tests cover version-pin rejection, atomic rollback, source invalidation, evidence attachment changes, verification supersession, successor constraints, append-only event and evaluation history, evaluation sequencing/live-session gating, event order, fan-out to multiple bound sessions, and lifecycle transition restrictions.
 - The trusted platform identity HTTP client uses the selected HTTPS/mTLS snapshot-read contract. It is a client adapter only; it does not create the external control plane or deployment credentials.
 
 ### Still not implemented — do not treat schema presence as application completion
@@ -245,4 +245,4 @@ This section supersedes earlier progress statements in this audit where they des
 
 ### Validation boundary
 
-The current tests establish SQLite schema and targeted persistence contracts. They do not establish full Matching application readiness, dispatcher authorization, concurrent publication/successor behavior under separate connections, or end-to-end matching through MCP. SQLite only; no MySQL DDL/migrations, no changes to main, and no merge.
+The current tests establish SQLite schema and targeted persistence contracts, including the evaluation snapshot repository API. They do not establish full Matching application readiness, dispatcher authorization, concurrent publication/successor behavior under separate connections, or end-to-end matching through MCP. SQLite only; no MySQL DDL/migrations, no changes to main, and no merge.
