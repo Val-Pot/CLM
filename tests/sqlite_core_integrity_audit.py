@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "db" / "sqlite" / "schema.sql"
-EXPECTED_TABLE_COUNT = 115  # includes Matching versioned catalogue, requirements and candidate snapshots
+EXPECTED_TABLE_COUNT = 116  # includes Matching versioned aggregates, candidate snapshots and session events
 
 APPEND_ONLY_TABLES = {
     "compensation_scope_terms",
@@ -29,6 +29,7 @@ APPEND_ONLY_TABLES = {
     "project_participation_type_membership_events",
     "labor_accrual_sources",
     "settlement_cancellations",
+    "matching_session_events",
 }
 
 
@@ -59,7 +60,8 @@ class SQLiteCoreIntegrityAuditTests(unittest.TestCase):
         self.assertIn("property_definition_versions", self.tables)
         for table in ("role_templates", "role_template_versions", "role_template_version_properties",
                       "project_requirement_sets", "requirement_versions", "requirement_items",
-                      "candidate_profile_versions", "candidate_profile_values", "candidate_profile_source_bindings"):
+                      "candidate_profile_versions", "candidate_profile_values", "candidate_profile_source_bindings",
+                      "matching_session_events"):
             self.assertIn(table, self.tables, table)
 
     def test_sqlite_integrity_and_foreign_key_checks_are_clean(self):
