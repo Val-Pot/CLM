@@ -58,7 +58,7 @@ class PPAMApplicationClient:
     """
 
     ALLOWED_ROUTES = frozenset({
-        "matching/run", "matching/get", "ranking/run",
+        "matching/run", "matching/batch", "matching/get", "ranking/run",
         "negotiations/start", "negotiations/get",
         "negotiations/propose", "negotiations/counterpropose",
         "negotiations/accept", "negotiations/reject",
