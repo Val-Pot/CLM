@@ -3135,3 +3135,11 @@ BEGIN
   )='GLOBAL' AND NEW.created_by_user_id=NEW.published_by_user_id
     THEN RAISE(ABORT,'global property catalogue author cannot publish own version') END;
 END;
+
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_no_direct_publish
+BEFORE INSERT ON property_definition_versions
+WHEN NEW.status='PUBLISHED'
+BEGIN
+  SELECT RAISE(ABORT,'property definition versions must be created as drafts and published through the authorized transition');
+END;
