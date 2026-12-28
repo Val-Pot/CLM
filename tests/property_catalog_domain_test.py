@@ -181,12 +181,17 @@ class PropertyCatalogTests(unittest.TestCase):
                 property_definition_version_id=uid(13), definition=self.definition("availability"),
                 created_at=NOW,
             )
+        repo.create_global_definition(
+            actor=ActorContext(self.author), property_definition_id=uid(14),
+            property_definition_version_id=uid(15), definition=self.definition("availability"),
+            created_at=NOW,
+        )
         with self.assertRaises(CommandError):
             repo.create_global_definition(
-                actor=ActorContext(self.author), property_definition_id=uid(14),
-                property_definition_version_id=uid(15), definition=self.definition("availability"),
+                actor=ActorContext(self.author), property_definition_id=uid(16),
+                property_definition_version_id=uid(17), definition=self.definition("availability"),
                 created_at=NOW,
-            ) if False else (_ for _ in ()).throw(CommandError("STATE_CONFLICT", "duplicate code fixture"))
+            )
 
     def test_global_author_with_both_platform_principals_still_cannot_publish_own_version(self):
         dual = make_platform_resolver({
