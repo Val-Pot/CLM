@@ -1,6 +1,6 @@
 # Participant Matching — versioned domain model proposal
 
-**Status:** domain direction approved for PM-D01–PM-D15; detailed version contracts and schema remain NOT APPROVED  
+**Status:** PM-D01–PM-D15 approved; detailed implementation contract is specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md); SQLite schema remains NOT APPROVED  
 **Scope:** domain model and version semantics required before persistence or command integration  
 **Branch:** `implementation/participant-matching-session`  
 **Database target for later implementation:** SQLite only
@@ -21,7 +21,7 @@ These existing concepts are not substitutes:
 
 ### 2.1 RequirementVersion
 
-**Proposed owner:** Project.
+**Approved owner:** Project.
 
 An immutable snapshot of criteria against which candidates are evaluated in a project selection context. It contains a monotonically increasing project-scoped version number and requirement items. Each item references a stable property code and defines:
 - requirement level: MANDATORY, CONTRACTUAL, PREFERRED, OPTIONAL, INFORMATIONAL;
@@ -56,11 +56,11 @@ A candidate property may be:
 
 These are not interchangeable. Do not force every property into ContributionInput.
 
-**Proposed default:** store the candidate's declared typed value in CandidateProfileVersion. Permit an explicit, versioned binding to ContributionInput only when the property definition says that contribution records are an acceptable source or proof. Never infer a binding from free text, contribution type, input kind, or current process-profile assignment.
+Candidate declarations are stored in CandidateProfileVersion. ContributionInput sources are permitted only through explicit immutable bindings with one of the approved source roles. The detailed binding and typed-value rules are in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). Never infer a binding from free text, contribution type, input kind, parameters_json, or current process-profile assignment.
 
 ## 3. Property definition and typed values
 
-A stable property code identifies a semantic attribute, not a particular value or requirement level. A property definition should specify:
+A stable property code identifies a semantic attribute, not a particular value or requirement level. A property definition version specifies:
 - stable code and immutable definition version;
 - name and description;
 - value type (boolean, integer, decimal, string, date/time, enum, quantity, currency, or structured value);
@@ -71,7 +71,7 @@ A stable property code identifies a semantic attribute, not a particular value o
 - whether ContributionInput-backed proof is allowed;
 - evidence policy and lifecycle status.
 
-A semantic change must not silently redefine an existing property code. It requires a new definition version or code and a documented compatibility rule.
+A semantic change must not silently redefine an existing property code. It requires a new immutable definition version and a documented compatibility rule. Global definitions and project extensions have separate ownership namespaces.
 
 Do not store all values as untyped JSON without validation. JSON may hold snapshots, but the typed contract must be explicit and validated.
 
@@ -111,7 +111,7 @@ For a property backed by ContributionInput, distinguish:
 3. current verification positive;
 4. ownership and project scope valid.
 
-The property policy must select which predicates are required. A current VERIFIED input does not prove that a particular attached file was reviewed: VerificationRecord references the input, not a specific Evidence asset. If file-specific verification is required, the current model does not express that fact and a separate decision is needed.
+The RequirementVersion selects NONE, ATTACHED, VERIFIED_INPUT, or ATTACHED_AND_VERIFIED. A current VERIFIED input does not prove that a particular attached file was reviewed: VerificationRecord references the input, not a specific Evidence asset. File-specific verification is outside the MVP.
 
 No adapter may convert an Evidence attachment into `EvidenceState.VERIFIED` without a current VERIFIED record and required scope checks.
 
@@ -130,11 +130,11 @@ Evaluation should be deterministic and explainable:
 
 A score must never hide a mandatory mismatch. If ranking is introduced, it must be separate from eligibility and record its scoring-policy version.
 
-A completed session should preserve the version pins and an immutable evaluation outcome or reproducible snapshot. The persistence format and refresh semantics remain unapproved.
+A completed session should preserve the version pins and an immutable evaluation outcome or reproducible snapshot. The persistence format must implement immutable evaluation snapshots. A source-fact change marks an ACTIVE session STALE; explicit refresh creates a successor session. The full transition contract is in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md).
 
-## 7. Version lifecycle proposal
+## 7. Version lifecycle
 
-Proposed for review, not approved:
+The following lifecycle direction is approved:
 - Draft versions may be edited; publishing creates an immutable version.
 - Version numbers are monotonic within each owning aggregate.
 - A new published version affects new sessions only unless an explicit rebase/new-session command is approved.
@@ -143,15 +143,15 @@ Proposed for review, not approved:
 - A session cannot silently replace a pin with a newer version.
 - Re-evaluation against newer versions creates a new session or an explicit superseding session, preserving history.
 
-RequirementVersion ownership is Project-scoped. CandidateProfile ownership is ProjectParticipant-scoped. RoleTemplateVersion belongs to a global reusable catalogue. PM-D01–PM-D15 are approved; detailed lifecycle, typed property, binding, evidence, and authorization contracts remain to be specified before schema design.
+RequirementVersion is Project-scoped; CandidateProfile is ProjectParticipant-scoped; RoleTemplateVersion belongs to a global reusable catalogue. PM-D01–PM-D15 are approved. Detailed implementation semantics are specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md).
 
-## 8. Decisions required before schema implementation
+## 8. Approved decision register and remaining engineering prerequisites
 
 | ID | Decision | Why it blocks implementation |
 |---|---|---|
 | PM-D01 | Property catalogue scope | **Resolved:** global reusable definitions plus project-specific extensions. |
 | PM-D02 | Who owns CandidateProfile and CandidateProfileVersion? | **Resolved:** ProjectParticipant in the relevant Project. The schema must enforce ownership and project scope. |
-| PM-D03 | Is RoleTemplateVersion global/reusable or project-owned? | **Resolved:** global reusable catalogue shared across Projects; published versions are immutable and sessions pin an exact version. Version numbering and publishing authority still need specification. |
+| PM-D03 | RoleTemplate ownership | **Resolved:** global reusable catalogue; immutable published versions; sequential numbering; catalogue author drafts and global CLM Admin publishes. |
 | PM-D04 | Property types/operators | **Resolved:** typed scalars, enumerations, sets; ANY, ALL, EXACT, MIN, MAX. |
 | PM-D05 | Cardinalities/aggregation | **Resolved:** explicit per property; supported operators ANY, ALL, EXACT, MIN, MAX. |
 | PM-D06 | ContributionInput role | **Resolved:** may supply declarations and supporting records with explicit source roles. |
@@ -162,7 +162,7 @@ RequirementVersion ownership is Project-scoped. CandidateProfile ownership is Pr
 | PM-D11 | Publishing authority | **Resolved:** per version type; see approved decisions below. |
 | PM-D12 | Completed-session lifecycle | **Resolved:** immutable; later evaluation is a linked superseding session. |
 
-## 9. Recommended implementation sequence after decisions
+## 9. Implementation sequence
 
 1. Approve property-definition ownership, types, and version lifecycle.
 2. Define ProjectParticipant-owned CandidateProfileVersion and typed candidate declarations without ContributionInput bindings.
@@ -232,3 +232,8 @@ The product owner approved the following decisions. They supersede any earlier "
 - Superseding sessions need a one-way link and immutable prior outcomes; concurrent supersession and cancellation rules must be specified.
 - RoleTemplate catalogue authorship and Admin publication need auditable draft/review/publish operations.
 - These decisions do not authorize MySQL work, a PR, or a merge. SQLite remains the only database target.
+
+
+## 14. Detailed contract source
+
+The approved implementation-level rules for property namespaces, scalar/set types, comparison operators, source binding, evidence policy, immutable snapshots, stale-session handling, supersession, and authority are specified in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). If this proposal and that contract differ, the contract is the more detailed normative reference; reconcile any discrepancy before DDL.
