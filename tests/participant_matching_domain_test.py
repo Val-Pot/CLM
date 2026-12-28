@@ -18,6 +18,8 @@ from tools.command_layer.participant_matching import (
     TypedPropertyDefinition,
     TypedPropertyRequirement,
     evaluate_typed_property,
+    mark_matching_session_stale,
+    create_successor_matching_session,
     complete_matching_session,
     compose_included_parameters,
     create_matching_session,
@@ -414,6 +416,104 @@ class ParticipantMatchingTypedEvaluationTests(unittest.TestCase):
         )
         result = evaluate_typed_property(requirement, self.candidate(8))
         self.assertEqual(result.status, PropertyMatchStatus.NEGOTIABLE)
+
+
+
+
+class ParticipantMatchingSessionSupersessionTests(unittest.TestCase):
+    def make_active(self, profile_version=uid(4)):
+        return create_matching_session(
+            session_id=uid(1), project_id=uid(2), requirements_version_id=uid(3),
+            candidate_profile_version_id=profile_version, role_template_version_id=uid(5),
+            requirements=(), candidate_properties={},
+            candidate_project_participant_id=uid(9),
+        )
+
+    def test_active_session_becomes_stale_with_exact_source_reference(self):
+        active = self.make_active()
+        stale = mark_matching_session_stale(
+            active, changed_source_type="EVIDENCE_ATTACHMENT", changed_source_id=uid(10)
+        )
+        self.assertEqual(active.status, SessionStatus.ACTIVE)
+        self.assertEqual(stale.status, SessionStatus.STALE)
+        self.assertEqual(stale.stale_source_type, "EVIDENCE_ATTACHMENT")
+        self.assertEqual(stale.stale_source_id, uid(10))
+        self.assertEqual(stale.candidate_profile_version_id, active.candidate_profile_version_id)
+
+    def test_only_active_sessions_can_be_marked_stale_and_source_id_must_be_valid(self):
+        blocked = create_matching_session(
+            session_id=uid(1), project_id=uid(2), requirements_version_id=uid(3),
+            candidate_profile_version_id=uid(4), role_template_version_id=uid(5),
+            requirements=(PropertyRequirement("proof", RequirementLevel.MANDATORY, evidence_required=True),),
+            candidate_properties={},
+            candidate_project_participant_id=uid(9),
+        )
+        with self.assertRaises(CommandError):
+            mark_matching_session_stale(
+                blocked, changed_source_type="VERIFICATION_RECORD", changed_source_id=uid(10)
+            )
+        active = self.make_active()
+        with self.assertRaises(CommandError):
+            mark_matching_session_stale(
+                active, changed_source_type="VERIFICATION_RECORD", changed_source_id=b"bad"
+            )
+
+    def test_evidence_change_successor_can_reuse_candidate_profile_version(self):
+        stale = mark_matching_session_stale(
+            self.make_active(), changed_source_type="VERIFICATION_RECORD", changed_source_id=uid(10)
+        )
+        successor = create_successor_matching_session(
+            stale, session_id=uid(11), requirements_version_id=uid(3),
+            candidate_profile_version_id=uid(4), role_template_version_id=uid(5),
+            candidate_project_participant_id=uid(9), requirements=(), candidate_properties={},
+        )
+        self.assertEqual(successor.supersedes_session_id, stale.session_id)
+        self.assertEqual(successor.candidate_profile_version_id, stale.candidate_profile_version_id)
+        self.assertEqual(successor.status, SessionStatus.ACTIVE)
+        self.assertEqual(stale.status, SessionStatus.STALE)
+
+    def test_input_or_measurement_change_requires_new_candidate_profile_version(self):
+        for source_type in ("CONTRIBUTION_INPUT", "CONTRIBUTION_INPUT_VALUE", "MEASUREMENT_RECORD"):
+            with self.subTest(source_type=source_type):
+                stale = mark_matching_session_stale(
+                    self.make_active(), changed_source_type=source_type, changed_source_id=uid(10)
+                )
+                with self.assertRaises(CommandError):
+                    create_successor_matching_session(
+                        stale, session_id=uid(11), requirements_version_id=uid(3),
+                        candidate_profile_version_id=uid(4), role_template_version_id=uid(5),
+                        candidate_project_participant_id=uid(9), requirements=(), candidate_properties={},
+                    )
+                successor = create_successor_matching_session(
+                    stale, session_id=uid(12), requirements_version_id=uid(3),
+                    candidate_profile_version_id=uid(13), role_template_version_id=uid(5),
+                    candidate_project_participant_id=uid(9), requirements=(), candidate_properties={},
+                )
+                self.assertEqual(successor.candidate_profile_version_id, uid(13))
+
+    def test_successor_must_keep_candidate_participant_and_cannot_self_supersede(self):
+        stale = mark_matching_session_stale(
+            self.make_active(), changed_source_type="EVIDENCE_ATTACHMENT", changed_source_id=uid(10)
+        )
+        with self.assertRaises(CommandError):
+            create_successor_matching_session(
+                stale, session_id=uid(11), requirements_version_id=uid(3),
+                candidate_profile_version_id=uid(4), role_template_version_id=uid(5),
+                candidate_project_participant_id=uid(14), requirements=(), candidate_properties={},
+            )
+        with self.assertRaises(CommandError):
+            create_successor_matching_session(
+                stale, session_id=stale.session_id, requirements_version_id=uid(3),
+                candidate_profile_version_id=uid(4), role_template_version_id=uid(5),
+                candidate_project_participant_id=uid(9), requirements=(), candidate_properties={},
+            )
+
+    def test_stale_session_cannot_be_refreshed_in_place(self):
+        stale = mark_matching_session_stale(
+            self.make_active(), changed_source_type="EVIDENCE_ATTACHMENT", changed_source_id=uid(10)
+        )
+        with self.assertRaises(CommandError):
+            refresh_session_evidence(stale, requirements=(), candidate_properties={})
 
 
 
