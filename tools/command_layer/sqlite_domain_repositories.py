@@ -605,6 +605,57 @@ class SQLiteMatchingSessionRepository(_WriteBase):
              record.get("completed_at"), record.get("cancelled_at")),
         )
 
+    def create_successor_session(self, record: Mapping[str, Any]) -> None:
+        """Create one linked successor; SQLite enforces predecessor and owner scope."""
+        if record.get("supersedes_session_id") is None:
+            raise CommandError("INVALID_REQUEST", "supersedes_session_id is required")
+        self._write(
+            """INSERT INTO matching_sessions
+               (matching_session_id,project_id,requirements_version_id,
+                candidate_profile_version_id,role_template_version_id,status,
+                blocked_evidence_properties_json,contractual_decisions_json,
+                created_by_user_id,created_at,updated_at,completed_at,cancelled_at,
+                supersedes_session_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (record["session_id"], record["project_id"], record["requirements_version_id"],
+             record["candidate_profile_version_id"], record["role_template_version_id"],
+             record["status"], json.dumps(record.get("blocked_evidence_properties", ()),
+                                          separators=(",", ":"), ensure_ascii=False),
+             json.dumps(record.get("contractual_decisions", {}), sort_keys=True,
+                        separators=(",", ":"), ensure_ascii=False),
+             record["created_by_user_id"], record["created_at"], record["updated_at"],
+             record.get("completed_at"), record.get("cancelled_at"),
+             record["supersedes_session_id"]),
+        )
+
+    def mark_session_stale(
+        self, *, project_id: bytes, session_id: bytes,
+        source_type: str, source_id: bytes, updated_at: str,
+    ) -> bool:
+        """Optimistically mark an active session stale and append its event atomically."""
+        allowed = {
+            "CONTRIBUTION_INPUT", "CONTRIBUTION_INPUT_VALUE", "MEASUREMENT_RECORD",
+            "EVIDENCE_ATTACHMENT", "VERIFICATION_RECORD",
+        }
+        if source_type not in allowed or not isinstance(source_id, bytes) or len(source_id) != 16:
+            raise CommandError("INVALID_REQUEST", "a supported exact Matching source reference is required")
+        cursor = self._write(
+            """UPDATE matching_sessions
+                  SET status='STALE',stale_source_type=?,stale_source_id=?,updated_at=?
+                WHERE project_id=? AND matching_session_id=? AND status='ACTIVE'""",
+            (source_type, source_id, updated_at, project_id, session_id),
+        )
+        return cursor.rowcount == 1
+
+    def list_session_events(self, project_id: bytes, session_id: bytes):
+        return tuple(self._all(
+            """SELECT matching_session_event_id,event_type,source_type,source_id,details_json,created_at
+                 FROM matching_session_events
+                WHERE project_id=? AND matching_session_id=?
+                ORDER BY created_at,matching_session_event_id""",
+            (project_id, session_id),
+        ))
+
     def get_session(self, project_id: bytes, session_id: bytes):
         row = self._one(
             """SELECT matching_session_id,project_id,requirements_version_id,
