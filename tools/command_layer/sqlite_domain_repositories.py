@@ -1214,6 +1214,12 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
             (version_id,),
         ) is not None
 
+    def has_contribution_rules(self, version_id: bytes) -> bool:
+        return self._one(
+            "SELECT 1 FROM agreement_contribution_rules WHERE agreement_version_id=? LIMIT 1",
+            (version_id,),
+        ) is not None
+
     def list_agreement_parties(self, project_id: bytes, agreement_id: bytes) -> tuple[Any, ...]:
         return tuple(self._all(
             """SELECT agreement_party_id,party_role FROM agreement_parties
@@ -1234,6 +1240,18 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
                FROM repayment_policies WHERE agreement_version_id=?""",
             (version_id,),
         )
+
+    def list_contribution_rules(self, version_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT agreement_contribution_rule_id,contribution_type_id,method_version_id,
+                      measurement_required,acceptance_required,valuation_required,
+                      shared_result_allocation_required,allocation_unit_or_currency,
+                      allocation_value_role,full_allocation_required,rule_parameters
+               FROM agreement_contribution_rules
+               WHERE agreement_version_id=?
+               ORDER BY contribution_type_id,agreement_contribution_rule_id""",
+            (version_id,),
+        ))
 
     def get_agreement_status(self, project_id: bytes, agreement_id: bytes) -> Any:
         return self._one(
