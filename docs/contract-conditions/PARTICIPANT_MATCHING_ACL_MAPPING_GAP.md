@@ -136,3 +136,42 @@ Validate the inert package with:
 python tools/acl/validate_participant_matching_acl.py
 python -m unittest tests.participant_matching_acl_extension_test -v
 ```
+
+
+## 10. Implemented platform identity boundary and PM precedence
+
+The implementation branch now contains a persistence-neutral platform identity contract in
+`tools/command_layer/platform_identity.py`. It is deliberately separate from the
+Project/Workspace role resolver and does not introduce a local platform-assignment table.
+
+The contract requires a trusted identity provider to return a registered User snapshot
+from `TRUSTED_PLATFORM_IDENTITY_PROVISIONING`. It validates:
+- active User state and exact User identity;
+- only `CLM_ADMIN` and `CLM_CATALOG_AUTHOR` principals at `PLATFORM` scope;
+- trusted source attribution on each assignment;
+- issuer identity and rejection of self-assignment;
+- assignment status, revocation, and UTC validity interval on every resolution;
+- duplicate/conflicting principal assignments fail closed;
+- author and publisher must be different registered Users for each version.
+
+The resolver accepts only an explicitly approved platform permission catalog. The current
+candidate extension still has zero approved grants, so passing its empty grant inventory
+produces no authorization. The test suite uses an in-memory fake trusted provider solely
+to exercise the contract; this is not a production identity adapter or persistent store.
+
+The six Matching Project Manager commands from the candidate extension are now present in
+the existing operational precedence allowlist. Tests verify all six and verify that
+Project Manager precedence still blocks unlisted Matching commands even when another
+Project role would otherwise grant them.
+
+### Current boundary
+
+This is contract-level groundwork, not activation:
+- canonical ACL manifest/schema still does not accept `PLATFORM` scope;
+- no production trusted platform identity provider is wired;
+- no Matching permission is approved or effective;
+- Matching commands are not yet composed into the shared dispatcher;
+- candidate-profile Delegation remains unsupported by the current runtime path.
+
+CI includes the platform identity contract tests. No SQLite schema, MySQL DDL, migration,
+canonical approved grant, PR, or merge was introduced by this step.
