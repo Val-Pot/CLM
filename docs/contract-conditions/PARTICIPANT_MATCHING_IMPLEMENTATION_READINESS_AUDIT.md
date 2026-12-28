@@ -147,3 +147,7 @@ This is a pure-domain policy layer. Typed evaluation and stale/successor transit
 
 No MySQL DDL, migration, or test is in scope. Do not change `main`, create a PR, or merge without explicit instruction.
 \n\n## 8. Candidate ACL extension status\n\nThe separate Matching ACL package is now defined in [CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md](../CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md) and `config/acl/participant-matching-acl-extension.v1.json`. It remains candidate-only, with no approved grants and no effective authorization. The remaining integration gates are enumerated in [PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md](PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md).\n
+
+## 9. Trusted platform identity architecture decision
+
+The trust boundary is now explicitly decided in [TRUSTED_PLATFORM_IDENTITY_ARCHITECTURE_DECISION.md](TRUSTED_PLATFORM_IDENTITY_ARCHITECTURE_DECISION.md): use a trusted CLM administrative control plane, but do not require a separate physical database. The control plane may share infrastructure or a physical database if project application credentials cannot mutate platform assignments and all reads pass through the trusted provider boundary. The existing provider port remains persistence-neutral. Its production adapter and canonical PLATFORM-scope ACL integration are still not implemented; candidate grants remain inert.
