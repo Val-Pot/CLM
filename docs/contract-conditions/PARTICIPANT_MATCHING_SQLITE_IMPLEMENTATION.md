@@ -13,6 +13,7 @@ This slice introduces deterministic domain policy for the participant matching c
 - A session is blocked when required Evidence is not VERIFIED; refreshing trusted Evidence facts can move it to ACTIVE.
 - Delegated authority is resolved through a required trusted callback on every action. The callback must reuse the existing Delegation policy and persisted facts; this module does not create a second representation of Delegation.
 - INCLUDE omits absent OPTIONAL properties and reports missing MANDATORY/CONTRACTUAL properties as blockers.
+- A new persistence-agnostic typed evaluator implements BOOLEAN, INTEGER, DECIMAL, STRING, DATE, DATETIME, and ENUM values; SINGLE/COLLECTION cardinality; ANY/ALL/EXACT/MIN/MAX; and independent EvidencePolicy predicates.
 
 ## Boundary
 
@@ -79,14 +80,15 @@ The product owner approved PM-D01 through PM-D15. The approved direction is reco
 - Completed sessions are immutable; a new evaluation is a linked superseding session.
 - RoleTemplate is separate from `project_roles`; its versions are sequential within each template.
 
-The detailed executable domain contract now specifies typed property definitions, comparison rules, source binding, evidence predicates, stale-session transitions, immutable evaluation snapshots, supersession, and authority. Before changing SQLite schema, review the table-level design against actual keys, source mutation paths, transaction/locking behavior, and ACL mapping. No canonical version tables or ACL codes are authorized by this summary alone.
+The detailed executable domain contract now specifies typed property definitions, comparison rules, source binding, evidence predicates, stale-session transitions, immutable evaluation snapshots, supersession, and authority. The typed comparison/evidence policy layer is implemented and covered by domain tests, but is not yet connected to persisted version aggregates, source-binding resolution, or MatchingSession evaluation snapshots. Before changing SQLite schema, review the table-level design against actual keys, source mutation paths, transaction/locking behavior, and ACL mapping. No canonical version tables or ACL codes are authorized by this summary alone.
 
 
 ## Detailed contract and next engineering gate
 
-The product owner has approved PM-D01–PM-D15. The detailed target contract is recorded in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). The next gate is to review [PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md](PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md) against actual candidate keys, source mutation paths, and the authorization resolver, using [PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md](PARTICIPANT_MATCHING_ACL_MAPPING_GAP.md) for the ACL work. No DDL should be written until those technical checks are complete.
+The product owner has approved PM-D01–PM-D15. The detailed target contract is recorded in [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md). The next gate is to use [PARTICIPANT_MATCHING_IMPLEMENTATION_READINESS_AUDIT.md](PARTICIPANT_MATCHING_IMPLEMENTATION_READINESS_AUDIT.md), which verifies the key shapes and records source-mutation and ACL blockers, then resolve the ACL identity/permission gap before schema integration. No DDL should be written until those technical checks are complete.
 
 
 ## SQLite table-level design
 
 The proposed table mapping is documented in [PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md](PARTICIPANT_MATCHING_SQLITE_TABLE_DESIGN.md). No schema changes have been made from that draft.
+\n\n## Typed evaluation implementation\n\nThe pure-domain evaluator in `tools/command_layer/participant_matching.py` now provides strict scalar/enum/unit validation, explicit SINGLE/COLLECTION semantics, ANY/ALL/EXACT/MIN/MAX comparison, and the four approved EvidencePolicy predicates. Invalid types or units raise validation errors and are not converted to candidate mismatches. The old untyped evaluator remains available for compatibility; application publication and MatchingSession orchestration do not yet call the typed layer. See [PARTICIPANT_MATCHING_IMPLEMENTATION_READINESS_AUDIT.md](PARTICIPANT_MATCHING_IMPLEMENTATION_READINESS_AUDIT.md) for the remaining integration gates.\n
