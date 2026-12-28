@@ -151,11 +151,10 @@ class SQLiteCoreIntegrityAuditTests(unittest.TestCase):
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='matching_sessions'"
         ).fetchone()[0].upper()
         self.assertIn("'STALE'", session_sql)
-        self.assertIn("UX_MATCHING_SESSION_ONE_SUCCESSOR", {
-            row[1].upper() for row in self.db.execute("PRAGMA index_list('matching_sessions')")
-        } if False else {row[1].upper() for row in self.db.execute(
+        successor_index = self.db.execute(
             "SELECT name FROM sqlite_master WHERE type='index' AND name='ux_matching_session_one_successor'"
-        )})
+        ).fetchone()
+        self.assertIsNotNone(successor_index)
 
     def test_schema_has_no_unexpected_foreign_key_enforcement_mode(self):
         self.assertEqual(self.db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
