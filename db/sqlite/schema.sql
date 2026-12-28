@@ -2989,3 +2989,149 @@ CREATE TRIGGER IF NOT EXISTS trg_project_participation_type_membership_events_no
 CREATE TRIGGER IF NOT EXISTS trg_project_participation_type_membership_events_no_delete BEFORE DELETE ON project_participation_type_membership_events BEGIN SELECT RAISE(ABORT,'membership events are immutable'); END;
 CREATE TRIGGER IF NOT EXISTS trg_labor_accrual_sources_no_update BEFORE UPDATE ON labor_accrual_sources BEGIN SELECT RAISE(ABORT,'accrual source evidence is immutable'); END;
 CREATE TRIGGER IF NOT EXISTS trg_labor_accrual_sources_no_delete BEFORE DELETE ON labor_accrual_sources BEGIN SELECT RAISE(ABORT,'accrual source evidence is immutable'); END;
+
+
+-- Participant Matching: stable global/project property identities and immutable semantic versions.
+CREATE TABLE IF NOT EXISTS property_definitions (
+  property_definition_id BLOB NOT NULL CHECK(typeof(property_definition_id)='blob' AND length(property_definition_id)=16),
+  scope TEXT NOT NULL CHECK(scope IN ('GLOBAL','PROJECT')),
+  owner_project_id BLOB CHECK(owner_project_id IS NULL OR (typeof(owner_project_id)='blob' AND length(owner_project_id)=16)),
+  property_code TEXT NOT NULL CHECK(length(property_code) BETWEEN 1 AND 64 AND property_code GLOB '[a-z]*' AND property_code NOT GLOB '*[^a-z0-9_]*'),
+  lifecycle_status TEXT NOT NULL CHECK(lifecycle_status IN ('ACTIVE','RETIRED')),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  PRIMARY KEY(property_definition_id),
+  UNIQUE(scope,owner_project_id,property_definition_id),
+  FOREIGN KEY(owner_project_id) REFERENCES projects(project_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  CHECK((scope='GLOBAL' AND owner_project_id IS NULL) OR (scope='PROJECT' AND owner_project_id IS NOT NULL))
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_property_definitions_global_code
+  ON property_definitions(property_code) WHERE scope='GLOBAL';
+CREATE UNIQUE INDEX IF NOT EXISTS ux_property_definitions_project_code
+  ON property_definitions(owner_project_id,property_code) WHERE scope='PROJECT';
+
+CREATE TABLE IF NOT EXISTS property_definition_versions (
+  property_definition_version_id BLOB NOT NULL CHECK(typeof(property_definition_version_id)='blob' AND length(property_definition_version_id)=16),
+  property_definition_id BLOB NOT NULL CHECK(typeof(property_definition_id)='blob' AND length(property_definition_id)=16),
+  version_no INTEGER CHECK(version_no IS NULL OR version_no>0),
+  status TEXT NOT NULL CHECK(status IN ('DRAFT','PUBLISHED')),
+  value_type TEXT NOT NULL CHECK(value_type IN ('BOOLEAN','INTEGER','DECIMAL','STRING','DATE','DATETIME','ENUM')),
+  cardinality TEXT NOT NULL CHECK(cardinality IN ('SINGLE','COLLECTION')),
+  unit_code TEXT CHECK(unit_code IS NULL OR length(trim(unit_code))>0),
+  enum_values_json TEXT NOT NULL CHECK(json_valid(enum_values_json) AND json_type(enum_values_json)='array'),
+  allow_empty_collection INTEGER NOT NULL CHECK(allow_empty_collection IN (0,1)),
+  candidate_declaration_allowed INTEGER NOT NULL CHECK(candidate_declaration_allowed IN (0,1)),
+  input_value_allowed INTEGER NOT NULL CHECK(input_value_allowed IN (0,1)),
+  created_by_user_id BLOB NOT NULL CHECK(typeof(created_by_user_id)='blob' AND length(created_by_user_id)=16),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27 AND created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z'),
+  published_by_user_id BLOB CHECK(published_by_user_id IS NULL OR (typeof(published_by_user_id)='blob' AND length(published_by_user_id)=16)),
+  published_at TEXT CHECK(published_at IS NULL OR (length(published_at)=27 AND published_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9]Z')),
+  publication_reason TEXT,
+  PRIMARY KEY(property_definition_version_id),
+  UNIQUE(property_definition_id,version_no),
+  UNIQUE(property_definition_id,property_definition_version_id),
+  FOREIGN KEY(property_definition_id) REFERENCES property_definitions(property_definition_id),
+  FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
+  FOREIGN KEY(published_by_user_id) REFERENCES users(user_id),
+  CHECK((value_type IN ('INTEGER','DECIMAL') AND unit_code IS NULL OR value_type IN ('INTEGER','DECIMAL'))
+     OR (value_type NOT IN ('INTEGER','DECIMAL') AND unit_code IS NULL)),
+  CHECK((value_type='ENUM' AND json_array_length(enum_values_json)>0)
+     OR (value_type<>'ENUM' AND json_array_length(enum_values_json)=0)),
+  CHECK((cardinality='COLLECTION' OR allow_empty_collection=0)),
+  CHECK(
+    (status='DRAFT' AND version_no IS NULL AND published_by_user_id IS NULL
+      AND published_at IS NULL AND publication_reason IS NULL)
+    OR
+    (status='PUBLISHED' AND version_no IS NOT NULL AND published_by_user_id IS NOT NULL
+      AND published_at IS NOT NULL AND length(trim(publication_reason))>0)
+  )
+);
+
+CREATE INDEX IF NOT EXISTS ix_property_definition_versions_parent
+  ON property_definition_versions(property_definition_id,status,version_no);
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definitions_no_delete
+BEFORE DELETE ON property_definitions
+BEGIN
+  SELECT RAISE(ABORT,'property definition identity cannot be deleted; retire it instead');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definitions_identity_immutable
+BEFORE UPDATE ON property_definitions
+WHEN NEW.property_definition_id<>OLD.property_definition_id
+  OR NEW.scope<>OLD.scope
+  OR NEW.owner_project_id IS NOT OLD.owner_project_id
+  OR NEW.property_code<>OLD.property_code
+  OR NEW.created_by_user_id<>OLD.created_by_user_id
+  OR NEW.created_at<>OLD.created_at
+  OR NOT (OLD.lifecycle_status='ACTIVE' AND NEW.lifecycle_status='RETIRED')
+BEGIN
+  SELECT RAISE(ABORT,'property definition identity is immutable; only ACTIVE to RETIRED is allowed');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definitions_no_global_shadow
+BEFORE INSERT ON property_definitions
+WHEN (NEW.scope='GLOBAL' AND EXISTS(
+       SELECT 1 FROM property_definitions p WHERE p.scope='PROJECT' AND p.property_code=NEW.property_code
+     ))
+  OR (NEW.scope='PROJECT' AND EXISTS(
+       SELECT 1 FROM property_definitions p WHERE p.scope='GLOBAL' AND p.property_code=NEW.property_code
+     ))
+BEGIN
+  SELECT RAISE(ABORT,'project extensions cannot shadow global property codes');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_parent_active
+BEFORE INSERT ON property_definition_versions
+WHEN NOT EXISTS(
+  SELECT 1 FROM property_definitions p
+   WHERE p.property_definition_id=NEW.property_definition_id AND p.lifecycle_status='ACTIVE'
+)
+BEGIN
+  SELECT RAISE(ABORT,'new property versions require an active definition');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_published_immutable
+BEFORE UPDATE ON property_definition_versions
+WHEN OLD.status='PUBLISHED'
+BEGIN
+  SELECT RAISE(ABORT,'published property definition versions are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_published_no_delete
+BEFORE DELETE ON property_definition_versions
+WHEN OLD.status='PUBLISHED'
+BEGIN
+  SELECT RAISE(ABORT,'published property definition versions cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_draft_identity_immutable
+BEFORE UPDATE ON property_definition_versions
+WHEN OLD.status='DRAFT' AND (
+  NEW.property_definition_version_id<>OLD.property_definition_version_id
+  OR NEW.property_definition_id<>OLD.property_definition_id
+  OR NEW.created_by_user_id<>OLD.created_by_user_id
+  OR NEW.created_at<>OLD.created_at
+  OR (NEW.status NOT IN ('DRAFT','PUBLISHED'))
+)
+BEGIN
+  SELECT RAISE(ABORT,'property definition draft identity and creator are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_property_definition_versions_publish_sequence
+BEFORE UPDATE ON property_definition_versions
+WHEN OLD.status='DRAFT' AND NEW.status='PUBLISHED'
+BEGIN
+  SELECT CASE WHEN NEW.version_no<>(
+    SELECT COALESCE(MAX(version_no),0)+1
+      FROM property_definition_versions
+     WHERE property_definition_id=OLD.property_definition_id AND status='PUBLISHED'
+  ) THEN RAISE(ABORT,'property definition version number must be the next sequential number') END;
+  SELECT CASE WHEN (
+    SELECT scope FROM property_definitions
+     WHERE property_definition_id=OLD.property_definition_id
+  )='GLOBAL' AND NEW.created_by_user_id=NEW.published_by_user_id
+    THEN RAISE(ABORT,'global property catalogue author cannot publish own version') END;
+END;
