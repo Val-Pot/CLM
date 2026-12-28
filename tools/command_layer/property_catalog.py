@@ -288,6 +288,94 @@ class SQLitePropertyDefinitionCatalog:
             raise CommandError("STATE_CONFLICT", "property code, identity, or project scope conflicts with an existing definition") from exc
         return parent, draft
 
+    def create_global_version(
+        self, *, actor: ActorContext, property_definition_id: bytes,
+        property_definition_version_id: bytes, definition: TypedPropertyDefinition,
+        created_at: str,
+    ) -> PropertyDefinitionVersion:
+        self._require_platform(actor, GLOBAL_AUTHOR_PERMISSION, created_at)
+        return self._create_version(
+            actor=actor, property_definition_id=property_definition_id,
+            property_definition_version_id=property_definition_version_id,
+            definition=definition, created_at=created_at, expected_scope="GLOBAL",
+        )
+
+    def create_project_version(
+        self, *, actor: ActorContext, project_id: bytes, property_definition_id: bytes,
+        property_definition_version_id: bytes, definition: TypedPropertyDefinition,
+        created_at: str,
+    ) -> PropertyDefinitionVersion:
+        self._require_project(actor, project_id, created_at)
+        return self._create_version(
+            actor=actor, property_definition_id=property_definition_id,
+            property_definition_version_id=property_definition_version_id,
+            definition=definition, created_at=created_at, expected_scope="PROJECT",
+            expected_project_id=project_id,
+        )
+
+    def _create_version(
+        self, *, actor, property_definition_id, property_definition_version_id,
+        definition, created_at, expected_scope, expected_project_id=None,
+    ):
+        definition_id = _id(property_definition_id, "property_definition_id")
+        version_id = _id(property_definition_version_id, "property_definition_version_id")
+        created_at = _timestamp(created_at, "created_at")
+        if not isinstance(definition, TypedPropertyDefinition):
+            raise CommandError("INVALID_REQUEST", "typed property definition is required")
+        parent = self._one(
+            "SELECT scope,owner_project_id,property_code,lifecycle_status FROM property_definitions WHERE property_definition_id=?",
+            (definition_id,),
+        )
+        if parent is None or parent[3] != "ACTIVE":
+            raise CommandError("NOT_FOUND", "active property definition was not found")
+        if parent[0] != expected_scope or (expected_scope == "PROJECT" and parent[1] != _id(expected_project_id, "project_id")):
+            raise CommandError("FORBIDDEN", "property definition belongs to another catalogue scope")
+        if definition.property_code != parent[2]:
+            raise CommandError("DOMAIN_INVARIANT", "a new version cannot change its stable property code")
+        payload = _definition_payload(definition)
+        draft = PropertyDefinitionVersion(
+            version_id, definition_id, None, PropertyDefinitionVersionStatus.DRAFT,
+            definition, actor.actor_user_id, created_at,
+        )
+        try:
+            self._write(
+                """INSERT INTO property_definition_versions
+                   (property_definition_version_id,property_definition_id,version_no,status,
+                    value_type,cardinality,unit_code,enum_values_json,allow_empty_collection,
+                    candidate_declaration_allowed,input_value_allowed,created_by_user_id,created_at,
+                    published_by_user_id,published_at,publication_reason)
+                   VALUES(?,?,NULL,'DRAFT',?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)""",
+                (draft.property_definition_version_id, draft.property_definition_id,
+                 *payload, draft.created_by_user_id, draft.created_at),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise CommandError("STATE_CONFLICT", "property definition version identity already exists") from exc
+        return draft
+
+    def retire_definition(
+        self, *, actor: ActorContext, property_definition_id: bytes, now: str,
+    ) -> None:
+        definition_id = _id(property_definition_id, "property_definition_id")
+        parent = self._one(
+            "SELECT scope,owner_project_id,lifecycle_status FROM property_definitions WHERE property_definition_id=?",
+            (definition_id,),
+        )
+        if parent is None:
+            raise CommandError("NOT_FOUND", "PropertyDefinition was not found")
+        if parent[2] != "ACTIVE":
+            raise CommandError("STATE_CONFLICT", "PropertyDefinition is already retired")
+        if parent[0] == "GLOBAL":
+            self._require_platform(actor, GLOBAL_PUBLISH_PERMISSION, now)
+        else:
+            self._require_project(actor, parent[1], now)
+        changed = self._write(
+            """UPDATE property_definitions SET lifecycle_status='RETIRED'
+                 WHERE property_definition_id=? AND lifecycle_status='ACTIVE'""",
+            (definition_id,),
+        )
+        if changed.rowcount != 1:
+            raise CommandError("STATE_CONFLICT", "PropertyDefinition changed before retirement")
+
     def update_draft(
         self, *, actor: ActorContext, property_definition_version_id: bytes,
         definition: TypedPropertyDefinition, now: str,
@@ -379,11 +467,28 @@ class SQLitePropertyDefinitionCatalog:
             self._VERSION_SELECT + " WHERE v.property_definition_version_id=?", (version_id,)
         ))
 
-    def get_version(self, *, property_definition_version_id: bytes, published_only: bool = True) -> PropertyDefinitionVersion | None:
+    def get_version(self, *, property_definition_version_id: bytes) -> PropertyDefinitionVersion | None:
         version_id = _id(property_definition_version_id, "property_definition_version_id")
-        sql = self._VERSION_SELECT + " WHERE v.property_definition_version_id=?"
-        params = [version_id]
-        if published_only:
-            sql += " AND v.status='PUBLISHED'"
-        row = self._one(sql, tuple(params))
+        row = self._one(
+            self._VERSION_SELECT + " WHERE v.property_definition_version_id=? AND v.status='PUBLISHED'",
+            (version_id,),
+        )
         return None if row is None else self._version_from_row(row)
+
+    def get_draft(self, *, actor: ActorContext, property_definition_version_id: bytes, now: str) -> PropertyDefinitionVersion:
+        version_id = _id(property_definition_version_id, "property_definition_version_id")
+        row = self._one(self._VERSION_SELECT + " WHERE v.property_definition_version_id=? AND v.status='DRAFT'", (version_id,))
+        if row is None:
+            raise CommandError("NOT_FOUND", "draft PropertyDefinitionVersion was not found")
+        draft = self._version_from_row(row)
+        if draft.created_by_user_id != actor.actor_user_id:
+            raise CommandError("FORBIDDEN", "only the draft author may read an unpublished version")
+        parent = self._one(
+            "SELECT scope,owner_project_id FROM property_definitions WHERE property_definition_id=?",
+            (draft.property_definition_id,),
+        )
+        if parent[0] == "GLOBAL":
+            self._require_platform(actor, GLOBAL_AUTHOR_PERMISSION, now)
+        else:
+            self._require_project(actor, parent[1], now)
+        return draft
