@@ -59,7 +59,7 @@ class ParticipantMatchingAclExtensionTests(unittest.TestCase):
         extension = copy.deepcopy(self.extension)
         extension["delegation"]["transferable_permission_codes"].append("matching.session.manage")
         errors = validate_extension(extension)
-        self.assertTrue(any("only candidate-profile management" in item for item in errors))
+        self.assertTrue(any("only candidate-profile and project property-definition management" in item for item in errors))
 
     def test_candidate_profile_delegation_cannot_widen_to_project_scope(self):
         extension = copy.deepcopy(self.extension)
@@ -89,12 +89,28 @@ class ParticipantMatchingAclExtensionTests(unittest.TestCase):
             "matching.requirement.manage",
             "matching.session.manage",
             "matching.session.view",
-            "matching.property_definition.manage_project",
         }
         self.assertEqual(set(extension["project_manager_command_allowlist_additions"]), expected)
         for row in extension["permissions"]:
             if "PROJECT_MANAGER" in row["role_grants"]:
                 self.assertEqual(row["role_grants"]["PROJECT_MANAGER"]["grant_type"], "EXPLICIT")
+
+    def test_project_property_catalog_is_founder_or_project_delegate_only(self):
+        extension = copy.deepcopy(self.extension)
+        row = next(x for x in extension["permissions"] if x["code"] == "matching.property_definition.manage_project")
+        self.assertEqual(row["role_grants"], {"FOUNDER": {"grant_type": "AUTO", "approval_status": "candidate"}})
+        self.assertTrue(row["delegable"])
+        self.assertIsNone(row.get("delegation_object_type"))
+        self.assertIn("matching.property_definition.manage_project", extension["delegation"]["transferable_permission_codes"])
+        self.assertEqual(extension["delegation"]["project_scoped_delegation_permissions"], ["matching.property_definition.manage_project"])
+        self.assertNotIn("matching.property_definition.manage_project", extension["project_manager_command_allowlist_additions"])
+        self.assertEqual(validate_extension(extension), [])
+
+    def test_project_manager_does_not_inherit_project_property_catalog_authority(self):
+        extension = copy.deepcopy(self.extension)
+        row = next(x for x in extension["permissions"] if x["code"] == "matching.property_definition.manage_project")
+        row["role_grants"]["PROJECT_MANAGER"] = {"grant_type": "EXPLICIT", "approval_status": "candidate"}
+        self.assertTrue(any("project role grants differ" in item for item in validate_extension(extension)))
 
     def test_all_matching_permissions_are_unique_and_required(self):
         extension = copy.deepcopy(self.extension)
