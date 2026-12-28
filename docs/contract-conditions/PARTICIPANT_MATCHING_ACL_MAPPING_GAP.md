@@ -223,3 +223,7 @@ structural, not merely an allowlist omission:
 
 No CandidateProfile Delegation runtime support, permission activation, or schema change is
 introduced by this finding.
+
+## 12. Trusted identity topology clarified
+
+The architectural decision is recorded in [TRUSTED_PLATFORM_IDENTITY_ARCHITECTURE_DECISION.md](TRUSTED_PLATFORM_IDENTITY_ARCHITECTURE_DECISION.md). “Separate administrative control plane” means a separate authority and access boundary, not a mandatory separate database. A shared physical database is acceptable only when project credentials cannot mutate platform assignments and the trusted provider is the only application read path. The production adapter remains a gate; no local SQLite assignment table or effective Matching grant is introduced.
