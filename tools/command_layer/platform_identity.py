@@ -116,6 +116,12 @@ class ApprovedPlatformPermissionResolver:
                 raise PlatformAuthorizationError("untrusted platform assignment source")
             if assignment.scope != PLATFORM_SCOPE or assignment.principal_code not in PLATFORM_PRINCIPALS:
                 raise PlatformAuthorizationError("invalid platform assignment scope or principal")
+            if not isinstance(assignment.assigned_by_user_id, bytes) or len(assignment.assigned_by_user_id) != 16:
+                raise PlatformAuthorizationError("platform assignment issuer identity is invalid")
+            if assignment.status not in {"ACTIVE", "REVOKED"}:
+                raise PlatformAuthorizationError("unknown platform assignment status")
+            if assignment.revoked_at is not None:
+                _utc(assignment.revoked_at)
             if assignment.principal_code in seen:
                 raise PlatformAuthorizationError("duplicate platform principal assignments")
             seen.add(assignment.principal_code)
