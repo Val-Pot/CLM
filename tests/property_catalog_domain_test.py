@@ -149,6 +149,9 @@ class PropertyCatalogTests(unittest.TestCase):
             cardinality=PropertyCardinality.COLLECTION,
             enum_values=frozenset({"FR", "EN", "ES"}),
             candidate_declaration_allowed=True, input_value_allowed=True,
+            display_name=code.replace("_", " ").title(),
+            description=f"Test catalogue definition for {code}.",
+            semantic_meaning=f"Defines the test semantics for property {code}.",
         )
 
     def test_global_catalog_author_prepares_and_distinct_admin_publishes(self):
@@ -319,6 +322,8 @@ class PropertyCatalogTests(unittest.TestCase):
             definition=TypedPropertyDefinition(
                 "vehicle_class", PropertyValueType.STRING,
                 candidate_declaration_allowed=True, input_value_allowed=False,
+                display_name="Vehicle class", description="Vehicle category used in the project.",
+                semantic_meaning="The normalized category of vehicle the participant operates.",
             ),
             created_at="2026-12-28T10:02:00.000000Z",
         )
@@ -353,6 +358,8 @@ class PropertyCatalogTests(unittest.TestCase):
             definition=TypedPropertyDefinition(
                 "work_region", PropertyValueType.STRING,
                 candidate_declaration_allowed=True, input_value_allowed=False,
+                display_name="Work region", description="The region in which the participant can work.",
+                semantic_meaning="Geographic service region declared by the participant.",
             ), now=LATER,
         )
         self.assertEqual(changed.definition.value_type, PropertyValueType.STRING)
