@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, str(Path.cwd()))
 from tests.pilot_guard_e2e_test import PilotPathE2ETest as Pilot, NOW, uid
-from tests.contract_lifecycle_application_e2e_test import ContractLifecycleE2ETests as Core
+from tests.contract_lifecycle_application_e2e_test import ContractLifecycleE2ETests as Core, QueryRequest, ActorContext
 from tools.command_layer import contract_lifecycle_application as api
 from tools.command_layer.core import CommandError
 from tools.command_layer.pilot_guard import PILOT_COMMANDS
@@ -187,6 +187,81 @@ class LifecycleChecks(unittest.TestCase):
         c.founder(api.AGREEMENT_PUBLISH, amended)
         c.founder(api.WORK_ITEM_COMPLETE, dict(agreement_id=c.agreement, work_item_id=c.work_item))
         c.founder(api.AGREEMENT_CLOSE, dict(agreement_id=c.agreement))
+
+
+    def test_c1_agreement_summary_exposes_calculation_terms_before_confirmation(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '1200.00')
+        rule(c, ref, 42)
+        terms(c, ref, '1200.00')
+        data = c.app.query_endpoint.handle(
+            QueryRequest('contract.agreement.summary', c.project, {'agreement_id': c.agreement}),
+            ActorContext(c.founder_user),
+        ).data
+        self.assertEqual(data['repayment_policy'], {'currency': 'TST', 'principal': '1200.00'})
+        self.assertEqual(len(data['contribution_rules']), 1)
+        self.assertEqual(data['contribution_rules'][0]['contribution_type_id'], c.contribution_type.hex())
+
+    def test_c4_legacy_duplicate_drafts_do_not_block_another_agreement(self):
+        c = self.fixture(Pilot)
+        start(c)
+        draft(c, c.version, '100.00')
+        draft(c, uid(432), '1200.00')
+        other = uid(501)
+        c.founder(api.AGREEMENT_CREATE, dict(agreement_id=other, agreement_type='SERVICE'))
+        self.assertIsNotNone(c.db.execute(
+            'SELECT agreement_id FROM agreements WHERE agreement_id=?', (other,)
+        ).fetchone())
+
+    def test_c5_stale_draft_does_not_block_v3(self):
+        c = self.fixture(Core)
+        start(c)
+        v1 = draft(c, c.version, '100.00')
+        rule(c, v1, 42)
+        terms(c, v1, '100.00')
+        v2 = draft(c, uid(432), '1200.00')
+        rule(c, v2, 43)
+        terms(c, v2, '1200.00')
+        confirm(c, v2)
+        c.founder(api.AGREEMENT_PUBLISH, v2)
+        with self.assertRaises(CommandError):
+            c.founder(api.AGREEMENT_PUBLISH, v1)
+        v3 = draft(c, uid(433), '1500.00')
+        self.assertIsNotNone(c.db.execute(
+            'SELECT agreement_version_id FROM agreement_versions WHERE agreement_version_id=?', (v3['agreement_version_id'],)
+        ).fetchone())
+
+    def test_c6_work_item_without_accounting_rule_is_rejected(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '1200.00')
+        terms(c, ref, '1200.00')
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+        with self.assertRaises(CommandError) as caught:
+            create_task(c, ref)
+        self.assertEqual(caught.exception.code, 'DOMAIN_INVARIANT')
+        self.assertEqual(c.db.execute('SELECT COUNT(*) FROM work_items').fetchone()[0], 0)
+
+    def test_c7_accepted_work_can_be_recognized_after_amendment(self):
+        c = self.fixture(Core, True)
+        first = dict(agreement_id=c.agreement, agreement_version_id=c.version)
+        c.founder(api.WORK_ITEM_CREATE, dict(**first, work_item_id=c.work_item, title='Delivery', description=None))
+        log_task(c)
+        for command in (api.WORK_VERIFY, api.WORK_ACCEPT):
+            c.founder(command, dict(agreement_id=c.agreement, contribution_input_id=c.inputs[0], comment='Done'))
+        amended = draft(c, uid(432), '1200.00')
+        rule(c, amended, 43)
+        terms(c, amended, '1200.00')
+        confirm(c, amended)
+        c.founder(api.AGREEMENT_PUBLISH, amended)
+        c.founder(api.WORK_RECOGNIZE, dict(
+            agreement_id=c.agreement,
+            sources=[dict(contribution_input_id=c.inputs[0], source_role='DELIVERABLE')],
+        ))
+        obligation(c, first, '1000.00')
+        self.assertEqual(c.db.execute('SELECT COUNT(*) FROM compensation_obligations').fetchone()[0], 1)
 
 
 if __name__ == '__main__':
