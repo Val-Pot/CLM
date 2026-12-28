@@ -18,6 +18,7 @@ on:
       - 'tests/pilot_guard_e2e_test.py'
       - 'tests/labor_compensation_domain_test.py'
       - 'tests/participant_matching_domain_test.py'
+      - 'tests/property_catalog_domain_test.py'
       - 'config/acl/**'
       - 'tools/acl/**'
       - 'tests/acl/**'
@@ -150,6 +151,8 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.labor_compensation_domain_test -v
       - name: Validate participant matching domain and session policy
         run: PYTHONPATH=. python -m unittest tests.participant_matching_domain_test -v
+      - name: Validate global and project PropertyDefinition catalog lifecycle
+        run: PYTHONPATH=. python -m unittest tests.property_catalog_domain_test -v
       - name: Validate candidate Participant Matching ACL extension
         run: |
           python tools/acl/validate_participant_matching_acl.py
