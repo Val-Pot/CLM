@@ -1131,7 +1131,7 @@ CREATE TABLE IF NOT EXISTS matching_sessions (
   requirements_version_id BLOB NOT NULL CHECK(typeof(requirements_version_id)='blob' AND length(requirements_version_id)=16),
   candidate_profile_version_id BLOB NOT NULL CHECK(typeof(candidate_profile_version_id)='blob' AND length(candidate_profile_version_id)=16),
   role_template_version_id BLOB NOT NULL CHECK(typeof(role_template_version_id)='blob' AND length(role_template_version_id)=16),
-  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('BLOCKED_EVIDENCE','ACTIVE','COMPLETED','CANCELLED')),
+  status TEXT COLLATE BINARY NOT NULL CHECK(status IN ('BLOCKED_EVIDENCE','ACTIVE','STALE','COMPLETED','CANCELLED')),
   blocked_evidence_properties_json TEXT NOT NULL DEFAULT '[]'
     CHECK(json_valid(blocked_evidence_properties_json) AND json_type(blocked_evidence_properties_json)='array'),
   contractual_decisions_json TEXT NOT NULL DEFAULT '{}'
@@ -1141,18 +1141,26 @@ CREATE TABLE IF NOT EXISTS matching_sessions (
   updated_at TEXT NOT NULL,
   completed_at TEXT,
   cancelled_at TEXT,
+  supersedes_session_id BLOB CHECK(supersedes_session_id IS NULL OR (typeof(supersedes_session_id)='blob' AND length(supersedes_session_id)=16)),
+  stale_source_type TEXT COLLATE BINARY CHECK(stale_source_type IS NULL OR stale_source_type IN
+    ('CONTRIBUTION_INPUT','CONTRIBUTION_INPUT_VALUE','MEASUREMENT_RECORD','EVIDENCE_ATTACHMENT','VERIFICATION_RECORD')),
+  stale_source_id BLOB CHECK(stale_source_id IS NULL OR (typeof(stale_source_id)='blob' AND length(stale_source_id)=16)),
   PRIMARY KEY(matching_session_id),
   UNIQUE(project_id,matching_session_id),
   FOREIGN KEY(project_id) REFERENCES projects(project_id),
-  -- requirements_version_id remains an opaque pin until a canonical RequirementVersion entity exists.
+  FOREIGN KEY(project_id,supersedes_session_id) REFERENCES matching_sessions(project_id,matching_session_id),
   FOREIGN KEY(created_by_user_id) REFERENCES users(user_id),
-  CHECK((status='COMPLETED' AND completed_at IS NOT NULL AND cancelled_at IS NULL)
-     OR (status='CANCELLED' AND cancelled_at IS NOT NULL AND completed_at IS NULL)
-     OR (status IN ('BLOCKED_EVIDENCE','ACTIVE') AND completed_at IS NULL AND cancelled_at IS NULL))
+  CHECK((status='COMPLETED' AND completed_at IS NOT NULL AND cancelled_at IS NULL AND stale_source_type IS NULL AND stale_source_id IS NULL)
+     OR (status='CANCELLED' AND cancelled_at IS NOT NULL AND completed_at IS NULL AND stale_source_type IS NULL AND stale_source_id IS NULL)
+     OR (status='STALE' AND completed_at IS NULL AND cancelled_at IS NULL AND stale_source_type IS NOT NULL AND stale_source_id IS NOT NULL)
+     OR (status IN ('BLOCKED_EVIDENCE','ACTIVE') AND completed_at IS NULL AND cancelled_at IS NULL AND stale_source_type IS NULL AND stale_source_id IS NULL))
 );
 
 CREATE INDEX IF NOT EXISTS idx_matching_sessions_project_status
   ON matching_sessions(project_id,status,created_at);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_matching_session_one_successor
+  ON matching_sessions(supersedes_session_id) WHERE supersedes_session_id IS NOT NULL;
 
 
 CREATE TRIGGER IF NOT EXISTS trg_matching_session_pins_immutable
@@ -3640,3 +3648,329 @@ BEGIN
        )))
   ) THEN RAISE(ABORT,'CandidateProfile value provenance and source bindings disagree') END;
 END;
+
+
+-- Matching Session references are resolved against canonical, published version
+-- aggregates. Opaque UUID pins are never accepted as proof of same-project ownership.
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_validate_version_pins
+BEFORE INSERT ON matching_sessions
+WHEN NOT EXISTS(
+  SELECT 1
+    FROM requirement_versions rv
+    JOIN role_template_versions rtv
+      ON rtv.role_template_id=rv.role_template_id
+     AND rtv.role_template_version_id=rv.role_template_version_id
+    JOIN candidate_profile_versions cpv
+      ON cpv.project_id=rv.project_id
+   WHERE rv.project_id=NEW.project_id
+     AND rv.requirement_version_id=NEW.requirements_version_id
+     AND rv.status='PUBLISHED'
+     AND rtv.role_template_version_id=NEW.role_template_version_id
+     AND rtv.status='PUBLISHED'
+     AND cpv.candidate_profile_version_id=NEW.candidate_profile_version_id
+     AND cpv.status='PUBLISHED'
+)
+BEGIN SELECT RAISE(ABORT,'Matching Session requires published same-project RequirementVersion, CandidateProfileVersion and RoleTemplateVersion pins'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_validate_successor
+BEFORE INSERT ON matching_sessions
+WHEN NEW.supersedes_session_id IS NOT NULL AND NOT EXISTS(
+  SELECT 1
+    FROM matching_sessions prior
+    JOIN candidate_profile_versions prior_cpv
+      ON prior_cpv.candidate_profile_version_id=prior.candidate_profile_version_id
+    JOIN candidate_profile_versions next_cpv
+      ON next_cpv.candidate_profile_version_id=NEW.candidate_profile_version_id
+   WHERE prior.project_id=NEW.project_id
+     AND prior.matching_session_id=NEW.supersedes_session_id
+     AND prior.status IN ('STALE','COMPLETED')
+     AND prior_cpv.project_participant_id=next_cpv.project_participant_id
+     AND NOT (
+       prior.status='STALE'
+       AND prior.stale_source_type IN ('CONTRIBUTION_INPUT','CONTRIBUTION_INPUT_VALUE','MEASUREMENT_RECORD')
+       AND prior.candidate_profile_version_id=NEW.candidate_profile_version_id
+     )
+)
+BEGIN SELECT RAISE(ABORT,'Matching Session successor must follow a stale/completed predecessor for the same candidate participant and refresh changed source versions'); END;
+
+CREATE TABLE IF NOT EXISTS matching_session_events (
+  matching_session_event_id BLOB NOT NULL CHECK(typeof(matching_session_event_id)='blob' AND length(matching_session_event_id)=16),
+  project_id BLOB NOT NULL CHECK(typeof(project_id)='blob' AND length(project_id)=16),
+  matching_session_id BLOB NOT NULL CHECK(typeof(matching_session_id)='blob' AND length(matching_session_id)=16),
+  event_type TEXT COLLATE BINARY NOT NULL CHECK(event_type IN ('CREATED','STATUS_CHANGED','SOURCE_INVALIDATED','SUPERSEDED')),
+  source_type TEXT COLLATE BINARY CHECK(source_type IS NULL OR source_type IN
+    ('CONTRIBUTION_INPUT','CONTRIBUTION_INPUT_VALUE','MEASUREMENT_RECORD','EVIDENCE_ATTACHMENT','VERIFICATION_RECORD')),
+  source_id BLOB CHECK(source_id IS NULL OR (typeof(source_id)='blob' AND length(source_id)=16)),
+  details_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(details_json) AND json_type(details_json)='object'),
+  created_at TEXT NOT NULL CHECK(length(created_at)=27),
+  PRIMARY KEY(matching_session_event_id),
+  FOREIGN KEY(project_id,matching_session_id) REFERENCES matching_sessions(project_id,matching_session_id),
+  CHECK((source_type IS NULL AND source_id IS NULL) OR (source_type IS NOT NULL AND source_id IS NOT NULL))
+);
+
+CREATE INDEX IF NOT EXISTS ix_matching_session_events_order
+  ON matching_session_events(project_id,matching_session_id,created_at,matching_session_event_id);
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_events_no_update
+BEFORE UPDATE ON matching_session_events
+BEGIN SELECT RAISE(ABORT,'Matching Session events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_events_no_delete
+BEFORE DELETE ON matching_session_events
+BEGIN SELECT RAISE(ABORT,'Matching Session events are append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_event_created
+AFTER INSERT ON matching_sessions
+BEGIN
+  INSERT INTO matching_session_events
+    (matching_session_event_id,project_id,matching_session_id,event_type,details_json,created_at)
+  VALUES(
+    randomblob(16),NEW.project_id,NEW.matching_session_id,'CREATED',
+    json_object('requirements_version_id',hex(NEW.requirements_version_id),
+                'candidate_profile_version_id',hex(NEW.candidate_profile_version_id),
+                'role_template_version_id',hex(NEW.role_template_version_id)),
+    NEW.created_at
+  );
+  INSERT INTO matching_session_events
+    (matching_session_event_id,project_id,matching_session_id,event_type,details_json,created_at)
+  SELECT randomblob(16),NEW.project_id,NEW.matching_session_id,'SUPERSEDED',
+         json_object('supersedes_session_id',hex(NEW.supersedes_session_id)),NEW.created_at
+   WHERE NEW.supersedes_session_id IS NOT NULL;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_session_event_status
+AFTER UPDATE OF status ON matching_sessions
+WHEN OLD.status<>NEW.status
+BEGIN
+  INSERT INTO matching_session_events
+    (matching_session_event_id,project_id,matching_session_id,event_type,source_type,source_id,details_json,created_at)
+  VALUES(
+    randomblob(16),NEW.project_id,NEW.matching_session_id,
+    CASE WHEN NEW.status='STALE' THEN 'SOURCE_INVALIDATED' ELSE 'STATUS_CHANGED' END,
+    NEW.stale_source_type,NEW.stale_source_id,
+    json_object('from',OLD.status,'to',NEW.status),
+    NEW.updated_at
+  );
+END;
+
+-- Source changes invalidate every active session whose immutable profile snapshot
+-- is bound to the changed input/value/measurement. The UPDATE and event append
+-- happen inside the same SQLite transaction as the source mutation.
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_update
+AFTER UPDATE ON contribution_inputs
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='CONTRIBUTION_INPUT',
+         stale_source_id=NEW.contribution_input_id,updated_at=NEW.submitted_at
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=OLD.project_id
+         AND b.contribution_input_id=OLD.contribution_input_id
+         AND b.project_id=matching_sessions.project_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_delete
+AFTER DELETE ON contribution_inputs
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='CONTRIBUTION_INPUT',
+         stale_source_id=OLD.contribution_input_id,updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=OLD.project_id
+         AND b.contribution_input_id=OLD.contribution_input_id
+         AND b.project_id=matching_sessions.project_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_value_update
+AFTER UPDATE ON contribution_input_values
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='CONTRIBUTION_INPUT_VALUE',
+         stale_source_id=NEW.contribution_input_value_id,
+         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.contribution_input_id=OLD.contribution_input_id
+         AND b.contribution_input_value_id=OLD.contribution_input_value_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_value_delete
+AFTER DELETE ON contribution_input_values
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='CONTRIBUTION_INPUT_VALUE',
+         stale_source_id=OLD.contribution_input_value_id,
+         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.contribution_input_id=OLD.contribution_input_id
+         AND b.contribution_input_value_id=OLD.contribution_input_value_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_measurement_update
+AFTER UPDATE ON measurement_records
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='MEASUREMENT_RECORD',
+         stale_source_id=NEW.measurement_record_id,updated_at=NEW.recorded_at
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=OLD.project_id
+         AND b.measurement_record_id=OLD.measurement_record_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_measurement_delete
+AFTER DELETE ON measurement_records
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='MEASUREMENT_RECORD',
+         stale_source_id=OLD.measurement_record_id,
+         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=OLD.project_id
+         AND b.measurement_record_id=OLD.measurement_record_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_evidence_insert
+AFTER INSERT ON contribution_input_evidence
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
+         stale_source_id=NEW.evidence_id,
+         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=NEW.project_id
+         AND b.contribution_input_id=NEW.contribution_input_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_input_evidence_delete
+AFTER DELETE ON contribution_input_evidence
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
+         stale_source_id=OLD.evidence_id,
+         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=OLD.project_id
+         AND b.contribution_input_id=OLD.contribution_input_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_measurement_evidence_insert
+AFTER INSERT ON measurement_evidence
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
+         stale_source_id=NEW.evidence_id,
+         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=NEW.project_id
+         AND b.measurement_record_id=NEW.measurement_record_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_measurement_evidence_delete
+AFTER DELETE ON measurement_evidence
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='EVIDENCE_ATTACHMENT',
+         stale_source_id=OLD.evidence_id,
+         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM candidate_profile_source_bindings b
+       WHERE b.project_id=OLD.project_id
+         AND b.measurement_record_id=OLD.measurement_record_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_verification_insert
+AFTER INSERT ON verification_records
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='VERIFICATION_RECORD',
+         stale_source_id=NEW.verification_record_id,
+         updated_at=NEW.verified_at
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM contribution_inputs i
+       JOIN candidate_profile_source_bindings b
+         ON b.project_id=i.project_id AND b.contribution_input_id=i.contribution_input_id
+       WHERE i.contribution_input_id=NEW.contribution_input_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_verification_update
+AFTER UPDATE ON verification_records
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='VERIFICATION_RECORD',
+         stale_source_id=NEW.verification_record_id,
+         updated_at=NEW.verified_at
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM contribution_inputs i
+       JOIN candidate_profile_source_bindings b
+         ON b.project_id=i.project_id AND b.contribution_input_id=i.contribution_input_id
+       WHERE i.contribution_input_id=OLD.contribution_input_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_matching_stale_on_verification_delete
+AFTER DELETE ON verification_records
+BEGIN
+  UPDATE matching_sessions
+     SET status='STALE',stale_source_type='VERIFICATION_RECORD',
+         stale_source_id=OLD.verification_record_id,
+         updated_at=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now')||'000',1,27)
+   WHERE status='ACTIVE'
+     AND EXISTS(
+       SELECT 1 FROM contribution_inputs i
+       JOIN candidate_profile_source_bindings b
+         ON b.project_id=i.project_id AND b.contribution_input_id=i.contribution_input_id
+       WHERE i.contribution_input_id=OLD.contribution_input_id
+         AND b.candidate_profile_version_id=matching_sessions.candidate_profile_version_id
+         AND b.project_id=matching_sessions.project_id
+     );
+END;
+
