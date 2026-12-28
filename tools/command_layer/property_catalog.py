@@ -446,6 +446,15 @@ class SQLitePropertyDefinitionCatalog:
                 raise CommandError("FORBIDDEN", "global catalogue author and publisher must be different Users") from exc
         else:
             self._require_project(actor, parent[1], published_at)
+        # Acquire the SQLite writer lock on this draft before reading the next sequence
+        # number. The unique key and publish trigger remain the final race guard.
+        locked = self._write(
+            """UPDATE property_definition_versions SET created_at=created_at
+                 WHERE property_definition_version_id=? AND status='DRAFT'""",
+            (version_id,),
+        )
+        if locked.rowcount != 1:
+            raise CommandError("STATE_CONFLICT", "draft changed before publication")
         next_no = self._one(
             """SELECT COALESCE(MAX(version_no),0)+1 FROM property_definition_versions
                 WHERE property_definition_id=? AND status='PUBLISHED'""",
