@@ -164,7 +164,10 @@ def validate_extension(extension: dict[str, Any]) -> list[str]:
             if row.get(field) != expected[field]:
                 errors.append(f"{code}: invalid {field}")
         role_grants = _mapping(row, "role_grants", code, errors)
-        platform_grants = _mapping(row, "platform_principal_grants", code, errors)
+        platform_grants = row.get("platform_principal_grants", {})
+        if not isinstance(platform_grants, dict):
+            errors.append(f"{code}: platform_principal_grants must be an object")
+            platform_grants = {}
         actual_roles = {
             role: grant.get("grant_type")
             for role, grant in role_grants.items()
