@@ -75,7 +75,7 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
         )
         self.db.execute(
             "INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,'ACTIVE')",
-            (uid(11), "DECLARATION", "Declaration"),
+            (uid(11), "PROFILE_TEST_CONTRIBUTION", "Profile test contribution"),
         )
         self.db.execute(
             "INSERT OR IGNORE INTO value_roles(value_role,dimension_kind,description) VALUES('EFFORT','TIME','Effort')"
