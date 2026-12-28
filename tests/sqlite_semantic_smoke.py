@@ -2382,7 +2382,7 @@ def actor_assert_flags(label,kind):
 actor_assert_clean("Verification and Acceptance external actor identity")
 # The actor's User must be the User bound to the supplied ProjectParticipant.
 actor_exec("Verification mismatched participant/user identity passes independent FKs",
-           actor_verify_sql,(bytes([100])*16,actor_input,"VERIFIED","CURRENT",
+           actor_verify_sql,(bytes([100])*16,actor_input,"VERIFIED","SUPERSEDED",
                              actor_part_b,actor_user_a,actor_time,None,None))
 actor_assert_flags("Verification rejects mismatched participant/user", "VERIFICATION")
 actor_db.execute("DELETE FROM verification_records WHERE verification_record_id=?",(bytes([100])*16,))
