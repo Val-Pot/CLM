@@ -392,6 +392,33 @@ class CandidateProfileVersionPersistenceTests(unittest.TestCase):
             "UPDATE contribution_inputs SET status='SUBMITTED' WHERE contribution_input_id=?",
             (self.input_id,),
         )
+
+        observed_selection = []
+        def deny_source_visibility(**kwargs):
+            if kwargs["action"] == "matching.candidate_profile.view_selection":
+                observed_selection.append(self.db.execute(
+                    "SELECT status FROM matching_sessions WHERE matching_session_id=?",
+                    (kwargs["matching_session_id"],),
+                ).fetchone())
+            return kwargs["action"] != "matching.candidate_source.view"
+
+        denied_service = SQLiteMatchingSessionApplicationService(
+            Uow(self.db), authorize=deny_source_visibility,
+        )
+        with self.assertRaises(CommandError):
+            denied_service.create_session(
+                actor=ActorContext(self.owner), project_id=self.project,
+                requirement_version_id=requirement_version_id,
+                candidate_profile_version_id=self.version_id, session_id=uid(41),
+                created_at="2026-12-28T08:07:00.000000Z",
+            )
+        self.assertEqual(observed_selection, [("BLOCKED_EVIDENCE",)])
+        self.assertIsNone(self.db.execute(
+            "SELECT 1 FROM matching_sessions WHERE matching_session_id=?", (uid(41),)
+        ).fetchone())
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM matching_session_events WHERE matching_session_id=?", (uid(41),)
+        ).fetchone()[0], 0)
         self.db.commit()
         self.db.close()
         self.db = sqlite3.connect(self.path)
