@@ -130,7 +130,7 @@ class SQLiteMatchingSessionApplicationService:
         created_at = _timestamp(created_at, "created_at")
         try:
             require_session_authority(
-                self._authorize, action="matching.session.create",
+                self._authorize, action="matching.session.manage",
                 actor_user_id=actor.actor_user_id, project_id=project_id,
                 delegation_id=delegation_id,
             )
@@ -156,6 +156,26 @@ class SQLiteMatchingSessionApplicationService:
             raise CommandError("DOMAIN_INVARIANT", "RequirementVersion does not pin its exact published RoleTemplateVersion")
         if created_at < requirement_version.published_at or created_at < role_version.published_at:
             raise CommandError("INVALID_REQUEST", "Matching Session cannot predate its published requirement or role-template version")
+
+        candidate_pin = self._one(
+            """SELECT candidate_profile_id,project_participant_id,owner_user_id,status
+                 FROM candidate_profile_versions
+                WHERE project_id=? AND candidate_profile_version_id=?""",
+            (project_id, candidate_profile_version_id),
+        )
+        if candidate_pin is None or candidate_pin[3] != "PUBLISHED":
+            raise CommandError("NOT_FOUND", "published CandidateProfileVersion was not found in this Project")
+        for permission in ("matching.candidate_profile.view_selection", "matching.candidate_source.view"):
+            try:
+                allowed = self._authorize(
+                    action=permission, actor_user_id=actor.actor_user_id,
+                    project_id=project_id, candidate_profile_id=candidate_pin[0],
+                    project_participant_id=candidate_pin[1],
+                )
+            except Exception as exc:
+                raise CommandError("FORBIDDEN", "candidate selection/source visibility could not be resolved") from exc
+            if allowed is not True:
+                raise CommandError("FORBIDDEN", "actor cannot view this candidate profile or its bound sources")
 
         candidate_repo = SQLiteCandidateProfileVersionRepository(
             self._uow, authorize=lambda **kwargs: True,

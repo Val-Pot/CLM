@@ -126,7 +126,7 @@ class SQLiteCandidateProfileVersionRepository:
                      candidate_profile_version_id, created_at):
         profile = self._authorized_owner(
             actor=actor, project_id=project_id, candidate_profile_id=candidate_profile_id,
-            action="CANDIDATE_PROFILE_VERSION_CREATE",
+            action="matching.candidate_profile.manage",
         )
         version_id = canonical_uuid_bytes(candidate_profile_version_id)
         if not isinstance(created_at, str) or len(created_at) != 27:
@@ -250,7 +250,7 @@ class SQLiteCandidateProfileVersionRepository:
                      candidate_profile_version_id, snapshot, created_at):
         profile = self._authorized_owner(
             actor=actor, project_id=project_id, candidate_profile_id=candidate_profile_id,
-            action="CANDIDATE_PROFILE_VERSION_EDIT",
+            action="matching.candidate_profile.manage",
         )
         version_id = canonical_uuid_bytes(candidate_profile_version_id)
         row = self._one(
@@ -332,7 +332,7 @@ class SQLiteCandidateProfileVersionRepository:
                 candidate_profile_version_id, published_at, publication_reason):
         profile = self._authorized_owner(
             actor=actor, project_id=project_id, candidate_profile_id=candidate_profile_id,
-            action="CANDIDATE_PROFILE_VERSION_PUBLISH",
+            action="matching.candidate_profile.manage",
         )
         version_id = canonical_uuid_bytes(candidate_profile_version_id)
         if not isinstance(publication_reason, str) or not publication_reason.strip():
