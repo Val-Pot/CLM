@@ -52,7 +52,7 @@ Advantages:
 
 Risks:
 - repeated participation in different Projects requires separate declarations;
-- if duplicate ProjectParticipant rows for one User in one Project are possible, the domain must decide whether each has a separate profile or whether a canonical participant identity exists.
+- duplicate ProjectParticipant rows for one User in one Project are not permitted by the confirmed identity rule; the canonical schema has a unique `(project_id, user_id)` index. Existing deployed databases still require a duplicate audit before applying schema changes.
 
 ### C. Project-owned candidate dossier
 
