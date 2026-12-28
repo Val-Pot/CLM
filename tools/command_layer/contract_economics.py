@@ -14,6 +14,20 @@ from typing import Literal
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
+
+
+def minor_units(value: Decimal | str | int) -> int:
+    """Convert exact money to integer cents; never use SQLite REAL arithmetic."""
+    amount = money(value)
+    return int(amount * 100)
+
+
+def from_minor_units(value: int) -> Decimal:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise EconomicRuleError("minor-unit amount must be an integer")
+    return (Decimal(value) / 100).quantize(CENT)
+
+
 _CONFIRMATION_ROLES = frozenset({"FOUNDER", "EXECUTOR"})
 
 
@@ -140,7 +154,7 @@ class CompensationObligation:
 
     @property
     def outstanding(self) -> Decimal:
-        return self.principal - self.paid
+        return from_minor_units(minor_units(self.principal) - minor_units(self.paid))
 
     @property
     def closed(self) -> bool:
@@ -210,7 +224,7 @@ def create_settlement(
         raise EconomicRuleError("settlement amount must be positive")
     if value > allocation.amount:
         raise EconomicRuleError("settlement exceeds available allocation")
-    if value > obligation.outstanding:
+    if minor_units(value) > minor_units(obligation.outstanding):
         raise EconomicRuleError("settlement exceeds outstanding principal")
     return Settlement(
         settlement_id=settlement_id,
@@ -245,7 +259,7 @@ def apply_confirmed_settlement(
         raise EconomicRuleError("settlement belongs to another obligation")
     if settlement.currency != obligation.currency:
         raise EconomicRuleError("settlement currency mismatch")
-    if settlement.amount > obligation.outstanding:
+    if minor_units(settlement.amount) > minor_units(obligation.outstanding):
         raise EconomicRuleError("settlement exceeds outstanding principal")
     return replace(obligation, paid=obligation.paid + settlement.amount)
 

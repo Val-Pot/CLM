@@ -136,6 +136,8 @@ class ConfirmAgreementVersion:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a current draft AgreementVersion can be confirmed")
+        if not repositories.agreements.has_repayment_policy(version_id):
+            raise CommandError("DOMAIN_INVARIANT", "repayment currency and principal must be fixed before either party confirms the AgreementVersion")
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         existing = repositories.agreements.get_version_confirmation(version_id, party[0])
         if existing is not None:
@@ -194,6 +196,9 @@ class PublishAgreementVersion:
             raise CommandError("FORBIDDEN", "only the Founder party may publish an AgreementVersion")
         if not repositories.agreements.has_repayment_policy(version_id):
             raise CommandError("DOMAIN_INVARIANT", "published contract requires an immutable repayment policy")
+        latest = repositories.agreements.get_latest_version_summary(context.project_id, agreement_id)
+        if latest is None or latest[3] != version_id:
+            raise CommandError("DOMAIN_INVARIANT", "an older AgreementVersion draft cannot be published after a newer version exists")
         parties = repositories.agreements.list_agreement_parties(context.project_id, agreement_id)
         roles = {row[1] for row in parties}
         if not {"FOUNDER", "EXECUTOR"}.issubset(roles):
@@ -258,8 +263,10 @@ class CreateAgreementContributionRule:
             raise CommandError("INVALID_REQUEST", "AgreementContributionRule flags must be booleans")
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
-        if version[0] != "DRAFT" or version[1] != "DRAFT":
-            raise CommandError("DOMAIN_INVARIANT", "contribution rules can only be added to a draft AgreementVersion")
+        if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
+            raise CommandError("DOMAIN_INVARIANT", "contribution rules can only be added to a current draft AgreementVersion")
+        if repositories.agreements.list_version_confirmations(version_id):
+            raise CommandError("DOMAIN_INVARIANT", "contribution rules are immutable after the first party confirms the AgreementVersion")
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may configure contribution rules")
@@ -325,6 +332,8 @@ class ConfigureRepaymentPolicy:
         principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion principal must be positive")
+        if repositories.agreements.list_version_confirmations(version_id):
+            raise CommandError("DOMAIN_INVARIANT", "repayment currency and principal are immutable after the first party confirms the AgreementVersion")
         repositories.agreements.create_repayment_policy({
             "version_id": version_id, "currency": currency, "principal": str(principal),
             "configured_by_user_id": context.actor.actor_user_id,
@@ -421,9 +430,9 @@ class CompleteContractWorkItem:
             party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
             if party[1] != "FOUNDER":
                 raise CommandError("FORBIDDEN", "only the Founder party or active Project Manager may complete a contract WorkItem")
-        row = repositories.work.get_work_item_for_agreement(context.project_id, work_item_id, agreement_id)
+        row = repositories.work.get_work_item_for_completion(context.project_id, work_item_id, agreement_id)
         if row is None or row[0] not in ("OPEN", "IN_PROGRESS"):
-            raise CommandError("DOMAIN_INVARIANT", "WorkItem is not open under this published Agreement")
+            raise CommandError("DOMAIN_INVARIANT", "WorkItem is not open under this active Agreement")
         counts = repositories.work.get_work_item_completion_counts(context.project_id, work_item_id)
         if counts[0] == 0 or counts[1] != 0:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem requires at least one WorkLog and all logged work accepted")
@@ -928,6 +937,11 @@ class CloseContractAgreement:
         unresolved_allocations = repositories.settlements.count_unresolved_agreement_allocations(
             context.project_id, agreement_id,
         )
+        if unresolved_work or pending_settlements or unresolved_allocations:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "Agreement cannot close while WorkItems, pending settlements, or unresolved allocations remain",
+            )
         try:
             for row in obligations:
                 if row[7] != context.project_id or row[8] != row[3]:

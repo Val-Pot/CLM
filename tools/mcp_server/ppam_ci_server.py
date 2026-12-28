@@ -58,6 +58,39 @@ class CIIdentityResolver:
         return ActorContext(ACTOR_IDS[identity.subject])
 
 
+def _reject_unknown_arguments(ctx: Context, allowed: set[str]) -> None:
+    """Reject typos before the MCP SDK can silently discard extra arguments."""
+    request_context = getattr(ctx, "request_context", None)
+    params = getattr(request_context, "params", None)
+    if isinstance(params, dict):
+        arguments = params.get("arguments", {})
+    else:
+        arguments = getattr(params, "arguments", {})
+    if not isinstance(arguments, dict):
+        raise ToolError("INVALID_REQUEST: tool arguments must be an object")
+    unknown = set(arguments) - allowed
+    if unknown:
+        names = ", ".join(sorted(str(name) for name in unknown))
+        raise ToolError(f"INVALID_REQUEST: unknown tool argument(s): {names}")
+
+
+def _strict_tool_schemas(server: MCPServer) -> None:
+    """Publish and validate closed input objects for every CI-only PPAM tool."""
+    names = (
+        "ppam.negotiation.start", "ppam.negotiation.propose",
+        "ppam.negotiation.accept", "ppam.negotiation.complete",
+        "ppam.negotiation.get", "ppam.draft.compose", "ppam.draft.get",
+    )
+    for name in names:
+        tool = server._tool_manager.get_tool(name)
+        if tool is None:
+            raise RuntimeError(f"CI PPAM tool was not registered: {name}")
+        model = tool.fn_metadata.arg_model
+        model.model_config["extra"] = "forbid"
+        model.model_rebuild(force=True)
+        tool.parameters["additionalProperties"] = False
+
+
 class PPAMInternalClient:
     def __init__(self) -> None:
         self.base_url = os.environ.get(
@@ -148,6 +181,7 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
 
     @server.tool(name="ppam.negotiation.start", description="CI-only PPAM negotiation start")
     async def negotiation_start(idempotency_key: str, ctx: Context) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {"idempotency_key"})
         return await internal.call(
             "negotiations/start", {}, ctx, idempotency_key=idempotency_key
         )
@@ -160,6 +194,7 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
         idempotency_key: str,
         ctx: Context,
     ) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {"property_id", "value", "expected_property_revision", "idempotency_key"})
         return await internal.call(
             "negotiations/propose",
             {
@@ -179,6 +214,7 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
         idempotency_key: str,
         ctx: Context,
     ) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {"property_id", "proposal_revision", "expected_property_revision", "idempotency_key"})
         return await internal.call(
             "negotiations/accept",
             {
@@ -196,6 +232,7 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
         idempotency_key: str,
         ctx: Context,
     ) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {"expected_session_revision", "idempotency_key"})
         return await internal.call(
             "negotiations/complete",
             {"expectedSessionRevision": expected_session_revision},
@@ -205,6 +242,7 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
 
     @server.tool(name="ppam.negotiation.get", description="CI-only PPAM negotiation state query")
     async def negotiation_get(ctx: Context) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, set())
         return await internal.call("negotiations/get", {}, ctx)
 
     @server.tool(name="ppam.draft.compose", description="CI-only PPAM non-binding draft composition")
@@ -214,6 +252,7 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
         idempotency_key: str,
         ctx: Context,
     ) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {"draft_id", "draft_version", "idempotency_key"})
         return await internal.call(
             "drafts/compose",
             {"draftId": draft_id, "draftVersion": draft_version},
@@ -223,8 +262,10 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
 
     @server.tool(name="ppam.draft.get", description="CI-only PPAM draft query")
     async def draft_get(ctx: Context) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, set())
         return await internal.call("drafts/get", {}, ctx)
 
+    _strict_tool_schemas(server)
     return server
 
 

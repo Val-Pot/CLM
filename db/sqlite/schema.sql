@@ -2348,9 +2348,15 @@ BEGIN
     WHERE p.agreement_version_id=NEW.agreement_version_id
       AND p.currency=NEW.currency
   ) THEN RAISE(ABORT,'CompensationObligation requires matching AgreementVersion principal terms') END;
-  SELECT CASE WHEN CAST(NEW.principal AS NUMERIC) +
+  SELECT CASE WHEN (CASE WHEN instr(NEW.principal,'.')=0
+    THEN CAST(NEW.principal AS INTEGER)*100
+    ELSE CAST(substr(NEW.principal,1,instr(NEW.principal,'.')-1) AS INTEGER)*100
+      + CAST(substr(substr(NEW.principal,instr(NEW.principal,'.')+1)||'00',1,2) AS INTEGER) END) +
     COALESCE((
-      SELECT SUM(CAST(o.principal AS NUMERIC))
+      SELECT SUM((CASE WHEN instr(o.principal,'.')=0
+    THEN CAST(o.principal AS INTEGER)*100
+    ELSE CAST(substr(o.principal,1,instr(o.principal,'.')-1) AS INTEGER)*100
+      + CAST(substr(substr(o.principal,instr(o.principal,'.')+1)||'00',1,2) AS INTEGER) END))
       FROM compensation_obligations o
       JOIN agreement_versions ov ON ov.agreement_version_id=o.agreement_version_id
       WHERE ov.agreement_id=(
@@ -2360,14 +2366,17 @@ BEGIN
       AND o.project_id=NEW.project_id AND o.currency=NEW.currency
     ),0) >
     (
-      SELECT CAST(p.principal AS NUMERIC)
+      SELECT (CASE WHEN instr(p.principal,'.')=0
+    THEN CAST(p.principal AS INTEGER)*100
+    ELSE CAST(substr(p.principal,1,instr(p.principal,'.')-1) AS INTEGER)*100
+      + CAST(substr(substr(p.principal,instr(p.principal,'.')+1)||'00',1,2) AS INTEGER) END)
       FROM repayment_policies p
       JOIN agreement_versions v ON v.agreement_version_id=p.agreement_version_id
       WHERE v.agreement_id=(
         SELECT agreement_id FROM agreement_versions
         WHERE agreement_version_id=NEW.agreement_version_id
       )
-        AND v.status IN ('PUBLISHED','SUPERSEDED')
+        AND v.status='PUBLISHED'
         AND p.currency=NEW.currency
       ORDER BY v.version_no DESC
       LIMIT 1
@@ -2381,9 +2390,21 @@ BEFORE INSERT ON repayment_allocations
 BEGIN
   SELECT CASE WHEN NEW.amount IS NULL OR CAST(NEW.amount AS NUMERIC) <= 0
     THEN RAISE(ABORT,'repayment allocation must be positive') END;
-  SELECT CASE WHEN CAST(NEW.amount AS NUMERIC) >
-    (SELECT CAST(o.principal AS NUMERIC)-CAST(o.paid AS NUMERIC)
-       - COALESCE((SELECT SUM(CAST(a.amount AS NUMERIC))
+  SELECT CASE WHEN (CASE WHEN instr(NEW.amount,'.')=0
+    THEN CAST(NEW.amount AS INTEGER)*100
+    ELSE CAST(substr(NEW.amount,1,instr(NEW.amount,'.')-1) AS INTEGER)*100
+      + CAST(substr(substr(NEW.amount,instr(NEW.amount,'.')+1)||'00',1,2) AS INTEGER) END) >
+    (SELECT (CASE WHEN instr(o.principal,'.')=0
+    THEN CAST(o.principal AS INTEGER)*100
+    ELSE CAST(substr(o.principal,1,instr(o.principal,'.')-1) AS INTEGER)*100
+      + CAST(substr(substr(o.principal,instr(o.principal,'.')+1)||'00',1,2) AS INTEGER) END)-(CASE WHEN instr(o.paid,'.')=0
+    THEN CAST(o.paid AS INTEGER)*100
+    ELSE CAST(substr(o.paid,1,instr(o.paid,'.')-1) AS INTEGER)*100
+      + CAST(substr(substr(o.paid,instr(o.paid,'.')+1)||'00',1,2) AS INTEGER) END)
+       - COALESCE((SELECT SUM((CASE WHEN instr(a.amount,'.')=0
+    THEN CAST(a.amount AS INTEGER)*100
+    ELSE CAST(substr(a.amount,1,instr(a.amount,'.')-1) AS INTEGER)*100
+      + CAST(substr(substr(a.amount,instr(a.amount,'.')+1)||'00',1,2) AS INTEGER) END))
                      FROM repayment_allocations a
                      LEFT JOIN settlements s ON s.allocation_id=a.allocation_id
                     WHERE a.obligation_id=o.obligation_id
