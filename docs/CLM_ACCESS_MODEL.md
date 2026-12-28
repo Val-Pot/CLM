@@ -626,3 +626,19 @@ ACL-01…ACL-11 закрыты для текущей редакции модел
 
 CO-01 Self-verification и CO-02 WorkLogCorrection review сохраняют силу без исключений. Для перевода предварительной записи в обычный процесс требуется независимый назначенный Reviewer, который выполняет предусмотренные AgreementContributionRule операции. Runtime permission, включение режима и аудит описываются отдельной командной спецификацией; до её реализации режим остаётся документированным ограничением самопилота, а не доступной функцией приложения.
 
+
+
+## 15.5. Participant Matching — separate project and platform authority
+
+Participant Matching uses a separate candidate ACL extension documented in [CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md](CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md). The extension remains candidate-only and does not activate grants.
+
+- CandidateProfile ownership is ProjectParticipant-based, not role-based. The owner may manage and read only their own profile. A delegate may act only under an active, object-scoped Delegation for that exact ProjectParticipant.
+- Founder has candidate baseline authority for Project-owned RequirementVersion, project PropertyDefinitionVersion, and Matching Session management. Project Manager receives only explicit Matching permission grants; the six allowed operational commands are listed in the extension. Project Manager precedence must not be bypassed by another role.
+- Reviewer may receive explicit selection/session/source read grants only. Reviewer does not receive requirement or session management.
+- Candidate/source visibility is separate from generic project.view, contribution_input.view_project, and evidence.view. The application must resolve exact source bindings and verify Project and ProjectParticipant ownership.
+- Two new platform principal codes are proposed: `CLM_CATALOG_AUTHOR` prepares global PropertyDefinitionVersion and RoleTemplateVersion drafts; `CLM_ADMIN` publishes them. They are registered User identities provisioned through a trusted platform identity process, not ProjectRole or WorkspaceRole assignments.
+- The author and publisher recorded on one version must be different Users. CLM_ADMIN does not inherit author permission; CLM_CATALOG_AUTHOR does not inherit publish permission.
+- Platform Operator remains a technical principal and receives no Matching business grants. Workspace Administrator, Project Admin, and Project Manager receive no global catalogue authority by inference.
+- Platform principal assignment is not yet persisted or wired to an identity provider in this repository. No SQLite-only assignment table is introduced as a substitute for the platform identity system.
+
+The machine-readable candidate package is in `config/acl/participant-matching-acl-extension.v1.json`; validate it with `python tools/acl/validate_participant_matching_acl.py`. It remains inert: no approved grants, no seed generation, and no runtime authorization.
