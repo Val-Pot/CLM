@@ -190,6 +190,17 @@ def validate_extension(extension: dict[str, Any]) -> list[str]:
             if role in PLATFORM_PRINCIPALS and grant.get("grant_type") != "EXPLICIT":
                 errors.append(f"{code}: platform principal grants must be explicit")
 
+    expected_pm_allowlist = [
+        "matching.candidate_profile.view_selection",
+        "matching.candidate_source.view",
+        "matching.requirement.manage",
+        "matching.session.manage",
+        "matching.session.view",
+        "matching.property_definition.manage_project",
+    ]
+    if extension.get("project_manager_command_allowlist_additions") != expected_pm_allowlist:
+        errors.append("Project Manager Matching permissions must be explicitly added to the operational command allowlist")
+
     delegation = extension.get("delegation")
     if not isinstance(delegation, dict):
         errors.append("delegation must be an object")
