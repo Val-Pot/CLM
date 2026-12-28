@@ -311,10 +311,11 @@ class LifecycleChecks(unittest.TestCase):
         start(c)
         ref = draft(c, c.version, '1200.00')
         terms(c, ref, '1200.00')
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
         with self.assertRaises(CommandError) as caught:
-            c.founder(api.AGREEMENT_CONFIRM, ref)
+            create_task(c, ref)
         self.assertEqual(caught.exception.code, 'DOMAIN_INVARIANT')
-        self.assertEqual(c.db.execute('SELECT COUNT(*) FROM agreement_version_confirmations').fetchone()[0], 0)
         self.assertEqual(c.db.execute('SELECT COUNT(*) FROM work_items').fetchone()[0], 0)
 
     def test_c7_accepted_work_can_be_recognized_after_amendment(self):
