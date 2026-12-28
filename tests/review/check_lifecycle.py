@@ -1,0 +1,193 @@
+"""Run from CLM with Python 3.12. All writes are in temporary SQLite fixtures."""
+from decimal import Decimal
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path.cwd()))
+from tests.pilot_guard_e2e_test import PilotPathE2ETest as Pilot, NOW, uid
+from tests.contract_lifecycle_application_e2e_test import ContractLifecycleE2ETests as Core
+from tools.command_layer import contract_lifecycle_application as api
+from tools.command_layer.core import CommandError
+from tools.command_layer.pilot_guard import PILOT_COMMANDS
+
+
+def start(c):
+    c.founder(api.AGREEMENT_CREATE, dict(agreement_id=c.agreement, agreement_type='SERVICE'))
+    for i, role, participant in [(40, 'FOUNDER', c.founder_pp), (41, 'EXECUTOR', c.executor_pp)]:
+        c.founder('agreement.party.add', dict(agreement_id=c.agreement, agreement_party_id=uid(i),
+                   project_participant_id=participant, party_role=role))
+
+
+def draft(c, version, principal):
+    ref = dict(agreement_id=c.agreement, agreement_version_id=version)
+    c.founder('agreement.version.create_draft', dict(**ref, valid_from='2026-12-20', valid_to=None,
+              raw_agreed_text=f'Total compensation of {principal} TST',
+              parameterized_agreed_text=f'Principal={principal} TST', change_reason='New terms'))
+    return ref
+
+
+def rule(c, ref, index):
+    c.founder(api.AGREEMENT_RULE_CREATE, dict(**ref, agreement_contribution_rule_id=uid(index),
+        contribution_type_id=c.contribution_type, method_version_id=None, measurement_required=False,
+        acceptance_required=True, valuation_required=False, shared_result_allocation_required=False,
+        allocation_unit_or_currency=None, allocation_value_role=None, full_allocation_required=False,
+        rule_parameters={}))
+
+
+def terms(c, ref, amount):
+    c.founder(api.REPAYMENT_POLICY_CONFIGURE, dict(**ref, currency='TST', principal=amount))
+
+
+def confirm(c, ref):
+    c.founder(api.AGREEMENT_CONFIRM, ref)
+    c.executor(api.AGREEMENT_CONFIRM, ref)
+
+
+def create_task(c, ref):
+    c.founder(api.WORK_ITEM_CREATE, dict(**ref, work_item_id=c.work_item, title='Delivery', description=None))
+
+
+def log_task(c):
+    c.executor(api.WORK_LOG_RECORD, dict(agreement_id=c.agreement, work_item_id=c.work_item,
+        work_log_id=uid(61), contribution_input_id=c.inputs[0], started_at=NOW, ended_at=NOW,
+        quantity='1.00', unit='DELIVERABLE', description='Ready'))
+
+
+def accept_task(c, ref):
+    create_task(c, ref)
+    log_task(c)
+    for command in [api.WORK_VERIFY, api.WORK_ACCEPT]:
+        c.founder(command, dict(agreement_id=c.agreement, contribution_input_id=c.inputs[0], comment='Done'))
+    c.founder(api.WORK_RECOGNIZE, dict(agreement_id=c.agreement,
+              sources=[dict(contribution_input_id=c.inputs[0], source_role='DELIVERABLE')]))
+
+
+def obligation(c, ref, amount):
+    c.founder(api.OBLIGATION_CREATE, dict(**ref, obligation_id=c.obligation, executor_participant_id=c.executor_pp,
+              principal=amount, source_contribution_input_ids=[c.inputs[0]]))
+
+
+def pay(c, i, gross):
+    c.founder(api.INCOME_RECORD, dict(income_event_id=uid(70+i), currency='TST', income_amount=gross,
+              eligible_expenses='0.00', occurred_at=NOW, source_reference=f'Income-{i}'))
+    c.founder(api.REPAYMENT_ALLOCATE, dict(agreement_id=c.agreement, obligation_id=c.obligation,
+              income_event_id=uid(70+i), allocation_id=uid(80+i), settlement_id=uid(90+i)))
+    for who in [c.founder, c.executor]:
+        who(api.SETTLEMENT_CONFIRM, dict(agreement_id=c.agreement, settlement_id=uid(90+i)))
+
+
+class LifecycleChecks(unittest.TestCase):
+    def fixture(self, cls, prepared=False):
+        c = cls()
+        c.prepare_agreement = prepared
+        c.setUp()
+        self.addCleanup(c.tearDown)
+        if cls is Core:
+            for user in (c.founder_user, c.executor_user):
+                c.grants[user].update(c.app.command_registry.definitions[key].permission_code for key in PILOT_COMMANDS)
+        return c
+
+    def test_pilot_terms_fixed_before_both_confirmations(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '1200.00')
+        rule(c, ref, 42)
+        terms(c, ref, '1200.00')
+        c.founder(api.AGREEMENT_CONFIRM, ref)
+        with self.assertRaises(CommandError) as caught:
+            terms(c, ref, '10.00')
+        self.assertEqual(caught.exception.code, 'DOMAIN_INVARIANT')
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+        row = c.db.execute('SELECT status,parameterized_agreed_text,principal FROM agreement_versions JOIN repayment_policies USING (agreement_version_id)').fetchone()
+        self.assertEqual(row[0], 'PUBLISHED')
+        self.assertEqual(row[2], '1200.00')
+
+    def test_pilot_closure_checks_open_items_even_if_no_debt(self):
+        c = self.fixture(Pilot)
+        c._publish_agreement()
+        create_task(c, dict(agreement_id=c.agreement, agreement_version_id=c.version))
+        self.assertEqual(c.db.execute('SELECT COUNT(*) FROM compensation_obligations').fetchone()[0], 0)
+        with self.assertRaises(CommandError) as caught:
+            c.founder(api.AGREEMENT_CLOSE, dict(agreement_id=c.agreement))
+        self.assertEqual(caught.exception.code, 'DOMAIN_INVARIANT')
+        status = c.db.execute('SELECT status FROM agreements').fetchone()[0]
+        self.assertEqual(status, 'ACTIVE')
+
+    def test_pilot_final_cent(self):
+        c = self.fixture(Pilot)
+        c._create_obligation()
+        pay(c, 1, '1999.98')
+        row = c.db.execute('SELECT principal, paid, CAST(principal AS NUMERIC)-CAST(paid AS NUMERIC) FROM compensation_obligations').fetchone()
+        self.assertEqual(Decimal(row[0])-Decimal(row[1]), Decimal('0.01'))
+        print('Pilot balance before last payment (principal, paid, SQLite remainder):', row)
+        pay(c, 2, '0.02')
+        self.assertEqual(c.db.execute('SELECT paid FROM compensation_obligations').fetchone()[0], '1000.00')
+
+    def test_pilot_two_initial_drafts_do_not_deadlock_publication(self):
+        c = self.fixture(Pilot)
+        start(c)
+        a = draft(c, c.version, '100.00')
+        with self.assertRaises(CommandError) as caught:
+            draft(c, uid(432), '1200.00')
+        self.assertIn(caught.exception.code, ('DOMAIN_INVARIANT', 'STATE_CONFLICT'))
+        self.assertEqual(c.db.execute("SELECT COUNT(*) FROM agreement_versions WHERE agreement_id=? AND status='DRAFT'", (c.agreement,)).fetchone()[0], 1)
+
+    def test_core_effective_ceiling_after_out_of_order_publication(self):
+        c = self.fixture(Core)
+        start(c)
+        a = draft(c, c.version, '100.00')
+        rule(c, a, 42)
+        terms(c, a, '100.00')
+        b = draft(c, uid(432), '1200.00')
+        rule(c, b, 43)
+        terms(c, b, '1200.00')
+        confirm(c, b)
+        c.founder(api.AGREEMENT_PUBLISH, b)
+        confirm(c, a)
+        with self.assertRaises(CommandError) as caught:
+            c.founder(api.AGREEMENT_PUBLISH, a)
+        self.assertEqual(caught.exception.code, 'DOMAIN_INVARIANT')
+        versions = c.db.execute('SELECT version_no,status,principal FROM agreement_versions JOIN repayment_policies USING(agreement_version_id) ORDER BY 1').fetchall()
+        self.assertEqual([v[1] for v in versions], ['DRAFT', 'PUBLISHED'])
+        accept_task(c, b)
+        obligation(c, b, '100.00')
+        committed = Decimal(c.db.execute('SELECT principal FROM compensation_obligations').fetchone()[0])
+        self.assertLessEqual(committed, Decimal('1200.00'))
+
+    def test_core_amended_work_can_be_logged(self):
+        c = self.fixture(Core)
+        start(c)
+        previous = draft(c, c.version, '1000.00')
+        rule(c, previous, 42)
+        terms(c, previous, '1000.00')
+        confirm(c, previous)
+        c.founder(api.AGREEMENT_PUBLISH, previous)
+        self.assertIsNone(c.db.execute('SELECT agreement_contribution_rule_id FROM contribution_inputs WHERE contribution_input_id=?', (c.inputs[0],)).fetchone()[0])
+        ref = draft(c, uid(432), '1200.00')
+        rule(c, ref, 43)
+        terms(c, ref, '1200.00')
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+        create_task(c, ref)
+        log_task(c)
+
+    def test_core_prior_accepted_task_can_finish_after_amendment(self):
+        c = self.fixture(Core, True)
+        first = dict(agreement_id=c.agreement, agreement_version_id=c.version)
+        accept_task(c, first)
+        obligation(c, first, '1000.00')
+        pay(c, 1, '2000.00')
+        self.assertEqual(c.db.execute('SELECT paid FROM compensation_obligations').fetchone()[0], '1000.00')
+        amended = draft(c, uid(432), '1200.00')
+        rule(c, amended, 43)
+        terms(c, amended, '1200.00')
+        confirm(c, amended)
+        c.founder(api.AGREEMENT_PUBLISH, amended)
+        c.founder(api.WORK_ITEM_COMPLETE, dict(agreement_id=c.agreement, work_item_id=c.work_item))
+        c.founder(api.AGREEMENT_CLOSE, dict(agreement_id=c.agreement))
+
+
+if __name__ == '__main__':
+    unittest.main(defaultTest='LifecycleChecks', verbosity=2)
