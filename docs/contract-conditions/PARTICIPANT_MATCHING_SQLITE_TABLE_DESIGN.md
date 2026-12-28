@@ -1,6 +1,6 @@
 # Participant Matching — SQLite table-level design
 
-**Status:** technical design draft; requires review before DDL  
+**Status:** property-definition catalogue slice implemented in canonical SQLite schema; RoleTemplate, RequirementVersion, and remaining Matching aggregates remain design-only  
 **Normative domain contract:** [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md)  
 **Canonical schema inspected:** `db/sqlite/schema.sql` on `implementation/participant-matching-session`  
 **Database target:** SQLite only
