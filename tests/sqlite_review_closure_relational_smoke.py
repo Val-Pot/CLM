@@ -570,6 +570,9 @@ print("WORKLOG_REVIEW_REVISED_WRONG_SUCCESSOR_REJECTED=PASS")
 # Five additional REVISED-stage lineage predicates. Positive and negative rows
 # satisfy their individual FKs; command predicates check cross-table lineage.
 
+# Each source is retired before a replacement becomes the one CURRENT record.
+db.execute("UPDATE verification_records SET record_status='SUPERSEDED' WHERE verification_record_id IN (?,?)", (uid(41), uid(42)))
+
 db.execute("""INSERT INTO verification_records
   (verification_record_id,contribution_input_id,result,record_status,verified_by_participant_id,verified_by_user_id,verified_at,comment,supersedes_verification_id)
   VALUES (?,?,'VERIFIED','CURRENT',?,?,?,NULL,?)""",(uid(197),uid(11),uid(4),uid(1),TS,uid(41)))
@@ -588,6 +591,8 @@ def revised_verification_lineage_is_valid(item_id):
     return row==(1,)
 if not revised_verification_lineage_is_valid(uid(211)) or revised_verification_lineage_is_valid(uid(212)):
     raise AssertionError("VerificationRecord direct-successor lineage predicate failed")
+
+db.execute("UPDATE acceptances SET record_status='SUPERSEDED' WHERE acceptance_id IN (?,?)", (uid(51), uid(52)))
 
 db.execute("""INSERT INTO acceptances
   (acceptance_id,contribution_input_id,decision,record_status,decided_by_participant_id,decided_by_user_id,decided_at,comment,supersedes_acceptance_id,parameters_json)
