@@ -8,7 +8,7 @@
 
 \`tools/command_layer/candidate_profile_version.py\` introduces an immutable published-version model built on a confirmed CandidateProfile root.
 
-- Publication rechecks the authenticated owner against current ProjectParticipant and User facts. The owner must still be active, and the actor must be the exact profile owner.
+- Publication rechecks the authenticated owner against current ProjectParticipant and User facts. The owner must still be active, and the actor must be the exact profile owner. Version creation cannot predate the profile's ownership confirmation.
 - Version identity, profile, Project, ProjectParticipant, owner, positive version number, creator, publisher, timestamps, and property snapshots are immutable.
 - One version contains at most one value entry per exact PropertyDefinitionVersion ID.
 - Each entry is either NOT_PROVIDED or DECLARED. DECLARED values are validated against the pinned typed definition: scalar type, enum domain, cardinality, collection uniqueness, canonical decimal/date forms, and units.
