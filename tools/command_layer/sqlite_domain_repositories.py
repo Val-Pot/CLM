@@ -828,6 +828,8 @@ class SQLiteMatchingSessionRepository(_WriteBase):
                     raise CommandError("DOMAIN_INVARIANT", "bound ContributionInput is outside the candidate ProjectParticipant")
                 input_ids.add(input_id)
                 if source_role == "DECLARATION":
+                    if not input_allowed:
+                        raise CommandError("DOMAIN_INVARIANT", "pinned property does not permit input-value bindings")
                     source = self._one(
                         """SELECT v.value,COALESCE(v.unit,v.currency_code)
                              FROM contribution_input_values v
