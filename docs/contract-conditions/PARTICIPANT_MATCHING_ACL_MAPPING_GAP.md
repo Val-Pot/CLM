@@ -1,6 +1,6 @@
 # Participant Matching — ACL mapping gap
 
-**Status:** repository audit finding; no new permission codes or role grants approved here  
+**Status:** candidate ACL extension implemented; no new permission codes or role grants are effective  
 **Related contract:** [PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md](PARTICIPANT_MATCHING_DOMAIN_CONTRACT.md)  
 **Branch:** `implementation/participant-matching-session`
 
@@ -101,3 +101,38 @@ Therefore PM-D15 cannot be implemented by merely adding a permission row. The AC
 The second option must not silently equate a deployment credential with a human CLM Admin. The chosen identity must be attributable in the audit record and must not inherit Platform Operator business access.
 
 The complete key-shape, source-lifecycle, and ACL implementation findings are consolidated in [PARTICIPANT_MATCHING_IMPLEMENTATION_READINESS_AUDIT.md](PARTICIPANT_MATCHING_IMPLEMENTATION_READINESS_AUDIT.md).
+
+
+## 9. Candidate ACL package implemented
+
+The separate package now exists:
+
+- `config/acl/participant-matching-acl-extension.v1.json`
+- `config/acl/participant-matching-acl-extension.schema.json`
+- `docs/CLM_PARTICIPANT_MATCHING_ACL_COMMAND_MATRIX.md`
+- `tools/acl/validate_participant_matching_acl.py`
+- `tests/participant_matching_acl_extension_test.py`
+
+It defines ten Matching permissions, separates ProjectParticipant owner access from role-based selection permissions, and introduces two distinct platform principals:
+- `CLM_CATALOG_AUTHOR` — prepare global catalogue drafts;
+- `CLM_ADMIN` — publish global catalogue versions.
+
+The extension is explicitly `CANDIDATE_NOT_APPROVED`, has no approved grants, and sets `effective_authorization=false`. It does not modify the canonical base ACL manifest or seed. This preserves the existing ACL's candidate/approval boundary.
+
+The extension also defines the exact six-command Project Manager allowlist addition and restricts CandidateProfile Delegation to one `PROJECT_PARTICIPANT` object. It does not claim that current runtime Delegation supports this new permission; the current runtime remains hard-coded to `contribution_input.create_for_other`.
+
+### Remaining integration gates
+
+1. Add a trusted platform identity provisioning/read adapter for time-bounded `CLM_ADMIN` and `CLM_CATALOG_AUTHOR` assignments. No platform assignment table is added as a SQLite-only substitute.
+2. Extend canonical manifest/schema and permission resolver with `PLATFORM` scope, separate platform principals, and no inheritance from Workspace/Project roles or Platform Operator.
+3. Add the exact Project Manager Matching commands to the resolver's operational precedence allowlist.
+4. Generalize Delegation create/use authorization for `PROJECT_PARTICIPANT` object scope while preserving ContributionInput behavior and checking owner equality on every use.
+5. Wire Matching commands through the shared CommandDispatcher and canonical authorization resolver.
+6. Promote candidate mappings only after the integrated positive/negative authorization tests pass and the permission grants are approved.
+
+Validate the inert package with:
+
+```bash
+python tools/acl/validate_participant_matching_acl.py
+python -m unittest tests.participant_matching_acl_extension_test -v
+```
