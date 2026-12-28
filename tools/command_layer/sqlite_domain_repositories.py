@@ -1313,8 +1313,15 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
         ) is not None
 
     def has_draft_version(self, agreement_id: bytes) -> bool:
+        # Only the latest draft is a pending amendment. Superseded historical
+        # drafts remain immutable audit history and must not block a later version.
         return self._one(
-            "SELECT 1 FROM agreement_versions WHERE agreement_id=? AND status='DRAFT' LIMIT 1",
+            """SELECT 1 FROM agreement_versions v
+               WHERE v.agreement_id=? AND v.status='DRAFT'
+                 AND v.version_no=(SELECT MAX(latest.version_no)
+                                   FROM agreement_versions latest
+                                   WHERE latest.agreement_id=v.agreement_id)
+               LIMIT 1""",
             (agreement_id,),
         ) is not None
 
