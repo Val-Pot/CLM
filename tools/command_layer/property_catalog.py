@@ -70,7 +70,18 @@ def _property_code(value: str) -> str:
 def _definition_payload(definition: TypedPropertyDefinition) -> tuple[object, ...]:
     if not isinstance(definition, TypedPropertyDefinition):
         raise CommandError("INVALID_REQUEST", "a typed property definition is required")
+    metadata = (
+        definition.display_name, definition.description, definition.semantic_meaning,
+    )
+    for name, value, limit in (
+        ("display_name", metadata[0], 120),
+        ("description", metadata[1], 2000),
+        ("semantic_meaning", metadata[2], 4000),
+    ):
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+            raise CommandError("INVALID_REQUEST", f"{name} must contain 1..{limit} characters")
     return (
+        metadata[0].strip(), metadata[1].strip(), metadata[2].strip(),
         definition.value_type.value,
         definition.cardinality.value,
         definition.unit_code,
@@ -201,22 +212,24 @@ class SQLitePropertyDefinitionCatalog:
             if not isinstance(enum_values, list) or any(not isinstance(item, str) for item in enum_values):
                 raise ValueError("invalid enum values")
             definition = TypedPropertyDefinition(
-                property_code=row[10], value_type=PropertyValueType(row[4]),
-                cardinality=PropertyCardinality(row[5]), unit_code=row[6],
-                enum_values=frozenset(enum_values), allow_empty_collection=bool(row[8]),
-                candidate_declaration_allowed=bool(row[9]), input_value_allowed=bool(row[11]),
+                property_code=row[13], value_type=PropertyValueType(row[7]),
+                cardinality=PropertyCardinality(row[8]), unit_code=row[9],
+                enum_values=frozenset(enum_values), allow_empty_collection=bool(row[11]),
+                candidate_declaration_allowed=bool(row[12]), input_value_allowed=bool(row[14]),
+                display_name=row[4], description=row[5], semantic_meaning=row[6],
             )
             return PropertyDefinitionVersion(
                 property_definition_version_id=row[0], property_definition_id=row[1],
                 version_no=row[2], status=PropertyDefinitionVersionStatus(row[3]),
-                definition=definition, created_by_user_id=row[12], created_at=row[13],
-                published_by_user_id=row[14], published_at=row[15], publication_reason=row[16],
+                definition=definition, created_by_user_id=row[15], created_at=row[16],
+                published_by_user_id=row[17], published_at=row[18], publication_reason=row[19],
             )
         except (ValueError, TypeError, IndexError) as exc:
             raise CommandError("DOMAIN_INVARIANT", "stored PropertyDefinitionVersion is malformed") from exc
 
     _VERSION_SELECT = """
         SELECT v.property_definition_version_id,v.property_definition_id,v.version_no,v.status,
+               v.display_name,v.description,v.semantic_meaning,
                v.value_type,v.cardinality,v.unit_code,v.enum_values_json,v.allow_empty_collection,
                v.candidate_declaration_allowed,d.property_code,v.input_value_allowed,
                v.created_by_user_id,v.created_at,v.published_by_user_id,v.published_at,
@@ -277,10 +290,11 @@ class SQLitePropertyDefinitionCatalog:
             self._write(
                 """INSERT INTO property_definition_versions
                    (property_definition_version_id,property_definition_id,version_no,status,
-                    value_type,cardinality,unit_code,enum_values_json,allow_empty_collection,
-                    candidate_declaration_allowed,input_value_allowed,created_by_user_id,created_at,
-                    published_by_user_id,published_at,publication_reason)
-                   VALUES(?,?,NULL,'DRAFT',?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)""",
+                    display_name,description,semantic_meaning,value_type,cardinality,unit_code,
+                    enum_values_json,allow_empty_collection,candidate_declaration_allowed,
+                    input_value_allowed,created_by_user_id,created_at,published_by_user_id,
+                    published_at,publication_reason)
+                   VALUES(?,?,NULL,'DRAFT',?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)""",
                 (draft.property_definition_version_id, draft.property_definition_id,
                  *payload, draft.created_by_user_id, draft.created_at),
             )
@@ -405,8 +419,9 @@ class SQLitePropertyDefinitionCatalog:
         try:
             self._write(
                 """UPDATE property_definition_versions
-                      SET value_type=?,cardinality=?,unit_code=?,enum_values_json=?,
-                          allow_empty_collection=?,candidate_declaration_allowed=?,input_value_allowed=?
+                      SET display_name=?,description=?,semantic_meaning=?,value_type=?,
+                          cardinality=?,unit_code=?,enum_values_json=?,allow_empty_collection=?,
+                          candidate_declaration_allowed=?,input_value_allowed=?
                     WHERE property_definition_version_id=? AND status='DRAFT'""",
                 (*payload, version_id),
             )
