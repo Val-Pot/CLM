@@ -98,7 +98,7 @@ Repository facts:
 2. The current Delegation allowlist contains only `contribution_input.create_for_other`; all other permissions are non-transferable.
 3. Therefore, the domain contract's “explicitly authorized delegate” for CandidateProfileVersion and RequirementVersion cannot currently be implemented through the existing Delegation mechanism.
 4. The access model defines Workspace Administrator as Workspace-scoped and Platform Operator as a technical principal with no automatic business grants.
-5. The global CLM Admin named by PM-D15 is not a defined role in the canonical base ACL. The candidate extension now defines CLM_ADMIN and CLM_CATALOG_AUTHOR as distinct registered-User platform principals, but trusted identity provisioning and resolver support are not implemented.
+5. The global CLM Admin named by PM-D15 is not a defined role in the canonical base ACL. The candidate extension defines CLM_ADMIN and CLM_CATALOG_AUTHOR as distinct registered-User platform principals. A persistence-neutral resolver contract now exists in `tools/command_layer/platform_identity.py` and is covered by `tests/acl/test_platform_identity_resolver.py`; it accepts only an injected trusted provider and an explicitly approved permission catalog. This is not a production identity provider: no authoritative provisioning/read adapter is wired, the canonical ACL manifest/schema still rejects PLATFORM scope, and the candidate extension remains unapproved and inert.
 6. Project Manager is operational-only and must not be treated as Founder or Project Admin.
 
 **Implementation rule:** do not add Matching permission codes, expand the Delegation allowlist, or map CLM Admin to another principal as an implementation convenience. A separate ACL decision must define:
@@ -108,7 +108,7 @@ Repository facts:
 - whether CandidateProfile/RequirementVersion delegation is permitted and, if so, the explicit transferable permission and object scope;
 - candidate profile and source-data read visibility.
 
-The candidate extension is structurally validated but inert. Until platform identity provisioning, PLATFORM-scope resolution, PM precedence, and object-scoped Delegation are integrated and tested, publication/session commands must remain unavailable through the application boundary.
+The candidate extension is structurally validated but inert. PM precedence groundwork is present in the role resolver and the platform-principal contract has isolated tests, but the production trusted identity provider, canonical PLATFORM-scope manifest/resolver integration, CandidateProfile object-scoped Delegation, and Matching CommandDispatcher composition are still absent. Publication/session commands must remain unavailable through the application boundary until the complete authorization path is approved and tested.
 
 ## 5. Table-design assumptions that still need confirmation
 
