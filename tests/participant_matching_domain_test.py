@@ -866,7 +866,8 @@ class CandidateProfileVersionDomainTests(unittest.TestCase):
             property_definition_version_id=self.uid(41),
             source_role=self.Role.MEASURED_FACT,
             contribution_input_id=self.uid(42), measurement_record_id=self.uid(43),
-            source_value="8", unit_code="HOUR", source_status="CURRENT",
+            method_version_id=self.uid(46), source_value="8", unit_code="HOUR",
+            source_status="CURRENT",
         )
         prop = self.Snapshot(
             self.uid(41), definition, ValueState.DECLARED, "8",
@@ -880,7 +881,8 @@ class CandidateProfileVersionDomainTests(unittest.TestCase):
                 property_definition_version_id=self.uid(41),
                 source_role=self.Role.MEASURED_FACT,
                 contribution_input_id=self.uid(42), measurement_record_id=self.uid(45),
-                source_value="8", unit_code="HOUR", source_status="SUPERSEDED",
+                method_version_id=self.uid(47), source_value="8", unit_code="HOUR",
+                source_status="SUPERSEDED",
             )
 
     def test_source_binding_cannot_cross_project_or_participant(self):
