@@ -706,3 +706,40 @@ class CandidateProfileOwnershipTests(unittest.TestCase):
                 "DELETE FROM candidate_profile_ownership_confirmations WHERE candidate_profile_id=?",
                 (pending.candidate_profile_id,),
             )
+
+
+    def test_only_confirmed_active_owner_passes_profile_ownership_guard(self):
+        from tools.command_layer.candidate_profile import require_confirmed_candidate_profile_owner
+        pending = self.repo.create_profile(
+            actor=self.ActorContext(self.owner), project_id=self.project,
+            project_participant_id=self.participant,
+            candidate_profile_id=self.uid(24), created_at=self.NOW,
+        )
+        with self.assertRaises(CommandError):
+            require_confirmed_candidate_profile_owner(
+                pending, actor=self.ActorContext(self.owner),
+                participant_project_id=self.project, participant_id_fact=self.participant,
+                participant_user_id=self.owner, participant_status="ACTIVE",
+                participant_left_at=None, user_status="ACTIVE",
+            )
+        confirmed = self.repo.confirm_ownership(
+            actor=self.ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=pending.candidate_profile_id,
+            ownership_confirmation_id=self.uid(25), confirmed_at=self.LATER,
+        )
+        self.assertIs(
+            require_confirmed_candidate_profile_owner(
+                confirmed, actor=self.ActorContext(self.owner),
+                participant_project_id=self.project, participant_id_fact=self.participant,
+                participant_user_id=self.owner, participant_status="ACTIVE",
+                participant_left_at=None, user_status="ACTIVE",
+            ),
+            confirmed,
+        )
+        with self.assertRaises(CommandError):
+            require_confirmed_candidate_profile_owner(
+                confirmed, actor=self.ActorContext(self.other),
+                participant_project_id=self.project, participant_id_fact=self.participant,
+                participant_user_id=self.owner, participant_status="ACTIVE",
+                participant_left_at=None, user_status="ACTIVE",
+            )
