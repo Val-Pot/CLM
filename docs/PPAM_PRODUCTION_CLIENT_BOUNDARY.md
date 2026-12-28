@@ -33,7 +33,7 @@ control or user-visible configuration.
 ## Request contract
 
 The client supports only the fixed PPAM v1 routes:
-- Matching run/read;
+- Matching run/read and ranking run;
 - negotiation start/read/propose/counterpropose/accept/reject/withdraw/complete;
 - draft compose/read.
 
