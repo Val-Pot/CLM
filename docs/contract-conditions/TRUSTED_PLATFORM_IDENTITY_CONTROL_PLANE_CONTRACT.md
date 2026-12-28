@@ -186,7 +186,7 @@ Tests must include positive and negative cases and verify that denied requests h
 
 This contract does not:
 
-- implement a production provider or control plane;
+- implement the external control-plane service and its authoritative assignment store;
 - implement the external control-plane service, its authoritative assignment store, or its deployment;
 - add platform-assignment tables to project SQLite;
 - change the canonical ACL manifest or enable PLATFORM scope;
