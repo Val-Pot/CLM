@@ -31,6 +31,6 @@ SQLite triggers enforce immutable ownership anchors, one profile per participant
 
 ## Next gate
 
-Implement immutable CandidateProfileVersion snapshots and typed values/source bindings, then enforce a composite same-Project/same-ProjectParticipant reference from MatchingSession to the published version. Keep Delegation disabled until the aggregate and shared authorization path are complete and tested.
+The persistence-agnostic CandidateProfileVersion snapshot and typed value/source-binding domain slice is now implemented; see [CANDIDATE_PROFILE_VERSION_DOMAIN_IMPLEMENTATION.md](CANDIDATE_PROFILE_VERSION_DOMAIN_IMPLEMENTATION.md). Next, review the exact SQLite table design against the canonical schema and resolve the remaining technical gates before DDL: property-definition version authority/catalogue, source mutation invalidation, atomic version allocation, and the MatchingSession composite owner reference. CandidateProfile Delegation remains disabled until the aggregate is persisted and the shared authorization path is complete and tested.
 
 SQLite only. No MySQL DDL or migrations. No main changes or merge.
