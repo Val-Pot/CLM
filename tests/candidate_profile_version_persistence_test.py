@@ -1,0 +1,252 @@
+"""SQLite persistence tests for source-bound immutable CandidateProfile versions."""
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools.command_layer.core import ActorContext, CommandError
+from tools.command_layer.candidate_profile import SQLiteCandidateProfileRepository
+from tools.command_layer.candidate_profile_version import (
+    CandidateProfilePropertySnapshot, CandidateProfileSourceBinding,
+    CandidateProfileSourceRole, CandidateProfileValueProvenance, ValueState,
+)
+from tools.command_layer.candidate_profile_version_repository import (
+    SQLiteCandidateProfileVersionRepository,
+)
+from tools.command_layer.participant_matching import (
+    PropertyCardinality, PropertyValueType, TypedPropertyDefinition,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+NOW = "2026-12-28T08:00:00.000000Z"
+CREATED = "2026-12-28T08:01:00.000000Z"
+PUBLISHED = "2026-12-28T08:02:00.000000Z"
+
+
+def uid(number):
+    raw = bytearray(number.to_bytes(16, "big"))
+    raw[6] = (raw[6] & 0x0F) | 0x70
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return bytes(raw)
+
+
+class Uow:
+    active = True
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, sql, parameters=()):
+        return self.connection.execute(sql, parameters)
+
+
+class CandidateProfileVersionPersistenceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = str(Path(self.temp.name) / "matching.sqlite")
+        self.db = sqlite3.connect(self.path)
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("PRAGMA recursive_triggers=ON")
+        self.db.executescript((ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8"))
+
+        self.project, self.workspace = uid(1), uid(2)
+        self.owner, self.participant = uid(3), uid(4)
+        self.profile_id, self.input_id, self.input_value_id = uid(5), uid(6), uid(7)
+        self.property_id, self.property_version_id = uid(8), uid(9)
+        self.version_id = uid(10)
+        self.db.executemany(
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+            [(self.owner, NOW)],
+        )
+        self.db.execute(
+            "INSERT INTO workspaces(workspace_id,name,status,created_at) VALUES(?,?,?,?)",
+            (self.workspace, "Profile test", "ACTIVE", NOW),
+        )
+        self.db.execute(
+            "INSERT INTO projects(project_id,workspace_id,name,status,created_at) VALUES(?,?,?,?,?)",
+            (self.project, self.workspace, "Profile test", "ACTIVE", NOW),
+        )
+        self.db.execute(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at)
+               VALUES(?,?,?,'ACTIVE',?)""",
+            (self.participant, self.project, self.owner, NOW),
+        )
+        self.db.execute(
+            "INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,'ACTIVE')",
+            (uid(11), "DECLARATION", "Declaration"),
+        )
+        self.db.execute(
+            "INSERT INTO value_roles(value_role,dimension_kind,description) VALUES('EFFORT','TIME','Effort')"
+        )
+        self.db.execute(
+            "INSERT INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('HOUR','TIME',0,'Hour')"
+        )
+        self.db.execute(
+            """INSERT INTO property_definitions
+               (property_definition_id,scope,owner_project_id,property_code,lifecycle_status,
+                created_by_user_id,created_at)
+               VALUES(?,'GLOBAL',NULL,'experience_years','ACTIVE',?,?)""",
+            (self.property_id, self.owner, NOW),
+        )
+        self.db.execute(
+            """INSERT INTO property_definition_versions
+               (property_definition_version_id,property_definition_id,version_no,status,
+                display_name,description,semantic_meaning,value_type,cardinality,unit_code,
+                enum_values_json,allow_empty_collection,candidate_declaration_allowed,
+                input_value_allowed,created_by_user_id,created_at)
+               VALUES(?,?,NULL,'DRAFT','Experience','Years of experience','Completed years',
+                      'INTEGER','SINGLE','HOUR','[]',0,1,1,?,?)""",
+            (self.property_version_id, self.property_id, self.owner, NOW),
+        )
+        self.db.execute(
+            """UPDATE property_definition_versions
+                  SET version_no=1,status='PUBLISHED',published_by_user_id=?,
+                      published_at=?,publication_reason='Candidate profile test'
+                WHERE property_definition_version_id=?""",
+            (self.owner, NOW, self.property_version_id),
+        )
+        self.db.execute(
+            """INSERT INTO contribution_inputs
+               (contribution_input_id,project_id,project_participant_id,contribution_type_id,
+                input_kind,description,occurred_at,submitted_at,submitted_by_user_id,status,parameters_json)
+               VALUES(?,?,?,?,?,?,NULL,?,?,?,?)""",
+            (self.input_id, self.project, self.participant, uid(11), "DECLARATION",
+             "Declared experience", NOW, self.owner, "SUBMITTED", "{}"),
+        )
+        self.db.execute(
+            """INSERT INTO contribution_input_values
+               (contribution_input_value_id,contribution_input_id,value,unit,value_role,currency_code)
+               VALUES(?,?,?,'HOUR','EFFORT',NULL)""",
+            (self.input_value_id, self.input_id, "10"),
+        )
+        profiles = SQLiteCandidateProfileRepository(Uow(self.db))
+        profiles.create_profile(
+            actor=ActorContext(self.owner), project_id=self.project,
+            project_participant_id=self.participant, candidate_profile_id=self.profile_id,
+            created_at=NOW,
+        )
+        profiles.confirm_ownership(
+            actor=ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=self.profile_id, ownership_confirmation_id=uid(12),
+            confirmed_at=NOW,
+        )
+        self.db.commit()
+        self.definition = TypedPropertyDefinition(
+            property_code="experience_years", value_type=PropertyValueType.INTEGER,
+            cardinality=PropertyCardinality.SINGLE, unit_code="HOUR",
+            display_name="Experience", description="Years of experience",
+            semantic_meaning="Completed years",
+        )
+
+    def tearDown(self):
+        self.db.close()
+        self.temp.cleanup()
+
+    def repository(self, connection=None, authorize=None):
+        return SQLiteCandidateProfileVersionRepository(
+            Uow(connection or self.db), authorize=authorize or (lambda **kwargs: True)
+        )
+
+    def snapshot(self, *, source_value=10, binding_id=None):
+        binding = CandidateProfileSourceBinding(
+            binding_id=binding_id or uid(20), project_id=self.project,
+            project_participant_id=self.participant,
+            property_definition_version_id=self.property_version_id,
+            source_role=CandidateProfileSourceRole.DECLARATION,
+            contribution_input_id=self.input_id,
+            contribution_input_value_id=self.input_value_id,
+            source_value=source_value, unit_code="HOUR",
+        )
+        return CandidateProfilePropertySnapshot(
+            property_definition_version_id=self.property_version_id,
+            definition=self.definition, value_state=ValueState.DECLARED,
+            value=source_value, provenance=CandidateProfileValueProvenance.CONTRIBUTION_INPUT,
+            source_bindings=(binding,),
+        )
+
+    def create_draft(self, repository=None, version_id=None):
+        return (repository or self.repository()).create_draft(
+            actor=ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=self.profile_id,
+            candidate_profile_version_id=version_id or self.version_id,
+            created_at=CREATED,
+        )
+
+    def test_publish_round_trip_preserves_typed_value_and_exact_source_after_reopen(self):
+        repo = self.repository()
+        self.create_draft(repo)
+        repo.add_property(
+            actor=ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=self.profile_id, candidate_profile_version_id=self.version_id,
+            snapshot=self.snapshot(), created_at=CREATED,
+        )
+        published = repo.publish(
+            actor=ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=self.profile_id, candidate_profile_version_id=self.version_id,
+            published_at=PUBLISHED, publication_reason="Initial candidate profile",
+        )
+        self.assertEqual(published.version_no, 1)
+        self.assertEqual(published.properties[0].value, 10)
+        self.assertEqual(published.properties[0].source_bindings[0].contribution_input_value_id,
+                         self.input_value_id)
+        self.db.commit()
+        self.db.close()
+        self.db = sqlite3.connect(self.path)
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("PRAGMA recursive_triggers=ON")
+        reopened = self.repository().get_published_version(
+            project_id=self.project, candidate_profile_version_id=self.version_id,
+        )
+        self.assertEqual(reopened, published)
+
+    def test_repository_rejects_client_value_that_differs_from_source_record(self):
+        repo = self.repository()
+        self.create_draft(repo)
+        with self.assertRaises(CommandError):
+            repo.add_property(
+                actor=ActorContext(self.owner), project_id=self.project,
+                candidate_profile_id=self.profile_id, candidate_profile_version_id=self.version_id,
+                snapshot=self.snapshot(source_value=11), created_at=CREATED,
+            )
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM candidate_profile_values WHERE candidate_profile_version_id=?",
+            (self.version_id,),
+        ).fetchone()[0], 0)
+
+    def test_inactive_owner_cannot_create_or_publish_and_published_rows_are_immutable(self):
+        repo = self.repository()
+        self.create_draft(repo)
+        repo.add_property(
+            actor=ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=self.profile_id, candidate_profile_version_id=self.version_id,
+            snapshot=self.snapshot(), created_at=CREATED,
+        )
+        self.db.execute("UPDATE users SET status='DISABLED' WHERE user_id=?", (self.owner,))
+        with self.assertRaises(CommandError):
+            repo.publish(
+                actor=ActorContext(self.owner), project_id=self.project,
+                candidate_profile_id=self.profile_id, candidate_profile_version_id=self.version_id,
+                published_at=PUBLISHED, publication_reason="Must fail",
+            )
+        self.db.execute("UPDATE users SET status='ACTIVE' WHERE user_id=?", (self.owner,))
+        repo.publish(
+            actor=ActorContext(self.owner), project_id=self.project,
+            candidate_profile_id=self.profile_id, candidate_profile_version_id=self.version_id,
+            published_at=PUBLISHED, publication_reason="Published",
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute(
+                "UPDATE candidate_profile_values SET value_json='11' WHERE candidate_profile_version_id=?",
+                (self.version_id,),
+            )
+
+    def test_authorization_fails_closed(self):
+        repo = self.repository(authorize=lambda **kwargs: False)
+        with self.assertRaises(CommandError):
+            self.create_draft(repo)
+
+
+if __name__ == "__main__":
+    unittest.main()
