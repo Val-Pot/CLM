@@ -134,7 +134,7 @@ jobs:
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
           """).fetchall()
           if len(tables) != 106:
-              raise SystemExit(f"Expected 104 tables, got {len(tables)}")
+              raise SystemExit(f"Expected 106 tables, got {len(tables)}")
           integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
           if integrity != "ok":
               raise SystemExit(f"integrity_check failed: {integrity}")
