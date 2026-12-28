@@ -71,8 +71,8 @@ class SQLiteMatchingSessionApplicationService:
             ) is None:
                 raise CommandError("STATE_CONFLICT", "a pinned ContributionInput is no longer current for the candidate participant")
             if self._one(
-                "SELECT 1 FROM contribution_input_evidence WHERE contribution_input_id=? LIMIT 1",
-                (input_id,),
+                "SELECT 1 FROM contribution_input_evidence WHERE project_id=? AND contribution_input_id=? LIMIT 1",
+                (profile_version.project_id, input_id),
             ) is not None:
                 attached = True
         for measurement_id, binding in measurement_bindings.items():
@@ -80,8 +80,8 @@ class SQLiteMatchingSessionApplicationService:
                 """SELECT m.status,m.project_id,m.contribution_input_id,m.method_version_id,
                           m.measured_value,m.unit
                      FROM measurement_records m
-                    WHERE m.measurement_record_id=?""",
-                (measurement_id,),
+                    WHERE m.project_id=? AND m.measurement_record_id=?""",
+                (profile_version.project_id, measurement_id),
             )
             from .candidate_profile_version_repository import _source_scalar
             if (row is None or row[0] != "CURRENT" or row[1] != profile_version.project_id
@@ -91,8 +91,8 @@ class SQLiteMatchingSessionApplicationService:
                     or row[5] != binding.unit_code):
                 raise CommandError("STATE_CONFLICT", "a pinned MeasurementRecord or its method/value/unit is no longer current")
             if self._one(
-                "SELECT 1 FROM measurement_evidence WHERE measurement_record_id=? LIMIT 1",
-                (measurement_id,),
+                "SELECT 1 FROM measurement_evidence WHERE project_id=? AND measurement_record_id=? LIMIT 1",
+                (profile_version.project_id, measurement_id),
             ) is not None:
                 attached = True
 
@@ -100,8 +100,8 @@ class SQLiteMatchingSessionApplicationService:
         for input_id in sorted(input_ids):
             rows = self._all(
                 """SELECT result FROM verification_records
-                    WHERE contribution_input_id=? AND record_status='CURRENT'""",
-                (input_id,),
+                    WHERE project_id=? AND contribution_input_id=? AND record_status='CURRENT'""",
+                (profile_version.project_id, input_id),
             )
             if len(rows) > 1:
                 raise CommandError("DOMAIN_INVARIANT", "multiple CURRENT VerificationRecords exist for one source input")
