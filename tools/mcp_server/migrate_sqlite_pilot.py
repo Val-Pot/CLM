@@ -70,7 +70,7 @@ def migrate(database: Path) -> Path | None:
             connection.commit()
         except Exception:
             connection.rollback()
-            backup.unlink(missing_ok=True)
+            # Keep the consistent pre-migration backup for diagnosis/recovery.
             raise
         return backup
     finally:
