@@ -52,11 +52,14 @@ project access.
 
 1. Create/read MatchingRun from a role assignment, requirement profile
    snapshot and evaluation instant.
-2. Start a negotiation from a persisted MatchingRun.
-3. Propose, counter-propose, accept, reject, withdraw and complete negotiation
+2. Rank one or more authorized MatchingRuns against an explicit, pilot-safe
+   RankingProfile; missing preferred values score zero and the run must pin
+   one requirement profile version.
+3. Start a negotiation from a persisted MatchingRun.
+4. Propose, counter-propose, accept, reject, withdraw and complete negotiation
    properties/session with expected revisions and idempotency keys.
-4. Read negotiation state.
-5. Compose and read the non-binding Agreement Draft.
+5. Read negotiation state.
+6. Compose and read the non-binding Agreement Draft.
 
 The gateway enforces exact command-field sets. Actor/principal identity fields
 cannot be added to command payloads.
