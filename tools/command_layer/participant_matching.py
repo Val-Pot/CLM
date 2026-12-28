@@ -536,6 +536,9 @@ class TypedPropertyDefinition:
     allow_empty_collection: bool = False
     candidate_declaration_allowed: bool = True
     input_value_allowed: bool = True
+    display_name: str | None = None
+    description: str | None = None
+    semantic_meaning: str | None = None
 
     def __post_init__(self):
         if not isinstance(self.property_code, str) or not self.property_code.strip():
@@ -559,6 +562,16 @@ class TypedPropertyDefinition:
             raise ValueError("allow_empty_collection requires COLLECTION cardinality")
         if type(self.candidate_declaration_allowed) is not bool or type(self.input_value_allowed) is not bool:
             raise ValueError("property source permissions must be boolean")
+        for field_name, field_value, max_length in (
+            ("display_name", self.display_name, 120),
+            ("description", self.description, 2000),
+            ("semantic_meaning", self.semantic_meaning, 4000),
+        ):
+            if field_value is not None and (
+                not isinstance(field_value, str) or not field_value.strip()
+                or len(field_value.strip()) > max_length
+            ):
+                raise ValueError(f"{field_name} must contain 1..{max_length} characters when supplied")
 
 
 @dataclass(frozen=True)
