@@ -9,7 +9,6 @@ from .core import ActorContext, CommandError, canonical_uuid_bytes
 from .candidate_profile_version_repository import SQLiteCandidateProfileVersionRepository
 from .matching_aggregates import SQLiteMatchingAggregateRepository
 from .participant_matching import (
-    EvidencePolicy,
     PropertyMatchStatus,
     SessionStatus,
     TypedCandidateProperty,
@@ -31,9 +30,10 @@ def _definition_signature(definition):
 class SQLiteMatchingSessionApplicationService:
     """Create a session only from current authority and exact published snapshots.
 
-    The service resolves both immutable versions in the same Unit of Work, rechecks
-    candidate ownership and source freshness, evaluates evidence policies, then
-    persists the exact version IDs atomically.
+    The session row is inserted inside a savepoint before candidate selection and
+    source visibility are resolved. This lets the canonical ACL resolver evaluate
+    the proposed candidate against the session's real selection scope. Any denial
+    rolls the provisional row and its CREATED event back before the caller can commit.
     """
 
     def __init__(self, unit_of_work, *, authorize):
@@ -116,6 +116,22 @@ class SQLiteMatchingSessionApplicationService:
             verification_result = None
         return attached, verification_result
 
+    def _require_candidate_permission(
+        self, *, permission, actor, project_id, candidate_profile_id,
+        project_participant_id, matching_session_id,
+    ):
+        try:
+            allowed = self._authorize(
+                action=permission, actor_user_id=actor.actor_user_id,
+                project_id=project_id, candidate_profile_id=candidate_profile_id,
+                project_participant_id=project_participant_id,
+                matching_session_id=matching_session_id,
+            )
+        except Exception as exc:
+            raise CommandError("FORBIDDEN", "candidate selection/source visibility could not be resolved") from exc
+        if allowed is not True:
+            raise CommandError("FORBIDDEN", "actor cannot view this candidate profile or its bound sources")
+
     def create_session(
         self, *, actor, project_id, requirement_version_id,
         candidate_profile_version_id, session_id, created_at, delegation_id=None,
@@ -165,29 +181,6 @@ class SQLiteMatchingSessionApplicationService:
         )
         if candidate_pin is None or candidate_pin[3] != "PUBLISHED":
             raise CommandError("NOT_FOUND", "published CandidateProfileVersion was not found in this Project")
-        for permission in ("matching.candidate_profile.view_selection", "matching.candidate_source.view"):
-            try:
-                allowed = self._authorize(
-                    action=permission, actor_user_id=actor.actor_user_id,
-                    project_id=project_id, candidate_profile_id=candidate_pin[0],
-                    project_participant_id=candidate_pin[1],
-                )
-            except Exception as exc:
-                raise CommandError("FORBIDDEN", "candidate selection/source visibility could not be resolved") from exc
-            if allowed is not True:
-                raise CommandError("FORBIDDEN", "actor cannot view this candidate profile or its bound sources")
-
-        candidate_repo = SQLiteCandidateProfileVersionRepository(
-            self._uow, authorize=lambda **kwargs: True,
-        )
-        candidate_version = candidate_repo.get_published_version(
-            project_id=project_id,
-            candidate_profile_version_id=candidate_profile_version_id,
-        )
-        if candidate_version is None:
-            raise CommandError("NOT_FOUND", "published CandidateProfileVersion was not found in this Project")
-        if created_at < candidate_version.published_at:
-            raise CommandError("INVALID_REQUEST", "Matching Session cannot predate its published CandidateProfileVersion")
         owner = self._one(
             """SELECT cp.ownership_status,pp.user_id,pp.status,pp.left_at,u.status
                  FROM candidate_profiles cp
@@ -197,55 +190,25 @@ class SQLiteMatchingSessionApplicationService:
                  JOIN users u ON u.user_id=pp.user_id
                 WHERE cp.project_id=? AND cp.candidate_profile_id=?
                   AND cp.project_participant_id=? AND cp.owner_user_id=?""",
-            (project_id, candidate_version.candidate_profile_id,
-             candidate_version.project_participant_id, candidate_version.owner_user_id),
+            (project_id, candidate_pin[0], candidate_pin[1], candidate_pin[2]),
         )
-        if (owner is None or owner[0] != "CONFIRMED" or owner[1] != candidate_version.owner_user_id
+        if (owner is None or owner[0] != "CONFIRMED" or owner[1] != candidate_pin[2]
                 or owner[2] != "ACTIVE" or owner[3] is not None or owner[4] != "ACTIVE"):
             raise CommandError("FORBIDDEN", "candidate ownership and active participation must remain current")
 
-        candidate_by_id = {
-            item.property_definition_version_id: item for item in candidate_version.properties
-        }
-        blocked = []
-        for item in requirement_version.items:
-            if item.applicability_state == "NOT_APPLICABLE":
-                continue
-            if item.applicability_state != "APPLICABLE":
-                raise CommandError("DOMAIN_INVARIANT", "unsupported RequirementItem applicability state")
-            snapshot = candidate_by_id.get(item.property_definition_version_id)
-            if snapshot is None:
-                candidate = TypedCandidateProperty(ValueState.NOT_PROVIDED)
-            else:
-                if _definition_signature(snapshot.definition) != _definition_signature(item.requirement.definition):
-                    raise CommandError("DOMAIN_INVARIANT", "candidate and requirement use different pinned property definition versions")
-                attached, verification = self._source_evidence(candidate_version, snapshot)
-                candidate = TypedCandidateProperty(
-                    value_state=snapshot.value_state, value=snapshot.value,
-                    unit_code=(snapshot.definition.unit_code
-                               if snapshot.value_state == ValueState.DECLARED else None),
-                    evidence_attached=attached, verification_result=verification,
-                )
-            try:
-                result = evaluate_typed_property(item.requirement, candidate)
-            except (TypeError, ValueError) as exc:
-                raise CommandError("DOMAIN_INVARIANT", "published candidate snapshot cannot be evaluated against the pinned requirement") from exc
-            if result.status == PropertyMatchStatus.UNVERIFIED:
-                blocked.append(item.requirement.definition.property_code)
-
-        session = create_matching_session(
+        aggregate = create_matching_session(
             session_id=session_id, project_id=project_id,
             requirements_version_id=requirement_version.requirement_version_id,
-            candidate_profile_version_id=candidate_version.candidate_profile_version_id,
+            candidate_profile_version_id=candidate_profile_version_id,
             role_template_version_id=requirement_version.role_template_version_id,
             requirements=(), candidate_properties={},
-            candidate_project_participant_id=candidate_version.project_participant_id,
+            candidate_project_participant_id=candidate_pin[1],
         )
-        if blocked:
-            session = replace(
-                session, status=SessionStatus.BLOCKED_EVIDENCE,
-                blocked_evidence_properties=tuple(sorted(set(blocked))),
-            )
+        # A provisional BLOCKED_EVIDENCE state is the only legal insertion state
+        # from which the schema permits an atomic transition to ACTIVE.
+        provisional = replace(aggregate, status=SessionStatus.BLOCKED_EVIDENCE)
+        savepoint = "matching_session_application_create"
+        self._uow.execute(f"SAVEPOINT {savepoint}")
         try:
             self._uow.execute(
                 """INSERT INTO matching_sessions
@@ -253,13 +216,85 @@ class SQLiteMatchingSessionApplicationService:
                     candidate_profile_version_id,role_template_version_id,status,
                     blocked_evidence_properties_json,contractual_decisions_json,
                     created_by_user_id,created_at,updated_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-                (session.session_id, session.project_id, session.requirements_version_id,
-                 session.candidate_profile_version_id, session.role_template_version_id,
-                 session.status.value,
-                 json.dumps(session.blocked_evidence_properties, separators=(",", ":")),
-                 "{}", actor.actor_user_id, created_at, created_at),
+                   VALUES(?,?,?,?,?,'BLOCKED_EVIDENCE','[]','{}',?,?,?)""",
+                (provisional.session_id, provisional.project_id, provisional.requirements_version_id,
+                 provisional.candidate_profile_version_id, provisional.role_template_version_id,
+                 actor.actor_user_id, created_at, created_at),
             )
+            for permission in ("matching.candidate_profile.view_selection", "matching.candidate_source.view"):
+                self._require_candidate_permission(
+                    permission=permission, actor=actor, project_id=project_id,
+                    candidate_profile_id=candidate_pin[0], project_participant_id=candidate_pin[1],
+                    matching_session_id=session_id,
+                )
+
+            candidate_repo = SQLiteCandidateProfileVersionRepository(
+                self._uow, authorize=lambda **kwargs: True,
+            )
+            candidate_version = candidate_repo.get_published_version(
+                project_id=project_id,
+                candidate_profile_version_id=candidate_profile_version_id,
+            )
+            if candidate_version is None or created_at < candidate_version.published_at:
+                raise CommandError("INVALID_REQUEST", "Matching Session cannot predate its published CandidateProfileVersion")
+            candidate_by_id = {
+                item.property_definition_version_id: item for item in candidate_version.properties
+            }
+            blocked = []
+            for item in requirement_version.items:
+                if item.applicability_state == "NOT_APPLICABLE":
+                    continue
+                if item.applicability_state != "APPLICABLE":
+                    raise CommandError("DOMAIN_INVARIANT", "unsupported RequirementItem applicability state")
+                snapshot = candidate_by_id.get(item.property_definition_version_id)
+                if snapshot is None:
+                    candidate = TypedCandidateProperty(ValueState.NOT_PROVIDED)
+                else:
+                    if _definition_signature(snapshot.definition) != _definition_signature(item.requirement.definition):
+                        raise CommandError("DOMAIN_INVARIANT", "candidate and requirement use different pinned property definition versions")
+                    attached, verification = self._source_evidence(candidate_version, snapshot)
+                    candidate = TypedCandidateProperty(
+                        value_state=snapshot.value_state, value=snapshot.value,
+                        unit_code=(snapshot.definition.unit_code
+                                   if snapshot.value_state == ValueState.DECLARED else None),
+                        evidence_attached=attached, verification_result=verification,
+                    )
+                try:
+                    result = evaluate_typed_property(item.requirement, candidate)
+                except (TypeError, ValueError) as exc:
+                    raise CommandError("DOMAIN_INVARIANT", "published candidate snapshot cannot be evaluated against the pinned requirement") from exc
+                if result.status == PropertyMatchStatus.UNVERIFIED:
+                    blocked.append(item.requirement.definition.property_code)
+
+            blocked = tuple(sorted(set(blocked)))
+            if blocked:
+                self._uow.execute(
+                    """UPDATE matching_sessions SET blocked_evidence_properties_json=?
+                        WHERE project_id=? AND matching_session_id=? AND status='BLOCKED_EVIDENCE'""",
+                    (json.dumps(blocked, separators=(",", ":")), project_id, session_id),
+                )
+                session = replace(provisional, blocked_evidence_properties=blocked)
+            else:
+                cursor = self._uow.execute(
+                    """UPDATE matching_sessions
+                          SET status='ACTIVE',blocked_evidence_properties_json='[]',updated_at=?
+                        WHERE project_id=? AND matching_session_id=? AND status='BLOCKED_EVIDENCE'""",
+                    (created_at, project_id, session_id),
+                )
+                if cursor.rowcount != 1:
+                    raise CommandError("STATE_CONFLICT", "provisional Matching Session changed before activation")
+                session = replace(provisional, status=SessionStatus.ACTIVE)
+            self._uow.execute(f"RELEASE SAVEPOINT {savepoint}")
+            return session
+        except CommandError:
+            self._uow.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+            self._uow.execute(f"RELEASE SAVEPOINT {savepoint}")
+            raise
         except sqlite3.IntegrityError as exc:
+            self._uow.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+            self._uow.execute(f"RELEASE SAVEPOINT {savepoint}")
             raise CommandError("STATE_CONFLICT", "Matching Session creation conflicted with current version pins or uniqueness") from exc
-        return session
+        except Exception:
+            self._uow.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+            self._uow.execute(f"RELEASE SAVEPOINT {savepoint}")
+            raise
