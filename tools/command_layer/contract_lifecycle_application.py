@@ -515,7 +515,7 @@ class CompleteContractWorkItem:
         rules = repositories.agreements.list_contribution_rules(row[1])
         shared_rules = [rule for rule in rules if bool(rule[6])]
         if shared_rules:
-            allocation = repositories.work.get_latest_shared_result_allocation(
+            allocation = repositories.work.get_current_confirmed_shared_result_allocation(
                 context.project_id, work_item_id,
             )
             if allocation is None or allocation[2] != "CONFIRMED" or allocation[3] != shared_rules[0][0]:
