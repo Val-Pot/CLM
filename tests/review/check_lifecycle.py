@@ -402,6 +402,108 @@ class LifecycleChecks(unittest.TestCase):
             (next_id,),
         ).fetchone(), (2, None, 'DRAFT'))
 
+    def test_c6b_shared_allocation_derives_separate_obligations_per_executor(self):
+        c = self.fixture(Pilot)
+        start(c)
+        c.founder("agreement.party.add", {
+            "agreement_id": c.agreement, "agreement_party_id": uid(440),
+            "project_participant_id": c.executor_two_pp, "party_role": "EXECUTOR",
+        })
+        ref = draft(c, c.version, '100.00')
+        c.db.execute(
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
+        )
+        rule(c, ref, 42, shared_allocation=True, allocation_unit='TST',
+             allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
+        terms(c, ref, '100.00')
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+        second_input = uid(441)
+        c.db.execute(
+            """INSERT INTO contribution_inputs
+               (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+                contribution_type_id,input_kind,description,occurred_at,submitted_at,
+                submitted_by_user_id,status,parameters_json)
+               VALUES(?,?,?,?,?,'WORK_RESULT','Second Executor deliverable',NULL,?,?,'SUBMITTED','{}')""",
+            (second_input, c.project, c.executor_two_pp, uid(42), c.contribution_type,
+             NOW, c.executor_two_user),
+        )
+        first_value, second_value = uid(442), uid(443)
+        c.db.executemany(
+            """INSERT INTO contribution_input_values
+               (contribution_input_value_id,contribution_input_id,value,unit,currency_code,value_role)
+               VALUES(?,?,?,NULL,'TST','CONTRACTUAL_VALUE')""",
+            ((first_value, c.inputs[0], '60.00'), (second_value, second_input, '40.00')),
+        )
+        c.db.commit()
+        create_task(c, ref)
+        log_task(c)
+        c.grants[c.executor_two_user].add(api.WORK_LOG_RECORD)
+        c.call_as(c.executor_two_user, api.WORK_LOG_RECORD, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'work_log_id': uid(444), 'contribution_input_id': second_input,
+            'started_at': NOW, 'ended_at': NOW, 'quantity': '1.00',
+            'unit': 'DELIVERABLE', 'description': 'Second Executor work',
+        })
+        allocation_id, first_line, second_line = uid(445), uid(446), uid(447)
+        c.founder(api.ALLOCATION_CREATE, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'allocation_id': allocation_id, 'agreement_contribution_rule_id': uid(42),
+            'total_value': '100.00', 'unit_or_currency': 'TST',
+            'reason': 'Split the shared result between two Executors',
+            'supersedes_allocation_id': None,
+        })
+        for line_id, participant_id, input_id, value_id, amount in (
+            (first_line, c.executor_pp, c.inputs[0], first_value, '60.00'),
+            (second_line, c.executor_two_pp, second_input, second_value, '40.00'),
+        ):
+            c.founder(api.ALLOCATION_LINE_ADD, {
+                'agreement_id': c.agreement, 'allocation_id': allocation_id,
+                'allocation_line_id': line_id, 'project_participant_id': participant_id,
+                'contribution_input_id': input_id, 'contribution_input_value_id': value_id,
+                'allocated_value': amount, 'unit_or_currency': 'TST',
+                'rationale': 'Participant-specific allocation',
+            })
+        c.founder(api.ALLOCATION_CONFIRM, {'agreement_id': c.agreement, 'allocation_id': allocation_id})
+        for input_id in (c.inputs[0], second_input):
+            for command in (api.WORK_VERIFY, api.WORK_ACCEPT):
+                c.founder(command, {
+                    'agreement_id': c.agreement, 'contribution_input_id': input_id,
+                    'comment': 'Verified and accepted',
+                })
+        c.founder(api.WORK_RECOGNIZE, {
+            'agreement_id': c.agreement,
+            'sources': [
+                {'contribution_input_id': c.inputs[0], 'contribution_input_value_id': first_value,
+                 'allocated_value': '60.00', 'unit': 'TST', 'source_role': 'CONTRACTUAL_VALUE',
+                 'shared_result_allocation_line_id': first_line},
+                {'contribution_input_id': second_input, 'contribution_input_value_id': second_value,
+                 'allocated_value': '40.00', 'unit': 'TST', 'source_role': 'CONTRACTUAL_VALUE',
+                 'shared_result_allocation_line_id': second_line},
+            ],
+        })
+        c.founder(api.WORK_ITEM_COMPLETE, {'agreement_id': c.agreement, 'work_item_id': c.work_item})
+        with self.assertRaises(CommandError):
+            c.founder(api.OBLIGATION_CREATE, {
+                **ref, 'obligation_id': uid(448), 'executor_participant_id': c.executor_pp,
+                'principal': '100.00',
+                'source_contribution_input_ids': [c.inputs[0], second_input],
+            })
+        c.founder(api.OBLIGATION_CREATE, {
+            **ref, 'obligation_id': uid(449), 'executor_participant_id': c.executor_pp,
+            'principal': '60.00', 'source_contribution_input_ids': [c.inputs[0]],
+        })
+        c.founder(api.OBLIGATION_CREATE, {
+            **ref, 'obligation_id': uid(450), 'executor_participant_id': c.executor_two_pp,
+            'principal': '40.00', 'source_contribution_input_ids': [second_input],
+        })
+        obligations = c.db.execute(
+            """SELECT executor_participant_id,principal FROM compensation_obligations
+                WHERE agreement_version_id=? ORDER BY executor_participant_id""",
+            (c.version,),
+        ).fetchall()
+        self.assertEqual(set(obligations), {(c.executor_pp, '60.00'), (c.executor_two_pp, '40.00')})
+
     def test_c7_currency_change_is_rejected_for_active_agreement_amendment(self):
         c = self.fixture(Core)
         start(c)
