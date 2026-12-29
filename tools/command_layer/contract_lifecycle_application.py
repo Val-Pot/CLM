@@ -875,7 +875,11 @@ class CreateCompensationObligation:
             acceptance_satisfied = (
                 row is not None and (
                     (acceptance_required and row[1] == "ACCEPTED" and row[2] == 1)
-                    or (not acceptance_required and row[1] in {"VERIFIED", "ACCEPTED"} and row[2] in {0, 1})
+                    # When acceptance is not a contractual prerequisite, the
+                    # current input status need not be ACCEPTED. Verification,
+                    # work-log, rule-link and recognition facts are checked
+                    # independently below.
+                    or (not acceptance_required and row[2] in {0, 1})
                 )
             )
             if (row is None or row[0] != executor_id or not acceptance_satisfied
