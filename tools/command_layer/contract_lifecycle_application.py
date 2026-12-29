@@ -398,6 +398,20 @@ class ConfigureRepaymentPolicy:
         principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion principal must be positive")
+        # Reject an unsupported currency change before terms are confirmed. A
+        # late rejection at publication leaves an immutable, consented draft
+        # that cannot be corrected or superseded cleanly.
+        if version[0] == "ACTIVE":
+            prior_version_id = repositories.agreements.get_latest_published_version_id(agreement_id)
+            prior_policy = (
+                repositories.agreements.get_repayment_policy(prior_version_id)
+                if prior_version_id is not None else None
+            )
+            if prior_policy is not None and prior_policy[0] != currency:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "repayment currency cannot change while prior-version work or obligations may remain outstanding",
+                )
         if repositories.onboarding.get_case_for_version(
             context.project_id, agreement_id, version_id, "AWAITING_ACCEPTANCE",
         ) is not None:
@@ -463,6 +477,13 @@ class CreateContractWorkItem:
         rules = repositories.agreements.list_contribution_rules(version_id)
         if not rules:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem cannot be created until the published AgreementVersion contains at least one ContributionType accounting rule")
+        if repositories.agreements.get_repayment_policy(version_id) is not None and any(
+            not bool(rule[4]) for rule in rules
+        ):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "paid WorkItems require acceptance_required on every applicable Agreement rule so completed work can support a CompensationObligation",
+            )
         if any(bool(rule[6]) for rule in rules):
             raise CommandError(
                 "DOMAIN_INVARIANT",
@@ -1208,6 +1229,11 @@ class SubmitOnboardingVersion:
         version = _agreement_version(context.repositories, context.project_id, case[2], version_id)
         if version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a draft AgreementVersion can be submitted")
+        if not context.repositories.agreements.has_repayment_policy(version_id):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "AgreementVersion cannot be submitted until repayment currency and principal are configured",
+            )
         context.repositories.onboarding.submit_case_version(
             context.project_id, case_id, version_id, self.clock(),
         )
