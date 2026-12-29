@@ -37,8 +37,8 @@ def rule(c, ref, index, *, acceptance_required=True, shared_allocation=False):
         full_allocation_required=False, rule_parameters={}))
 
 
-def terms(c, ref, amount):
-    c.founder(api.REPAYMENT_POLICY_CONFIGURE, dict(**ref, currency='TST', principal=amount))
+def terms(c, ref, amount, currency='TST'):
+    c.founder(api.REPAYMENT_POLICY_CONFIGURE, dict(**ref, currency=currency, principal=amount))
 
 
 def confirm(c, ref):
@@ -137,6 +137,30 @@ class LifecycleChecks(unittest.TestCase):
         with self.assertRaises(CommandError) as unsupported:
             rule(c, ref, 42, shared_allocation=True)
         self.assertEqual(unsupported.exception.code, 'DOMAIN_INVARIANT')
+
+    def test_c7_currency_change_is_rejected_for_active_agreement_amendment(self):
+        c = self.fixture(Pilot)
+        start(c)
+        original = draft(c, c.version, '1200.00')
+        rule(c, original, 42)
+        terms(c, original, '1200.00')
+        confirm(c, original)
+        c.founder(api.AGREEMENT_PUBLISH, original)
+        accept_task(c, original)
+        c.founder(api.WORK_ITEM_COMPLETE, dict(agreement_id=c.agreement, work_item_id=c.work_item))
+        obligation(c, original, '100.00')
+
+        amendment_id = uid(51)
+        amendment = draft(c, amendment_id, '1200.00')
+        rule(c, amendment, 43)
+        terms(c, amendment, '1200.00', currency='USD')
+        confirm(c, amendment)
+        with self.assertRaises(CommandError) as rejected:
+            c.founder(api.AGREEMENT_PUBLISH, amendment)
+        self.assertEqual(rejected.exception.code, 'DOMAIN_INVARIANT')
+        self.assertEqual(c.db.execute(
+            'SELECT status FROM agreement_versions WHERE agreement_version_id=?', (amendment_id,),
+        ).fetchone()[0], 'DRAFT')
 
     def test_pilot_terms_fixed_before_both_confirmations(self):
         c = self.fixture(Pilot)
