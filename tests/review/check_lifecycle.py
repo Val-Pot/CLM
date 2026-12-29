@@ -226,6 +226,26 @@ class LifecycleChecks(unittest.TestCase):
                 'shared_result_allocation_line_id': replacement_line_id,
             }],
         })
+        blocked_id, blocked_line_id = uid(425), uid(426)
+        c.founder(api.ALLOCATION_CREATE, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'allocation_id': blocked_id, 'agreement_contribution_rule_id': uid(42),
+            'total_value': '80.00', 'unit_or_currency': 'TST',
+            'reason': 'Attempt to replace an allocation already consumed by recognition',
+            'supersedes_allocation_id': replacement_id,
+        })
+        c.founder(api.ALLOCATION_LINE_ADD, {
+            'agreement_id': c.agreement, 'allocation_id': blocked_id,
+            'allocation_line_id': blocked_line_id, 'project_participant_id': c.executor_pp,
+            'contribution_input_id': c.inputs[0], 'contribution_input_value_id': value_id,
+            'allocated_value': '80.00', 'unit_or_currency': 'TST',
+            'rationale': 'Must not replace a recognized allocation',
+        })
+        with self.assertRaises(CommandError):
+            c.founder(api.ALLOCATION_CONFIRM, {'agreement_id': c.agreement, 'allocation_id': blocked_id})
+        c.db.execute("DELETE FROM shared_result_allocation_lines WHERE shared_result_allocation_id=?", (blocked_id,))
+        c.db.execute("DELETE FROM shared_result_allocations WHERE shared_result_allocation_id=?", (blocked_id,))
+        c.db.commit()
         c.founder(api.WORK_ITEM_COMPLETE, {'agreement_id': c.agreement, 'work_item_id': c.work_item})
         with self.assertRaises(CommandError) as undisposed:
             c.founder(api.AGREEMENT_CLOSE, {'agreement_id': c.agreement})
