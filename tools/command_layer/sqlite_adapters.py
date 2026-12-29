@@ -131,7 +131,11 @@ class SQLiteReadOnlySession:
         if not path.is_file():
             raise CommandError("NOT_FOUND", "read database does not exist")
         uri = f"file:{quote(str(path))}?mode=ro"
-        return cls(sqlite3.connect(uri, uri=True))
+        connection = sqlite3.connect(uri, uri=True)
+        # Pin one SQLite read snapshot for the complete query operation. Without
+        # this, successive SELECTs in a read model can observe different commits.
+        connection.execute("BEGIN")
+        return cls(connection)
 
     @property
     def active(self) -> bool:
