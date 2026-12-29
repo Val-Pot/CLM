@@ -279,9 +279,9 @@
         "decision": "FOUNDER-ACL-APPROVAL-2026-12-21"
       }
     ],
-    "pending_mapping_count": 145,
+    "pending_mapping_count": 144,
     "candidate_base_seed_mapping_count": 34,
-    "candidate_explicit_mapping_count": 111
+    "candidate_explicit_mapping_count": 110
   },
   "role_codes": {
     "workspace_roles": [
@@ -1300,16 +1300,6 @@
           "approval_status": "candidate"
         },
         "PROJECT_MANAGER": {
-          "grant_type": "EXPLICIT",
-          "approval_status": "candidate"
-        }
-      }
-    },
-    {
-      "code": "shared_result_allocation.manage",
-      "scope": "PROJECT",
-      "role_grants": {
-        "FOUNDER": {
           "grant_type": "EXPLICIT",
           "approval_status": "candidate"
         }
