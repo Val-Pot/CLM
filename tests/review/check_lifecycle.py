@@ -145,13 +145,20 @@ class LifecycleChecks(unittest.TestCase):
             1,
         )
 
-    def test_c6_shared_allocation_is_rejected_before_it_enters_a_contract(self):
+    def test_c6_shared_allocation_rule_can_be_pinned_in_a_draft(self):
         c = self.fixture(Pilot)
         start(c)
         ref = draft(c, c.version, '1200.00')
-        with self.assertRaises(CommandError) as unsupported:
-            rule(c, ref, 42, shared_allocation=True)
-        self.assertEqual(unsupported.exception.code, 'DOMAIN_INVARIANT')
+        c.db.execute(
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('DELIVERABLE','QUANTITY',0,'Deliverable unit')"
+        )
+        c.db.commit()
+        rule(c, ref, 42, shared_allocation=True)
+        row = c.db.execute(
+            "SELECT shared_result_allocation_required,allocation_unit_or_currency,allocation_value_role FROM agreement_contribution_rules WHERE agreement_contribution_rule_id=?",
+            (uid(42),),
+        ).fetchone()
+        self.assertEqual(row, (1, 'DELIVERABLE', 'QUANTITY'))
 
     def test_c6b_shared_result_allocation_runs_through_recognition_and_obligation(self):
         c = self.fixture(Pilot)
