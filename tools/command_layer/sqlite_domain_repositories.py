@@ -1823,9 +1823,25 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                        WHERE reviewer.project_participant_id IS NULL
                           OR reviewer.project_id<>ci.project_id
                           OR reviewer.user_id<>review_actor.user_id)
+                      (SELECT MIN(source_rule.acceptance_required)
+                         FROM agreement_contribution_rules source_rule
+                        WHERE source_rule.agreement_version_id=?
+                          AND source_rule.contribution_type_id=ci.contribution_type_id
+                          AND source_rule.agreement_contribution_rule_id=COALESCE(
+                            ci.agreement_contribution_rule_id,
+                            (SELECT ra.agreement_contribution_rule_id
+                               FROM contribution_input_rule_assignments ra
+                              WHERE ra.project_id=ci.project_id
+                                AND ra.contribution_input_id=ci.contribution_input_id
+                                AND NOT EXISTS (
+                                  SELECT 1 FROM contribution_input_rule_assignments nx
+                                   WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
+                                )
+                              ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
+                          ))
                FROM contribution_inputs ci
                WHERE ci.project_id=? AND ci.contribution_input_id=?""",
-            (agreement_version_id, agreement_version_id, project_id, input_id),
+            (agreement_version_id, agreement_version_id, agreement_version_id, project_id, input_id),
         )
 
     def count_open_work_items(self, project_id: bytes, agreement_id: bytes) -> int:
