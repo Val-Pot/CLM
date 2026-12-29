@@ -1737,7 +1737,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                VALUES(?,?,?,?,?,?,?,?,'DRAFT',?,?,NULL,?,?)""",
             (record["id"], record["project_id"], record["work_item_id"],
              record["agreement_version_id"], record["agreement_contribution_rule_id"],
-             record["allocation_version_no"], record["total_value"], record["unit_or_currency"],
+             record["allocation_version_no"], str(record["total_value"]), record["unit_or_currency"],
              record["created_by_user_id"], record["created_at"], record["reason"],
              record.get("supersedes_allocation_id")),
         )
@@ -1751,7 +1751,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                VALUES(?,?,?,?,?,?,?,?,?)""",
             (record["id"], record["project_id"], record["allocation_id"],
              record["project_participant_id"], record["contribution_input_id"],
-             record["contribution_input_value_id"], record["allocated_value"],
+             record["contribution_input_value_id"], str(record["allocated_value"]),
              record["unit_or_currency"], record["rationale"]),
         )
 
