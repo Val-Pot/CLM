@@ -1777,7 +1777,9 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
     
     def withdraw_shared_result_allocation(self, project_id: bytes, allocation_id: bytes) -> int:
         return self._write(
-            """UPDATE shared_result_allocations SET status='WITHDRAWN'
+            """UPDATE shared_result_allocations
+                  SET status='WITHDRAWN',
+                      supersedes_allocation_id=CASE WHEN status='DRAFT' THEN NULL ELSE supersedes_allocation_id END
                 WHERE project_id=? AND shared_result_allocation_id=?
                   AND status IN ('DRAFT','CONFIRMED')""",
             (project_id, allocation_id),
