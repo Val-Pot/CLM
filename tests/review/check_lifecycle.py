@@ -403,7 +403,8 @@ class LifecycleChecks(unittest.TestCase):
         ).fetchone(), (2, None, 'DRAFT'))
 
     def test_c6b_shared_allocation_derives_separate_obligations_per_executor(self):
-        c = self.fixture(Pilot)
+        c = self.fixture(Core)
+        c.grants[c.executor_two_user].update({api.WORK_LOG_RECORD})
         start(c)
         c.founder("agreement.party.add", {
             "agreement_id": c.agreement, "agreement_party_id": uid(440),
