@@ -135,6 +135,14 @@ class LifecycleChecks(unittest.TestCase):
         c.founder(api.WORK_ITEM_COMPLETE, dict(agreement_id=c.agreement, work_item_id=c.work_item))
         status = c.db.execute('SELECT status FROM work_items WHERE work_item_id=?', (c.work_item,)).fetchone()[0]
         self.assertEqual(status, 'COMPLETED')
+        # A rule that explicitly disables acceptance must not require a
+        # nonexistent ACCEPTED record before the recognized work can become
+        # an economic obligation.
+        obligation(c, ref, '1.00')
+        self.assertEqual(
+            c.db.execute('SELECT COUNT(*) FROM compensation_obligations').fetchone()[0],
+            1,
+        )
 
     def test_c6_shared_allocation_is_rejected_before_it_enters_a_contract(self):
         c = self.fixture(Pilot)
