@@ -394,6 +394,16 @@
           "approval_status": "candidate"
         }
       }
+    },
+    {
+      "code": "shared_result_allocation.manage",
+      "scope": "PROJECT",
+      "role_grants": {
+        "FOUNDER": {
+          "grant_type": "EXPLICIT",
+          "approval_status": "candidate"
+        }
+      }
     }
   ],
   "object_scoped_delegation_permissions": {
