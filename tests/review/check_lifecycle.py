@@ -198,6 +198,21 @@ class LifecycleChecks(unittest.TestCase):
             'rationale': 'Executor contribution share',
         })
         c.founder(api.ALLOCATION_CONFIRM, {'agreement_id': c.agreement, 'allocation_id': allocation_id})
+        abandoned_id = uid(427)
+        c.founder(api.ALLOCATION_CREATE, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'allocation_id': abandoned_id, 'agreement_contribution_rule_id': uid(42),
+            'total_value': '80.00', 'unit_or_currency': 'TST',
+            'reason': 'Abandoned draft replacement',
+            'supersedes_allocation_id': allocation_id,
+        })
+        c.founder(api.ALLOCATION_WITHDRAW, {
+            'agreement_id': c.agreement, 'allocation_id': abandoned_id,
+        })
+        self.assertEqual(c.db.execute(
+            'SELECT status,supersedes_allocation_id FROM shared_result_allocations WHERE shared_result_allocation_id=?',
+            (abandoned_id,),
+        ).fetchone(), ('WITHDRAWN', None))
         replacement_id, replacement_line_id = uid(423), uid(424)
         c.founder(api.ALLOCATION_CREATE, {
             'agreement_id': c.agreement, 'work_item_id': c.work_item,
