@@ -230,6 +230,18 @@ class PublishAgreementVersion:
             raise CommandError("FORBIDDEN", "only the Founder party may publish an AgreementVersion")
         if not repositories.agreements.has_repayment_policy(version_id):
             raise CommandError("DOMAIN_INVARIANT", "published contract requires an immutable repayment policy")
+        if version[0] == "ACTIVE":
+            prior_version_id = repositories.agreements.get_latest_published_version_id(agreement_id)
+            prior_policy = (
+                repositories.agreements.get_repayment_policy(prior_version_id)
+                if prior_version_id is not None else None
+            )
+            next_policy = repositories.agreements.get_repayment_policy(version_id)
+            if prior_policy is not None and next_policy is not None and prior_policy[0] != next_policy[0]:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "repayment currency changes are unsupported while prior-version work and obligations may remain outstanding",
+                )
         latest = repositories.agreements.get_latest_version_summary(context.project_id, agreement_id)
         if latest is None or latest[3] != version_id:
             raise CommandError("DOMAIN_INVARIANT", "an older AgreementVersion draft cannot be published after a newer version exists")
