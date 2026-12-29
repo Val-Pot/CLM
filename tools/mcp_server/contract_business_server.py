@@ -406,6 +406,7 @@ class AgreementSummaryDTO(BaseModel):
     agreement_type: str = Field(min_length=1, max_length=64)
     status: str = Field(min_length=1, max_length=32)
     current_version_id: str | None = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    snapshot_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     version_no: int | None = Field(ge=1)
     version_status: str | None = Field(max_length=32)
     valid_from: str | None = Field(max_length=10)
