@@ -180,6 +180,7 @@ class OnboardingCaseReasonInput(StrictInput):
 class AgreementConfirmInput(StrictInput):
     agreement_id: Uuid7
     agreement_version_id: Uuid7
+    snapshot_hash: Annotated[str, Field(pattern=r"^[a-fA-F0-9]{64}$")]
 
 
 class RepaymentPolicyInput(AgreementConfirmInput):
