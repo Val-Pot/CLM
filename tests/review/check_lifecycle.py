@@ -27,9 +27,9 @@ def draft(c, version, principal):
     return ref
 
 
-def rule(c, ref, index, *, acceptance_required=True, shared_allocation=False):
+def rule(c, ref, index, *, acceptance_required=True, shared_allocation=False, contribution_type_id=None):
     c.founder(api.AGREEMENT_RULE_CREATE, dict(**ref, agreement_contribution_rule_id=uid(index),
-        contribution_type_id=c.contribution_type, method_version_id=None, measurement_required=False,
+        contribution_type_id=contribution_type_id or c.contribution_type, method_version_id=None, measurement_required=False,
         acceptance_required=acceptance_required, valuation_required=False,
         shared_result_allocation_required=shared_allocation,
         allocation_unit_or_currency='DELIVERABLE' if shared_allocation else None,
@@ -105,7 +105,13 @@ class LifecycleChecks(unittest.TestCase):
             QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
             ActorContext(c.executor_user),
         ).data["snapshot_hash"]
-        rule(c, ref, 43)
+        other_type = uid(44)
+        c.db.execute(
+            "INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,'ACTIVE')",
+            (other_type, 'OTHER_WORK', 'Other work'),
+        )
+        c.db.commit()
+        rule(c, ref, 43, contribution_type_id=other_type)
         with self.assertRaises(CommandError) as stale:
             c.executor(api.AGREEMENT_CONFIRM, dict(ref, snapshot_hash=old))
         self.assertEqual(stale.exception.code, 'STATE_CONFLICT')
