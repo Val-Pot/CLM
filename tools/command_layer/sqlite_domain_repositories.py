@@ -1690,6 +1690,80 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
 
 
 class SQLiteWorkRepository(_WriteBase, WorkRepository):
+    def get_shared_result_allocation(self, project_id: bytes, allocation_id: bytes) -> Any:
+        return self._one(
+            """SELECT shared_result_allocation_id,work_item_id,agreement_version_id,
+                      agreement_contribution_rule_id,allocation_version_no,total_value,
+                      unit_or_currency,status,created_by_user_id,created_at,confirmed_at,
+                      reason,supersedes_allocation_id
+                 FROM shared_result_allocations
+                WHERE project_id=? AND shared_result_allocation_id=?""",
+            (project_id, allocation_id),
+        )
+
+    def get_latest_shared_result_allocation(self, project_id: bytes, work_item_id: bytes) -> Any:
+        return self._one(
+            """SELECT shared_result_allocation_id,allocation_version_no,status
+                 FROM shared_result_allocations
+                WHERE project_id=? AND work_item_id=?
+                ORDER BY allocation_version_no DESC LIMIT 1""",
+            (project_id, work_item_id),
+        )
+
+    def create_shared_result_allocation(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO shared_result_allocations
+               (shared_result_allocation_id,project_id,work_item_id,agreement_version_id,
+                agreement_contribution_rule_id,allocation_version_no,total_value,unit_or_currency,
+                status,created_by_user_id,created_at,confirmed_at,reason,supersedes_allocation_id)
+               VALUES(?,?,?,?,?,?,?,?,'DRAFT',?,?,NULL,?,?)""",
+            (record["id"], record["project_id"], record["work_item_id"],
+             record["agreement_version_id"], record["agreement_contribution_rule_id"],
+             record["allocation_version_no"], record["total_value"], record["unit_or_currency"],
+             record["created_by_user_id"], record["created_at"], record["reason"],
+             record.get("supersedes_allocation_id")),
+        )
+
+    def add_shared_result_allocation_line(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO shared_result_allocation_lines
+               (shared_result_allocation_line_id,project_id,shared_result_allocation_id,
+                project_participant_id,contribution_input_id,contribution_input_value_id,
+                allocated_value,unit_or_currency,rationale)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (record["id"], record["project_id"], record["allocation_id"],
+             record["project_participant_id"], record["contribution_input_id"],
+             record["contribution_input_value_id"], record["allocated_value"],
+             record["unit_or_currency"], record["rationale"]),
+        )
+
+    def list_shared_result_allocation_lines(self, project_id: bytes, allocation_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT shared_result_allocation_line_id,project_participant_id,
+                      contribution_input_id,contribution_input_value_id,allocated_value,
+                      unit_or_currency,rationale
+                 FROM shared_result_allocation_lines
+                WHERE project_id=? AND shared_result_allocation_id=?
+                ORDER BY shared_result_allocation_line_id""",
+            (project_id, allocation_id),
+        ))
+
+    def confirm_shared_result_allocation(self, project_id: bytes, allocation_id: bytes, confirmed_at: str) -> int:
+        return self._write(
+            """UPDATE shared_result_allocations
+                  SET status='CONFIRMED',confirmed_at=?
+                WHERE project_id=? AND shared_result_allocation_id=? AND status='DRAFT'""",
+            (confirmed_at, project_id, allocation_id),
+        ).rowcount
+
+    def supersede_shared_result_allocation(self, project_id: bytes, allocation_id: bytes) -> int:
+        return self._write(
+            """UPDATE shared_result_allocations
+                  SET status='SUPERSEDED'
+                WHERE project_id=? AND shared_result_allocation_id=? AND status='CONFIRMED'""",
+            (project_id, allocation_id),
+        ).rowcount
+
     def get_work_item_for_agreement(self, project_id: bytes, work_item_id: bytes, agreement_id: bytes) -> Any:
         """Return existing work under its originating published or superseded version."""
         return self._one(
