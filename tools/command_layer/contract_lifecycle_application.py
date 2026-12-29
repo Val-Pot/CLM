@@ -302,6 +302,10 @@ class CreateAgreementContributionRule:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "contribution rules can only be added to a current draft AgreementVersion")
+        if repositories.onboarding.get_case_for_version(
+            context.project_id, agreement_id, version_id, "AWAITING_ACCEPTANCE",
+        ) is not None:
+            raise CommandError("DOMAIN_INVARIANT", "contribution rules are frozen after the AgreementVersion is submitted for acceptance")
         if repositories.agreements.list_version_confirmations(version_id):
             raise CommandError("DOMAIN_INVARIANT", "contribution rules are immutable after the first party confirms the AgreementVersion")
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
@@ -369,6 +373,10 @@ class ConfigureRepaymentPolicy:
         principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion principal must be positive")
+        if repositories.onboarding.get_case_for_version(
+            context.project_id, agreement_id, version_id, "AWAITING_ACCEPTANCE",
+        ) is not None:
+            raise CommandError("DOMAIN_INVARIANT", "repayment economics are frozen after the AgreementVersion is submitted for acceptance")
         if repositories.agreements.list_version_confirmations(version_id):
             raise CommandError("DOMAIN_INVARIANT", "repayment currency and principal are immutable after the first party confirms the AgreementVersion")
         repositories.agreements.create_repayment_policy({
