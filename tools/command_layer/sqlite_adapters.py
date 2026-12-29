@@ -131,7 +131,13 @@ class SQLiteReadOnlySession:
         if not path.is_file():
             raise CommandError("NOT_FOUND", "read database does not exist")
         uri = f"file:{quote(str(path))}?mode=ro"
-        return cls(sqlite3.connect(uri, uri=True))
+        connection = sqlite3.connect(uri, uri=True)
+        # A read session may assemble one logical summary from several SELECTs.
+        # Start a deferred transaction before installing the read-only authorizer;
+        # after its first SELECT, SQLite pins a consistent WAL snapshot for all
+        # subsequent reads in this session.
+        connection.execute("BEGIN")
+        return cls(connection)
 
     @property
     def active(self) -> bool:
