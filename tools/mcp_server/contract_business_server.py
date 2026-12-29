@@ -785,7 +785,7 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
         return invoke(AGREEMENT_CONFIRM, project_id, payload, ctx)
 
     @register_tool(name="clm.agreement.publish_version", description="Publish a fully confirmed AgreementVersion; Founder party only.")
-    def agreement_publish(project_id: Uuid7, payload: AgreementConfirmInput, ctx: Context) -> MutationResult:
+    def agreement_publish(project_id: Uuid7, payload: AgreementVersionInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_PUBLISH, project_id, payload, ctx)
 
     @register_tool(name="clm.contract.configure_repayment_policy", description="Set the immutable compensation principal and currency for a draft AgreementVersion; Agreement Founder party only.")
