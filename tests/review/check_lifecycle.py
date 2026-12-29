@@ -304,7 +304,7 @@ class LifecycleChecks(unittest.TestCase):
             'CLOSED',
         )
 
-    def test_c6b_shared_allocation_rejects_wrong_participant_and_unconfirmed_obligation(self):
+    def test_c6b_shared_allocation_rejects_invalid_lines_and_full_allocation_gap(self):
         c = self.fixture(Pilot)
         start(c)
         ref = draft(c, c.version, '100.00')
