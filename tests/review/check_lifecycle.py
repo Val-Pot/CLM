@@ -475,7 +475,7 @@ class LifecycleChecks(unittest.TestCase):
                (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
                 raw_agreed_text,parameterized_agreed_text,raw_text_hash,parameterized_text_hash,
                 created_at,created_by_user_id,change_reason)
-               VALUES(?,?,2,'DRAFT','2026-12-20',NULL,?,?,?,?,?,'2026-12-20T00:00:00.000000Z',?,'legacy duplicate')""",
+               VALUES(?,?,2,'DRAFT','2026-12-20',NULL,?,?,?,?,'2026-12-20T00:00:00.000000Z',?,'legacy duplicate')""",
             (second_id, c.agreement, 'Legacy latest draft', 'Principal=1200.00 TST',
              b'\\0' * 32, b'\\1' * 32, c.founder_user),
         )
