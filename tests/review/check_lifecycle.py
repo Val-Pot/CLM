@@ -410,6 +410,7 @@ class LifecycleChecks(unittest.TestCase):
             "agreement_id": c.agreement, "agreement_party_id": uid(440),
             "project_participant_id": c.executor_two_pp, "party_role": "EXECUTOR",
         })
+        c.grants[c.executor_two_user].add(api.AGREEMENT_CONFIRM)
         ref = draft(c, c.version, '100.00')
         c.db.execute(
             "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
@@ -418,6 +419,13 @@ class LifecycleChecks(unittest.TestCase):
              allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
         terms(c, ref, '100.00')
         confirm(c, ref)
+        summary = c.app.query_endpoint.handle(
+            QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
+            ActorContext(c.founder_user),
+        )
+        c.call_as(c.executor_two_user, api.AGREEMENT_CONFIRM, {
+            **ref, "snapshot_hash": summary.data["snapshot_hash"],
+        })
         c.founder(api.AGREEMENT_PUBLISH, ref)
         second_input = uid(441)
         c.db.execute(
