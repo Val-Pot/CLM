@@ -1,0 +1,38 @@
+# Consolidated review closure matrix — CLM
+
+Date: 2026-12-29
+
+Scope: findings from the four review reports dated 2026-12-28/29. This file is a closure ledger, not a claim that the findings are fixed. A finding is closed only when its acceptance scenario is present, passes on the current branch, and any relevant upgrade path is covered.
+
+## Status vocabulary
+
+- OPEN — a reproduced defect or an explicit unresolved acceptance case remains.
+- PARTIAL — one or more variants pass, but the finding's full acceptance criteria do not.
+- VERIFY — reports show a fix, but current-branch evidence or upgrade coverage is missing.
+- CLOSED — current-branch implementation and regression evidence cover the complete acceptance criteria.
+
+## CLM findings
+
+| ID | Finding / acceptance scope | Current status | Required closure evidence |
+|---|---|---|---|
+| C1-a | Structured contract terms (principal, currency, contribution rules) must be fixed before consent; no post-consent mutation may publish under old consent | VERIFY | Test amount/rules mutation before and between party confirmations; stale snapshot must reject; both parties reconfirm exact structured snapshot |
+| C1-b | Agreement summary fields and snapshot_hash must derive from one consistent SQLite read snapshot | OPEN | Deterministic two-connection WAL interleaving test; summary and hash from one read transaction/snapshot |
+| C2-a | Exact final-cent payment and reserve arithmetic | VERIFY | Exact last-cent settlement, overpayment by 0.01 rejection, reserve ordering and boundary/overflow tests |
+| C2-b | Existing SQLite databases receive corrected triggers safely and repeatably | VERIFY | Upgrade fixtures from pre-fix schema; rerun migration; verify trigger definitions and data preservation |
+| C3 | Agreement close must reject any open WorkItem, including agreements with zero contribution obligations; closed agreement rejects new work | VERIFY | Open task + zero obligations; empty agreement close; work registration after close rejected |
+| C4 | A second initial draft must not leave both versions unpublishable; existing legacy duplicate drafts must be recoverable | PARTIAL | New duplicate rejected; migration/recovery of legacy pair; first/selected draft remains publishable |
+| C5 | Stale draft cannot publish; stale draft must not block creation of next valid version | PARTIAL | Publish v2 then reject v1; create v3 despite stale v1; preserve audit history |
+| C6 | Rules can be prepared for an amendment and work can be registered under the amended version | VERIFY | Amendment rule creation; completeness check before confirmation/publication; work registration |
+| C6a | Paid work with acceptance_required=false must have a valid obligation/settlement path or be rejected before work starts | OPEN | Explicit policy decision plus tests for completion, recognition, obligation creation, and close |
+| C6b | Shared-result allocation must be represented and carried through acceptance, recognition, and obligation creation | OPEN | End-to-end allocation fixture; obligation reflects accepted allocation; close cannot bypass unpaid allocation |
+| C7 | Work started under an older version can complete all permitted lifecycle steps after amendment publication, or amendment is blocked until explicit disposition | PARTIAL | Matrix of amendment timing: before work, after log, after verification, after acceptance, after recognition; no stranded work |
+| C8 | Rejected amendment (e.g. currency change) must not strand a draft and prevent a subsequent valid amendment | OPEN | Reject/cancel amendment explicitly; preserve history; create and publish next valid version |
+| C9 | Onboarding submission must be rejected unless a complete, hashable economic snapshot exists | OPEN | Submit without repayment policy/rules rejected before status transition; valid complete snapshot reaches activation |
+
+## Execution constraints
+
+- SQLite remains the active test engine for this work.
+- Do not create MySQL DDL/migrations or run MySQL tests.
+- Do not merge to main.
+- Group fixes into a complete functional block and keep the full regression matrix in this repository.
+- No finding is closed solely because a CI workflow is green or a similarly named test passes.
