@@ -1804,7 +1804,11 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                                    SELECT 1 FROM contribution_input_rule_assignments nx
                                     WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
                                  )
-                               ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
+                               ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1),
+                             (SELECT fallback_rule.agreement_contribution_rule_id
+                                FROM agreement_contribution_rules fallback_rule
+                               WHERE fallback_rule.agreement_version_id=?
+                                 AND fallback_rule.contribution_type_id=ci.contribution_type_id)
                            )),
                       (SELECT COUNT(*) FROM (
                          SELECT v.verified_by_participant_id AS participant_id,
@@ -1837,11 +1841,16 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                                   SELECT 1 FROM contribution_input_rule_assignments nx
                                    WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
                                 )
-                              ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
+                              ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1),
+                             (SELECT fallback_rule.agreement_contribution_rule_id
+                                FROM agreement_contribution_rules fallback_rule
+                               WHERE fallback_rule.agreement_version_id=?
+                                 AND fallback_rule.contribution_type_id=ci.contribution_type_id)
                           ))
                FROM contribution_inputs ci
                WHERE ci.project_id=? AND ci.contribution_input_id=?""",
-            (agreement_version_id, agreement_version_id, agreement_version_id, project_id, input_id),
+            (agreement_version_id, agreement_version_id, agreement_version_id,
+             agreement_version_id, agreement_version_id, project_id, input_id),
         )
 
     def count_open_work_items(self, project_id: bytes, agreement_id: bytes) -> int:
