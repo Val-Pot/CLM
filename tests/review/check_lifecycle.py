@@ -318,6 +318,14 @@ class LifecycleChecks(unittest.TestCase):
                 'allocated_value': '101.00', 'unit_or_currency': 'TST',
                 'rationale': 'Over the source value',
             })
+        with self.assertRaises(CommandError):
+            c.founder(api.ALLOCATION_LINE_ADD, {
+                'agreement_id': c.agreement, 'allocation_id': allocation_id,
+                'allocation_line_id': uid(435), 'project_participant_id': c.executor_pp,
+                'contribution_input_id': c.inputs[0], 'contribution_input_value_id': value_id,
+                'allocated_value': '80.00', 'unit_or_currency': 'EUR',
+                'rationale': 'Wrong allocation dimension',
+            })
         self.assertEqual(c.db.execute(
             'SELECT COUNT(*) FROM shared_result_allocation_lines WHERE shared_result_allocation_id=?',
             (allocation_id,),
