@@ -327,6 +327,14 @@ class LifecycleChecks(unittest.TestCase):
         create_task(c, ref)
         log_task(c)
         allocation_id = uid(431)
+        with self.assertRaises(CommandError):
+            c.founder(api.ALLOCATION_CREATE, {
+                'agreement_id': c.agreement, 'work_item_id': c.work_item,
+                'allocation_id': uid(437), 'agreement_contribution_rule_id': uid(999),
+                'total_value': '100.00', 'unit_or_currency': 'TST',
+                'reason': 'Rule outside the WorkItem version',
+                'supersedes_allocation_id': None,
+            })
         c.founder(api.ALLOCATION_CREATE, {
             'agreement_id': c.agreement, 'work_item_id': c.work_item,
             'allocation_id': allocation_id, 'agreement_contribution_rule_id': uid(42),
