@@ -136,6 +136,21 @@ class LifecycleChecks(unittest.TestCase):
         status = c.db.execute('SELECT status FROM work_items WHERE work_item_id=?', (c.work_item,)).fetchone()[0]
         self.assertEqual(status, 'COMPLETED')
 
+        # Optional acceptance does not mean unpaid work: once verified and
+        # recognized, the completed deliverable must still support an
+        # obligation and the normal repayment/closure lifecycle.
+        obligation(c, ref, '1.00')
+        pay(c, 1, '2.00')
+        c.founder(api.AGREEMENT_CLOSE, dict(agreement_id=c.agreement))
+        paid = c.db.execute(
+            'SELECT principal,paid FROM compensation_obligations WHERE obligation_id=?',
+            (c.obligation,),
+        ).fetchall()
+        agreement_status = c.db.execute(
+            'SELECT status FROM agreements WHERE agreement_id=?', (c.agreement,),
+        ).fetchone()[0]
+        self.assertEqual((agreement_status, paid), ('CLOSED', [('1.00', '1.00')]))
+
     def test_c6_shared_allocation_is_rejected_before_it_enters_a_contract(self):
         c = self.fixture(Pilot)
         start(c)
