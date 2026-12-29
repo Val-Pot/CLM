@@ -43,8 +43,8 @@ def terms(c, ref, amount, currency='TST'):
 
 def confirm(c, ref):
     summary = c.app.query_endpoint.handle(
-        api.QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
-        api.ActorContext(c.founder_user),
+        QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
+        ActorContext(c.founder_user),
     )
     accepted = dict(ref, snapshot_hash=summary.data["snapshot_hash"])
     c.founder(api.AGREEMENT_CONFIRM, accepted)
