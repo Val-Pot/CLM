@@ -480,17 +480,15 @@ class LifecycleChecks(unittest.TestCase):
                     'agreement_id': c.agreement, 'contribution_input_id': input_id,
                     'comment': 'Verified and accepted',
                 })
-        c.founder(api.WORK_RECOGNIZE, {
-            'agreement_id': c.agreement,
-            'sources': [
-                {'contribution_input_id': c.inputs[0], 'contribution_input_value_id': first_value,
-                 'allocated_value': '60.00', 'unit': 'TST', 'source_role': 'CONTRACTUAL_VALUE',
-                 'shared_result_allocation_line_id': first_line},
-                {'contribution_input_id': second_input, 'contribution_input_value_id': second_value,
-                 'allocated_value': '40.00', 'unit': 'TST', 'source_role': 'CONTRACTUAL_VALUE',
-                 'shared_result_allocation_line_id': second_line},
-            ],
-        })
+        for source in (
+            {'contribution_input_id': c.inputs[0], 'contribution_input_value_id': first_value,
+             'allocated_value': '60.00', 'unit': 'TST', 'source_role': 'CONTRACTUAL_VALUE',
+             'shared_result_allocation_line_id': first_line},
+            {'contribution_input_id': second_input, 'contribution_input_value_id': second_value,
+             'allocated_value': '40.00', 'unit': 'TST', 'source_role': 'CONTRACTUAL_VALUE',
+             'shared_result_allocation_line_id': second_line},
+        ):
+            c.founder(api.WORK_RECOGNIZE, {'agreement_id': c.agreement, 'sources': [source]})
         c.founder(api.WORK_ITEM_COMPLETE, {'agreement_id': c.agreement, 'work_item_id': c.work_item})
         with self.assertRaises(CommandError):
             c.founder(api.OBLIGATION_CREATE, {
