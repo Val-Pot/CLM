@@ -410,6 +410,83 @@ class LifecycleChecks(unittest.TestCase):
             (next_id,),
         ).fetchone(), (2, None, 'DRAFT'))
 
+    def test_c6b_allocation_rejects_input_pinned_to_another_agreement_version(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '100.00')
+        c.db.execute(
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
+        )
+        c.db.commit()
+        rule(c, ref, 452, shared_allocation=True, allocation_unit='TST',
+             allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
+        terms(c, ref, '100.00')
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+        create_task(c, ref)
+        log_task(c)
+
+        # Create a distinct AgreementVersion and a valid rule in that version.
+        # The test fixture then seeds an input governed by that other rule and
+        # links its WorkLog to the original WorkItem to exercise the allocation
+        # command's exact-version provenance guard directly.
+        foreign_version_id, foreign_rule_id = uid(453), uid(454)
+        foreign_ref = draft(c, foreign_version_id, '100.00')
+        rule(c, foreign_ref, 455, shared_allocation=True, allocation_unit='TST',
+             allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
+        terms(c, foreign_ref, '100.00')
+
+        allocation_id = uid(456)
+        c.founder(api.ALLOCATION_CREATE, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'allocation_id': allocation_id, 'agreement_contribution_rule_id': uid(452),
+            'total_value': '100.00', 'unit_or_currency': 'TST',
+            'reason': 'Allocation pinned to the first AgreementVersion',
+            'supersedes_allocation_id': None,
+        })
+        foreign_input_id, foreign_value_id = uid(457), uid(458)
+        c.db.execute(
+            """INSERT INTO contribution_inputs
+               (contribution_input_id,project_id,project_participant_id,agreement_contribution_rule_id,
+                contribution_type_id,input_kind,description,occurred_at,submitted_at,
+                submitted_by_user_id,status,parameters_json)
+               VALUES(?,?,?,?,?,'WORK_RESULT','Input governed by another AgreementVersion',NULL,?,?,'SUBMITTED','{}')""",
+            (foreign_input_id, c.project, c.executor_pp, uid(455), c.contribution_type,
+             NOW, c.executor_user),
+        )
+        c.db.execute(
+            """INSERT INTO work_logs
+               (work_log_id,project_id,work_item_id,project_participant_id,contribution_input_id,
+                created_by_user_id,started_at,ended_at,quantity,unit,description,created_at,status)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE')""",
+            (uid(459), c.project, c.work_item, c.executor_pp, foreign_input_id,
+             c.executor_user, NOW, NOW, '1.00', 'DELIVERABLE',
+             'Foreign-version provenance fixture', NOW),
+        )
+        c.db.execute(
+            """INSERT INTO contribution_input_values
+               (contribution_input_value_id,contribution_input_id,value,unit,currency_code,value_role)
+               VALUES(?,?,?,NULL,'TST','CONTRACTUAL_VALUE')""",
+            (foreign_value_id, foreign_input_id, '100.00'),
+        )
+        c.db.commit()
+
+        with self.assertRaises(CommandError) as rejected:
+            c.founder(api.ALLOCATION_LINE_ADD, {
+                'agreement_id': c.agreement, 'allocation_id': allocation_id,
+                'allocation_line_id': uid(460), 'project_participant_id': c.executor_pp,
+                'contribution_input_id': foreign_input_id,
+                'contribution_input_value_id': foreign_value_id,
+                'allocated_value': '100.00', 'unit_or_currency': 'TST',
+                'rationale': 'Must reject input governed by another AgreementVersion',
+            })
+        self.assertEqual(rejected.exception.code, 'DOMAIN_INVARIANT')
+        self.assertIn('pinned ContributionRule', rejected.exception.message)
+        self.assertEqual(c.db.execute(
+            'SELECT COUNT(*) FROM shared_result_allocation_lines WHERE shared_result_allocation_id=?',
+            (allocation_id,),
+        ).fetchone()[0], 0)
+
     def test_c6b_shared_allocation_derives_separate_obligations_per_executor(self):
         c = self.fixture(Core)
         c.grants[c.executor_two_user].update({api.WORK_LOG_RECORD})
