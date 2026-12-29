@@ -1685,10 +1685,18 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
 
     def get_work_item_completion_counts(self, project_id: bytes, work_item_id: bytes) -> Any:
         return self._one(
-            """SELECT COUNT(*),COALESCE(SUM(CASE WHEN ci.status<>'ACCEPTED' THEN 1 ELSE 0 END),0)
+            """SELECT COUNT(*),COALESCE(SUM(
+                    CASE
+                      WHEN acr.acceptance_required=1 AND ci.status<>'ACCEPTED' THEN 1
+                      WHEN acr.acceptance_required=0 AND ci.status NOT IN ('VERIFIED','ACCEPTED') THEN 1
+                      ELSE 0
+                    END
+               ),0)
                FROM work_logs wl JOIN contribution_inputs ci
                  ON ci.project_id=wl.project_id AND ci.contribution_input_id=wl.contribution_input_id
                  AND ci.project_participant_id=wl.project_participant_id
+               JOIN agreement_contribution_rules acr
+                 ON acr.agreement_contribution_rule_id=ci.agreement_contribution_rule_id
                WHERE wl.project_id=? AND wl.work_item_id=?""",
             (project_id, work_item_id),
         )
