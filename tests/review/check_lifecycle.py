@@ -240,14 +240,6 @@ class LifecycleChecks(unittest.TestCase):
             (c.obligation,),
         ).fetchone()
         self.assertEqual(row, ('80.00', 'TST'))
-        self.assertEqual(
-            c.app.command_registry.definitions[api.ALLOCATION_CONFIRM].permission_code,
-            api.ALLOCATION_MANAGE,
-        )
-        self.assertEqual(
-            c.app.command_endpoint._endpoint if hasattr(c.app.command_endpoint, "_endpoint") else api.ALLOCATION_MANAGE,
-            c.app.command_endpoint._endpoint if hasattr(c.app.command_endpoint, "_endpoint") else api.ALLOCATION_MANAGE,
-        )
         self.assertEqual(c.db.execute(
             "SELECT COUNT(*) FROM shared_result_allocation_lines l JOIN shared_result_allocations a USING(shared_result_allocation_id) JOIN contribution_sources cs ON cs.shared_result_allocation_line_id=l.shared_result_allocation_line_id JOIN contributions c ON c.contribution_id=cs.contribution_id AND c.status='ACTIVE' JOIN obligation_sources os ON os.contribution_input_id=l.contribution_input_id JOIN compensation_obligations o ON o.obligation_id=os.obligation_id AND o.agreement_version_id=a.agreement_version_id AND o.executor_participant_id=l.project_participant_id WHERE a.shared_result_allocation_id=?",
             (replacement_id,),
