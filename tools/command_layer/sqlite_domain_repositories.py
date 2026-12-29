@@ -3292,18 +3292,39 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
 
     
     def list_confirmed_allocation_facts_for_input(self, project_id: bytes, agreement_version_id: bytes, input_id: bytes) -> tuple[Any, ...]:
-        return tuple(self._all(
-            """SELECT l.project_participant_id,l.allocated_value,l.unit_or_currency,
-                      a.shared_result_allocation_id,a.status
+        rows = self._all(
+            """SELECT l.shared_result_allocation_line_id,l.project_participant_id,
+                      l.allocated_value,l.unit_or_currency,a.shared_result_allocation_id,
+                      a.status,cs.allocated_value,c.status
                  FROM shared_result_allocation_lines l
                  JOIN shared_result_allocations a
                    ON a.project_id=l.project_id
                   AND a.shared_result_allocation_id=l.shared_result_allocation_id
+                 LEFT JOIN contribution_sources cs
+                   ON cs.shared_result_allocation_line_id=l.shared_result_allocation_line_id
+                  AND cs.contribution_input_id=l.contribution_input_id
+                 LEFT JOIN contributions c
+                   ON c.contribution_id=cs.contribution_id AND c.status='ACTIVE'
                 WHERE l.project_id=? AND a.agreement_version_id=?
                   AND l.contribution_input_id=? AND a.status='CONFIRMED'
                 ORDER BY a.allocation_version_no,l.shared_result_allocation_line_id""",
             (project_id, agreement_version_id, input_id),
-        ))
+        )
+        by_line = {}
+        for row in rows:
+            state = by_line.setdefault(row[0], {
+                "participant_id": row[1], "line_amount": Decimal(row[2]),
+                "unit": row[3], "allocation_id": row[4], "status": row[5],
+                "recognized_amount": Decimal("0"),
+            })
+            if row[7] == "ACTIVE" and row[6] is not None:
+                state["recognized_amount"] += Decimal(row[6])
+        return tuple(
+            (state["participant_id"], str(state["recognized_amount"]), state["unit"],
+             state["allocation_id"], state["status"], str(state["line_amount"]))
+            for state in by_line.values()
+        )
+
 
     def list_contribution_source_inputs(self, contribution_id: bytes) -> tuple[Any,...]:
         return tuple(self._all("SELECT contribution_input_id FROM contribution_sources WHERE contribution_id=?",(contribution_id,)))
