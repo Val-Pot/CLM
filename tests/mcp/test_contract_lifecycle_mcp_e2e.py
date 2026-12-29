@@ -131,6 +131,14 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             )
 
             async def call(client, name, payload, *, query=False):
+                if name == "clm.agreement.confirm_version" and "snapshot_hash" not in payload:
+                    summary = await call(
+                        client,
+                        "clm.agreement.get_summary",
+                        {"agreement_id": payload["agreement_id"]},
+                        query=True,
+                    )
+                    payload = {**payload, "snapshot_hash": summary["data"]["snapshot_hash"]}
                 args = {"project_id": project, "filters" if query else "payload": payload}
                 result = await client.call_tool(name, args)
                 self.assertFalse(result.is_error, f"{name}: {result.content}")
