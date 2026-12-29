@@ -427,5 +427,69 @@ class LifecycleChecks(unittest.TestCase):
         self.assertEqual(c.db.execute('SELECT COUNT(*) FROM compensation_obligations').fetchone()[0], 1)
 
 
+
+    def test_c1_legacy_confirmation_requires_explicit_structured_reconsent(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '1200.00')
+        rule(c, ref, 42)
+        terms(c, ref, '1200.00')
+        version = c.db.execute(
+            'SELECT raw_text_hash,parameterized_text_hash FROM agreement_versions WHERE agreement_version_id=?',
+            (c.version,),
+        ).fetchone()
+        founder_party = c.db.execute(
+            "SELECT agreement_party_id FROM agreement_parties WHERE agreement_id=? AND party_role='FOUNDER'",
+            (c.agreement,),
+        ).fetchone()[0]
+        # Model a pre-upgrade confirmation: the old parameterized hash covered
+        # text only, while the current consent hash also covers economics/rules.
+        c.db.execute(
+            """INSERT INTO agreement_version_confirmations
+               (agreement_version_id,agreement_party_id,party_role,raw_text_hash,
+                parameterized_text_hash,confirmed_by_user_id,confirmed_at)
+               VALUES(?,?,'FOUNDER',?,?,?,'2026-12-20T00:00:00.000000Z')""",
+            (c.version, founder_party, version[0], version[1], c.founder_user),
+        )
+        c.db.commit()
+        confirm(c, ref)
+        legacy = c.db.execute(
+            'SELECT parameterized_text_hash FROM agreement_version_confirmations WHERE agreement_version_id=? AND agreement_party_id=?',
+            (c.version, founder_party),
+        ).fetchone()[0]
+        renewed = c.db.execute(
+            'SELECT parameterized_text_hash FROM agreement_version_reconfirmations WHERE agreement_version_id=? AND agreement_party_id=?',
+            (c.version, founder_party),
+        ).fetchone()[0]
+        self.assertEqual(legacy, version[1])
+        self.assertNotEqual(renewed, legacy)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+
+    def test_c4_legacy_extra_draft_does_not_block_first_publication(self):
+        c = self.fixture(Pilot)
+        start(c)
+        first = draft(c, c.version, '100.00')
+        second_id = uid(432)
+        c.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+                raw_agreed_text,parameterized_agreed_text,raw_text_hash,parameterized_text_hash,
+                created_at,created_by_user_id,change_reason)
+               VALUES(?,?,2,'DRAFT','2026-12-20',NULL,?,?,?,?,?,'2026-12-20T00:00:00.000000Z',?,'legacy duplicate')""",
+            (second_id, c.agreement, 'Legacy latest draft', 'Principal=1200.00 TST',
+             b'\\0' * 32, b'\\1' * 32, c.founder_user),
+        )
+        c.db.commit()
+        second = {'agreement_id': c.agreement, 'agreement_version_id': second_id}
+        rule(c, second, 43)
+        terms(c, second, '1200.00')
+        confirm(c, second)
+        c.founder(api.AGREEMENT_PUBLISH, second)
+        statuses = c.db.execute(
+            'SELECT version_no,status FROM agreement_versions WHERE agreement_id=? ORDER BY version_no',
+            (c.agreement,),
+        ).fetchall()
+        self.assertEqual(statuses, [(1, 'DRAFT'), (2, 'PUBLISHED')])
+
 if __name__ == '__main__':
     unittest.main(defaultTest='LifecycleChecks', verbosity=2)
