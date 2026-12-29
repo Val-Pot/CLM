@@ -1656,6 +1656,8 @@ def _agreement_lock(payload, actor, project_id):
         resources["WorkLog"] = [payload["work_log_id"]]
     if isinstance(payload, Mapping) and isinstance(payload.get("contribution_input_id"), bytes):
         resources["ContributionInput"] = [payload["contribution_input_id"]]
+    if isinstance(payload, Mapping) and isinstance(payload.get("contribution_input_value_id"), bytes):
+        resources["ContributionInputValue"] = [payload["contribution_input_value_id"]]
     if isinstance(payload, Mapping) and isinstance(payload.get("acceptance_id"), bytes):
         resources["Acceptance"] = [payload["acceptance_id"]]
     source_ids = payload.get("sources") if isinstance(payload, Mapping) else None
