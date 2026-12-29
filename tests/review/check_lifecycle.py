@@ -164,14 +164,18 @@ class LifecycleChecks(unittest.TestCase):
         amendment_id = uid(51)
         amendment = draft(c, amendment_id, '1200.00')
         rule(c, amendment, 43)
-        terms(c, amendment, '1200.00', currency='USD')
-        confirm(c, amendment)
         with self.assertRaises(CommandError) as rejected:
-            c.founder(api.AGREEMENT_PUBLISH, amendment)
+            terms(c, amendment, '1200.00', currency='USD')
         self.assertEqual(rejected.exception.code, 'DOMAIN_INVARIANT')
+        # Rejected currency configuration creates no immutable policy/consent;
+        # the same draft remains correctable before either party confirms it.
+        terms(c, amendment, '1200.00', currency='TST')
+        confirm(c, amendment)
+        c.executor(api.AGREEMENT_CONFIRM, dict(amendment))
+        c.founder(api.AGREEMENT_PUBLISH, amendment)
         self.assertEqual(c.db.execute(
             'SELECT status FROM agreement_versions WHERE agreement_version_id=?', (amendment_id,),
-        ).fetchone()[0], 'DRAFT')
+        ).fetchone()[0], 'PUBLISHED')
 
     def test_pilot_terms_fixed_before_both_confirmations(self):
         c = self.fixture(Pilot)
