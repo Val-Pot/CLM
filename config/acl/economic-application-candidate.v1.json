@@ -334,6 +334,24 @@
       "roles": {
         "FOUNDER": "EXPLICIT"
       }
+    },
+    "shared_result_allocation.create": {
+      "permission_code": "shared_result_allocation.manage",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "shared_result_allocation.line.add": {
+      "permission_code": "shared_result_allocation.manage",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
+    },
+    "shared_result_allocation.confirm": {
+      "permission_code": "shared_result_allocation.manage",
+      "roles": {
+        "FOUNDER": "EXPLICIT"
+      }
     }
   },
   "query_permissions": {
