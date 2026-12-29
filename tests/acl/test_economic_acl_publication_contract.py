@@ -177,9 +177,13 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         onboarding_codes = {"project.view", "project.participant.manage", "project.role.assign"}
         self.assertTrue(all(
             row["decision"] == (
-                "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
-                if row["permission_code"] in onboarding_codes
-                else ("FOUNDER-ACL-APPROVAL-2026-12-22" if row["permission_code"].startswith("project.process_profile.") else "FOUNDER-ACL-APPROVAL-2026-12-21")
+                "FOUNDER-ACL-APPROVAL-2026-12-29"
+                if row["permission_code"] == "shared_result_allocation.manage"
+                else (
+                    "FOUNDER-ONBOARDING-ACL-APPROVAL-2026-12-21"
+                    if row["permission_code"] in onboarding_codes
+                    else ("FOUNDER-ACL-APPROVAL-2026-12-22" if row["permission_code"].startswith("project.process_profile.") else "FOUNDER-ACL-APPROVAL-2026-12-21")
+                )
             )
             for row in approval["approved_grants"]
             if row["permission_code"] not in {"evidence.view", "contribution_input.create_own"}
