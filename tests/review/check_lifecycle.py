@@ -178,6 +178,10 @@ class LifecycleChecks(unittest.TestCase):
         c.db.execute(
             "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
         )
+        c.db.execute(
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
+        )
+        c.db.commit()
         rule(c, ref, 42, shared_allocation=True, allocation_unit='TST',
              allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
         terms(c, ref, '100.00')
@@ -319,6 +323,10 @@ class LifecycleChecks(unittest.TestCase):
         c.db.execute(
             "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
         )
+        c.db.execute(
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
+        )
+        c.db.commit()
         rule(c, ref, 42, shared_allocation=True, allocation_unit='TST',
              allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
         terms(c, ref, '100.00')
@@ -423,6 +431,10 @@ class LifecycleChecks(unittest.TestCase):
         c.db.execute(
             "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
         )
+        c.db.execute(
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
+        )
+        c.db.commit()
         rule(c, ref, 42, shared_allocation=True, allocation_unit='TST',
              allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
         terms(c, ref, '100.00')
