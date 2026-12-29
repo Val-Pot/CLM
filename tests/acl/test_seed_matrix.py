@@ -99,7 +99,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_preserves_exact_founder_approved_grant_register(self):
         approved = self.manifest["approval_policy"]["approved_grants"]
-        self.assertEqual(len(approved), 45)
+        self.assertEqual(len(approved), 46)
         self.assertIn({
             "permission_code": "evidence.view",
             "role_code": "CONTRIBUTOR",
@@ -111,6 +111,12 @@ class ACLSeedMatrixTests(unittest.TestCase):
             "role_code": "CONTRIBUTOR",
             "grant_type": "OWN",
             "decision": "FOUNDER-ACL-APPROVAL-2026-12-26",
+        }, approved)
+        self.assertIn({
+            "permission_code": "shared_result_allocation.manage",
+            "role_code": "FOUNDER",
+            "grant_type": "EXPLICIT",
+            "decision": "FOUNDER-ACL-APPROVAL-2026-12-29",
         }, approved)
         onboarding_codes = {"project.view", "project.participant.manage", "project.role.assign"}
         self.assertTrue(all(
