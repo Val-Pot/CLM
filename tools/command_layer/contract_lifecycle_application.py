@@ -1018,6 +1018,7 @@ class CreateCompensationObligation:
             raise CommandError("FORBIDDEN", "only the Founder party may create the obligation")
         if not repositories.agreements.is_executor_party(context.project_id, agreement_id, executor_id):
             raise CommandError("DOMAIN_INVARIANT", "obligation executor must be an Agreement Executor")
+        source_facts = []
         for input_id in source_ids:
             row = repositories.work.get_obligation_source_facts(context.project_id, version_id, input_id)
             recognized = repositories.contributions.has_active_contribution_for_input(context.project_id, input_id)
@@ -1027,7 +1028,30 @@ class CreateCompensationObligation:
                     or row[2] != (1 if row[6] == 1 else 0)
                     or row[7] != 0 or not recognized):
                 raise CommandError("DOMAIN_INVARIANT", "every obligation source must satisfy its pinned acceptance policy and be verified, recognized Executor work logged under this AgreementVersion")
-        principal = _amount(payload["principal"], "principal")
+            source_facts.append(row)
+        shared_flags = [row[8] for row in source_facts]
+        if any(flag not in (0, 1, None) for flag in shared_flags):
+            raise CommandError("DOMAIN_INVARIANT", "obligation source has an invalid allocation policy")
+        if any(flag == 1 for flag in shared_flags):
+            if not all(flag == 1 for flag in shared_flags):
+                raise CommandError("DOMAIN_INVARIANT", "allocated and non-allocated inputs cannot be mixed in one obligation")
+            derived_principal = Decimal("0.00")
+            for input_id in source_ids:
+                facts = repositories.contributions.list_confirmed_allocation_facts_for_input(
+                    context.project_id, version_id, input_id,
+                )
+                if not facts:
+                    raise CommandError("DOMAIN_INVARIANT", "shared-result obligation source requires a confirmed allocation")
+                for fact in facts:
+                    if fact[0] != executor_id or fact[2] != policy[0]:
+                        raise CommandError("DOMAIN_INVARIANT", "allocation must belong to the obligation Executor and use the repayment currency")
+                    derived_principal += _amount(fact[1], "allocated_value")
+            principal = derived_principal
+            supplied_principal = _amount(payload["principal"], "principal")
+            if supplied_principal != principal:
+                raise CommandError("DOMAIN_INVARIANT", "shared-result obligation principal must equal the confirmed allocation total for this Executor")
+        else:
+            principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "obligation principal allocation must be positive")
         repositories.compensation.create_obligation({
