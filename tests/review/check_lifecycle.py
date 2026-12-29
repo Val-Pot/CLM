@@ -241,6 +241,10 @@ class LifecycleChecks(unittest.TestCase):
                 'shared_result_allocation_line_id': replacement_line_id,
             }],
         })
+        with self.assertRaises(CommandError):
+            c.founder(api.ALLOCATION_WITHDRAW, {
+                'agreement_id': c.agreement, 'allocation_id': replacement_id,
+            })
         blocked_id, blocked_line_id = uid(425), uid(426)
         c.founder(api.ALLOCATION_CREATE, {
             'agreement_id': c.agreement, 'work_item_id': c.work_item,
