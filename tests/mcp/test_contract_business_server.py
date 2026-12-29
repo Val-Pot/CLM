@@ -109,10 +109,10 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_shared_result_allocation_tools_map_to_fixed_commands(self):
         self.fixture.command_endpoint.handle = Mock(side_effect=[
-            ContractMutation("shared_result_allocation.create", "SHARED_RESULT_ALLOCATION", bytes.fromhex("01"*16), bytes.fromhex("02"*16)),
-            ContractMutation("shared_result_allocation.line.add", "SHARED_RESULT_ALLOCATION_LINE", bytes.fromhex("03"*16), bytes.fromhex("02"*16)),
-            ContractMutation("shared_result_allocation.confirm", "SHARED_RESULT_ALLOCATION", bytes.fromhex("04"*16), bytes.fromhex("02"*16)),
-            ContractMutation("shared_result_allocation.withdraw", "SHARED_RESULT_ALLOCATION", bytes.fromhex("05"*16), bytes.fromhex("02"*16)),
+            ContractMutation("shared_result_allocation.create", "SHARED_RESULT_ALLOCATION", uuid.UUID("018f0000-0000-7000-8000-000000000101").bytes, uuid.UUID("018f0000-0000-7000-8000-000000000102").bytes),
+            ContractMutation("shared_result_allocation.line.add", "SHARED_RESULT_ALLOCATION_LINE", uuid.UUID("018f0000-0000-7000-8000-000000000103").bytes, uuid.UUID("018f0000-0000-7000-8000-000000000102").bytes),
+            ContractMutation("shared_result_allocation.confirm", "SHARED_RESULT_ALLOCATION", uuid.UUID("018f0000-0000-7000-8000-000000000104").bytes, uuid.UUID("018f0000-0000-7000-8000-000000000102").bytes),
+            ContractMutation("shared_result_allocation.withdraw", "SHARED_RESULT_ALLOCATION", uuid.UUID("018f0000-0000-7000-8000-000000000105").bytes, uuid.UUID("018f0000-0000-7000-8000-000000000102").bytes),
         ])
         project_id = str(uuid.UUID(bytes=self.fixture.project_id))
         agreement_id = "018f0000-0000-7000-8000-000000000002"
