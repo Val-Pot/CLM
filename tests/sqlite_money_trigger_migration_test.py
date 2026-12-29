@@ -19,14 +19,30 @@ class SQLitePilotMigrationTests(unittest.TestCase):
             db = sqlite3.connect(database)
             db.execute("PRAGMA foreign_keys=ON")
             db.executescript((ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8"))
+            # Rebuild project_participants with its historical definition:
+            # the old table has only the two-column candidate key, not the
+            # three-column key referenced by the newer candidate_profiles FK.
+            db.commit()
+            db.execute("PRAGMA foreign_keys=OFF")
+            db.execute("DROP TABLE project_participants")
+            db.execute("""CREATE TABLE project_participants (
+                project_participant_id BLOB NOT NULL,
+                project_id BLOB NOT NULL,
+                user_id BLOB NOT NULL,
+                status TEXT COLLATE BINARY NOT NULL,
+                joined_at TEXT NOT NULL,
+                left_at TEXT,
+                PRIMARY KEY(project_participant_id),
+                UNIQUE(project_id,project_participant_id),
+                FOREIGN KEY(project_id) REFERENCES projects(project_id),
+                FOREIGN KEY(user_id) REFERENCES users(user_id)
+            )""")
+            db.execute("PRAGMA foreign_keys=ON")
             # Simulate a database already on the money-trigger migration,
             # but missing the new composite FK index and re-consent table.
-            db.execute("DROP INDEX IF EXISTS uq_project_participants_project_participant_user")
             db.execute("DROP TABLE IF EXISTS agreement_version_reconfirmations")
             db.execute("PRAGMA user_version=2026122801")
-            # Reproduce the historical candidate_profiles FK mismatch: the
-            # participant table exists, but its newly required three-column
-            # parent key has not yet been installed.
+            # The old participant table must now reproduce the exact FK error.
             with self.assertRaisesRegex(sqlite3.OperationalError, "foreign key mismatch"):
                 db.execute("PRAGMA foreign_key_check").fetchall()
             for name, table in (
