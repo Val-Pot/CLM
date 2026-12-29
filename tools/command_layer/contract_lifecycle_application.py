@@ -59,6 +59,7 @@ CONSULTANT_REVOKE = "contract.work.consultant.revoke"
 ALLOCATION_CREATE = "shared_result_allocation.create"
 ALLOCATION_LINE_ADD = "shared_result_allocation.line.add"
 ALLOCATION_CONFIRM = "shared_result_allocation.confirm"
+ALLOCATION_MANAGE = "shared_result_allocation.manage"
 
 
 @dataclass(frozen=True)
@@ -1934,9 +1935,9 @@ def build_contract_lifecycle_application(
         CommandDefinition(REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _version_lock, ConfigureRepaymentPolicy(clock)),
         CommandDefinition(PROJECT_REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _project_lock, ConfigureProjectRepaymentPolicy(clock)),
         CommandDefinition(AGREEMENT_RULE_CREATE, AGREEMENT_RULE_CREATE, _version_lock, CreateAgreementContributionRule()),
-        CommandDefinition(ALLOCATION_CREATE, AGREEMENT_RULE_CREATE, _agreement_lock, CreateSharedResultAllocation(clock)),
-        CommandDefinition(ALLOCATION_LINE_ADD, AGREEMENT_RULE_CREATE, _agreement_lock, AddSharedResultAllocationLine(id_factory)),
-        CommandDefinition(ALLOCATION_CONFIRM, AGREEMENT_RULE_CREATE, _agreement_lock, ConfirmSharedResultAllocation(clock)),
+        CommandDefinition(ALLOCATION_CREATE, ALLOCATION_MANAGE, _agreement_lock, CreateSharedResultAllocation(clock)),
+        CommandDefinition(ALLOCATION_LINE_ADD, ALLOCATION_MANAGE, _agreement_lock, AddSharedResultAllocationLine(id_factory)),
+        CommandDefinition(ALLOCATION_CONFIRM, ALLOCATION_MANAGE, _agreement_lock, ConfirmSharedResultAllocation(clock)),
         CommandDefinition(WORK_ITEM_CREATE, WORK_ITEM_CREATE, _version_lock, CreateContractWorkItem(clock)),
         CommandDefinition(WORK_ITEM_COMPLETE, WORK_ITEM_COMPLETE, _agreement_lock, CompleteContractWorkItem(clock)),
         CommandDefinition(WORK_LOG_RECORD, WORK_LOG_RECORD, _agreement_lock, RecordContractWorkLog(clock)),
