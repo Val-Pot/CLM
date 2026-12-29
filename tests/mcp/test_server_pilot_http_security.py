@@ -120,6 +120,8 @@ class ServerPilotExternalHostTests(unittest.IsolatedAsyncioTestCase):
                         })
                         self.assertFalse(summary.is_error, f"agreement summary: {summary.content}")
                         payload = {**payload, "snapshot_hash": summary.structured_content["data"]["snapshot_hash"]}
+                    # Publication is a Founder action after both parties have confirmed;
+                    # it must not require a second party-consent snapshot token.
                     result=await client.call_tool(name,{"project_id":project_id,"payload":payload})
                     self.assertFalse(result.is_error,f"{name}: {result.content}")
                     return result.structured_content
