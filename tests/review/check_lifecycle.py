@@ -343,6 +343,25 @@ class LifecycleChecks(unittest.TestCase):
             'SELECT status FROM shared_result_allocations WHERE shared_result_allocation_id=?',
             (allocation_id,),
         ).fetchone()[0], 'DRAFT')
+        c.founder(api.ALLOCATION_WITHDRAW, {
+            'agreement_id': c.agreement, 'allocation_id': allocation_id,
+        })
+        self.assertEqual(c.db.execute(
+            'SELECT status FROM shared_result_allocations WHERE shared_result_allocation_id=?',
+            (allocation_id,),
+        ).fetchone()[0], 'WITHDRAWN')
+        next_id = uid(436)
+        c.founder(api.ALLOCATION_CREATE, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'allocation_id': next_id, 'agreement_contribution_rule_id': uid(42),
+            'total_value': '100.00', 'unit_or_currency': 'TST',
+            'reason': 'Fresh allocation after withdrawing the rejected draft',
+            'supersedes_allocation_id': None,
+        })
+        self.assertEqual(c.db.execute(
+            'SELECT allocation_version_no,supersedes_allocation_id,status FROM shared_result_allocations WHERE shared_result_allocation_id=?',
+            (next_id,),
+        ).fetchone(), (2, None, 'DRAFT'))
 
     def test_c7_currency_change_is_rejected_for_active_agreement_amendment(self):
         c = self.fixture(Core)
