@@ -1202,9 +1202,12 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
 
     def get_version_confirmation(self, version_id: bytes, party_id: bytes) -> Any:
         return self._one(
-            """SELECT raw_text_hash,parameterized_text_hash
-               FROM agreement_version_confirmations
-               WHERE agreement_version_id=? AND agreement_party_id=?""",
+            """SELECT c.raw_text_hash,COALESCE(r.parameterized_text_hash,c.parameterized_text_hash)
+               FROM agreement_version_confirmations c
+               LEFT JOIN agreement_version_reconfirmations r
+                 ON r.agreement_version_id=c.agreement_version_id
+                AND r.agreement_party_id=c.agreement_party_id
+               WHERE c.agreement_version_id=? AND c.agreement_party_id=?""",
             (version_id, party_id),
         )
 
@@ -1229,8 +1232,13 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
 
     def list_version_confirmations(self, version_id: bytes) -> tuple[Any, ...]:
         return tuple(self._all(
-            """SELECT agreement_party_id,party_role,raw_text_hash,parameterized_text_hash
-               FROM agreement_version_confirmations WHERE agreement_version_id=?""",
+            """SELECT c.agreement_party_id,c.party_role,c.raw_text_hash,
+                      COALESCE(r.parameterized_text_hash,c.parameterized_text_hash)
+               FROM agreement_version_confirmations c
+               LEFT JOIN agreement_version_reconfirmations r
+                 ON r.agreement_version_id=c.agreement_version_id
+                AND r.agreement_party_id=c.agreement_party_id
+               WHERE c.agreement_version_id=?""",
             (version_id,),
         ))
 
@@ -1362,6 +1370,20 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
              record["raw_text_hash"],record["parameterized_text_hash"],
              record["confirmed_by_user_id"],record["confirmed_at"]),
         )
+
+    def create_version_reconfirmation(self, record: Any) -> None:
+        self._write(
+            """INSERT OR IGNORE INTO agreement_version_reconfirmations
+               (agreement_version_id,agreement_party_id,party_role,raw_text_hash,
+                parameterized_text_hash,confirmed_by_user_id,confirmed_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (record["version_id"],record["party_id"],record["party_role"],
+             record["raw_text_hash"],record["parameterized_text_hash"],
+             record["confirmed_by_user_id"],record["confirmed_at"]),
+        )
+        existing = self.get_version_confirmation(record["version_id"], record["party_id"])
+        if existing != (record["raw_text_hash"], record["parameterized_text_hash"]):
+            raise CommandError("STATE_CONFLICT", "a different structured re-consent already exists; create a new AgreementVersion")
 
     def publish_version(self, project_id: bytes, agreement_id: bytes, version_id: bytes) -> None:
         agreement = self._one(
