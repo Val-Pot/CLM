@@ -40,8 +40,13 @@ def terms(c, ref, amount):
 
 
 def confirm(c, ref):
-    c.founder(api.AGREEMENT_CONFIRM, ref)
-    c.executor(api.AGREEMENT_CONFIRM, ref)
+    summary = c.app.query_endpoint.handle(
+        api.QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
+        api.ActorContext(c.founder_user),
+    )
+    accepted = dict(ref, snapshot_hash=summary.data["snapshot_hash"])
+    c.founder(api.AGREEMENT_CONFIRM, accepted)
+    c.executor(api.AGREEMENT_CONFIRM, accepted)
 
 
 def create_task(c, ref):
@@ -94,7 +99,11 @@ class LifecycleChecks(unittest.TestCase):
         ref = draft(c, c.version, '1200.00')
         rule(c, ref, 42)
         terms(c, ref, '1200.00')
-        c.founder(api.AGREEMENT_CONFIRM, ref)
+        summary = c.app.query_endpoint.handle(
+            api.QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
+            api.ActorContext(c.founder_user),
+        )
+        c.founder(api.AGREEMENT_CONFIRM, dict(ref, snapshot_hash=summary.data["snapshot_hash"]))
         with self.assertRaises(CommandError) as caught:
             terms(c, ref, '10.00')
         self.assertEqual(caught.exception.code, 'DOMAIN_INVARIANT')
