@@ -1822,7 +1822,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                          ON reviewer.project_participant_id=review_actor.participant_id
                        WHERE reviewer.project_participant_id IS NULL
                           OR reviewer.project_id<>ci.project_id
-                          OR reviewer.user_id<>review_actor.user_id)
+                          OR reviewer.user_id<>review_actor.user_id),
                       (SELECT MIN(source_rule.acceptance_required)
                          FROM agreement_contribution_rules source_rule
                         WHERE source_rule.agreement_version_id=?
