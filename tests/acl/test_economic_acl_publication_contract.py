@@ -161,7 +161,7 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
         self.assertEqual(len(self.base_manifest["permissions"]), 58)
         approval = self.base_manifest["approval_policy"]
         self.assertEqual(approval["pending_mapping_count"], 144)
-        self.assertEqual(len(approval["approved_grants"]), 45)
+        self.assertEqual(len(approval["approved_grants"]), 46)
         self.assertIn({
             "permission_code": "evidence.view",
             "role_code": "CONTRIBUTOR",
@@ -234,6 +234,48 @@ class EconomicAclPublicationContractTests(unittest.TestCase):
                     self.assertIsNotNone(result, operation + ":" + role)
                 else:
                     self.assertIsNone(result, operation + ":" + role)
+
+    def test_shared_result_allocation_management_is_approved_for_founder_only(self):
+        permission = next(
+            item for item in self.combined["permissions"]
+            if item["code"] == "shared_result_allocation.manage"
+        )
+        self.assertEqual(permission["scope"], "PROJECT")
+        self.assertEqual(set(permission["role_grants"]), {"FOUNDER"})
+        self.assertEqual(permission["role_grants"]["FOUNDER"]["grant_type"], "EXPLICIT")
+        self.assertEqual(permission["role_grants"]["FOUNDER"]["approval_status"], "approved")
+        # The source extension remains candidate-only; effective approval is
+        # supplied by the exact canonical register tuple, not by editing it.
+        source_permission = next(
+            item for item in self.extension["permissions"]
+            if item["code"] == "shared_result_allocation.manage"
+        )
+        self.assertEqual(source_permission["role_grants"]["FOUNDER"]["approval_status"], "candidate")
+
+        actor_id, project_id = uid(610), uid(611)
+        def resolve(role):
+            return self.resolver.resolve(
+                actor=ActorContext(actor_id),
+                project_id=project_id,
+                workspace_id=uid(612),
+                participant_id=uid(613),
+                participant_user_id=actor_id,
+                participant_project_id=project_id,
+                user_active=True,
+                participant_active=True,
+                workspace_member_active=True,
+                permission_code="shared_result_allocation.manage",
+                assignments=[RoleAssignment(
+                    role_code=role,
+                    scope_type="PROJECT",
+                    scope_id=project_id,
+                    valid_from="2026-01-01T00:00:00Z",
+                )],
+                now="2026-12-29T00:00:00Z",
+            )
+        self.assertIsNotNone(resolve("FOUNDER"))
+        self.assertIsNone(resolve("CONTRIBUTOR"))
+        self.assertIsNone(resolve("REVIEWER"))
 
     def test_query_access_guard_rejects_inactive_or_cross_project_membership(self):
         actor_id = uid(1)
