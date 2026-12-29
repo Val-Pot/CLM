@@ -36,14 +36,6 @@ def rule(c, ref, index, *, acceptance_required=True, shared_allocation=False, co
         allocation_unit_or_currency=allocation_unit if shared_allocation else None,
         allocation_value_role=allocation_role if shared_allocation else None,
         full_allocation_required=full_allocation_required, rule_parameters={}))
-    if shared_allocation:
-        c.db.execute(
-            """UPDATE contribution_inputs SET agreement_contribution_rule_id=?
-                 WHERE project_id=? AND contribution_type_id=?
-                   AND agreement_contribution_rule_id IS NULL""",
-            (uid(index), c.project, contribution_type_id or c.contribution_type),
-        )
-        c.db.commit()
 
 
 def terms(c, ref, amount, currency='TST'):
