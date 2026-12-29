@@ -477,13 +477,6 @@ class CreateContractWorkItem:
         rules = repositories.agreements.list_contribution_rules(version_id)
         if not rules:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem cannot be created until the published AgreementVersion contains at least one ContributionType accounting rule")
-        if repositories.agreements.get_repayment_policy(version_id) is not None and any(
-            not bool(rule[4]) for rule in rules
-        ):
-            raise CommandError(
-                "DOMAIN_INVARIANT",
-                "paid WorkItems require acceptance_required on every applicable Agreement rule so completed work can support a CompensationObligation",
-            )
         if any(bool(rule[6]) for rule in rules):
             raise CommandError(
                 "DOMAIN_INVARIANT",
@@ -878,8 +871,15 @@ class CreateCompensationObligation:
         for input_id in source_ids:
             row = repositories.work.get_obligation_source_facts(context.project_id, version_id, input_id)
             recognized = repositories.contributions.has_active_contribution_for_input(context.project_id, input_id)
-            if (row is None or row[0] != executor_id or row[1] != "ACCEPTED"
-                    or row[2] != 1 or row[3] < 1 or row[4] != 1
+            acceptance_required = bool(row[7]) if row is not None else True
+            acceptance_satisfied = (
+                row is not None and (
+                    (acceptance_required and row[1] == "ACCEPTED" and row[2] == 1)
+                    or (not acceptance_required and row[1] in {"VERIFIED", "ACCEPTED"} and row[2] in {0, 1})
+                )
+            )
+            if (row is None or row[0] != executor_id or not acceptance_satisfied
+                    or row[3] < 1 or row[4] != 1
                     or row[5] != 1 or row[6] != 0 or not recognized):
                 raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified, accepted, recognized Executor work logged under this AgreementVersion")
         principal = _amount(payload["principal"], "principal")
