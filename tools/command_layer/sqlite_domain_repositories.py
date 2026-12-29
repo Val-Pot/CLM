@@ -1806,6 +1806,11 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                                  )
                                ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1)
                            )),
+                      (SELECT source_rule.acceptance_required
+                         FROM agreement_contribution_rules source_rule
+                        WHERE source_rule.agreement_version_id=?
+                          AND source_rule.contribution_type_id=ci.contribution_type_id
+                        LIMIT 1),
                       (SELECT COUNT(*) FROM (
                          SELECT v.verified_by_participant_id AS participant_id,
                                 v.verified_by_user_id AS user_id
@@ -1825,7 +1830,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                           OR reviewer.user_id<>review_actor.user_id)
                FROM contribution_inputs ci
                WHERE ci.project_id=? AND ci.contribution_input_id=?""",
-            (agreement_version_id, agreement_version_id, project_id, input_id),
+            (agreement_version_id, agreement_version_id, agreement_version_id, project_id, input_id),
         )
 
     def count_open_work_items(self, project_id: bytes, agreement_id: bytes) -> int:
