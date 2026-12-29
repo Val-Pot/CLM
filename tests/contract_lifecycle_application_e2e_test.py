@@ -117,9 +117,17 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             project_id, permission)
 
     def call_as(self, user, name, payload):
-        if name == AGREEMENT_CONFIRM and "snapshot_hash" not in payload:
+        if (
+            name == AGREEMENT_CONFIRM
+            and "snapshot_hash" not in payload
+            and payload.get("agreement_id") is not None
+        ):
             summary = self.app.query_endpoint.handle(
-                QueryRequest("contract.agreement.summary", self.project, {"agreement_id": payload["agreement_id"]}),
+                QueryRequest(
+                    "contract.agreement.summary",
+                    self.project,
+                    {"agreement_id": payload["agreement_id"]},
+                ),
                 ActorContext(user),
             )
             payload = {**payload, "snapshot_hash": summary.data["snapshot_hash"]}
@@ -147,8 +155,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         })
         self.founder("agreement.version.create_draft", {
             "agreement_id": self.agreement, "agreement_version_id": self.version,
-            "valid_from": "2026-12-20", "valid_to": None,
-            "raw_agreed_text": "Two accepted work products for 1000 TST, repaid from project income.",
+            "valid_from": "2026-12-20", "valid_to": None,            "raw_agreed_text": "Two accepted work products for 1000 TST, repaid from project income.",
             "parameterized_agreed_text": "Principal=1000 TST; repayment=50% of positive net project income.",
             "change_reason": None,
         })
@@ -297,8 +304,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE')""",
             (uid(782),self.project,self.work_item,foreign_participant,self.inputs[0],
              self.executor_user,NOW,NOW,"1.00","DELIVERABLE","foreign participant log",NOW),
-        )
-        invalid_obligation = uid(783)
+        )        invalid_obligation = uid(783)
         self.db.execute(
             """INSERT INTO compensation_obligations
                (obligation_id,project_id,agreement_version_id,executor_participant_id,currency,principal,paid)
@@ -447,8 +453,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "agreement_id":self.agreement,"work_item_id":first_work_item_id,
             "work_log_id":uid(764),"contribution_input_id":self.inputs[0],
             "started_at":NOW,"ended_at":NOW,"quantity":"1","unit":"ITEM","description":"First Executor work",
-        })
-        self.call_as(self.executor_two_user,WORK_LOG_RECORD,{
+        })        self.call_as(self.executor_two_user,WORK_LOG_RECORD,{
             "agreement_id":self.agreement,"work_item_id":second_work_item_id,
             "work_log_id":uid(765),"contribution_input_id":second_input_id,
             "started_at":NOW,"ended_at":NOW,"quantity":"1","unit":"ITEM","description":"Second Executor work",
@@ -597,8 +602,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         ).fetchone()[0], "250.00")
         self.assertEqual(self.db.execute(
             "SELECT action_code FROM audit_events WHERE object_id=? AND action_code=?",
-            (settlement, SETTLEMENT_CANCEL),
-        ).fetchone()[0], SETTLEMENT_CANCEL)
+            (settlement, SETTLEMENT_CANCEL),        ).fetchone()[0], SETTLEMENT_CANCEL)
 
     def test_full_founder_executor_contract_and_four_repayments(self):
         self.grants[self.founder_user].update({
@@ -747,8 +751,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             self.db.execute(
                 "INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
                 (user_id, NOW),
-            )
-            self.db.execute(
+            )            self.db.execute(
                 """INSERT INTO project_participants
                    (project_participant_id,project_id,user_id,status,joined_at,left_at)
                    VALUES(?,?,?,'ACTIVE',?,NULL)""",
@@ -897,8 +900,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         })
         with self.assertRaises(CommandError):
             self.call_as(reviewer_user,WORK_VERIFY,{
-                "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],"comment":"Before assignment",
-            })
+                "agreement_id":self.agreement,"contribution_input_id":self.inputs[0],"comment":"Before assignment",            })
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(
                 QueryRequest("contract.work.list",self.project,{"agreement_id":self.agreement}),
@@ -1047,8 +1049,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             "sources": [{"contribution_input_id": self.inputs[0], "source_role": "DELIVERABLE"}],
         })
         self.founder(WORK_ITEM_COMPLETE, {
-            "agreement_id": self.agreement, "work_item_id": self.work_item,
-        })
+            "agreement_id": self.agreement, "work_item_id": self.work_item,        })
 
         foreign_project, foreign_participant = uid(769), uid(770)
         self.db.execute(
@@ -1197,8 +1198,7 @@ class ContractLifecycleE2ETests(unittest.TestCase):
                 "agreement_id":self.agreement,"work_item_id":self.work_item,"assignment_id":assignment_id,
             }),ActorContext(consultant_user),
         )
-        self.assertEqual(visible.data["work_item"]["work_item_id"],self.work_item.hex())
-        with self.assertRaises(CommandError):
+        self.assertEqual(visible.data["work_item"]["work_item_id"],self.work_item.hex())        with self.assertRaises(CommandError):
             self.founder(CONSULTANT_ASSIGN,{
                 "agreement_id":self.agreement,"work_item_id":self.work_item,
                 "consultant_project_participant_id":consultant_pp,
@@ -1347,8 +1347,7 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
     executor = ContractLifecycleE2ETests.executor
 
     def _grant_onboarding(self):
-        self.grants[self.founder_user].update({
-            AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM,
+        self.grants[self.founder_user].update({            AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM,
             AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_CLOSE,
         })
         self.grants[self.executor_user].update({
@@ -1497,8 +1496,7 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
         ).fetchone()[0], "CLOSED")
 
     def test_explicit_expiry_and_candidate_withdrawal(self):
-        self._grant_onboarding()
-        expired_case, expired_candidate = uid(80), uid(81)
+        self._grant_onboarding()        expired_case, expired_candidate = uid(80), uid(81)
         self._create_case(
             expired_case, expired_candidate, "Expired candidate",
             expires_at="2026-12-20T11:00:00.000000Z",
@@ -1519,4 +1517,3 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
         self.assertEqual(self.db.execute(
             "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (withdraw_case,),
         ).fetchone()[0], "WITHDRAWN")
-
