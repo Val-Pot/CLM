@@ -1792,6 +1792,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                    ON os.contribution_input_id=l.contribution_input_id
                  LEFT JOIN compensation_obligations o
                    ON o.obligation_id=os.obligation_id
+                  AND o.project_id=a.project_id
                   AND o.agreement_version_id=a.agreement_version_id
                 WHERE a.project_id=? AND v.agreement_id=? AND a.status='CONFIRMED'
                 ORDER BY l.shared_result_allocation_line_id""",
