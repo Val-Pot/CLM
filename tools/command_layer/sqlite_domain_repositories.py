@@ -1234,6 +1234,15 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
             (version_id,),
         ))
 
+    def get_latest_published_version_id(self, agreement_id: bytes) -> bytes | None:
+        row = self._one(
+            """SELECT agreement_version_id FROM agreement_versions
+               WHERE agreement_id=? AND status='PUBLISHED'
+               ORDER BY version_no DESC LIMIT 1""",
+            (agreement_id,),
+        )
+        return row[0] if row is not None else None
+
     def get_repayment_policy(self, version_id: bytes) -> Any:
         return self._one(
             """SELECT currency,principal
