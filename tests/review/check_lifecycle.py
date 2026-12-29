@@ -157,14 +157,14 @@ class LifecycleChecks(unittest.TestCase):
         c = self.fixture(Pilot)
         start(c)
         ref = draft(c, c.version, '100.00')
+        c.db.execute(
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
+        )
         rule(c, ref, 42, shared_allocation=True, allocation_unit='TST',
              allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
         terms(c, ref, '100.00')
         confirm(c, ref)
         c.founder(api.AGREEMENT_PUBLISH, ref)
-        c.db.execute(
-            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
-        )
         value_id = uid(420)
         c.db.execute(
             """INSERT INTO contribution_input_values
@@ -223,14 +223,14 @@ class LifecycleChecks(unittest.TestCase):
         c = self.fixture(Pilot)
         start(c)
         ref = draft(c, c.version, '100.00')
+        c.db.execute(
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
+        )
         rule(c, ref, 42, shared_allocation=True, allocation_unit='TST',
              allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
         terms(c, ref, '100.00')
         confirm(c, ref)
         c.founder(api.AGREEMENT_PUBLISH, ref)
-        c.db.execute(
-            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
-        )
         value_id = uid(430)
         c.db.execute(
             """INSERT INTO contribution_input_values
