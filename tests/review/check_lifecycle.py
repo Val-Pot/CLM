@@ -27,12 +27,14 @@ def draft(c, version, principal):
     return ref
 
 
-def rule(c, ref, index):
+def rule(c, ref, index, *, acceptance_required=True, shared_allocation=False):
     c.founder(api.AGREEMENT_RULE_CREATE, dict(**ref, agreement_contribution_rule_id=uid(index),
         contribution_type_id=c.contribution_type, method_version_id=None, measurement_required=False,
-        acceptance_required=True, valuation_required=False, shared_result_allocation_required=False,
-        allocation_unit_or_currency=None, allocation_value_role=None, full_allocation_required=False,
-        rule_parameters={}))
+        acceptance_required=acceptance_required, valuation_required=False,
+        shared_result_allocation_required=shared_allocation,
+        allocation_unit_or_currency='DELIVERABLE' if shared_allocation else None,
+        allocation_value_role='QUANTITY' if shared_allocation else None,
+        full_allocation_required=False, rule_parameters={}))
 
 
 def terms(c, ref, amount):
@@ -92,6 +94,49 @@ class LifecycleChecks(unittest.TestCase):
             for user in (c.founder_user, c.executor_user):
                 c.grants[user].update(c.app.command_registry.definitions[key].permission_code for key in PILOT_COMMANDS)
         return c
+
+    def test_c1_confirmation_rejects_conditions_changed_after_summary_read(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '1200.00')
+        rule(c, ref, 42)
+        terms(c, ref, '1200.00')
+        old = c.app.query_endpoint.handle(
+            api.QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
+            api.ActorContext(c.executor_user),
+        ).data["snapshot_hash"]
+        rule(c, ref, 43)
+        with self.assertRaises(CommandError) as stale:
+            c.executor(api.AGREEMENT_CONFIRM, dict(ref, snapshot_hash=old))
+        self.assertEqual(stale.exception.code, 'STATE_CONFLICT')
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+
+    def test_c6_optional_acceptance_has_a_complete_work_path(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '1200.00')
+        rule(c, ref, 42, acceptance_required=False)
+        terms(c, ref, '1200.00')
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+        create_task(c, ref)
+        log_task(c)
+        c.founder(api.WORK_VERIFY, dict(agreement_id=c.agreement,
+            contribution_input_id=c.inputs[0], comment='Verified'))
+        c.founder(api.WORK_RECOGNIZE, dict(agreement_id=c.agreement,
+            sources=[dict(contribution_input_id=c.inputs[0], source_role='DELIVERABLE')]))
+        c.founder(api.WORK_ITEM_COMPLETE, dict(agreement_id=c.agreement, work_item_id=c.work_item))
+        status = c.db.execute('SELECT status FROM work_items WHERE work_item_id=?', (c.work_item,)).fetchone()[0]
+        self.assertEqual(status, 'COMPLETED')
+
+    def test_c6_shared_allocation_is_rejected_before_it_enters_a_contract(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '1200.00')
+        with self.assertRaises(CommandError) as unsupported:
+            rule(c, ref, 42, shared_allocation=True)
+        self.assertEqual(unsupported.exception.code, 'DOMAIN_INVARIANT')
 
     def test_pilot_terms_fixed_before_both_confirmations(self):
         c = self.fixture(Pilot)
