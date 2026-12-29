@@ -45,7 +45,13 @@ INVARIANTS = (
         SELECT v.agreement_id FROM agreement_versions v
         JOIN agreements a ON a.agreement_id=v.agreement_id
         WHERE a.project_id=? GROUP BY v.agreement_id
-        HAVING SUM(v.status IN ('PUBLISHED','SUPERSEDED'))>1"""),
+        HAVING SUM(v.status IN ('PUBLISHED','SUPERSEDED'))>0
+           AND SUM(CASE WHEN v.status='DRAFT' AND v.version_no > (
+               SELECT COALESCE(MAX(published.version_no),0)
+               FROM agreement_versions published
+               WHERE published.agreement_id=v.agreement_id
+                 AND published.status IN ('PUBLISHED','SUPERSEDED')
+           ) THEN 1 ELSE 0 END)>0"""),
     ("ONE_PARTY_PER_ROLE", """
         SELECT agreement_id FROM agreement_parties WHERE project_id=?
         GROUP BY agreement_id, party_role HAVING COUNT(*)>1"""),
