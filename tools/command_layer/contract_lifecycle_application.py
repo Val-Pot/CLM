@@ -977,6 +977,9 @@ class ConfirmSharedResultAllocation:
             if (previous is None or previous[7] != "CONFIRMED" or previous[1] != allocation[1]
                     or previous[2] != allocation[2] or previous[3] != allocation[3]):
                 raise CommandError("DOMAIN_INVARIANT", "replacement must reference the current confirmed allocation for the same WorkItem and rule")
+            previous_lines = repositories.work.list_shared_result_allocation_lines(context.project_id, previous_id)
+            if any(repositories.contributions.active_allocation_line_rows(line[0]) for line in previous_lines):
+                raise CommandError("DOMAIN_INVARIANT", "a confirmed allocation already used by recognized work cannot be superseded")
             if repositories.work.supersede_shared_result_allocation(context.project_id, previous_id) != 1:
                 raise CommandError("STATE_CONFLICT", "previous allocation changed before replacement")
         if repositories.work.confirm_shared_result_allocation(
