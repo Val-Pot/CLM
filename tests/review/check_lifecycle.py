@@ -191,6 +191,22 @@ class LifecycleChecks(unittest.TestCase):
             'rationale': 'Executor contribution share',
         })
         c.founder(api.ALLOCATION_CONFIRM, {'agreement_id': c.agreement, 'allocation_id': allocation_id})
+        replacement_id, replacement_line_id = uid(423), uid(424)
+        c.founder(api.ALLOCATION_CREATE, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'allocation_id': replacement_id, 'agreement_contribution_rule_id': uid(42),
+            'total_value': '80.00', 'unit_or_currency': 'TST',
+            'reason': 'Corrected allocation split before recognition',
+            'supersedes_allocation_id': allocation_id,
+        })
+        c.founder(api.ALLOCATION_LINE_ADD, {
+            'agreement_id': c.agreement, 'allocation_id': replacement_id,
+            'allocation_line_id': replacement_line_id, 'project_participant_id': c.executor_pp,
+            'contribution_input_id': c.inputs[0], 'contribution_input_value_id': value_id,
+            'allocated_value': '80.00', 'unit_or_currency': 'TST',
+            'rationale': 'Corrected executor share',
+        })
+        c.founder(api.ALLOCATION_CONFIRM, {'agreement_id': c.agreement, 'allocation_id': replacement_id})
         for command in (api.WORK_VERIFY, api.WORK_ACCEPT):
             c.founder(command, {'agreement_id': c.agreement, 'contribution_input_id': c.inputs[0], 'comment': 'Verified and accepted'})
         c.founder(api.WORK_RECOGNIZE, {
@@ -200,7 +216,7 @@ class LifecycleChecks(unittest.TestCase):
                 'contribution_input_value_id': value_id,
                 'allocated_value': '80.00', 'unit': 'TST',
                 'source_role': 'CONTRACTUAL_VALUE',
-                'shared_result_allocation_line_id': line_id,
+                'shared_result_allocation_line_id': replacement_line_id,
             }],
         })
         c.founder(api.WORK_ITEM_COMPLETE, {'agreement_id': c.agreement, 'work_item_id': c.work_item})
@@ -217,6 +233,10 @@ class LifecycleChecks(unittest.TestCase):
         self.assertEqual(c.db.execute(
             "SELECT status FROM shared_result_allocations WHERE shared_result_allocation_id=?",
             (allocation_id,),
+        ).fetchone()[0], 'SUPERSEDED')
+        self.assertEqual(c.db.execute(
+            "SELECT status FROM shared_result_allocations WHERE shared_result_allocation_id=?",
+            (replacement_id,),
         ).fetchone()[0], 'CONFIRMED')
 
     def test_c6b_shared_allocation_rejects_wrong_participant_and_unconfirmed_obligation(self):
@@ -260,6 +280,19 @@ class LifecycleChecks(unittest.TestCase):
             'SELECT COUNT(*) FROM shared_result_allocation_lines WHERE shared_result_allocation_id=?',
             (allocation_id,),
         ).fetchone()[0], 0)
+        c.founder(api.ALLOCATION_LINE_ADD, {
+            'agreement_id': c.agreement, 'allocation_id': allocation_id,
+            'allocation_line_id': uid(433), 'project_participant_id': c.executor_pp,
+            'contribution_input_id': c.inputs[0], 'contribution_input_value_id': value_id,
+            'allocated_value': '80.00', 'unit_or_currency': 'TST',
+            'rationale': 'Partial allocation should fail the full-allocation rule',
+        })
+        with self.assertRaises(CommandError):
+            c.founder(api.ALLOCATION_CONFIRM, {'agreement_id': c.agreement, 'allocation_id': allocation_id})
+        self.assertEqual(c.db.execute(
+            'SELECT status FROM shared_result_allocations WHERE shared_result_allocation_id=?',
+            (allocation_id,),
+        ).fetchone()[0], 'DRAFT')
 
     def test_c7_currency_change_is_rejected_for_active_agreement_amendment(self):
         c = self.fixture(Core)
