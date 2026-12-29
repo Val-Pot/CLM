@@ -430,7 +430,7 @@ class LifecycleChecks(unittest.TestCase):
         # The test fixture then seeds an input governed by that other rule and
         # links its WorkLog to the original WorkItem to exercise the allocation
         # command's exact-version provenance guard directly.
-        foreign_version_id, foreign_rule_id = uid(453), uid(454)
+        foreign_version_id = uid(453)
         foreign_ref = draft(c, foreign_version_id, '100.00')
         rule(c, foreign_ref, 455, shared_allocation=True, allocation_unit='TST',
              allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
@@ -481,7 +481,7 @@ class LifecycleChecks(unittest.TestCase):
                 'rationale': 'Must reject input governed by another AgreementVersion',
             })
         self.assertEqual(rejected.exception.code, 'DOMAIN_INVARIANT')
-        self.assertIn('pinned ContributionRule', rejected.exception.message)
+        self.assertIn('pinned ContributionRule', str(rejected.exception))
         self.assertEqual(c.db.execute(
             'SELECT COUNT(*) FROM shared_result_allocation_lines WHERE shared_result_allocation_id=?',
             (allocation_id,),
