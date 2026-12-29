@@ -102,3 +102,23 @@ C6b remains **OPEN** until the commands, ACL, persistence path, recognition
 lineage and obligation derivation are implemented and the full SQLite
 end-to-end regression passes. The existing schema smoke test is not evidence
 of application-level closure. No MySQL DDL or MySQL test is part of this work.
+
+
+## Implementation now present on the review branch
+
+The following application path has been added after the initial gap analysis:
+
+- Shared-allocation rules may be created in an AgreementVersion draft.
+- WorkItems may be created under a published version containing one shared-allocation rule. The current schema's one-confirmed-allocation-per-WorkItem constraint is reflected by an application guard limiting a WorkItem to one shared-allocation rule.
+- A Founder can create a draft allocation pinned to the WorkItem's originating AgreementVersion and rule, add participant/input/value lines, and confirm the allocation.
+- Line creation checks that the input was logged on the exact WorkItem by the same participant, that its rule/value role/dimension match, and that the positive allocated amount does not exceed the source value.
+- Confirmation checks line presence, exact decimal totals, the full-allocation policy, source caps and replacement provenance. Replacements supersede the previous confirmed allocation in the same UnitOfWork. A confirmed allocation already consumed by recognized work cannot be superseded.
+- WorkItem completion now requires a confirmed allocation when its pinned rule requires one. Agreement close rejects draft shared-result allocations.
+- Shared-result obligation creation derives principal from confirmed allocation values for the named Executor and requires the supplied compatibility amount to match the derived amount. This currently supports allocations whose dimension is the Agreement repayment currency; non-currency allocations require an explicit valuation/conversion contract and are rejected for monetary obligation creation.
+- The new commands use a dedicated shared_result_allocation.manage permission. Its Founder/EXPLICIT mapping is deliberately marked candidate, not approved; the production ACL resolver will fail closed until the Founder approves that grant. The protected pilot test harness grants the command permission explicitly for regression tests.
+
+The end-to-end regression now exercises draft rule creation, WorkItem logging, allocation creation, line creation, confirmation, pre-recognition supersession, recognition against the replacement line, WorkItem completion and obligation derivation. Additional negative coverage rejects participant mismatch and incomplete full allocation.
+
+## Remaining closure requirements
+
+C6b remains **OPEN** until the branch's SQLite test suite has been run and its results inspected. The GitHub connector has not provided a workflow run for the latest push commits, so no CI success is claimed. The new ACL mapping also requires explicit Founder approval before these commands are enabled by the production resolver. Expand the regression set to cover source over-allocation, wrong rule/version/dimension, supersession after recognition, multiple participant obligations, repayment and closeout. No MySQL DDL or MySQL test is part of this work.
