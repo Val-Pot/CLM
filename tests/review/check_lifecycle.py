@@ -139,16 +139,6 @@ class LifecycleChecks(unittest.TestCase):
         # A rule that explicitly disables acceptance must not require a
         # nonexistent ACCEPTED record before the recognized work can become
         # an economic obligation.
-        print("C6_OPTIONAL_DEBUG", c.db.execute(
-            """SELECT ci.status,ci.agreement_contribution_rule_id,
-                      r.acceptance_required,r.shared_result_allocation_required,
-                      (SELECT COUNT(*) FROM verification_records v WHERE v.contribution_input_id=ci.contribution_input_id AND v.record_status='CURRENT' AND v.result='VERIFIED'),
-                      (SELECT COUNT(*) FROM work_logs wl JOIN work_item_agreements wa ON wa.work_item_id=wl.work_item_id WHERE wl.contribution_input_id=ci.contribution_input_id AND wa.agreement_version_id=?)
-                 FROM contribution_inputs ci
-                 LEFT JOIN agreement_contribution_rules r ON r.agreement_contribution_rule_id=ci.agreement_contribution_rule_id
-                WHERE ci.contribution_input_id=?""",
-            (c.version, c.inputs[0]),
-        ).fetchone())
         obligation(c, ref, '1.00')
         self.assertEqual(
             c.db.execute('SELECT COUNT(*) FROM compensation_obligations').fetchone()[0],
