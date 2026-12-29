@@ -93,6 +93,18 @@ def migrate(database: Path) -> Path | None:
                 BEFORE DELETE ON agreement_version_reconfirmations BEGIN
                   SELECT RAISE(ABORT,'agreement version re-confirmations are append-only');
                 END""")
+            connection.execute("""CREATE TRIGGER IF NOT EXISTS trg_agreement_version_reconfirmation_party
+                BEFORE INSERT ON agreement_version_reconfirmations BEGIN
+                  SELECT CASE WHEN NOT EXISTS (
+                    SELECT 1 FROM agreement_versions av
+                      JOIN agreement_parties ap ON ap.agreement_id=av.agreement_id
+                      JOIN project_participants pp ON pp.project_participant_id=ap.project_participant_id
+                     WHERE av.agreement_version_id=NEW.agreement_version_id
+                       AND ap.agreement_party_id=NEW.agreement_party_id
+                       AND ap.party_role=NEW.party_role
+                       AND pp.user_id=NEW.confirmed_by_user_id
+                  ) THEN RAISE(ABORT,'agreement re-consent actor is not the matching agreement party') END;
+                END""")
             connection.execute(f"PRAGMA user_version={MIGRATION_VERSION}")
             connection.commit()
         except Exception:
