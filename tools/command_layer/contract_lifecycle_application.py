@@ -298,6 +298,11 @@ class CreateAgreementContributionRule:
                  "shared_result_allocation_required", "full_allocation_required")
         if any(type(payload[field]) is not bool for field in flags):
             raise CommandError("INVALID_REQUEST", "AgreementContributionRule flags must be booleans")
+        if payload["shared_result_allocation_required"]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "shared-result allocation is not supported by the current pilot; configure a non-allocated contribution rule",
+            )
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
