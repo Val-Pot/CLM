@@ -119,7 +119,7 @@ class ServerPilotExternalHostTests(unittest.IsolatedAsyncioTestCase):
                             "project_id": project_id, "filters": {"agreement_id": payload["agreement_id"]},
                         })
                         self.assertFalse(summary.is_error, f"agreement summary: {summary.content}")
-                        payload = {**payload, "snapshot_hash": summary.structured_content["snapshot_hash"]}
+                        payload = {**payload, "snapshot_hash": summary.structured_content["data"]["snapshot_hash"]}
                     result=await client.call_tool(name,{"project_id":project_id,"payload":payload})
                     self.assertFalse(result.is_error,f"{name}: {result.content}")
                     return result.structured_content
