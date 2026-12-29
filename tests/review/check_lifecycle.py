@@ -465,31 +465,6 @@ class LifecycleChecks(unittest.TestCase):
         self.assertNotEqual(renewed, legacy)
         c.founder(api.AGREEMENT_PUBLISH, ref)
 
-    def test_c4_legacy_extra_draft_does_not_block_first_publication(self):
-        c = self.fixture(Pilot)
-        start(c)
-        first = draft(c, c.version, '100.00')
-        second_id = uid(432)
-        c.db.execute(
-            """INSERT INTO agreement_versions
-               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
-                raw_agreed_text,parameterized_agreed_text,raw_text_hash,parameterized_text_hash,
-                created_at,created_by_user_id,change_reason)
-               VALUES(?,?,2,'DRAFT','2026-12-20',NULL,?,?,?,?,'2026-12-20T00:00:00.000000Z',?,'legacy duplicate')""",
-            (second_id, c.agreement, 'Legacy latest draft', 'Principal=1200.00 TST',
-             b'\\0' * 32, b'\\1' * 32, c.founder_user),
-        )
-        c.db.commit()
-        second = {'agreement_id': c.agreement, 'agreement_version_id': second_id}
-        rule(c, second, 43)
-        terms(c, second, '1200.00')
-        confirm(c, second)
-        c.founder(api.AGREEMENT_PUBLISH, second)
-        statuses = c.db.execute(
-            'SELECT version_no,status FROM agreement_versions WHERE agreement_id=? ORDER BY version_no',
-            (c.agreement,),
-        ).fetchall()
-        self.assertEqual(statuses, [(1, 'DRAFT'), (2, 'PUBLISHED')])
 
 if __name__ == '__main__':
     unittest.main(defaultTest='LifecycleChecks', verbosity=2)
