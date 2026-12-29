@@ -411,7 +411,7 @@ class LifecycleChecks(unittest.TestCase):
         ).fetchone(), (2, None, 'DRAFT'))
 
     def test_c6b_allocation_rejects_input_pinned_to_another_agreement_version(self):
-        c = self.fixture(Pilot)
+        c = self.fixture(Core)
         start(c)
         ref = draft(c, c.version, '100.00')
         c.db.execute(
