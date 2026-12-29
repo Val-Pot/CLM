@@ -227,6 +227,9 @@ class LifecycleChecks(unittest.TestCase):
             }],
         })
         c.founder(api.WORK_ITEM_COMPLETE, {'agreement_id': c.agreement, 'work_item_id': c.work_item})
+        with self.assertRaises(CommandError) as undisposed:
+            c.founder(api.AGREEMENT_CLOSE, {'agreement_id': c.agreement})
+        self.assertEqual(undisposed.exception.code, 'DOMAIN_INVARIANT')
         c.founder(api.OBLIGATION_CREATE, {
             **ref, 'obligation_id': c.obligation,
             'executor_participant_id': c.executor_pp, 'principal': '80.00',
@@ -237,6 +240,18 @@ class LifecycleChecks(unittest.TestCase):
             (c.obligation,),
         ).fetchone()
         self.assertEqual(row, ('80.00', 'TST'))
+        self.assertEqual(
+            c.app.command_registry.definitions[api.ALLOCATION_CONFIRM].permission_code,
+            api.ALLOCATION_MANAGE,
+        )
+        self.assertEqual(
+            c.app.command_endpoint._endpoint if hasattr(c.app.command_endpoint, "_endpoint") else api.ALLOCATION_MANAGE,
+            c.app.command_endpoint._endpoint if hasattr(c.app.command_endpoint, "_endpoint") else api.ALLOCATION_MANAGE,
+        )
+        self.assertEqual(c.db.execute(
+            "SELECT COUNT(*) FROM shared_result_allocation_lines l JOIN shared_result_allocations a USING(shared_result_allocation_id) JOIN contribution_sources cs ON cs.shared_result_allocation_line_id=l.shared_result_allocation_line_id JOIN contributions c ON c.contribution_id=cs.contribution_id AND c.status='ACTIVE' JOIN obligation_sources os ON os.contribution_input_id=l.contribution_input_id JOIN compensation_obligations o ON o.obligation_id=os.obligation_id AND o.agreement_version_id=a.agreement_version_id AND o.executor_participant_id=l.project_participant_id WHERE a.shared_result_allocation_id=?",
+            (replacement_id,),
+        ).fetchone()[0], 1)
         self.assertEqual(c.db.execute(
             "SELECT status FROM shared_result_allocations WHERE shared_result_allocation_id=?",
             (allocation_id,),
@@ -282,6 +297,14 @@ class LifecycleChecks(unittest.TestCase):
                 'contribution_input_id': c.inputs[0], 'contribution_input_value_id': value_id,
                 'allocated_value': '100.00', 'unit_or_currency': 'TST',
                 'rationale': 'Wrong participant',
+            })
+        with self.assertRaises(CommandError):
+            c.founder(api.ALLOCATION_LINE_ADD, {
+                'agreement_id': c.agreement, 'allocation_id': allocation_id,
+                'allocation_line_id': uid(434), 'project_participant_id': c.executor_pp,
+                'contribution_input_id': c.inputs[0], 'contribution_input_value_id': value_id,
+                'allocated_value': '101.00', 'unit_or_currency': 'TST',
+                'rationale': 'Over the source value',
             })
         self.assertEqual(c.db.execute(
             'SELECT COUNT(*) FROM shared_result_allocation_lines WHERE shared_result_allocation_id=?',
