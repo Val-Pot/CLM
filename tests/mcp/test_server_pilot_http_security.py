@@ -116,7 +116,7 @@ class ServerPilotExternalHostTests(unittest.IsolatedAsyncioTestCase):
                 async def call(client,name,payload):
                     if name == "clm.agreement.confirm_version":
                         summary = await client.call_tool("clm.agreement.get_summary", {
-                            "project_id": project_id, "payload": {"agreement_id": payload["agreement_id"]},
+                            "project_id": project_id, "filters": {"agreement_id": payload["agreement_id"]},
                         })
                         self.assertFalse(summary.is_error, f"agreement summary: {summary.content}")
                         payload = {**payload, "snapshot_hash": summary.structured_content["snapshot_hash"]}
