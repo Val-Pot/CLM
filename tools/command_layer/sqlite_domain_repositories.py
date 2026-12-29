@@ -1710,6 +1710,16 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             (project_id, work_item_id),
         )
 
+    
+    def get_current_confirmed_shared_result_allocation(self, project_id: bytes, work_item_id: bytes) -> Any:
+        return self._one(
+            """SELECT shared_result_allocation_id,allocation_version_no,status,agreement_contribution_rule_id
+                 FROM shared_result_allocations
+                WHERE project_id=? AND work_item_id=? AND status='CONFIRMED'
+                LIMIT 1""",
+            (project_id, work_item_id),
+        )
+
     def create_shared_result_allocation(self, record: Any) -> None:
         self._write(
             """INSERT INTO shared_result_allocations
@@ -1761,6 +1771,15 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             """UPDATE shared_result_allocations
                   SET status='SUPERSEDED'
                 WHERE project_id=? AND shared_result_allocation_id=? AND status='CONFIRMED'""",
+            (project_id, allocation_id),
+        ).rowcount
+
+    
+    def withdraw_shared_result_allocation(self, project_id: bytes, allocation_id: bytes) -> int:
+        return self._write(
+            """UPDATE shared_result_allocations SET status='WITHDRAWN'
+                WHERE project_id=? AND shared_result_allocation_id=?
+                  AND status IN ('DRAFT','CONFIRMED')""",
             (project_id, allocation_id),
         ).rowcount
     
