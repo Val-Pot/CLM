@@ -1772,6 +1772,51 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             (project_id, agreement_id),
         )[0]
 
+    
+    def count_unresolved_shared_result_allocations(self, project_id: bytes, agreement_id: bytes) -> int:
+        rows = self._all(
+            """SELECT l.shared_result_allocation_line_id,l.allocated_value,
+                      l.contribution_input_id,l.project_participant_id,
+                      cs.allocated_value,c.status,o.obligation_id,o.executor_participant_id
+                 FROM shared_result_allocations a
+                 JOIN agreement_versions v ON v.agreement_version_id=a.agreement_version_id
+                 JOIN shared_result_allocation_lines l
+                   ON l.project_id=a.project_id
+                  AND l.shared_result_allocation_id=a.shared_result_allocation_id
+                 LEFT JOIN contribution_sources cs
+                   ON cs.shared_result_allocation_line_id=l.shared_result_allocation_line_id
+                  AND cs.contribution_input_id=l.contribution_input_id
+                 LEFT JOIN contributions c
+                   ON c.contribution_id=cs.contribution_id AND c.status='ACTIVE'
+                 LEFT JOIN obligation_sources os
+                   ON os.contribution_input_id=l.contribution_input_id
+                 LEFT JOIN compensation_obligations o
+                   ON o.obligation_id=os.obligation_id
+                  AND o.agreement_version_id=a.agreement_version_id
+                WHERE a.project_id=? AND v.agreement_id=? AND a.status='CONFIRMED'
+                ORDER BY l.shared_result_allocation_line_id""",
+            (project_id, agreement_id),
+        )
+        by_line = {}
+        for row in rows:
+            line_id = row[0]
+            state = by_line.setdefault(line_id, {
+                "allocated": Decimal(row[1]), "recognized": Decimal("0"),
+                "input_id": row[2], "participant_id": row[3],
+                "obligation_id": row[6], "obligation_executor_id": row[7],
+            })
+            if row[5] == "ACTIVE" and row[4] is not None:
+                state["recognized"] += Decimal(row[4])
+            if row[6] is not None:
+                state["obligation_id"] = row[6]
+                state["obligation_executor_id"] = row[7]
+        return sum(
+            1 for state in by_line.values()
+            if state["recognized"] != state["allocated"]
+            or state["obligation_id"] is None
+            or state["obligation_executor_id"] != state["participant_id"]
+        )
+
 
     def get_work_item_for_agreement(self, project_id: bytes, work_item_id: bytes, agreement_id: bytes) -> Any:
         """Return existing work under its originating published or superseded version."""
