@@ -1,4 +1,4 @@
-"""Apply the versioned exact-minor-unit trigger migration to an existing pilot DB.
+"""Apply versioned SQLite pilot compatibility migrations to an existing database.
 
 Usage: python -m tools.mcp_server.migrate_sqlite_pilot DATABASE_PATH
 A consistent SQLite backup is written beside the database before mutation.
@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = ROOT / "db" / "sqlite" / "schema.sql"
-MIGRATION_VERSION = 2026122801
+MIGRATION_VERSION = 2026122901
 TRIGGERS = (
     "trg_compensation_obligation_agreement_principal_cap",
     "trg_repayment_allocation_principal_cap",
@@ -40,14 +40,14 @@ def migrate(database: Path) -> Path | None:
     schema = SCHEMA.read_text(encoding="utf-8")
     statements = migration_statements(schema)
     connection = sqlite3.connect(database, timeout=15)
-    backup = database.with_name(database.name + ".pre-20261228-money-trigger-migration")
+    backup = database.with_name(database.name + ".pre-20261229-contract-lifecycle-upgrade")
     try:
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA busy_timeout=15000")
         version = int(connection.execute("PRAGMA user_version").fetchone()[0])
         if version >= MIGRATION_VERSION:
             return None
-        required = {"repayment_policies", "compensation_obligations", "repayment_allocations"}
+        required = {"repayment_policies", "compensation_obligations", "repayment_allocations", "project_participants", "agreement_version_confirmations"}
         existing = {row[0] for row in connection.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
         )}
@@ -66,6 +66,33 @@ def migrate(database: Path) -> Path | None:
             for name, statement in statements.items():
                 connection.execute(f"DROP TRIGGER IF EXISTS {name}")
                 connection.execute(statement)
+            # SQLite CREATE TABLE IF NOT EXISTS does not add a newly required
+            # composite UNIQUE parent key to an older project_participants table.
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_project_participants_project_participant_user "
+                "ON project_participants(project_id,project_participant_id,user_id)"
+            )
+            connection.execute("""CREATE TABLE IF NOT EXISTS agreement_version_reconfirmations (
+                agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+                agreement_party_id BLOB NOT NULL CHECK(typeof(agreement_party_id)='blob' AND length(agreement_party_id)=16),
+                party_role TEXT NOT NULL CHECK(party_role IN ('FOUNDER','EXECUTOR')),
+                raw_text_hash BLOB NOT NULL CHECK(typeof(raw_text_hash)='blob' AND length(raw_text_hash)=32),
+                parameterized_text_hash BLOB NOT NULL CHECK(typeof(parameterized_text_hash)='blob' AND length(parameterized_text_hash)=32),
+                confirmed_by_user_id BLOB NOT NULL CHECK(typeof(confirmed_by_user_id)='blob' AND length(confirmed_by_user_id)=16),
+                confirmed_at TEXT NOT NULL,
+                PRIMARY KEY(agreement_version_id,agreement_party_id),
+                FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id),
+                FOREIGN KEY(agreement_party_id) REFERENCES agreement_parties(agreement_party_id),
+                FOREIGN KEY(confirmed_by_user_id) REFERENCES users(user_id)
+            )""")
+            connection.execute("""CREATE TRIGGER IF NOT EXISTS trg_agreement_version_reconfirmations_no_update
+                BEFORE UPDATE ON agreement_version_reconfirmations BEGIN
+                  SELECT RAISE(ABORT,'agreement version re-confirmations are append-only');
+                END""")
+            connection.execute("""CREATE TRIGGER IF NOT EXISTS trg_agreement_version_reconfirmations_no_delete
+                BEFORE DELETE ON agreement_version_reconfirmations BEGIN
+                  SELECT RAISE(ABORT,'agreement version re-confirmations are append-only');
+                END""")
             connection.execute(f"PRAGMA user_version={MIGRATION_VERSION}")
             connection.commit()
         except Exception:
