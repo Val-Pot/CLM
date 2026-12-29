@@ -418,8 +418,14 @@ class CreateContractWorkItem:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
             raise CommandError("DOMAIN_INVARIANT", "WorkItem requires a published AgreementVersion")
-        if not repositories.agreements.has_contribution_rules(version_id):
+        rules = repositories.agreements.list_contribution_rules(version_id)
+        if not rules:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem cannot be created until the published AgreementVersion contains at least one ContributionType accounting rule")
+        if any(bool(rule[6]) for rule in rules):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "WorkItem cannot use shared-result allocation until the pilot exposes an allocation-line command",
+            )
         is_project_manager = _is_active_project_manager(
             repositories, context.actor, context.project_id, self.clock(),
         )
