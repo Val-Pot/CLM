@@ -177,13 +177,16 @@ class OnboardingCaseReasonInput(StrictInput):
     reason: Annotated[str, Field(min_length=1, max_length=2000)]
 
 
-class AgreementConfirmInput(StrictInput):
+class AgreementVersionInput(StrictInput):
     agreement_id: Uuid7
     agreement_version_id: Uuid7
+
+
+class AgreementConfirmInput(AgreementVersionInput):
     snapshot_hash: Annotated[str, Field(pattern=r"^[a-fA-F0-9]{64}$")]
 
 
-class RepaymentPolicyInput(AgreementConfirmInput):
+class RepaymentPolicyInput(AgreementVersionInput):
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
     principal: Money
 
@@ -208,7 +211,7 @@ class ContributionRuleInput(StrictInput):
     rule_parameters: dict[str, str | int | bool | None] = Field(max_length=64)
 
 
-class WorkItemInput(AgreementConfirmInput):
+class WorkItemInput(AgreementVersionInput):
     work_item_id: Uuid7
     title: Annotated[str, Field(min_length=1, max_length=200)]
     description: str | None = Field(default=None, max_length=4000)
