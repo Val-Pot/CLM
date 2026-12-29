@@ -154,8 +154,15 @@ class ConfirmAgreementVersion:
         self.clock, self.id_factory = clock, id_factory
 
     def __call__(self, context, payload):
-        if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "agreement_version_id"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "agreement_version_id", "snapshot_hash"}:
             raise CommandError("INVALID_REQUEST", "invalid agreement confirmation payload")
+        expected_snapshot_hash = payload["snapshot_hash"]
+        if not isinstance(expected_snapshot_hash, str) or len(expected_snapshot_hash) != 64:
+            raise CommandError("INVALID_REQUEST", "snapshot_hash must be a SHA-256 hex digest")
+        try:
+            bytes.fromhex(expected_snapshot_hash)
+        except ValueError:
+            raise CommandError("INVALID_REQUEST", "snapshot_hash must be a SHA-256 hex digest") from None
         agreement_id = _id(payload, "agreement_id")
         version_id = _id(payload, "agreement_version_id")
         repositories = context.repositories
@@ -163,6 +170,8 @@ class ConfirmAgreementVersion:
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a current draft AgreementVersion can be confirmed")
         confirmation_hash = _confirmation_parameterized_hash(repositories, version_id, version[2], version[3])
+        if confirmation_hash.hex() != expected_snapshot_hash.lower():
+            raise CommandError("STATE_CONFLICT", "AgreementVersion conditions changed after they were read; reload the summary and obtain fresh consent")
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         existing = repositories.agreements.get_version_confirmation(version_id, party[0])
         if existing is not None:
@@ -1537,8 +1546,13 @@ def _contract_agreement_summary(repo, actor, project_id, filters):
         raise CommandError("NOT_FOUND", "Agreement was not found")
     policy = repo.agreements.get_repayment_policy(row[3]) if row[3] else None
     rules = repo.agreements.list_contribution_rules(row[3]) if row[3] else ()
+    snapshot_hash = (
+        _confirmation_parameterized_hash(repo, row[3], row[8], row[9]).hex()
+        if row[3] is not None and policy is not None else None
+    )
     return ReadModel({"agreement_id": row[0].hex(), "agreement_type": row[1],
                       "status": row[2], "current_version_id": row[3].hex() if row[3] else None,
+                      "snapshot_hash": snapshot_hash,
                       "version_no": row[4], "version_status": row[5],
                       "valid_from": row[6], "valid_to": row[7],
                       "repayment_policy": ({"currency": policy[0], "principal": str(money(policy[1]))} if policy else None),
