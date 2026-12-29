@@ -1766,6 +1766,20 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             (project_id, allocation_id),
         ))
 
+    
+    def has_work_log_for_allocation_source(self, project_id: bytes, work_item_id: bytes, input_id: bytes, participant_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM work_logs wl
+                 JOIN contribution_inputs ci
+                   ON ci.project_id=wl.project_id
+                  AND ci.contribution_input_id=wl.contribution_input_id
+                  AND ci.project_participant_id=wl.project_participant_id
+                WHERE wl.project_id=? AND wl.work_item_id=?
+                  AND wl.contribution_input_id=? AND wl.project_participant_id=?
+                  AND wl.status='ACTIVE' LIMIT 1""",
+            (project_id, work_item_id, input_id, participant_id),
+        ) is not None
+
     def confirm_shared_result_allocation(self, project_id: bytes, allocation_id: bytes, confirmed_at: str) -> int:
         return self._write(
             """UPDATE shared_result_allocations
