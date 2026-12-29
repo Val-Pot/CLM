@@ -59,6 +59,7 @@ CONSULTANT_REVOKE = "contract.work.consultant.revoke"
 ALLOCATION_CREATE = "shared_result_allocation.create"
 ALLOCATION_LINE_ADD = "shared_result_allocation.line.add"
 ALLOCATION_CONFIRM = "shared_result_allocation.confirm"
+ALLOCATION_WITHDRAW = "shared_result_allocation.withdraw"
 ALLOCATION_MANAGE = "shared_result_allocation.manage"
 
 
@@ -862,6 +863,7 @@ class CreateSharedResultAllocation:
             raise CommandError("DOMAIN_INVARIANT", "allocation total must be positive")
         reason = _text(payload["reason"], "reason", 2000)
         latest = repositories.work.get_latest_shared_result_allocation(context.project_id, work_item_id)
+        current = repositories.work.get_current_confirmed_shared_result_allocation(context.project_id, work_item_id)
         if latest is None:
             if supersedes_id is not None:
                 raise CommandError("DOMAIN_INVARIANT", "first allocation cannot supersede another allocation")
@@ -869,8 +871,9 @@ class CreateSharedResultAllocation:
         else:
             if latest[2] == "DRAFT":
                 raise CommandError("STATE_CONFLICT", "a draft allocation already exists for this WorkItem")
-            if latest[2] != "CONFIRMED" or supersedes_id != latest[0]:
-                raise CommandError("STATE_CONFLICT", "replacement allocation must supersede the current confirmed allocation")
+            expected_supersedes = current[0] if current is not None else None
+            if supersedes_id != expected_supersedes:
+                raise CommandError("STATE_CONFLICT", "replacement must identify the current confirmed allocation, or null when none exists")
             version_no = latest[1] + 1
         repositories.work.create_shared_result_allocation({
             "id": allocation_id, "project_id": context.project_id, "work_item_id": work_item_id,
@@ -940,6 +943,30 @@ class AddSharedResultAllocationLine:
             "unit_or_currency": unit, "rationale": _text(payload["rationale"], "rationale", 2000),
         })
         return ContractMutation(ALLOCATION_LINE_ADD, "SHARED_RESULT_ALLOCATION_LINE", line_id, agreement_id)
+
+
+class WithdrawSharedResultAllocation:
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "allocation_id"}:
+            raise CommandError("INVALID_REQUEST", "invalid allocation withdrawal payload")
+        agreement_id = _id(payload, "agreement_id")
+        allocation_id = _id(payload, "allocation_id")
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may withdraw shared-result allocations")
+        allocation = repositories.work.get_shared_result_allocation(context.project_id, allocation_id)
+        if allocation is None:
+            raise CommandError("NOT_FOUND", "shared-result allocation was not found")
+        if allocation[7] not in {"DRAFT", "CONFIRMED"}:
+            raise CommandError("STATE_CONFLICT", "only draft or current confirmed allocations can be withdrawn")
+        if allocation[7] == "CONFIRMED":
+            lines = repositories.work.list_shared_result_allocation_lines(context.project_id, allocation_id)
+            if any(repositories.contributions.active_allocation_line_rows(line[0]) for line in lines):
+                raise CommandError("DOMAIN_INVARIANT", "an allocation consumed by recognized work cannot be withdrawn")
+        if repositories.work.withdraw_shared_result_allocation(context.project_id, allocation_id) != 1:
+            raise CommandError("STATE_CONFLICT", "allocation changed before withdrawal")
+        return ContractMutation(ALLOCATION_WITHDRAW, "SHARED_RESULT_ALLOCATION", allocation_id, agreement_id)
 
 
 class ConfirmSharedResultAllocation:
@@ -1948,6 +1975,7 @@ def build_contract_lifecycle_application(
         CommandDefinition(ALLOCATION_CREATE, ALLOCATION_MANAGE, _agreement_lock, CreateSharedResultAllocation(clock)),
         CommandDefinition(ALLOCATION_LINE_ADD, ALLOCATION_MANAGE, _agreement_lock, AddSharedResultAllocationLine(id_factory)),
         CommandDefinition(ALLOCATION_CONFIRM, ALLOCATION_MANAGE, _agreement_lock, ConfirmSharedResultAllocation(clock)),
+        CommandDefinition(ALLOCATION_WITHDRAW, ALLOCATION_MANAGE, _agreement_lock, WithdrawSharedResultAllocation()),
         CommandDefinition(WORK_ITEM_CREATE, WORK_ITEM_CREATE, _version_lock, CreateContractWorkItem(clock)),
         CommandDefinition(WORK_ITEM_COMPLETE, WORK_ITEM_COMPLETE, _agreement_lock, CompleteContractWorkItem(clock)),
         CommandDefinition(WORK_LOG_RECORD, WORK_LOG_RECORD, _agreement_lock, RecordContractWorkLog(clock)),
