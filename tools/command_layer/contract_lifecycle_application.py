@@ -1067,7 +1067,13 @@ class CreateCompensationObligation:
         for input_id in source_ids:
             row = repositories.work.get_obligation_source_facts(context.project_id, version_id, input_id)
             recognized = repositories.contributions.has_active_contribution_for_input(context.project_id, input_id)
-            if (row is None or row[0] != executor_id or row[1] != "ACCEPTED"
+            if row is None:
+                raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified, recognized Executor work logged under this AgreementVersion")
+            acceptance_status_ok = (
+                row[1] == "ACCEPTED" if row[6] == 1
+                else row[1] in {"VERIFIED", "ACCEPTED"}
+            )
+            if (row[0] != executor_id or not acceptance_status_ok
                     or row[3] < 1 or row[4] != 1 or row[5] != 1
                     or row[6] not in (0, 1)
                     or row[2] != (1 if row[6] == 1 else 0)
