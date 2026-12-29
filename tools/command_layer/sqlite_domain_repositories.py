@@ -1763,6 +1763,15 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                 WHERE project_id=? AND shared_result_allocation_id=? AND status='CONFIRMED'""",
             (project_id, allocation_id),
         ).rowcount
+    
+    def count_draft_shared_result_allocations(self, project_id: bytes, agreement_id: bytes) -> int:
+        return self._one(
+            """SELECT COUNT(*) FROM shared_result_allocations a
+                 JOIN agreement_versions v ON v.agreement_version_id=a.agreement_version_id
+                WHERE a.project_id=? AND v.agreement_id=? AND a.status='DRAFT'""",
+            (project_id, agreement_id),
+        )[0]
+
 
     def get_work_item_for_agreement(self, project_id: bytes, work_item_id: bytes, agreement_id: bytes) -> Any:
         """Return existing work under its originating published or superseded version."""
@@ -3225,6 +3234,21 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
 
     def get_allocation_line_amount(self, line_id: bytes) -> Any:
         return self._one("SELECT allocated_value FROM shared_result_allocation_lines WHERE shared_result_allocation_line_id=?",(line_id,))
+
+    
+    def list_confirmed_allocation_facts_for_input(self, project_id: bytes, agreement_version_id: bytes, input_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT l.project_participant_id,l.allocated_value,l.unit_or_currency,
+                      a.shared_result_allocation_id,a.status
+                 FROM shared_result_allocation_lines l
+                 JOIN shared_result_allocations a
+                   ON a.project_id=l.project_id
+                  AND a.shared_result_allocation_id=l.shared_result_allocation_id
+                WHERE l.project_id=? AND a.agreement_version_id=?
+                  AND l.contribution_input_id=? AND a.status='CONFIRMED'
+                ORDER BY a.allocation_version_no,l.shared_result_allocation_line_id""",
+            (project_id, agreement_version_id, input_id),
+        ))
 
     def list_contribution_source_inputs(self, contribution_id: bytes) -> tuple[Any,...]:
         return tuple(self._all("SELECT contribution_input_id FROM contribution_sources WHERE contribution_id=?",(contribution_id,)))
