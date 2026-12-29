@@ -124,6 +124,7 @@ class LifecycleChecks(unittest.TestCase):
         ref = draft(c, c.version, '1200.00')
         rule(c, ref, 42, acceptance_required=False)
         terms(c, ref, '1200.00')
+        c.founder(api.PROJECT_REPAYMENT_POLICY_CONFIGURE, dict(currency='TST', allocation_rate='0.50'))
         confirm(c, ref)
         c.founder(api.AGREEMENT_PUBLISH, ref)
         create_task(c, ref)
