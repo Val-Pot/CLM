@@ -1787,7 +1787,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                    ON cs.shared_result_allocation_line_id=l.shared_result_allocation_line_id
                   AND cs.contribution_input_id=l.contribution_input_id
                  LEFT JOIN contributions c
-                   ON c.contribution_id=cs.contribution_id AND c.status='ACTIVE'
+                   ON c.contribution_id=cs.contribution_id AND c.project_id=a.project_id AND c.status='ACTIVE'
                  LEFT JOIN obligation_sources os
                    ON os.contribution_input_id=l.contribution_input_id
                  LEFT JOIN compensation_obligations o
@@ -3305,7 +3305,7 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
                    ON cs.shared_result_allocation_line_id=l.shared_result_allocation_line_id
                   AND cs.contribution_input_id=l.contribution_input_id
                  LEFT JOIN contributions c
-                   ON c.contribution_id=cs.contribution_id AND c.status='ACTIVE'
+                   ON c.contribution_id=cs.contribution_id AND c.project_id=l.project_id AND c.status='ACTIVE'
                 WHERE l.project_id=? AND a.agreement_version_id=?
                   AND l.contribution_input_id=? AND a.status='CONFIRMED'
                 ORDER BY a.allocation_version_no,l.shared_result_allocation_line_id""",
