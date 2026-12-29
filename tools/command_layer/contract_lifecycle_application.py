@@ -359,6 +359,10 @@ class CreateAgreementContributionRule:
             allocation_unit is None or allocation_role is None
         ):
             raise CommandError("DOMAIN_INVARIANT", "shared allocation requires unit and value role")
+        if payload["shared_result_allocation_required"]:
+            dimension = repositories.agreements.get_allocation_dimension(allocation_unit, allocation_role)
+            if dimension is None or dimension[0] != dimension[1]:
+                raise CommandError("DOMAIN_INVARIANT", "shared allocation unit and value role must use the same registered dimension")
         repositories.agreements.create_contribution_rule({
             "id": rule_id, "version_id": version_id,
             "contribution_type_id": contribution_type_id, "method_version_id": method_version_id,
