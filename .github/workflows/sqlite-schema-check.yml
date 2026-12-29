@@ -135,8 +135,8 @@ jobs:
               SELECT name FROM sqlite_master
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
           """).fetchall()
-          if len(tables) != 117:
-              raise SystemExit(f"Expected 117 tables, got {len(tables)}")
+          if len(tables) != 118:
+              raise SystemExit(f"Expected 118 tables, got {len(tables)}")
           integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
           if integrity != "ok":
               raise SystemExit(f"integrity_check failed: {integrity}")
@@ -149,7 +149,7 @@ jobs:
         run: PYTHONPATH=. python3 -m unittest tests.sqlite_core_integrity_audit -v
       - name: Run semantic constraint smoke tests
         run: python3 tests/sqlite_semantic_smoke.py
-      - name: Verify versioned migration of legacy money triggers
+      - name: Verify versioned SQLite pilot compatibility migration
         run: python3 tests/sqlite_money_trigger_migration_test.py
       - name: Run CLM contract lifecycle re-review scenarios
         run: python3 -B tests/review/check_lifecycle.py

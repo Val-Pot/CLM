@@ -117,6 +117,20 @@ class ContractLifecycleE2ETests(unittest.TestCase):
             project_id, permission)
 
     def call_as(self, user, name, payload):
+        if (
+            name == AGREEMENT_CONFIRM
+            and "snapshot_hash" not in payload
+            and payload.get("agreement_id") is not None
+        ):
+            summary = self.app.query_endpoint.handle(
+                QueryRequest(
+                    "contract.agreement.summary",
+                    self.project,
+                    {"agreement_id": payload["agreement_id"]},
+                ),
+                ActorContext(user),
+            )
+            payload = {**payload, "snapshot_hash": summary.data["snapshot_hash"]}
         return self.app.command_endpoint.handle(
             CommandRequest(name, self.project, payload), ActorContext(user)
         )

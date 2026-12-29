@@ -27,21 +27,28 @@ def draft(c, version, principal):
     return ref
 
 
-def rule(c, ref, index):
+def rule(c, ref, index, *, acceptance_required=True, shared_allocation=False, contribution_type_id=None):
     c.founder(api.AGREEMENT_RULE_CREATE, dict(**ref, agreement_contribution_rule_id=uid(index),
-        contribution_type_id=c.contribution_type, method_version_id=None, measurement_required=False,
-        acceptance_required=True, valuation_required=False, shared_result_allocation_required=False,
-        allocation_unit_or_currency=None, allocation_value_role=None, full_allocation_required=False,
-        rule_parameters={}))
+        contribution_type_id=contribution_type_id or c.contribution_type, method_version_id=None, measurement_required=False,
+        acceptance_required=acceptance_required, valuation_required=False,
+        shared_result_allocation_required=shared_allocation,
+        allocation_unit_or_currency='DELIVERABLE' if shared_allocation else None,
+        allocation_value_role='QUANTITY' if shared_allocation else None,
+        full_allocation_required=False, rule_parameters={}))
 
 
-def terms(c, ref, amount):
-    c.founder(api.REPAYMENT_POLICY_CONFIGURE, dict(**ref, currency='TST', principal=amount))
+def terms(c, ref, amount, currency='TST'):
+    c.founder(api.REPAYMENT_POLICY_CONFIGURE, dict(**ref, currency=currency, principal=amount))
 
 
 def confirm(c, ref):
-    c.founder(api.AGREEMENT_CONFIRM, ref)
-    c.executor(api.AGREEMENT_CONFIRM, ref)
+    summary = c.app.query_endpoint.handle(
+        QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
+        ActorContext(c.founder_user),
+    )
+    accepted = dict(ref, snapshot_hash=summary.data["snapshot_hash"])
+    c.founder(api.AGREEMENT_CONFIRM, accepted)
+    c.executor(api.AGREEMENT_CONFIRM, accepted)
 
 
 def create_task(c, ref):
@@ -88,13 +95,95 @@ class LifecycleChecks(unittest.TestCase):
                 c.grants[user].update(c.app.command_registry.definitions[key].permission_code for key in PILOT_COMMANDS)
         return c
 
+    def test_c1_confirmation_rejects_conditions_changed_after_summary_read(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '1200.00')
+        rule(c, ref, 42)
+        terms(c, ref, '1200.00')
+        old = c.app.query_endpoint.handle(
+            QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
+            ActorContext(c.executor_user),
+        ).data["snapshot_hash"]
+        other_type = uid(44)
+        c.db.execute(
+            "INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,'ACTIVE')",
+            (other_type, 'OTHER_WORK', 'Other work'),
+        )
+        c.db.commit()
+        rule(c, ref, 43, contribution_type_id=other_type)
+        with self.assertRaises(CommandError) as stale:
+            c.executor(api.AGREEMENT_CONFIRM, dict(ref, snapshot_hash=old))
+        self.assertEqual(stale.exception.code, 'STATE_CONFLICT')
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+
+    def test_c6_optional_acceptance_has_a_complete_work_path(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '1200.00')
+        rule(c, ref, 42, acceptance_required=False)
+        terms(c, ref, '1200.00')
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+        create_task(c, ref)
+        log_task(c)
+        c.founder(api.WORK_VERIFY, dict(agreement_id=c.agreement,
+            contribution_input_id=c.inputs[0], comment='Verified'))
+        c.founder(api.WORK_RECOGNIZE, dict(agreement_id=c.agreement,
+            sources=[dict(contribution_input_id=c.inputs[0], source_role='DELIVERABLE')]))
+        c.founder(api.WORK_ITEM_COMPLETE, dict(agreement_id=c.agreement, work_item_id=c.work_item))
+        status = c.db.execute('SELECT status FROM work_items WHERE work_item_id=?', (c.work_item,)).fetchone()[0]
+        self.assertEqual(status, 'COMPLETED')
+
+    def test_c6_shared_allocation_is_rejected_before_it_enters_a_contract(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '1200.00')
+        with self.assertRaises(CommandError) as unsupported:
+            rule(c, ref, 42, shared_allocation=True)
+        self.assertEqual(unsupported.exception.code, 'DOMAIN_INVARIANT')
+
+    def test_c7_currency_change_is_rejected_for_active_agreement_amendment(self):
+        c = self.fixture(Core)
+        start(c)
+        original = draft(c, c.version, '1200.00')
+        rule(c, original, 42)
+        c.db.execute(
+            'UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?',
+            (uid(42), c.inputs[0]),
+        )
+        c.db.commit()
+        terms(c, original, '1200.00')
+        confirm(c, original)
+        c.founder(api.AGREEMENT_PUBLISH, original)
+        accept_task(c, original)
+        c.founder(api.WORK_ITEM_COMPLETE, dict(agreement_id=c.agreement, work_item_id=c.work_item))
+        obligation(c, original, '100.00')
+
+        amendment_id = uid(51)
+        amendment = draft(c, amendment_id, '1200.00')
+        rule(c, amendment, 43)
+        terms(c, amendment, '1200.00', currency='USD')
+        confirm(c, amendment)
+        with self.assertRaises(CommandError) as rejected:
+            c.founder(api.AGREEMENT_PUBLISH, amendment)
+        self.assertEqual(rejected.exception.code, 'DOMAIN_INVARIANT')
+        self.assertEqual(c.db.execute(
+            'SELECT status FROM agreement_versions WHERE agreement_version_id=?', (amendment_id,),
+        ).fetchone()[0], 'DRAFT')
+
     def test_pilot_terms_fixed_before_both_confirmations(self):
         c = self.fixture(Pilot)
         start(c)
         ref = draft(c, c.version, '1200.00')
         rule(c, ref, 42)
         terms(c, ref, '1200.00')
-        c.founder(api.AGREEMENT_CONFIRM, ref)
+        summary = c.app.query_endpoint.handle(
+            QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
+            ActorContext(c.founder_user),
+        )
+        c.founder(api.AGREEMENT_CONFIRM, dict(ref, snapshot_hash=summary.data["snapshot_hash"]))
         with self.assertRaises(CommandError) as caught:
             terms(c, ref, '10.00')
         self.assertEqual(caught.exception.code, 'DOMAIN_INVARIANT')
@@ -336,6 +425,45 @@ class LifecycleChecks(unittest.TestCase):
         ))
         obligation(c, first, '1000.00')
         self.assertEqual(c.db.execute('SELECT COUNT(*) FROM compensation_obligations').fetchone()[0], 1)
+
+
+
+    def test_c1_legacy_confirmation_requires_explicit_structured_reconsent(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '1200.00')
+        rule(c, ref, 42)
+        terms(c, ref, '1200.00')
+        version = c.db.execute(
+            'SELECT raw_text_hash,parameterized_text_hash FROM agreement_versions WHERE agreement_version_id=?',
+            (c.version,),
+        ).fetchone()
+        founder_party = c.db.execute(
+            "SELECT agreement_party_id FROM agreement_parties WHERE agreement_id=? AND party_role='FOUNDER'",
+            (c.agreement,),
+        ).fetchone()[0]
+        # Model a pre-upgrade confirmation: the old parameterized hash covered
+        # text only, while the current consent hash also covers economics/rules.
+        c.db.execute(
+            """INSERT INTO agreement_version_confirmations
+               (agreement_version_id,agreement_party_id,party_role,raw_text_hash,
+                parameterized_text_hash,confirmed_by_user_id,confirmed_at)
+               VALUES(?,?,'FOUNDER',?,?,?,'2026-12-20T00:00:00.000000Z')""",
+            (c.version, founder_party, version[0], version[1], c.founder_user),
+        )
+        c.db.commit()
+        confirm(c, ref)
+        legacy = c.db.execute(
+            'SELECT parameterized_text_hash FROM agreement_version_confirmations WHERE agreement_version_id=? AND agreement_party_id=?',
+            (c.version, founder_party),
+        ).fetchone()[0]
+        renewed = c.db.execute(
+            'SELECT parameterized_text_hash FROM agreement_version_reconfirmations WHERE agreement_version_id=? AND agreement_party_id=?',
+            (c.version, founder_party),
+        ).fetchone()[0]
+        self.assertEqual(legacy, version[1])
+        self.assertNotEqual(renewed, legacy)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
 
 
 if __name__ == '__main__':

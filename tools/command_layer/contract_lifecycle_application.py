@@ -154,8 +154,15 @@ class ConfirmAgreementVersion:
         self.clock, self.id_factory = clock, id_factory
 
     def __call__(self, context, payload):
-        if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "agreement_version_id"}:
+        if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "agreement_version_id", "snapshot_hash"}:
             raise CommandError("INVALID_REQUEST", "invalid agreement confirmation payload")
+        expected_snapshot_hash = payload["snapshot_hash"]
+        if not isinstance(expected_snapshot_hash, str) or len(expected_snapshot_hash) != 64:
+            raise CommandError("INVALID_REQUEST", "snapshot_hash must be a SHA-256 hex digest")
+        try:
+            bytes.fromhex(expected_snapshot_hash)
+        except ValueError:
+            raise CommandError("INVALID_REQUEST", "snapshot_hash must be a SHA-256 hex digest") from None
         agreement_id = _id(payload, "agreement_id")
         version_id = _id(payload, "agreement_version_id")
         repositories = context.repositories
@@ -163,17 +170,26 @@ class ConfirmAgreementVersion:
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a current draft AgreementVersion can be confirmed")
         confirmation_hash = _confirmation_parameterized_hash(repositories, version_id, version[2], version[3])
+        if confirmation_hash.hex() != expected_snapshot_hash.lower():
+            raise CommandError("STATE_CONFLICT", "AgreementVersion conditions changed after they were read; reload the summary and obtain fresh consent")
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         existing = repositories.agreements.get_version_confirmation(version_id, party[0])
-        if existing is not None:
-            if existing != (version[2], confirmation_hash):
-                raise CommandError("DOMAIN_INVARIANT", "existing confirmation is for a different structured AgreementVersion snapshot")
-            return ContractMutation(AGREEMENT_CONFIRM, "AGREEMENT_VERSION", version_id, agreement_id)
-        repositories.agreements.create_version_confirmation({
+        confirmation_record = {
             "version_id": version_id, "party_id": party[0], "party_role": party[1],
             "raw_text_hash": version[2], "parameterized_text_hash": confirmation_hash,
             "confirmed_by_user_id": context.actor.actor_user_id, "confirmed_at": self.clock(),
-        })
+        }
+        if existing is not None:
+            if existing == (version[2], confirmation_hash):
+                return ContractMutation(AGREEMENT_CONFIRM, "AGREEMENT_VERSION", version_id, agreement_id)
+            if existing[0] != version[2]:
+                raise CommandError("DOMAIN_INVARIANT", "legacy confirmation text does not match this immutable AgreementVersion")
+            # Never rewrite or reinterpret the old consent row. Require a new,
+            # explicit acceptance of the full structured snapshot in its own
+            # append-only record.
+            repositories.agreements.create_version_reconfirmation(confirmation_record)
+        else:
+            repositories.agreements.create_version_confirmation(confirmation_record)
         # When every AgreementParty has accepted this exact immutable version,
         # move its linked onboarding case to the explicit activation-ready state.
         case = repositories.onboarding.get_case_for_version(
@@ -184,7 +200,8 @@ class ConfirmAgreementVersion:
             party_count = repositories.onboarding.count_agreement_parties(
                 context.project_id, agreement_id,
             )
-            confirmation_count = repositories.onboarding.count_version_confirmations(version_id)
+            current_confirmations = repositories.agreements.list_version_confirmations(version_id)
+            confirmation_count = sum(1 for row in current_confirmations if row[3] == confirmation_hash)
             next_status = "ACTIVATION_READY" if party_count > 0 and confirmation_count == party_count else case_status
             if next_status != case_status:
                 repositories.onboarding.set_case_status(
@@ -221,6 +238,18 @@ class PublishAgreementVersion:
             raise CommandError("FORBIDDEN", "only the Founder party may publish an AgreementVersion")
         if not repositories.agreements.has_repayment_policy(version_id):
             raise CommandError("DOMAIN_INVARIANT", "published contract requires an immutable repayment policy")
+        if version[0] == "ACTIVE":
+            prior_version_id = repositories.agreements.get_latest_published_version_id(agreement_id)
+            prior_policy = (
+                repositories.agreements.get_repayment_policy(prior_version_id)
+                if prior_version_id is not None else None
+            )
+            next_policy = repositories.agreements.get_repayment_policy(version_id)
+            if prior_policy is not None and next_policy is not None and prior_policy[0] != next_policy[0]:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "repayment currency changes are unsupported while prior-version work and obligations may remain outstanding",
+                )
         latest = repositories.agreements.get_latest_version_summary(context.project_id, agreement_id)
         if latest is None or latest[3] != version_id:
             raise CommandError("DOMAIN_INVARIANT", "an older AgreementVersion draft cannot be published after a newer version exists")
@@ -289,10 +318,19 @@ class CreateAgreementContributionRule:
                  "shared_result_allocation_required", "full_allocation_required")
         if any(type(payload[field]) is not bool for field in flags):
             raise CommandError("INVALID_REQUEST", "AgreementContributionRule flags must be booleans")
+        if payload["shared_result_allocation_required"]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "shared-result allocation is not supported by the current pilot; configure a non-allocated contribution rule",
+            )
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "contribution rules can only be added to a current draft AgreementVersion")
+        if repositories.onboarding.get_case_for_version(
+            context.project_id, agreement_id, version_id, "AWAITING_ACCEPTANCE",
+        ) is not None:
+            raise CommandError("DOMAIN_INVARIANT", "contribution rules are frozen after the AgreementVersion is submitted for acceptance")
         if repositories.agreements.list_version_confirmations(version_id):
             raise CommandError("DOMAIN_INVARIANT", "contribution rules are immutable after the first party confirms the AgreementVersion")
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
@@ -360,6 +398,10 @@ class ConfigureRepaymentPolicy:
         principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion principal must be positive")
+        if repositories.onboarding.get_case_for_version(
+            context.project_id, agreement_id, version_id, "AWAITING_ACCEPTANCE",
+        ) is not None:
+            raise CommandError("DOMAIN_INVARIANT", "repayment economics are frozen after the AgreementVersion is submitted for acceptance")
         if repositories.agreements.list_version_confirmations(version_id):
             raise CommandError("DOMAIN_INVARIANT", "repayment currency and principal are immutable after the first party confirms the AgreementVersion")
         repositories.agreements.create_repayment_policy({
@@ -418,8 +460,14 @@ class CreateContractWorkItem:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] != "ACTIVE" or version[1] != "PUBLISHED":
             raise CommandError("DOMAIN_INVARIANT", "WorkItem requires a published AgreementVersion")
-        if not repositories.agreements.has_contribution_rules(version_id):
+        rules = repositories.agreements.list_contribution_rules(version_id)
+        if not rules:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem cannot be created until the published AgreementVersion contains at least one ContributionType accounting rule")
+        if any(bool(rule[6]) for rule in rules):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "WorkItem cannot use shared-result allocation until the pilot exposes an allocation-line command",
+            )
         is_project_manager = _is_active_project_manager(
             repositories, context.actor, context.project_id, self.clock(),
         )
@@ -1531,8 +1579,17 @@ def _contract_agreement_summary(repo, actor, project_id, filters):
         raise CommandError("NOT_FOUND", "Agreement was not found")
     policy = repo.agreements.get_repayment_policy(row[3]) if row[3] else None
     rules = repo.agreements.list_contribution_rules(row[3]) if row[3] else ()
+    version_snapshot = (
+        _agreement_version(repo, project_id, agreement_id, row[3])
+        if row[3] is not None and policy is not None else None
+    )
+    snapshot_hash = (
+        _confirmation_parameterized_hash(repo, row[3], version_snapshot[2], version_snapshot[3]).hex()
+        if version_snapshot is not None else None
+    )
     return ReadModel({"agreement_id": row[0].hex(), "agreement_type": row[1],
                       "status": row[2], "current_version_id": row[3].hex() if row[3] else None,
+                      "snapshot_hash": snapshot_hash,
                       "version_no": row[4], "version_status": row[5],
                       "valid_from": row[6], "valid_to": row[7],
                       "repayment_policy": ({"currency": policy[0], "principal": str(money(policy[1]))} if policy else None),

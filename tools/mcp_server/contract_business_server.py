@@ -177,12 +177,16 @@ class OnboardingCaseReasonInput(StrictInput):
     reason: Annotated[str, Field(min_length=1, max_length=2000)]
 
 
-class AgreementConfirmInput(StrictInput):
+class AgreementVersionInput(StrictInput):
     agreement_id: Uuid7
     agreement_version_id: Uuid7
 
 
-class RepaymentPolicyInput(AgreementConfirmInput):
+class AgreementConfirmInput(AgreementVersionInput):
+    snapshot_hash: Annotated[str, Field(pattern=r"^[a-fA-F0-9]{64}$")]
+
+
+class RepaymentPolicyInput(AgreementVersionInput):
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
     principal: Money
 
@@ -207,7 +211,7 @@ class ContributionRuleInput(StrictInput):
     rule_parameters: dict[str, str | int | bool | None] = Field(max_length=64)
 
 
-class WorkItemInput(AgreementConfirmInput):
+class WorkItemInput(AgreementVersionInput):
     work_item_id: Uuid7
     title: Annotated[str, Field(min_length=1, max_length=200)]
     description: str | None = Field(default=None, max_length=4000)
@@ -402,6 +406,7 @@ class AgreementSummaryDTO(BaseModel):
     agreement_type: str = Field(min_length=1, max_length=64)
     status: str = Field(min_length=1, max_length=32)
     current_version_id: str | None = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    snapshot_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     version_no: int | None = Field(ge=1)
     version_status: str | None = Field(max_length=32)
     valid_from: str | None = Field(max_length=10)
@@ -780,7 +785,7 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
         return invoke(AGREEMENT_CONFIRM, project_id, payload, ctx)
 
     @register_tool(name="clm.agreement.publish_version", description="Publish a fully confirmed AgreementVersion; Founder party only.")
-    def agreement_publish(project_id: Uuid7, payload: AgreementConfirmInput, ctx: Context) -> MutationResult:
+    def agreement_publish(project_id: Uuid7, payload: AgreementVersionInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_PUBLISH, project_id, payload, ctx)
 
     @register_tool(name="clm.contract.configure_repayment_policy", description="Set the immutable compensation principal and currency for a draft AgreementVersion; Agreement Founder party only.")

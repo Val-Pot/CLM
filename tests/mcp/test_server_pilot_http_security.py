@@ -114,6 +114,14 @@ class ServerPilotExternalHostTests(unittest.IsolatedAsyncioTestCase):
                     "https://clm.example.test/mcp",http_client=member_http,
                 )))
                 async def call(client,name,payload):
+                    if name == "clm.agreement.confirm_version":
+                        summary = await client.call_tool("clm.agreement.get_summary", {
+                            "project_id": project_id, "filters": {"agreement_id": payload["agreement_id"]},
+                        })
+                        self.assertFalse(summary.is_error, f"agreement summary: {summary.content}")
+                        payload = {**payload, "snapshot_hash": summary.structured_content["data"]["snapshot_hash"]}
+                    # Publication is a Founder action after both parties have confirmed;
+                    # it must not require a second party-consent snapshot token.
                     result=await client.call_tool(name,{"project_id":project_id,"payload":payload})
                     self.assertFalse(result.is_error,f"{name}: {result.content}")
                     return result.structured_content
