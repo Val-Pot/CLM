@@ -27,14 +27,15 @@ def draft(c, version, principal):
     return ref
 
 
-def rule(c, ref, index, *, acceptance_required=True, shared_allocation=False, contribution_type_id=None):
+def rule(c, ref, index, *, acceptance_required=True, shared_allocation=False, contribution_type_id=None,
+         allocation_unit='DELIVERABLE', allocation_role='QUANTITY', full_allocation_required=False):
     c.founder(api.AGREEMENT_RULE_CREATE, dict(**ref, agreement_contribution_rule_id=uid(index),
         contribution_type_id=contribution_type_id or c.contribution_type, method_version_id=None, measurement_required=False,
         acceptance_required=acceptance_required, valuation_required=False,
         shared_result_allocation_required=shared_allocation,
-        allocation_unit_or_currency='DELIVERABLE' if shared_allocation else None,
-        allocation_value_role='QUANTITY' if shared_allocation else None,
-        full_allocation_required=False, rule_parameters={}))
+        allocation_unit_or_currency=allocation_unit if shared_allocation else None,
+        allocation_value_role=allocation_role if shared_allocation else None,
+        full_allocation_required=full_allocation_required, rule_parameters={}))
 
 
 def terms(c, ref, amount, currency='TST'):
@@ -151,6 +152,114 @@ class LifecycleChecks(unittest.TestCase):
         with self.assertRaises(CommandError) as unsupported:
             rule(c, ref, 42, shared_allocation=True)
         self.assertEqual(unsupported.exception.code, 'DOMAIN_INVARIANT')
+
+    def test_c6b_shared_result_allocation_runs_through_recognition_and_obligation(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '100.00')
+        rule(c, ref, 42, shared_allocation=True, allocation_unit='TST',
+             allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
+        terms(c, ref, '100.00')
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+        c.db.execute(
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
+        )
+        value_id = uid(420)
+        c.db.execute(
+            """INSERT INTO contribution_input_values
+               (contribution_input_value_id,contribution_input_id,value,unit,currency_code,value_role)
+               VALUES(?,?,? ,NULL,'TST','CONTRACTUAL_VALUE')""",
+            (value_id, c.inputs[0], '100.00'),
+        )
+        c.db.commit()
+        create_task(c, ref)
+        log_task(c)
+        allocation_id, line_id = uid(421), uid(422)
+        c.founder(api.ALLOCATION_CREATE, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'allocation_id': allocation_id, 'agreement_contribution_rule_id': uid(42),
+            'total_value': '80.00', 'unit_or_currency': 'TST',
+            'reason': 'Allocate the contractual result between executors',
+            'supersedes_allocation_id': None,
+        })
+        c.founder(api.ALLOCATION_LINE_ADD, {
+            'agreement_id': c.agreement, 'allocation_id': allocation_id,
+            'allocation_line_id': line_id, 'project_participant_id': c.executor_pp,
+            'contribution_input_id': c.inputs[0], 'contribution_input_value_id': value_id,
+            'allocated_value': '80.00', 'unit_or_currency': 'TST',
+            'rationale': 'Executor contribution share',
+        })
+        c.founder(api.ALLOCATION_CONFIRM, {'agreement_id': c.agreement, 'allocation_id': allocation_id})
+        for command in (api.WORK_VERIFY, api.WORK_ACCEPT):
+            c.founder(command, {'agreement_id': c.agreement, 'contribution_input_id': c.inputs[0], 'comment': 'Verified and accepted'})
+        c.founder(api.WORK_RECOGNIZE, {
+            'agreement_id': c.agreement,
+            'sources': [{
+                'contribution_input_id': c.inputs[0],
+                'contribution_input_value_id': value_id,
+                'allocated_value': '80.00', 'unit': 'TST',
+                'source_role': 'CONTRACTUAL_VALUE',
+                'shared_result_allocation_line_id': line_id,
+            }],
+        })
+        c.founder(api.WORK_ITEM_COMPLETE, {'agreement_id': c.agreement, 'work_item_id': c.work_item})
+        c.founder(api.OBLIGATION_CREATE, {
+            **ref, 'obligation_id': c.obligation,
+            'executor_participant_id': c.executor_pp, 'principal': '80.00',
+            'source_contribution_input_ids': [c.inputs[0]],
+        })
+        row = c.db.execute(
+            'SELECT principal,currency FROM compensation_obligations WHERE obligation_id=?',
+            (c.obligation,),
+        ).fetchone()
+        self.assertEqual(row, ('80.00', 'TST'))
+        self.assertEqual(c.db.execute(
+            "SELECT status FROM shared_result_allocations WHERE shared_result_allocation_id=?",
+            (allocation_id,),
+        ).fetchone()[0], 'CONFIRMED')
+
+    def test_c6b_shared_allocation_rejects_wrong_participant_and_unconfirmed_obligation(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '100.00')
+        rule(c, ref, 42, shared_allocation=True, allocation_unit='TST',
+             allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
+        terms(c, ref, '100.00')
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+        c.db.execute(
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
+        )
+        value_id = uid(430)
+        c.db.execute(
+            """INSERT INTO contribution_input_values
+               (contribution_input_value_id,contribution_input_id,value,unit,currency_code,value_role)
+               VALUES(?,?,?,NULL,'TST','CONTRACTUAL_VALUE')""",
+            (value_id, c.inputs[0], '100.00'),
+        )
+        c.db.commit()
+        create_task(c, ref)
+        log_task(c)
+        allocation_id = uid(431)
+        c.founder(api.ALLOCATION_CREATE, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'allocation_id': allocation_id, 'agreement_contribution_rule_id': uid(42),
+            'total_value': '100.00', 'unit_or_currency': 'TST',
+            'reason': 'Allocate result', 'supersedes_allocation_id': None,
+        })
+        with self.assertRaises(CommandError):
+            c.founder(api.ALLOCATION_LINE_ADD, {
+                'agreement_id': c.agreement, 'allocation_id': allocation_id,
+                'allocation_line_id': uid(432), 'project_participant_id': c.executor_two_pp,
+                'contribution_input_id': c.inputs[0], 'contribution_input_value_id': value_id,
+                'allocated_value': '100.00', 'unit_or_currency': 'TST',
+                'rationale': 'Wrong participant',
+            })
+        self.assertEqual(c.db.execute(
+            'SELECT COUNT(*) FROM shared_result_allocation_lines WHERE shared_result_allocation_id=?',
+            (allocation_id,),
+        ).fetchone()[0], 0)
 
     def test_c7_currency_change_is_rejected_for_active_agreement_amendment(self):
         c = self.fixture(Core)
