@@ -919,6 +919,8 @@ class AddSharedResultAllocationLine:
         source = repositories.work.get_input_for_work_log(context.project_id, input_id)
         if source is None or source[0] != participant_id:
             raise CommandError("DOMAIN_INVARIANT", "allocation source participant mismatch")
+        if source[1] not in {"SUBMITTED", "IN_REVIEW", "VERIFIED", "ACCEPTED"}:
+            raise CommandError("DOMAIN_INVARIANT", "allocation source ContributionInput is not eligible")
         source_rule = source[3] or repositories.work.get_rule_for_work_item(allocation[2], source[2])
         if source_rule is None or source_rule[0] != allocation[3]:
             raise CommandError("DOMAIN_INVARIANT", "allocation source must use the pinned ContributionRule")
