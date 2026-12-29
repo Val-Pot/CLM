@@ -19,11 +19,32 @@ class SQLitePilotMigrationTests(unittest.TestCase):
             db = sqlite3.connect(database)
             db.execute("PRAGMA foreign_keys=ON")
             db.executescript((ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8"))
+            # Rebuild project_participants with its historical definition:
+            # the old table has only the two-column candidate key, not the
+            # three-column key referenced by the newer candidate_profiles FK.
+            db.commit()
+            db.execute("PRAGMA foreign_keys=OFF")
+            db.execute("DROP TABLE project_participants")
+            db.execute("""CREATE TABLE project_participants (
+                project_participant_id BLOB NOT NULL,
+                project_id BLOB NOT NULL,
+                user_id BLOB NOT NULL,
+                status TEXT COLLATE BINARY NOT NULL,
+                joined_at TEXT NOT NULL,
+                left_at TEXT,
+                PRIMARY KEY(project_participant_id),
+                UNIQUE(project_id,project_participant_id),
+                FOREIGN KEY(project_id) REFERENCES projects(project_id),
+                FOREIGN KEY(user_id) REFERENCES users(user_id)
+            )""")
+            db.execute("PRAGMA foreign_keys=ON")
             # Simulate a database already on the money-trigger migration,
             # but missing the new composite FK index and re-consent table.
-            db.execute("DROP INDEX IF EXISTS uq_project_participants_project_participant_user")
             db.execute("DROP TABLE IF EXISTS agreement_version_reconfirmations")
             db.execute("PRAGMA user_version=2026122801")
+            # The old participant table must now reproduce the exact FK error.
+            with self.assertRaisesRegex(sqlite3.OperationalError, "foreign key mismatch"):
+                db.execute("PRAGMA foreign_key_check").fetchall()
             for name, table in (
                 ("trg_compensation_obligation_agreement_principal_cap", "compensation_obligations"),
                 ("trg_repayment_allocation_principal_cap", "repayment_allocations"),
@@ -40,6 +61,7 @@ class SQLitePilotMigrationTests(unittest.TestCase):
             self.assertIsNotNone(backup)
             self.assertTrue(Path(backup).is_file())
             db = sqlite3.connect(database)
+            db.execute("PRAGMA foreign_keys=ON")
             try:
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], MIGRATION_VERSION)
                 self.assertIsNotNone(db.execute(
@@ -62,6 +84,12 @@ class SQLitePilotMigrationTests(unittest.TestCase):
                 self.assertIn("substr", definitions["trg_compensation_obligation_agreement_principal_cap"])
                 self.assertIn("substr", definitions["trg_repayment_allocation_principal_cap"])
                 self.assertNotIn("legacy NUMERIC trigger", definitions["trg_repayment_allocation_principal_cap"])
+
+                # Full schema replay must now be safe on the upgraded legacy
+                # database; CREATE TABLE IF NOT EXISTS alone cannot add the
+                # missing parent key to project_participants.
+                db.executescript((ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8"))
+                self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
             finally:
                 db.close()
 

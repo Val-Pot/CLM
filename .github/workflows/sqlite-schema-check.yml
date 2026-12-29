@@ -215,6 +215,8 @@ jobs:
         run: python3 tests/uuid_binary_codec_vectors.py
       - name: Run semantic constraint smoke tests
         run: python3 tests/sqlite_semantic_smoke.py
+      - name: Verify versioned SQLite pilot compatibility migration and legacy schema replay
+        run: python3 tests/sqlite_money_trigger_migration_test.py
       - name: Run persistence-neutral contract tests
         run: PYTHONPATH=. python3 tests/command_layer_persistence_contract_test.py -v
       - name: Run Command Layer core contract tests
