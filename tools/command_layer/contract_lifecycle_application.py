@@ -890,9 +890,6 @@ class CreateSharedResultAllocation:
 
 
 class AddSharedResultAllocationLine:
-    def __init__(self, id_factory):
-        self.id_factory = id_factory
-
     def __call__(self, context, payload):
         required = {"agreement_id", "allocation_id", "allocation_line_id", "project_participant_id",
                     "contribution_input_id", "contribution_input_value_id", "allocated_value",
@@ -1980,7 +1977,7 @@ def build_contract_lifecycle_application(
         CommandDefinition(PROJECT_REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _project_lock, ConfigureProjectRepaymentPolicy(clock)),
         CommandDefinition(AGREEMENT_RULE_CREATE, AGREEMENT_RULE_CREATE, _version_lock, CreateAgreementContributionRule()),
         CommandDefinition(ALLOCATION_CREATE, ALLOCATION_MANAGE, _agreement_lock, CreateSharedResultAllocation(clock)),
-        CommandDefinition(ALLOCATION_LINE_ADD, ALLOCATION_MANAGE, _agreement_lock, AddSharedResultAllocationLine(id_factory)),
+        CommandDefinition(ALLOCATION_LINE_ADD, ALLOCATION_MANAGE, _agreement_lock, AddSharedResultAllocationLine()),
         CommandDefinition(ALLOCATION_CONFIRM, ALLOCATION_MANAGE, _agreement_lock, ConfirmSharedResultAllocation(clock)),
         CommandDefinition(ALLOCATION_WITHDRAW, ALLOCATION_MANAGE, _agreement_lock, WithdrawSharedResultAllocation()),
         CommandDefinition(WORK_ITEM_CREATE, WORK_ITEM_CREATE, _version_lock, CreateContractWorkItem(clock)),
