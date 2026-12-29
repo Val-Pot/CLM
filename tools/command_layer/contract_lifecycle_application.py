@@ -917,8 +917,9 @@ class AddSharedResultAllocationLine:
         work = repositories.work.get_work_item_for_agreement(context.project_id, allocation[1], agreement_id)
         if work is None or work[1] != allocation[2]:
             raise CommandError("DOMAIN_INVARIANT", "allocation WorkItem and AgreementVersion provenance mismatch")
-        logs = repositories.work.list_work_logs_for_work_item(context.project_id, allocation[1])
-        if not any(row[2] == input_id and row[1] == participant_id for row in logs):
+        if not repositories.work.has_work_log_for_allocation_source(
+            context.project_id, allocation[1], input_id, participant_id,
+        ):
             raise CommandError("DOMAIN_INVARIANT", "allocation source must be logged against this WorkItem by the same participant")
         source = repositories.work.get_input_for_work_log(context.project_id, input_id)
         if source is None or source[0] != participant_id:
