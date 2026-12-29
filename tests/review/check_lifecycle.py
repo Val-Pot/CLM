@@ -171,7 +171,6 @@ class LifecycleChecks(unittest.TestCase):
         # the same draft remains correctable before either party confirms it.
         terms(c, amendment, '1200.00', currency='TST')
         confirm(c, amendment)
-        c.executor(api.AGREEMENT_CONFIRM, dict(amendment))
         c.founder(api.AGREEMENT_PUBLISH, amendment)
         self.assertEqual(c.db.execute(
             'SELECT status FROM agreement_versions WHERE agreement_version_id=?', (amendment_id,),
