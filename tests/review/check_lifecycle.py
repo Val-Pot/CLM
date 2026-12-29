@@ -102,8 +102,8 @@ class LifecycleChecks(unittest.TestCase):
         rule(c, ref, 42)
         terms(c, ref, '1200.00')
         old = c.app.query_endpoint.handle(
-            api.QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
-            api.ActorContext(c.executor_user),
+            QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
+            ActorContext(c.executor_user),
         ).data["snapshot_hash"]
         rule(c, ref, 43)
         with self.assertRaises(CommandError) as stale:
@@ -139,10 +139,15 @@ class LifecycleChecks(unittest.TestCase):
         self.assertEqual(unsupported.exception.code, 'DOMAIN_INVARIANT')
 
     def test_c7_currency_change_is_rejected_for_active_agreement_amendment(self):
-        c = self.fixture(Pilot)
+        c = self.fixture(Core)
         start(c)
         original = draft(c, c.version, '1200.00')
         rule(c, original, 42)
+        c.db.execute(
+            'UPDATE contribution_inputs SET agreement_contribution_rule_id=? WHERE contribution_input_id=?',
+            (uid(42), c.inputs[0]),
+        )
+        c.db.commit()
         terms(c, original, '1200.00')
         confirm(c, original)
         c.founder(api.AGREEMENT_PUBLISH, original)
@@ -169,8 +174,8 @@ class LifecycleChecks(unittest.TestCase):
         rule(c, ref, 42)
         terms(c, ref, '1200.00')
         summary = c.app.query_endpoint.handle(
-            api.QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
-            api.ActorContext(c.founder_user),
+            QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
+            ActorContext(c.founder_user),
         )
         c.founder(api.AGREEMENT_CONFIRM, dict(ref, snapshot_hash=summary.data["snapshot_hash"]))
         with self.assertRaises(CommandError) as caught:
