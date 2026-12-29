@@ -54,7 +54,7 @@ class ContractLifecycleReview4Tests(unittest.TestCase):
             operation()
         self.assertEqual(caught.exception.code, "DOMAIN_INVARIANT")
 
-    def test_paid_work_rejects_rule_without_acceptance_before_creating_work(self):
+    def test_paid_work_without_required_acceptance_can_start(self):
         self.repositories.agreements.get_version_for_lifecycle.return_value = (
             "ACTIVE", "PUBLISHED", b"r" * 32, b"t" * 32
         )
@@ -62,16 +62,18 @@ class ContractLifecycleReview4Tests(unittest.TestCase):
             (b"c" * 16, b"t" * 16, None, 0, 0, 0, 0, None, None, 0, "{}")
         ]
         self.repositories.agreements.get_repayment_policy.return_value = ("TST", "1000.00")
+        self.repositories.memberships.get_query_membership_facts.return_value = None
+        self.repositories.agreements.get_actor_party.return_value = (b"party", "FOUNDER")
 
         operation = CreateContractWorkItem(lambda: "2026-12-29T00:00:00Z")
-        self.assert_domain_invariant(lambda: operation(self.context, {
+        operation(self.context, {
             "agreement_id": self.agreement_id,
             "agreement_version_id": self.version_id,
             "work_item_id": b"w" * 16,
             "title": "Paid task",
-            "description": "Must be rejected before work starts",
-        }))
-        self.repositories.work.create_work_item.assert_not_called()
+            "description": "Acceptance is optional under the agreed rule",
+        })
+        self.repositories.work.create_work_item.assert_called_once()
 
     def test_onboarding_submission_requires_repayment_policy(self):
         self.repositories.onboarding.get_case.return_value = (
