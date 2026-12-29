@@ -1162,6 +1162,14 @@ class SQLiteEvidenceRepository(_WriteBase, EvidenceRepository):
 
 
 class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
+    def get_allocation_dimension(self, unit_or_currency: str, value_role: str) -> Any:
+        return self._one(
+            """SELECT vr.dimension_kind,uc.dimension_kind,uc.is_currency
+                 FROM value_roles vr JOIN unit_codes uc ON uc.unit_code=?
+                WHERE vr.value_role=?""",
+            (unit_or_currency, value_role),
+        )
+
     """SQLite CI implementation of the Agreement draft domain port."""
 
     def get_actor_party_query_access(self, project_id: bytes, agreement_id: bytes, user_id: bytes) -> Any:
