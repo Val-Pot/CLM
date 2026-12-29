@@ -153,6 +153,9 @@ class LifecycleChecks(unittest.TestCase):
             "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('DELIVERABLE','QUANTITY',0,'Deliverable unit')"
         )
         c.db.commit()
+        with self.assertRaises(CommandError):
+            rule(c, ref, 43, shared_allocation=True, allocation_unit='TST',
+                 allocation_role='QUANTITY')
         rule(c, ref, 42, shared_allocation=True)
         row = c.db.execute(
             "SELECT shared_result_allocation_required,allocation_unit_or_currency,allocation_value_role FROM agreement_contribution_rules WHERE agreement_contribution_rule_id=?",
