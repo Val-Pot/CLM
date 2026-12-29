@@ -1688,7 +1688,6 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             """SELECT COUNT(*),COALESCE(SUM(
                     CASE
                       WHEN acr.acceptance_required=1 AND ci.status<>'ACCEPTED' THEN 1
-                      WHEN acr.acceptance_required=0 AND ci.status NOT IN ('VERIFIED','ACCEPTED') THEN 1
                       ELSE 0
                     END
                ),0)
