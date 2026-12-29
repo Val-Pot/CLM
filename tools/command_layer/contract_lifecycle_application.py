@@ -174,15 +174,22 @@ class ConfirmAgreementVersion:
             raise CommandError("STATE_CONFLICT", "AgreementVersion conditions changed after they were read; reload the summary and obtain fresh consent")
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         existing = repositories.agreements.get_version_confirmation(version_id, party[0])
-        if existing is not None:
-            if existing != (version[2], confirmation_hash):
-                raise CommandError("DOMAIN_INVARIANT", "existing confirmation is for a different structured AgreementVersion snapshot")
-            return ContractMutation(AGREEMENT_CONFIRM, "AGREEMENT_VERSION", version_id, agreement_id)
-        repositories.agreements.create_version_confirmation({
+        confirmation_record = {
             "version_id": version_id, "party_id": party[0], "party_role": party[1],
             "raw_text_hash": version[2], "parameterized_text_hash": confirmation_hash,
             "confirmed_by_user_id": context.actor.actor_user_id, "confirmed_at": self.clock(),
-        })
+        }
+        if existing is not None:
+            if existing == (version[2], confirmation_hash):
+                return ContractMutation(AGREEMENT_CONFIRM, "AGREEMENT_VERSION", version_id, agreement_id)
+            if existing[0] != version[2]:
+                raise CommandError("DOMAIN_INVARIANT", "legacy confirmation text does not match this immutable AgreementVersion")
+            # Never rewrite or reinterpret the old consent row. Require a new,
+            # explicit acceptance of the full structured snapshot in its own
+            # append-only record.
+            repositories.agreements.create_version_reconfirmation(confirmation_record)
+        else:
+            repositories.agreements.create_version_confirmation(confirmation_record)
         # When every AgreementParty has accepted this exact immutable version,
         # move its linked onboarding case to the explicit activation-ready state.
         case = repositories.onboarding.get_case_for_version(
@@ -193,7 +200,8 @@ class ConfirmAgreementVersion:
             party_count = repositories.onboarding.count_agreement_parties(
                 context.project_id, agreement_id,
             )
-            confirmation_count = repositories.onboarding.count_version_confirmations(version_id)
+            current_confirmations = repositories.agreements.list_version_confirmations(version_id)
+            confirmation_count = sum(1 for row in current_confirmations if row[3] == confirmation_hash)
             next_status = "ACTIVATION_READY" if party_count > 0 and confirmation_count == party_count else case_status
             if next_status != case_status:
                 repositories.onboarding.set_case_status(
