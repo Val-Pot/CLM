@@ -2306,6 +2306,23 @@ CREATE TABLE IF NOT EXISTS agreement_version_confirmations (
   FOREIGN KEY(confirmed_by_user_id) REFERENCES users(user_id)
 );
 
+-- Explicit re-consent for legacy confirmations whose old hash covered only text.
+-- The original row remains immutable; the new row records acceptance of the full
+-- structured economic/accounting snapshot after the SQLite application upgrade.
+CREATE TABLE IF NOT EXISTS agreement_version_reconfirmations (
+  agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
+  agreement_party_id BLOB NOT NULL CHECK(typeof(agreement_party_id)='blob' AND length(agreement_party_id)=16),
+  party_role TEXT NOT NULL CHECK(party_role IN ('FOUNDER','EXECUTOR')),
+  raw_text_hash BLOB NOT NULL CHECK(typeof(raw_text_hash)='blob' AND length(raw_text_hash)=32),
+  parameterized_text_hash BLOB NOT NULL CHECK(typeof(parameterized_text_hash)='blob' AND length(parameterized_text_hash)=32),
+  confirmed_by_user_id BLOB NOT NULL CHECK(typeof(confirmed_by_user_id)='blob' AND length(confirmed_by_user_id)=16),
+  confirmed_at TEXT NOT NULL,
+  PRIMARY KEY(agreement_version_id,agreement_party_id),
+  FOREIGN KEY(agreement_version_id) REFERENCES agreement_versions(agreement_version_id),
+  FOREIGN KEY(agreement_party_id) REFERENCES agreement_parties(agreement_party_id),
+  FOREIGN KEY(confirmed_by_user_id) REFERENCES users(user_id)
+);
+
 CREATE TABLE IF NOT EXISTS work_item_agreements (
   work_item_id BLOB NOT NULL CHECK(typeof(work_item_id)='blob' AND length(work_item_id)=16),
   agreement_version_id BLOB NOT NULL CHECK(typeof(agreement_version_id)='blob' AND length(agreement_version_id)=16),
@@ -2528,6 +2545,14 @@ END;
 CREATE TRIGGER IF NOT EXISTS trg_agreement_version_confirmations_no_delete
 BEFORE DELETE ON agreement_version_confirmations BEGIN
   SELECT RAISE(ABORT,'agreement version confirmations are append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_agreement_version_reconfirmations_no_update
+BEFORE UPDATE ON agreement_version_reconfirmations BEGIN
+  SELECT RAISE(ABORT,'agreement version re-confirmations are append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_agreement_version_reconfirmations_no_delete
+BEFORE DELETE ON agreement_version_reconfirmations BEGIN
+  SELECT RAISE(ABORT,'agreement version re-confirmations are append-only');
 END;
 CREATE TRIGGER IF NOT EXISTS trg_repayment_policies_no_update
 BEFORE UPDATE ON repayment_policies BEGIN
