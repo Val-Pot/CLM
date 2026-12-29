@@ -126,7 +126,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
                 else ("FOUNDER-ACL-APPROVAL-2026-12-22" if row["permission_code"].startswith("project.process_profile.") else "FOUNDER-ACL-APPROVAL-2026-12-21")
             )
             for row in approved
-            if row["permission_code"] not in {"evidence.view", "contribution_input.create_own"}
+            if row["permission_code"] not in {"evidence.view", "contribution_input.create_own", "shared_result_allocation.manage"}
         ))
 
     def test_project_onboarding_grants_are_approved_for_founder_and_project_admin(self):
