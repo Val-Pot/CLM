@@ -173,6 +173,9 @@ class LifecycleChecks(unittest.TestCase):
         rule(c, ref, 42, shared_allocation=True, allocation_unit='TST',
              allocation_role='CONTRACTUAL_VALUE', full_allocation_required=True)
         terms(c, ref, '100.00')
+        c.founder(api.PROJECT_REPAYMENT_POLICY_CONFIGURE, {
+            'currency': 'TST', 'allocation_rate': '0.50',
+        })
         confirm(c, ref)
         c.founder(api.AGREEMENT_PUBLISH, ref)
         value_id = uid(420)
@@ -294,6 +297,12 @@ class LifecycleChecks(unittest.TestCase):
             "SELECT status FROM shared_result_allocations WHERE shared_result_allocation_id=?",
             (replacement_id,),
         ).fetchone()[0], 'CONFIRMED')
+        pay(c, 1, '160.00')
+        c.founder(api.AGREEMENT_CLOSE, {'agreement_id': c.agreement})
+        self.assertEqual(
+            c.db.execute('SELECT status FROM agreements WHERE agreement_id=?', (c.agreement,)).fetchone()[0],
+            'CLOSED',
+        )
 
     def test_c6b_shared_allocation_rejects_wrong_participant_and_unconfirmed_obligation(self):
         c = self.fixture(Pilot)
