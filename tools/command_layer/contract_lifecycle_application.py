@@ -885,7 +885,7 @@ class CreateCompensationObligation:
             if (row is None or row[0] != executor_id or not acceptance_satisfied
                     or row[3] < 1 or row[4] != 1
                     or row[5] != 1 or row[6] != 0 or not recognized):
-                raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified, accepted, recognized Executor work logged under this AgreementVersion")
+                raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified and recognized Executor work logged under this AgreementVersion and satisfy its applicable acceptance rule")
         principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "obligation principal allocation must be positive")
