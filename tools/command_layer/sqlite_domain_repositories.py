@@ -1910,10 +1910,20 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                          ON reviewer.project_participant_id=review_actor.participant_id
                        WHERE reviewer.project_participant_id IS NULL
                           OR reviewer.project_id<>ci.project_id
-                          OR reviewer.user_id<>review_actor.user_id)
+                          OR reviewer.user_id<>review_actor.user_id),
+                      (SELECT source_rule.shared_result_allocation_required
+                         FROM agreement_contribution_rules source_rule
+                        WHERE source_rule.agreement_version_id=?
+                          AND source_rule.contribution_type_id=ci.contribution_type_id
+                        LIMIT 1),
+                      (SELECT source_rule.agreement_contribution_rule_id
+                         FROM agreement_contribution_rules source_rule
+                        WHERE source_rule.agreement_version_id=?
+                          AND source_rule.contribution_type_id=ci.contribution_type_id
+                        LIMIT 1)
                FROM contribution_inputs ci
                WHERE ci.project_id=? AND ci.contribution_input_id=?""",
-            (agreement_version_id, agreement_version_id, agreement_version_id, project_id, input_id),
+            (agreement_version_id, agreement_version_id, agreement_version_id, agreement_version_id, agreement_version_id, project_id, input_id),
         )
 
     def count_open_work_items(self, project_id: bytes, agreement_id: bytes) -> int:
