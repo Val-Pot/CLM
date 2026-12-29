@@ -1059,7 +1059,11 @@ class CreateCompensationObligation:
                 for fact in facts:
                     if fact[0] != executor_id or fact[2] != policy[0]:
                         raise CommandError("DOMAIN_INVARIANT", "allocation must belong to the obligation Executor and use the repayment currency")
-                    derived_principal += _amount(fact[1], "allocated_value")
+                    recognized_amount = _amount(fact[1], "recognized allocation value")
+                    line_amount = _amount(fact[5], "confirmed allocation line")
+                    if recognized_amount != line_amount:
+                        raise CommandError("DOMAIN_INVARIANT", "the full confirmed allocation line must be recognized before it can become an obligation")
+                    derived_principal += recognized_amount
             principal = derived_principal
             supplied_principal = _amount(payload["principal"], "principal")
             if supplied_principal != principal:
@@ -1222,16 +1226,20 @@ class CloseContractAgreement:
         draft_shared_allocations = repositories.work.count_draft_shared_result_allocations(
             context.project_id, agreement_id,
         )
+        unresolved_shared_allocations = repositories.work.count_unresolved_shared_result_allocations(
+            context.project_id, agreement_id,
+        )
         pending_settlements = repositories.settlements.count_unpaid_agreement_settlements(
             context.project_id, agreement_id,
         )
         unresolved_allocations = repositories.settlements.count_unresolved_agreement_allocations(
             context.project_id, agreement_id,
         )
-        if unresolved_work or draft_shared_allocations or pending_settlements or unresolved_allocations:
+        if (unresolved_work or draft_shared_allocations or unresolved_shared_allocations
+                or pending_settlements or unresolved_allocations):
             raise CommandError(
                 "DOMAIN_INVARIANT",
-                "Agreement cannot close while WorkItems, draft shared-result allocations, pending settlements, or unresolved allocations remain",
+                "Agreement cannot close while WorkItems, draft or undisposed shared-result allocations, pending settlements, or unresolved allocations remain",
             )
         try:
             for row in obligations:
