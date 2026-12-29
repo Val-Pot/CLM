@@ -185,7 +185,7 @@ jobs:
               WHERE type='table' AND name NOT LIKE 'sqlite_%'
               ORDER BY name
           """).fetchall()
-          expected = 117  # includes Matching versioned aggregates, candidate snapshots and session events
+          expected = 118  # includes Matching versioned aggregates, candidate snapshots, session events and consent re-confirmations
           actual = len(tables)
           if actual != expected:
               raise SystemExit(f"Expected {expected} tables, got {actual}")
