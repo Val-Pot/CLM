@@ -1546,9 +1546,13 @@ def _contract_agreement_summary(repo, actor, project_id, filters):
         raise CommandError("NOT_FOUND", "Agreement was not found")
     policy = repo.agreements.get_repayment_policy(row[3]) if row[3] else None
     rules = repo.agreements.list_contribution_rules(row[3]) if row[3] else ()
-    snapshot_hash = (
-        _confirmation_parameterized_hash(repo, row[3], row[8], row[9]).hex()
+    version_snapshot = (
+        _agreement_version(repo, project_id, agreement_id, row[3])
         if row[3] is not None and policy is not None else None
+    )
+    snapshot_hash = (
+        _confirmation_parameterized_hash(repo, row[3], version_snapshot[2], version_snapshot[3]).hex()
+        if version_snapshot is not None else None
     )
     return ReadModel({"agreement_id": row[0].hex(), "agreement_type": row[1],
                       "status": row[2], "current_version_id": row[3].hex() if row[3] else None,
