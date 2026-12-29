@@ -24,6 +24,11 @@ class SQLitePilotMigrationTests(unittest.TestCase):
             db.execute("DROP INDEX IF EXISTS uq_project_participants_project_participant_user")
             db.execute("DROP TABLE IF EXISTS agreement_version_reconfirmations")
             db.execute("PRAGMA user_version=2026122801")
+            # Reproduce the historical candidate_profiles FK mismatch: the
+            # participant table exists, but its newly required three-column
+            # parent key has not yet been installed.
+            with self.assertRaisesRegex(sqlite3.OperationalError, "foreign key mismatch"):
+                db.execute("PRAGMA foreign_key_check").fetchall()
             for name, table in (
                 ("trg_compensation_obligation_agreement_principal_cap", "compensation_obligations"),
                 ("trg_repayment_allocation_principal_cap", "repayment_allocations"),
@@ -40,6 +45,7 @@ class SQLitePilotMigrationTests(unittest.TestCase):
             self.assertIsNotNone(backup)
             self.assertTrue(Path(backup).is_file())
             db = sqlite3.connect(database)
+            db.execute("PRAGMA foreign_keys=ON")
             try:
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], MIGRATION_VERSION)
                 self.assertIsNotNone(db.execute(
@@ -62,6 +68,12 @@ class SQLitePilotMigrationTests(unittest.TestCase):
                 self.assertIn("substr", definitions["trg_compensation_obligation_agreement_principal_cap"])
                 self.assertIn("substr", definitions["trg_repayment_allocation_principal_cap"])
                 self.assertNotIn("legacy NUMERIC trigger", definitions["trg_repayment_allocation_principal_cap"])
+
+                # Full schema replay must now be safe on the upgraded legacy
+                # database; CREATE TABLE IF NOT EXISTS alone cannot add the
+                # missing parent key to project_participants.
+                db.executescript((ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8"))
+                self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
             finally:
                 db.close()
 
