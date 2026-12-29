@@ -20,6 +20,7 @@ class SQLiteReadSnapshotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "snapshot.sqlite"
             writer = sqlite3.connect(path)
+            writer.execute("PRAGMA journal_mode=WAL")
             writer.execute("CREATE TABLE values_table (value INTEGER NOT NULL)")
             writer.execute("INSERT INTO values_table VALUES (0)")
             writer.commit()
