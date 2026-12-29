@@ -1071,7 +1071,7 @@ class CreateCompensationObligation:
                 raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified, recognized Executor work logged under this AgreementVersion")
             acceptance_status_ok = (
                 row[1] == "ACCEPTED" if row[6] == 1
-                else row[1] in {"VERIFIED", "ACCEPTED"}
+                else row[1] in {"SUBMITTED", "VERIFIED", "ACCEPTED"}
             )
             if (row[0] != executor_id or not acceptance_status_ok
                     or row[3] < 1 or row[4] != 1 or row[5] != 1
