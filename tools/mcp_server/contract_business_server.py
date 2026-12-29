@@ -25,6 +25,7 @@ from tools.command_layer.contract_lifecycle_application import (
     ContractMutation, ReviewRecordCreated, ContributionRecognized,
     AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
+    ALLOCATION_CREATE, ALLOCATION_LINE_ADD, ALLOCATION_CONFIRM, ALLOCATION_WITHDRAW,
     CONSULTANT_ASSIGN, CONSULTANT_REVOKE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
     OBLIGATION_CREATE, INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, SETTLEMENT_CANCEL,
     ONBOARDING_CASE_CREATE, ONBOARDING_CANDIDATE_LINK, ONBOARDING_AGREEMENT_LINK,
@@ -70,6 +71,10 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.agreement.add_contribution_rule": "agreement.contribution_rule.add",
     "clm.work_item.create": "work_item.create",
     "clm.work_item.complete": "work_item.complete",
+    "clm.shared_result_allocation.create": "shared_result_allocation.create",
+    "clm.shared_result_allocation.line.add": "shared_result_allocation.line.add",
+    "clm.shared_result_allocation.confirm": "shared_result_allocation.confirm",
+    "clm.shared_result_allocation.withdraw": "shared_result_allocation.withdraw",
     "clm.work_log.record": "work_log.record",
     "clm.work.verify": "contract.work.verify",
     "clm.work.accept": "contract.work.accept",
@@ -220,6 +225,39 @@ class WorkItemInput(AgreementVersionInput):
 class WorkItemCompleteInput(StrictInput):
     agreement_id: Uuid7
     work_item_id: Uuid7
+
+
+class SharedResultAllocationCreateInput(StrictInput):
+    agreement_id: Uuid7
+    work_item_id: Uuid7
+    allocation_id: Uuid7
+    agreement_contribution_rule_id: Uuid7
+    total_value: Money
+    unit_or_currency: Annotated[str, Field(min_length=1, max_length=64)]
+    reason: Annotated[str, Field(min_length=1, max_length=2000)]
+    supersedes_allocation_id: Uuid7 | None = None
+
+
+class SharedResultAllocationLineAddInput(StrictInput):
+    agreement_id: Uuid7
+    allocation_id: Uuid7
+    allocation_line_id: Uuid7
+    project_participant_id: Uuid7
+    contribution_input_id: Uuid7
+    contribution_input_value_id: Uuid7
+    allocated_value: Money
+    unit_or_currency: Annotated[str, Field(min_length=1, max_length=64)]
+    rationale: Annotated[str, Field(min_length=1, max_length=2000)]
+
+
+class SharedResultAllocationConfirmInput(StrictInput):
+    agreement_id: Uuid7
+    allocation_id: Uuid7
+
+
+class SharedResultAllocationWithdrawInput(StrictInput):
+    agreement_id: Uuid7
+    allocation_id: Uuid7
 
 
 class WorkLogInput(StrictInput):
@@ -807,6 +845,22 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @register_tool(name="clm.work_item.complete", description="Complete a WorkItem after all its logged work has been accepted; Founder or Project Manager.")
     def work_item_complete(project_id: Uuid7, payload: WorkItemCompleteInput, ctx: Context) -> MutationResult:
         return invoke(WORK_ITEM_COMPLETE, project_id, payload, ctx)
+
+    @register_tool(name="clm.shared_result_allocation.create", description="Create a draft shared-result allocation pinned to one WorkItem and its AgreementVersion; Founder only.")
+    def shared_result_allocation_create(project_id: Uuid7, payload: SharedResultAllocationCreateInput, ctx: Context) -> MutationResult:
+        return invoke(ALLOCATION_CREATE, project_id, payload, ctx)
+
+    @register_tool(name="clm.shared_result_allocation.line.add", description="Add a participant-bound source value and exact amount to a draft shared-result allocation; Founder only.")
+    def shared_result_allocation_line_add(project_id: Uuid7, payload: SharedResultAllocationLineAddInput, ctx: Context) -> MutationResult:
+        return invoke(ALLOCATION_LINE_ADD, project_id, payload, ctx)
+
+    @register_tool(name="clm.shared_result_allocation.confirm", description="Validate and confirm a shared-result allocation, superseding its prior confirmed version when applicable; Founder only.")
+    def shared_result_allocation_confirm(project_id: Uuid7, payload: SharedResultAllocationConfirmInput, ctx: Context) -> MutationResult:
+        return invoke(ALLOCATION_CONFIRM, project_id, payload, ctx)
+
+    @register_tool(name="clm.shared_result_allocation.withdraw", description="Withdraw a draft or unused confirmed shared-result allocation; recognized allocations cannot be withdrawn; Founder only.")
+    def shared_result_allocation_withdraw(project_id: Uuid7, payload: SharedResultAllocationWithdrawInput, ctx: Context) -> MutationResult:
+        return invoke(ALLOCATION_WITHDRAW, project_id, payload, ctx)
 
     @register_tool(name="clm.work_log.record", description="Record Executor work against a WorkItem and the Executor's ContributionInput.")
     def work_log_record(project_id: Uuid7, payload: WorkLogInput, ctx: Context) -> MutationResult:
