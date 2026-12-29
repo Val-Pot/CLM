@@ -48,6 +48,25 @@ class PilotGuardTest(unittest.TestCase):
         with self.assertRaisesRegex(CommandError, "NO_AMENDMENTS"):
             guard.check_invariants(self.db, project)
 
+    def test_legacy_drafts_do_not_block_first_publication_but_new_draft_does(self):
+        project, agreement = b"p" * 16, b"a" * 16
+        first, second = b"1" * 16, b"2" * 16
+        self._insert("agreements", agreement_id=agreement, project_id=project, status="ACTIVE")
+        self._insert("agreement_versions", agreement_version_id=first, agreement_id=agreement,
+                     version_no=1, status="DRAFT")
+        self._insert("agreement_versions", agreement_version_id=second, agreement_id=agreement,
+                     version_no=2, status="DRAFT")
+
+        # Multiple drafts may exist in legacy data before any version is published.
+        guard.check_invariants(self.db, project)
+
+        # Once version 1 is published, the newer draft is an amendment and must block writes.
+        self.db.execute(
+            "UPDATE agreement_versions SET status='PUBLISHED' WHERE agreement_version_id=?",
+            (first,))
+        with self.assertRaisesRegex(CommandError, "NO_AMENDMENTS"):
+            guard.check_invariants(self.db, project)
+
     def test_pilot_path_includes_project_policy(self):
         self.assertIn("project.repayment_policy.configure", guard.PILOT_COMMANDS)
 
