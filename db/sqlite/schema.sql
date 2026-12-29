@@ -156,6 +156,10 @@ CREATE TABLE IF NOT EXISTS project_participants (
   FOREIGN KEY (project_id) REFERENCES projects (project_id),
   FOREIGN KEY (user_id) REFERENCES users (user_id)
 );
+-- Recreate the composite parent key for databases created before user-scoped participant identity.
+-- CREATE TABLE IF NOT EXISTS does not retrofit table-level UNIQUE constraints on existing SQLite files.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_project_participants_project_participant_user
+  ON project_participants(project_id, project_participant_id, user_id);
 
 CREATE TABLE IF NOT EXISTS project_roles (
   project_role_id BLOB NOT NULL CHECK (project_role_id IS NULL OR (typeof(project_role_id)='blob' AND length(project_role_id)=16)),
