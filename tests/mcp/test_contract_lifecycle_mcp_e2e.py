@@ -98,6 +98,124 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                 )) as mcp_client:
                     yield mcp_client
 
+    async def test_c8_rejected_amendment_withdrawal_and_successor_over_mcp(self):
+        project = str(uuid.UUID(bytes=self.fixture.project))
+        agreement_id, v1, v2, v3 = (uid(7700), uid(7701), uid(7702), uid(7703))
+        self.fixture.agreement = agreement_id
+        async with AsyncExitStack() as stack:
+            founder = await stack.enter_async_context(self.client("founder"))
+            executor = await stack.enter_async_context(self.client("executor"))
+
+            async def call(client, name, payload, *, query=False):
+                if name == "clm.agreement.confirm_version" and "snapshot_hash" not in payload:
+                    summary = await call(
+                        client, "clm.agreement.get_summary",
+                        {"agreement_id": str(uuid.UUID(bytes=agreement_id))}, query=True,
+                    )
+                    payload = {**payload, "snapshot_hash": summary["data"]["snapshot_hash"]}
+                args = {"project_id": project, "filters" if query else "payload": payload}
+                result = await client.call_tool(name, args)
+                self.assertFalse(result.is_error, f"{name}: {result.content}")
+                return result.structured_content
+
+            async def create_version(version_id, principal, *, rule_no):
+                version = str(uuid.UUID(bytes=version_id))
+                await call(founder, "clm.agreement.create_draft_version", {
+                    "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                    "agreement_version_id": version, "valid_from": "2026-12-20",
+                    "valid_to": None, "raw_agreed_text": f"Principal {principal}.",
+                    "parameterized_agreed_text": f"Principal={principal} TST.",
+                    "change_reason": "C8 MCP recovery regression.",
+                })
+                await call(founder, "clm.contract.configure_repayment_policy", {
+                    "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                    "agreement_version_id": version, "currency": "TST",
+                    "principal": principal,
+                })
+                await call(founder, "clm.agreement.add_contribution_rule", {
+                    "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                    "agreement_version_id": version,
+                    "agreement_contribution_rule_id": str(uuid.UUID(bytes=uid(rule_no))),
+                    "contribution_type_id": str(uuid.UUID(bytes=self.fixture.contribution_type)),
+                    "method_version_id": None, "measurement_required": False,
+                    "acceptance_required": True, "valuation_required": False,
+                    "shared_result_allocation_required": False,
+                    "allocation_unit_or_currency": None, "allocation_value_role": None,
+                    "full_allocation_required": False, "rule_parameters": {},
+                })
+
+            await call(founder, "clm.agreement.create", {
+                "agreement_id": str(uuid.UUID(bytes=agreement_id)), "agreement_type": "SERVICE",
+            })
+            await call(founder, "clm.agreement.add_party", {
+                "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                "agreement_party_id": str(uuid.UUID(bytes=uid(7704))),
+                "project_participant_id": str(uuid.UUID(bytes=self.fixture.founder_pp)),
+                "party_role": "FOUNDER",
+            })
+            await call(founder, "clm.agreement.add_party", {
+                "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                "agreement_party_id": str(uuid.UUID(bytes=uid(7705))),
+                "project_participant_id": str(uuid.UUID(bytes=self.fixture.executor_pp)),
+                "party_role": "EXECUTOR",
+            })
+            await create_version(v1, "1000.00", rule_no=7706)
+            for actor in (founder, executor):
+                await call(actor, "clm.agreement.confirm_version", {
+                    "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                    "agreement_version_id": str(uuid.UUID(bytes=v1)),
+                })
+            await call(founder, "clm.agreement.publish_version", {
+                "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                "agreement_version_id": str(uuid.UUID(bytes=v1)),
+            })
+
+            await create_version(v2, "1100.00", rule_no=7707)
+            rejected_policy = await founder.call_tool(
+                "clm.contract.configure_repayment_policy",
+                {"project_id": project, "payload": {
+                    "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                    "agreement_version_id": str(uuid.UUID(bytes=v2)),
+                    "currency": "USD", "principal": "1100.00",
+                }},
+            )
+            self.assertTrue(rejected_policy.is_error, rejected_policy.content)
+            for actor in (founder, executor):
+                await call(actor, "clm.agreement.confirm_version", {
+                    "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                    "agreement_version_id": str(uuid.UUID(bytes=v2)),
+                })
+            withdrawn = await call(founder, "clm.agreement.withdraw_draft_version", {
+                "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                "agreement_version_id": str(uuid.UUID(bytes=v2)),
+                "reason": "Unsupported currency change; retain consent history.",
+            })
+            self.assertEqual(withdrawn["object_type"], "AGREEMENT_VERSION")
+            self.assertEqual(self.fixture.db.execute(
+                "SELECT status FROM agreement_versions WHERE agreement_version_id=?", (v2,),
+            ).fetchone()[0], "WITHDRAWN")
+            confirmation_count = self.fixture.db.execute(
+                "SELECT COUNT(*) FROM agreement_version_confirmations WHERE agreement_version_id=?",
+                (v2,),
+            ).fetchone()[0]
+            self.assertEqual(confirmation_count, 2)
+
+            await create_version(v3, "1050.00", rule_no=7708)
+            for actor in (founder, executor):
+                await call(actor, "clm.agreement.confirm_version", {
+                    "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                    "agreement_version_id": str(uuid.UUID(bytes=v3)),
+                })
+            await call(founder, "clm.agreement.publish_version", {
+                "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                "agreement_version_id": str(uuid.UUID(bytes=v3)),
+            })
+            summary = await call(founder, "clm.agreement.get_summary", {
+                "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+            }, query=True)
+            self.assertEqual(summary["data"]["version_status"], "PUBLISHED")
+            self.assertEqual(summary["data"]["version_id"], str(uuid.UUID(bytes=v3)))
+
     async def test_full_contract_two_work_items_four_bilateral_repayments(self):
         project = str(uuid.UUID(bytes=self.fixture.project))
         agreement = str(uuid.UUID(bytes=self.fixture.agreement))
