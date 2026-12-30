@@ -1413,6 +1413,15 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
             "agreement_id": self.agreement, "agreement_version_id": self.version,
             "currency": "TST", "principal": "1000.00",
         })
+        with self.assertRaises(CommandError) as missing_rule:
+            self.founder("onboarding.case.submit_version", {
+                "onboarding_case_id": case_id, "agreement_version_id": self.version,
+            })
+        self.assertEqual(missing_rule.exception.code, "DOMAIN_INVARIANT")
+        self.assertEqual(self.db.execute(
+            "SELECT status,current_version_id FROM onboarding_cases WHERE onboarding_case_id=?",
+            (case_id,),
+        ).fetchone(), ("NEGOTIATING", None))
         self.founder(AGREEMENT_RULE_CREATE, {
             "agreement_id": self.agreement, "agreement_version_id": self.version,
             "agreement_contribution_rule_id": uid(78),
