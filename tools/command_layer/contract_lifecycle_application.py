@@ -1464,6 +1464,21 @@ class SubmitOnboardingVersion:
         version = _agreement_version(context.repositories, context.project_id, case[2], version_id)
         if version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a draft AgreementVersion can be submitted")
+        # Validate the immutable economic snapshot before changing the case state.
+        # Submission must not create an AWAITING_ACCEPTANCE case that cannot be
+        # confirmed or activated because required economics are still absent.
+        policy = context.repositories.agreements.get_repayment_policy(version_id)
+        rules = context.repositories.agreements.list_contribution_rules(version_id)
+        if policy is None or not rules:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "AgreementVersion is not ready for submission: repayment policy and at least one contribution rule are required",
+            )
+        if money(policy[1]) <= 0:
+            raise CommandError("DOMAIN_INVARIANT", "AgreementVersion repayment principal must be positive")
+        _confirmation_parameterized_hash(
+            context.repositories, version_id, version[2], version[3],
+        )
         context.repositories.onboarding.submit_case_version(
             context.project_id, case_id, version_id, self.clock(),
         )
