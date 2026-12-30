@@ -641,6 +641,18 @@ class RepositoryBundleFactory(Protocol):
     def for_read(self, session: ReadOnlySession) -> ReadRepositoryBundle: ...
 
 
+@runtime_checkable
+class PilotInvariantRepository(Protocol):
+    """Domain-facing contract for evaluating Project-wide pilot guardrails."""
+    def assert_project_clear(self, project_id: bytes) -> None: ...
+
+
+@runtime_checkable
+class CommandJournalRepository(Protocol):
+    """Independent outcome journal; implementations must not share the business UoW."""
+    def write(self, request: Any, actor: Any, outcome: str, detail: str | None = None) -> None: ...
+
+
 PORT_CATALOGUE = {
     "project": ("get_workspace_id", "get_project", "get_status", "append_status_transition"),
     "project_decisions": ("get_active_participant", "get_active_participant_in_project", "get_decision_in_project", "decision_id_exists", "get_decision_participant_for_response", "has_successor", "list_active_participant_ids", "update_acknowledgement", "get_latest_response_event", "append_response_event", "list_response_history", "create_successor_decision", "mark_decision_superseded", "list_project_decisions", "list_decision_participants", "create_decision", "create_decision_participant"),
