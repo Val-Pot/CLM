@@ -11,6 +11,7 @@ from enum import Enum
 import json
 import re
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 
 from .candidate_profile import (
     CandidateProfile,
@@ -60,6 +61,33 @@ def _timestamp(value: str, field: str) -> str:
     except ValueError as exc:
         raise CommandError("INVALID_REQUEST", f"{field} is not a valid UTC timestamp") from exc
     return value
+
+
+def source_scalar(raw, definition):
+    """Decode a canonical persisted source scalar using its pinned property type."""
+    if definition.value_type == PropertyValueType.INTEGER:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError) as exc:
+            raise CommandError("DOMAIN_INVARIANT", "source value is not a canonical INTEGER") from exc
+        if str(value) != raw:
+            raise CommandError("DOMAIN_INVARIANT", "source INTEGER is not canonical")
+        return value
+    if definition.value_type == PropertyValueType.BOOLEAN:
+        if raw not in ("true", "false", "1", "0"):
+            raise CommandError("DOMAIN_INVARIANT", "source value is not a canonical BOOLEAN")
+        return raw in ("true", "1")
+    if definition.value_type == PropertyValueType.DECIMAL:
+        if not isinstance(raw, str):
+            raise CommandError("DOMAIN_INVARIANT", "source DECIMAL must be text")
+        try:
+            parsed = Decimal(raw)
+        except InvalidOperation as exc:
+            raise CommandError("DOMAIN_INVARIANT", "source DECIMAL is invalid") from exc
+        if not parsed.is_finite() or format(parsed.normalize(), "f") != raw or raw == "-0":
+            raise CommandError("DOMAIN_INVARIANT", "source DECIMAL is not canonical")
+        return raw
+    return raw
 
 
 def _canonical_collection(values: tuple[object, ...]) -> tuple[object, ...]:
