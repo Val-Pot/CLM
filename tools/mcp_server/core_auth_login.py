@@ -128,16 +128,17 @@ class CLMHMACAccessTokenVerifier:
                 leeway=10,
             )
             subject, provider = claims.get("sub"), claims.get("identity_provider")
-            scopes = claims.get("scope")
+            scope_claim = claims.get("scope")
+            parsed_scopes = scope_claim.split() if isinstance(scope_claim, str) else []
             if (not isinstance(subject, str) or not subject or
                     not isinstance(provider, str) or not provider or
-                    not isinstance(scopes, str) or not scopes or
-                    len(set(scopes.split())) != len(scopes.split()) or
-                    not set(scopes.split()).issubset({"clm:mcp", "clm:register"})):
+                    not parsed_scopes or
+                    len(set(parsed_scopes)) != len(parsed_scopes) or
+                    not set(parsed_scopes).issubset({"clm:mcp", "clm:register"})):
                 return None
             return VerifiedPrincipal(
                 identity=VerifiedExternalIdentity(provider, subject),
-                scopes=frozenset(scopes.split()),
+                scopes=frozenset(parsed_scopes),
             )
         except Exception:
             return None
