@@ -232,28 +232,21 @@ class SQLiteProjectOnboardingService:
         def handler(context, auth_state):
             if "FOUNDER" not in auth_state.get("roles", set()):
                 raise CommandError("FORBIDDEN", "only the Project Founder may issue invitations")
-            project = context.unit_of_work.execute(
-                "SELECT status FROM projects WHERE project_id=?", (context.project_id,)
-            ).fetchone()
-            if project is None or project[0] not in {"FORMING", "ACTIVE"}:
+            repositories = self._repositories(context.unit_of_work)
+            project_status = repositories.project_access.get_project_status(context.project_id)
+            if project_status not in {"FORMING", "ACTIVE"}:
                 raise CommandError("STATE_CONFLICT", "Project is not accepting new invitations")
             if target_role_code not in self._allowed_targets(auth_state.get("roles", set())):
                 raise CommandError("FORBIDDEN", "assigning role is outside the actor's Project role allowlist")
-            role = context.unit_of_work.execute(
-                "SELECT project_role_id FROM project_roles WHERE code=? COLLATE BINARY",
-                (target_role_code,),
-            ).fetchone()
-            if role is None:
+            if repositories.project_access.get_project_role_id(target_role_code) is None:
                 raise CommandError("INVALID_REQUEST", "target Project role is not in the canonical role catalog")
-            context.unit_of_work.execute(
-                """INSERT INTO project_invitations
-                   (invitation_id,project_id,token_hash,target_role_code,invitation_type,
-                    target_email_salt,target_email_hash,status,expires_at,created_at,created_by_user_id)
-                   VALUES(?,?,?,?,?,?,?,'PENDING',?,?,?)""",
-                (invitation_id, context.project_id, token_hash, target_role_code,
-                 invitation_type, target_email_salt, target_email_hash,
-                 expires_at, now, context.actor.actor_user_id),
-            )
+            repositories.project_access.create_invitation({
+                "invitation_id": invitation_id, "project_id": context.project_id,
+                "token_hash": token_hash, "target_role_code": target_role_code,
+                "invitation_type": invitation_type, "target_email_salt": target_email_salt,
+                "target_email_hash": target_email_hash, "expires_at": expires_at,
+                "created_at": now, "created_by_user_id": context.actor.actor_user_id,
+            })
             return {"action_code":"PROJECT_INVITATION_CREATED",
                     "object_type":"PROJECT_INVITATION","object_id":invitation_id,
                     "invitation_id":invitation_id,"token":token,"expires_at":expires_at,
@@ -271,13 +264,10 @@ class SQLiteProjectOnboardingService:
         def handler(context, auth_state):
             if "FOUNDER" not in auth_state.get("roles", set()):
                 raise CommandError("FORBIDDEN", "only the Project Founder may revoke invitations")
-            cursor = context.unit_of_work.execute(
-                """UPDATE project_invitations
-                      SET status='REVOKED',revoked_at=?,revoked_by_user_id=?
-                    WHERE invitation_id=? AND project_id=? AND status='PENDING'""",
-                (self._now(), context.actor.actor_user_id, invitation_id, context.project_id),
+            changed = self._repositories(context.unit_of_work).project_access.revoke_invitation(
+                context.project_id, invitation_id, self._now(), context.actor.actor_user_id,
             )
-            if cursor.rowcount != 1:
+            if changed != 1:
                 raise CommandError("STATE_CONFLICT", "pending invitation was not found")
             return {"action_code":"PROJECT_INVITATION_REVOKED",
                     "object_type":"PROJECT_INVITATION","object_id":invitation_id,
