@@ -616,5 +616,5 @@ PORT_CATALOGUE = {
     "candidate_profiles": ("create_profile", "get_profile", "confirm_ownership"),
     "candidate_profile_versions": ("create_draft", "add_property", "publish", "get_published_version"),
     "matching_aggregates": ("create_role_template", "add_role_template_property", "publish_role_template", "get_role_template_version", "create_requirement_set", "create_requirement_version", "add_requirement_item", "publish_requirement_version", "get_requirement_version"),
-    "matching_sessions": ("get_project_user_status", "get_candidate_pin", "get_candidate_owner", "get_declaration_source", "is_current_candidate_input", "get_measurement_source", "has_supporting_evidence", "list_current_verification_results", "begin_session_creation", "insert_provisional_session", "set_blocked_evidence", "activate_provisional_session", "rollback_session_creation", "release_session_creation"),
+    "matching_sessions": ("get_project_user_status", "get_candidate_pin", "get_candidate_owner", "get_declaration_source", "is_current_candidate_input", "get_measurement_source", "has_supporting_evidence", "list_current_verification_results", "begin_session_creation", "insert_provisional_session", "set_blocked_evidence", "activate_provisional_session", "rollback_session_creation", "release_session_creation", "get_session", "list_session_events", "list_session_evaluations"),
 }
