@@ -1014,7 +1014,7 @@ class LifecycleChecks(unittest.TestCase):
         )
 
     def test_c4_legacy_duplicate_drafts_can_be_disposed_without_losing_history(self):
-        c = self.fixture(Core, True)
+        c = self.fixture(Core)
         # A live agreement with two legacy DRAFT rows is the upgrade edge case:
         # only the latest draft can be explicitly withdrawn; its predecessor
         # remains immutable history and a fresh successor can be published.
