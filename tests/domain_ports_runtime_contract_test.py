@@ -183,7 +183,7 @@ class ApplicationRuntimeContractTests(unittest.TestCase):
         self.read = _ReadFactory()
         self.identity = _IdentityResolver()
 
-    def config(self, commands=(), queries=(), command_allowlist=None, query_allowlist=None):
+    def config(self, commands=(), queries=(), command_allowlist=None, query_allowlist=None, repository_bundle_factory=None):
         return RuntimeConfig(
             command_definitions=tuple(commands),
             query_definitions=tuple(queries),
@@ -195,6 +195,7 @@ class ApplicationRuntimeContractTests(unittest.TestCase):
             authorization_resolver=lambda *args: None,
             lock_backend_factory=lambda *args: None,
             audit_writer=lambda *args: None,
+            repository_bundle_factory=repository_bundle_factory,
         )
 
     def test_empty_allowlists_build_a_closed_runtime(self):
@@ -202,6 +203,19 @@ class ApplicationRuntimeContractTests(unittest.TestCase):
         self.assertEqual(runtime.command_allowlist, frozenset())
         self.assertEqual(runtime.query_allowlist, frozenset())
         self.assertEqual(dict(runtime.application.command_registry.definitions), {})
+
+    def test_runtime_composition_preserves_domain_repository_bundle_factory(self):
+        factory = _PortsFactory()
+        runtime = build_application_runtime(
+            self.config(repository_bundle_factory=factory)
+        )
+        self.assertIs(runtime.application.repository_bundle_factory, factory)
+
+    def test_runtime_rejects_invalid_repository_bundle_factory(self):
+        with self.assertRaises(CommandError):
+            build_application_runtime(
+                self.config(repository_bundle_factory=object())
+            )
 
     def test_definitions_must_exactly_match_immutable_allowlists(self):
         command = CommandDefinition(

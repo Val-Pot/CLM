@@ -293,3 +293,17 @@ The Delegation list/detail access policy no longer constructs the concrete SQLit
 The contract suite verifies that the injected factory is actually used for access checks and that the application module does not import the SQLite adapter. The SQL-free application boundary audit also includes Project lifecycle orchestration. The read adapter remains the only layer that owns the Delegation SQL and exposes no mutation methods through its read repository.
 
 No visibility rule, ACL approval, seed state, command behavior or transport exposure changes in this tranche. This is SQLite CI reference work only; no MySQL work is included.
+
+
+## 24. Runtime composition now carries the domain repository bundle — 2026-12-30
+
+A composition gap was found between the already-tested domain repository bundle factory and the production-neutral runtime contract: `Application` and `build_application` accepted the factory and passed it to both command and query dispatchers, but `RuntimeConfig` did not expose it. A runtime assembled through `build_application_runtime` therefore silently composed handlers without their domain repository bundle.
+
+The runtime contract now accepts an optional `repository_bundle_factory`, validates it against the runtime-checkable `RepositoryBundleFactory` port, and forwards the exact instance into `build_ci_application`. The default remains `None` for backward compatibility with closed/empty test runtimes. Invalid non-port objects fail during composition rather than being ignored.
+
+Regression coverage verifies:
+- a valid factory is retained by the composed Application;
+- an invalid factory is rejected before a runtime is exposed;
+- existing empty allow-list and identity/operation matching behavior remains unchanged.
+
+This closes the missing dependency-wiring seam between the domain repository ports and the runtime composition contract. It does not claim that a production persistence adapter, production identity verifier, listener, secrets/configuration provider or deployment lifecycle exists. SQLite remains a CI adapter only; production allow-lists remain empty; no MySQL work is included.

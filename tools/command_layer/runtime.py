@@ -12,6 +12,7 @@ from .application import CIApplication, build_ci_application
 from .core import ActorContext, CommandError, CommandRequest
 from .query import QueryRequest
 from .persistence import UnitOfWorkFactory, ReadOnlySessionFactory
+from .domain_ports import RepositoryBundleFactory
 
 
 @runtime_checkable
@@ -33,6 +34,7 @@ class RuntimeConfig:
     authorization_resolver: Any
     lock_backend_factory: Any
     audit_writer: Any
+    repository_bundle_factory: RepositoryBundleFactory | None = None
 
 
 @dataclass(frozen=True)
@@ -76,6 +78,10 @@ def build_application_runtime(config: RuntimeConfig) -> ApplicationRuntime:
         raise CommandError("INVALID_REQUEST", "RuntimeConfig is required")
     if not isinstance(config.identity_resolver, TrustedIdentityResolver):
         raise CommandError("INVALID_REQUEST", "trusted identity resolver is required")
+    if config.repository_bundle_factory is not None and not isinstance(
+        config.repository_bundle_factory, RepositoryBundleFactory
+    ):
+        raise CommandError("INVALID_REQUEST", "repository bundle factory must implement write/read composition")
     if not isinstance(config.command_allowlist, frozenset) or not isinstance(config.query_allowlist, frozenset):
         raise CommandError("INVALID_REQUEST", "operation allow-lists must be immutable frozensets")
     if not all(isinstance(name, str) and name.strip() for name in config.command_allowlist | config.query_allowlist):
@@ -96,6 +102,7 @@ def build_application_runtime(config: RuntimeConfig) -> ApplicationRuntime:
         authorization_resolver=config.authorization_resolver,
         lock_backend_factory=config.lock_backend_factory,
         audit_writer=config.audit_writer,
+        repository_bundle_factory=config.repository_bundle_factory,
     )
     return ApplicationRuntime(
         application=application,
