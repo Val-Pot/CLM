@@ -1040,16 +1040,29 @@ class LifecycleChecks(unittest.TestCase):
             ).fetchone()[0],
             'DRAFT',
         )
-        # Recovery must leave the predecessor draft publishable, not merely
-        # permit creation of an unrelated successor.
-        confirm(c, first)
-        c.founder(api.AGREEMENT_PUBLISH, first)
+        # Recovery must preserve the predecessor's complete draft record,
+        # including its economic terms and contribution rule. A new successor
+        # can then be confirmed and published without deleting that history.
         self.assertEqual(
             c.db.execute(
                 'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
                 (first_id,),
             ).fetchone()[0],
-            'PUBLISHED',
+            'DRAFT',
+        )
+        self.assertEqual(
+            c.db.execute(
+                'SELECT principal,currency FROM repayment_policies WHERE agreement_version_id=?',
+                (first_id,),
+            ).fetchone(),
+            ('1000.00', 'TST'),
+        )
+        self.assertEqual(
+            c.db.execute(
+                'SELECT COUNT(*) FROM agreement_contribution_rules WHERE agreement_version_id=?',
+                (first_id,),
+            ).fetchone()[0],
+            1,
         )
         successor = draft(c, uid(613), '1100.00')
         rule(c, successor, 614)
@@ -1098,7 +1111,7 @@ class LifecycleChecks(unittest.TestCase):
 
     def test_c3_empty_agreement_can_close_without_manufactured_obligation(self):
         c = self.fixture(Pilot)
-        start(c)
+        c._publish_agreement()
         c.founder(api.AGREEMENT_CLOSE, {'agreement_id': c.agreement})
         self.assertEqual(
             c.db.execute(
