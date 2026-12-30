@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from decimal import Decimal, InvalidOperation
 
 from .core import ActorContext, CommandError, canonical_uuid_bytes
 from .candidate_profile import (
@@ -21,6 +20,7 @@ from .candidate_profile_version import (
     CandidateProfileValueProvenance,
     CandidateProfileVersion,
     ValueState,
+    source_scalar,
 )
 from .participant_matching import (
     PropertyCardinality,
@@ -33,32 +33,6 @@ def _json_value(value):
     if isinstance(value, tuple):
         return [_json_value(item) for item in value]
     return value
-
-
-def _source_scalar(raw, definition):
-    if definition.value_type == PropertyValueType.INTEGER:
-        try:
-            value = int(raw)
-        except (TypeError, ValueError) as exc:
-            raise CommandError("DOMAIN_INVARIANT", "source value is not a canonical INTEGER") from exc
-        if str(value) != raw:
-            raise CommandError("DOMAIN_INVARIANT", "source INTEGER is not canonical")
-        return value
-    if definition.value_type == PropertyValueType.BOOLEAN:
-        if raw not in ("true", "false", "1", "0"):
-            raise CommandError("DOMAIN_INVARIANT", "source value is not a canonical BOOLEAN")
-        return raw in ("true", "1")
-    if definition.value_type == PropertyValueType.DECIMAL:
-        if not isinstance(raw, str):
-            raise CommandError("DOMAIN_INVARIANT", "source DECIMAL must be text")
-        try:
-            parsed = Decimal(raw)
-        except InvalidOperation as exc:
-            raise CommandError("DOMAIN_INVARIANT", "source DECIMAL is invalid") from exc
-        if not parsed.is_finite() or format(parsed.normalize(), "f") != raw or raw == "-0":
-            raise CommandError("DOMAIN_INVARIANT", "source DECIMAL is not canonical")
-        return raw
-    return raw
 
 
 class SQLiteCandidateProfileVersionRepository:
@@ -228,7 +202,7 @@ class SQLiteCandidateProfileVersionRepository:
             if row is None:
                 raise CommandError("NOT_FOUND", "bound ContributionInputValue was not found")
             unit = row[1] if row[1] is not None else row[2]
-            source_value = _source_scalar(row[0], definition)
+            source_value = source_scalar(row[0], definition)
             if source_value != binding.source_value or unit != binding.unit_code:
                 raise CommandError("DOMAIN_INVARIANT", "declaration binding does not match its persisted source value")
             if binding.source_status is not None:
