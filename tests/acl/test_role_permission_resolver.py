@@ -260,3 +260,15 @@ class ApprovedRolePermissionResolverTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RolePermissionArchitectureBoundaryTests(unittest.TestCase):
+    def test_domain_resolver_is_free_of_sqlite_reader(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[2]
+        domain = (root / "tools/command_layer/role_permissions.py").read_text(encoding="utf-8")
+        adapter = (root / "tools/command_layer/sqlite_role_assignment_reader.py").read_text(encoding="utf-8")
+        self.assertNotIn("class SQLiteRoleAssignmentReader", domain)
+        self.assertNotIn(".execute(", domain)
+        self.assertIn("class SQLiteRoleAssignmentReader", adapter)
+        self.assertIn(".execute(", adapter)
