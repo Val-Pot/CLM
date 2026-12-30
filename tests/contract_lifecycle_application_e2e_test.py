@@ -1354,6 +1354,16 @@ def DecimalExpected(value):
             "agreement_id": self.agreement, "agreement_version_id": amended,
             "currency": "TST", "principal": "1200.00",
         })
+        with self.assertRaises(CommandError) as incomplete_confirmation:
+            self.founder(AGREEMENT_CONFIRM, {
+                "agreement_id": self.agreement, "agreement_version_id": amended,
+            })
+        self.assertEqual(incomplete_confirmation.exception.code, "DOMAIN_INVARIANT")
+        with self.assertRaises(CommandError) as incomplete_publication:
+            self.founder(AGREEMENT_PUBLISH, {
+                "agreement_id": self.agreement, "agreement_version_id": amended,
+            })
+        self.assertEqual(incomplete_publication.exception.code, "DOMAIN_INVARIANT")
         self.founder(AGREEMENT_RULE_CREATE, {
             "agreement_id": self.agreement, "agreement_version_id": amended,
             "agreement_contribution_rule_id": uid(7601),
