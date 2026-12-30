@@ -77,7 +77,7 @@ class DomainRepositoryPortTests(unittest.TestCase):
             "project", "project_decisions", "membership", "contribution_input", "evidence", "review",
             "agreement", "onboarding", "measurement", "work", "project_income", "compensation", "labor_compensation", "settlements",
             "contribution", "valuation", "ledger", "audit", "authorization", "delegation", "locks",
-            "candidate_profiles", "candidate_profile_versions", "matching_aggregates", "matching_sessions",
+            "candidate_profiles", "candidate_profile_versions", "matching_aggregates", "matching_sessions", "project_access",
         }
         self.assertEqual(set(PORT_CATALOGUE), expected)
         for name, methods in PORT_CATALOGUE.items():
@@ -136,6 +136,34 @@ class DomainRepositoryPortTests(unittest.TestCase):
 
     def test_repository_bundle_factory_is_a_runtime_checkable_port(self):
         self.assertIsInstance(_PortsFactory(), RepositoryBundleFactory)
+
+    def test_project_access_port_covers_complete_invitation_and_membership_lifecycle(self):
+        from tools.command_layer.domain_ports import ProjectAccessRepository
+        from tools.command_layer.sqlite_domain_repositories import SQLiteProjectAccessRepository
+        required = set(PORT_CATALOGUE["project_access"])
+        declared = {
+            name for name, value in ProjectAccessRepository.__dict__.items()
+            if callable(value) and not name.startswith("_")
+        }
+        implemented = {
+            name for name, value in SQLiteProjectAccessRepository.__dict__.items()
+            if callable(value) and not name.startswith("_")
+        }
+        self.assertEqual(declared, required)
+        self.assertTrue(required.issubset(implemented))
+
+    def test_project_onboarding_application_has_no_direct_unit_of_work_sql(self):
+        import inspect
+        from tools.command_layer import onboarding
+        source = inspect.getsource(onboarding.SQLiteProjectOnboardingService)
+        self.assertNotIn("unit_of_work.execute(", source)
+        self.assertNotIn("uow.execute(", source)
+        self.assertNotIn("fetchone(", source)
+        self.assertNotIn("fetchall(", source)
+
+    def test_project_access_repository_is_composed_in_write_bundle(self):
+        from tools.command_layer.sqlite_domain_repositories import SQLiteWriteRepositoryBundle
+        self.assertIn("project_access", SQLiteWriteRepositoryBundle.__init__.__code__.co_names)
 
     def test_ports_do_not_import_database_drivers_or_expose_raw_sql(self):
         import inspect
