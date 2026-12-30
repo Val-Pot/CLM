@@ -170,11 +170,11 @@ class LifecycleChecks(unittest.TestCase):
         v2_id = uid(520)
         v2 = draft(c, v2_id, '1300.00')
         rule(c, v2, 43)
-        terms(c, v2, '1300.00', 'USD')
-        confirm(c, v2)
+        terms(c, v2, '1300.00', 'TST')
         with self.assertRaises(CommandError) as rejected:
-            c.founder(api.AGREEMENT_PUBLISH, v2)
+            terms(c, v2, '1300.00', 'USD')
         self.assertEqual(rejected.exception.code, 'DOMAIN_INVARIANT')
+        confirm(c, v2)
         self.assertEqual(c.db.execute(
             'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
             (v2_id,),
