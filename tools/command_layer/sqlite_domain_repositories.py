@@ -1509,6 +1509,18 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
              record["created_by_user_id"], record.get("change_reason")),
         )
 
+    def withdraw_draft_version(self, project_id: bytes, agreement_id: bytes, version_id: bytes) -> int:
+        return self._write(
+            """UPDATE agreement_versions SET status='WITHDRAWN'
+               WHERE agreement_version_id=? AND agreement_id=? AND status='DRAFT'
+                 AND EXISTS (
+                   SELECT 1 FROM agreements a
+                    WHERE a.agreement_id=agreement_versions.agreement_id
+                      AND a.project_id=? AND a.status IN ('DRAFT','ACTIVE')
+                 )""",
+            (version_id, agreement_id, project_id),
+        ).rowcount
+
     def get_contribution_rule(self, project_id: bytes, rule_id: bytes) -> Any:
         return self._one(
             """SELECT r.agreement_contribution_rule_id,r.agreement_version_id,
