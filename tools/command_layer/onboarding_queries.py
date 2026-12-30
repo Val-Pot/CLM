@@ -18,7 +18,7 @@ from .query import (
     QueryRegistry,
     ReadModel,
 )
-from .role_permissions import ApprovedRolePermissionResolver
+from .role_permissions import ApprovedRolePermissionResolver, RoleAssignment
 from .sqlite_domain_repositories import SQLiteReadRepositoryBundle
 
 
@@ -167,15 +167,6 @@ class SQLiteProjectOnboardingQueries:
         if status is not None and (not isinstance(status, str) or status not in {"PENDING", "CLAIMED", "REVOKED"}):
             raise CommandError("INVALID_REQUEST", "invitation status is invalid")
         limit, offset = _page(filters)
-        sql = """SELECT invitation_id,target_role_code,invitation_type,status,expires_at,created_at,
-                        created_by_user_id,claimed_at,claimed_by_user_id,revoked_at,revoked_by_user_id
-                   FROM project_invitations WHERE project_id=?"""
-        params: list[object] = [project_id]
-        if status is not None:
-            sql += " AND status=?"
-            params.append(status)
-        sql += " ORDER BY created_at DESC,invitation_id DESC LIMIT ? OFFSET ?"
-        params.extend([limit + 1, offset])
         rows = repo.onboarding.list_invitations(project_id, status, limit, offset)
         now = _now(self._clock)
         items = [self._invitation_row(row, now) for row in rows[:limit]]
