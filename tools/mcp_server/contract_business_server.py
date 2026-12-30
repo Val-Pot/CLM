@@ -291,6 +291,10 @@ class WorkReviewInput(StrictInput):
 class RecognitionSource(StrictInput):
     contribution_input_id: Uuid7
     source_role: Annotated[str, Field(min_length=1, max_length=64)]
+    contribution_input_value_id: Uuid7 | None = None
+    allocated_value: Money | None = None
+    unit: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    shared_result_allocation_line_id: Uuid7 | None = None
 
 
 class RecognitionInput(StrictInput):
@@ -587,10 +591,18 @@ def _payload(dto: StrictInput) -> dict:
             _bytes(value) for value in data["source_contribution_input_ids"]
         ]
     if "sources" in data:
-        data["sources"] = [
-            {**source, "contribution_input_id": _bytes(source["contribution_input_id"])}
-            for source in data["sources"]
-        ]
+        converted_sources = []
+        for source in data["sources"]:
+            converted = dict(source)
+            for key in (
+                "contribution_input_id",
+                "contribution_input_value_id",
+                "shared_result_allocation_line_id",
+            ):
+                if converted.get(key) is not None:
+                    converted[key] = _bytes(converted[key])
+            converted_sources.append(converted)
+        data["sources"] = converted_sources
     return data
 
 

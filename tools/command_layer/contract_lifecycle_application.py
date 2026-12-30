@@ -230,8 +230,9 @@ class ConfirmAgreementVersion:
 
 
 class PublishAgreementVersion:
-    def __init__(self, *, id_factory=None, clock=None):
+    def __init__(self, *, id_factory=None, clock=None, onboarding_activation=False):
         self.id_factory, self.clock = id_factory, clock
+        self.onboarding_activation = onboarding_activation
 
     def __call__(self, context, payload):
         if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "agreement_version_id"}:
@@ -242,6 +243,20 @@ class PublishAgreementVersion:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only the current draft AgreementVersion can be published")
+        if not self.onboarding_activation:
+            onboarding_case = (
+                repositories.onboarding.get_case_for_version(
+                    context.project_id, agreement_id, version_id, "AWAITING_ACCEPTANCE",
+                )
+                or repositories.onboarding.get_case_for_version(
+                    context.project_id, agreement_id, version_id, "ACTIVATION_READY",
+                )
+            )
+            if onboarding_case is not None:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "initial onboarding AgreementVersion must be published through OnboardingCase activation",
+                )
         publisher = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if publisher[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may publish an AgreementVersion")
@@ -1034,6 +1049,16 @@ class WithdrawSharedResultAllocation:
         if allocation[7] not in {"DRAFT", "CONFIRMED"}:
             raise CommandError("STATE_CONFLICT", "only draft or current confirmed allocations can be withdrawn")
         if allocation[7] == "CONFIRMED":
+            work = repositories.work.get_work_item_for_agreement(
+                context.project_id, allocation[1], agreement_id,
+            )
+            if work is None or work[1] != allocation[2]:
+                raise CommandError("DOMAIN_INVARIANT", "allocation WorkItem and AgreementVersion provenance mismatch")
+            if work[0] == "COMPLETED":
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "a confirmed allocation cannot be withdrawn after its WorkItem is completed",
+                )
             lines = repositories.work.list_shared_result_allocation_lines(context.project_id, allocation_id)
             if any(repositories.contributions.active_allocation_line_rows(line[0]) for line in lines):
                 raise CommandError("DOMAIN_INVARIANT", "an allocation consumed by recognized work cannot be withdrawn")
@@ -1080,6 +1105,19 @@ class ConfirmSharedResultAllocation:
             if source_value is None or amount > _amount(source_value[0], "source value"):
                 raise CommandError("DOMAIN_INVARIANT", "allocation line exceeds its source value")
         header_total = _amount(allocation[5], "total_value")
+        policy = repositories.agreements.get_repayment_policy(allocation[2])
+        if policy is None:
+            raise CommandError("DOMAIN_INVARIANT", "allocation requires the pinned AgreementVersion repayment policy")
+        if allocation[6] != policy[0]:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "shared-result allocation dimension must match the AgreementVersion repayment currency; unit conversion is unsupported",
+            )
+        if header_total > _amount(policy[1], "repayment principal"):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "shared-result allocation cannot exceed the AgreementVersion repayment principal",
+            )
         if total > header_total or (rule[9] == 1 and total != header_total):
             raise CommandError("DOMAIN_INVARIANT", "allocation lines must not exceed the total and must equal it when full allocation is required")
         previous_id = allocation[12]
@@ -1588,9 +1626,9 @@ class ActivateOnboardingCase:
         if version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only the submitted draft version can activate")
         # Reuses the existing bilateral hash verification and immutable repayment-policy gate.
-        PublishAgreementVersion(id_factory=self.id_factory, clock=self.clock)(
-            context, {"agreement_id": case[2], "agreement_version_id": case[3]},
-        )
+        PublishAgreementVersion(
+            id_factory=self.id_factory, clock=self.clock, onboarding_activation=True,
+        )(context, {"agreement_id": case[2], "agreement_version_id": case[3]})
         handoff_id = self.id_factory()
         now = self.clock()
         context.repositories.onboarding.create_execution_handoff({
