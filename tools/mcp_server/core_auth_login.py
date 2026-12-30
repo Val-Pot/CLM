@@ -7,6 +7,7 @@ short-lived CLM token.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import time
@@ -19,7 +20,7 @@ from urllib.request import Request, build_opener, HTTPCookieProcessor, HTTPRedir
 import jwt
 
 from .auth import VerifiedExternalIdentity, VerifiedPrincipal
-from .core_auth import CoreAuthUnavailable, MockCoreAuthAdapter
+from .core_auth import CoreAuthUnavailable
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -187,8 +188,9 @@ class CoreAuthLoginASGI:
             await self._reply(send, 400, {"error": "invalid_request"})
             return
         try:
-            identity = self.core_adapter.authenticate(
-                login=login, password=password, login_type=login_type
+            identity = await asyncio.to_thread(
+                self.core_adapter.authenticate,
+                login=login, password=password, login_type=login_type,
             )
             # Resolve before issuing any credential: no automatic provisioning.
             self.identity_resolver.resolve(identity)
