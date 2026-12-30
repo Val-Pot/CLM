@@ -1393,6 +1393,25 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
         if existing != (record["raw_text_hash"], record["parameterized_text_hash"]):
             raise CommandError("STATE_CONFLICT", "a different structured re-consent already exists; create a new AgreementVersion")
 
+    def withdraw_draft_version(self, project_id: bytes, agreement_id: bytes, version_id: bytes) -> int:
+        # Keep the version and its confirmations as immutable audit history;
+        # changing only its lifecycle status releases the single pending slot.
+        cursor = self._write(
+            """UPDATE agreement_versions SET status='WITHDRAWN'
+               WHERE agreement_version_id=? AND agreement_id=? AND status='DRAFT'
+                 AND EXISTS (
+                   SELECT 1 FROM agreements a
+                   WHERE a.agreement_id=agreement_versions.agreement_id
+                     AND a.project_id=? AND a.status='ACTIVE'
+                 )
+                 AND version_no=(
+                   SELECT MAX(latest.version_no) FROM agreement_versions latest
+                   WHERE latest.agreement_id=agreement_versions.agreement_id
+                 )""",
+            (version_id, agreement_id, project_id),
+        )
+        return cursor.rowcount
+
     def publish_version(self, project_id: bytes, agreement_id: bytes, version_id: bytes) -> None:
         agreement = self._one(
             "SELECT status FROM agreements WHERE agreement_id=? AND project_id=?",
