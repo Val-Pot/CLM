@@ -985,5 +985,102 @@ class LifecycleChecks(unittest.TestCase):
         c.founder(api.AGREEMENT_PUBLISH, ref)
 
 
+    def test_c3_closed_agreement_rejects_new_work(self):
+        c = self.fixture(Pilot)
+        c._publish_agreement()
+        c.founder(api.AGREEMENT_CLOSE, {'agreement_id': c.agreement})
+        with self.assertRaises(CommandError) as caught:
+            create_task(c, {'agreement_id': c.agreement, 'agreement_version_id': c.version})
+        self.assertIn(caught.exception.code, ('DOMAIN_INVARIANT', 'STATE_CONFLICT'))
+        self.assertEqual(
+            c.db.execute('SELECT COUNT(*) FROM work_items').fetchone()[0], 0,
+        )
+
+    def test_c4_legacy_duplicate_drafts_can_be_disposed_without_losing_history(self):
+        c = self.fixture(Core, True)
+        # A live agreement with two legacy DRAFT rows is the upgrade edge case:
+        # only the latest draft can be explicitly withdrawn; its predecessor
+        # remains immutable history and a fresh successor can be published.
+        first_id = uid(610)
+        second_id = uid(611)
+        first = draft(c, first_id, '1000.00')
+        rule(c, first, 612)
+        terms(c, first, '1000.00')
+        duplicate_version_no = c.db.execute(
+            'SELECT COALESCE(MAX(version_no),0)+1 FROM agreement_versions WHERE agreement_id=?',
+            (c.agreement,),
+        ).fetchone()[0]
+        c.db.execute(
+            """INSERT INTO agreement_versions
+               (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
+                raw_agreed_text,parameterized_agreed_text,raw_text_hash,parameterized_text_hash,
+                created_at,created_by_user_id,change_reason)
+               VALUES(?,?,?,'DRAFT','2026-12-20',NULL,?,?,?,?,
+                      '2026-12-20T00:00:00.000000Z',?,'legacy duplicate draft')""",
+            (second_id, c.agreement, duplicate_version_no, 'Legacy duplicate', 'Legacy duplicate',
+             b'\\0' * 32, b'\\1' * 32, c.founder_user),
+        )
+        c.db.commit()
+        c.founder('agreement.version.withdraw_draft', {
+            'agreement_id': c.agreement,
+            'agreement_version_id': second_id,
+            'reason': 'Resolve a duplicate legacy draft while preserving its history.',
+        })
+        self.assertEqual(
+            c.db.execute(
+                'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
+                (second_id,),
+            ).fetchone()[0],
+            'WITHDRAWN',
+        )
+        self.assertIsNotNone(c.db.execute(
+            'SELECT 1 FROM agreement_versions WHERE agreement_version_id=?',
+            (first_id,),
+        ).fetchone())
+        successor = draft(c, uid(613), '1100.00')
+        rule(c, successor, 614)
+        terms(c, successor, '1100.00')
+        confirm(c, successor)
+        c.founder(api.AGREEMENT_PUBLISH, successor)
+        self.assertEqual(
+            c.db.execute(
+                'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
+                (successor['agreement_version_id'],),
+            ).fetchone()[0],
+            'PUBLISHED',
+        )
+
+    def test_c7_work_logged_before_amendment_can_finish_after_publication(self):
+        c = self.fixture(Core, True)
+        original = {'agreement_id': c.agreement, 'agreement_version_id': c.version}
+        create_task(c, original)
+        log_task(c)
+        amendment = draft(c, uid(620), '1200.00')
+        rule(c, amendment, 621)
+        terms(c, amendment, '1200.00')
+        confirm(c, amendment)
+        c.founder(api.AGREEMENT_PUBLISH, amendment)
+        for command in (api.WORK_VERIFY, api.WORK_ACCEPT):
+            c.founder(command, {
+                'agreement_id': c.agreement,
+                'contribution_input_id': c.inputs[0],
+                'comment': 'Complete work under its original pinned version.',
+            })
+        c.founder(api.WORK_RECOGNIZE, {
+            'agreement_id': c.agreement,
+            'sources': [{
+                'contribution_input_id': c.inputs[0],
+                'source_role': 'DELIVERABLE',
+            }],
+        })
+        obligation(c, original, '1000.00')
+        self.assertEqual(
+            c.db.execute(
+                'SELECT agreement_version_id FROM compensation_obligations',
+            ).fetchone()[0],
+            c.version,
+        )
+
+
 if __name__ == '__main__':
     unittest.main(defaultTest='LifecycleChecks', verbosity=2)
