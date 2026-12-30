@@ -547,8 +547,6 @@ class CreateContractWorkItem:
         rules = repositories.agreements.list_contribution_rules(version_id)
         if not rules:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem cannot be created until the published AgreementVersion contains at least one ContributionType accounting rule")
-        if sum(1 for rule in rules if bool(rule[6])) > 1:
-            raise CommandError("DOMAIN_INVARIANT", "the current allocation model supports one shared-result allocation rule per WorkItem")
         is_project_manager = _is_active_project_manager(
             repositories, context.actor, context.project_id, self.clock(),
         )
@@ -594,12 +592,15 @@ class CompleteContractWorkItem:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem is not open under this active Agreement")
         rules = repositories.agreements.list_contribution_rules(row[1])
         shared_rules = [rule for rule in rules if bool(rule[6])]
-        if shared_rules:
-            allocation = repositories.work.get_current_confirmed_shared_result_allocation(
-                context.project_id, work_item_id,
+        for rule in shared_rules:
+            allocation = repositories.work.get_current_confirmed_shared_result_allocation_for_rule(
+                context.project_id, work_item_id, rule[0],
             )
-            if allocation is None or allocation[2] != "CONFIRMED" or allocation[3] != shared_rules[0][0]:
-                raise CommandError("DOMAIN_INVARIANT", "WorkItem cannot complete until its shared-result allocation is confirmed")
+            if allocation is None or allocation[2] != "CONFIRMED":
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "WorkItem cannot complete until every applicable shared-result allocation is confirmed",
+                )
         counts = repositories.work.get_work_item_completion_counts(context.project_id, work_item_id)
         if counts[0] == 0 or counts[1] != 0:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem requires at least one WorkLog and all logged work accepted")
