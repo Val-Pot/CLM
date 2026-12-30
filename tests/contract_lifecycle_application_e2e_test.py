@@ -1480,6 +1480,17 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
             "agreement_id": self.agreement, "agreement_version_id": self.version,
             "currency": "TST", "principal": "1000.00",
         })
+        self.grants[self.founder_user].add(AGREEMENT_RULE_CREATE)
+        self.founder(AGREEMENT_RULE_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "agreement_contribution_rule_id": uid(77),
+            "contribution_type_id": self.contribution_type,
+            "method_version_id": None, "measurement_required": False,
+            "acceptance_required": True, "valuation_required": False,
+            "shared_result_allocation_required": False,
+            "allocation_unit_or_currency": None, "allocation_value_role": None,
+            "full_allocation_required": False, "rule_parameters": {},
+        })
 
         self.founder(PROJECT_REPAYMENT_POLICY_CONFIGURE, {
             "currency": "TST", "allocation_rate": "0.50",
