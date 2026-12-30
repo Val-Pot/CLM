@@ -22,6 +22,7 @@ class PilotGuardTest(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)
         self.db.executescript(SCHEMA.read_text(encoding="utf-8"))
+        self.uow = SimpleNamespace(active=True, execute=self.db.execute)
         # Only the rule SQL is under test, so parents and triggers are skipped.
         self.db.execute("PRAGMA foreign_keys=OFF")
         for (name,) in self.db.execute("SELECT name FROM sqlite_master WHERE type='trigger'").fetchall():
@@ -36,18 +37,18 @@ class PilotGuardTest(unittest.TestCase):
                         list(row.values()))
 
     def test_queries_match_schema(self):
-        guard.check_invariants(SQLitePilotGuardRepository(self.db), b"p" * 16)
+        guard.check_invariants(SQLitePilotGuardRepository(self.uow), b"p" * 16)
 
     def test_amendment_is_rejected(self):
         project, agreement = b"p" * 16, b"a" * 16
         self._insert("agreements", agreement_id=agreement, project_id=project, status="ACTIVE")
         self._insert("agreement_versions", agreement_version_id=b"1" * 16, agreement_id=agreement,
                      version_no=1, status="PUBLISHED")
-        guard.check_invariants(SQLitePilotGuardRepository(self.db), project)
+        guard.check_invariants(SQLitePilotGuardRepository(self.uow), project)
         self._insert("agreement_versions", agreement_version_id=b"2" * 16, agreement_id=agreement,
                      version_no=2, status="DRAFT")
         with self.assertRaisesRegex(CommandError, "NO_AMENDMENTS"):
-            guard.check_invariants(SQLitePilotGuardRepository(self.db), project)
+            guard.check_invariants(SQLitePilotGuardRepository(self.uow), project)
 
     def test_legacy_drafts_do_not_block_first_publication_but_new_draft_does(self):
         project, agreement = b"p" * 16, b"a" * 16
@@ -59,14 +60,14 @@ class PilotGuardTest(unittest.TestCase):
                      version_no=2, status="DRAFT")
 
         # Multiple drafts may exist in legacy data before any version is published.
-        guard.check_invariants(SQLitePilotGuardRepository(self.db), project)
+        guard.check_invariants(SQLitePilotGuardRepository(self.uow), project)
 
         # Once version 1 is published, the newer draft is an amendment and must block writes.
         self.db.execute(
             "UPDATE agreement_versions SET status='PUBLISHED' WHERE agreement_version_id=?",
             (first,))
         with self.assertRaisesRegex(CommandError, "NO_AMENDMENTS"):
-            guard.check_invariants(SQLitePilotGuardRepository(self.db), project)
+            guard.check_invariants(SQLitePilotGuardRepository(self.uow), project)
 
     def test_pilot_path_includes_project_policy(self):
         self.assertIn("project.repayment_policy.configure", guard.PILOT_COMMANDS)
