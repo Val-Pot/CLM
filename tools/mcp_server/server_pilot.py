@@ -28,7 +28,7 @@ from tools.command_layer.economic_acl import load_economic_acl_manifest
 from tools.command_layer.sqlite_economic_authorization import SQLiteEconomicAuthorizationResolver
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.mcp_server.auth import VerifiedPrincipal
-from tools.mcp_server.core_auth import MockCoreAuthAdapter
+from tools.mcp_server.core_auth import CoreAuthAdapter
 from tools.mcp_server.core_auth_login import CLMHMACAccessTokenVerifier, CoreAuthHTTPFormTransport, CoreAuthLoginASGI
 from tools.mcp_server.oidc_auth import OIDCConfig, OIDCJWTAccessTokenVerifier
 from tools.mcp_server.pilot_application import build_pilot_mcp_application
@@ -235,7 +235,7 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
                 principal = oidc_verifier.verify(token)
                 return principal if principal is not None else token_issuer.verify(token)
         verifier = _OIDCAndCLMTokenVerifier()
-        core_adapter = MockCoreAuthAdapter(
+        core_adapter = CoreAuthAdapter(
             CoreAuthHTTPFormTransport(
                 core_base_url,
                 timeout_seconds=float(os.environ.get("CLM_CORE_AUTH_TIMEOUT", "5")),
