@@ -14,7 +14,7 @@ This block adds a repeatable structural audit of the 98-table SQLite reference s
 5. The declared non-cascading foreign-key action policy.
 6. Update/delete immutability guards for append-only compensation, membership and accrual-source records.
 
-The audit is deliberately structural. It does not claim that an empty-database check proves runtime transaction correctness, object-level authorization, or project isolation. Those remain covered by their dedicated suites and matrix.
+The audit is deliberately structural. It does not claim that an empty-database check proves runtime transaction correctness, object-level authorization, or production project isolation. Current SQLite CI object-isolation coverage is recorded separately in the authoritative per-operation matrix.
 
 ## Correction Register
 
@@ -25,7 +25,7 @@ The audit is deliberately structural. It does not claim that an empty-database c
 | SQLITE-03 | FK declarations can reference missing or non-unique parent keys | Every FK is checked against parent PK/UNIQUE metadata | Same audit plus `PRAGMA foreign_key_check` |
 | SQLITE-04 | Referential actions can silently introduce cascaded deletion/update | All declared FK actions are required to remain `NO ACTION` | Same audit; a future action change requires an explicit domain decision |
 | SQLITE-05 | Append-only financial and provenance records can lose immutability guards | Update and delete trigger pairs are required for the listed append-only tables | Same audit; behavioral mutation tests remain in existing suites |
-| COVERAGE-01 | The operation inventory records 44 CI operations, but per-operation negative object-isolation tests are not complete for all operations | Not silently marked complete; retained as an explicit open coverage item | `docs/mcp_operation_inventory.json`, `docs/PROJECT_ISOLATION_TEST_MATRIX.md` |
+| COVERAGE-01 | The operation inventory records 44 CI operations; per-operation negative object-isolation coverage must be reconciled against the authoritative matrix | CLOSED for the current SQLite CI inventory | `docs/PROJECT_ISOLATION_TEST_MATRIX.md` records all 44 CI operations (including explicit not-applicable cases and supplemental query paths); the all-operation MCP project-anchor isolation test covers all 43 client-callable tools. Full regression run 52754929298 passed on merge commit d9a603a. This does not establish production transport or MySQL isolation. |
 | PROD-01 | Production MCP runtime, identity and allow-list are not approved | No change; allow-list remains empty | CI adapter evidence is not production approval |
 | DB-01 | MySQL/InnoDB locking and concurrency are not established by SQLite | Not in scope | Requires a separately authorized MySQL stage |
 
