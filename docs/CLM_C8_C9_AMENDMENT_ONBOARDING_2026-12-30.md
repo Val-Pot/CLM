@@ -20,7 +20,7 @@ The new command `agreement.version.withdraw_draft` provides an explicit terminal
 
 The command is exposed through the fixed MCP tool `clm.agreement.withdraw_draft_version`; transport cannot choose an arbitrary Core command.
 
-The regression scenario publishes v1 in TST, confirms v2 in USD, verifies that publication rejects the unsupported currency change, withdraws v2, creates v3 in TST, obtains fresh confirmations and publishes v3. The test also checks the withdrawn status rather than deleting historical data.
+The regression scenario publishes v1 in TST, creates v2 with TST terms, verifies that an attempted switch to USD is rejected by the early currency guard, confirms the still-valid v2 snapshot, withdraws v2, creates v3 in TST, obtains fresh confirmations and publishes v3. The test also checks that both v2 confirmations remain and that withdrawal changes its status rather than deleting historical data.
 
 ## C9 — Validate economics before onboarding submission
 
