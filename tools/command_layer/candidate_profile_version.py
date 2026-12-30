@@ -20,6 +20,7 @@ from .candidate_profile import (
 )
 from .core import ActorContext, CommandError, canonical_uuid_bytes
 from .participant_matching import (
+    PropertyValueType,
     TypedPropertyDefinition,
     ValueState,
     _validate_property_value,
