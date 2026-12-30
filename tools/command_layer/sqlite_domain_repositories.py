@@ -28,7 +28,7 @@ from .domain_ports import (
     CompensationRepository, CompensationReadRepository,
     SettlementRepository, SettlementReadRepository,
     AuditRepository, AuthorizationRepository, LockRepository, OnboardingRepository, ProjectAccessRepository,
-    WriteRepositoryBundle, ReadRepositoryBundle, RepositoryBundleFactory,
+    WriteRepositoryBundle, ReadRepositoryBundle, RepositoryBundleFactory, OnboardingReadRepository,
 )
 from .persistence import UnitOfWork, ReadOnlySession
 from .sqlite_contract_economics import SQLiteContractEconomicsRepository
@@ -4429,6 +4429,181 @@ class SQLiteReadDelegationRepository(_ReadBase):
         return self._one(sql, tuple(params))
 
 
+
+class SQLiteReadOnboardingRepository(_ReadBase, OnboardingReadRepository):
+    """Read-only SQL adapter for Project onboarding projections."""
+
+    def get_access_membership(self, project_id, user_id):
+        return self._all(
+            """SELECT u.status,pp.project_participant_id,pp.user_id,pp.project_id,
+                      p.workspace_id,pp.status,pp.left_at
+                 FROM project_participants pp JOIN users u ON u.user_id=pp.user_id
+                 JOIN projects p ON p.project_id=pp.project_id
+                WHERE pp.project_id=? AND pp.user_id=?""", (project_id,user_id))
+
+    def list_project_role_assignments(self, participant_id):
+        return tuple(self._all(
+            """SELECT pr.code,pra.valid_from,pra.valid_to
+                 FROM project_role_assignments pra JOIN project_roles pr
+                   ON pr.project_role_id=pra.project_role_id
+                WHERE pra.project_participant_id=?""", (participant_id,)))
+
+    def list_workspace_members(self, workspace_id, user_id):
+        return tuple(self._all(
+            """SELECT workspace_member_id FROM workspace_members
+                WHERE workspace_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL""",
+            (workspace_id,user_id)))
+
+    def list_workspace_role_assignments(self, workspace_member_id):
+        return tuple(self._all(
+            """SELECT wr.code,wra.valid_from,wra.valid_to
+                 FROM workspace_role_assignments wra JOIN workspace_roles wr
+                   ON wr.workspace_role_id=wra.workspace_role_id
+                WHERE wra.workspace_member_id=?""", (workspace_member_id,)))
+
+    def list_active_project_role_codes(self, project_id, user_id, now):
+        return tuple(self._all(
+            """SELECT pr.code FROM project_participants pp
+                 JOIN project_role_assignments pra ON pra.project_participant_id=pp.project_participant_id
+                 JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
+                WHERE pp.project_id=? AND pp.user_id=? AND pp.status='ACTIVE'
+                  AND pp.left_at IS NULL AND pra.valid_from<=?
+                  AND (pra.valid_to IS NULL OR pra.valid_to>?)""",
+            (project_id,user_id,now,now)))
+
+    def list_invitations(self, project_id, status, limit, offset):
+        sql = """SELECT invitation_id,target_role_code,invitation_type,status,expires_at,created_at,
+                        created_by_user_id,claimed_at,claimed_by_user_id,revoked_at,revoked_by_user_id
+                   FROM project_invitations WHERE project_id=?"""
+        params=[project_id]
+        if status is not None:
+            sql += " AND status=?"; params.append(status)
+        sql += " ORDER BY created_at DESC,invitation_id DESC LIMIT ? OFFSET ?"
+        params.extend((limit+1,offset))
+        return tuple(self._all(sql,tuple(params)))
+
+    def get_invitation(self, project_id, invitation_id):
+        return self._one(
+            """SELECT invitation_id,target_role_code,invitation_type,status,expires_at,created_at,
+                      created_by_user_id,claimed_at,claimed_by_user_id,revoked_at,revoked_by_user_id
+                 FROM project_invitations WHERE project_id=? AND invitation_id=?""",
+            (project_id,invitation_id))
+
+    def list_join_requests(self, project_id, status, limit, offset):
+        return tuple(self._all(
+            """SELECT join_request_id,invitation_id,user_id,target_role_code,status,
+                      requested_at,reviewed_at,reviewed_by_user_id,decision_reason
+                 FROM project_join_requests WHERE project_id=? AND (?='ALL' OR status=?)
+                 ORDER BY requested_at DESC,join_request_id DESC LIMIT ? OFFSET ?""",
+            (project_id,status,status,limit+1,offset)))
+
+    def list_participants(self, project_id, status, role_code, now, limit, offset):
+        sql = """SELECT pp.project_participant_id,pp.user_id,pp.status,pp.joined_at,pp.left_at,
+                        GROUP_CONCAT(DISTINCT pr.code)
+                   FROM project_participants pp
+                   LEFT JOIN project_role_assignments pra ON pra.project_participant_id=pp.project_participant_id
+                    AND pra.valid_from<=? AND (pra.valid_to IS NULL OR pra.valid_to>?)
+                   LEFT JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
+                  WHERE pp.project_id=?"""
+        params=[now,now,project_id]
+        if status != "ALL": sql += " AND pp.status=?"; params.append(status)
+        if role_code is not None:
+            sql += """ AND EXISTS (SELECT 1 FROM project_role_assignments r2
+                      JOIN project_roles p2 ON p2.project_role_id=r2.project_role_id
+                     WHERE r2.project_participant_id=pp.project_participant_id
+                       AND p2.code=? COLLATE BINARY AND r2.valid_from<=?
+                       AND (r2.valid_to IS NULL OR r2.valid_to>?))"""
+            params.extend((role_code,now,now))
+        sql += """ GROUP BY pp.project_participant_id,pp.user_id,pp.status,pp.joined_at,pp.left_at
+                   ORDER BY pp.joined_at DESC,pp.project_participant_id DESC LIMIT ? OFFSET ?"""
+        params.extend((limit+1,offset))
+        return tuple(self._all(sql,tuple(params)))
+
+    def list_candidates(self, project_id, status, limit, offset):
+        sql="""SELECT candidate_id,display_label,contact_reference,status,linked_user_id,
+                      created_by_user_id,created_at,linked_at FROM project_candidates WHERE project_id=?"""
+        params=[project_id]
+        if status is not None: sql+=" AND status=?"; params.append(status)
+        sql+=" ORDER BY created_at DESC,candidate_id DESC LIMIT ? OFFSET ?"
+        params.extend((limit+1,offset))
+        return tuple(self._all(sql,tuple(params)))
+
+    def list_cases(self, project_id, status, candidate_id, limit, offset):
+        sql="""SELECT c.onboarding_case_id,c.candidate_id,pc.display_label,c.agreement_id,
+                      c.current_version_id,c.status,c.expires_at,c.initiated_by_user_id,
+                      c.created_at,c.updated_at,c.terminal_reason
+                 FROM onboarding_cases c JOIN project_candidates pc
+                   ON pc.project_id=c.project_id AND pc.candidate_id=c.candidate_id
+                WHERE c.project_id=?"""
+        params=[project_id]
+        if status is not None: sql+=" AND c.status=?"; params.append(status)
+        if candidate_id is not None: sql+=" AND c.candidate_id=?"; params.append(candidate_id)
+        sql+=" ORDER BY c.updated_at DESC,c.onboarding_case_id DESC LIMIT ? OFFSET ?"
+        params.extend((limit+1,offset))
+        return tuple(self._all(sql,tuple(params)))
+
+    def get_case(self, project_id, case_id):
+        return self._one(
+            """SELECT c.onboarding_case_id,c.candidate_id,pc.display_label,c.agreement_id,
+                      c.current_version_id,c.status,c.expires_at,c.initiated_by_user_id,
+                      c.created_at,c.updated_at,c.terminal_reason
+                 FROM onboarding_cases c JOIN project_candidates pc
+                   ON pc.project_id=c.project_id AND pc.candidate_id=c.candidate_id
+                WHERE c.project_id=? AND c.onboarding_case_id=?""", (project_id,case_id))
+
+    def list_case_events(self, project_id, case_id):
+        return tuple(self._all(
+            """SELECT event_type,from_status,to_status,actor_user_id,occurred_at,reason
+                 FROM onboarding_case_events WHERE project_id=? AND onboarding_case_id=?
+                ORDER BY occurred_at,onboarding_case_event_id""", (project_id,case_id)))
+
+    def list_agreements(self, project_id, status, limit, offset):
+        sql="""SELECT a.agreement_id,a.agreement_type,a.status,a.created_at,
+                    (SELECT av.agreement_version_id FROM agreement_versions av
+                      WHERE av.agreement_id=a.agreement_id ORDER BY av.version_no DESC LIMIT 1),
+                    (SELECT av.version_no FROM agreement_versions av
+                      WHERE av.agreement_id=a.agreement_id ORDER BY av.version_no DESC LIMIT 1)
+                 FROM agreements a WHERE a.project_id=?"""
+        params=[project_id]
+        if status is not None: sql+=" AND a.status=?"; params.append(status)
+        sql+=" ORDER BY a.created_at DESC,a.agreement_id DESC LIMIT ? OFFSET ?"
+        params.extend((limit+1,offset))
+        return tuple(self._all(sql,tuple(params)))
+
+    def get_agreement(self, project_id, agreement_id):
+        return self._one(
+            """SELECT agreement_id,agreement_type,status,created_at,created_by_user_id
+                 FROM agreements WHERE project_id=? AND agreement_id=?""", (project_id,agreement_id))
+
+    def list_agreement_parties(self, project_id, agreement_id):
+        return tuple(self._all(
+            """SELECT ap.agreement_party_id,ap.project_participant_id,ap.party_role,pp.user_id
+                 FROM agreement_parties ap JOIN project_participants pp
+                   ON pp.project_id=ap.project_id AND pp.project_participant_id=ap.project_participant_id
+                WHERE ap.project_id=? AND ap.agreement_id=? ORDER BY ap.party_role,ap.agreement_party_id""",
+            (project_id,agreement_id)))
+
+    def list_agreement_versions(self, agreement_id):
+        return tuple(self._all(
+            """SELECT agreement_version_id,version_no,status,valid_from,valid_to,raw_agreed_text,
+                      parameterized_agreed_text,created_at,created_by_user_id
+                 FROM agreement_versions WHERE agreement_id=? ORDER BY version_no""", (agreement_id,)))
+
+    def list_version_confirmations(self, version_id):
+        return tuple(self._all(
+            """SELECT c.agreement_party_id,c.party_role,c.confirmed_by_user_id,c.confirmed_at,
+                      ap.agreement_id,ap.party_role
+                 FROM agreement_version_confirmations c LEFT JOIN agreement_parties ap
+                   ON ap.agreement_party_id=c.agreement_party_id
+                WHERE c.agreement_version_id=? ORDER BY c.party_role,c.agreement_party_id""", (version_id,)))
+
+    def list_execution_handoffs(self, project_id, agreement_id):
+        return tuple(self._all(
+            """SELECT execution_handoff_id,agreement_version_id,status,created_at,created_by_user_id
+                 FROM execution_handoffs WHERE project_id=? AND agreement_id=?
+                ORDER BY created_at,execution_handoff_id""", (project_id,agreement_id))
+
+
 class SQLiteReadRepositoryBundle:
     def __init__(self, session: ReadOnlySession):
         self.session = session
@@ -4436,6 +4611,7 @@ class SQLiteReadRepositoryBundle:
         self.projects = _ReadProjectRepository(session)
         self.project_decisions = SQLiteReadProjectDecisionRepository(session)
         self.memberships = _ReadMembershipRepository(session)
+        self.onboarding = SQLiteReadOnboardingRepository(session)
         self.contribution_inputs = SQLiteReadContributionInputRepository(session)
         self.evidence = _ReadEvidenceRepository(session)
         self.matching_sessions = _ReadMatchingSessionRepository(session)
