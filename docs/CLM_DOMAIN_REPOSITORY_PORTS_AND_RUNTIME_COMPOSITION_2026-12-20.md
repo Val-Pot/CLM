@@ -332,3 +332,14 @@ Regression coverage verifies:
 - read-side Matching Session projections expose no mutation methods.
 
 This closes the PPAM/Matching repository-port migration for the reviewed CandidateProfile, CandidateProfileVersion, RoleTemplate, RequirementVersion and Matching Session creation paths. It does not claim that every PPAM operation or every remaining CLM vertical has been migrated, nor that production persistence or production ACL adapters exist. SQLite remains a CI reference only; no MySQL, production transport or deployment work is included.
+
+
+## 25. PPAM domain repositories enter the shared composition bundle — 2026-12-30
+
+The PPAM persistence boundary now has explicit domain ports for CandidateProfile ownership, immutable CandidateProfileVersion lifecycle, versioned RoleTemplate/RequirementVersion aggregates, and Matching Session lifecycle/source facts. The write bundle exposes these ports together with the existing domain repositories, all bound to the caller's single UnitOfWork. The read bundle exposes a separate MatchingSessionReadRepository projection with no mutation methods.
+
+The Matching Session application service now accepts an injected repository bundle and performs no SQL or SQLite-driver calls. It delegates current Project/User status, candidate ownership and version pins, declaration/measurement source checks, evidence/verification reads, aggregate lookups, and provisional-session savepoint/write operations to the ports. The prior SQLite fixture constructor remains as a compatibility path and builds the same SQLite bundle; it does not create an allow-all ACL resolver. PPAM repository adapters default to deny when no explicit authorization callback is supplied.
+
+Regression contracts assert that the PPAM repositories share the exact command UnitOfWork, the read projection exposes no write operations, the application service is SQL-free, and missing ACL composition fails closed. The canonical source-scalar decoder was moved to the persistence-agnostic CandidateProfileVersion domain module so the application layer no longer imports a SQLite repository helper.
+
+This is still SQLite CI reference composition. It does not create production adapters, approve ACL grants, add a public transport, establish production concurrency guarantees, or introduce MySQL/production changes. The broader repository-port migration remains incomplete outside the covered PPAM vertical slice.
