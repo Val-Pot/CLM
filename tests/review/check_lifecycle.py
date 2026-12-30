@@ -600,7 +600,7 @@ class LifecycleChecks(unittest.TestCase):
         ).fetchall()
         self.assertEqual(set(obligations), {(c.executor_pp, '60.00'), (c.executor_two_pp, '40.00')})
 
-    def test_c7_currency_change_is_rejected_for_active_agreement_amendment(self):
+    def test_c8_rejected_currency_amendment_can_be_withdrawn_and_replaced(self):
         c = self.fixture(Core)
         start(c)
         original = draft(c, c.version, '1200.00')
@@ -617,17 +617,34 @@ class LifecycleChecks(unittest.TestCase):
         c.founder(api.WORK_ITEM_COMPLETE, dict(agreement_id=c.agreement, work_item_id=c.work_item))
         obligation(c, original, '100.00')
 
-        amendment_id = uid(51)
-        amendment = draft(c, amendment_id, '1200.00')
-        rule(c, amendment, 43)
-        terms(c, amendment, '1200.00', currency='USD')
-        confirm(c, amendment)
-        with self.assertRaises(CommandError) as rejected:
-            c.founder(api.AGREEMENT_PUBLISH, amendment)
-        self.assertEqual(rejected.exception.code, 'DOMAIN_INVARIANT')
+        rejected_id = uid(51)
+        rejected = draft(c, rejected_id, '1200.00')
+        rule(c, rejected, 43)
+        with self.assertRaises(CommandError) as currency_error:
+            terms(c, rejected, '1200.00', currency='USD')
+        self.assertEqual(currency_error.exception.code, 'DOMAIN_INVARIANT')
+        self.assertIsNone(c.db.execute(
+            'SELECT 1 FROM repayment_policies WHERE agreement_version_id=?', (rejected_id,),
+        ).fetchone())
+
+        c.founder(api.AGREEMENT_VERSION_WITHDRAW, {
+            **rejected, 'reason': 'Currency change is unsupported while prior-version obligations remain outstanding.',
+        })
         self.assertEqual(c.db.execute(
-            'SELECT status FROM agreement_versions WHERE agreement_version_id=?', (amendment_id,),
-        ).fetchone()[0], 'DRAFT')
+            'SELECT status FROM agreement_versions WHERE agreement_version_id=?', (rejected_id,),
+        ).fetchone()[0], 'WITHDRAWN')
+
+        replacement_id = uid(52)
+        replacement = draft(c, replacement_id, '1200.00')
+        rule(c, replacement, 44)
+        terms(c, replacement, '1200.00', currency='TST')
+        confirm(c, replacement)
+        c.founder(api.AGREEMENT_PUBLISH, replacement)
+        statuses = dict(c.db.execute(
+            'SELECT version_no,status FROM agreement_versions WHERE agreement_id=?',
+            (c.agreement,),
+        ).fetchall())
+        self.assertEqual(statuses, {1: 'SUPERSEDED', 2: 'WITHDRAWN', 3: 'PUBLISHED'})
 
     def test_pilot_terms_fixed_before_both_confirmations(self):
         c = self.fixture(Pilot)
