@@ -145,6 +145,9 @@ class CoreAuthAdapter:
             raise CoreCredentialsRejected("Core credentials are required")
         token: str | None = None
         u_hash: str | None = None
+        reset_transport = getattr(self._transport, "reset", None)
+        if callable(reset_transport):
+            reset_transport()
         try:
             first = self._transport.post_form(
                 "/auth", {"login": login, "password": password, "type": login_type}
@@ -188,6 +191,8 @@ class CoreAuthAdapter:
                     # an ambiguous result; production adapter must report cleanup
                     # failures to its operational telemetry without exposing secrets.
                     pass
+            if callable(reset_transport):
+                reset_transport()
 
 
 class MockCoreAuthAdapter(CoreAuthAdapter):
