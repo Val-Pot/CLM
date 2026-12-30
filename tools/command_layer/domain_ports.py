@@ -448,6 +448,41 @@ class LockRepository(Protocol):
 
 
 @runtime_checkable
+class CandidateProfileRepository(Protocol):
+    """CandidateProfile ownership and confirmation facts in one command transaction."""
+    def create_profile(self, *, actor: Any, project_id: bytes, project_participant_id: bytes,
+                       candidate_profile_id: bytes, created_at: str) -> Any: ...
+    def get_profile(self, *, project_id: bytes, candidate_profile_id: bytes) -> Any: ...
+    def confirm_ownership(self, *, actor: Any, project_id: bytes, candidate_profile_id: bytes,
+                          ownership_confirmation_id: bytes, confirmed_at: str) -> Any: ...
+
+
+@runtime_checkable
+class CandidateProfileVersionRepository(Protocol):
+    """Immutable source-bound CandidateProfileVersion lifecycle."""
+    def create_draft(self, *, actor: Any, project_id: bytes, candidate_profile_id: bytes,
+                     candidate_profile_version_id: bytes, created_at: str) -> bytes: ...
+    def add_property(self, **kwargs: Any) -> Any: ...
+    def publish(self, **kwargs: Any) -> Any: ...
+    def get_published_version(self, *, project_id: bytes,
+                              candidate_profile_version_id: bytes) -> Any: ...
+
+
+@runtime_checkable
+class MatchingAggregateRepository(Protocol):
+    """Versioned RoleTemplate and ProjectRequirementSet persistence."""
+    def create_role_template(self, **kwargs: Any) -> Any: ...
+    def add_role_template_property(self, **kwargs: Any) -> Any: ...
+    def publish_role_template(self, **kwargs: Any) -> Any: ...
+    def get_role_template_version(self, role_template_version_id: bytes) -> Any: ...
+    def create_requirement_set(self, **kwargs: Any) -> Any: ...
+    def create_requirement_version(self, **kwargs: Any) -> Any: ...
+    def add_requirement_item(self, **kwargs: Any) -> Any: ...
+    def publish_requirement_version(self, **kwargs: Any) -> Any: ...
+    def get_requirement_version(self, requirement_version_id: bytes) -> Any: ...
+
+
+@runtime_checkable
 class WriteRepositoryBundle(Protocol):
     """All write repositories in one command share the supplied transaction."""
 
@@ -458,6 +493,9 @@ class WriteRepositoryBundle(Protocol):
     memberships: MembershipRepository
     contribution_inputs: ContributionInputRepository
     evidence: EvidenceRepository
+    candidate_profiles: CandidateProfileRepository
+    candidate_profile_versions: CandidateProfileVersionRepository
+    matching_aggregates: MatchingAggregateRepository
     measurements: MeasurementRepository
     reviews: ReviewRepository
     agreements: AgreementRepository
@@ -486,6 +524,7 @@ class ReadRepositoryBundle(Protocol):
     memberships: MembershipRepository
     contribution_inputs: ContributionInputReadRepository
     evidence: EvidenceReadRepository
+    matching_sessions: Any
     measurements: MeasurementReadRepository
     reviews: ReviewReadRepository
     agreements: AgreementReadRepository
