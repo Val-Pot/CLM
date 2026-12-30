@@ -129,9 +129,21 @@ class LifecycleChecks(unittest.TestCase):
         confirm(c, ref)
         c.founder(api.AGREEMENT_PUBLISH, ref)
         create_task(c, ref)
+        # Optional acceptance does not waive the evidence lifecycle: an
+        # obligation cannot be created before work is logged, verified and
+        # recognized, even though no ACCEPTED record is required.
+        with self.assertRaises(CommandError) as no_log:
+            obligation(c, ref, '1.00')
+        self.assertEqual(no_log.exception.code, 'DOMAIN_INVARIANT')
         log_task(c)
+        with self.assertRaises(CommandError) as not_verified:
+            obligation(c, ref, '1.00')
+        self.assertEqual(not_verified.exception.code, 'DOMAIN_INVARIANT')
         c.founder(api.WORK_VERIFY, dict(agreement_id=c.agreement,
             contribution_input_id=c.inputs[0], comment='Verified'))
+        with self.assertRaises(CommandError) as not_recognized:
+            obligation(c, ref, '1.00')
+        self.assertEqual(not_recognized.exception.code, 'DOMAIN_INVARIANT')
         c.founder(api.WORK_RECOGNIZE, dict(agreement_id=c.agreement,
             sources=[dict(contribution_input_id=c.inputs[0], source_role='DELIVERABLE')]))
         c.founder(api.WORK_ITEM_COMPLETE, dict(agreement_id=c.agreement, work_item_id=c.work_item))
