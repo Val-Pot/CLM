@@ -108,7 +108,7 @@ class CLMHMACAccessTokenVerifier:
         now = int(time.time())
         return jwt.encode(
             {"iss": self.issuer, "aud": self.audience, "sub": identity.subject,
-             "identity_provider": identity.issuer, "scope": "clm:mcp",
+             "identity_provider": identity.issuer, "scope": "clm:mcp clm:register",
              "iat": now, "nbf": now, "exp": now + self.lifetime_seconds,
              "jti": jwt.utils.base64url_encode(os.urandom(18)).decode("ascii")},
             self._secret, algorithm="HS256",
@@ -127,11 +127,11 @@ class CLMHMACAccessTokenVerifier:
             scopes = claims.get("scope")
             if (not isinstance(subject, str) or not subject or
                     not isinstance(provider, str) or not provider or
-                    scopes != "clm:mcp"):
+                    scopes != "clm:mcp clm:register"):
                 return None
             return VerifiedPrincipal(
                 identity=VerifiedExternalIdentity(provider, subject),
-                scopes=frozenset({"clm:mcp"}),
+                scopes=frozenset({"clm:mcp", "clm:register"}),
             )
         except Exception:
             return None
@@ -201,7 +201,7 @@ class CoreAuthLoginASGI:
             return
         await self._reply(send, 200, {
             "access_token": token, "token_type": "Bearer",
-            "expires_in": self.token_issuer.lifetime_seconds, "scope": "clm:mcp",
+            "expires_in": self.token_issuer.lifetime_seconds, "scope": "clm:mcp clm:register",
         })
 
     @staticmethod
