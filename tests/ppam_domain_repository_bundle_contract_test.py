@@ -78,7 +78,7 @@ class PPAMDomainRepositoryBundleContractTests(unittest.TestCase):
         source = (ROOT / "tools/command_layer/matching_session_application.py").read_text(
             encoding="utf-8",
         )
-        self.assertNotRegex(source, r"\\bsqlite3\\b|\\.execute\\s*\\(|\\.executemany\\s*\\(")
+        self.assertNotRegex(source, r"\bsqlite3\b|\.execute\s*\(|\.executemany\s*\(")
 
     def test_read_bundle_keeps_matching_session_projection_read_only(self):
         with tempfile.TemporaryDirectory() as temp:
