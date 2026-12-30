@@ -99,7 +99,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
 
     def test_manifest_preserves_exact_founder_approved_grant_register(self):
         approved = self.manifest["approval_policy"]["approved_grants"]
-        self.assertEqual(len(approved), 45)
+        self.assertEqual(len(approved), 46)
         self.assertIn({
             "permission_code": "evidence.view",
             "role_code": "CONTRIBUTOR",
@@ -112,6 +112,12 @@ class ACLSeedMatrixTests(unittest.TestCase):
             "grant_type": "OWN",
             "decision": "FOUNDER-ACL-APPROVAL-2026-12-26",
         }, approved)
+        self.assertIn({
+            "permission_code": "shared_result_allocation.manage",
+            "role_code": "FOUNDER",
+            "grant_type": "EXPLICIT",
+            "decision": "FOUNDER-ACL-APPROVAL-2026-12-29",
+        }, approved)
         onboarding_codes = {"project.view", "project.participant.manage", "project.role.assign"}
         self.assertTrue(all(
             row["decision"] == (
@@ -120,7 +126,7 @@ class ACLSeedMatrixTests(unittest.TestCase):
                 else ("FOUNDER-ACL-APPROVAL-2026-12-22" if row["permission_code"].startswith("project.process_profile.") else "FOUNDER-ACL-APPROVAL-2026-12-21")
             )
             for row in approved
-            if row["permission_code"] not in {"evidence.view", "contribution_input.create_own"}
+            if row["permission_code"] not in {"evidence.view", "contribution_input.create_own", "shared_result_allocation.manage"}
         ))
 
     def test_project_onboarding_grants_are_approved_for_founder_and_project_admin(self):

@@ -56,6 +56,11 @@ REVIEWER_ASSIGN = "contract.work.reviewer.assign"
 REVIEWER_REVOKE = "contract.work.reviewer.revoke"
 CONSULTANT_ASSIGN = "contract.work.consultant.assign"
 CONSULTANT_REVOKE = "contract.work.consultant.revoke"
+ALLOCATION_CREATE = "shared_result_allocation.create"
+ALLOCATION_LINE_ADD = "shared_result_allocation.line.add"
+ALLOCATION_CONFIRM = "shared_result_allocation.confirm"
+ALLOCATION_WITHDRAW = "shared_result_allocation.withdraw"
+ALLOCATION_MANAGE = "shared_result_allocation.manage"
 
 
 @dataclass(frozen=True)
@@ -318,11 +323,6 @@ class CreateAgreementContributionRule:
                  "shared_result_allocation_required", "full_allocation_required")
         if any(type(payload[field]) is not bool for field in flags):
             raise CommandError("INVALID_REQUEST", "AgreementContributionRule flags must be booleans")
-        if payload["shared_result_allocation_required"]:
-            raise CommandError(
-                "DOMAIN_INVARIANT",
-                "shared-result allocation is not supported by the current pilot; configure a non-allocated contribution rule",
-            )
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
@@ -359,6 +359,10 @@ class CreateAgreementContributionRule:
             allocation_unit is None or allocation_role is None
         ):
             raise CommandError("DOMAIN_INVARIANT", "shared allocation requires unit and value role")
+        if payload["shared_result_allocation_required"]:
+            dimension = repositories.agreements.get_allocation_dimension(allocation_unit, allocation_role)
+            if dimension is None or dimension[0] != dimension[1]:
+                raise CommandError("DOMAIN_INVARIANT", "shared allocation unit and value role must use the same registered dimension")
         repositories.agreements.create_contribution_rule({
             "id": rule_id, "version_id": version_id,
             "contribution_type_id": contribution_type_id, "method_version_id": method_version_id,
@@ -398,9 +402,9 @@ class ConfigureRepaymentPolicy:
         principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion principal must be positive")
-        # Reject an unsupported currency change before terms are confirmed. A
-        # late rejection at publication leaves an immutable, consented draft
-        # that cannot be corrected or superseded cleanly.
+        # Reject unsupported currency changes before either party confirms the
+        # amendment. A late publication-time rejection would strand a consented
+        # draft that cannot be corrected without invalidating that consent.
         if version[0] == "ACTIVE":
             prior_version_id = repositories.agreements.get_latest_published_version_id(agreement_id)
             prior_policy = (
@@ -477,11 +481,8 @@ class CreateContractWorkItem:
         rules = repositories.agreements.list_contribution_rules(version_id)
         if not rules:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem cannot be created until the published AgreementVersion contains at least one ContributionType accounting rule")
-        if any(bool(rule[6]) for rule in rules):
-            raise CommandError(
-                "DOMAIN_INVARIANT",
-                "WorkItem cannot use shared-result allocation until the pilot exposes an allocation-line command",
-            )
+        if sum(1 for rule in rules if bool(rule[6])) > 1:
+            raise CommandError("DOMAIN_INVARIANT", "the current allocation model supports one shared-result allocation rule per WorkItem")
         is_project_manager = _is_active_project_manager(
             repositories, context.actor, context.project_id, self.clock(),
         )
@@ -525,6 +526,14 @@ class CompleteContractWorkItem:
         row = repositories.work.get_work_item_for_completion(context.project_id, work_item_id, agreement_id)
         if row is None or row[0] not in ("OPEN", "IN_PROGRESS"):
             raise CommandError("DOMAIN_INVARIANT", "WorkItem is not open under this active Agreement")
+        rules = repositories.agreements.list_contribution_rules(row[1])
+        shared_rules = [rule for rule in rules if bool(rule[6])]
+        if shared_rules:
+            allocation = repositories.work.get_current_confirmed_shared_result_allocation(
+                context.project_id, work_item_id,
+            )
+            if allocation is None or allocation[2] != "CONFIRMED" or allocation[3] != shared_rules[0][0]:
+                raise CommandError("DOMAIN_INVARIANT", "WorkItem cannot complete until its shared-result allocation is confirmed")
         counts = repositories.work.get_work_item_completion_counts(context.project_id, work_item_id)
         if counts[0] == 0 or counts[1] != 0:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem requires at least one WorkLog and all logged work accepted")
@@ -836,6 +845,210 @@ class RecognizeContractWork:
 
 
 
+class CreateSharedResultAllocation:
+    def __init__(self, clock):
+        self.clock = clock
+
+    def __call__(self, context, payload):
+        required = {"agreement_id", "work_item_id", "allocation_id", "agreement_contribution_rule_id",
+                    "total_value", "unit_or_currency", "reason", "supersedes_allocation_id"}
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST", "invalid shared-result allocation payload")
+        agreement_id = _id(payload, "agreement_id")
+        work_item_id = _id(payload, "work_item_id")
+        allocation_id = _id(payload, "allocation_id")
+        rule_id = _id(payload, "agreement_contribution_rule_id")
+        supersedes_id = payload["supersedes_allocation_id"]
+        if supersedes_id is not None and (not isinstance(supersedes_id, bytes) or len(supersedes_id) != 16):
+            raise CommandError("INVALID_REQUEST", "supersedes_allocation_id must be a 16-byte ID or null")
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may create shared-result allocations")
+        work = repositories.work.get_work_item_for_agreement(context.project_id, work_item_id, agreement_id)
+        if work is None or work[0] not in {"OPEN", "IN_PROGRESS"}:
+            raise CommandError("DOMAIN_INVARIANT", "allocation requires an open WorkItem under this Agreement")
+        version_id = work[1]
+        rules = repositories.agreements.list_contribution_rules(version_id)
+        rule = next((item for item in rules if item[0] == rule_id), None)
+        if rule is None or rule[6] != 1:
+            raise CommandError("DOMAIN_INVARIANT", "allocation rule must be enabled in the WorkItem's pinned AgreementVersion")
+        unit = _text(payload["unit_or_currency"], "unit_or_currency", 64)
+        if unit != rule[7]:
+            raise CommandError("DOMAIN_INVARIANT", "allocation dimension must match the pinned contribution rule")
+        total = _amount(payload["total_value"], "total_value")
+        if total <= 0:
+            raise CommandError("DOMAIN_INVARIANT", "allocation total must be positive")
+        reason = _text(payload["reason"], "reason", 2000)
+        latest = repositories.work.get_latest_shared_result_allocation(context.project_id, work_item_id)
+        current = repositories.work.get_current_confirmed_shared_result_allocation(context.project_id, work_item_id)
+        if latest is None:
+            if supersedes_id is not None:
+                raise CommandError("DOMAIN_INVARIANT", "first allocation cannot supersede another allocation")
+            version_no = 1
+        else:
+            if latest[2] == "DRAFT":
+                raise CommandError("STATE_CONFLICT", "a draft allocation already exists for this WorkItem")
+            expected_supersedes = current[0] if current is not None else None
+            if supersedes_id != expected_supersedes:
+                raise CommandError("STATE_CONFLICT", "replacement must identify the current confirmed allocation, or null when none exists")
+            version_no = latest[1] + 1
+        repositories.work.create_shared_result_allocation({
+            "id": allocation_id, "project_id": context.project_id, "work_item_id": work_item_id,
+            "agreement_version_id": version_id, "agreement_contribution_rule_id": rule_id,
+            "allocation_version_no": version_no, "total_value": money(total), "unit_or_currency": unit,
+            "created_by_user_id": context.actor.actor_user_id, "created_at": self.clock(),
+            "reason": reason, "supersedes_allocation_id": supersedes_id,
+        })
+        return ContractMutation(ALLOCATION_CREATE, "SHARED_RESULT_ALLOCATION", allocation_id, agreement_id)
+
+
+class AddSharedResultAllocationLine:
+    def __call__(self, context, payload):
+        required = {"agreement_id", "allocation_id", "allocation_line_id", "project_participant_id",
+                    "contribution_input_id", "contribution_input_value_id", "allocated_value",
+                    "unit_or_currency", "rationale"}
+        if not isinstance(payload, Mapping) or set(payload) != required:
+            raise CommandError("INVALID_REQUEST", "invalid shared-result allocation line payload")
+        agreement_id = _id(payload, "agreement_id")
+        allocation_id = _id(payload, "allocation_id")
+        line_id = _id(payload, "allocation_line_id")
+        participant_id = _id(payload, "project_participant_id")
+        input_id = _id(payload, "contribution_input_id")
+        value_id = _id(payload, "contribution_input_value_id")
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may add allocation lines")
+        allocation = repositories.work.get_shared_result_allocation(context.project_id, allocation_id)
+        if allocation is None:
+            raise CommandError("NOT_FOUND", "shared-result allocation was not found")
+        if allocation[7] != "DRAFT":
+            raise CommandError("DOMAIN_INVARIANT", "allocation lines can only be added to a draft")
+        work = repositories.work.get_work_item_for_agreement(context.project_id, allocation[1], agreement_id)
+        if work is None or work[1] != allocation[2]:
+            raise CommandError("DOMAIN_INVARIANT", "allocation WorkItem and AgreementVersion provenance mismatch")
+        if not repositories.work.has_work_log_for_allocation_source(
+            context.project_id, allocation[1], input_id, participant_id,
+        ):
+            raise CommandError("DOMAIN_INVARIANT", "allocation source must be logged against this WorkItem by the same participant")
+        source = repositories.work.get_input_for_work_log(context.project_id, input_id)
+        if source is None or source[0] != participant_id:
+            raise CommandError("DOMAIN_INVARIANT", "allocation source participant mismatch")
+        if source[1] not in {"SUBMITTED", "IN_REVIEW", "VERIFIED", "ACCEPTED"}:
+            raise CommandError("DOMAIN_INVARIANT", "allocation source ContributionInput is not eligible")
+        if source[3] is not None:
+            source_rule_matches = source[3] == allocation[3]
+        else:
+            source_rule = repositories.work.get_rule_for_work_item(allocation[2], source[2])
+            source_rule_matches = source_rule is not None and source_rule[0] == allocation[3]
+        if not source_rule_matches:
+            raise CommandError("DOMAIN_INVARIANT", "allocation source must use the pinned ContributionRule")
+        value = repositories.contributions.get_input_value(input_id, value_id)
+        if value is None or value[3] is None:
+            raise CommandError("DOMAIN_INVARIANT", "allocation source value is missing or has no value role")
+        rule = next((item for item in repositories.agreements.list_contribution_rules(allocation[2])
+                     if item[0] == allocation[3]), None)
+        if rule is None or value[3] != rule[8]:
+            raise CommandError("DOMAIN_INVARIANT", "source value role does not match the allocation rule")
+        unit = _text(payload["unit_or_currency"], "unit_or_currency", 64)
+        if unit != allocation[6] or (value[1] or value[2]) != unit:
+            raise CommandError("DOMAIN_INVARIANT", "allocation line dimension mismatch")
+        amount = _amount(payload["allocated_value"], "allocated_value")
+        source_amount = _amount(value[0], "source value")
+        if amount <= 0 or amount > source_amount:
+            raise CommandError("DOMAIN_INVARIANT", "allocated value must be positive and cannot exceed its source value")
+        repositories.work.add_shared_result_allocation_line({
+            "id": line_id, "project_id": context.project_id, "allocation_id": allocation_id,
+            "project_participant_id": participant_id, "contribution_input_id": input_id,
+            "contribution_input_value_id": value_id, "allocated_value": money(amount),
+            "unit_or_currency": unit, "rationale": _text(payload["rationale"], "rationale", 2000),
+        })
+        return ContractMutation(ALLOCATION_LINE_ADD, "SHARED_RESULT_ALLOCATION_LINE", line_id, agreement_id)
+
+
+class WithdrawSharedResultAllocation:
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "allocation_id"}:
+            raise CommandError("INVALID_REQUEST", "invalid allocation withdrawal payload")
+        agreement_id = _id(payload, "agreement_id")
+        allocation_id = _id(payload, "allocation_id")
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may withdraw shared-result allocations")
+        allocation = repositories.work.get_shared_result_allocation(context.project_id, allocation_id)
+        if allocation is None:
+            raise CommandError("NOT_FOUND", "shared-result allocation was not found")
+        if allocation[7] not in {"DRAFT", "CONFIRMED"}:
+            raise CommandError("STATE_CONFLICT", "only draft or current confirmed allocations can be withdrawn")
+        if allocation[7] == "CONFIRMED":
+            lines = repositories.work.list_shared_result_allocation_lines(context.project_id, allocation_id)
+            if any(repositories.contributions.active_allocation_line_rows(line[0]) for line in lines):
+                raise CommandError("DOMAIN_INVARIANT", "an allocation consumed by recognized work cannot be withdrawn")
+        if repositories.work.withdraw_shared_result_allocation(context.project_id, allocation_id) != 1:
+            raise CommandError("STATE_CONFLICT", "allocation changed before withdrawal")
+        return ContractMutation(ALLOCATION_WITHDRAW, "SHARED_RESULT_ALLOCATION", allocation_id, agreement_id)
+
+
+class ConfirmSharedResultAllocation:
+    def __init__(self, clock):
+        self.clock = clock
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "allocation_id"}:
+            raise CommandError("INVALID_REQUEST", "invalid allocation confirmation payload")
+        agreement_id = _id(payload, "agreement_id")
+        allocation_id = _id(payload, "allocation_id")
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may confirm shared-result allocations")
+        allocation = repositories.work.get_shared_result_allocation(context.project_id, allocation_id)
+        if allocation is None:
+            raise CommandError("NOT_FOUND", "shared-result allocation was not found")
+        if allocation[7] != "DRAFT":
+            raise CommandError("STATE_CONFLICT", "only a draft allocation can be confirmed")
+        work = repositories.work.get_work_item_for_agreement(context.project_id, allocation[1], agreement_id)
+        if work is None or work[1] != allocation[2]:
+            raise CommandError("DOMAIN_INVARIANT", "allocation WorkItem and AgreementVersion provenance mismatch")
+        rule = next((item for item in repositories.agreements.list_contribution_rules(allocation[2])
+                     if item[0] == allocation[3]), None)
+        if rule is None or rule[6] != 1:
+            raise CommandError("DOMAIN_INVARIANT", "allocation rule is no longer valid in its pinned AgreementVersion")
+        lines = repositories.work.list_shared_result_allocation_lines(context.project_id, allocation_id)
+        if not lines:
+            raise CommandError("DOMAIN_INVARIANT", "allocation requires at least one line")
+        total = Decimal("0.00")
+        for line in lines:
+            amount = _amount(line[4], "allocated_value")
+            if amount <= 0 or line[5] != allocation[6]:
+                raise CommandError("DOMAIN_INVARIANT", "allocation line has an invalid amount or dimension")
+            total += amount
+            source_value = repositories.contributions.get_input_value(line[2], line[3])
+            if source_value is None or amount > _amount(source_value[0], "source value"):
+                raise CommandError("DOMAIN_INVARIANT", "allocation line exceeds its source value")
+        header_total = _amount(allocation[5], "total_value")
+        if total > header_total or (rule[9] == 1 and total != header_total):
+            raise CommandError("DOMAIN_INVARIANT", "allocation lines must not exceed the total and must equal it when full allocation is required")
+        previous_id = allocation[12]
+        if previous_id is not None:
+            previous = repositories.work.get_shared_result_allocation(context.project_id, previous_id)
+            if (previous is None or previous[7] != "CONFIRMED" or previous[1] != allocation[1]
+                    or previous[2] != allocation[2] or previous[3] != allocation[3]):
+                raise CommandError("DOMAIN_INVARIANT", "replacement must reference the current confirmed allocation for the same WorkItem and rule")
+            previous_lines = repositories.work.list_shared_result_allocation_lines(context.project_id, previous_id)
+            if any(repositories.contributions.active_allocation_line_rows(line[0]) for line in previous_lines):
+                raise CommandError("DOMAIN_INVARIANT", "a confirmed allocation already used by recognized work cannot be superseded")
+            if repositories.work.supersede_shared_result_allocation(context.project_id, previous_id) != 1:
+                raise CommandError("STATE_CONFLICT", "previous allocation changed before replacement")
+        if repositories.work.confirm_shared_result_allocation(
+            context.project_id, allocation_id, self.clock(),
+        ) != 1:
+            raise CommandError("STATE_CONFLICT", "allocation changed before confirmation")
+        return ContractMutation(ALLOCATION_CONFIRM, "SHARED_RESULT_ALLOCATION", allocation_id, agreement_id)
+
+
 class CreateCompensationObligation:
     def __init__(self, clock):
         self.clock = clock
@@ -868,25 +1081,50 @@ class CreateCompensationObligation:
             raise CommandError("FORBIDDEN", "only the Founder party may create the obligation")
         if not repositories.agreements.is_executor_party(context.project_id, agreement_id, executor_id):
             raise CommandError("DOMAIN_INVARIANT", "obligation executor must be an Agreement Executor")
+        source_facts = []
         for input_id in source_ids:
             row = repositories.work.get_obligation_source_facts(context.project_id, version_id, input_id)
             recognized = repositories.contributions.has_active_contribution_for_input(context.project_id, input_id)
-            acceptance_required = bool(row[7]) if row is not None else True
-            acceptance_satisfied = (
-                row is not None and (
-                    (acceptance_required and row[1] == "ACCEPTED" and row[2] == 1)
-                    # When acceptance is not a contractual prerequisite, the
-                    # current input status need not be ACCEPTED. Verification,
-                    # work-log, rule-link and recognition facts are checked
-                    # independently below.
-                    or (not acceptance_required and row[2] in {0, 1})
-                )
+            if row is None:
+                raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified, recognized Executor work logged under this AgreementVersion")
+            acceptance_status_ok = (
+                row[1] == "ACCEPTED" if row[6] == 1
+                else row[1] in {"SUBMITTED", "VERIFIED", "ACCEPTED"}
             )
-            if (row is None or row[0] != executor_id or not acceptance_satisfied
-                    or row[3] < 1 or row[4] != 1
-                    or row[5] != 1 or row[6] != 0 or not recognized):
-                raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified and recognized Executor work logged under this AgreementVersion and satisfy its applicable acceptance rule")
-        principal = _amount(payload["principal"], "principal")
+            if (row[0] != executor_id or not acceptance_status_ok
+                    or row[3] < 1 or row[4] != 1 or row[5] != 1
+                    or row[6] not in (0, 1)
+                    or row[2] != (1 if row[6] == 1 else 0)
+                    or row[7] != 0 or not recognized):
+                raise CommandError("DOMAIN_INVARIANT", "every obligation source must satisfy its pinned acceptance policy and be verified, recognized Executor work logged under this AgreementVersion")
+            source_facts.append(row)
+        shared_flags = [row[8] for row in source_facts]
+        if any(flag not in (0, 1, None) for flag in shared_flags):
+            raise CommandError("DOMAIN_INVARIANT", "obligation source has an invalid allocation policy")
+        if any(flag == 1 for flag in shared_flags):
+            if not all(flag == 1 for flag in shared_flags):
+                raise CommandError("DOMAIN_INVARIANT", "allocated and non-allocated inputs cannot be mixed in one obligation")
+            derived_principal = Decimal("0.00")
+            for input_id in source_ids:
+                facts = repositories.contributions.list_confirmed_allocation_facts_for_input(
+                    context.project_id, version_id, input_id,
+                )
+                if not facts:
+                    raise CommandError("DOMAIN_INVARIANT", "shared-result obligation source requires a confirmed allocation")
+                for fact in facts:
+                    if fact[0] != executor_id or fact[2] != policy[0]:
+                        raise CommandError("DOMAIN_INVARIANT", "allocation must belong to the obligation Executor and use the repayment currency")
+                    recognized_amount = _amount(fact[1], "recognized allocation value")
+                    line_amount = _amount(fact[5], "confirmed allocation line")
+                    if recognized_amount != line_amount:
+                        raise CommandError("DOMAIN_INVARIANT", "the full confirmed allocation line must be recognized before it can become an obligation")
+                    derived_principal += recognized_amount
+            principal = derived_principal
+            supplied_principal = _amount(payload["principal"], "principal")
+            if supplied_principal != principal:
+                raise CommandError("DOMAIN_INVARIANT", "shared-result obligation principal must equal the confirmed allocation total for this Executor")
+        else:
+            principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "obligation principal allocation must be positive")
         repositories.compensation.create_obligation({
@@ -1040,16 +1278,23 @@ class CloseContractAgreement:
             context.project_id, agreement_id,
         )
         unresolved_work = repositories.work.count_open_work_items(context.project_id, agreement_id)
+        draft_shared_allocations = repositories.work.count_draft_shared_result_allocations(
+            context.project_id, agreement_id,
+        )
+        unresolved_shared_allocations = repositories.work.count_unresolved_shared_result_allocations(
+            context.project_id, agreement_id,
+        )
         pending_settlements = repositories.settlements.count_unpaid_agreement_settlements(
             context.project_id, agreement_id,
         )
         unresolved_allocations = repositories.settlements.count_unresolved_agreement_allocations(
             context.project_id, agreement_id,
         )
-        if unresolved_work or pending_settlements or unresolved_allocations:
+        if (unresolved_work or draft_shared_allocations or unresolved_shared_allocations
+                or pending_settlements or unresolved_allocations):
             raise CommandError(
                 "DOMAIN_INVARIANT",
-                "Agreement cannot close while WorkItems, pending settlements, or unresolved allocations remain",
+                "Agreement cannot close while WorkItems, draft or undisposed shared-result allocations, pending settlements, or unresolved allocations remain",
             )
         try:
             for row in obligations:
@@ -1479,6 +1724,8 @@ def _agreement_lock(payload, actor, project_id):
         resources["WorkLog"] = [payload["work_log_id"]]
     if isinstance(payload, Mapping) and isinstance(payload.get("contribution_input_id"), bytes):
         resources["ContributionInput"] = [payload["contribution_input_id"]]
+    if isinstance(payload, Mapping) and isinstance(payload.get("contribution_input_value_id"), bytes):
+        resources["ContributionInputValue"] = [payload["contribution_input_value_id"]]
     if isinstance(payload, Mapping) and isinstance(payload.get("acceptance_id"), bytes):
         resources["Acceptance"] = [payload["acceptance_id"]]
     source_ids = payload.get("sources") if isinstance(payload, Mapping) else None
@@ -1758,6 +2005,10 @@ def build_contract_lifecycle_application(
         CommandDefinition(REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _version_lock, ConfigureRepaymentPolicy(clock)),
         CommandDefinition(PROJECT_REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _project_lock, ConfigureProjectRepaymentPolicy(clock)),
         CommandDefinition(AGREEMENT_RULE_CREATE, AGREEMENT_RULE_CREATE, _version_lock, CreateAgreementContributionRule()),
+        CommandDefinition(ALLOCATION_CREATE, ALLOCATION_MANAGE, _agreement_lock, CreateSharedResultAllocation(clock)),
+        CommandDefinition(ALLOCATION_LINE_ADD, ALLOCATION_MANAGE, _agreement_lock, AddSharedResultAllocationLine()),
+        CommandDefinition(ALLOCATION_CONFIRM, ALLOCATION_MANAGE, _agreement_lock, ConfirmSharedResultAllocation(clock)),
+        CommandDefinition(ALLOCATION_WITHDRAW, ALLOCATION_MANAGE, _agreement_lock, WithdrawSharedResultAllocation()),
         CommandDefinition(WORK_ITEM_CREATE, WORK_ITEM_CREATE, _version_lock, CreateContractWorkItem(clock)),
         CommandDefinition(WORK_ITEM_COMPLETE, WORK_ITEM_COMPLETE, _agreement_lock, CompleteContractWorkItem(clock)),
         CommandDefinition(WORK_LOG_RECORD, WORK_LOG_RECORD, _agreement_lock, RecordContractWorkLog(clock)),

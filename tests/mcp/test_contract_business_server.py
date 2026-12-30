@@ -37,6 +37,10 @@ EXPECTED_TOOLS = {
     "clm.project.configure_repayment_policy",
     "clm.work_item.create",
     "clm.work_item.complete",
+    "clm.shared_result_allocation.create",
+    "clm.shared_result_allocation.line.add",
+    "clm.shared_result_allocation.confirm",
+    "clm.shared_result_allocation.withdraw",
     "clm.work_log.record",
     "clm.work.verify",
     "clm.work.accept",
@@ -102,6 +106,59 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({tool.name for tool in result.tools}, EXPECTED_TOOLS)
         self.assertNotIn("ci_test.command", {tool.name for tool in result.tools})
         self.assertNotIn("clm.command", {tool.name for tool in result.tools})
+
+    async def test_shared_result_allocation_tools_map_to_fixed_commands(self):
+        self.fixture.command_endpoint.handle = Mock(side_effect=[
+            ContractMutation("shared_result_allocation.create", "SHARED_RESULT_ALLOCATION", uuid.UUID("018f0000-0000-7000-8000-000000000101").bytes, uuid.UUID("018f0000-0000-7000-8000-000000000102").bytes),
+            ContractMutation("shared_result_allocation.line.add", "SHARED_RESULT_ALLOCATION_LINE", uuid.UUID("018f0000-0000-7000-8000-000000000103").bytes, uuid.UUID("018f0000-0000-7000-8000-000000000102").bytes),
+            ContractMutation("shared_result_allocation.confirm", "SHARED_RESULT_ALLOCATION", uuid.UUID("018f0000-0000-7000-8000-000000000104").bytes, uuid.UUID("018f0000-0000-7000-8000-000000000102").bytes),
+            ContractMutation("shared_result_allocation.withdraw", "SHARED_RESULT_ALLOCATION", uuid.UUID("018f0000-0000-7000-8000-000000000105").bytes, uuid.UUID("018f0000-0000-7000-8000-000000000102").bytes),
+        ])
+        project_id = str(uuid.UUID(bytes=self.fixture.project_id))
+        agreement_id = "018f0000-0000-7000-8000-000000000002"
+        work_item_id = "018f0000-0000-7000-8000-000000000003"
+        allocation_id = "018f0000-0000-7000-8000-000000000004"
+        input_id = "018f0000-0000-7000-8000-000000000005"
+        value_id = "018f0000-0000-7000-8000-000000000006"
+        participant_id = "018f0000-0000-7000-8000-000000000007"
+        rule_id = "018f0000-0000-7000-8000-000000000008"
+        async with self.client() as client:
+            calls = (
+                ("clm.shared_result_allocation.create", {
+                    "agreement_id": agreement_id, "work_item_id": work_item_id,
+                    "allocation_id": allocation_id, "agreement_contribution_rule_id": rule_id,
+                    "total_value": "80.00", "unit_or_currency": "TST",
+                    "reason": "Executor split", "supersedes_allocation_id": None,
+                }),
+                ("clm.shared_result_allocation.line.add", {
+                    "agreement_id": agreement_id, "allocation_id": allocation_id,
+                    "allocation_line_id": "018f0000-0000-7000-8000-000000000009",
+                    "project_participant_id": participant_id,
+                    "contribution_input_id": input_id, "contribution_input_value_id": value_id,
+                    "allocated_value": "80.00", "unit_or_currency": "TST",
+                    "rationale": "Executor share",
+                }),
+                ("clm.shared_result_allocation.confirm", {
+                    "agreement_id": agreement_id, "allocation_id": allocation_id,
+                }),
+                ("clm.shared_result_allocation.withdraw", {
+                    "agreement_id": agreement_id, "allocation_id": allocation_id,
+                }),
+            )
+            for tool_name, payload in calls:
+                result = await client.call_tool(tool_name, {
+                    "project_id": project_id, "payload": payload,
+                })
+                self.assertFalse(result.is_error, str(result.content))
+        self.assertEqual(
+            [call.args[0].command_name for call in self.fixture.command_endpoint.handle.call_args_list],
+            [
+                "shared_result_allocation.create",
+                "shared_result_allocation.line.add",
+                "shared_result_allocation.confirm",
+                "shared_result_allocation.withdraw",
+            ],
+        )
 
     async def test_unknown_and_identity_fields_are_rejected_before_core(self):
         self.fixture.command_endpoint.handle = Mock(
