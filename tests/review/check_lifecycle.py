@@ -1122,7 +1122,9 @@ class LifecycleChecks(unittest.TestCase):
         )
         self.assertEqual(
             c.db.execute(
-                'SELECT COUNT(*) FROM compensation_obligations WHERE agreement_id=?',
+                '''SELECT COUNT(*) FROM compensation_obligations o
+                   JOIN agreement_versions v USING(agreement_version_id)
+                   WHERE v.agreement_id=?''',
                 (c.agreement,),
             ).fetchone()[0],
             0,
