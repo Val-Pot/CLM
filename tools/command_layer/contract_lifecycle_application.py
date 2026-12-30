@@ -323,12 +323,15 @@ class WithdrawAgreementDraftVersion:
         latest = repositories.agreements.get_latest_version_summary(context.project_id, agreement_id)
         if latest is None or latest[3] != version_id:
             raise CommandError("STATE_CONFLICT", "only the current latest draft can be withdrawn")
-        if repositories.onboarding.get_case_for_version(
-            context.project_id, agreement_id, version_id, "AWAITING_ACCEPTANCE",
-        ) is not None:
+        if any(
+            repositories.onboarding.get_case_for_version(
+                context.project_id, agreement_id, version_id, case_status,
+            ) is not None
+            for case_status in ("AWAITING_ACCEPTANCE", "ACTIVATION_READY")
+        ):
             raise CommandError(
                 "DOMAIN_INVARIANT",
-                "withdraw the pending onboarding submission before withdrawing its AgreementVersion",
+                "withdraw or reject the pending onboarding submission before withdrawing its AgreementVersion",
             )
         if repositories.agreements.withdraw_draft_version(
             context.project_id, agreement_id, version_id,
