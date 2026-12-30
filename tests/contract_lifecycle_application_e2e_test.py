@@ -1455,6 +1455,10 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
             "parameterized_agreed_text": "Principal=1100.00 USD.",
             "change_reason": "Intentionally rejected currency change.",
         })
+        self.founder(REPAYMENT_POLICY_CONFIGURE, {
+            "agreement_id": self.agreement, "agreement_version_id": rejected,
+            "currency": "TST", "principal": "1100.00",
+        })
         self.founder(AGREEMENT_RULE_CREATE, {
             "agreement_id": self.agreement, "agreement_version_id": rejected,
             "agreement_contribution_rule_id": uid(7617),
