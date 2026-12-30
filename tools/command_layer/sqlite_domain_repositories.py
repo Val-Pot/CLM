@@ -1320,6 +1320,7 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
                FROM agreements a LEFT JOIN agreement_versions v
                  ON v.agreement_id=a.agreement_id
                WHERE a.project_id=? AND a.agreement_id=?
+                 AND (v.agreement_version_id IS NULL OR v.status<>'WITHDRAWN')
                ORDER BY v.version_no DESC LIMIT 1""",
             (project_id, agreement_id),
         )
