@@ -7,20 +7,15 @@ ContributionInput. It (1) publishes only pilot-path commands and queries,
 (3) journals every command outcome to a separate SQLite file.
 
 Money limits are enforced by Core and are not duplicated here.
-A new pilot rule is one new entry in INVARIANTS plus a test.
+A new pilot rule is one new invariant in the SQLite adapter plus a contract test.
 Checks are Project-wide and fail closed: an existing violation blocks writes.
 """
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timezone
-import json
-import logging
-import sqlite3
 
 from .core import CommandEndpoint, CommandError
-
-logger = logging.getLogger(__name__)
+from .domain_ports import CommandJournalRepository, PilotInvariantRepository
 
 PILOT_COMMANDS = frozenset({
     "agreement.create", "agreement.party.add", "agreement.version.create_draft",
@@ -41,79 +36,21 @@ PILOT_QUERIES = frozenset({
     "contract.compensation.summary", "contract.settlements.list",
 })
 
-# Each query takes project_id and returns rows only when the rule is broken.
-INVARIANTS = (
-    ("NO_AMENDMENTS", """
-        SELECT v.agreement_id FROM agreement_versions v
-        JOIN agreements a ON a.agreement_id=v.agreement_id
-        WHERE a.project_id=? GROUP BY v.agreement_id
-        HAVING SUM(v.status IN ('PUBLISHED','SUPERSEDED'))>0
-           AND SUM(CASE WHEN v.status='DRAFT' AND v.version_no > (
-               SELECT COALESCE(MAX(published.version_no),0)
-               FROM agreement_versions published
-               WHERE published.agreement_id=v.agreement_id
-                 AND published.status IN ('PUBLISHED','SUPERSEDED')
-           ) THEN 1 ELSE 0 END)>0"""),
-    ("ONE_PARTY_PER_ROLE", """
-        SELECT agreement_id FROM agreement_parties WHERE project_id=?
-        GROUP BY agreement_id, party_role HAVING COUNT(*)>1"""),
-)
-
-# Only these text fields and identifiers are journaled; other text is redacted.
-_SAFE_TEXT = frozenset({"currency", "principal", "allocation_rate", "income_amount",
-                        "eligible_expenses", "occurred_at", "party_role"})
+def check_invariants(repository: PilotInvariantRepository, project_id: bytes) -> None:
+    """Apply domain-facing pilot invariant contract through a persistence port."""
+    repository.assert_project_clear(project_id)
 
 
-def check_invariants(unit_of_work, project_id):
-    for code, sql in INVARIANTS:
-        if unit_of_work.execute(sql, (project_id,)).fetchone() is not None:
-            raise CommandError("DOMAIN_INVARIANT", f"pilot guard: {code}")
+def _default_invariant_repository(unit_of_work):
+    from .sqlite_pilot_guard import SQLitePilotGuardRepository
+    return SQLitePilotGuardRepository(unit_of_work)
 
 
-def _safe(key, value):
-    if isinstance(value, bytes):
-        return value.hex()
-    if hasattr(value, "items"):
-        return {k: _safe(k, v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_safe(key, v) for v in value]
-    if isinstance(value, str) and key not in _SAFE_TEXT and not key.endswith(("_id", "_ids")):
-        return "<redacted>"
-    return value
-
-
-class CommandJournal:
-    """Kept outside the business database so rollbacks do not erase it."""
-
-    def __init__(self, path):
-        self._path = str(path)
-        self._run("""CREATE TABLE IF NOT EXISTS command_journal (
-            id INTEGER PRIMARY KEY, at TEXT, actor TEXT, project TEXT,
-            command TEXT, payload TEXT, outcome TEXT, detail TEXT)""")
-
-    def _run(self, sql, params=()):
-        connection = sqlite3.connect(self._path, timeout=5)
-        try:
-            with connection:
-                connection.execute(sql, params)
-        finally:
-            connection.close()
-
-    def write(self, request, actor, outcome, detail=None):
-        try:
-            self._run(
-                "INSERT INTO command_journal(at,actor,project,command,payload,outcome,detail) VALUES(?,?,?,?,?,?,?)",
-                (datetime.now(timezone.utc).isoformat(), actor.actor_user_id.hex(),
-                 request.project_id.hex(), request.command_name,
-                 json.dumps(_safe("", request.payload), default=str), outcome, detail),
-            )
-        except Exception:
-            # A journal failure must not turn a committed command into an error.
-            logger.exception("pilot journal write failed")
+from .sqlite_pilot_guard import CommandJournal  # compatibility re-export
 
 
 class GuardedCommandEndpoint(CommandEndpoint):
-    def __init__(self, endpoint, journal):
+    def __init__(self, endpoint, journal: CommandJournalRepository):
         self._endpoint = endpoint
         self._journal = journal
 
@@ -130,7 +67,7 @@ class GuardedCommandEndpoint(CommandEndpoint):
         return result
 
 
-def install_precommit_checks(command_endpoint):
+def install_precommit_checks(command_endpoint, invariant_repository_factory=_default_invariant_repository):
     """Run invariants after the audit writer, inside the same transaction."""
     # The only dependency on Core internals; covered by the install test.
     dispatcher = command_endpoint._CommandEndpoint__dispatcher
@@ -138,7 +75,7 @@ def install_precommit_checks(command_endpoint):
 
     def guarded_audit(context, result):
         write_audit(context, result)
-        check_invariants(context.unit_of_work, context.project_id)
+        check_invariants(invariant_repository_factory(context.unit_of_work), context.project_id)
 
     dispatcher.audit_writer = guarded_audit
 

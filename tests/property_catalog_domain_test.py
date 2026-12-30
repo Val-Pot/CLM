@@ -408,5 +408,17 @@ class PropertyCatalogTests(unittest.TestCase):
             )
 
 
+class PropertyCatalogArchitectureBoundaryTests(unittest.TestCase):
+    def test_domain_module_contains_no_sqlite_persistence(self):
+        domain = (ROOT / "tools/command_layer/property_catalog.py").read_text(encoding="utf-8")
+        adapter = (ROOT / "tools/command_layer/sqlite_property_catalog.py").read_text(encoding="utf-8")
+        self.assertNotIn("import sqlite3", domain)
+        self.assertNotIn("class SQLitePropertyDefinitionCatalog", domain)
+        self.assertNotIn(".execute(", domain)
+        self.assertIn("class SQLitePropertyDefinitionCatalog", adapter)
+        self.assertIn(".execute(", adapter)
+        self.assertIn("from .sqlite_property_catalog import SQLitePropertyDefinitionCatalog", domain)
+
+
 if __name__ == "__main__":
     unittest.main()
