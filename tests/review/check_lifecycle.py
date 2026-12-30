@@ -943,16 +943,17 @@ class LifecycleChecks(unittest.TestCase):
             ('DRAFT', 1),
         )
 
-    def test_c6_work_item_without_accounting_rule_is_rejected(self):
+    def test_c6_incomplete_version_cannot_be_confirmed_or_published_without_rule(self):
         c = self.fixture(Pilot)
         start(c)
         ref = draft(c, c.version, '1200.00')
         terms(c, ref, '1200.00')
-        confirm(c, ref)
-        c.founder(api.AGREEMENT_PUBLISH, ref)
-        with self.assertRaises(CommandError) as caught:
-            create_task(c, ref)
-        self.assertEqual(caught.exception.code, 'DOMAIN_INVARIANT')
+        with self.assertRaises(CommandError) as confirmation:
+            confirm(c, ref)
+        self.assertEqual(confirmation.exception.code, 'DOMAIN_INVARIANT')
+        with self.assertRaises(CommandError) as publication:
+            c.founder(api.AGREEMENT_PUBLISH, ref)
+        self.assertEqual(publication.exception.code, 'DOMAIN_INVARIANT')
         self.assertEqual(c.db.execute('SELECT COUNT(*) FROM work_items').fetchone()[0], 0)
 
     def test_c7_accepted_work_can_be_recognized_after_amendment(self):
