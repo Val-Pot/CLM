@@ -50,8 +50,11 @@ class ProjectRegistrationReplayEligibilityTests(unittest.TestCase):
 
         with sqlite3.connect(self.database) as db:
             db.execute(
-                """UPDATE external_identity_mappings SET status='DISABLED'
-                   WHERE issuer=? AND subject=?""",
+                """UPDATE external_identity_mappings
+                      SET status='DISABLED',
+                          disabled_at='2026-12-30T12:01:00.000000Z',
+                          disabled_by_user_id=user_id
+                    WHERE issuer=? AND subject=?""",
                 ("https://core.example.test", "core-42"),
             )
             db.commit()

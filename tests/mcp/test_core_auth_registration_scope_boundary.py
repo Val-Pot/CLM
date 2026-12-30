@@ -25,7 +25,7 @@ class RegistrationScopeTransportBoundaryTests(unittest.TestCase):
         async def protected_app(scope, receive, send):
             reached.append(True)
             await send({"type": "http.response.start", "status": 200, "headers": []})
-            await send({"type": "http.response.body", "body": b"ok"})
+            await send({"type": "http.response.body", "body": b'{"ok":true}'})
 
         middleware = BearerTokenAuthMiddleware(
             protected_app,
@@ -53,7 +53,7 @@ class RegistrationScopeTransportBoundaryTests(unittest.TestCase):
         async def protected_app(scope, receive, send):
             reached.append(scope["state"]["clm_actor"].actor_user_id)
             await send({"type": "http.response.start", "status": 200, "headers": []})
-            await send({"type": "http.response.body", "body": b"ok"})
+            await send({"type": "http.response.body", "body": b'{"ok":true}'})
 
         middleware = BearerTokenAuthMiddleware(
             protected_app,
@@ -61,8 +61,9 @@ class RegistrationScopeTransportBoundaryTests(unittest.TestCase):
             identity_resolver=_Resolver(),
             required_scope="clm:mcp",
         )
-        status, _ = asyncio.run(_request(middleware, token))
+        status, body = asyncio.run(_request(middleware, token))
         self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
         self.assertEqual(len(reached), 1)
 
 
