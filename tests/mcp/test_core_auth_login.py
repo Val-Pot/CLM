@@ -38,7 +38,7 @@ class CoreAuthLoginTests(unittest.TestCase):
         token = self.issuer.issue(identity)
         principal = self.issuer.verify(token)
         self.assertEqual(principal.identity, identity)
-        self.assertEqual(principal.scopes, frozenset({"clm:mcp"}))
+        self.assertEqual(principal.scopes, frozenset({"clm:mcp", "clm:register"}))
         self.assertIsNone(self.issuer.verify(token + "x"))
 
     def test_login_returns_only_clm_token_after_mapping(self):
@@ -50,20 +50,22 @@ class CoreAuthLoginTests(unittest.TestCase):
         }))
         self.assertEqual(status, 200)
         self.assertEqual(payload["token_type"], "Bearer")
-        self.assertEqual(payload["scope"], "clm:mcp")
+        self.assertEqual(payload["scope"], "clm:mcp clm:register")
         self.assertNotIn("u_hash", payload)
         self.assertNotIn("core", json.dumps(payload).lower())
         self.assertEqual(resolver.calls, [VerifiedExternalIdentity("https://core.example.test", "core-42")])
 
-    def test_unmapped_identity_never_receives_clm_token(self):
+    def test_unmapped_identity_receives_registration_only_token(self):
         resolver = Resolver(allowed=False)
         app = CoreAuthLoginASGI(_unused_app, core_adapter=self.adapter,
                                 identity_resolver=resolver, token_issuer=self.issuer)
         status, payload = asyncio.run(_request(app, {
             "login": "agent@example.test", "password": "secret"
         }))
-        self.assertEqual(status, 401)
-        self.assertEqual(payload, {"error": "authentication_failed"})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["scope"], "clm:register")
+        principal = self.issuer.verify(payload["access_token"])
+        self.assertEqual(principal.scopes, frozenset({"clm:register"}))
 
     def test_wrong_core_password_never_receives_clm_token(self):
         resolver = Resolver()
