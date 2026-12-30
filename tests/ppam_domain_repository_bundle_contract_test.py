@@ -14,7 +14,9 @@ from tools.command_layer.domain_ports import (
     WriteRepositoryBundle,
 )
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteReadOnlySession
-from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
+from tools.command_layer.sqlite_domain_repositories import (
+    SQLiteDomainRepositoryBundleFactory, SQLiteMatchingAggregateRepository,
+)
 from tools.command_layer.matching_session_application import MatchingSessionApplicationService
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,11 +46,14 @@ class PPAMDomainRepositoryBundleContractTests(unittest.TestCase):
             self.assertIsInstance(bundle.candidate_profiles, CandidateProfileRepository)
             self.assertIsInstance(bundle.candidate_profile_versions, CandidateProfileVersionRepository)
             self.assertIsInstance(bundle.matching_aggregates, MatchingAggregateRepository)
+            self.assertIs(type(bundle.matching_aggregates), SQLiteMatchingAggregateRepository)
             self.assertIsInstance(bundle.matching_sessions, MatchingSessionRepository)
             self.assertIs(bundle.unit_of_work, uow)
             self.assertIs(bundle.candidate_profiles._uow, uow)
             self.assertIs(bundle.candidate_profile_versions._uow, uow)
             self.assertIs(bundle.matching_aggregates._uow, uow)
+            self.assertEqual(type(bundle.matching_aggregates).__module__,
+                             "tools.command_layer.sqlite_domain_repositories")
             self.assertIs(bundle.matching_sessions._uow, uow)
 
     def test_ppam_authorization_fails_closed_when_factory_has_no_acl_resolver(self):
