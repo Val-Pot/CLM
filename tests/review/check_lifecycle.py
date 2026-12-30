@@ -1021,6 +1021,14 @@ class LifecycleChecks(unittest.TestCase):
         first_id = uid(610)
         second_id = uid(611)
         start(c)
+        # Establish an ACTIVE agreement first: legacy duplicate drafts can
+        # only be withdrawn from an agreement that already has a publication.
+        initial = draft(c, uid(609), '900.00')
+        rule(c, initial, 608)
+        terms(c, initial, '900.00')
+        confirm(c, initial)
+        c.founder(api.AGREEMENT_PUBLISH, initial)
+
         first = draft(c, first_id, '1000.00')
         rule(c, first, 612)
         terms(c, first, '1000.00')
