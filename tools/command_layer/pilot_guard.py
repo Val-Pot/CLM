@@ -7,7 +7,7 @@ ContributionInput. It (1) publishes only pilot-path commands and queries,
 (3) journals every command outcome to a separate SQLite file.
 
 Money limits are enforced by Core and are not duplicated here.
-A new pilot rule is one new entry in INVARIANTS plus a test.
+A new pilot rule is one new invariant in the SQLite adapter plus a contract test.
 Checks are Project-wide and fail closed: an existing violation blocks writes.
 """
 from __future__ import annotations
@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .core import CommandEndpoint, CommandError
+from .domain_ports import CommandJournalRepository, PilotInvariantRepository
 
 PILOT_COMMANDS = frozenset({
     "agreement.create", "agreement.party.add", "agreement.version.create_draft",
@@ -35,7 +36,7 @@ PILOT_QUERIES = frozenset({
     "contract.compensation.summary", "contract.settlements.list",
 })
 
-def check_invariants(repository, project_id):
+def check_invariants(repository: PilotInvariantRepository, project_id: bytes) -> None:
     """Apply domain-facing pilot invariant contract through a persistence port."""
     repository.assert_project_clear(project_id)
 
@@ -49,7 +50,7 @@ from .sqlite_pilot_guard import CommandJournal  # compatibility re-export
 
 
 class GuardedCommandEndpoint(CommandEndpoint):
-    def __init__(self, endpoint, journal):
+    def __init__(self, endpoint, journal: CommandJournalRepository):
         self._endpoint = endpoint
         self._journal = journal
 
