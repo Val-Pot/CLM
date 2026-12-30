@@ -1033,10 +1033,24 @@ class LifecycleChecks(unittest.TestCase):
             ).fetchone()[0],
             'WITHDRAWN',
         )
-        self.assertIsNotNone(c.db.execute(
-            'SELECT 1 FROM agreement_versions WHERE agreement_version_id=?',
-            (first_id,),
-        ).fetchone())
+        self.assertEqual(
+            c.db.execute(
+                'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
+                (first_id,),
+            ).fetchone()[0],
+            'DRAFT',
+        )
+        # Recovery must leave the predecessor draft publishable, not merely
+        # permit creation of an unrelated successor.
+        confirm(c, first)
+        c.founder(api.AGREEMENT_PUBLISH, first)
+        self.assertEqual(
+            c.db.execute(
+                'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
+                (first_id,),
+            ).fetchone()[0],
+            'PUBLISHED',
+        )
         successor = draft(c, uid(613), '1100.00')
         rule(c, successor, 614)
         terms(c, successor, '1100.00')
@@ -1080,6 +1094,97 @@ class LifecycleChecks(unittest.TestCase):
             ).fetchone()[0],
             c.version,
         )
+
+
+    def test_c3_empty_agreement_can_close_without_manufactured_obligation(self):
+        c = self.fixture(Pilot)
+        start(c)
+        c.founder(api.AGREEMENT_CLOSE, {'agreement_id': c.agreement})
+        self.assertEqual(
+            c.db.execute(
+                'SELECT status FROM agreements WHERE agreement_id=?',
+                (c.agreement,),
+            ).fetchone()[0],
+            'CLOSED',
+        )
+        self.assertEqual(
+            c.db.execute(
+                'SELECT COUNT(*) FROM compensation_obligations WHERE agreement_id=?',
+                (c.agreement,),
+            ).fetchone()[0],
+            0,
+        )
+
+    def test_c7_amendment_preserves_work_at_each_pre_recognition_stage(self):
+        # Exercise the amendment boundary after LOGGED, VERIFIED, ACCEPTED,
+        # and RECOGNIZED. Remaining lifecycle operations must still complete
+        # against the original AgreementVersion and create no stranded work.
+        stages = ('LOGGED', 'VERIFIED', 'ACCEPTED', 'RECOGNIZED')
+        for index, stage in enumerate(stages):
+            with self.subTest(stage=stage):
+                c = self.fixture(Core, True)
+                original = {'agreement_id': c.agreement, 'agreement_version_id': c.version}
+                create_task(c, original)
+                log_task(c)
+                if stage in ('VERIFIED', 'ACCEPTED', 'RECOGNIZED'):
+                    c.founder(api.WORK_VERIFY, {
+                        'agreement_id': c.agreement,
+                        'contribution_input_id': c.inputs[0],
+                        'comment': 'Verify before amendment.',
+                    })
+                if stage in ('ACCEPTED', 'RECOGNIZED'):
+                    c.founder(api.WORK_ACCEPT, {
+                        'agreement_id': c.agreement,
+                        'contribution_input_id': c.inputs[0],
+                        'comment': 'Accept before amendment.',
+                    })
+                if stage == 'RECOGNIZED':
+                    c.founder(api.WORK_RECOGNIZE, {
+                        'agreement_id': c.agreement,
+                        'sources': [{
+                            'contribution_input_id': c.inputs[0],
+                            'source_role': 'DELIVERABLE',
+                        }],
+                    })
+
+                amendment = draft(c, uid(630 + index), '1200.00')
+                rule(c, amendment, 640 + index)
+                terms(c, amendment, '1200.00')
+                confirm(c, amendment)
+                c.founder(api.AGREEMENT_PUBLISH, amendment)
+
+                if stage == 'LOGGED':
+                    c.founder(api.WORK_VERIFY, {
+                        'agreement_id': c.agreement,
+                        'contribution_input_id': c.inputs[0],
+                        'comment': 'Verify after amendment.',
+                    })
+                if stage in ('LOGGED', 'VERIFIED'):
+                    c.founder(api.WORK_ACCEPT, {
+                        'agreement_id': c.agreement,
+                        'contribution_input_id': c.inputs[0],
+                        'comment': 'Accept after amendment.',
+                    })
+                if stage != 'RECOGNIZED':
+                    c.founder(api.WORK_RECOGNIZE, {
+                        'agreement_id': c.agreement,
+                        'sources': [{
+                            'contribution_input_id': c.inputs[0],
+                            'source_role': 'DELIVERABLE',
+                        }],
+                    })
+                c.founder(api.WORK_ITEM_COMPLETE, {
+                    'agreement_id': c.agreement,
+                    'work_item_id': c.work_item,
+                })
+                obligation(c, original, '1000.00')
+                self.assertEqual(
+                    c.db.execute(
+                        'SELECT agreement_version_id FROM compensation_obligations WHERE obligation_id=?',
+                        (c.obligation,),
+                    ).fetchone()[0],
+                    c.version,
+                )
 
 
 if __name__ == '__main__':
