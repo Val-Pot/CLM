@@ -12,7 +12,7 @@ from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositor
 from tools.command_layer.query import QueryRequest
 from tools.command_layer.contract_lifecycle_application import (
     AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
-    REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE,
+    REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
     INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, SETTLEMENT_CANCEL, REVIEWER_ASSIGN, REVIEWER_REVOKE, CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
     build_contract_lifecycle_ci_application,
@@ -1357,7 +1357,7 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
     def _grant_onboarding(self):
         self.grants[self.founder_user].update({
             AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM,
-            AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_CLOSE,
+            AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
         })
         self.grants[self.executor_user].update({
             AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_CLOSE,
@@ -1372,6 +1372,78 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
             "contact_reference": None,
             "expires_at": expires_at,
         })
+
+    def test_submission_rejects_incomplete_economic_snapshot_without_changing_case(self):
+        self._grant_onboarding()
+        case_id, candidate_id = uid(170), uid(171)
+        self._create_case(case_id, candidate_id, "Incomplete terms candidate")
+        self.founder("onboarding.candidate.link_user", {
+            "candidate_id": candidate_id, "user_id": self.executor_user,
+        })
+        self.founder(AGREEMENT_CREATE, {
+            "agreement_id": self.agreement, "agreement_type": "SERVICE",
+        })
+        self.founder("agreement.party.add", {
+            "agreement_id": self.agreement, "agreement_party_id": uid(172),
+            "project_participant_id": self.founder_pp, "party_role": "FOUNDER",
+        })
+        self.founder("agreement.party.add", {
+            "agreement_id": self.agreement, "agreement_party_id": uid(173),
+            "project_participant_id": self.executor_pp, "party_role": "EXECUTOR",
+        })
+        self.founder("agreement.version.create_draft", {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "valid_from": "2026-12-20", "valid_to": None,
+            "raw_agreed_text": "Initial service agreement.",
+            "parameterized_agreed_text": "Principal=1000 TST; allocation=0.50.",
+            "change_reason": None,
+        })
+        self.founder("onboarding.case.link_agreement", {
+            "onboarding_case_id": case_id, "agreement_id": self.agreement,
+        })
+        with self.assertRaises(CommandError) as missing_both:
+            self.founder("onboarding.case.submit_version", {
+                "onboarding_case_id": case_id, "agreement_version_id": self.version,
+            })
+        self.assertEqual(missing_both.exception.code, "DOMAIN_INVARIANT")
+        self.assertEqual(self.db.execute(
+            "SELECT status,current_version_id FROM onboarding_cases WHERE onboarding_case_id=?",
+            (case_id,),
+        ).fetchone(), ("NEGOTIATING", None))
+
+        self.founder(AGREEMENT_RULE_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "agreement_contribution_rule_id": uid(174),
+            "contribution_type_id": self.contribution_type, "method_version_id": None,
+            "measurement_required": False, "acceptance_required": True,
+            "valuation_required": False, "shared_result_allocation_required": False,
+            "allocation_unit_or_currency": None, "allocation_value_role": None,
+            "full_allocation_required": False, "rule_parameters": {},
+        })
+        with self.assertRaises(CommandError) as missing_policy:
+            self.founder("onboarding.case.submit_version", {
+                "onboarding_case_id": case_id, "agreement_version_id": self.version,
+            })
+        self.assertEqual(missing_policy.exception.code, "DOMAIN_INVARIANT")
+        self.assertEqual(self.db.execute(
+            "SELECT status,current_version_id FROM onboarding_cases WHERE onboarding_case_id=?",
+            (case_id,),
+        ).fetchone(), ("NEGOTIATING", None))
+
+        self.founder(REPAYMENT_POLICY_CONFIGURE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "currency": "TST", "principal": "1000.00",
+        })
+        self.founder(PROJECT_REPAYMENT_POLICY_CONFIGURE, {
+            "currency": "TST", "allocation_rate": "0.50",
+        })
+        self.founder("onboarding.case.submit_version", {
+            "onboarding_case_id": case_id, "agreement_version_id": self.version,
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT status,current_version_id FROM onboarding_cases WHERE onboarding_case_id=?",
+            (case_id,),
+        ).fetchone(), ("AWAITING_ACCEPTANCE", self.version))
 
     def test_bilateral_activation_amendment_handoff_and_termination(self):
         self._grant_onboarding()
@@ -1405,6 +1477,15 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
 
         self.founder(PROJECT_REPAYMENT_POLICY_CONFIGURE, {
             "currency": "TST", "allocation_rate": "0.50",
+        })
+        self.founder(AGREEMENT_RULE_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+            "agreement_contribution_rule_id": uid(75),
+            "contribution_type_id": self.contribution_type, "method_version_id": None,
+            "measurement_required": False, "acceptance_required": True,
+            "valuation_required": False, "shared_result_allocation_required": False,
+            "allocation_unit_or_currency": None, "allocation_value_role": None,
+            "full_allocation_required": False, "rule_parameters": {},
         })
         self.founder("onboarding.case.link_agreement", {
             "onboarding_case_id": case_id, "agreement_id": self.agreement,
