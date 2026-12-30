@@ -9,6 +9,8 @@ from tools.command_layer.domain_ports import (
     CandidateProfileRepository,
     CandidateProfileVersionRepository,
     MatchingAggregateRepository,
+    MatchingSessionRepository,
+    MatchingSessionReadRepository,
     WriteRepositoryBundle,
 )
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteReadOnlySession
@@ -42,6 +44,7 @@ class PPAMDomainRepositoryBundleContractTests(unittest.TestCase):
             self.assertIsInstance(bundle.candidate_profiles, CandidateProfileRepository)
             self.assertIsInstance(bundle.candidate_profile_versions, CandidateProfileVersionRepository)
             self.assertIsInstance(bundle.matching_aggregates, MatchingAggregateRepository)
+            self.assertIsInstance(bundle.matching_sessions, MatchingSessionRepository)
             self.assertIs(bundle.unit_of_work, uow)
             self.assertIs(bundle.candidate_profiles._uow, uow)
             self.assertIs(bundle.candidate_profile_versions._uow, uow)
@@ -89,6 +92,7 @@ class PPAMDomainRepositoryBundleContractTests(unittest.TestCase):
             db.close()
             with SQLiteReadOnlySession.open(path) as session:
                 bundle = SQLiteDomainRepositoryBundleFactory().for_read(session)
+                self.assertIsInstance(bundle.matching_sessions, MatchingSessionReadRepository)
                 self.assertTrue(hasattr(bundle.matching_sessions, "get_session"))
                 self.assertFalse(hasattr(bundle.matching_sessions, "create_session"))
                 self.assertFalse(hasattr(bundle.matching_sessions, "insert_provisional_session"))
