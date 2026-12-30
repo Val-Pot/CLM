@@ -507,6 +507,14 @@ class MatchingSessionRepository(Protocol):
 
 
 @runtime_checkable
+class MatchingSessionReadRepository(Protocol):
+    """Read-only Matching Session projections; no lifecycle mutation methods."""
+    def get_session(self, project_id: bytes, session_id: bytes) -> Any: ...
+    def list_session_events(self, project_id: bytes, session_id: bytes) -> tuple[Any, ...]: ...
+    def list_session_evaluations(self, project_id: bytes, session_id: bytes) -> tuple[Any, ...]: ...
+
+
+@runtime_checkable
 class WriteRepositoryBundle(Protocol):
     """All write repositories in one command share the supplied transaction."""
 
@@ -549,7 +557,7 @@ class ReadRepositoryBundle(Protocol):
     memberships: MembershipRepository
     contribution_inputs: ContributionInputReadRepository
     evidence: EvidenceReadRepository
-    matching_sessions: Any
+    matching_sessions: MatchingSessionReadRepository
     measurements: MeasurementReadRepository
     reviews: ReviewReadRepository
     agreements: AgreementReadRepository
