@@ -43,6 +43,10 @@ class CoreHTTPFormTransport:
         # concurrent agents never share Core sessions.
         self._local = threading.local()
 
+    def reset(self) -> None:
+        """Start a fresh isolated Core PHP session for the next agent login."""
+        self._local.opener = None
+
     def post_form(self, endpoint: str, data: Mapping[str, str]) -> Mapping[str, object]:
         if endpoint not in {"/auth", "/token", "/user/authorized", "/logout"}:
             raise CoreAuthUnavailable("unsupported Core Auth endpoint")
