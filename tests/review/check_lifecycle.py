@@ -1006,14 +1006,18 @@ class LifecycleChecks(unittest.TestCase):
         first = draft(c, first_id, '1000.00')
         rule(c, first, 612)
         terms(c, first, '1000.00')
+        duplicate_version_no = c.db.execute(
+            'SELECT COALESCE(MAX(version_no),0)+1 FROM agreement_versions WHERE agreement_id=?',
+            (c.agreement,),
+        ).fetchone()[0]
         c.db.execute(
             """INSERT INTO agreement_versions
                (agreement_version_id,agreement_id,version_no,status,valid_from,valid_to,
                 raw_agreed_text,parameterized_agreed_text,raw_text_hash,parameterized_text_hash,
                 created_at,created_by_user_id,change_reason)
-               VALUES(?,?,2,'DRAFT','2026-12-20',NULL,?,?,?,?,
+               VALUES(?,?,?,'DRAFT','2026-12-20',NULL,?,?,?,?,
                       '2026-12-20T00:00:00.000000Z',?,'legacy duplicate draft')""",
-            (second_id, c.agreement, 'Legacy duplicate', 'Legacy duplicate',
+            (second_id, c.agreement, duplicate_version_no, 'Legacy duplicate', 'Legacy duplicate',
              b'\\0' * 32, b'\\1' * 32, c.founder_user),
         )
         c.db.commit()
