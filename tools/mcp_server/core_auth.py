@@ -116,7 +116,7 @@ class MockCoreAuthTransport:
         raise CoreAuthUnavailable("unsupported Core auth endpoint")
 
 
-class MockCoreAuthAdapter:
+class CoreAuthAdapter:
     """Authenticate against the Core API protocol and return a verified identity.
 
     The adapter intentionally does not map users, provision CLM accounts, infer
@@ -145,6 +145,9 @@ class MockCoreAuthAdapter:
             raise CoreCredentialsRejected("Core credentials are required")
         token: str | None = None
         u_hash: str | None = None
+        reset_transport = getattr(self._transport, "reset", None)
+        if callable(reset_transport):
+            reset_transport()
         try:
             first = self._transport.post_form(
                 "/auth", {"login": login, "password": password, "type": login_type}
@@ -188,3 +191,10 @@ class MockCoreAuthAdapter:
                     # an ambiguous result; production adapter must report cleanup
                     # failures to its operational telemetry without exposing secrets.
                     pass
+            if callable(reset_transport):
+                reset_transport()
+
+
+class MockCoreAuthAdapter(CoreAuthAdapter):
+    """Named test fixture adapter; production uses CoreAuthAdapter with HTTPS transport."""
+
