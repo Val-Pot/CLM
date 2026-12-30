@@ -592,14 +592,25 @@ class CompleteContractWorkItem:
             raise CommandError("DOMAIN_INVARIANT", "WorkItem is not open under this active Agreement")
         rules = repositories.agreements.list_contribution_rules(row[1])
         shared_rules = [rule for rule in rules if bool(rule[6])]
+        used_rule_ids = set()
+        for work_log in repositories.work.list_work_logs_for_work_item(
+            context.project_id, work_item_id,
+        ):
+            source = repositories.work.get_input_for_work_log(
+                context.project_id, work_log[2],
+            )
+            if source is not None and source[3] is not None:
+                used_rule_ids.add(source[3])
         for rule in shared_rules:
+            if rule[0] not in used_rule_ids:
+                continue
             allocation = repositories.work.get_current_confirmed_shared_result_allocation_for_rule(
                 context.project_id, work_item_id, rule[0],
             )
             if allocation is None or allocation[2] != "CONFIRMED":
                 raise CommandError(
                     "DOMAIN_INVARIANT",
-                    "WorkItem cannot complete until every applicable shared-result allocation is confirmed",
+                    "WorkItem cannot complete until every used shared-result rule has a confirmed allocation",
                 )
         counts = repositories.work.get_work_item_completion_counts(context.project_id, work_item_id)
         if counts[0] == 0 or counts[1] != 0:
