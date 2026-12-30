@@ -83,6 +83,7 @@ on:
       - 'docs/IDENTITY_ACL_GOVERNANCE_COMMAND_TEST_MATRIX.md'
   pull_request:
     paths:
+      - 'tests/application_architecture_inventory_contract_test.py'
       - 'tests/sqlite_core_integrity_audit.py'
       - 'tests/sqlite_review_closure_relational_smoke.py'
       - 'tests/sqlite_money_trigger_migration_test.py'
