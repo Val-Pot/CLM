@@ -17,6 +17,8 @@ from .core import (
     ActorContext, CommandError, CommandExecutionPipeline, canonical_uuid_bytes,
 )
 from .persistence import UnitOfWorkAccess, UnitOfWorkFactory
+from .domain_ports import RepositoryBundleFactory
+from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from .role_permissions import SQLiteRoleAssignmentReader
 
 
@@ -105,6 +107,7 @@ class SQLiteProjectOnboardingService:
         id_factory: Callable[[], bytes] = uuid7_bytes,
         token_factory: Callable[[], str] = lambda: secrets.token_urlsafe(32),
         pipeline: CommandExecutionPipeline | None = None,
+        repository_bundle_factory: RepositoryBundleFactory | None = None,
     ):
         if not isinstance(unit_of_work_factory, UnitOfWorkFactory):
             raise CommandError("INVALID_REQUEST", "UnitOfWorkFactory is required")
@@ -118,6 +121,9 @@ class SQLiteProjectOnboardingService:
         self._clock = clock
         self._id = id_factory
         self._token = token_factory
+        if repository_bundle_factory is not None and not isinstance(repository_bundle_factory, RepositoryBundleFactory):
+            raise CommandError("INVALID_REQUEST", "repository bundle factory must implement write/read composition")
+        self._repository_bundle_factory = repository_bundle_factory or SQLiteDomainRepositoryBundleFactory()
         self._pipeline = pipeline or CommandExecutionPipeline(unit_of_work_factory)
 
     def _now(self) -> str:
@@ -142,6 +148,10 @@ class SQLiteProjectOnboardingService:
             roles.update(additional.source_role_codes)
         return primary.facts, roles
 
+    def _repositories(self, uow):
+        return self._repository_bundle_factory.for_write(uow)
+
+
     def _run(self, *, actor, project_id, permission, command_name, handler,
              extra_permissions=()):
         project_id = canonical_uuid_bytes(project_id)
@@ -155,25 +165,20 @@ class SQLiteProjectOnboardingService:
             return facts
 
         def audit(context, result):
-            uow = context.unit_of_work
-            workspace = uow.execute(
-                "SELECT workspace_id FROM projects WHERE project_id=?",
-                (context.project_id,),
-            ).fetchone()
-            if workspace is None:
-                raise CommandError("NOT_FOUND", "Project was not found")
-            uow.execute(
-                """INSERT INTO audit_events
-                   (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-                    object_type,object_id,occurred_at,result,context_reference)
-                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                (
-                    canonical_uuid_bytes(self._id()), workspace[0], context.project_id,
-                    context.actor.actor_user_id, result["action_code"],
-                    result["object_type"], result["object_id"], self._now(),
-                    "SUCCESS", command_name,
-                ),
-            )
+            repositories = self._repositories(context.unit_of_work)
+            workspace_id = repositories.projects.get_workspace_id(context.project_id)
+            repositories.audit.append_event({
+                "id": canonical_uuid_bytes(self._id()),
+                "workspace_id": workspace_id,
+                "project_id": context.project_id,
+                "actor_user_id": context.actor.actor_user_id,
+                "action_code": result["action_code"],
+                "object_type": result["object_type"],
+                "object_id": result["object_id"],
+                "occurred_at": self._now(),
+                "result": "SUCCESS",
+                "context_reference": command_name,
+            })
 
         return self._pipeline.execute(
             actor=actor,
@@ -182,7 +187,7 @@ class SQLiteProjectOnboardingService:
             project_ids=[project_id],
             resources=None,
             authorization_resolver=authorize,
-            lock_backend_factory=lambda uow: SQLiteProjectAnchorLockBackend(uow),
+            lock_backend_factory=lambda uow: self._repositories(uow).locks,
             handler=lambda context: handler(context, auth_state),
             audit_writer=audit,
             command_name=command_name,
@@ -199,30 +204,9 @@ class SQLiteProjectOnboardingService:
 
     def _close_reviewer_assignments(self, uow, *, project_id, reviewer_participant_id,
                                     actor_user_id, now, reason):
-        actor_row = uow.execute(
-            """SELECT project_participant_id FROM project_participants
-                WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL""",
-            (project_id, actor_user_id),
-        ).fetchone()
-        if actor_row is None:
-            raise CommandError("FORBIDDEN", "active actor Project membership is required")
-        pending = uow.execute(
-            """SELECT work_log_correction_reviewer_assignment_id,assigned_at
-                 FROM work_log_correction_reviewer_assignments
-                WHERE project_id=? AND reviewer_project_participant_id=?
-                  AND revoked_at IS NULL""",
-            (project_id, reviewer_participant_id),
-        ).fetchall()
-        if any(row[1] >= now for row in pending):
-            raise CommandError("STATE_CONFLICT", "clock must advance beyond reviewer assignment time")
-        if pending:
-            uow.execute(
-                """UPDATE work_log_correction_reviewer_assignments
-                      SET revoked_at=?,revoked_by_project_participant_id=?,revocation_reason=?
-                    WHERE project_id=? AND reviewer_project_participant_id=?
-                      AND revoked_at IS NULL""",
-                (now, actor_row[0], reason, project_id, reviewer_participant_id),
-            )
+        self._repositories(uow).project_access.close_reviewer_assignments(
+            project_id, reviewer_participant_id, actor_user_id, now, reason,
+        )
 
     def create_invitation(self, *, actor, project_id, target_role_code, expires_at,
                           invitation_type="PUBLIC", target_email=None):
