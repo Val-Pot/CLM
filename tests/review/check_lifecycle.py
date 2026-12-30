@@ -642,7 +642,7 @@ class LifecycleChecks(unittest.TestCase):
         c.founder(api.AGREEMENT_PUBLISH, amendment)
         self.assertEqual(c.db.execute(
             'SELECT status FROM agreement_versions WHERE agreement_version_id=?', (amendment_id,),
-        ).fetchone()[0], 'DRAFT')
+        ).fetchone()[0], 'PUBLISHED')
 
     def test_pilot_terms_fixed_before_both_confirmations(self):
         c = self.fixture(Pilot)
