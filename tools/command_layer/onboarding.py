@@ -293,19 +293,13 @@ class SQLiteProjectOnboardingService:
 
         with self._uow_factory.begin() as transaction:
             uow = UnitOfWorkAccess(transaction)
-            invitation = uow.execute(
-                """SELECT i.invitation_id,i.project_id,i.target_role_code,i.status,
-                          i.expires_at,p.workspace_id,i.created_by_user_id,p.status,
-                          i.invitation_type,i.target_email_salt,i.target_email_hash
-                     FROM project_invitations i JOIN projects p ON p.project_id=i.project_id
-                    WHERE i.token_hash=?""",
-                (token_hash,),
-            ).fetchall()
-            if len(invitation) != 1:
+            repositories = self._repositories(uow)
+            invitation = repositories.project_access.get_invitation_claim_context(token_hash)
+            if invitation is None:
                 raise CommandError("NOT_FOUND", "valid invitation was not found")
             (invitation_id, project_id, role_code, status, expires_at, workspace_id,
              inviter_id, project_status, invitation_type, target_email_salt,
-             target_email_hash) = invitation[0]
+             target_email_hash) = invitation
             if status != "PENDING":
                 raise CommandError("STATE_CONFLICT", "invitation is no longer pending")
             if project_status not in {"FORMING", "ACTIVE"} or expires_at <= now:
@@ -318,78 +312,47 @@ class SQLiteProjectOnboardingService:
                     _email_digest(email, bytes(target_email_salt)), bytes(target_email_hash)
                 ):
                     raise CommandError("FORBIDDEN", "verified email does not match the personal invitation")
-            role = uow.execute(
-                "SELECT project_role_id FROM project_roles WHERE code=? COLLATE BINARY",
-                (role_code,),
-            ).fetchone()
+            role = repositories.project_access.get_project_role_id(role_code)
             if role is None:
                 raise CommandError("INTERNAL_ERROR", "invitation references an unknown Project role")
-            mappings = uow.execute(
-                """SELECT m.user_id,m.status,u.status FROM external_identity_mappings m
-                     JOIN users u ON u.user_id=m.user_id
-                    WHERE m.issuer=? COLLATE BINARY AND m.subject=? COLLATE BINARY LIMIT 2""",
-                (issuer, subject),
-            ).fetchall()
-            if len(mappings) > 1:
-                raise CommandError("INTERNAL_ERROR", "external identity uniqueness invariant failed")
-            created_user = not bool(mappings)
-            if mappings:
-                user_id, mapping_status, user_status = mappings[0]
+            mapping = repositories.project_access.get_external_identity_mapping(issuer, subject)
+            created_user = mapping is None
+            if mapping is not None:
+                user_id, mapping_status, user_status = mapping
                 if mapping_status != "ACTIVE" or user_status != "ACTIVE":
                     raise CommandError("FORBIDDEN", "external identity is disabled or inactive")
                 user_id = bytes(user_id)
             else:
                 user_id = canonical_uuid_bytes(self._id())
-                mapping_id = canonical_uuid_bytes(self._id())
-                uow.execute(
-                    "INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
-                    (user_id, now),
+                repositories.project_access.create_user_and_identity_mapping(
+                    user_id=user_id, mapping_id=canonical_uuid_bytes(self._id()),
+                    issuer=issuer, subject=subject, created_at=now,
+                    created_by_user_id=inviter_id,
                 )
-                uow.execute(
-                    """INSERT INTO external_identity_mappings
-                       (identity_mapping_id,issuer,subject,user_id,status,created_at,created_by_user_id)
-                       VALUES(?,?,?,?,'ACTIVE',?,?)""",
-                    (mapping_id, issuer, subject, user_id, now, inviter_id),
-                )
-            active = uow.execute(
-                """SELECT 1 FROM project_participants
-                    WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL""",
-                (project_id, user_id),
-            ).fetchone()
-            if active:
+            if repositories.project_access.has_active_participant(project_id, user_id):
                 raise CommandError("STATE_CONFLICT", "User is already an active Project participant")
-            pending = uow.execute(
-                """SELECT 1 FROM project_join_requests
-                    WHERE project_id=? AND user_id=? AND status='PENDING'""",
-                (project_id, user_id),
-            ).fetchone()
-            if pending:
+            if repositories.project_access.has_pending_join_request(project_id, user_id):
                 raise CommandError("STATE_CONFLICT", "User already has a pending Project access request")
             request_id = canonical_uuid_bytes(self._id())
-            uow.execute(
-                """INSERT INTO project_join_requests
-                   (join_request_id,invitation_id,project_id,user_id,target_role_code,status,requested_at)
-                   VALUES(?,?,?,?,?,'PENDING',?)""",
-                (request_id, invitation_id, project_id, user_id, role_code, now),
-            )
+            repositories.project_access.create_join_request({
+                "join_request_id": request_id, "invitation_id": invitation_id,
+                "project_id": project_id, "user_id": user_id,
+                "target_role_code": role_code, "requested_at": now,
+            })
             if invitation_type == "PERSONAL":
-                updated = uow.execute(
-                    """UPDATE project_invitations
-                          SET status='CLAIMED',claimed_at=?,claimed_by_user_id=?
-                        WHERE invitation_id=? AND status='PENDING' AND expires_at>?""",
-                    (now, user_id, invitation_id, now),
+                updated = repositories.project_access.claim_personal_invitation(
+                    invitation_id, user_id, now,
                 )
-                if updated.rowcount != 1:
+                if updated != 1:
                     raise CommandError("STATE_CONFLICT", "invitation was concurrently consumed")
-            uow.execute(
-                """INSERT INTO audit_events
-                   (audit_event_id,workspace_id,project_id,actor_user_id,action_code,
-                    object_type,object_id,occurred_at,result,context_reference)
-                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                (canonical_uuid_bytes(self._id()), workspace_id, project_id, user_id,
-                 "PROJECT_JOIN_REQUEST_SUBMITTED", "PROJECT_JOIN_REQUEST", request_id,
-                 now, "SUCCESS", "project.invitation.claim"),
-            )
+            repositories.audit.append_event({
+                "id": canonical_uuid_bytes(self._id()), "workspace_id": workspace_id,
+                "project_id": project_id, "actor_user_id": user_id,
+                "action_code": "PROJECT_JOIN_REQUEST_SUBMITTED",
+                "object_type": "PROJECT_JOIN_REQUEST", "object_id": request_id,
+                "occurred_at": now, "result": "SUCCESS",
+                "context_reference": "project.invitation.claim",
+            })
             transaction._commit()
             return {"invitation_id":invitation_id,"join_request_id":request_id,
                     "project_id":project_id,"user_id":user_id,"role_code":role_code,
