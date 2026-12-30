@@ -1164,6 +1164,14 @@ class SQLiteEvidenceRepository(_WriteBase, EvidenceRepository):
 class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
     """SQLite CI implementation of the Agreement draft domain port."""
 
+    def get_allocation_dimension(self, unit_or_currency: str, value_role: str) -> Any:
+        return self._one(
+            """SELECT vr.dimension_kind,uc.dimension_kind,uc.is_currency
+                 FROM value_roles vr JOIN unit_codes uc ON uc.unit_code=?
+                WHERE vr.value_role=?""",
+            (unit_or_currency, value_role),
+        )
+
     def get_actor_party_query_access(self, project_id: bytes, agreement_id: bytes, user_id: bytes) -> Any:
         return self._one(
             """SELECT u.status,pp.status,pp.user_id,pp.project_id,ap.party_role,
@@ -1690,6 +1698,170 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
 
 
 class SQLiteWorkRepository(_WriteBase, WorkRepository):
+    def get_shared_result_allocation(self, project_id: bytes, allocation_id: bytes) -> Any:
+        return self._one(
+            """SELECT shared_result_allocation_id,work_item_id,agreement_version_id,
+                      agreement_contribution_rule_id,allocation_version_no,total_value,
+                      unit_or_currency,status,created_by_user_id,created_at,confirmed_at,
+                      reason,supersedes_allocation_id
+                 FROM shared_result_allocations
+                WHERE project_id=? AND shared_result_allocation_id=?""",
+            (project_id, allocation_id),
+        )
+
+    def get_latest_shared_result_allocation(self, project_id: bytes, work_item_id: bytes) -> Any:
+        return self._one(
+            """SELECT shared_result_allocation_id,allocation_version_no,status,agreement_contribution_rule_id
+                 FROM shared_result_allocations
+                WHERE project_id=? AND work_item_id=?
+                ORDER BY allocation_version_no DESC LIMIT 1""",
+            (project_id, work_item_id),
+        )
+
+    
+    def get_current_confirmed_shared_result_allocation(self, project_id: bytes, work_item_id: bytes) -> Any:
+        return self._one(
+            """SELECT shared_result_allocation_id,allocation_version_no,status,agreement_contribution_rule_id
+                 FROM shared_result_allocations
+                WHERE project_id=? AND work_item_id=? AND status='CONFIRMED'
+                LIMIT 1""",
+            (project_id, work_item_id),
+        )
+
+    def create_shared_result_allocation(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO shared_result_allocations
+               (shared_result_allocation_id,project_id,work_item_id,agreement_version_id,
+                agreement_contribution_rule_id,allocation_version_no,total_value,unit_or_currency,
+                status,created_by_user_id,created_at,confirmed_at,reason,supersedes_allocation_id)
+               VALUES(?,?,?,?,?,?,?,?,'DRAFT',?,?,NULL,?,?)""",
+            (record["id"], record["project_id"], record["work_item_id"],
+             record["agreement_version_id"], record["agreement_contribution_rule_id"],
+             record["allocation_version_no"], str(record["total_value"]), record["unit_or_currency"],
+             record["created_by_user_id"], record["created_at"], record["reason"],
+             record.get("supersedes_allocation_id")),
+        )
+
+    def add_shared_result_allocation_line(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO shared_result_allocation_lines
+               (shared_result_allocation_line_id,project_id,shared_result_allocation_id,
+                project_participant_id,contribution_input_id,contribution_input_value_id,
+                allocated_value,unit_or_currency,rationale)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (record["id"], record["project_id"], record["allocation_id"],
+             record["project_participant_id"], record["contribution_input_id"],
+             record["contribution_input_value_id"], str(record["allocated_value"]),
+             record["unit_or_currency"], record["rationale"]),
+        )
+
+    def list_shared_result_allocation_lines(self, project_id: bytes, allocation_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT shared_result_allocation_line_id,project_participant_id,
+                      contribution_input_id,contribution_input_value_id,allocated_value,
+                      unit_or_currency,rationale
+                 FROM shared_result_allocation_lines
+                WHERE project_id=? AND shared_result_allocation_id=?
+                ORDER BY shared_result_allocation_line_id""",
+            (project_id, allocation_id),
+        ))
+
+    
+    def has_work_log_for_allocation_source(self, project_id: bytes, work_item_id: bytes, input_id: bytes, participant_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM work_logs wl
+                 JOIN contribution_inputs ci
+                   ON ci.project_id=wl.project_id
+                  AND ci.contribution_input_id=wl.contribution_input_id
+                  AND ci.project_participant_id=wl.project_participant_id
+                WHERE wl.project_id=? AND wl.work_item_id=?
+                  AND wl.contribution_input_id=? AND wl.project_participant_id=?
+                  AND wl.status='ACTIVE' LIMIT 1""",
+            (project_id, work_item_id, input_id, participant_id),
+        ) is not None
+
+    def confirm_shared_result_allocation(self, project_id: bytes, allocation_id: bytes, confirmed_at: str) -> int:
+        return self._write(
+            """UPDATE shared_result_allocations
+                  SET status='CONFIRMED',confirmed_at=?
+                WHERE project_id=? AND shared_result_allocation_id=? AND status='DRAFT'""",
+            (confirmed_at, project_id, allocation_id),
+        ).rowcount
+
+    def supersede_shared_result_allocation(self, project_id: bytes, allocation_id: bytes) -> int:
+        return self._write(
+            """UPDATE shared_result_allocations
+                  SET status='SUPERSEDED',confirmed_at=NULL
+                WHERE project_id=? AND shared_result_allocation_id=? AND status='CONFIRMED'""",
+            (project_id, allocation_id),
+        ).rowcount
+
+    
+    def withdraw_shared_result_allocation(self, project_id: bytes, allocation_id: bytes) -> int:
+        return self._write(
+            """UPDATE shared_result_allocations
+                  SET status='WITHDRAWN',confirmed_at=NULL,
+                      supersedes_allocation_id=CASE WHEN status='DRAFT' THEN NULL ELSE supersedes_allocation_id END
+                WHERE project_id=? AND shared_result_allocation_id=?
+                  AND status IN ('DRAFT','CONFIRMED')""",
+            (project_id, allocation_id),
+        ).rowcount
+    
+    def count_draft_shared_result_allocations(self, project_id: bytes, agreement_id: bytes) -> int:
+        return self._one(
+            """SELECT COUNT(*) FROM shared_result_allocations a
+                 JOIN agreement_versions v ON v.agreement_version_id=a.agreement_version_id
+                WHERE a.project_id=? AND v.agreement_id=? AND a.status='DRAFT'""",
+            (project_id, agreement_id),
+        )[0]
+
+    
+    def count_unresolved_shared_result_allocations(self, project_id: bytes, agreement_id: bytes) -> int:
+        rows = self._all(
+            """SELECT l.shared_result_allocation_line_id,l.allocated_value,
+                      l.contribution_input_id,l.project_participant_id,
+                      cs.allocated_value,c.status,o.obligation_id,o.executor_participant_id
+                 FROM shared_result_allocations a
+                 JOIN agreement_versions v ON v.agreement_version_id=a.agreement_version_id
+                 JOIN shared_result_allocation_lines l
+                   ON l.project_id=a.project_id
+                  AND l.shared_result_allocation_id=a.shared_result_allocation_id
+                 LEFT JOIN contribution_sources cs
+                   ON cs.shared_result_allocation_line_id=l.shared_result_allocation_line_id
+                  AND cs.contribution_input_id=l.contribution_input_id
+                 LEFT JOIN contributions c
+                   ON c.contribution_id=cs.contribution_id AND c.project_id=a.project_id AND c.status='ACTIVE'
+                 LEFT JOIN obligation_sources os
+                   ON os.contribution_input_id=l.contribution_input_id
+                 LEFT JOIN compensation_obligations o
+                   ON o.obligation_id=os.obligation_id
+                  AND o.project_id=a.project_id
+                  AND o.agreement_version_id=a.agreement_version_id
+                WHERE a.project_id=? AND v.agreement_id=? AND a.status='CONFIRMED'
+                ORDER BY l.shared_result_allocation_line_id""",
+            (project_id, agreement_id),
+        )
+        by_line = {}
+        for row in rows:
+            line_id = row[0]
+            state = by_line.setdefault(line_id, {
+                "allocated": Decimal(row[1]), "recognized": Decimal("0"),
+                "input_id": row[2], "participant_id": row[3],
+                "obligation_id": row[6], "obligation_executor_id": row[7],
+            })
+            if row[5] == "ACTIVE" and row[4] is not None:
+                state["recognized"] += Decimal(row[4])
+            if row[6] is not None:
+                state["obligation_id"] = row[6]
+                state["obligation_executor_id"] = row[7]
+        return sum(
+            1 for state in by_line.values()
+            if state["recognized"] != state["allocated"]
+            or state["obligation_id"] is None
+            or state["obligation_executor_id"] != state["participant_id"]
+        )
+
+
     def get_work_item_for_agreement(self, project_id: bytes, work_item_id: bytes, agreement_id: bytes) -> Any:
         """Return existing work under its originating published or superseded version."""
         return self._one(
@@ -1810,6 +1982,27 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                                WHERE fallback_rule.agreement_version_id=?
                                  AND fallback_rule.contribution_type_id=ci.contribution_type_id)
                            )),
+                      (SELECT source_rule.acceptance_required
+                         FROM agreement_contribution_rules source_rule
+                        WHERE source_rule.agreement_version_id=?
+                          AND source_rule.contribution_type_id=ci.contribution_type_id
+                          AND source_rule.agreement_contribution_rule_id=COALESCE(
+                            ci.agreement_contribution_rule_id,
+                            (SELECT ra.agreement_contribution_rule_id
+                               FROM contribution_input_rule_assignments ra
+                              WHERE ra.project_id=ci.project_id
+                                AND ra.contribution_input_id=ci.contribution_input_id
+                                AND NOT EXISTS (
+                                  SELECT 1 FROM contribution_input_rule_assignments nx
+                                   WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
+                                )
+                              ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1),
+                            (SELECT fallback_rule.agreement_contribution_rule_id
+                               FROM agreement_contribution_rules fallback_rule
+                              WHERE fallback_rule.agreement_version_id=?
+                                AND fallback_rule.contribution_type_id=ci.contribution_type_id)
+                          )
+                        LIMIT 1),
                       (SELECT COUNT(*) FROM (
                          SELECT v.verified_by_participant_id AS participant_id,
                                 v.verified_by_user_id AS user_id
@@ -1827,7 +2020,7 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                        WHERE reviewer.project_participant_id IS NULL
                           OR reviewer.project_id<>ci.project_id
                           OR reviewer.user_id<>review_actor.user_id),
-                      (SELECT MIN(source_rule.acceptance_required)
+                      (SELECT source_rule.shared_result_allocation_required
                          FROM agreement_contribution_rules source_rule
                         WHERE source_rule.agreement_version_id=?
                           AND source_rule.contribution_type_id=ci.contribution_type_id
@@ -1842,15 +2035,39 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                                    WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
                                 )
                               ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1),
-                             (SELECT fallback_rule.agreement_contribution_rule_id
-                                FROM agreement_contribution_rules fallback_rule
-                               WHERE fallback_rule.agreement_version_id=?
-                                 AND fallback_rule.contribution_type_id=ci.contribution_type_id)
-                          ))
+                            (SELECT fallback_rule.agreement_contribution_rule_id
+                               FROM agreement_contribution_rules fallback_rule
+                              WHERE fallback_rule.agreement_version_id=?
+                                AND fallback_rule.contribution_type_id=ci.contribution_type_id)
+                          )
+                        LIMIT 1),
+                      (SELECT source_rule.agreement_contribution_rule_id
+                         FROM agreement_contribution_rules source_rule
+                        WHERE source_rule.agreement_version_id=?
+                          AND source_rule.contribution_type_id=ci.contribution_type_id
+                          AND source_rule.agreement_contribution_rule_id=COALESCE(
+                            ci.agreement_contribution_rule_id,
+                            (SELECT ra.agreement_contribution_rule_id
+                               FROM contribution_input_rule_assignments ra
+                              WHERE ra.project_id=ci.project_id
+                                AND ra.contribution_input_id=ci.contribution_input_id
+                                AND NOT EXISTS (
+                                  SELECT 1 FROM contribution_input_rule_assignments nx
+                                   WHERE nx.supersedes_assignment_id=ra.contribution_input_rule_assignment_id
+                                )
+                              ORDER BY ra.assigned_at DESC,ra.contribution_input_rule_assignment_id DESC LIMIT 1),
+                            (SELECT fallback_rule.agreement_contribution_rule_id
+                               FROM agreement_contribution_rules fallback_rule
+                              WHERE fallback_rule.agreement_version_id=?
+                                AND fallback_rule.contribution_type_id=ci.contribution_type_id)
+                          )
+                        LIMIT 1)
                FROM contribution_inputs ci
                WHERE ci.project_id=? AND ci.contribution_input_id=?""",
             (agreement_version_id, agreement_version_id, agreement_version_id,
-             agreement_version_id, agreement_version_id, project_id, input_id),
+             agreement_version_id, agreement_version_id, agreement_version_id,
+             agreement_version_id, agreement_version_id, agreement_version_id,
+             project_id, input_id),
         )
 
     def count_open_work_items(self, project_id: bytes, agreement_id: bytes) -> int:
@@ -3171,6 +3388,42 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
 
     def get_allocation_line_amount(self, line_id: bytes) -> Any:
         return self._one("SELECT allocated_value FROM shared_result_allocation_lines WHERE shared_result_allocation_line_id=?",(line_id,))
+
+    
+    def list_confirmed_allocation_facts_for_input(self, project_id: bytes, agreement_version_id: bytes, input_id: bytes) -> tuple[Any, ...]:
+        rows = self._all(
+            """SELECT l.shared_result_allocation_line_id,l.project_participant_id,
+                      l.allocated_value,l.unit_or_currency,a.shared_result_allocation_id,
+                      a.status,cs.allocated_value,c.status
+                 FROM shared_result_allocation_lines l
+                 JOIN shared_result_allocations a
+                   ON a.project_id=l.project_id
+                  AND a.shared_result_allocation_id=l.shared_result_allocation_id
+                 LEFT JOIN contribution_sources cs
+                   ON cs.shared_result_allocation_line_id=l.shared_result_allocation_line_id
+                  AND cs.contribution_input_id=l.contribution_input_id
+                 LEFT JOIN contributions c
+                   ON c.contribution_id=cs.contribution_id AND c.project_id=l.project_id AND c.status='ACTIVE'
+                WHERE l.project_id=? AND a.agreement_version_id=?
+                  AND l.contribution_input_id=? AND a.status='CONFIRMED'
+                ORDER BY a.allocation_version_no,l.shared_result_allocation_line_id""",
+            (project_id, agreement_version_id, input_id),
+        )
+        by_line = {}
+        for row in rows:
+            state = by_line.setdefault(row[0], {
+                "participant_id": row[1], "line_amount": Decimal(row[2]),
+                "unit": row[3], "allocation_id": row[4], "status": row[5],
+                "recognized_amount": Decimal("0"),
+            })
+            if row[7] == "ACTIVE" and row[6] is not None:
+                state["recognized_amount"] += Decimal(row[6])
+        return tuple(
+            (state["participant_id"], str(state["recognized_amount"]), state["unit"],
+             state["allocation_id"], state["status"], str(state["line_amount"]))
+            for state in by_line.values()
+        )
+
 
     def list_contribution_source_inputs(self, contribution_id: bytes) -> tuple[Any,...]:
         return tuple(self._all("SELECT contribution_input_id FROM contribution_sources WHERE contribution_id=?",(contribution_id,)))
