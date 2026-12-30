@@ -10,7 +10,7 @@ from .property_catalog import (
     PropertyDefinition, PropertyDefinitionLifecycle, PropertyDefinitionScope,
     PropertyDefinitionVersion, PropertyDefinitionVersionStatus,
     TypedPropertyDefinition, PropertyCardinality, PropertyValueType,
-    _definition_payload, _id, _reason, _timestamp,
+    _definition_payload, _id, _property_code, _reason, _timestamp,
 )
 
 class SQLitePropertyDefinitionCatalog:
