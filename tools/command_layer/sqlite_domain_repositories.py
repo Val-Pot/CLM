@@ -27,7 +27,7 @@ from .domain_ports import (
     ProjectIncomeRepository, ProjectIncomeReadRepository,
     CompensationRepository, CompensationReadRepository,
     SettlementRepository, SettlementReadRepository,
-    AuditRepository, AuthorizationRepository, LockRepository, OnboardingRepository,
+    AuditRepository, AuthorizationRepository, LockRepository, OnboardingRepository, ProjectAccessRepository,
     WriteRepositoryBundle, ReadRepositoryBundle, RepositoryBundleFactory,
 )
 from .persistence import UnitOfWork, ReadOnlySession
