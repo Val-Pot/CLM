@@ -439,34 +439,20 @@ class SQLiteProjectOnboardingService:
         def handler(context, auth_state):
             if target_role_code not in self._allowed_targets(auth_state.get("roles", set())):
                 raise CommandError("FORBIDDEN", "assigning role is outside the actor's Project role allowlist")
-            role = context.unit_of_work.execute(
-                "SELECT project_role_id FROM project_roles WHERE code=? COLLATE BINARY",
-                (target_role_code,),
-            ).fetchone()
+            repositories = self._repositories(context.unit_of_work)
+            role = repositories.project_access.get_project_role_id(target_role_code)
             if role is None:
                 raise CommandError("INVALID_REQUEST", "target Project role is not in the canonical role catalog")
-            target = context.unit_of_work.execute(
-                """SELECT 1 FROM project_participants
-                    WHERE project_participant_id=? AND project_id=?
-                      AND status='ACTIVE' AND left_at IS NULL""",
-                (participant_id, context.project_id),
-            ).fetchone()
-            if target is None:
+            if not repositories.project_access.is_active_participant(context.project_id, participant_id):
                 raise CommandError("NOT_FOUND", "active target Project participant was not found")
-            duplicate = context.unit_of_work.execute(
-                """SELECT 1 FROM project_role_assignments
-                    WHERE project_participant_id=? AND project_role_id=? AND valid_to IS NULL""",
-                (participant_id, role[0]),
-            ).fetchone()
-            if duplicate:
+            if repositories.project_access.has_active_role_assignment(participant_id, role[0]):
                 raise CommandError("STATE_CONFLICT", "target role is already assigned")
             assignment_id = canonical_uuid_bytes(self._id())
-            context.unit_of_work.execute(
-                """INSERT INTO project_role_assignments
-                   (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
-                   VALUES(?,?,?,?,NULL,?)""",
-                (assignment_id, participant_id, role[0], self._now(), context.actor.actor_user_id),
-            )
+            repositories.project_access.create_role_assignment({
+                "assignment_id": assignment_id, "participant_id": participant_id,
+                "role_id": role[0], "valid_from": self._now(),
+                "assigned_by_user_id": context.actor.actor_user_id,
+            })
             return {"action_code":"PROJECT_ROLE_ASSIGNED","object_type":"PROJECT_ROLE_ASSIGNMENT",
                     "object_id":assignment_id,"role_assignment_id":assignment_id}
 
@@ -484,33 +470,21 @@ class SQLiteProjectOnboardingService:
                 raise CommandError("FORBIDDEN", "Founder role changes require collective ProjectDecision")
             if target_role_code not in self._allowed_targets(auth_state.get("roles", set())):
                 raise CommandError("FORBIDDEN", "revoking role is outside the actor's Project role allowlist")
-            role = context.unit_of_work.execute(
-                "SELECT project_role_id FROM project_roles WHERE code=? COLLATE BINARY",
-                (target_role_code,),
-            ).fetchone()
+            repositories = self._repositories(context.unit_of_work)
+            role = repositories.project_access.get_project_role_id(target_role_code)
             if role is None:
                 raise CommandError("INVALID_REQUEST", "target Project role is not in the canonical role catalog")
-            target = context.unit_of_work.execute(
-                """SELECT 1 FROM project_participants
-                    WHERE project_participant_id=? AND project_id=?
-                      AND status='ACTIVE' AND left_at IS NULL""",
-                (participant_id, context.project_id),
-            ).fetchone()
-            if target is None:
+            if not repositories.project_access.is_active_participant(context.project_id, participant_id):
                 raise CommandError("NOT_FOUND", "active target Project participant was not found")
-            active_assignments = context.unit_of_work.execute(
-                """SELECT role_assignment_id FROM project_role_assignments
-                    WHERE project_participant_id=? AND project_role_id=? AND valid_to IS NULL
-                    LIMIT 2""",
-                (participant_id, role[0]),
-            ).fetchall()
+            active_assignments = repositories.project_access.list_active_role_assignments(
+                participant_id, role[0],
+            )
             if len(active_assignments) != 1:
                 raise CommandError("NOT_FOUND", "one active target role assignment is required")
             assignment_id = bytes(active_assignments[0][0])
-            context.unit_of_work.execute(
-                "UPDATE project_role_assignments SET valid_to=? WHERE role_assignment_id=? AND valid_to IS NULL",
-                (self._now(), assignment_id),
-            )
+            changed = repositories.project_access.revoke_role_assignment(assignment_id, self._now())
+            if changed != 1:
+                raise CommandError("STATE_CONFLICT", "active role assignment changed before revocation")
             if target_role_code == "REVIEWER":
                 self._close_reviewer_assignments(
                     context.unit_of_work, project_id=context.project_id,
@@ -530,17 +504,10 @@ class SQLiteProjectOnboardingService:
         participant_id = canonical_uuid_bytes(participant_id)
 
         def handler(context, auth_state):
-            target = context.unit_of_work.execute(
-                """SELECT pp.user_id,pr.code
-                     FROM project_participants pp
-                     LEFT JOIN project_role_assignments pra
-                       ON pra.project_participant_id=pp.project_participant_id
-                      AND pra.valid_to IS NULL
-                     LEFT JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
-                    WHERE pp.project_participant_id=? AND pp.project_id=?
-                      AND pp.status='ACTIVE' AND pp.left_at IS NULL""",
-                (participant_id, context.project_id),
-            ).fetchall()
+            repositories = self._repositories(context.unit_of_work)
+            target = repositories.project_access.get_participant_role_facts(
+                context.project_id, participant_id,
+            )
             if not target:
                 raise CommandError("NOT_FOUND", "active Project participant was not found")
             if any(row[1] == "FOUNDER" for row in target):
@@ -548,22 +515,18 @@ class SQLiteProjectOnboardingService:
             if any(row[1] == "PROJECT_ADMIN" for row in target) and "FOUNDER" not in auth_state.get("roles", set()):
                 raise CommandError("FORBIDDEN", "only Founder may remove a Project Admin")
             now = self._now()
-            context.unit_of_work.execute(
-                """UPDATE project_role_assignments SET valid_to=?
-                    WHERE project_participant_id=? AND valid_to IS NULL""",
-                (now, participant_id),
-            )
+            repositories.project_access.revoke_active_role_assignments(participant_id, now)
             self._close_reviewer_assignments(
                 context.unit_of_work, project_id=context.project_id,
                 reviewer_participant_id=participant_id,
                 actor_user_id=context.actor.actor_user_id, now=now,
                 reason="PROJECT_PARTICIPANT_REMOVED",
             )
-            context.unit_of_work.execute(
-                """UPDATE project_participants SET status='LEFT',left_at=?
-                    WHERE project_participant_id=? AND project_id=? AND status='ACTIVE'""",
-                (now, participant_id, context.project_id),
+            changed = repositories.project_access.mark_participant_left(
+                context.project_id, participant_id, now,
             )
+            if changed != 1:
+                raise CommandError("STATE_CONFLICT", "Project participant changed before removal completed")
             return {"action_code":"PROJECT_PARTICIPANT_REMOVED","object_type":"PROJECT_PARTICIPANT",
                     "object_id":participant_id}
 
