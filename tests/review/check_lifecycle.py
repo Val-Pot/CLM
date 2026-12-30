@@ -627,12 +627,17 @@ class LifecycleChecks(unittest.TestCase):
             'SELECT 1 FROM repayment_policies WHERE agreement_version_id=?', (rejected_id,),
         ).fetchone())
 
+        withdrawal_reason = 'Currency change rejected while prior-version obligations remain outstanding.'
         c.founder(api.AGREEMENT_VERSION_WITHDRAW, {
-            **rejected, 'reason': 'Currency change is unsupported while prior-version obligations remain outstanding.',
+            **rejected, 'reason': withdrawal_reason,
         })
         self.assertEqual(c.db.execute(
             'SELECT status FROM agreement_versions WHERE agreement_version_id=?', (rejected_id,),
         ).fetchone()[0], 'WITHDRAWN')
+        self.assertEqual(c.db.execute(
+            'SELECT context_reference FROM audit_events WHERE action_code=? AND object_id=?',
+            (api.AGREEMENT_VERSION_WITHDRAW, rejected_id),
+        ).fetchone()[0], withdrawal_reason)
 
         replacement_id = uid(52)
         replacement = draft(c, replacement_id, '1200.00')
