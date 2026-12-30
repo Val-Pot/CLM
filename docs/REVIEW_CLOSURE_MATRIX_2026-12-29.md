@@ -33,7 +33,7 @@ Scope: findings from the four review reports dated 2026-12-28/29. This file is a
 
 - SQLite remains the active test engine for this work.
 - Do not create MySQL DDL/migrations or run MySQL tests.
-- Do not merge to main.
+- Merge a review block only after its required SQLite and command-layer checks pass; do not deploy to production as part of review closure.
 - Group fixes into a complete functional block and keep the full regression matrix in this repository.
 - No finding is closed solely because a CI workflow is green or a similarly named test passes.
 
