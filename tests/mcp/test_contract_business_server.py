@@ -177,7 +177,7 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
                     "reason": "Rejected amendment; prepare a corrected successor.",
                 },
             })
-            self.assertFalse(result.isError)
+            self.assertFalse(result.is_error)
         self.assertEqual(
             self.fixture.command_endpoint.handle.call_args.args[0].command_name,
             "agreement.version.withdraw_draft",
