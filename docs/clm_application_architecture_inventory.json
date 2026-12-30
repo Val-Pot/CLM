@@ -254,7 +254,7 @@
     },
     {
       "id": "runtime_composition_contract",
-      "status": "EXPLICIT_NEUTRAL_CONTRACT_CI_TESTED",
+      "status": "EXPLICIT_NEUTRAL_CONTRACT_WITH_DOMAIN_BUNDLE_WIRING_CI_TESTED",
       "evidence": [
         "tools/command_layer/runtime.py",
         "tests/domain_ports_runtime_contract_test.py"
@@ -265,7 +265,7 @@
         "process lifecycle and listener",
         "concrete production persistence adapters"
       ],
-      "note": "Runtime composition is a contract and in-process dispatcher, not a deployed production service."
+      "note": "Runtime composition validates the explicit operation allow-lists and trusted identity resolver, and now carries the same RepositoryBundleFactory through both command and query composition. This remains an in-process contract, not a deployed production service."
     }
   ],
   "required_order": [
