@@ -129,9 +129,21 @@ class LifecycleChecks(unittest.TestCase):
         confirm(c, ref)
         c.founder(api.AGREEMENT_PUBLISH, ref)
         create_task(c, ref)
+        # Optional acceptance does not waive the evidence lifecycle: an
+        # obligation cannot be created before work is logged, verified and
+        # recognized, even though no ACCEPTED record is required.
+        with self.assertRaises(CommandError) as no_log:
+            obligation(c, ref, '1.00')
+        self.assertEqual(no_log.exception.code, 'DOMAIN_INVARIANT')
         log_task(c)
+        with self.assertRaises(CommandError) as not_verified:
+            obligation(c, ref, '1.00')
+        self.assertEqual(not_verified.exception.code, 'DOMAIN_INVARIANT')
         c.founder(api.WORK_VERIFY, dict(agreement_id=c.agreement,
             contribution_input_id=c.inputs[0], comment='Verified'))
+        with self.assertRaises(CommandError) as not_recognized:
+            obligation(c, ref, '1.00')
+        self.assertEqual(not_recognized.exception.code, 'DOMAIN_INVARIANT')
         c.founder(api.WORK_RECOGNIZE, dict(agreement_id=c.agreement,
             sources=[dict(contribution_input_id=c.inputs[0], source_role='DELIVERABLE')]))
         c.founder(api.WORK_ITEM_COMPLETE, dict(agreement_id=c.agreement, work_item_id=c.work_item))
@@ -931,16 +943,17 @@ class LifecycleChecks(unittest.TestCase):
             ('DRAFT', 1),
         )
 
-    def test_c6_work_item_without_accounting_rule_is_rejected(self):
+    def test_c6_incomplete_version_cannot_be_confirmed_or_published_without_rule(self):
         c = self.fixture(Pilot)
         start(c)
         ref = draft(c, c.version, '1200.00')
         terms(c, ref, '1200.00')
-        confirm(c, ref)
-        c.founder(api.AGREEMENT_PUBLISH, ref)
-        with self.assertRaises(CommandError) as caught:
-            create_task(c, ref)
-        self.assertEqual(caught.exception.code, 'DOMAIN_INVARIANT')
+        with self.assertRaises(CommandError) as confirmation:
+            confirm(c, ref)
+        self.assertEqual(confirmation.exception.code, 'DOMAIN_INVARIANT')
+        with self.assertRaises(CommandError) as publication:
+            c.founder(api.AGREEMENT_PUBLISH, ref)
+        self.assertEqual(publication.exception.code, 'DOMAIN_INVARIANT')
         self.assertEqual(c.db.execute('SELECT COUNT(*) FROM work_items').fetchone()[0], 0)
 
     def test_c7_accepted_work_can_be_recognized_after_amendment(self):

@@ -174,6 +174,10 @@ class ConfirmAgreementVersion:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a current draft AgreementVersion can be confirmed")
+        if repositories.agreements.get_repayment_policy(version_id) is None:
+            raise CommandError("DOMAIN_INVARIANT", "AgreementVersion cannot be confirmed before its repayment policy is configured")
+        if not repositories.agreements.list_contribution_rules(version_id):
+            raise CommandError("DOMAIN_INVARIANT", "AgreementVersion cannot be confirmed before at least one ContributionType accounting rule is configured")
         confirmation_hash = _confirmation_parameterized_hash(repositories, version_id, version[2], version[3])
         if confirmation_hash.hex() != expected_snapshot_hash.lower():
             raise CommandError("STATE_CONFLICT", "AgreementVersion conditions changed after they were read; reload the summary and obtain fresh consent")
@@ -243,6 +247,8 @@ class PublishAgreementVersion:
             raise CommandError("FORBIDDEN", "only the Founder party may publish an AgreementVersion")
         if not repositories.agreements.has_repayment_policy(version_id):
             raise CommandError("DOMAIN_INVARIANT", "published contract requires an immutable repayment policy")
+        if not repositories.agreements.list_contribution_rules(version_id):
+            raise CommandError("DOMAIN_INVARIANT", "published contract requires at least one ContributionType accounting rule")
         if version[0] == "ACTIVE":
             prior_version_id = repositories.agreements.get_latest_published_version_id(agreement_id)
             prior_policy = (
