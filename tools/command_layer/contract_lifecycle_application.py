@@ -299,6 +299,46 @@ class PublishAgreementVersion:
         return ContractMutation(AGREEMENT_PUBLISH, "AGREEMENT_VERSION", version_id, agreement_id)
 
 
+class WithdrawAgreementDraftVersion:
+    """Explicitly withdraw an unpublished version without deleting its history."""
+
+    def __init__(self, clock):
+        self.clock = clock
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {
+            "agreement_id", "agreement_version_id", "reason",
+        }:
+            raise CommandError("INVALID_REQUEST", "invalid AgreementVersion withdrawal payload")
+        agreement_id = _id(payload, "agreement_id")
+        version_id = _id(payload, "agreement_version_id")
+        reason = _text(payload["reason"], "reason", 2000)
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may withdraw an AgreementVersion draft")
+        version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
+        if version[1] != "DRAFT":
+            raise CommandError("STATE_CONFLICT", "only an unpublished draft AgreementVersion can be withdrawn")
+        latest = repositories.agreements.get_latest_version_summary(context.project_id, agreement_id)
+        if latest is None or latest[3] != version_id:
+            raise CommandError("STATE_CONFLICT", "only the current latest draft can be withdrawn")
+        if repositories.onboarding.get_case_for_version(
+            context.project_id, agreement_id, version_id, "AWAITING_ACCEPTANCE",
+        ) is not None:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "withdraw the pending onboarding submission before withdrawing its AgreementVersion",
+            )
+        if repositories.agreements.withdraw_draft_version(
+            context.project_id, agreement_id, version_id,
+        ) != 1:
+            raise CommandError("STATE_CONFLICT", "AgreementVersion changed before withdrawal")
+        return ContractMutation(
+            "agreement.version.withdraw_draft", "AGREEMENT_VERSION", version_id, agreement_id,
+        )
+
+
 
 
 class CreateAgreementContributionRule:
@@ -1998,6 +2038,7 @@ def build_contract_lifecycle_application(
     commands = (
         CommandDefinition(AGREEMENT_CONFIRM, AGREEMENT_CONFIRM, _version_lock, ConfirmAgreementVersion(clock, id_factory=id_factory)),
         CommandDefinition(AGREEMENT_PUBLISH, AGREEMENT_PUBLISH, _version_lock, PublishAgreementVersion(id_factory=id_factory, clock=clock)),
+        CommandDefinition("agreement.version.withdraw_draft", AGREEMENT_EDIT_DRAFT, _version_lock, WithdrawAgreementDraftVersion(clock)),
         CommandDefinition(REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _version_lock, ConfigureRepaymentPolicy(clock)),
         CommandDefinition(PROJECT_REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _project_lock, ConfigureProjectRepaymentPolicy(clock)),
         CommandDefinition(AGREEMENT_RULE_CREATE, AGREEMENT_RULE_CREATE, _version_lock, CreateAgreementContributionRule()),
