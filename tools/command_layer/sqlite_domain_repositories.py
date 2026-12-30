@@ -1846,7 +1846,7 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
         )
 
 
-class SQLiteProjectAccessRepository(_WriteBase):
+class SQLiteProjectAccessRepository(_WriteBase, ProjectAccessRepository):
     """SQLite adapter for Project invitation, verified claim and participant-role lifecycle."""
 
     def create_invitation(self, record: Any) -> None:
