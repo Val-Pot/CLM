@@ -7,6 +7,7 @@ is not a production concurrency guarantee and no MySQL behavior is implied.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -33,11 +34,17 @@ from .persistence import UnitOfWork, ReadOnlySession
 from .sqlite_contract_economics import SQLiteContractEconomicsRepository
 from .core import CommandError
 from .sqlite_authorization_repository import SQLiteAuthorizationRepository, SQLiteDelegationRepository
+from .candidate_profile import SQLiteCandidateProfileRepository
+from .candidate_profile_version_repository import SQLiteCandidateProfileVersionRepository
+from .matching_aggregates import SQLiteMatchingAggregateRepository
 
 
 class _WriteBase:
     def __init__(self, uow: UnitOfWork):
-        if not isinstance(uow, UnitOfWork) or not uow.active:
+        # Depend on the UnitOfWork port, not the concrete SQLite wrapper. Test
+        # harnesses and alternate transaction owners may implement the same
+        # active/execute contract while retaining identical transaction scope.
+        if not getattr(uow, "active", False) or not callable(getattr(uow, "execute", None)):
             raise CommandError("STATE_CONFLICT", "active Unit of Work is required")
         self._uow = uow
 
@@ -586,6 +593,128 @@ class SQLiteContributionInputRepository(_WriteBase, ContributionInputRepository)
 
 class SQLiteMatchingSessionRepository(_WriteBase):
     """SQLite persistence for version-pinned Matching Session lifecycle state."""
+
+    def get_project_user_status(self, project_id: bytes, user_id: bytes):
+        return self._one(
+            """SELECT p.status,u.status FROM projects p CROSS JOIN users u
+                WHERE p.project_id=? AND u.user_id=?""",
+            (project_id, user_id),
+        )
+
+    def get_candidate_pin(self, project_id: bytes, candidate_profile_version_id: bytes):
+        return self._one(
+            """SELECT candidate_profile_id,project_participant_id,owner_user_id,status
+                 FROM candidate_profile_versions
+                WHERE project_id=? AND candidate_profile_version_id=?""",
+            (project_id, candidate_profile_version_id),
+        )
+
+    def get_candidate_owner(self, project_id: bytes, candidate_profile_id: bytes,
+                            participant_id: bytes, owner_user_id: bytes):
+        return self._one(
+            """SELECT cp.ownership_status,pp.user_id,pp.status,pp.left_at,u.status
+                 FROM candidate_profiles cp
+                 JOIN project_participants pp
+                   ON pp.project_id=cp.project_id AND pp.project_participant_id=cp.project_participant_id
+                  AND pp.user_id=cp.owner_user_id
+                 JOIN users u ON u.user_id=pp.user_id
+                WHERE cp.project_id=? AND cp.candidate_profile_id=?
+                  AND cp.project_participant_id=? AND cp.owner_user_id=?""",
+            (project_id, candidate_profile_id, participant_id, owner_user_id),
+        )
+
+    def get_declaration_source(self, project_id: bytes, participant_id: bytes,
+                               input_id: bytes, input_value_id: bytes):
+        return self._one(
+            """SELECT v.value,COALESCE(v.unit,v.currency_code)
+                 FROM contribution_input_values v
+                 JOIN contribution_inputs i ON i.contribution_input_id=v.contribution_input_id
+                WHERE i.project_id=? AND i.project_participant_id=?
+                  AND v.contribution_input_id=? AND v.contribution_input_value_id=?""",
+            (project_id, participant_id, input_id, input_value_id),
+        )
+
+    def is_current_candidate_input(self, project_id: bytes, participant_id: bytes,
+                                   input_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM contribution_inputs i
+                JOIN project_participants pp
+                  ON pp.project_id=i.project_id AND pp.project_participant_id=i.project_participant_id
+                JOIN users u ON u.user_id=pp.user_id
+               WHERE i.contribution_input_id=? AND i.project_id=? AND i.project_participant_id=?
+                 AND i.status NOT IN ('CANCELLED','REJECTED','WITHDRAWN','VOID')
+                 AND pp.status='ACTIVE' AND pp.left_at IS NULL AND u.status='ACTIVE'""",
+            (input_id, project_id, participant_id),
+        ) is not None
+
+    def get_measurement_source(self, project_id: bytes, measurement_id: bytes):
+        return self._one(
+            """SELECT m.status,m.project_id,m.contribution_input_id,m.method_version_id,
+                      m.measured_value,m.unit
+                 FROM measurement_records m
+                WHERE m.project_id=? AND m.measurement_record_id=?""",
+            (project_id, measurement_id),
+        )
+
+    def has_supporting_evidence(self, project_id: bytes, input_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM contribution_input_evidence
+                WHERE project_id=? AND contribution_input_id=? LIMIT 1""",
+            (project_id, input_id),
+        ) is not None
+
+    def list_current_verification_results(self, input_id: bytes):
+        return tuple(self._all(
+            """SELECT result FROM verification_records
+                WHERE contribution_input_id=? AND record_status='CURRENT'""",
+            (input_id,),
+        ))
+
+    def begin_session_creation(self) -> None:
+        self._write("SAVEPOINT matching_session_application_create")
+
+    def insert_provisional_session(self, record: Mapping[str, Any]) -> None:
+        try:
+            self._write(
+                """INSERT INTO matching_sessions
+                   (matching_session_id,project_id,requirements_version_id,
+                    candidate_profile_version_id,role_template_version_id,status,
+                    blocked_evidence_properties_json,contractual_decisions_json,
+                    created_by_user_id,created_at,updated_at)
+                   VALUES(?,?,?,?,?,'BLOCKED_EVIDENCE','[]','{}',?,?,?)""",
+                (record["session_id"], record["project_id"], record["requirements_version_id"],
+                 record["candidate_profile_version_id"], record["role_template_version_id"],
+                 record["created_by_user_id"], record["created_at"], record["updated_at"]),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise CommandError(
+                "STATE_CONFLICT",
+                "Matching Session creation conflicted with current version pins or uniqueness",
+            ) from exc
+
+    def set_blocked_evidence(self, project_id: bytes, session_id: bytes,
+                             properties: tuple[str, ...]) -> None:
+        self._write(
+            """UPDATE matching_sessions SET blocked_evidence_properties_json=?
+                WHERE project_id=? AND matching_session_id=? AND status='BLOCKED_EVIDENCE'""",
+            (json.dumps(properties, separators=(",", ":")), project_id, session_id),
+        )
+
+    def activate_provisional_session(self, project_id: bytes, session_id: bytes,
+                                     updated_at: str) -> int:
+        cursor = self._write(
+            """UPDATE matching_sessions
+                  SET status='ACTIVE',blocked_evidence_properties_json='[]',updated_at=?
+                WHERE project_id=? AND matching_session_id=? AND status='BLOCKED_EVIDENCE'""",
+            (updated_at, project_id, session_id),
+        )
+        return cursor.rowcount
+
+    def rollback_session_creation(self) -> None:
+        self._write("ROLLBACK TO SAVEPOINT matching_session_application_create")
+
+    def release_session_creation(self) -> None:
+        self._write("RELEASE SAVEPOINT matching_session_application_create")
 
     def create_session(self, record: Mapping[str, Any]) -> None:
         self._write(
@@ -3916,7 +4045,7 @@ class SQLiteCommandIdempotencyRepository(_WriteBase):
 
 
 class SQLiteWriteRepositoryBundle:
-    def __init__(self, uow: UnitOfWork):
+    def __init__(self, uow: UnitOfWork, *, matching_authorize=None):
         self.unit_of_work = uow
         self.projects = SQLiteProjectRepository(uow)
         self.project_decisions = SQLiteProjectDecisionRepository(uow)
@@ -3925,6 +4054,14 @@ class SQLiteWriteRepositoryBundle:
         self.contribution_inputs = SQLiteContributionInputRepository(uow)
         self.evidence = SQLiteEvidenceRepository(uow)
         self.matching_sessions = SQLiteMatchingSessionRepository(uow)
+        self.candidate_profiles = SQLiteCandidateProfileRepository(uow)
+        authorize = matching_authorize or (lambda **_facts: False)
+        self.candidate_profile_versions = SQLiteCandidateProfileVersionRepository(
+            uow, authorize=authorize,
+        )
+        self.matching_aggregates = SQLiteMatchingAggregateRepository(
+            uow, authorize=authorize,
+        )
         self.measurements = SQLiteMeasurementRepository(uow)
         self.agreements = SQLiteAgreementRepository(uow)
         self.onboarding = SQLiteOnboardingRepository(uow)
@@ -4332,9 +4469,20 @@ class _ReadMeasurementRepository(_ReadBase, MeasurementReadRepository):
 
 
 class SQLiteDomainRepositoryBundleFactory:
-    """Builds only the implemented SQLite domain repositories for each scope."""
+    """Builds transaction-scoped SQLite repositories for the CI reference.
+
+    PPAM write adapters require the canonical ACL callback. Without one, those
+    operations fail closed; the factory never substitutes an allow-all resolver.
+    """
+    def __init__(self, *, matching_authorize=None):
+        if matching_authorize is not None and not callable(matching_authorize):
+            raise CommandError("INVALID_REQUEST", "matching_authorize must be callable")
+        self._matching_authorize = matching_authorize or (lambda **_facts: False)
+
     def for_write(self, unit_of_work: UnitOfWork) -> SQLiteWriteRepositoryBundle:
-        return SQLiteWriteRepositoryBundle(unit_of_work)
+        return SQLiteWriteRepositoryBundle(
+            unit_of_work, matching_authorize=self._matching_authorize,
+        )
 
     def for_read(self, session: ReadOnlySession) -> SQLiteReadRepositoryBundle:
         return SQLiteReadRepositoryBundle(session)

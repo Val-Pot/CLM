@@ -77,6 +77,7 @@ class DomainRepositoryPortTests(unittest.TestCase):
             "project", "project_decisions", "membership", "contribution_input", "evidence", "review",
             "agreement", "onboarding", "measurement", "work", "project_income", "compensation", "labor_compensation", "settlements",
             "contribution", "valuation", "ledger", "audit", "authorization", "delegation", "locks",
+            "candidate_profiles", "candidate_profile_versions", "matching_aggregates", "matching_sessions",
         }
         self.assertEqual(set(PORT_CATALOGUE), expected)
         for name, methods in PORT_CATALOGUE.items():

@@ -195,7 +195,7 @@ jobs:
       - name: Validate persisted RoleTemplate and RequirementVersion lifecycle
         run: PYTHONPATH=. python -m unittest tests.matching_aggregates_persistence_test -v
       - name: Validate persisted Participant Matching Session lifecycle
-        run: PYTHONPATH=. python -m unittest tests.participant_matching_persistence_test -v
+        run: PYTHONPATH=. python -m unittest tests.participant_matching_persistence_test tests.ppam_domain_repository_bundle_contract_test -v
       - name: Validate immutable source-bound CandidateProfileVersion persistence
         run: PYTHONPATH=. python -m unittest tests.candidate_profile_version_persistence_test -v
       - name: Validate global and project PropertyDefinition catalog lifecycle

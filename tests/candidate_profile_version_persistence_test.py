@@ -43,6 +43,9 @@ class Uow:
     def execute(self, sql, parameters=()):
         return self.connection.execute(sql, parameters)
 
+    def executemany(self, sql, parameters):
+        return self.connection.executemany(sql, parameters)
+
 
 class CandidateProfileVersionPersistenceTests(unittest.TestCase):
     def setUp(self):

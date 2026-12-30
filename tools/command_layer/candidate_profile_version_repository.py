@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from decimal import Decimal, InvalidOperation
 
 from .core import ActorContext, CommandError, canonical_uuid_bytes
 from .candidate_profile import (
@@ -21,6 +20,7 @@ from .candidate_profile_version import (
     CandidateProfileValueProvenance,
     CandidateProfileVersion,
     ValueState,
+    source_scalar,
 )
 from .participant_matching import (
     PropertyCardinality,
@@ -33,32 +33,6 @@ def _json_value(value):
     if isinstance(value, tuple):
         return [_json_value(item) for item in value]
     return value
-
-
-def _source_scalar(raw, definition):
-    if definition.value_type == PropertyValueType.INTEGER:
-        try:
-            value = int(raw)
-        except (TypeError, ValueError) as exc:
-            raise CommandError("DOMAIN_INVARIANT", "source value is not a canonical INTEGER") from exc
-        if str(value) != raw:
-            raise CommandError("DOMAIN_INVARIANT", "source INTEGER is not canonical")
-        return value
-    if definition.value_type == PropertyValueType.BOOLEAN:
-        if raw not in ("true", "false", "1", "0"):
-            raise CommandError("DOMAIN_INVARIANT", "source value is not a canonical BOOLEAN")
-        return raw in ("true", "1")
-    if definition.value_type == PropertyValueType.DECIMAL:
-        if not isinstance(raw, str):
-            raise CommandError("DOMAIN_INVARIANT", "source DECIMAL must be text")
-        try:
-            parsed = Decimal(raw)
-        except InvalidOperation as exc:
-            raise CommandError("DOMAIN_INVARIANT", "source DECIMAL is invalid") from exc
-        if not parsed.is_finite() or format(parsed.normalize(), "f") != raw or raw == "-0":
-            raise CommandError("DOMAIN_INVARIANT", "source DECIMAL is not canonical")
-        return raw
-    return raw
 
 
 class SQLiteCandidateProfileVersionRepository:
@@ -228,7 +202,7 @@ class SQLiteCandidateProfileVersionRepository:
             if row is None:
                 raise CommandError("NOT_FOUND", "bound ContributionInputValue was not found")
             unit = row[1] if row[1] is not None else row[2]
-            source_value = _source_scalar(row[0], definition)
+            source_value = source_scalar(row[0], definition)
             if source_value != binding.source_value or unit != binding.unit_code:
                 raise CommandError("DOMAIN_INVARIANT", "declaration binding does not match its persisted source value")
             if binding.source_status is not None:
@@ -246,7 +220,7 @@ class SQLiteCandidateProfileVersionRepository:
             raise CommandError("FORBIDDEN", "measurement binding must reference the exact current measurement and method")
         if row[4] != project_id or row[5] != binding.contribution_input_id:
             raise CommandError("FORBIDDEN", "measurement does not belong to the bound ContributionInput")
-        source_value = _source_scalar(row[0], definition)
+        source_value = source_scalar(row[0], definition)
         if source_value != binding.source_value or row[1] != binding.unit_code or binding.source_status != "CURRENT":
             raise CommandError("DOMAIN_INVARIANT", "measurement binding differs from the persisted current measurement")
 
@@ -378,7 +352,7 @@ class SQLiteCandidateProfileVersionRepository:
                 role = CandidateProfileSourceRole(row[4])
                 raw = row[9] if role == CandidateProfileSourceRole.DECLARATION else row[12]
                 unit = (row[10] if row[10] is not None else row[11]) if role == CandidateProfileSourceRole.DECLARATION else row[13]
-                source_value = None if role == CandidateProfileSourceRole.SUPPORTING_RECORD else _source_scalar(raw, definition)
+                source_value = None if role == CandidateProfileSourceRole.SUPPORTING_RECORD else source_scalar(raw, definition)
                 binding = CandidateProfileSourceBinding(
                     binding_id=row[0], project_id=row[1], project_participant_id=row[2],
                     property_definition_version_id=row[3], source_role=role,
@@ -498,7 +472,7 @@ class SQLiteCandidateProfileVersionRepository:
                 role = CandidateProfileSourceRole(b[4])
                 raw = b[9] if role == CandidateProfileSourceRole.DECLARATION else b[12]
                 unit = (b[10] if b[10] is not None else b[11]) if role == CandidateProfileSourceRole.DECLARATION else b[13]
-                source_value = None if role == CandidateProfileSourceRole.SUPPORTING_RECORD else _source_scalar(raw, definition)
+                source_value = None if role == CandidateProfileSourceRole.SUPPORTING_RECORD else source_scalar(raw, definition)
                 bindings.append(CandidateProfileSourceBinding(
                     binding_id=b[0], project_id=b[1], project_participant_id=b[2],
                     property_definition_version_id=b[3], source_role=role,
