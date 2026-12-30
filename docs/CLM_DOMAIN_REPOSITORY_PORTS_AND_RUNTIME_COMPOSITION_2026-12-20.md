@@ -307,3 +307,28 @@ Regression coverage verifies:
 - existing empty allow-list and identity/operation matching behavior remains unchanged.
 
 This closes the missing dependency-wiring seam between the domain repository ports and the runtime composition contract. It does not claim that a production persistence adapter, production identity verifier, listener, secrets/configuration provider or deployment lifecycle exists. SQLite remains a CI adapter only; production allow-lists remain empty; no MySQL work is included.
+
+
+## 25. PPAM/Matching repository-port migration — 2026-12-30
+
+The PPAM/Matching vertical now participates in the shared transaction-scoped domain repository bundle.
+
+The port catalogue and write bundle include:
+- `CandidateProfileRepository` for profile creation, ownership lookup and ownership confirmation;
+- `CandidateProfileVersionRepository` for draft creation, property/source binding, publication and immutable published snapshots;
+- `MatchingAggregateRepository` for RoleTemplate and ProjectRequirementSet version lifecycle;
+- `MatchingSessionRepository` for current project/user/owner facts, source provenance rechecks, provisional insertion, evidence-block state, activation and savepoint rollback.
+
+The SQLite CI bundle constructs these adapters over the exact same UnitOfWork. The matching ACL callback is injected at factory construction. If no callback is supplied, CandidateProfileVersion and Matching aggregate mutations fail closed; the bundle never installs an allow-all policy. Existing matching-session read projections remain on a separate read-only session and expose no write methods.
+
+`MatchingSessionApplicationService` now accepts the repository bundle and performs its application orchestration through the domain ports. SQL and savepoint statements for session creation and source-fact revalidation are confined to the SQLite adapter. The canonical source-scalar decoder now lives in the persistence-agnostic CandidateProfileVersion domain module rather than in the SQLite repository.
+
+Regression coverage verifies:
+- structural conformance of all PPAM write ports and the complete write bundle;
+- all PPAM write repositories share the same UnitOfWork;
+- matching ACL composition fails closed without an injected resolver;
+- the application service accepts an injected repository bundle;
+- no SQL or database-driver calls remain in the Matching Session application module;
+- read-side Matching Session projections expose no mutation methods.
+
+This closes the PPAM/Matching repository-port migration for the reviewed CandidateProfile, CandidateProfileVersion, RoleTemplate, RequirementVersion and Matching Session creation paths. It does not claim that every PPAM operation or every remaining CLM vertical has been migrated, nor that production persistence or production ACL adapters exist. SQLite remains a CI reference only; no MySQL, production transport or deployment work is included.
