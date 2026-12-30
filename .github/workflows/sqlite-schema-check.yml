@@ -60,6 +60,7 @@ on:
       - 'tests/evidence_attach_own_contract_test.py'
       - 'tests/sqlite_review_closure_smoke.py'
       - 'tests/sqlite_review_closure_relational_smoke.py'
+      - 'tests/sqlite_money_trigger_migration_test.py'
       - 'tests/governance_policy_command_smoke.py'
       - 'tests/governance_decision_command_smoke.py'
       - 'tests/sqlite_physical_spec_parity.py'
@@ -82,6 +83,7 @@ on:
     paths:
       - 'tests/sqlite_core_integrity_audit.py'
       - 'tests/sqlite_review_closure_relational_smoke.py'
+      - 'tests/sqlite_money_trigger_migration_test.py'
       - 'tests/sqlite_review_closure_relational_smoke.py'
       - 'docs/SQLITE_CORE_INTEGRITY_AUDIT.md'
       - 'db/sqlite/schema.sql'
