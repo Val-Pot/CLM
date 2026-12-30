@@ -235,6 +235,32 @@ class LifecycleChecks(unittest.TestCase):
         ).fetchone()
         self.assertEqual(row, (1, 'DELIVERABLE', 'QUANTITY'))
 
+    def test_c6_multiple_shared_result_rules_allow_work_item_creation(self):
+        c = self.fixture(Pilot)
+        start(c)
+        ref = draft(c, c.version, '1200.00')
+        c.db.execute(
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('DELIVERABLE','QUANTITY',0,'Deliverable unit')"
+        )
+        other_type = uid(44)
+        c.db.execute(
+            "INSERT INTO contribution_types(contribution_type_id,code,name,status) VALUES(?,?,?,'ACTIVE')",
+            (other_type, 'OTHER_WORK', 'Other work'),
+        )
+        c.db.commit()
+        rule(c, ref, 42, shared_allocation=True)
+        rule(c, ref, 43, contribution_type_id=other_type, shared_allocation=True)
+        terms(c, ref, '1200.00')
+        c.founder(api.PROJECT_REPAYMENT_POLICY_CONFIGURE, dict(currency='TST', allocation_rate='0.50'))
+        confirm(c, ref)
+        c.founder(api.AGREEMENT_PUBLISH, ref)
+        create_task(c, ref)
+        row = c.db.execute(
+            'SELECT status FROM work_items WHERE work_item_id=?',
+            (c.work_item,),
+        ).fetchone()
+        self.assertEqual(row, ('OPEN',))
+
     def test_c6b_shared_result_allocation_runs_through_recognition_and_obligation(self):
         c = self.fixture(Pilot)
         start(c)
