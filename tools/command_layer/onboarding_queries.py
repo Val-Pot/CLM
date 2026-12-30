@@ -19,6 +19,7 @@ from .query import (
     ReadModel,
 )
 from .role_permissions import ApprovedRolePermissionResolver, RoleAssignment
+from .sqlite_domain_repositories import SQLiteReadRepositoryBundle
 
 
 def _utc_now() -> str:
@@ -66,6 +67,11 @@ def _validate_filters(filters: Mapping[str, object], allowed: set[str]) -> None:
         raise CommandError("INVALID_REQUEST", "query contains unsupported filters")
 
 
+class _SQLiteReadBundleFactory:
+    def for_read(self, session):
+        return SQLiteReadRepositoryBundle(session)
+
+
 class SQLiteProjectOnboardingQueries:
     """Build a frozen QueryEndpoint for invitation and participant read models."""
 
@@ -92,76 +98,35 @@ class SQLiteProjectOnboardingQueries:
     def _access_facts(self, actor: ActorContext, project_id: bytes) -> QueryAccessFacts:
         now = _now(self._clock)
         with self._sessions.open() as session:
-            rows = session.fetch_all(
-                """SELECT u.status,pp.project_participant_id,pp.user_id,pp.project_id,
-                          p.workspace_id,pp.status,pp.left_at
-                     FROM project_participants pp
-                     JOIN users u ON u.user_id=pp.user_id
-                     JOIN projects p ON p.project_id=pp.project_id
-                    WHERE pp.project_id=? AND pp.user_id=?""",
-                (project_id, actor.actor_user_id),
-            )
+            repo = SQLiteReadRepositoryBundle(session).onboarding
+            rows = repo.get_access_membership(project_id, actor.actor_user_id)
             if len(rows) != 1:
-                return QueryAccessFacts(
-                    user_active=False, participant_active=False,
-                    participant_user_id=actor.actor_user_id,
-                    participant_project_id=project_id, query_allowed=False,
-                )
+                return QueryAccessFacts(False, False, actor.actor_user_id, project_id, False)
             user_status, participant_id, user_id, participant_project_id, workspace_id, participant_status, left_at = rows[0]
             participant_active = participant_status == "ACTIVE" and left_at is None
-            project_roles = session.fetch_all(
-                """SELECT pr.code,pra.valid_from,pra.valid_to
-                     FROM project_role_assignments pra
-                     JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
-                    WHERE pra.project_participant_id=?""",
-                (participant_id,),
-            )
             assignments = [
                 RoleAssignment(code, "PROJECT", project_id, valid_from, valid_to)
-                for code, valid_from, valid_to in project_roles
+                for code, valid_from, valid_to in repo.list_project_role_assignments(participant_id)
             ]
-            workspace_members = session.fetch_all(
-                """SELECT workspace_member_id FROM workspace_members
-                    WHERE workspace_id=? AND user_id=?
-                      AND status='ACTIVE' AND left_at IS NULL""",
-                (workspace_id, actor.actor_user_id),
-            )
+            workspace_members = repo.list_workspace_members(workspace_id, actor.actor_user_id)
             workspace_member_active = len(workspace_members) == 1
-            if len(workspace_members) > 1:
-                workspace_member_active = False
             if workspace_member_active:
-                workspace_roles = session.fetch_all(
-                    """SELECT wr.code,wra.valid_from,wra.valid_to
-                         FROM workspace_role_assignments wra
-                         JOIN workspace_roles wr ON wr.workspace_role_id=wra.workspace_role_id
-                        WHERE wra.workspace_member_id=?""",
-                    (workspace_members[0][0],),
-                )
                 assignments.extend(
                     RoleAssignment(code, "WORKSPACE", workspace_id, valid_from, valid_to)
-                    for code, valid_from, valid_to in workspace_roles
+                    for code, valid_from, valid_to in repo.list_workspace_role_assignments(workspace_members[0][0])
                 )
             resolved = None
             if user_status == "ACTIVE" and participant_active:
                 resolved = self._acl.resolve(
-                    actor=actor,
-                    project_id=project_id,
-                    workspace_id=workspace_id,
-                    participant_id=participant_id,
-                    participant_user_id=user_id,
-                    participant_project_id=participant_project_id,
-                    user_active=True,
-                    participant_active=True,
-                    workspace_member_active=workspace_member_active,
-                    permission_code="project.view",
-                    assignments=assignments,
-                    now=now,
+                    actor=actor, project_id=project_id, workspace_id=workspace_id,
+                    participant_id=participant_id, participant_user_id=user_id,
+                    participant_project_id=participant_project_id, user_active=True,
+                    participant_active=True, workspace_member_active=workspace_member_active,
+                    permission_code="project.view", assignments=assignments, now=now,
                 )
             return QueryAccessFacts(
-                user_active=(user_status == "ACTIVE"),
-                participant_active=participant_active,
-                participant_user_id=user_id,
-                participant_project_id=participant_project_id,
+                user_active=(user_status == "ACTIVE"), participant_active=participant_active,
+                participant_user_id=user_id, participant_project_id=participant_project_id,
                 query_allowed=resolved is not None,
             )
 
@@ -171,23 +136,12 @@ class SQLiteProjectOnboardingQueries:
             return base
         now = _now(self._clock)
         with self._sessions.open() as session:
-            rows = session.fetch_all(
-                """SELECT pr.code
-                     FROM project_participants pp
-                     JOIN project_role_assignments pra
-                       ON pra.project_participant_id=pp.project_participant_id
-                     JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
-                    WHERE pp.project_id=? AND pp.user_id=? AND pp.status='ACTIVE'
-                      AND pp.left_at IS NULL AND pra.valid_from<=?
-                      AND (pra.valid_to IS NULL OR pra.valid_to>?)""",
-                (project_id, actor.actor_user_id, now, now),
+            rows = SQLiteReadRepositoryBundle(session).onboarding.list_active_project_role_codes(
+                project_id, actor.actor_user_id, now,
             )
         return QueryAccessFacts(
-            user_active=base.user_active,
-            participant_active=base.participant_active,
-            participant_user_id=base.participant_user_id,
-            participant_project_id=base.participant_project_id,
-            query_allowed=any(row[0] == 'FOUNDER' for row in rows),
+            base.user_active, base.participant_active, base.participant_user_id,
+            base.participant_project_id, any(row[0] == "FOUNDER" for row in rows),
         )
 
     @staticmethod
@@ -213,16 +167,7 @@ class SQLiteProjectOnboardingQueries:
         if status is not None and (not isinstance(status, str) or status not in {"PENDING", "CLAIMED", "REVOKED"}):
             raise CommandError("INVALID_REQUEST", "invitation status is invalid")
         limit, offset = _page(filters)
-        sql = """SELECT invitation_id,target_role_code,invitation_type,status,expires_at,created_at,
-                        created_by_user_id,claimed_at,claimed_by_user_id,revoked_at,revoked_by_user_id
-                   FROM project_invitations WHERE project_id=?"""
-        params: list[object] = [project_id]
-        if status is not None:
-            sql += " AND status=?"
-            params.append(status)
-        sql += " ORDER BY created_at DESC,invitation_id DESC LIMIT ? OFFSET ?"
-        params.extend([limit + 1, offset])
-        rows = repo.fetch_all(sql, tuple(params))
+        rows = repo.onboarding.list_invitations(project_id, status, limit, offset)
         now = _now(self._clock)
         items = [self._invitation_row(row, now) for row in rows[:limit]]
         return ReadModel({"items": items, "limit": limit, "offset": offset,
@@ -231,13 +176,7 @@ class SQLiteProjectOnboardingQueries:
     def _get_invitation(self, repo, actor, project_id, filters):
         _validate_filters(filters, {"invitation_id"})
         invitation_id = _uuid7_filter(filters.get("invitation_id"), "invitation_id")
-        row = repo.fetch_one(
-            """SELECT invitation_id,target_role_code,invitation_type,status,expires_at,created_at,
-                      created_by_user_id,claimed_at,claimed_by_user_id,revoked_at,revoked_by_user_id
-                 FROM project_invitations
-                WHERE project_id=? AND invitation_id=?""",
-            (project_id, invitation_id),
-        )
+        row = repo.onboarding.get_invitation(project_id, invitation_id)
         if row is None:
             raise CommandError("NOT_FOUND", "Project invitation was not found")
         return ReadModel({"invitation": self._invitation_row(row, _now(self._clock))})
@@ -248,14 +187,7 @@ class SQLiteProjectOnboardingQueries:
         if not isinstance(status, str) or status not in {'PENDING', 'APPROVED', 'REJECTED', 'ALL'}:
             raise CommandError('INVALID_REQUEST', 'join request status is invalid')
         limit, offset = _page(filters)
-        rows = repo.fetch_all(
-            """SELECT join_request_id,invitation_id,user_id,target_role_code,status,
-                      requested_at,reviewed_at,reviewed_by_user_id,decision_reason
-                 FROM project_join_requests WHERE project_id=?
-                   AND (?='ALL' OR status=?)
-                 ORDER BY requested_at DESC,join_request_id DESC LIMIT ? OFFSET ?""",
-            (project_id,status,status,limit+1,offset),
-        )
+        rows = repo.onboarding.list_join_requests(project_id, status, limit, offset)
         items = [{
             'join_request_id': bytes(r[0]), 'invitation_id': bytes(r[1]),
             'user_id': bytes(r[2]), 'target_role_code': r[3], 'status': r[4],
@@ -279,32 +211,7 @@ class SQLiteProjectOnboardingQueries:
             raise CommandError("INVALID_REQUEST", "role_code is invalid")
         limit, offset = _page(filters)
         now = _now(self._clock)
-        sql = """SELECT pp.project_participant_id,pp.user_id,pp.status,pp.joined_at,pp.left_at,
-                        GROUP_CONCAT(DISTINCT pr.code)
-                   FROM project_participants pp
-                   LEFT JOIN project_role_assignments pra
-                     ON pra.project_participant_id=pp.project_participant_id
-                    AND pra.valid_from<=? AND (pra.valid_to IS NULL OR pra.valid_to>?)
-                   LEFT JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
-                  WHERE pp.project_id=?"""
-        params: list[object] = [now, now, project_id]
-        if status != "ALL":
-            sql += " AND pp.status=?"
-            params.append(status)
-        if role_code is not None:
-            sql += """ AND EXISTS (
-                SELECT 1 FROM project_role_assignments r2
-                JOIN project_roles p2 ON p2.project_role_id=r2.project_role_id
-                WHERE r2.project_participant_id=pp.project_participant_id
-                  AND p2.code=? COLLATE BINARY AND r2.valid_from<=?
-                  AND (r2.valid_to IS NULL OR r2.valid_to>?)
-            )"""
-            params.extend([role_code, now, now])
-        sql += """ GROUP BY pp.project_participant_id,pp.user_id,pp.status,pp.joined_at,pp.left_at
-                   ORDER BY pp.joined_at DESC,pp.project_participant_id DESC
-                   LIMIT ? OFFSET ?"""
-        params.extend([limit + 1, offset])
-        rows = repo.fetch_all(sql, tuple(params))
+        rows = repo.onboarding.list_participants(project_id, status, role_code, now, limit, offset)
         items = [
             {
                 "project_participant_id": bytes(row[0]),
@@ -329,16 +236,7 @@ class SQLiteProjectOnboardingQueries:
         if status is not None and status not in {"OPEN", "LINKED", "WITHDRAWN", "REJECTED"}:
             raise CommandError("INVALID_REQUEST", "candidate status is invalid")
         limit, offset = _page(filters)
-        sql = """SELECT candidate_id,display_label,contact_reference,status,
-                        linked_user_id,created_by_user_id,created_at,linked_at
-                   FROM project_candidates WHERE project_id=?"""
-        params = [project_id]
-        if status is not None:
-            sql += " AND status=?"
-            params.append(status)
-        sql += " ORDER BY created_at DESC,candidate_id DESC LIMIT ? OFFSET ?"
-        params.extend([limit + 1, offset])
-        rows = repo.fetch_all(sql, tuple(params))
+        rows = repo.onboarding.list_candidates(project_id, status, limit, offset)
         items = [{
             "candidate_id": self._hex(r[0]), "display_label": r[1],
             "contact_reference": r[2], "status": r[3],
@@ -360,23 +258,7 @@ class SQLiteProjectOnboardingQueries:
         candidate_id = filters.get("candidate_id")
         candidate_bytes = _uuid7_filter(candidate_id, "candidate_id") if candidate_id is not None else None
         limit, offset = _page(filters)
-        sql = """SELECT c.onboarding_case_id,c.candidate_id,pc.display_label,
-                        c.agreement_id,c.current_version_id,c.status,c.expires_at,
-                        c.initiated_by_user_id,c.created_at,c.updated_at,c.terminal_reason
-                   FROM onboarding_cases c
-                   JOIN project_candidates pc
-                     ON pc.project_id=c.project_id AND pc.candidate_id=c.candidate_id
-                  WHERE c.project_id=?"""
-        params = [project_id]
-        if status is not None:
-            sql += " AND c.status=?"
-            params.append(status)
-        if candidate_bytes is not None:
-            sql += " AND c.candidate_id=?"
-            params.append(candidate_bytes)
-        sql += " ORDER BY c.updated_at DESC,c.onboarding_case_id DESC LIMIT ? OFFSET ?"
-        params.extend([limit + 1, offset])
-        rows = repo.fetch_all(sql, tuple(params))
+        rows = repo.onboarding.list_cases(project_id, status, candidate_bytes, limit, offset)
         items = [{
             "onboarding_case_id": self._hex(r[0]), "candidate_id": self._hex(r[1]),
             "candidate_label": r[2], "agreement_id": self._hex(r[3]),
@@ -390,25 +272,10 @@ class SQLiteProjectOnboardingQueries:
     def _get_case(self, repo, actor, project_id, filters):
         _validate_filters(filters, {"onboarding_case_id"})
         case_id = _uuid7_filter(filters.get("onboarding_case_id"), "onboarding_case_id")
-        row = repo.fetch_one(
-            """SELECT c.onboarding_case_id,c.candidate_id,pc.display_label,
-                      c.agreement_id,c.current_version_id,c.status,c.expires_at,
-                      c.initiated_by_user_id,c.created_at,c.updated_at,c.terminal_reason
-                 FROM onboarding_cases c
-                 JOIN project_candidates pc
-                   ON pc.project_id=c.project_id AND pc.candidate_id=c.candidate_id
-                WHERE c.project_id=? AND c.onboarding_case_id=?""",
-            (project_id, case_id),
-        )
+        row = repo.onboarding.get_case(project_id, case_id)
         if row is None:
             raise CommandError("NOT_FOUND", "Onboarding case was not found")
-        events = repo.fetch_all(
-            """SELECT event_type,from_status,to_status,actor_user_id,occurred_at,reason
-                 FROM onboarding_case_events
-                WHERE project_id=? AND onboarding_case_id=?
-                ORDER BY occurred_at,onboarding_case_event_id""",
-            (project_id, case_id),
-        )
+        events = repo.onboarding.list_case_events(project_id, case_id)
         return ReadModel({"case": {
             "onboarding_case_id": self._hex(row[0]), "candidate_id": self._hex(row[1]),
             "candidate_label": row[2], "agreement_id": self._hex(row[3]),
@@ -427,21 +294,7 @@ class SQLiteProjectOnboardingQueries:
         if status is not None and status not in {"DRAFT", "ACTIVE", "TERMINATED", "CLOSED"}:
             raise CommandError("INVALID_REQUEST", "agreement status is invalid")
         limit, offset = _page(filters)
-        sql = """SELECT a.agreement_id,a.agreement_type,a.status,a.created_at,
-                        (SELECT av.agreement_version_id FROM agreement_versions av
-                          WHERE av.agreement_id=a.agreement_id
-                          ORDER BY av.version_no DESC LIMIT 1),
-                        (SELECT av.version_no FROM agreement_versions av
-                          WHERE av.agreement_id=a.agreement_id
-                          ORDER BY av.version_no DESC LIMIT 1)
-                   FROM agreements a WHERE a.project_id=?"""
-        params = [project_id]
-        if status is not None:
-            sql += " AND a.status=?"
-            params.append(status)
-        sql += " ORDER BY a.created_at DESC,a.agreement_id DESC LIMIT ? OFFSET ?"
-        params.extend([limit + 1, offset])
-        rows = repo.fetch_all(sql, tuple(params))
+        rows = repo.onboarding.list_agreements(project_id, status, limit, offset)
         items = [{
             "agreement_id": self._hex(r[0]), "agreement_type": r[1],
             "status": r[2], "created_at": r[3],
@@ -453,42 +306,14 @@ class SQLiteProjectOnboardingQueries:
     def _get_agreement(self, repo, actor, project_id, filters):
         _validate_filters(filters, {"agreement_id"})
         agreement_id = _uuid7_filter(filters.get("agreement_id"), "agreement_id")
-        agreement = repo.fetch_one(
-            """SELECT agreement_id,agreement_type,status,created_at,created_by_user_id
-                 FROM agreements WHERE project_id=? AND agreement_id=?""",
-            (project_id, agreement_id),
-        )
+        agreement = repo.onboarding.get_agreement(project_id, agreement_id)
         if agreement is None:
             raise CommandError("NOT_FOUND", "Agreement was not found")
-        parties = repo.fetch_all(
-            """SELECT ap.agreement_party_id,ap.project_participant_id,ap.party_role,
-                      pp.user_id
-                 FROM agreement_parties ap
-                 JOIN project_participants pp
-                   ON pp.project_id=ap.project_id
-                  AND pp.project_participant_id=ap.project_participant_id
-                WHERE ap.project_id=? AND ap.agreement_id=?
-                ORDER BY ap.party_role,ap.agreement_party_id""",
-            (project_id, agreement_id),
-        )
-        versions = repo.fetch_all(
-            """SELECT agreement_version_id,version_no,status,valid_from,valid_to,
-                      raw_agreed_text,parameterized_agreed_text,created_at,created_by_user_id
-                 FROM agreement_versions WHERE agreement_id=?
-                ORDER BY version_no""",
-            (agreement_id,),
-        )
+        parties = repo.onboarding.list_agreement_parties(project_id, agreement_id)
+        versions = repo.onboarding.list_agreement_versions(agreement_id)
         version_items = []
         for v in versions:
-            confirmations = repo.fetch_all(
-                """SELECT c.agreement_party_id,c.party_role,c.confirmed_by_user_id,c.confirmed_at,
-                          ap.agreement_id,ap.party_role
-                     FROM agreement_version_confirmations c
-                     LEFT JOIN agreement_parties ap
-                       ON ap.agreement_party_id=c.agreement_party_id
-                    WHERE c.agreement_version_id=? ORDER BY c.party_role,c.agreement_party_id""",
-                (v[0],),
-            )
+            confirmations = repo.onboarding.list_version_confirmations(v[0])
             for confirmation in confirmations:
                 if confirmation[4] != agreement_id or confirmation[1] != confirmation[5]:
                     raise CommandError(
@@ -505,13 +330,7 @@ class SQLiteProjectOnboardingQueries:
                     "confirmed_by_user_id": self._hex(c[2]), "confirmed_at": c[3],
                 } for c in confirmations),
             })
-        handoffs = repo.fetch_all(
-            """SELECT execution_handoff_id,agreement_version_id,status,created_at,created_by_user_id
-                 FROM execution_handoffs
-                WHERE project_id=? AND agreement_id=?
-                ORDER BY created_at,execution_handoff_id""",
-            (project_id, agreement_id),
-        )
+        handoffs = repo.onboarding.list_execution_handoffs(project_id, agreement_id)
         return ReadModel({"agreement": {
             "agreement_id": self._hex(agreement[0]), "agreement_type": agreement[1],
             "status": agreement[2], "created_at": agreement[3],
@@ -549,4 +368,4 @@ class SQLiteProjectOnboardingQueries:
                 handler=handler,
             ))
         registry.freeze()
-        return QueryEndpoint(QueryDispatcher(registry, self._sessions))
+        return QueryEndpoint(QueryDispatcher(registry, self._sessions, repository_bundle_factory=_SQLiteReadBundleFactory()))
