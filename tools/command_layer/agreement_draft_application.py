@@ -24,6 +24,7 @@ class AgreementMutation:
     object_type: str
     object_id: bytes
     agreement_id: bytes
+    context_reference: str | None = None
 
 
 def _id(value, field):
@@ -233,6 +234,7 @@ def _write_audit(context, result, *, repository_bundle_factory, audit_event_id_f
         "object_type": result.object_type, "object_id": result.object_id,
         "occurred_at": clock(), "result": "SUCCESS",
         "delegation_id": context.delegation_id,
+        "context_reference": result.context_reference,
     })
 
 def _agreement_lock(payload, actor, project_id):
