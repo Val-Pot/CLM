@@ -220,7 +220,7 @@ class SQLiteCandidateProfileVersionRepository:
             raise CommandError("FORBIDDEN", "measurement binding must reference the exact current measurement and method")
         if row[4] != project_id or row[5] != binding.contribution_input_id:
             raise CommandError("FORBIDDEN", "measurement does not belong to the bound ContributionInput")
-        source_value = _source_scalar(row[0], definition)
+        source_value = source_scalar(row[0], definition)
         if source_value != binding.source_value or row[1] != binding.unit_code or binding.source_status != "CURRENT":
             raise CommandError("DOMAIN_INVARIANT", "measurement binding differs from the persisted current measurement")
 
@@ -352,7 +352,7 @@ class SQLiteCandidateProfileVersionRepository:
                 role = CandidateProfileSourceRole(row[4])
                 raw = row[9] if role == CandidateProfileSourceRole.DECLARATION else row[12]
                 unit = (row[10] if row[10] is not None else row[11]) if role == CandidateProfileSourceRole.DECLARATION else row[13]
-                source_value = None if role == CandidateProfileSourceRole.SUPPORTING_RECORD else _source_scalar(raw, definition)
+                source_value = None if role == CandidateProfileSourceRole.SUPPORTING_RECORD else source_scalar(raw, definition)
                 binding = CandidateProfileSourceBinding(
                     binding_id=row[0], project_id=row[1], project_participant_id=row[2],
                     property_definition_version_id=row[3], source_role=role,
@@ -472,7 +472,7 @@ class SQLiteCandidateProfileVersionRepository:
                 role = CandidateProfileSourceRole(b[4])
                 raw = b[9] if role == CandidateProfileSourceRole.DECLARATION else b[12]
                 unit = (b[10] if b[10] is not None else b[11]) if role == CandidateProfileSourceRole.DECLARATION else b[13]
-                source_value = None if role == CandidateProfileSourceRole.SUPPORTING_RECORD else _source_scalar(raw, definition)
+                source_value = None if role == CandidateProfileSourceRole.SUPPORTING_RECORD else source_scalar(raw, definition)
                 bindings.append(CandidateProfileSourceBinding(
                     binding_id=b[0], project_id=b[1], project_participant_id=b[2],
                     property_definition_version_id=b[3], source_role=role,
