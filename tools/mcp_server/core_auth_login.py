@@ -10,14 +10,21 @@ from __future__ import annotations
 import json
 import os
 import time
+import http.cookiejar
+import threading
 from typing import Mapping
 from urllib.parse import urlencode, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPCookieProcessor, HTTPRedirectHandler
 
 import jwt
 
 from .auth import VerifiedExternalIdentity, VerifiedPrincipal
 from .core_auth import CoreAuthUnavailable, MockCoreAuthAdapter
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise CoreAuthUnavailable("Core Auth redirect is not permitted")
 
 
 class CoreHTTPFormTransport:
@@ -31,6 +38,10 @@ class CoreHTTPFormTransport:
             raise ValueError("Core Auth timeout must be between 1 and 30 seconds")
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
+        # Core's legacy PHP auth flow may bind the challenge/token exchange to
+        # a session cookie. Keep one isolated cookie jar per calling thread so
+        # concurrent agents never share Core sessions.
+        self._local = threading.local()
 
     def post_form(self, endpoint: str, data: Mapping[str, str]) -> Mapping[str, object]:
         if endpoint not in {"/auth", "/token", "/user/authorized", "/logout"}:
@@ -44,7 +55,12 @@ class CoreHTTPFormTransport:
             method="POST",
         )
         try:
-            with urlopen(request, timeout=self.timeout_seconds) as response:
+            opener = getattr(self._local, "opener", None)
+            if opener is None:
+                jar = http.cookiejar.CookieJar()
+                opener = build_opener(HTTPCookieProcessor(jar), _NoRedirect())
+                self._local.opener = opener
+            with opener.open(request, timeout=self.timeout_seconds) as response:
                 if response.status != 200:
                     raise CoreAuthUnavailable("Core Auth service rejected the exchange")
                 raw = response.read(65537)
