@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from .core import ActorContext, CommandError, canonical_uuid_bytes
 from .domain_ports import MatchingSessionRepository, MatchingAggregateRepository, CandidateProfileVersionRepository
+from .candidate_profile_version import source_scalar
 from .participant_matching import (
     PropertyMatchStatus,
     SessionStatus,
@@ -68,10 +69,9 @@ class MatchingSessionApplicationService:
                     profile_version.project_id, profile_version.project_participant_id,
                     binding.contribution_input_id, binding.contribution_input_value_id,
                 )
-                from .candidate_profile_version_repository import _source_scalar
                 if source is None or source[1] != property_snapshot.definition.unit_code:
                     raise CommandError("STATE_CONFLICT", "a pinned ContributionInputValue or its unit is no longer current")
-                source_value = _source_scalar(source[0], property_snapshot.definition)
+                source_value = source_scalar(source[0], property_snapshot.definition)
                 if source_value != binding.source_value:
                     raise CommandError("STATE_CONFLICT", "a pinned ContributionInputValue changed after profile publication")
                 source_values.append(source_value)
@@ -89,7 +89,6 @@ class MatchingSessionApplicationService:
             row = self._repositories.matching_sessions.get_measurement_source(
                 profile_version.project_id, measurement_id,
             )
-            from .candidate_profile_version_repository import _source_scalar
             if row is None:
                 raise CommandError("STATE_CONFLICT", "a pinned MeasurementRecord is no longer current")
             measured_value = _source_scalar(row[4], property_snapshot.definition)
