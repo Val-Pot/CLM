@@ -1,13 +1,10 @@
 """Application boundary for creating version-pinned Participant Matching Sessions."""
 from __future__ import annotations
 
-import json
-import sqlite3
 from dataclasses import replace
 
 from .core import ActorContext, CommandError, canonical_uuid_bytes
-from .candidate_profile_version_repository import SQLiteCandidateProfileVersionRepository
-from .matching_aggregates import SQLiteMatchingAggregateRepository
+from .domain_ports import MatchingSessionRepository, MatchingAggregateRepository, CandidateProfileVersionRepository
 from .participant_matching import (
     PropertyMatchStatus,
     SessionStatus,
@@ -27,7 +24,7 @@ def _definition_signature(definition):
     )
 
 
-class SQLiteMatchingSessionApplicationService:
+class MatchingSessionApplicationService:
     """Create a session only from current authority and exact published snapshots.
 
     The session row is inserted inside a savepoint before candidate selection and
@@ -36,19 +33,25 @@ class SQLiteMatchingSessionApplicationService:
     rolls the provisional row and its CREATED event back before the caller can commit.
     """
 
-    def __init__(self, unit_of_work, *, authorize):
-        if not getattr(unit_of_work, "active", False) or not callable(getattr(unit_of_work, "execute", None)):
-            raise CommandError("STATE_CONFLICT", "active Unit of Work is required")
+    def __init__(self, unit_of_work=None, *, authorize=None, repository_bundle=None):
         if not callable(authorize):
             raise CommandError("FORBIDDEN", "canonical Matching Session authorization resolver is required")
-        self._uow = unit_of_work
+        if repository_bundle is None:
+            if not getattr(unit_of_work, "active", False):
+                raise CommandError("STATE_CONFLICT", "active Unit of Work is required")
+            from .sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
+            repository_bundle = SQLiteDomainRepositoryBundleFactory(
+                matching_authorize=authorize,
+            ).for_write(unit_of_work)
+        for name, port in (
+            ("matching_sessions", MatchingSessionRepository),
+            ("matching_aggregates", MatchingAggregateRepository),
+            ("candidate_profile_versions", CandidateProfileVersionRepository),
+        ):
+            if not isinstance(getattr(repository_bundle, name, None), port):
+                raise CommandError("INVALID_REQUEST", f"repository bundle is missing the {name} port")
+        self._repositories = repository_bundle
         self._authorize = authorize
-
-    def _one(self, sql, parameters=()):
-        return self._uow.execute(sql, parameters).fetchone()
-
-    def _all(self, sql, parameters=()):
-        return tuple(self._uow.execute(sql, parameters).fetchall())
 
     def _source_evidence(self, profile_version, property_snapshot):
         input_ids = set()
@@ -60,14 +63,9 @@ class SQLiteMatchingSessionApplicationService:
             if binding.source_role.value == "SUPPORTING_RECORD":
                 supporting_input_ids.add(binding.contribution_input_id)
             elif binding.source_role.value == "DECLARATION":
-                source = self._one(
-                    """SELECT v.value,COALESCE(v.unit,v.currency_code)
-                         FROM contribution_input_values v
-                         JOIN contribution_inputs i ON i.contribution_input_id=v.contribution_input_id
-                        WHERE i.project_id=? AND i.project_participant_id=?
-                          AND v.contribution_input_id=? AND v.contribution_input_value_id=?""",
-                    (profile_version.project_id, profile_version.project_participant_id,
-                     binding.contribution_input_id, binding.contribution_input_value_id),
+                source = self._repositories.matching_sessions.get_declaration_source(
+                    profile_version.project_id, profile_version.project_participant_id,
+                    binding.contribution_input_id, binding.contribution_input_value_id,
                 )
                 from .candidate_profile_version_repository import _source_scalar
                 if source is None or source[1] != property_snapshot.definition.unit_code:
@@ -82,24 +80,13 @@ class SQLiteMatchingSessionApplicationService:
                 raise CommandError("DOMAIN_INVARIANT", "unknown CandidateProfile source role")
         attached = False
         for input_id in input_ids:
-            if self._one(
-                """SELECT 1 FROM contribution_inputs i
-                    JOIN project_participants pp
-                      ON pp.project_id=i.project_id AND pp.project_participant_id=i.project_participant_id
-                    JOIN users u ON u.user_id=pp.user_id
-                   WHERE i.contribution_input_id=? AND i.project_id=? AND i.project_participant_id=?
-                     AND i.status NOT IN ('CANCELLED','REJECTED','WITHDRAWN','VOID')
-                     AND pp.status='ACTIVE' AND pp.left_at IS NULL AND u.status='ACTIVE'""",
-                (input_id, profile_version.project_id, profile_version.project_participant_id),
-            ) is None:
+            if not self._repositories.matching_sessions.is_current_candidate_input(
+                profile_version.project_id, profile_version.project_participant_id, input_id,
+            ):
                 raise CommandError("STATE_CONFLICT", "a pinned ContributionInput is no longer current for the candidate participant")
         for measurement_id, binding in measurement_bindings.items():
-            row = self._one(
-                """SELECT m.status,m.project_id,m.contribution_input_id,m.method_version_id,
-                          m.measured_value,m.unit
-                     FROM measurement_records m
-                    WHERE m.project_id=? AND m.measurement_record_id=?""",
-                (profile_version.project_id, measurement_id),
+            row = self._repositories.matching_sessions.get_measurement_source(
+                profile_version.project_id, measurement_id,
             )
             from .candidate_profile_version_repository import _source_scalar
             if row is None:
@@ -129,19 +116,14 @@ class SQLiteMatchingSessionApplicationService:
                 raise CommandError("DOMAIN_INVARIANT", "direct declaration cannot have value-supplying source bindings")
 
         for input_id in supporting_input_ids:
-            if self._one(
-                "SELECT 1 FROM contribution_input_evidence WHERE project_id=? AND contribution_input_id=? LIMIT 1",
-                (profile_version.project_id, input_id),
-            ) is not None:
+            if self._repositories.matching_sessions.has_supporting_evidence(
+                profile_version.project_id, input_id,
+            ):
                 attached = True
 
         verification = []
         for input_id in sorted(input_ids):
-            rows = self._all(
-                """SELECT result FROM verification_records
-                    WHERE contribution_input_id=? AND record_status='CURRENT'""",
-                (input_id,),
-            )
+            rows = self._repositories.matching_sessions.list_current_verification_results(input_id)
             if len(rows) > 1:
                 raise CommandError("DOMAIN_INVARIANT", "multiple CURRENT VerificationRecords exist for one source input")
             verification.append(rows[0][0] if rows else None)
@@ -193,14 +175,13 @@ class SQLiteMatchingSessionApplicationService:
             raise
         except Exception as exc:
             raise CommandError("FORBIDDEN", "Matching Session authorization could not be resolved") from exc
-        project = self._one("SELECT status FROM projects WHERE project_id=?", (project_id,))
-        user = self._one("SELECT status FROM users WHERE user_id=?", (actor.actor_user_id,))
-        if project is None or project[0] != "ACTIVE" or user is None or user[0] != "ACTIVE":
+        project_user = self._repositories.matching_sessions.get_project_user_status(
+            project_id, actor.actor_user_id,
+        )
+        if project_user is None or project_user[0] != "ACTIVE" or project_user[1] != "ACTIVE":
             raise CommandError("FORBIDDEN", "an active project and authenticated user are required")
 
-        aggregate_repo = SQLiteMatchingAggregateRepository(
-            self._uow, authorize=lambda **kwargs: True,
-        )
+        aggregate_repo = self._repositories.matching_aggregates
         requirement_version = aggregate_repo.get_requirement_version(requirement_version_id)
         if requirement_version is None or requirement_version.project_id != project_id:
             raise CommandError("NOT_FOUND", "published RequirementVersion was not found in this Project")
@@ -212,24 +193,13 @@ class SQLiteMatchingSessionApplicationService:
         if created_at < requirement_version.published_at or created_at < role_version.published_at:
             raise CommandError("INVALID_REQUEST", "Matching Session cannot predate its published requirement or role-template version")
 
-        candidate_pin = self._one(
-            """SELECT candidate_profile_id,project_participant_id,owner_user_id,status
-                 FROM candidate_profile_versions
-                WHERE project_id=? AND candidate_profile_version_id=?""",
-            (project_id, candidate_profile_version_id),
+        candidate_pin = self._repositories.matching_sessions.get_candidate_pin(
+            project_id, candidate_profile_version_id,
         )
         if candidate_pin is None or candidate_pin[3] != "PUBLISHED":
             raise CommandError("NOT_FOUND", "published CandidateProfileVersion was not found in this Project")
-        owner = self._one(
-            """SELECT cp.ownership_status,pp.user_id,pp.status,pp.left_at,u.status
-                 FROM candidate_profiles cp
-                 JOIN project_participants pp
-                   ON pp.project_id=cp.project_id AND pp.project_participant_id=cp.project_participant_id
-                  AND pp.user_id=cp.owner_user_id
-                 JOIN users u ON u.user_id=pp.user_id
-                WHERE cp.project_id=? AND cp.candidate_profile_id=?
-                  AND cp.project_participant_id=? AND cp.owner_user_id=?""",
-            (project_id, candidate_pin[0], candidate_pin[1], candidate_pin[2]),
+        owner = self._repositories.matching_sessions.get_candidate_owner(
+            project_id, candidate_pin[0], candidate_pin[1], candidate_pin[2],
         )
         if (owner is None or owner[0] != "CONFIRMED" or owner[1] != candidate_pin[2]
                 or owner[2] != "ACTIVE" or owner[3] is not None or owner[4] != "ACTIVE"):
@@ -246,20 +216,16 @@ class SQLiteMatchingSessionApplicationService:
         # A provisional BLOCKED_EVIDENCE state is the only legal insertion state
         # from which the schema permits an atomic transition to ACTIVE.
         provisional = replace(aggregate, status=SessionStatus.BLOCKED_EVIDENCE)
-        savepoint = "matching_session_application_create"
-        self._uow.execute(f"SAVEPOINT {savepoint}")
+        self._repositories.matching_sessions.begin_session_creation()
         try:
-            self._uow.execute(
-                """INSERT INTO matching_sessions
-                   (matching_session_id,project_id,requirements_version_id,
-                    candidate_profile_version_id,role_template_version_id,status,
-                    blocked_evidence_properties_json,contractual_decisions_json,
-                    created_by_user_id,created_at,updated_at)
-                   VALUES(?,?,?,?,?,'BLOCKED_EVIDENCE','[]','{}',?,?,?)""",
-                (provisional.session_id, provisional.project_id, provisional.requirements_version_id,
-                 provisional.candidate_profile_version_id, provisional.role_template_version_id,
-                 actor.actor_user_id, created_at, created_at),
-            )
+            self._repositories.matching_sessions.insert_provisional_session({
+                "session_id": provisional.session_id, "project_id": provisional.project_id,
+                "requirements_version_id": provisional.requirements_version_id,
+                "candidate_profile_version_id": provisional.candidate_profile_version_id,
+                "role_template_version_id": provisional.role_template_version_id,
+                "created_by_user_id": actor.actor_user_id, "created_at": created_at,
+                "updated_at": created_at,
+            })
             for permission in ("matching.candidate_profile.view_selection", "matching.candidate_source.view"):
                 self._require_candidate_permission(
                     permission=permission, actor=actor, project_id=project_id,
@@ -267,10 +233,7 @@ class SQLiteMatchingSessionApplicationService:
                     matching_session_id=session_id,
                 )
 
-            candidate_repo = SQLiteCandidateProfileVersionRepository(
-                self._uow, authorize=lambda **kwargs: True,
-            )
-            candidate_version = candidate_repo.get_published_version(
+            candidate_version = self._repositories.candidate_profile_versions.get_published_version(
                 project_id=project_id,
                 candidate_profile_version_id=candidate_profile_version_id,
             )
@@ -307,33 +270,28 @@ class SQLiteMatchingSessionApplicationService:
 
             blocked = tuple(sorted(set(blocked)))
             if blocked:
-                self._uow.execute(
-                    """UPDATE matching_sessions SET blocked_evidence_properties_json=?
-                        WHERE project_id=? AND matching_session_id=? AND status='BLOCKED_EVIDENCE'""",
-                    (json.dumps(blocked, separators=(",", ":")), project_id, session_id),
+                self._repositories.matching_sessions.set_blocked_evidence(
+                    project_id, session_id, blocked,
                 )
                 session = replace(provisional, blocked_evidence_properties=blocked)
             else:
-                cursor = self._uow.execute(
-                    """UPDATE matching_sessions
-                          SET status='ACTIVE',blocked_evidence_properties_json='[]',updated_at=?
-                        WHERE project_id=? AND matching_session_id=? AND status='BLOCKED_EVIDENCE'""",
-                    (created_at, project_id, session_id),
+                changed = self._repositories.matching_sessions.activate_provisional_session(
+                    project_id, session_id, created_at,
                 )
-                if cursor.rowcount != 1:
+                if changed != 1:
                     raise CommandError("STATE_CONFLICT", "provisional Matching Session changed before activation")
                 session = replace(provisional, status=SessionStatus.ACTIVE)
-            self._uow.execute(f"RELEASE SAVEPOINT {savepoint}")
+            self._repositories.matching_sessions.release_session_creation()
             return session
         except CommandError:
-            self._uow.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
-            self._uow.execute(f"RELEASE SAVEPOINT {savepoint}")
+            self._repositories.matching_sessions.rollback_session_creation()
+            self._repositories.matching_sessions.release_session_creation()
             raise
-        except sqlite3.IntegrityError as exc:
-            self._uow.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
-            self._uow.execute(f"RELEASE SAVEPOINT {savepoint}")
-            raise CommandError("STATE_CONFLICT", "Matching Session creation conflicted with current version pins or uniqueness") from exc
         except Exception:
-            self._uow.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
-            self._uow.execute(f"RELEASE SAVEPOINT {savepoint}")
+            self._repositories.matching_sessions.rollback_session_creation()
+            self._repositories.matching_sessions.release_session_creation()
             raise
+
+
+# Backward-compatible name for existing SQLite CI fixtures.
+SQLiteMatchingSessionApplicationService = MatchingSessionApplicationService
