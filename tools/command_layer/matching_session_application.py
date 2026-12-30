@@ -1,6 +1,7 @@
 """Application boundary for creating version-pinned Participant Matching Sessions."""
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 from .core import ActorContext, CommandError, canonical_uuid_bytes
