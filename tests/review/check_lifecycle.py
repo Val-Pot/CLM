@@ -124,6 +124,7 @@ class LifecycleChecks(unittest.TestCase):
         ref = draft(c, c.version, '1200.00')
         rule(c, ref, 42, acceptance_required=False)
         terms(c, ref, '1200.00')
+        c.founder(api.PROJECT_REPAYMENT_POLICY_CONFIGURE, dict(currency='TST', allocation_rate='0.50'))
         confirm(c, ref)
         c.founder(api.AGREEMENT_PUBLISH, ref)
         create_task(c, ref)
@@ -135,6 +136,21 @@ class LifecycleChecks(unittest.TestCase):
         c.founder(api.WORK_ITEM_COMPLETE, dict(agreement_id=c.agreement, work_item_id=c.work_item))
         status = c.db.execute('SELECT status FROM work_items WHERE work_item_id=?', (c.work_item,)).fetchone()[0]
         self.assertEqual(status, 'COMPLETED')
+
+        # Optional acceptance does not mean unpaid work: once verified and
+        # recognized, the completed deliverable must still support an
+        # obligation and the normal repayment/closure lifecycle.
+        obligation(c, ref, '1.00')
+        pay(c, 1, '2.00')
+        c.founder(api.AGREEMENT_CLOSE, dict(agreement_id=c.agreement))
+        paid = c.db.execute(
+            'SELECT principal,paid FROM compensation_obligations WHERE obligation_id=?',
+            (c.obligation,),
+        ).fetchall()
+        agreement_status = c.db.execute(
+            'SELECT status FROM agreements WHERE agreement_id=?', (c.agreement,),
+        ).fetchone()[0]
+        self.assertEqual((agreement_status, paid), ('CLOSED', [('1.00', '1.00')]))
 
     def test_c6_shared_allocation_is_rejected_before_it_enters_a_contract(self):
         c = self.fixture(Pilot)
@@ -164,14 +180,17 @@ class LifecycleChecks(unittest.TestCase):
         amendment_id = uid(51)
         amendment = draft(c, amendment_id, '1200.00')
         rule(c, amendment, 43)
-        terms(c, amendment, '1200.00', currency='USD')
-        confirm(c, amendment)
         with self.assertRaises(CommandError) as rejected:
-            c.founder(api.AGREEMENT_PUBLISH, amendment)
+            terms(c, amendment, '1200.00', currency='USD')
         self.assertEqual(rejected.exception.code, 'DOMAIN_INVARIANT')
+        # Rejected currency configuration creates no immutable policy/consent;
+        # the same draft remains correctable before either party confirms it.
+        terms(c, amendment, '1200.00', currency='TST')
+        confirm(c, amendment)
+        c.founder(api.AGREEMENT_PUBLISH, amendment)
         self.assertEqual(c.db.execute(
             'SELECT status FROM agreement_versions WHERE agreement_version_id=?', (amendment_id,),
-        ).fetchone()[0], 'DRAFT')
+        ).fetchone()[0], 'PUBLISHED')
 
     def test_pilot_terms_fixed_before_both_confirmations(self):
         c = self.fixture(Pilot)

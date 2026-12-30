@@ -398,6 +398,20 @@ class ConfigureRepaymentPolicy:
         principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion principal must be positive")
+        # Reject an unsupported currency change before terms are confirmed. A
+        # late rejection at publication leaves an immutable, consented draft
+        # that cannot be corrected or superseded cleanly.
+        if version[0] == "ACTIVE":
+            prior_version_id = repositories.agreements.get_latest_published_version_id(agreement_id)
+            prior_policy = (
+                repositories.agreements.get_repayment_policy(prior_version_id)
+                if prior_version_id is not None else None
+            )
+            if prior_policy is not None and prior_policy[0] != currency:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "repayment currency cannot change while prior-version work or obligations may remain outstanding",
+                )
         if repositories.onboarding.get_case_for_version(
             context.project_id, agreement_id, version_id, "AWAITING_ACCEPTANCE",
         ) is not None:
@@ -857,10 +871,21 @@ class CreateCompensationObligation:
         for input_id in source_ids:
             row = repositories.work.get_obligation_source_facts(context.project_id, version_id, input_id)
             recognized = repositories.contributions.has_active_contribution_for_input(context.project_id, input_id)
-            if (row is None or row[0] != executor_id or row[1] != "ACCEPTED"
-                    or row[2] != 1 or row[3] < 1 or row[4] != 1
+            acceptance_required = bool(row[7]) if row is not None else True
+            acceptance_satisfied = (
+                row is not None and (
+                    (acceptance_required and row[1] == "ACCEPTED" and row[2] == 1)
+                    # When acceptance is not a contractual prerequisite, the
+                    # current input status need not be ACCEPTED. Verification,
+                    # work-log, rule-link and recognition facts are checked
+                    # independently below.
+                    or (not acceptance_required and row[2] in {0, 1})
+                )
+            )
+            if (row is None or row[0] != executor_id or not acceptance_satisfied
+                    or row[3] < 1 or row[4] != 1
                     or row[5] != 1 or row[6] != 0 or not recognized):
-                raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified, accepted, recognized Executor work logged under this AgreementVersion")
+                raise CommandError("DOMAIN_INVARIANT", "every obligation source must be verified and recognized Executor work logged under this AgreementVersion and satisfy its applicable acceptance rule")
         principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "obligation principal allocation must be positive")
@@ -1208,6 +1233,11 @@ class SubmitOnboardingVersion:
         version = _agreement_version(context.repositories, context.project_id, case[2], version_id)
         if version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a draft AgreementVersion can be submitted")
+        if not context.repositories.agreements.has_repayment_policy(version_id):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "AgreementVersion cannot be submitted until repayment currency and principal are configured",
+            )
         context.repositories.onboarding.submit_case_version(
             context.project_id, case_id, version_id, self.clock(),
         )

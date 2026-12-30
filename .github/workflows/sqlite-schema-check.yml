@@ -153,6 +153,8 @@ jobs:
         run: python3 tests/sqlite_money_trigger_migration_test.py
       - name: Run CLM contract lifecycle re-review scenarios
         run: python3 -B tests/review/check_lifecycle.py
+      - name: Run fourth-review regression guards
+        run: PYTHONPATH=. python3 -B tests/review4_contract_guard_test.py
       - name: Run core Command Layer contracts
         run: PYTHONPATH=. python3 -m unittest tests.command_layer_core_test tests.command_layer_repository_contract_test -v
       - name: Run focused MCP runtime and connection-ownership contracts
