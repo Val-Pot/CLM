@@ -63,6 +63,7 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.agreement.add_party": "agreement.party.add",
     "clm.agreement.remove_party": "agreement.party.remove",
     "clm.agreement.create_draft_version": "agreement.version.create_draft",
+    "clm.agreement.withdraw_draft_version": "agreement.version.withdraw_draft",
     "clm.agreement.close": "agreement.close",
     "clm.agreement.confirm_version": "agreement.version.confirm",
     "clm.agreement.publish_version": "agreement.version.publish",
@@ -185,6 +186,10 @@ class OnboardingCaseReasonInput(StrictInput):
 class AgreementVersionInput(StrictInput):
     agreement_id: Uuid7
     agreement_version_id: Uuid7
+
+
+class AgreementVersionWithdrawInput(AgreementVersionInput):
+    reason: Annotated[str, Field(min_length=1, max_length=2000)]
 
 
 class AgreementConfirmInput(AgreementVersionInput):
@@ -813,6 +818,10 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @register_tool(name="clm.agreement.create_draft_version", description="Create a draft AgreementVersion with the agreed texts and validity period.")
     def agreement_create_version(project_id: Uuid7, payload: AgreementVersionDraftInput, ctx: Context) -> MutationResult:
         return invoke("agreement.version.create_draft", project_id, payload, ctx)
+
+    @register_tool(name="clm.agreement.withdraw_draft_version", description="Withdraw the current unpublished AgreementVersion draft while preserving its history, so a corrected successor can be created.")
+    def agreement_withdraw_version(project_id: Uuid7, payload: AgreementVersionWithdrawInput, ctx: Context) -> MutationResult:
+        return invoke("agreement.version.withdraw_draft", project_id, payload, ctx)
 
     @register_tool(name="clm.agreement.close", description="Close an Agreement only when all work is completed and every compensation obligation is fully settled.")
     def agreement_close(project_id: Uuid7, payload: AgreementCloseInput, ctx: Context) -> MutationResult:
