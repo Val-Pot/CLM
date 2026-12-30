@@ -1,4 +1,4 @@
-"""CandidateProfile ownership aggregate and SQLite reference persistence."""
+"""CandidateProfile ownership aggregate and lifecycle invariants."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
