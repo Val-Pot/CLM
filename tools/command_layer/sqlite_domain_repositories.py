@@ -41,7 +41,10 @@ from .matching_aggregates import SQLiteMatchingAggregateRepository
 
 class _WriteBase:
     def __init__(self, uow: UnitOfWork):
-        if not isinstance(uow, UnitOfWork) or not uow.active:
+        # Depend on the UnitOfWork port, not the concrete SQLite wrapper. Test
+        # harnesses and alternate transaction owners may implement the same
+        # active/execute contract while retaining identical transaction scope.
+        if not getattr(uow, "active", False) or not callable(getattr(uow, "execute", None)):
             raise CommandError("STATE_CONFLICT", "active Unit of Work is required")
         self._uow = uow
 
