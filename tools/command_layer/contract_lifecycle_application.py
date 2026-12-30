@@ -70,6 +70,7 @@ class ContractMutation:
     object_type: str
     object_id: bytes
     agreement_id: bytes
+    context_reference: str | None = None
 
 
 def _id(payload, field):
@@ -314,7 +315,7 @@ class WithdrawAgreementDraftVersion:
             raise CommandError("INVALID_REQUEST", "invalid AgreementVersion withdrawal payload")
         agreement_id = _id(payload, "agreement_id")
         version_id = _id(payload, "agreement_version_id")
-        reason = _text(payload["reason"], "reason", 2000)
+        reason = _text(payload["reason"], "reason", 255)
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
@@ -340,6 +341,7 @@ class WithdrawAgreementDraftVersion:
             raise CommandError("STATE_CONFLICT", "AgreementVersion changed before withdrawal")
         return ContractMutation(
             AGREEMENT_VERSION_WITHDRAW, "AGREEMENT_VERSION", version_id, agreement_id,
+            context_reference=reason,
         )
 
 
@@ -2104,6 +2106,7 @@ def build_contract_lifecycle_application(
         if isinstance(result, ContractMutation):
             mutation = AgreementMutation(
                 result.action_code, result.object_type, result.object_id, result.agreement_id,
+                result.context_reference,
             )
             return _write_audit(
                 context, mutation, repository_bundle_factory=repository_bundle_factory,
