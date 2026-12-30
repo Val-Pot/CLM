@@ -127,24 +127,9 @@ class SQLiteSelfServiceProjectRegistration:
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("BEGIN IMMEDIATE")
 
-            prior = connection.execute(
-                """SELECT request_hash,user_id,workspace_id,project_id,
-                          project_participant_id,created_user
-                     FROM self_service_project_registrations
-                    WHERE issuer=? COLLATE BINARY AND subject=? COLLATE BINARY
-                      AND idempotency_key=?""",
-                (issuer, subject, key),
-            ).fetchone()
-            if prior is not None:
-                if prior[0] != fingerprint:
-                    raise CommandError("STATE_CONFLICT", "Idempotency-Key was already used with a different request")
-                connection.commit()
-                return {
-                    "user_id": prior[1], "workspace_id": prior[2], "project_id": prior[3],
-                    "project_participant_id": prior[4], "role_code": "FOUNDER",
-                    "created_user": bool(prior[5]), "replayed": True,
-                }
-
+            # Re-check current identity eligibility before idempotent replay.
+            # A previously issued token must not disclose a prior registration
+            # after its mapping or CLM User has been disabled.
             mapping = connection.execute(
                 """SELECT m.user_id,m.status,u.status
                      FROM external_identity_mappings m
@@ -154,6 +139,28 @@ class SQLiteSelfServiceProjectRegistration:
             ).fetchall()
             if len(mapping) > 1:
                 raise CommandError("INTERNAL_ERROR", "external identity uniqueness invariant failed")
+            if mapping and (mapping[0][1] != "ACTIVE" or mapping[0][2] != "ACTIVE"):
+                raise CommandError("FORBIDDEN", "verified identity is disabled")
+
+            prior = connection.execute(
+                """SELECT request_hash,user_id,workspace_id,project_id,
+                          project_participant_id,created_user
+                     FROM self_service_project_registrations
+                    WHERE issuer=? COLLATE BINARY AND subject=? COLLATE BINARY
+                      AND idempotency_key=?""",
+                (issuer, subject, key),
+            ).fetchone()
+            if prior is not None:
+                if not mapping or mapping[0][0] != prior[1]:
+                    raise CommandError("FORBIDDEN", "verified identity is no longer linked to this registration")
+                if prior[0] != fingerprint:
+                    raise CommandError("STATE_CONFLICT", "Idempotency-Key was already used with a different request")
+                connection.commit()
+                return {
+                    "user_id": prior[1], "workspace_id": prior[2], "project_id": prior[3],
+                    "project_participant_id": prior[4], "role_code": "FOUNDER",
+                    "created_user": bool(prior[5]), "replayed": True,
+                }
             created_user = False
             if mapping:
                 user_id, mapping_status, user_status = mapping[0]
