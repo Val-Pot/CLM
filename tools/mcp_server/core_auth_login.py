@@ -21,6 +21,7 @@ import jwt
 
 from .auth import VerifiedExternalIdentity, VerifiedPrincipal
 from .core_auth import CoreAuthUnavailable
+from tools.command_layer.core import CommandError
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -104,11 +105,14 @@ class CLMHMACAccessTokenVerifier:
             lifetime_seconds=int(values.get("CLM_TOKEN_TTL_SECONDS", "900")),
         )
 
-    def issue(self, identity: VerifiedExternalIdentity) -> str:
+    def issue(self, identity: VerifiedExternalIdentity, *, scopes=frozenset({"clm:mcp", "clm:register"})) -> str:
+        allowed_scopes = frozenset({"clm:mcp", "clm:register"})
+        if not isinstance(scopes, (set, frozenset)) or not scopes or not scopes.issubset(allowed_scopes):
+            raise ValueError("CLM token scopes are invalid")
         now = int(time.time())
         return jwt.encode(
             {"iss": self.issuer, "aud": self.audience, "sub": identity.subject,
-             "identity_provider": identity.issuer, "scope": "clm:mcp clm:register",
+             "identity_provider": identity.issuer, "scope": " ".join(sorted(scopes)),
              "iat": now, "nbf": now, "exp": now + self.lifetime_seconds,
              "jti": jwt.utils.base64url_encode(os.urandom(18)).decode("ascii")},
             self._secret, algorithm="HS256",
@@ -127,11 +131,13 @@ class CLMHMACAccessTokenVerifier:
             scopes = claims.get("scope")
             if (not isinstance(subject, str) or not subject or
                     not isinstance(provider, str) or not provider or
-                    scopes != "clm:mcp clm:register"):
+                    not isinstance(scopes, str) or not scopes or
+                    len(set(scopes.split())) != len(scopes.split()) or
+                    not set(scopes.split()).issubset({"clm:mcp", "clm:register"})):
                 return None
             return VerifiedPrincipal(
                 identity=VerifiedExternalIdentity(provider, subject),
-                scopes=frozenset({"clm:mcp", "clm:register"}),
+                scopes=frozenset(scopes.split()),
             )
         except Exception:
             return None
@@ -192,16 +198,26 @@ class CoreAuthLoginASGI:
                 self.core_adapter.authenticate,
                 login=login, password=password, login_type=login_type,
             )
-            # Resolve before issuing any credential: no automatic provisioning.
-            self.identity_resolver.resolve(identity)
-            token = self.token_issuer.issue(identity)
+            # Existing active mappings receive MCP access. An unmapped identity
+            # receives registration-only access; registration itself atomically
+            # creates the CLM User and exact external identity mapping. Disabled
+            # mappings also reach registration-only scope, where the registration
+            # transaction rejects them without changing data.
+            try:
+                self.identity_resolver.resolve(identity)
+                scopes = frozenset({"clm:mcp", "clm:register"})
+            except CommandError as mapping_error:
+                if mapping_error.code != "FORBIDDEN":
+                    raise
+                scopes = frozenset({"clm:register"})
+            token = self.token_issuer.issue(identity, scopes=scopes)
         except Exception:
             # Do not disclose whether Core credentials, mapping, or user status failed.
             await self._reply(send, 401, {"error": "authentication_failed"})
             return
         await self._reply(send, 200, {
             "access_token": token, "token_type": "Bearer",
-            "expires_in": self.token_issuer.lifetime_seconds, "scope": "clm:mcp clm:register",
+            "expires_in": self.token_issuer.lifetime_seconds, "scope": " ".join(sorted(scopes)),
         })
 
     @staticmethod
