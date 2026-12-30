@@ -137,6 +137,29 @@ class DomainRepositoryPortTests(unittest.TestCase):
     def test_repository_bundle_factory_is_a_runtime_checkable_port(self):
         self.assertIsInstance(_PortsFactory(), RepositoryBundleFactory)
 
+    def test_onboarding_read_port_is_complete_and_wired_to_read_bundle(self):
+        from tools.command_layer.domain_ports import OnboardingReadRepository
+        from tools.command_layer.sqlite_domain_repositories import SQLiteReadOnboardingRepository, SQLiteReadRepositoryBundle
+        required = set(PORT_CATALOGUE["onboarding_read"])
+        declared = {
+            name for name, value in OnboardingReadRepository.__dict__.items()
+            if callable(value) and not name.startswith("_")
+        }
+        implemented = {
+            name for name, value in SQLiteReadOnboardingRepository.__dict__.items()
+            if callable(value) and not name.startswith("_")
+        }
+        self.assertEqual(declared, required)
+        self.assertTrue(required.issubset(implemented))
+        self.assertIn("onboarding", SQLiteReadRepositoryBundle.__init__.__code__.co_names)
+
+    def test_onboarding_query_handlers_contain_no_sql_or_session_access(self):
+        import inspect
+        from tools.command_layer import onboarding_queries
+        source = inspect.getsource(onboarding_queries.SQLiteProjectOnboardingQueries)
+        for marker in ("SELECT ", "FROM ", "JOIN ", ".fetch_one(", ".fetch_all("):
+            self.assertNotIn(marker, source)
+
     def test_project_access_port_covers_complete_invitation_and_membership_lifecycle(self):
         from tools.command_layer.domain_ports import ProjectAccessRepository
         from tools.command_layer.sqlite_domain_repositories import SQLiteProjectAccessRepository
