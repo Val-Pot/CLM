@@ -91,7 +91,7 @@ class MatchingSessionApplicationService:
             )
             if row is None:
                 raise CommandError("STATE_CONFLICT", "a pinned MeasurementRecord is no longer current")
-            measured_value = _source_scalar(row[4], property_snapshot.definition)
+            measured_value = source_scalar(row[4], property_snapshot.definition)
             if (row[0] != "CURRENT" or row[1] != profile_version.project_id
                     or row[2] != binding.contribution_input_id
                     or row[3] != binding.method_version_id
