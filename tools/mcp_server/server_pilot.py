@@ -29,7 +29,7 @@ from tools.command_layer.sqlite_economic_authorization import SQLiteEconomicAuth
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.mcp_server.auth import VerifiedPrincipal
 from tools.mcp_server.core_auth import CoreAuthAdapter
-from tools.mcp_server.core_auth_login import CLMHMACAccessTokenVerifier, CoreAuthHTTPFormTransport, CoreAuthLoginASGI
+from tools.mcp_server.core_auth_login import CLMHMACAccessTokenVerifier, CoreHTTPFormTransport, CoreAuthLoginASGI
 from tools.mcp_server.oidc_auth import OIDCConfig, OIDCJWTAccessTokenVerifier
 from tools.mcp_server.pilot_application import build_pilot_mcp_application
 from tools.mcp_server.project_registration import SQLiteSelfServiceProjectRegistration
