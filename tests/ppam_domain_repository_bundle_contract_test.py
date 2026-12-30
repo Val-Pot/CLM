@@ -14,7 +14,9 @@ from tools.command_layer.domain_ports import (
     WriteRepositoryBundle,
 )
 from tools.command_layer.sqlite_adapters import SQLiteUnitOfWork, SQLiteReadOnlySession
-from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
+from tools.command_layer.sqlite_domain_repositories import (
+    SQLiteCandidateProfileRepository, SQLiteDomainRepositoryBundleFactory,
+)
 from tools.command_layer.matching_session_application import MatchingSessionApplicationService
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +44,7 @@ class PPAMDomainRepositoryBundleContractTests(unittest.TestCase):
             bundle = factory.for_write(uow)
             self.assertIsInstance(bundle, WriteRepositoryBundle)
             self.assertIsInstance(bundle.candidate_profiles, CandidateProfileRepository)
+            self.assertIs(type(bundle.candidate_profiles), SQLiteCandidateProfileRepository)
             self.assertIsInstance(bundle.candidate_profile_versions, CandidateProfileVersionRepository)
             self.assertIsInstance(bundle.matching_aggregates, MatchingAggregateRepository)
             self.assertIsInstance(bundle.matching_sessions, MatchingSessionRepository)

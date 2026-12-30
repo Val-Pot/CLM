@@ -602,7 +602,7 @@ class CandidateProfileOwnershipTests(unittest.TestCase):
     def setUp(self):
         import sqlite3
         from pathlib import Path
-        from tools.command_layer.candidate_profile import SQLiteCandidateProfileRepository
+        from tools.command_layer.sqlite_domain_repositories import SQLiteCandidateProfileRepository
         from tools.command_layer.core import ActorContext
         self.sqlite3 = sqlite3
         self.ActorContext = ActorContext

@@ -197,10 +197,22 @@ class DomainRepositoryPortTests(unittest.TestCase):
         self.assertNotIn("def execute(", source)
         self.assertNotIn("def executemany(", source)
 
+    def test_candidate_profile_domain_module_is_free_of_sqlite_persistence(self):
+        import inspect
+        from tools.command_layer import candidate_profile
+        from tools.command_layer.sqlite_domain_repositories import SQLiteCandidateProfileRepository
+        source = inspect.getsource(candidate_profile)
+        for marker in ("sqlite3", ".execute(", "SELECT ", "INSERT INTO ", "UPDATE "):
+            self.assertNotIn(marker, source)
+        self.assertFalse(hasattr(candidate_profile, "SQLiteCandidateProfileRepository"))
+        self.assertEqual(SQLiteCandidateProfileRepository.__module__,
+                         "tools.command_layer.sqlite_domain_repositories")
+
     def test_application_handlers_and_queries_do_not_issue_sql_directly(self):
         root = Path(__file__).resolve().parents[1]
         modules = (
             "agreement_draft_application.py",
+            "candidate_profile.py",
             "clm_contribution_lifecycle_application.py",
             "contract_lifecycle_application.py",
             "contribution_input.py",
