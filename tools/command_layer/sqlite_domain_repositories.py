@@ -33,6 +33,9 @@ from .persistence import UnitOfWork, ReadOnlySession
 from .sqlite_contract_economics import SQLiteContractEconomicsRepository
 from .core import CommandError
 from .sqlite_authorization_repository import SQLiteAuthorizationRepository, SQLiteDelegationRepository
+from .candidate_profile import SQLiteCandidateProfileRepository
+from .candidate_profile_version_repository import SQLiteCandidateProfileVersionRepository
+from .matching_aggregates import SQLiteMatchingAggregateRepository
 
 
 class _WriteBase:
@@ -3925,6 +3928,13 @@ class SQLiteWriteRepositoryBundle:
         self.contribution_inputs = SQLiteContributionInputRepository(uow)
         self.evidence = SQLiteEvidenceRepository(uow)
         self.matching_sessions = SQLiteMatchingSessionRepository(uow)
+        self.candidate_profiles = SQLiteCandidateProfileRepository(uow)
+        self.candidate_profile_versions = SQLiteCandidateProfileVersionRepository(
+            uow, authorize=self._matching_authorize,
+        )
+        self.matching_aggregates = SQLiteMatchingAggregateRepository(
+            uow, authorize=self._matching_authorize,
+        )
         self.measurements = SQLiteMeasurementRepository(uow)
         self.agreements = SQLiteAgreementRepository(uow)
         self.onboarding = SQLiteOnboardingRepository(uow)
@@ -4332,9 +4342,25 @@ class _ReadMeasurementRepository(_ReadBase, MeasurementReadRepository):
 
 
 class SQLiteDomainRepositoryBundleFactory:
-    """Builds only the implemented SQLite domain repositories for each scope."""
+    """Builds transaction-scoped SQLite repositories for the CI reference.
+
+    PPAM write adapters require the canonical ACL callback. Without one, those
+    operations fail closed; the factory never substitutes an allow-all resolver.
+    """
+    def __init__(self, *, matching_authorize=None):
+        if matching_authorize is not None and not callable(matching_authorize):
+            raise CommandError("INVALID_REQUEST", "matching_authorize must be callable")
+        self._matching_authorize = matching_authorize or (lambda **_facts: False)
+
     def for_write(self, unit_of_work: UnitOfWork) -> SQLiteWriteRepositoryBundle:
-        return SQLiteWriteRepositoryBundle(unit_of_work)
+        bundle = SQLiteWriteRepositoryBundle(unit_of_work)
+        bundle.candidate_profile_versions = SQLiteCandidateProfileVersionRepository(
+            unit_of_work, authorize=self._matching_authorize,
+        )
+        bundle.matching_aggregates = SQLiteMatchingAggregateRepository(
+            unit_of_work, authorize=self._matching_authorize,
+        )
+        return bundle
 
     def for_read(self, session: ReadOnlySession) -> SQLiteReadRepositoryBundle:
         return SQLiteReadRepositoryBundle(session)
