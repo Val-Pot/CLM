@@ -71,24 +71,6 @@ def _email_digest(value: object, salt: bytes) -> bytes:
     return hashlib.pbkdf2_hmac("sha256", normalized.encode("utf-8"), salt, 200_000)
 
 
-class SQLiteProjectAnchorLockBackend:
-    """SQLite fixture lock adapter; BEGIN IMMEDIATE serializes writers globally."""
-
-    def __init__(self, uow):
-        self._uow = uow
-
-    def lock_project_anchor(self, project_id: bytes) -> None:
-        row = self._uow.execute(
-            "SELECT project_id FROM projects WHERE project_id=?", (project_id,)
-        ).fetchone()
-        if row is None:
-            raise CommandError("NOT_FOUND", "Project was not found")
-
-    def lock_resource(self, resource_type: str, resource_id: bytes) -> None:
-        # SQLite has no row-level FOR UPDATE; its write transaction is database-wide.
-        return None
-
-
 class SQLiteProjectOnboardingService:
     """Project invitation, first-claim registration, and participant role lifecycle.
 
