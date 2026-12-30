@@ -51,6 +51,20 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def _oidc_is_configured(environ) -> bool:
+    """Require OIDC settings to be either fully configured or fully absent."""
+    names = ("CLM_OIDC_ISSUER", "CLM_OIDC_AUDIENCE", "CLM_OIDC_JWKS_URL")
+    present = tuple(bool(environ.get(name, "").strip()) for name in names)
+    if any(present) and not all(present):
+        missing = [name for name, configured in zip(names, present) if not configured]
+        raise ValueError(
+            "OIDC configuration is incomplete; set all of "
+            "CLM_OIDC_ISSUER, CLM_OIDC_AUDIENCE and CLM_OIDC_JWKS_URL "
+            "or unset them. Missing: " + ", ".join(missing)
+        )
+    return all(present)
+
+
 def _open_uow_connection(path: Path, *, synchronous_full: bool = False):
     """Open one command-scoped SQLite connection with the pilot's durability settings."""
     connection = sqlite3.connect(path, timeout=30)
@@ -224,9 +238,7 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
     if os.environ.get("CLM_PILOT_LOCAL_AUTH") == "1":
         raise RuntimeError("Local Pilot Auth is forbidden in the server-hosted composition")
     core_base_url = os.environ.get("CLM_CORE_AUTH_BASE_URL", "").strip()
-    oidc_configured = all(os.environ.get(name, "").strip() for name in (
-        "CLM_OIDC_ISSUER", "CLM_OIDC_AUDIENCE", "CLM_OIDC_JWKS_URL"
-    ))
+    oidc_configured = _oidc_is_configured(os.environ)
     if token_verifier is not None:
         oidc_verifier = token_verifier
     elif oidc_configured:
