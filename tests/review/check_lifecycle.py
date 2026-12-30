@@ -168,6 +168,12 @@ class LifecycleChecks(unittest.TestCase):
             (v2_id,),
         ).fetchone()[0], 'DRAFT')
 
+        with self.assertRaises(CommandError) as non_founder:
+            c.executor('agreement.version.withdraw_draft', {
+                'agreement_id': c.agreement, 'agreement_version_id': v2_id,
+                'reason': 'Executor cannot withdraw the Founder-managed amendment.',
+            })
+        self.assertEqual(non_founder.exception.code, 'FORBIDDEN')
         c.founder('agreement.version.withdraw_draft', {
             'agreement_id': c.agreement, 'agreement_version_id': v2_id,
             'reason': 'Currency change is not permitted while prior obligations may remain outstanding.',
@@ -176,6 +182,10 @@ class LifecycleChecks(unittest.TestCase):
             'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
             (v2_id,),
         ).fetchone()[0], 'WITHDRAWN')
+        self.assertEqual(c.db.execute(
+            'SELECT COUNT(*) FROM agreement_version_confirmations WHERE agreement_version_id=?',
+            (v2_id,),
+        ).fetchone()[0], 2)
 
         v3_id = uid(521)
         v3 = draft(c, v3_id, '1250.00')
