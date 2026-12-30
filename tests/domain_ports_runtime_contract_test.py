@@ -197,6 +197,17 @@ class DomainRepositoryPortTests(unittest.TestCase):
         self.assertNotIn("def execute(", source)
         self.assertNotIn("def executemany(", source)
 
+    def test_matching_aggregate_module_is_sqlite_persistence_free(self):
+        import inspect
+        from tools.command_layer import matching_aggregates
+        from tools.command_layer.sqlite_domain_repositories import SQLiteMatchingAggregateRepository
+        source = inspect.getsource(matching_aggregates)
+        for marker in ("sqlite3", ".execute(", "SELECT ", "INSERT INTO ", "UPDATE "):
+            self.assertNotIn(marker, source)
+        self.assertFalse(hasattr(matching_aggregates, "SQLiteMatchingAggregateRepository"))
+        self.assertEqual(SQLiteMatchingAggregateRepository.__module__,
+                         "tools.command_layer.sqlite_domain_repositories")
+
     def test_application_handlers_and_queries_do_not_issue_sql_directly(self):
         root = Path(__file__).resolve().parents[1]
         modules = (
