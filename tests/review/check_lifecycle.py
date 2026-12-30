@@ -125,6 +125,7 @@ class LifecycleChecks(unittest.TestCase):
         ref = draft(c, c.version, '1200.00')
         rule(c, ref, 42, acceptance_required=False)
         terms(c, ref, '1200.00')
+        c.founder(api.PROJECT_REPAYMENT_POLICY_CONFIGURE, dict(currency='TST', allocation_rate='0.50'))
         confirm(c, ref)
         c.founder(api.AGREEMENT_PUBLISH, ref)
         create_task(c, ref)
@@ -144,6 +145,17 @@ class LifecycleChecks(unittest.TestCase):
             c.db.execute('SELECT COUNT(*) FROM compensation_obligations').fetchone()[0],
             1,
         )
+        # Optional acceptance still follows the complete economic lifecycle.
+        pay(c, 1, '2.00')
+        c.founder(api.AGREEMENT_CLOSE, dict(agreement_id=c.agreement))
+        paid = c.db.execute(
+            'SELECT principal,paid FROM compensation_obligations WHERE obligation_id=?',
+            (c.obligation,),
+        ).fetchone()
+        agreement_status = c.db.execute(
+            'SELECT status FROM agreements WHERE agreement_id=?', (c.agreement,),
+        ).fetchone()[0]
+        self.assertEqual((agreement_status, paid), ('CLOSED', ('1.00', '1.00')))
 
     def test_c6_shared_allocation_rule_can_be_pinned_in_a_draft(self):
         c = self.fixture(Pilot)
@@ -620,11 +632,14 @@ class LifecycleChecks(unittest.TestCase):
         amendment_id = uid(51)
         amendment = draft(c, amendment_id, '1200.00')
         rule(c, amendment, 43)
-        terms(c, amendment, '1200.00', currency='USD')
-        confirm(c, amendment)
         with self.assertRaises(CommandError) as rejected:
-            c.founder(api.AGREEMENT_PUBLISH, amendment)
+            terms(c, amendment, '1200.00', currency='USD')
         self.assertEqual(rejected.exception.code, 'DOMAIN_INVARIANT')
+        # Rejected currency configuration must leave the draft correctable
+        # before either party confirms its immutable terms.
+        terms(c, amendment, '1200.00', currency='TST')
+        confirm(c, amendment)
+        c.founder(api.AGREEMENT_PUBLISH, amendment)
         self.assertEqual(c.db.execute(
             'SELECT status FROM agreement_versions WHERE agreement_version_id=?', (amendment_id,),
         ).fetchone()[0], 'DRAFT')
