@@ -301,6 +301,51 @@ class PublishAgreementVersion:
 
 
 
+class WithdrawAgreementDraftVersion:
+    """Explicitly withdraw an unpublished version without deleting its history."""
+
+    def __init__(self, clock):
+        self.clock = clock
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {
+            "agreement_id", "agreement_version_id", "reason",
+        }:
+            raise CommandError("INVALID_REQUEST", "invalid AgreementVersion withdrawal payload")
+        agreement_id = _id(payload, "agreement_id")
+        version_id = _id(payload, "agreement_version_id")
+        reason = _text(payload["reason"], "reason", 2000)
+        repositories = context.repositories
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder party may withdraw an AgreementVersion draft")
+        version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
+        if version[1] != "DRAFT":
+            raise CommandError("STATE_CONFLICT", "only an unpublished draft AgreementVersion can be withdrawn")
+        latest = repositories.agreements.get_latest_version_summary(context.project_id, agreement_id)
+        if latest is None or latest[3] != version_id:
+            raise CommandError("STATE_CONFLICT", "only the current latest draft can be withdrawn")
+        if any(
+            repositories.onboarding.get_case_for_version(
+                context.project_id, agreement_id, version_id, case_status,
+            ) is not None
+            for case_status in ("AWAITING_ACCEPTANCE", "ACTIVATION_READY")
+        ):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "withdraw or reject the pending onboarding submission before withdrawing its AgreementVersion",
+            )
+        if repositories.agreements.withdraw_draft_version(
+            context.project_id, agreement_id, version_id,
+        ) != 1:
+            raise CommandError("STATE_CONFLICT", "AgreementVersion changed before withdrawal")
+        return ContractMutation(
+            "agreement.version.withdraw_draft", "AGREEMENT_VERSION", version_id, agreement_id,
+        )
+
+
+
+
 class CreateAgreementContributionRule:
     def __call__(self, context, payload):
         required = {
@@ -1478,11 +1523,21 @@ class SubmitOnboardingVersion:
         version = _agreement_version(context.repositories, context.project_id, case[2], version_id)
         if version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a draft AgreementVersion can be submitted")
-        if not context.repositories.agreements.has_repayment_policy(version_id):
+        # Validate the immutable economic snapshot before changing the case state.
+        # Submission must not create an AWAITING_ACCEPTANCE case that cannot be
+        # confirmed or activated because required economics are still absent.
+        policy = context.repositories.agreements.get_repayment_policy(version_id)
+        rules = context.repositories.agreements.list_contribution_rules(version_id)
+        if policy is None or not rules:
             raise CommandError(
                 "DOMAIN_INVARIANT",
-                "AgreementVersion cannot be submitted until repayment currency and principal are configured",
+                "AgreementVersion is not ready for submission: repayment policy and at least one contribution rule are required",
             )
+        if money(policy[1]) <= 0:
+            raise CommandError("DOMAIN_INVARIANT", "AgreementVersion repayment principal must be positive")
+        _confirmation_parameterized_hash(
+            context.repositories, version_id, version[2], version[3],
+        )
         context.repositories.onboarding.submit_case_version(
             context.project_id, case_id, version_id, self.clock(),
         )
