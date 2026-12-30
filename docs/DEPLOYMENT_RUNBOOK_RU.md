@@ -51,7 +51,7 @@ Checkout должен быть чистым. Не включайте секре�
 - `CLM_TOKEN_SIGNING_SECRET` — отдельный случайный секрет CLM не менее 32 байт;
 - `CLM_TOKEN_ISSUER`, `CLM_TOKEN_AUDIENCE`, `CLM_TOKEN_TTL_SECONDS` — параметры собственного CLM bearer token.
 
-Агент отправляет логин/пароль только на `POST /auth/core/login` по HTTPS с JSON полями `login`, `password` и необязательным `type`. Сервер обращается к Core server-to-server, затем проверяет точную пару (provider, subject) в `external_identity_mappings`. Только при наличии ACTIVE mapping и ACTIVE CLM User выдаётся CLM access token со scope `clm:mcp`. Core `token` и `u_hash` клиенту CLM не возвращаются и в MCP не передаются.
+Агент отправляет логин/пароль только на `POST /auth/core/login` по HTTPS с JSON полями `login`, `password` и необязательным `type`. Сервер обращается к Core server-to-server, затем проверяет точную пару (provider, subject) в `external_identity_mappings`. Если точная привязка уже существует и ACTIVE, выдаётся CLM access token со scopes `clm:mcp clm:register`. Если привязки ещё нет, выдаётся только `clm:register`: этот токен разрешает исключительно атомарную саморегистрацию первого Project, в ходе которой создаются CLM User и exact identity mapping. Такой токен не проходит MCP-аутентификацию. Если существующая привязка или User отключены, регистрационная транзакция отклоняет запрос без изменения данных. Core `token` и `u_hash` клиенту CLM не возвращаются и в MCP не передаются.
 
 Первый вход сам по себе не создаёт CLM User и не создаёт mapping. Необходимо заранее выполнить утверждённую процедуру привязки. Совпадение email не является основанием для привязки.
 
