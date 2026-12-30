@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from tools.command_layer.core import ActorContext
-from tools.command_layer.candidate_profile import SQLiteCandidateProfileRepository
+from tools.command_layer.sqlite_domain_repositories import SQLiteCandidateProfileRepository
 from tools.command_layer.sqlite_domain_repositories import SQLiteMatchingSessionRepository
 from tools.command_layer.sqlite_domain_repositories import SQLiteReadRepositoryBundle
 
