@@ -145,6 +145,49 @@ class LifecycleChecks(unittest.TestCase):
             1,
         )
 
+    def test_c8_withdrawn_rejected_amendment_does_not_block_next_version(self):
+        c = self.fixture(Core)
+        c.grants[c.founder_user].add(api.AGREEMENT_EDIT_DRAFT)
+        start(c)
+        v1 = draft(c, c.version, '1200.00')
+        rule(c, v1, 42)
+        terms(c, v1, '1200.00', 'TST')
+        confirm(c, v1)
+        c.founder(api.AGREEMENT_PUBLISH, v1)
+
+        v2_id = uid(520)
+        v2 = draft(c, v2_id, '1300.00')
+        rule(c, v2, 43)
+        terms(c, v2, '1300.00', 'USD')
+        confirm(c, v2)
+        with self.assertRaises(CommandError) as rejected:
+            c.founder(api.AGREEMENT_PUBLISH, v2)
+        self.assertEqual(rejected.exception.code, 'DOMAIN_INVARIANT')
+        self.assertEqual(c.db.execute(
+            'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
+            (v2_id,),
+        ).fetchone()[0], 'DRAFT')
+
+        c.founder('agreement.version.withdraw_draft', {
+            'agreement_id': c.agreement, 'agreement_version_id': v2_id,
+            'reason': 'Currency change is not permitted while prior obligations may remain outstanding.',
+        })
+        self.assertEqual(c.db.execute(
+            'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
+            (v2_id,),
+        ).fetchone()[0], 'WITHDRAWN')
+
+        v3_id = uid(521)
+        v3 = draft(c, v3_id, '1250.00')
+        rule(c, v3, 44)
+        terms(c, v3, '1250.00', 'TST')
+        confirm(c, v3)
+        c.founder(api.AGREEMENT_PUBLISH, v3)
+        self.assertEqual(c.db.execute(
+            'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
+            (v3_id,),
+        ).fetchone()[0], 'PUBLISHED')
+
     def test_c6_shared_allocation_rule_can_be_pinned_in_a_draft(self):
         c = self.fixture(Pilot)
         start(c)
