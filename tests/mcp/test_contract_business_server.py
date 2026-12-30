@@ -124,9 +124,10 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
                     "reason": "Currency change rejected before consent.",
                 },
             })
+        self.assertFalse(result.is_error, str(result.content))
         self.assertEqual(self.fixture.command_endpoint.handle.call_args.args[0].command_name,
                          "agreement.version.withdraw_draft")
-        self.assertEqual(result.structuredContent["object_type"], "AGREEMENT_VERSION")
+        self.assertEqual(result.structured_content["object_type"], "AGREEMENT_VERSION")
 
     async def test_shared_result_allocation_tools_map_to_fixed_commands(self):
         self.fixture.command_endpoint.handle = Mock(side_effect=[
