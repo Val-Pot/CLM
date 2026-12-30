@@ -1020,6 +1020,7 @@ class LifecycleChecks(unittest.TestCase):
         # remains immutable history and a fresh successor can be published.
         first_id = uid(610)
         second_id = uid(611)
+        start(c)
         first = draft(c, first_id, '1000.00')
         rule(c, first, 612)
         terms(c, first, '1000.00')
