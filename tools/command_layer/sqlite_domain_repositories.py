@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .core import ActorContext, AuthorizationFacts, DelegationFacts
+from .core import ActorContext, AuthorizationFacts, DelegationFacts, canonical_uuid_bytes
 from .role_permissions import ApprovedRolePermissionResolver, RoleAssignment
 
 from .domain_ports import (
