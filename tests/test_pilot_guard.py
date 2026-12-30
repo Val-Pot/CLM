@@ -92,12 +92,16 @@ class PilotGuardTest(unittest.TestCase):
 
     def test_install_runs_checks_after_audit(self):
         calls = []
+        class Invariants:
+            def assert_project_clear(self, project_id):
+                calls.append(("invariants", project_id))
+
         dispatcher = SimpleNamespace(audit_writer=lambda context, result: calls.append("audit"))
         endpoint = object.__new__(CommandEndpoint)
         endpoint._CommandEndpoint__dispatcher = dispatcher
-        guard.install_precommit_checks(endpoint)
+        guard.install_precommit_checks(endpoint, lambda uow: Invariants())
         dispatcher.audit_writer(SimpleNamespace(unit_of_work=self.db, project_id=b"p" * 16), None)
-        self.assertEqual(calls, ["audit"])
+        self.assertEqual(calls, ["audit", ("invariants", b"p" * 16)])
 
     def test_pilot_guard_domain_module_has_no_sqlite_or_sql(self):
         root = Path(__file__).resolve().parents[1]
