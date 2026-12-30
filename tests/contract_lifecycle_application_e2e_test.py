@@ -1438,10 +1438,27 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
         for actor in (self.founder, self.executor):
             actor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": first})
         self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": first})
-        prepare_version(rejected, "1100.00", currency="USD", rule_id=7617)
+        self.founder("agreement.version.create_draft", {
+            "agreement_id": self.agreement, "agreement_version_id": rejected,
+            "valid_from": "2026-12-21", "valid_to": None,
+            "raw_agreed_text": "Rejected currency amendment.",
+            "parameterized_agreed_text": "Principal=1100.00 USD.",
+            "change_reason": "Intentionally rejected currency change.",
+        })
+        self.founder(AGREEMENT_RULE_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": rejected,
+            "agreement_contribution_rule_id": uid(7617),
+            "contribution_type_id": self.contribution_type,
+            "method_version_id": None, "measurement_required": False,
+            "acceptance_required": True, "valuation_required": False,
+            "shared_result_allocation_required": False,
+            "allocation_unit_or_currency": None, "allocation_value_role": None,
+            "full_allocation_required": False, "rule_parameters": {},
+        })
         with self.assertRaises(CommandError) as invalid_currency:
-            self.founder(AGREEMENT_PUBLISH, {
+            self.founder(REPAYMENT_POLICY_CONFIGURE, {
                 "agreement_id": self.agreement, "agreement_version_id": rejected,
+                "currency": "USD", "principal": "1100.00",
             })
         self.assertEqual(invalid_currency.exception.code, "DOMAIN_INVARIANT")
         for actor in (self.founder, self.executor):
