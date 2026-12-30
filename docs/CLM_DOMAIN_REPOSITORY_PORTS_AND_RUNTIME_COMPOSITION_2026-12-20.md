@@ -343,3 +343,24 @@ The Matching Session application service now accepts an injected repository bund
 Regression contracts assert that the PPAM repositories share the exact command UnitOfWork, the read projection exposes no write operations, the application service is SQL-free, and missing ACL composition fails closed. The canonical source-scalar decoder was moved to the persistence-agnostic CandidateProfileVersion domain module so the application layer no longer imports a SQLite repository helper.
 
 This is still SQLite CI reference composition. It does not create production adapters, approve ACL grants, add a public transport, establish production concurrency guarantees, or introduce MySQL/production changes. The broader repository-port migration remains incomplete outside the covered PPAM vertical slice.
+
+
+## 26. Project invitation and participant-role lifecycle moved behind domain ports — 2026-12-30
+
+The Project Access command service now composes a transaction-scoped `ProjectAccessRepository` through the shared `RepositoryBundleFactory`. The service no longer issues direct SQL for invitation creation/revocation, verified invitation claim, external identity mapping, join-request review, participant activation/reactivation, role assignment/revocation, or participant removal.
+
+The SQLite CI adapter owns the corresponding statements and returns typed facts/counts to the application. The same command UnitOfWork is used for the business writes and audit append. The pipeline obtains the Project anchor lock from the shared write bundle rather than constructing a SQLite lock adapter inside the application service.
+
+Preserved invariants include:
+- Founder-only invitation issue/revoke and join-request approval/rejection;
+- role assignment allow-list checks and canonical role lookup;
+- verified-principal scope and personal-invitation verified-email matching;
+- one active identity mapping, one active Project membership, and no duplicate pending join request;
+- personal invitation consumption conditional on PENDING status and future expiry;
+- participant reactivation only from the valid LEFT state;
+- Founder role/membership protection and Project Admin removal restriction;
+- reviewer-assignment closure and audit writes in the same UnitOfWork.
+
+The SQLite Project Access repository is included in the write-bundle port catalogue. Runtime contracts verify the complete repository surface, bundle composition and absence of direct UnitOfWork SQL in the Project onboarding application service. Existing invitation, claim, role, participant-removal, failure and concurrency E2E tests remain the behavioral acceptance suite.
+
+This is a domain-port migration of the existing SQLite CI reference only. It does not activate production identity provisioning, expose a production transport, change ACL grants, introduce MySQL, or claim production concurrency guarantees. The separate read-model module remains a read-only SQL/session adapter and is not part of this write-side migration.
