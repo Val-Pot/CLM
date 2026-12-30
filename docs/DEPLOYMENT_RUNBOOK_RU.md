@@ -41,16 +41,23 @@ Docker image собирается из полного Git checkout (COPY . /app)
 
 Checkout должен быть чистым. Не включайте секреты или реальные SQLite базы в Git/image.
 
-## 4. OIDC
+## 4. Авторизация агентов: Core Auth и OIDC
 
-До запуска выберите OIDC provider, выдающий подписанные access tokens для CLM API. Настройте HTTPS issuer, audience, HTTPS JWKS и асимметричную подпись (например RS256). Нужны scopes clm:mcp, clm:register, clm:onboarding в соответствии с используемыми endpoint.
+Сервер сохраняет существующий OIDC verifier. Дополнительно доступен серверный Core Auth login, если задан `CLM_CORE_AUTH_BASE_URL`.
 
-    cp .env.server-pilot.example .env
-    chmod 600 .env
+Для Core Auth:
+- `CLM_CORE_AUTH_BASE_URL` — HTTPS base URL существующего Core API, на котором доступны POST `/auth`, `/token`, `/user/authorized`, `/logout`;
+- `CLM_CORE_AUTH_PROVIDER` — стабильный идентификатор данного Core instance;
+- `CLM_TOKEN_SIGNING_SECRET` — отдельный случайный секрет CLM не менее 32 байт;
+- `CLM_TOKEN_ISSUER`, `CLM_TOKEN_AUDIENCE`, `CLM_TOKEN_TTL_SECONDS` — параметры собственного CLM bearer token.
 
-Заполните CLM_DOMAIN (bare hostname), ACME_EMAIL, CLM_OIDC_ISSUER, CLM_OIDC_AUDIENCE, CLM_OIDC_JWKS_URL, CLM_OIDC_ALGORITHMS.
+Агент отправляет логин/пароль только на `POST /auth/core/login` по HTTPS с JSON полями `login`, `password` и необязательным `type`. Сервер обращается к Core server-to-server, затем проверяет точную пару (provider, subject) в `external_identity_mappings`. Только при наличии ACTIVE mapping и ACTIVE CLM User выдаётся CLM access token со scope `clm:mcp`. Core `token` и `u_hash` клиенту CLM не возвращаются и в MCP не передаются.
 
-Не используйте ID token как bearer token. Внутренний User должен быть заранее связан с точной парой (issuer, subject) в external_identity_mappings, mapping и User должны быть ACTIVE. Email не является ключом связывания. Пакет не создаёт пользователей, роли и identity mappings.
+Первый вход сам по себе не создаёт CLM User и не создаёт mapping. Необходимо заранее выполнить утверждённую процедуру привязки. Совпадение email не является основанием для привязки.
+
+OIDC остаётся доступным параллельно. Для OIDC требуются HTTPS issuer, audience, HTTPS JWKS и асимметричная подпись. Не используйте ID token как bearer token.
+
+Проверьте точный Core base URL и контракт endpoints на тестовом Core instance до выдачи оператору. Нельзя считать совместимость подтверждённой только по mock-тестам.
 
 ## 5. Проверка пакета
 
