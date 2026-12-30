@@ -32,6 +32,7 @@ EXPECTED_TOOLS = {
     "clm.agreement.add_contribution_rule",
     "clm.agreement.confirm_version",
     "clm.agreement.publish_version",
+    "clm.agreement.withdraw_draft_version",
     "clm.agreement.close",
     "clm.contract.configure_repayment_policy",
     "clm.project.configure_repayment_policy",
@@ -106,6 +107,26 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({tool.name for tool in result.tools}, EXPECTED_TOOLS)
         self.assertNotIn("ci_test.command", {tool.name for tool in result.tools})
         self.assertNotIn("clm.command", {tool.name for tool in result.tools})
+
+    async def test_agreement_version_withdrawal_maps_to_fixed_command(self):
+        version_id = uuid.UUID("018f0000-0000-7000-8000-000000000111")
+        agreement_id = uuid.UUID("018f0000-0000-7000-8000-000000000112")
+        self.fixture.command_endpoint.handle = Mock(return_value=ContractMutation(
+            "agreement.version.withdraw_draft", "AGREEMENT_VERSION",
+            version_id.bytes, agreement_id.bytes,
+        ))
+        async with self.client() as client:
+            result = await client.call_tool("clm.agreement.withdraw_draft_version", {
+                "project_id": str(uuid.UUID(bytes=self.fixture.project_id)),
+                "payload": {
+                    "agreement_id": str(agreement_id),
+                    "agreement_version_id": str(version_id),
+                    "reason": "Currency change rejected before consent.",
+                },
+            })
+        self.assertEqual(self.fixture.command_endpoint.handle.call_args.args[0].command_name,
+                         "agreement.version.withdraw_draft")
+        self.assertEqual(result.structuredContent["object_type"], "AGREEMENT_VERSION")
 
     async def test_shared_result_allocation_tools_map_to_fixed_commands(self):
         self.fixture.command_endpoint.handle = Mock(side_effect=[
