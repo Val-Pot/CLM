@@ -116,7 +116,7 @@ class MockCoreAuthTransport:
         raise CoreAuthUnavailable("unsupported Core auth endpoint")
 
 
-class MockCoreAuthAdapter:
+class CoreAuthAdapter:
     """Authenticate against the Core API protocol and return a verified identity.
 
     The adapter intentionally does not map users, provision CLM accounts, infer
@@ -188,3 +188,8 @@ class MockCoreAuthAdapter:
                     # an ambiguous result; production adapter must report cleanup
                     # failures to its operational telemetry without exposing secrets.
                     pass
+
+
+class MockCoreAuthAdapter(CoreAuthAdapter):
+    """Named test fixture adapter; production uses CoreAuthAdapter with HTTPS transport."""
+
