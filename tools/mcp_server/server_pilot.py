@@ -28,6 +28,8 @@ from tools.command_layer.economic_acl import load_economic_acl_manifest
 from tools.command_layer.sqlite_economic_authorization import SQLiteEconomicAuthorizationResolver
 from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQLiteUnitOfWorkFactory
 from tools.mcp_server.auth import VerifiedPrincipal
+from tools.mcp_server.core_auth import MockCoreAuthAdapter
+from tools.mcp_server.core_auth_login import CLMHMACAccessTokenVerifier, CoreAuthHTTPFormTransport, CoreAuthLoginASGI
 from tools.mcp_server.oidc_auth import OIDCConfig, OIDCJWTAccessTokenVerifier
 from tools.mcp_server.pilot_application import build_pilot_mcp_application
 from tools.mcp_server.project_registration import SQLiteSelfServiceProjectRegistration
@@ -221,7 +223,25 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
         raise FileNotFoundError(f"Database not found: {database_path}; run --init first.")
     if os.environ.get("CLM_PILOT_LOCAL_AUTH") == "1":
         raise RuntimeError("Local Pilot Auth is forbidden in the server-hosted composition")
-    verifier = token_verifier or OIDCJWTAccessTokenVerifier(OIDCConfig.from_env())
+    oidc_verifier = token_verifier or OIDCJWTAccessTokenVerifier(OIDCConfig.from_env())
+    core_base_url = os.environ.get("CLM_CORE_AUTH_BASE_URL", "").strip()
+    token_issuer = None
+    core_adapter = None
+    verifier = oidc_verifier
+    if core_base_url:
+        token_issuer = CLMHMACAccessTokenVerifier.from_env()
+        class _OIDCAndCLMTokenVerifier:
+            def verify(self, token):
+                principal = oidc_verifier.verify(token)
+                return principal if principal is not None else token_issuer.verify(token)
+        verifier = _OIDCAndCLMTokenVerifier()
+        core_adapter = MockCoreAuthAdapter(
+            CoreAuthHTTPFormTransport(
+                core_base_url,
+                timeout_seconds=float(os.environ.get("CLM_CORE_AUTH_TIMEOUT", "5")),
+            ),
+            provider=os.environ.get("CLM_CORE_AUTH_PROVIDER", core_base_url.rstrip("/")),
+        )
     host = allowed_host or os.environ.get("CLM_DOMAIN", "")
     if not host or "://" in host or "/" in host or ":" in host or any(ch.isspace() for ch in host):
         raise ValueError("CLM_DOMAIN must be a bare DNS hostname without scheme, path, or port")
@@ -288,11 +308,16 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
         onboarding_service=onboarding_service,onboarding_query_endpoint=onboarding_queries,
         transport_security=transport_security,
     )
-    return HealthAndContributionTypesASGI(
-        app,database_path,verifier,
-        SQLiteCLMIdentityResolver(SQLiteIdentityMappingRepository(reader)),
-        role_reader,uow,
+    identity_resolver = SQLiteCLMIdentityResolver(SQLiteIdentityMappingRepository(reader))
+    app = HealthAndContributionTypesASGI(
+        app,database_path,verifier,identity_resolver,role_reader,uow,
     )
+    if core_adapter is not None:
+        app = CoreAuthLoginASGI(
+            app, core_adapter=core_adapter, identity_resolver=identity_resolver,
+            token_issuer=token_issuer,
+        )
+    return app
 
 
 def main(argv=None):
