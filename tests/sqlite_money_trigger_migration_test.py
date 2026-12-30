@@ -38,6 +38,15 @@ class SQLitePilotMigrationTests(unittest.TestCase):
                 FOREIGN KEY(user_id) REFERENCES users(user_id)
             )""")
             db.execute("PRAGMA foreign_keys=ON")
+            # Keep representative pre-existing business data in the legacy
+            # database and its pre-migration backup. The migration must not
+            # rebuild/drop unrelated rows while repairing schema objects.
+            preserved_user_id = bytes.fromhex("00112233445566778899aabbccddeeff")
+            db.execute(
+                "INSERT INTO users(user_id,status,created_at) VALUES(?,?,?)",
+                (preserved_user_id, "ACTIVE", "2026-12-29T12:00:00.000000Z"),
+            )
+            db.commit()
             # Simulate a database already on the money-trigger migration,
             # but missing the new composite FK index and re-consent table.
             db.execute("DROP TABLE IF EXISTS agreement_version_reconfirmations")
@@ -64,6 +73,13 @@ class SQLitePilotMigrationTests(unittest.TestCase):
             db.execute("PRAGMA foreign_keys=ON")
             try:
                 self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], MIGRATION_VERSION)
+                self.assertEqual(
+                    db.execute(
+                        "SELECT status,created_at FROM users WHERE user_id=?",
+                        (preserved_user_id,),
+                    ).fetchone(),
+                    ("ACTIVE", "2026-12-29T12:00:00.000000Z"),
+                )
                 self.assertIsNotNone(db.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='index' AND name='uq_project_participants_project_participant_user'"
                 ).fetchone())
@@ -94,6 +110,19 @@ class SQLitePilotMigrationTests(unittest.TestCase):
                 db.close()
 
             self.assertIsNone(migrate(database), "Reapplying a completed migration must be a no-op.")
+
+            # The safety backup must retain the exact legacy data as well.
+            backup_db = sqlite3.connect(backup)
+            try:
+                self.assertEqual(
+                    backup_db.execute(
+                        "SELECT status,created_at FROM users WHERE user_id=?",
+                        (preserved_user_id,),
+                    ).fetchone(),
+                    ("ACTIVE", "2026-12-29T12:00:00.000000Z"),
+                )
+            finally:
+                backup_db.close()
 
 
 if __name__ == "__main__":
