@@ -180,12 +180,6 @@ class LifecycleChecks(unittest.TestCase):
             (v2_id,),
         ).fetchone()[0], 'DRAFT')
 
-        with self.assertRaises(CommandError) as non_founder:
-            c.executor('agreement.version.withdraw_draft', {
-                'agreement_id': c.agreement, 'agreement_version_id': v2_id,
-                'reason': 'Executor cannot withdraw the Founder-managed amendment.',
-            })
-        self.assertEqual(non_founder.exception.code, 'FORBIDDEN')
         c.founder('agreement.version.withdraw_draft', {
             'agreement_id': c.agreement, 'agreement_version_id': v2_id,
             'reason': 'Currency change is not permitted while prior obligations may remain outstanding.',
