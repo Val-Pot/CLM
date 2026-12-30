@@ -3929,12 +3929,6 @@ class SQLiteWriteRepositoryBundle:
         self.evidence = SQLiteEvidenceRepository(uow)
         self.matching_sessions = SQLiteMatchingSessionRepository(uow)
         self.candidate_profiles = SQLiteCandidateProfileRepository(uow)
-        self.candidate_profile_versions = SQLiteCandidateProfileVersionRepository(
-            uow, authorize=self._matching_authorize,
-        )
-        self.matching_aggregates = SQLiteMatchingAggregateRepository(
-            uow, authorize=self._matching_authorize,
-        )
         self.measurements = SQLiteMeasurementRepository(uow)
         self.agreements = SQLiteAgreementRepository(uow)
         self.onboarding = SQLiteOnboardingRepository(uow)
