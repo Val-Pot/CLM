@@ -23,7 +23,7 @@ from tools.command_layer.contribution_recognition import ContributionRecognized
 from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AgreementMutation
 from tools.command_layer.contract_lifecycle_application import (
     ContractMutation, ReviewRecordCreated, ContributionRecognized,
-    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
+    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_VERSION_WITHDRAW, REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     ALLOCATION_CREATE, ALLOCATION_LINE_ADD, ALLOCATION_CONFIRM, ALLOCATION_WITHDRAW,
     CONSULTANT_ASSIGN, CONSULTANT_REVOKE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
@@ -66,6 +66,7 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.agreement.close": "agreement.close",
     "clm.agreement.confirm_version": "agreement.version.confirm",
     "clm.agreement.publish_version": "agreement.version.publish",
+    "clm.agreement.withdraw_draft_version": "agreement.version.withdraw_draft",
     "clm.contract.configure_repayment_policy": "contract.repayment_policy.configure",
     "clm.project.configure_repayment_policy": "project.repayment_policy.configure",
     "clm.agreement.add_contribution_rule": "agreement.contribution_rule.add",
@@ -189,6 +190,10 @@ class AgreementVersionInput(StrictInput):
 
 class AgreementConfirmInput(AgreementVersionInput):
     snapshot_hash: Annotated[str, Field(pattern=r"^[a-fA-F0-9]{64}$")]
+
+
+class AgreementVersionWithdrawInput(AgreementVersionInput):
+    reason: Annotated[str, Field(min_length=1, max_length=2000)]
 
 
 class RepaymentPolicyInput(AgreementVersionInput):
@@ -825,6 +830,10 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @register_tool(name="clm.agreement.publish_version", description="Publish a fully confirmed AgreementVersion; Founder party only.")
     def agreement_publish(project_id: Uuid7, payload: AgreementVersionInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_PUBLISH, project_id, payload, ctx)
+
+    @register_tool(name="clm.agreement.withdraw_draft_version", description="Withdraw the current unpublished AgreementVersion draft while preserving its history; Founder party only.")
+    def agreement_withdraw_draft(project_id: Uuid7, payload: AgreementVersionWithdrawInput, ctx: Context) -> MutationResult:
+        return invoke(AGREEMENT_VERSION_WITHDRAW, project_id, payload, ctx)
 
     @register_tool(name="clm.contract.configure_repayment_policy", description="Set the immutable compensation principal and currency for a draft AgreementVersion; Agreement Founder party only.")
     def repayment_policy(project_id: Uuid7, payload: RepaymentPolicyInput, ctx: Context) -> MutationResult:
