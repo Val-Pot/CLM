@@ -212,6 +212,7 @@ class DomainRepositoryPortTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         modules = (
             "agreement_draft_application.py",
+            "candidate_profile.py",
             "clm_contribution_lifecycle_application.py",
             "contract_lifecycle_application.py",
             "contribution_input.py",
