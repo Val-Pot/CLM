@@ -230,7 +230,7 @@
     },
     {
       "id": "domain_repository_ports",
-      "status": "SQLITE_DOMAIN_BUNDLE_EXTENDED_WITH_PPAM_PORTS_REMAINING_HANDLER_MIGRATION",
+      "status": "SQLITE_DOMAIN_BUNDLE_EXTENDED_WITH_PPAM_AND_PROJECT_ACCESS_PORTS_REMAINING_HANDLER_MIGRATION",
       "evidence": [
         "tools/command_layer/domain_ports.py",
         "tools/command_layer/sqlite_domain_repositories.py",
@@ -256,7 +256,7 @@
         "migrate remaining SQL-backed command/query vertical slices outside the covered PPAM slice",
         "production persistence implementations"
       ],
-      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence, Agreement, Review, Contribution, Valuation, Ledger, Audit, Authorization, Lock and the PPAM/Matching CandidateProfile, CandidateProfileVersion, RoleTemplate, RequirementVersion and Matching Session creation paths. The PPAM/Matching write ports are composed in the shared transaction-scoped bundle; MatchingSessionApplicationService is SQL-free and uses the bundle. Matching ACL callbacks are injected and fail closed when absent. Agreement and Review/Contribution/Valuation/Ledger lifecycle handlers and corresponding read models use domain ports. Labor compensation uses the SQLite domain repository bundle and authenticated CI MCP E2E. SQLite lock adapter validates typed targets under the CI UnitOfWork; BEGIN IMMEDIATE is not a production row-lock guarantee. Other application slices still include legacy SQL paths. SQLite is a CI reference only. PPAM CandidateProfile ownership, CandidateProfileVersion, RoleTemplate/RequirementVersion, and Matching Session write/read ports are composed in the shared transaction-scoped SQLite bundles. Matching Session application orchestration is SQL-free and uses injected ports; SQLite remains CI-only."
+      "note": "SQLite adapters cover Project, Membership, ContributionInput, Evidence, Agreement, Review, Contribution, Valuation, Ledger, Audit, Authorization, Lock and the PPAM/Matching CandidateProfile, CandidateProfileVersion, RoleTemplate, RequirementVersion and Matching Session creation paths. The PPAM/Matching write ports are composed in the shared transaction-scoped bundle; MatchingSessionApplicationService is SQL-free and uses the bundle. Matching ACL callbacks are injected and fail closed when absent. Agreement and Review/Contribution/Valuation/Ledger lifecycle handlers and corresponding read models use domain ports. Labor compensation uses the SQLite domain repository bundle and authenticated CI MCP E2E. SQLite lock adapter validates typed targets under the CI UnitOfWork; BEGIN IMMEDIATE is not a production row-lock guarantee. Other application slices still include legacy SQL paths. SQLite is a CI reference only. PPAM CandidateProfile ownership, CandidateProfileVersion, RoleTemplate/RequirementVersion, and Matching Session write/read ports are composed in the shared transaction-scoped SQLite bundles. Matching Session application orchestration is SQL-free and uses injected ports; SQLite remains CI-only. Project invitation and participant-role lifecycle commands now use the transaction-scoped ProjectAccessRepository through the shared write bundle; invitation claims, identity mapping, join-request decisions, participant activation/reactivation/removal, role assignment/revocation and reviewer assignment closure are SQL-free in the application service. SQLite remains CI-only; Project onboarding read models and other legacy SQL-backed slices remain separately scoped."
     },
     {
       "id": "runtime_composition_contract",
