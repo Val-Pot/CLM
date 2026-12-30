@@ -3,9 +3,9 @@ import unittest
 from pathlib import Path
 
 from tools.command_layer.core import ActorContext, CommandError
-from tools.command_layer.matching_aggregates import (
-    RequirementSourceMarker, SQLiteMatchingAggregateRepository,
-)
+from tools.command_layer.matching_aggregates import RequirementSourceMarker
+from tools.command_layer.sqlite_domain_repositories import SQLiteMatchingAggregateRepository
+
 from tools.command_layer.participant_matching import (
     ComparisonOperator, EvidencePolicy, PropertyCardinality, PropertyValueType,
     RequirementLevel, TypedPropertyDefinition, TypedPropertyRequirement,
