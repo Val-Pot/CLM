@@ -62,8 +62,8 @@ class ApplicationArchitectureInventoryTests(unittest.TestCase):
         components = {item["id"]: item for item in self.inventory["components"]}
         ports = components["domain_repository_ports"]
         runtime = components["runtime_composition_contract"]
-        self.assertEqual(ports["status"], "SQLITE_DOMAIN_ADAPTER_BUNDLE_IMPLEMENTED_REMAINING_HANDLER_MIGRATION")
-        self.assertEqual(runtime["status"], "EXPLICIT_NEUTRAL_CONTRACT_CI_TESTED")
+        self.assertEqual(ports["status"], "SQLITE_DOMAIN_BUNDLE_EXTENDED_WITH_PPAM_PORTS_REMAINING_HANDLER_MIGRATION")
+        self.assertEqual(runtime["status"], "EXPLICIT_NEUTRAL_CONTRACT_WITH_DOMAIN_BUNDLE_WIRING_CI_TESTED")
         self.assertIn("migrate remaining SQL-backed", " ".join(ports["gaps"]))
         self.assertNotIn("AuthorizationRepository", " ".join(ports["gaps"]))
         self.assertIn("Authorization resolution", ports["note"])
