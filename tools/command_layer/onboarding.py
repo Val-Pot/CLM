@@ -368,11 +368,8 @@ class SQLiteProjectOnboardingService:
         def handler(context, auth_state):
             if "FOUNDER" not in auth_state.get("roles",set()):
                 raise CommandError("FORBIDDEN", "only the Project Founder may approve or reject access")
-            row = context.unit_of_work.execute(
-                """SELECT user_id,target_role_code,status FROM project_join_requests
-                    WHERE join_request_id=? AND project_id=?""",
-                (join_request_id,context.project_id),
-            ).fetchone()
+            repositories = self._repositories(context.unit_of_work)
+            row = repositories.project_access.get_join_request(context.project_id, join_request_id)
             if row is None:
                 raise CommandError("NOT_FOUND", "Project join request was not found")
             user_id,role_code,status = row
@@ -383,22 +380,14 @@ class SQLiteProjectOnboardingService:
             if decision == "APPROVE":
                 if role_code not in self._allowed_targets(auth_state.get("roles",set())):
                     raise CommandError("FORBIDDEN", "requested role is outside the Founder role allowlist")
-                project = context.unit_of_work.execute(
-                    "SELECT status FROM projects WHERE project_id=?", (context.project_id,)
-                ).fetchone()
-                if project is None or project[0] not in {"FORMING","ACTIVE"}:
+                if repositories.project_access.get_project_status(context.project_id) not in {"FORMING","ACTIVE"}:
                     raise CommandError("STATE_CONFLICT", "Project cannot activate new participants")
-                role = context.unit_of_work.execute(
-                    "SELECT project_role_id FROM project_roles WHERE code=? COLLATE BINARY",
-                    (role_code,),
-                ).fetchone()
+                role = repositories.project_access.get_project_role_id(role_code)
                 if role is None:
                     raise CommandError("INTERNAL_ERROR", "join request references an unknown Project role")
-                existing_participants = context.unit_of_work.execute(
-                    """SELECT project_participant_id,status,left_at FROM project_participants
-                        WHERE project_id=? AND user_id=?""",
-                    (context.project_id,user_id),
-                ).fetchall()
+                existing_participants = repositories.project_access.list_participant_lifecycle(
+                    context.project_id, user_id,
+                )
                 if len(existing_participants) > 1:
                     raise CommandError("INTERNAL_ERROR", "Project/User participant uniqueness invariant is violated")
                 if existing_participants:
@@ -408,37 +397,30 @@ class SQLiteProjectOnboardingService:
                     if existing_status != "LEFT" or existing_left_at is None:
                         raise CommandError("INTERNAL_ERROR", "existing Project participant has an invalid lifecycle state")
                     participant_id = bytes(existing_id)
-                    reopened = context.unit_of_work.execute(
-                        """UPDATE project_participants
-                              SET status='ACTIVE',left_at=NULL
-                            WHERE project_participant_id=? AND project_id=?
-                              AND user_id=? AND status='LEFT' AND left_at IS NOT NULL""",
-                        (participant_id,context.project_id,user_id),
+                    reopened = repositories.project_access.reactivate_participant(
+                        context.project_id, participant_id, user_id,
                     )
-                    if reopened.rowcount != 1:
+                    if reopened != 1:
                         raise CommandError("STATE_CONFLICT", "Project participant changed before reactivation")
                 else:
                     participant_id = canonical_uuid_bytes(self._id())
-                    context.unit_of_work.execute(
-                        """INSERT INTO project_participants
-                           (project_participant_id,project_id,user_id,status,joined_at,left_at)
-                           VALUES(?,?,?,'ACTIVE',?,NULL)""",
-                        (participant_id,context.project_id,user_id,now),
-                    )
+                    repositories.project_access.create_participant({
+                        "participant_id": participant_id, "project_id": context.project_id,
+                        "user_id": user_id, "joined_at": now,
+                    })
                 assignment_id = canonical_uuid_bytes(self._id())
-                context.unit_of_work.execute(
-                    """INSERT INTO project_role_assignments
-                       (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
-                       VALUES(?,?,?,?,NULL,?)""",
-                    (assignment_id,participant_id,role[0],now,context.actor.actor_user_id),
-                )
+                repositories.project_access.create_role_assignment({
+                    "assignment_id": assignment_id, "participant_id": participant_id,
+                    "role_id": role[0], "valid_from": now,
+                    "assigned_by_user_id": context.actor.actor_user_id,
+                })
             new_status = "APPROVED" if decision == "APPROVE" else "REJECTED"
-            context.unit_of_work.execute(
-                """UPDATE project_join_requests SET status=?,reviewed_at=?,
-                       reviewed_by_user_id=?,decision_reason=?
-                    WHERE join_request_id=? AND project_id=? AND status='PENDING'""",
-                (new_status,now,context.actor.actor_user_id,reason,join_request_id,context.project_id),
+            changed = repositories.project_access.set_join_request_status(
+                context.project_id, join_request_id, new_status, now,
+                context.actor.actor_user_id, reason,
             )
+            if changed != 1:
+                raise CommandError("STATE_CONFLICT", "Project join request changed before review completed")
             return {"action_code":"PROJECT_JOIN_REQUEST_"+new_status,
                     "object_type":"PROJECT_JOIN_REQUEST","object_id":join_request_id,
                     "join_request_id":join_request_id,"status":new_status,
