@@ -7,6 +7,7 @@ is not a production concurrency guarantee and no MySQL behavior is implied.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -670,17 +671,23 @@ class SQLiteMatchingSessionRepository(_WriteBase):
         self._write("SAVEPOINT matching_session_application_create")
 
     def insert_provisional_session(self, record: Mapping[str, Any]) -> None:
-        self._write(
-            """INSERT INTO matching_sessions
-               (matching_session_id,project_id,requirements_version_id,
-                candidate_profile_version_id,role_template_version_id,status,
-                blocked_evidence_properties_json,contractual_decisions_json,
-                created_by_user_id,created_at,updated_at)
-               VALUES(?,?,?,?,?,'BLOCKED_EVIDENCE','[]','{}',?,?,?)""",
-            (record["session_id"], record["project_id"], record["requirements_version_id"],
-             record["candidate_profile_version_id"], record["role_template_version_id"],
-             record["created_by_user_id"], record["created_at"], record["updated_at"]),
-        )
+        try:
+            self._write(
+                """INSERT INTO matching_sessions
+                   (matching_session_id,project_id,requirements_version_id,
+                    candidate_profile_version_id,role_template_version_id,status,
+                    blocked_evidence_properties_json,contractual_decisions_json,
+                    created_by_user_id,created_at,updated_at)
+                   VALUES(?,?,?,?,?,'BLOCKED_EVIDENCE','[]','{}',?,?,?)""",
+                (record["session_id"], record["project_id"], record["requirements_version_id"],
+                 record["candidate_profile_version_id"], record["role_template_version_id"],
+                 record["created_by_user_id"], record["created_at"], record["updated_at"]),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise CommandError(
+                "STATE_CONFLICT",
+                "Matching Session creation conflicted with current version pins or uniqueness",
+            ) from exc
 
     def set_blocked_evidence(self, project_id: bytes, session_id: bytes,
                              properties: tuple[str, ...]) -> None:
@@ -4035,7 +4042,7 @@ class SQLiteCommandIdempotencyRepository(_WriteBase):
 
 
 class SQLiteWriteRepositoryBundle:
-    def __init__(self, uow: UnitOfWork):
+    def __init__(self, uow: UnitOfWork, *, matching_authorize=None):
         self.unit_of_work = uow
         self.projects = SQLiteProjectRepository(uow)
         self.project_decisions = SQLiteProjectDecisionRepository(uow)
@@ -4045,6 +4052,13 @@ class SQLiteWriteRepositoryBundle:
         self.evidence = SQLiteEvidenceRepository(uow)
         self.matching_sessions = SQLiteMatchingSessionRepository(uow)
         self.candidate_profiles = SQLiteCandidateProfileRepository(uow)
+        authorize = matching_authorize or (lambda **_facts: False)
+        self.candidate_profile_versions = SQLiteCandidateProfileVersionRepository(
+            uow, authorize=authorize,
+        )
+        self.matching_aggregates = SQLiteMatchingAggregateRepository(
+            uow, authorize=authorize,
+        )
         self.measurements = SQLiteMeasurementRepository(uow)
         self.agreements = SQLiteAgreementRepository(uow)
         self.onboarding = SQLiteOnboardingRepository(uow)
@@ -4463,14 +4477,9 @@ class SQLiteDomainRepositoryBundleFactory:
         self._matching_authorize = matching_authorize or (lambda **_facts: False)
 
     def for_write(self, unit_of_work: UnitOfWork) -> SQLiteWriteRepositoryBundle:
-        bundle = SQLiteWriteRepositoryBundle(unit_of_work)
-        bundle.candidate_profile_versions = SQLiteCandidateProfileVersionRepository(
-            unit_of_work, authorize=self._matching_authorize,
+        return SQLiteWriteRepositoryBundle(
+            unit_of_work, matching_authorize=self._matching_authorize,
         )
-        bundle.matching_aggregates = SQLiteMatchingAggregateRepository(
-            unit_of_work, authorize=self._matching_authorize,
-        )
-        return bundle
 
     def for_read(self, session: ReadOnlySession) -> SQLiteReadRepositoryBundle:
         return SQLiteReadRepositoryBundle(session)
