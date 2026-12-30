@@ -27,7 +27,7 @@ from .domain_ports import (
     ProjectIncomeRepository, ProjectIncomeReadRepository,
     CompensationRepository, CompensationReadRepository,
     SettlementRepository, SettlementReadRepository,
-    AuditRepository, AuthorizationRepository, LockRepository, OnboardingRepository,
+    AuditRepository, AuthorizationRepository, LockRepository, OnboardingRepository, ProjectAccessRepository,
     WriteRepositoryBundle, ReadRepositoryBundle, RepositoryBundleFactory,
 )
 from .persistence import UnitOfWork, ReadOnlySession
@@ -1844,6 +1844,241 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
                ORDER BY e.occurred_at DESC,e.onboarding_case_event_id DESC LIMIT 1""",
             (project_id, case_id),
         )
+
+
+class SQLiteProjectAccessRepository(_WriteBase, ProjectAccessRepository):
+    """SQLite adapter for Project invitation, verified claim and participant-role lifecycle."""
+
+    def create_invitation(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO project_invitations
+               (invitation_id,project_id,token_hash,target_role_code,invitation_type,
+                target_email_salt,target_email_hash,status,expires_at,created_at,created_by_user_id)
+               VALUES(?,?,?,?,?,?,?,'PENDING',?,?,?)""",
+            (record["invitation_id"], record["project_id"], record["token_hash"],
+             record["target_role_code"], record["invitation_type"],
+             record.get("target_email_salt"), record.get("target_email_hash"),
+             record["expires_at"], record["created_at"], record["created_by_user_id"]),
+        )
+
+    def revoke_invitation(self, project_id: bytes, invitation_id: bytes,
+                          revoked_at: str, actor_user_id: bytes) -> int:
+        return self._write(
+            """UPDATE project_invitations
+                  SET status='REVOKED',revoked_at=?,revoked_by_user_id=?
+                WHERE invitation_id=? AND project_id=? AND status='PENDING'""",
+            (revoked_at, actor_user_id, invitation_id, project_id),
+        ).rowcount
+
+    def get_invitation_claim_context(self, token_hash: bytes) -> Any:
+        return self._one(
+            """SELECT i.invitation_id,i.project_id,i.target_role_code,i.status,
+                      i.expires_at,p.workspace_id,i.created_by_user_id,p.status,
+                      i.invitation_type,i.target_email_salt,i.target_email_hash
+                 FROM project_invitations i JOIN projects p ON p.project_id=i.project_id
+                WHERE i.token_hash=?""",
+            (token_hash,),
+        )
+
+    def get_project_role_id(self, role_code: str) -> Any:
+        return self._one(
+            "SELECT project_role_id FROM project_roles WHERE code=? COLLATE BINARY",
+            (role_code,),
+        )
+
+    def get_external_identity_mapping(self, issuer: str, subject: str) -> Any:
+        rows = self._all(
+            """SELECT m.user_id,m.status,u.status FROM external_identity_mappings m
+                 JOIN users u ON u.user_id=m.user_id
+                WHERE m.issuer=? COLLATE BINARY AND m.subject=? COLLATE BINARY LIMIT 2""",
+            (issuer, subject),
+        )
+        if len(rows) > 1:
+            raise CommandError("INTERNAL_ERROR", "external identity uniqueness invariant failed")
+        return rows[0] if rows else None
+
+    def create_user_and_identity_mapping(self, *, user_id: bytes, mapping_id: bytes,
+                                         issuer: str, subject: str, created_at: str,
+                                         created_by_user_id: bytes) -> None:
+        self._write(
+            "INSERT INTO users(user_id,status,created_at) VALUES(?,'ACTIVE',?)",
+            (user_id, created_at),
+        )
+        self._write(
+            """INSERT INTO external_identity_mappings
+               (identity_mapping_id,issuer,subject,user_id,status,created_at,created_by_user_id)
+               VALUES(?,?,?,?,'ACTIVE',?,?)""",
+            (mapping_id, issuer, subject, user_id, created_at, created_by_user_id),
+        )
+
+    def has_active_participant(self, project_id: bytes, user_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM project_participants
+                WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL""",
+            (project_id, user_id),
+        ) is not None
+
+    def has_pending_join_request(self, project_id: bytes, user_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM project_join_requests
+                WHERE project_id=? AND user_id=? AND status='PENDING'""",
+            (project_id, user_id),
+        ) is not None
+
+    def create_join_request(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO project_join_requests
+               (join_request_id,invitation_id,project_id,user_id,target_role_code,status,requested_at)
+               VALUES(?,?,?,?,?,'PENDING',?)""",
+            (record["join_request_id"], record["invitation_id"], record["project_id"],
+             record["user_id"], record["target_role_code"], record["requested_at"]),
+        )
+
+    def claim_personal_invitation(self, invitation_id: bytes, user_id: bytes,
+                                  claimed_at: str) -> int:
+        return self._write(
+            """UPDATE project_invitations
+                  SET status='CLAIMED',claimed_at=?,claimed_by_user_id=?
+                WHERE invitation_id=? AND status='PENDING' AND expires_at>?""",
+            (claimed_at, user_id, invitation_id, claimed_at),
+        ).rowcount
+
+    def get_join_request(self, project_id: bytes, join_request_id: bytes) -> Any:
+        return self._one(
+            """SELECT user_id,target_role_code,status FROM project_join_requests
+                WHERE join_request_id=? AND project_id=?""",
+            (join_request_id, project_id),
+        )
+
+    def get_project_status(self, project_id: bytes) -> str | None:
+        row = self._one("SELECT status FROM projects WHERE project_id=?", (project_id,))
+        return None if row is None else row[0]
+
+    def list_participant_lifecycle(self, project_id: bytes, user_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT project_participant_id,status,left_at FROM project_participants
+                WHERE project_id=? AND user_id=?""",
+            (project_id, user_id),
+        ))
+
+    def reactivate_participant(self, project_id: bytes, participant_id: bytes,
+                               user_id: bytes) -> int:
+        return self._write(
+            """UPDATE project_participants SET status='ACTIVE',left_at=NULL
+                WHERE project_participant_id=? AND project_id=? AND user_id=?
+                  AND status='LEFT' AND left_at IS NOT NULL""",
+            (participant_id, project_id, user_id),
+        ).rowcount
+
+    def create_participant(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO project_participants
+               (project_participant_id,project_id,user_id,status,joined_at,left_at)
+               VALUES(?,?,?,'ACTIVE',?,NULL)""",
+            (record["participant_id"], record["project_id"], record["user_id"],
+             record["joined_at"]),
+        )
+
+    def create_role_assignment(self, record: Any) -> None:
+        self._write(
+            """INSERT INTO project_role_assignments
+               (role_assignment_id,project_participant_id,project_role_id,valid_from,valid_to,assigned_by_user_id)
+               VALUES(?,?,?,?,NULL,?)""",
+            (record["assignment_id"], record["participant_id"], record["role_id"],
+             record["valid_from"], record["assigned_by_user_id"]),
+        )
+
+    def set_join_request_status(self, project_id: bytes, join_request_id: bytes, status: str,
+                                reviewed_at: str, reviewed_by_user_id: bytes, reason: str) -> int:
+        return self._write(
+            """UPDATE project_join_requests SET status=?,reviewed_at=?,
+                   reviewed_by_user_id=?,decision_reason=?
+                WHERE join_request_id=? AND project_id=? AND status='PENDING'""",
+            (status, reviewed_at, reviewed_by_user_id, reason, join_request_id, project_id),
+        ).rowcount
+
+    def is_active_participant(self, project_id: bytes, participant_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM project_participants
+                WHERE project_participant_id=? AND project_id=?
+                  AND status='ACTIVE' AND left_at IS NULL""",
+            (participant_id, project_id),
+        ) is not None
+
+    def has_active_role_assignment(self, participant_id: bytes, role_id: bytes) -> bool:
+        return self._one(
+            """SELECT 1 FROM project_role_assignments
+                WHERE project_participant_id=? AND project_role_id=? AND valid_to IS NULL""",
+            (participant_id, role_id),
+        ) is not None
+
+    def list_active_role_assignments(self, participant_id: bytes, role_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT role_assignment_id FROM project_role_assignments
+                WHERE project_participant_id=? AND project_role_id=? AND valid_to IS NULL
+                LIMIT 2""",
+            (participant_id, role_id),
+        ))
+
+    def revoke_role_assignment(self, assignment_id: bytes, revoked_at: str) -> int:
+        return self._write(
+            "UPDATE project_role_assignments SET valid_to=? WHERE role_assignment_id=? AND valid_to IS NULL",
+            (revoked_at, assignment_id),
+        ).rowcount
+
+    def get_participant_role_facts(self, project_id: bytes, participant_id: bytes) -> tuple[Any, ...]:
+        return tuple(self._all(
+            """SELECT pp.user_id,pr.code
+                 FROM project_participants pp
+                 LEFT JOIN project_role_assignments pra
+                   ON pra.project_participant_id=pp.project_participant_id
+                  AND pra.valid_to IS NULL
+                 LEFT JOIN project_roles pr ON pr.project_role_id=pra.project_role_id
+                WHERE pp.project_participant_id=? AND pp.project_id=?
+                  AND pp.status='ACTIVE' AND pp.left_at IS NULL""",
+            (participant_id, project_id),
+        ))
+
+    def revoke_active_role_assignments(self, participant_id: bytes, revoked_at: str) -> int:
+        return self._write(
+            """UPDATE project_role_assignments SET valid_to=?
+                WHERE project_participant_id=? AND valid_to IS NULL""",
+            (revoked_at, participant_id),
+        ).rowcount
+
+    def close_reviewer_assignments(self, project_id: bytes, reviewer_participant_id: bytes,
+                                   actor_user_id: bytes, now: str, reason: str) -> int:
+        actor = self._one(
+            """SELECT project_participant_id FROM project_participants
+                WHERE project_id=? AND user_id=? AND status='ACTIVE' AND left_at IS NULL""",
+            (project_id, actor_user_id),
+        )
+        if actor is None:
+            raise CommandError("FORBIDDEN", "active actor Project membership is required")
+        pending = self._all(
+            """SELECT work_log_correction_reviewer_assignment_id,assigned_at
+                 FROM work_log_correction_reviewer_assignments
+                WHERE project_id=? AND reviewer_project_participant_id=?
+                  AND revoked_at IS NULL""",
+            (project_id, reviewer_participant_id),
+        )
+        if any(row[1] >= now for row in pending):
+            raise CommandError("STATE_CONFLICT", "clock must advance beyond reviewer assignment time")
+        if not pending:
+            return 0
+        return self._write(
+            """UPDATE work_log_correction_reviewer_assignments
+                  SET revoked_at=?,revoked_by_project_participant_id=?,revocation_reason=?
+                WHERE project_id=? AND reviewer_project_participant_id=? AND revoked_at IS NULL""",
+            (now, actor[0], reason, project_id, reviewer_participant_id),
+        ).rowcount
+
+    def mark_participant_left(self, project_id: bytes, participant_id: bytes, left_at: str) -> int:
+        return self._write(
+            """UPDATE project_participants SET status='LEFT',left_at=?
+                WHERE project_participant_id=? AND project_id=? AND status='ACTIVE' AND left_at IS NULL""",
+            (left_at, participant_id, project_id),
+        ).rowcount
 
 
 class SQLiteWorkRepository(_WriteBase, WorkRepository):
@@ -4065,6 +4300,7 @@ class SQLiteWriteRepositoryBundle:
         self.measurements = SQLiteMeasurementRepository(uow)
         self.agreements = SQLiteAgreementRepository(uow)
         self.onboarding = SQLiteOnboardingRepository(uow)
+        self.project_access = SQLiteProjectAccessRepository(uow)
         self.work = SQLiteWorkRepository(uow)
         self.project_income = SQLiteProjectIncomeRepository(uow)
         self.compensation = SQLiteCompensationRepository(uow)
