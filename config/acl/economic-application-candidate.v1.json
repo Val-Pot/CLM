@@ -37,6 +37,13 @@
         "PROJECT_MANAGER": "EXPLICIT"
       }
     },
+    "agreement.version.withdraw_draft": {
+      "permission_code": "agreement.edit_draft",
+      "roles": {
+        "FOUNDER": "AUTO",
+        "PROJECT_MANAGER": "EXPLICIT"
+      }
+    },
     "agreement.version.confirm": {
       "permission_code": "agreement.version.confirm",
       "roles": {
