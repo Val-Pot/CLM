@@ -1339,10 +1339,138 @@ def DecimalExpected(value):
     return f"{value:.2f}"
 
 
+    def test_c6_amended_version_rules_gate_new_work_registration(self):
+        self.grants[self.founder_user].add(AGREEMENT_RULE_CREATE)
+        self.grants[self.founder_user].add(WORK_ITEM_CREATE)
+        amended = uid(7600)
+        self.founder("agreement.version.create_draft", {
+            "agreement_id": self.agreement, "agreement_version_id": amended,
+            "valid_from": "2026-12-21", "valid_to": None,
+            "raw_agreed_text": "Amended scope with a new work rule.",
+            "parameterized_agreed_text": "Principal=1200 TST; new rule applies to new work.",
+            "change_reason": "Add amended deliverable.",
+        })
+        self.founder(REPAYMENT_POLICY_CONFIGURE, {
+            "agreement_id": self.agreement, "agreement_version_id": amended,
+            "currency": "TST", "principal": "1200.00",
+        })
+        self.founder(AGREEMENT_RULE_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": amended,
+            "agreement_contribution_rule_id": uid(7601),
+            "contribution_type_id": self.contribution_type,
+            "method_version_id": None, "measurement_required": False,
+            "acceptance_required": True, "valuation_required": False,
+            "shared_result_allocation_required": False,
+            "allocation_unit_or_currency": None, "allocation_value_role": None,
+            "full_allocation_required": False, "rule_parameters": {},
+        })
+        self.founder(AGREEMENT_CONFIRM, {
+            "agreement_id": self.agreement, "agreement_version_id": amended,
+        })
+        self.executor(AGREEMENT_CONFIRM, {
+            "agreement_id": self.agreement, "agreement_version_id": amended,
+        })
+        self.founder(AGREEMENT_PUBLISH, {
+            "agreement_id": self.agreement, "agreement_version_id": amended,
+        })
+        with self.assertRaises(CommandError) as superseded_version:
+            self.founder(WORK_ITEM_CREATE, {
+                "agreement_id": self.agreement, "agreement_version_id": self.version,
+                "work_item_id": uid(7602), "title": "Stale-version work",
+                "description": None,
+            })
+        self.assertEqual(superseded_version.exception.code, "DOMAIN_INVARIANT")
+        work_id = uid(7603)
+        self.founder(WORK_ITEM_CREATE, {
+            "agreement_id": self.agreement, "agreement_version_id": amended,
+            "work_item_id": work_id, "title": "Amended-version work",
+            "description": None,
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT agreement_version_id FROM work_item_agreements WHERE work_item_id=?",
+            (work_id,),
+        ).fetchone(), (amended,))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 
 class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
+
+    def test_c8_withdrawal_recovery_runs_through_command_endpoint(self):
+        self._grant_onboarding()
+        self.grants[self.founder_user].add(AGREEMENT_RULE_CREATE)
+        self.founder(AGREEMENT_CREATE, {
+            "agreement_id": self.agreement, "agreement_type": "SERVICE",
+        })
+        self.founder("agreement.party.add", {
+            "agreement_id": self.agreement, "agreement_party_id": uid(7610),
+            "project_participant_id": self.founder_pp, "party_role": "FOUNDER",
+        })
+        self.founder("agreement.party.add", {
+            "agreement_id": self.agreement, "agreement_party_id": uid(7611),
+            "project_participant_id": self.executor_pp, "party_role": "EXECUTOR",
+        })
+        def prepare_version(version_id, principal, currency="TST", rule_id=7612):
+            self.founder("agreement.version.create_draft", {
+                "agreement_id": self.agreement, "agreement_version_id": version_id,
+                "valid_from": "2026-12-20", "valid_to": None,
+                "raw_agreed_text": f"Version principal {principal}.",
+                "parameterized_agreed_text": f"Principal={principal} {currency}.",
+                "change_reason": "Recovery regression.",
+            })
+            self.founder(REPAYMENT_POLICY_CONFIGURE, {
+                "agreement_id": self.agreement, "agreement_version_id": version_id,
+                "currency": currency, "principal": principal,
+            })
+            self.founder(AGREEMENT_RULE_CREATE, {
+                "agreement_id": self.agreement, "agreement_version_id": version_id,
+                "agreement_contribution_rule_id": uid(rule_id),
+                "contribution_type_id": self.contribution_type,
+                "method_version_id": None, "measurement_required": False,
+                "acceptance_required": True, "valuation_required": False,
+                "shared_result_allocation_required": False,
+                "allocation_unit_or_currency": None, "allocation_value_role": None,
+                "full_allocation_required": False, "rule_parameters": {},
+            })
+        first, rejected, successor = uid(7613), uid(7614), uid(7615)
+        prepare_version(first, "1000.00", rule_id=7616)
+        for actor in (self.founder, self.executor):
+            actor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": first})
+        self.founder(AGREEMENT_PUBLISH, {"agreement_id": self.agreement, "agreement_version_id": first})
+        prepare_version(rejected, "1100.00", currency="USD", rule_id=7617)
+        with self.assertRaises(CommandError) as invalid_currency:
+            self.founder(AGREEMENT_PUBLISH, {
+                "agreement_id": self.agreement, "agreement_version_id": rejected,
+            })
+        self.assertEqual(invalid_currency.exception.code, "DOMAIN_INVARIANT")
+        for actor in (self.founder, self.executor):
+            actor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": rejected})
+        confirmations_before = self.db.execute(
+            "SELECT COUNT(*) FROM agreement_version_confirmations WHERE agreement_version_id=?",
+            (rejected,),
+        ).fetchone()[0]
+        self.founder("agreement.version.withdraw_draft", {
+            "agreement_id": self.agreement, "agreement_version_id": rejected,
+            "reason": "Currency change rejected; preserve this amendment in history.",
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM agreement_versions WHERE agreement_version_id=?", (rejected,),
+        ).fetchone()[0], "WITHDRAWN")
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM agreement_version_confirmations WHERE agreement_version_id=?",
+            (rejected,),
+        ).fetchone()[0], confirmations_before)
+        prepare_version(successor, "1050.00", rule_id=7618)
+        for actor in (self.founder, self.executor):
+            actor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": successor})
+        self.founder(AGREEMENT_PUBLISH, {
+            "agreement_id": self.agreement, "agreement_version_id": successor,
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM agreement_versions WHERE agreement_version_id=?", (successor,),
+        ).fetchone()[0], "PUBLISHED")
+
     # Reuse only the shared fixture helpers; do not inherit the unrelated
     # pre-existing contract lifecycle tests.
     prepare_agreement = False
@@ -1438,6 +1566,26 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
             "SELECT status,current_version_id FROM onboarding_cases WHERE onboarding_case_id=?",
             (case_id,),
         ).fetchone(), ("AWAITING_ACCEPTANCE", self.version))
+        self.founder("onboarding.candidate.link_user", {
+            "candidate_id": candidate_id, "user_id": self.executor_user,
+        })
+        self.founder(AGREEMENT_CONFIRM, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+        })
+        self.executor(AGREEMENT_CONFIRM, {
+            "agreement_id": self.agreement, "agreement_version_id": self.version,
+        })
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case_id,),
+        ).fetchone()[0], "ACTIVATION_READY")
+        self.founder("onboarding.case.activate", {"onboarding_case_id": case_id})
+        self.assertEqual(self.db.execute(
+            "SELECT status FROM onboarding_cases WHERE onboarding_case_id=?", (case_id,),
+        ).fetchone()[0], "ACTIVATED")
+        self.assertEqual(self.db.execute(
+            "SELECT status,agreement_version_id FROM execution_handoffs WHERE onboarding_case_id=?",
+            (case_id,),
+        ).fetchone(), ("READY", self.version))
 
     def test_bilateral_activation_amendment_handoff_and_termination(self):
         self._grant_onboarding()
