@@ -1,6 +1,7 @@
 """SQLite persistence adapter for the PropertyDefinition catalogue."""
 from __future__ import annotations
 
+import json
 import sqlite3
 
 from .core import ActorContext, AuthorizationFacts, AuthorizationGuard, CommandError
