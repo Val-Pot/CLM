@@ -236,7 +236,7 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
                 return principal if principal is not None else token_issuer.verify(token)
         verifier = _OIDCAndCLMTokenVerifier()
         core_adapter = CoreAuthAdapter(
-            CoreAuthHTTPFormTransport(
+            CoreHTTPFormTransport(
                 core_base_url,
                 timeout_seconds=float(os.environ.get("CLM_CORE_AUTH_TIMEOUT", "5")),
             ),
