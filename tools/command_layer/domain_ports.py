@@ -583,7 +583,6 @@ class WriteRepositoryBundle(Protocol):
     project_decisions: ProjectDecisionRepository
     idempotency: CommandIdempotencyRepository
     memberships: MembershipRepository
-    onboarding: OnboardingReadRepository
     contribution_inputs: ContributionInputRepository
     evidence: EvidenceRepository
     matching_sessions: MatchingSessionRepository
@@ -617,6 +616,7 @@ class ReadRepositoryBundle(Protocol):
     projects: ProjectRepository
     project_decisions: ProjectDecisionReadRepository
     memberships: MembershipRepository
+    onboarding: OnboardingReadRepository
     contribution_inputs: ContributionInputReadRepository
     evidence: EvidenceReadRepository
     matching_sessions: MatchingSessionReadRepository
@@ -661,6 +661,7 @@ PORT_CATALOGUE = {
     "evidence": ("register_evidence", "find_registered_storage_object", "get_evidence_in_project", "get_attached_storage_locator", "has_input_attachment", "has_measurement_attachment", "attach_to_contribution_input", "attach_to_measurement", "list_evidence_for_input", "list_evidence_for_measurement"),
     "measurement": ("get_measurement_in_project", "list_project_measurements"),
     "review": ("get_current_verification_result", "get_review_subject", "get_active_reviewer_participant", "get_acceptance_required", "list_current_review_ids", "create_verification", "create_acceptance", "supersede_current_review", "list_project_reviews", "get_review_process_facts", "get_contract_work_review_subject", "get_active_contract_work_reviewer_assignment", "create_contract_work_reviewer_assignment", "revoke_contract_work_reviewer_assignment", "get_contract_work_reviewer_assignment", "list_active_contract_work_reviewer_assignments"),
+    "onboarding_read": ("get_access_membership", "list_project_role_assignments", "list_workspace_members", "list_workspace_role_assignments", "list_active_project_role_codes", "list_invitations", "get_invitation", "list_join_requests", "list_participants", "list_candidates", "list_cases", "get_case", "list_case_events", "list_agreements", "get_agreement", "list_agreement_parties", "list_agreement_versions", "list_version_confirmations", "list_execution_handoffs"),
     "onboarding": ("create_candidate", "create_case", "get_case", "get_case_for_version", "get_active_case_for_agreement", "get_candidate", "link_candidate_user", "set_candidate_status", "list_candidate_cases", "link_case_agreement", "submit_case_version", "set_case_status", "set_case_current_version", "append_case_event", "count_agreement_parties", "count_agreement_parties_by_role", "list_executor_user_ids", "count_version_confirmations", "get_execution_handoff", "create_execution_handoff", "get_latest_termination_request_actor"),
     "project_access": ("create_invitation", "revoke_invitation", "get_invitation_claim_context", "get_project_role_id", "get_external_identity_mapping", "create_user_and_identity_mapping", "has_active_participant", "has_pending_join_request", "create_join_request", "claim_personal_invitation", "get_join_request", "get_project_status", "list_participant_lifecycle", "reactivate_participant", "create_participant", "create_role_assignment", "set_join_request_status", "is_active_participant", "has_active_role_assignment", "list_active_role_assignments", "revoke_role_assignment", "get_participant_role_facts", "revoke_active_role_assignments", "close_reviewer_assignments", "mark_participant_left"),
     "agreement": ("get_actor_party_query_access", "get_actor_party", "get_version_for_lifecycle", "get_version_confirmation", "has_repayment_policy", "list_agreement_parties", "list_version_confirmations", "get_repayment_policy", "get_agreement_status", "get_agreement_version_parent", "get_recognition_source_context", "is_executor_party", "get_latest_version_summary", "create_version_confirmation", "publish_version", "create_contribution_rule", "create_repayment_policy", "close_agreement", "get_agreement_in_project", "has_non_draft_version", "has_draft_version", "count_parties", "party_exists", "next_version_number", "create_agreement", "add_party", "remove_party", "create_draft_version", "get_contribution_rule"),
