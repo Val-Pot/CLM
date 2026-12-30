@@ -223,8 +223,19 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
         raise FileNotFoundError(f"Database not found: {database_path}; run --init first.")
     if os.environ.get("CLM_PILOT_LOCAL_AUTH") == "1":
         raise RuntimeError("Local Pilot Auth is forbidden in the server-hosted composition")
-    oidc_verifier = token_verifier or OIDCJWTAccessTokenVerifier(OIDCConfig.from_env())
     core_base_url = os.environ.get("CLM_CORE_AUTH_BASE_URL", "").strip()
+    oidc_configured = all(os.environ.get(name, "").strip() for name in (
+        "CLM_OIDC_ISSUER", "CLM_OIDC_AUDIENCE", "CLM_OIDC_JWKS_URL"
+    ))
+    if token_verifier is not None:
+        oidc_verifier = token_verifier
+    elif oidc_configured:
+        oidc_verifier = OIDCJWTAccessTokenVerifier(OIDCConfig.from_env())
+    elif core_base_url:
+        # Core-only installations do not need placeholder OIDC settings.
+        oidc_verifier = None
+    else:
+        oidc_verifier = OIDCJWTAccessTokenVerifier(OIDCConfig.from_env())
     token_issuer = None
     core_adapter = None
     verifier = oidc_verifier
@@ -232,11 +243,11 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
         token_issuer = CLMHMACAccessTokenVerifier.from_env()
         class _OIDCAndCLMTokenVerifier:
             def verify(self, token):
-                principal = oidc_verifier.verify(token)
+                principal = oidc_verifier.verify(token) if oidc_verifier is not None else None
                 return principal if principal is not None else token_issuer.verify(token)
         verifier = _OIDCAndCLMTokenVerifier()
         core_adapter = CoreAuthAdapter(
-            CoreAuthHTTPFormTransport(
+            CoreHTTPFormTransport(
                 core_base_url,
                 timeout_seconds=float(os.environ.get("CLM_CORE_AUTH_TIMEOUT", "5")),
             ),
