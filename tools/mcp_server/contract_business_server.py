@@ -193,7 +193,7 @@ class AgreementConfirmInput(AgreementVersionInput):
 
 
 class AgreementVersionWithdrawInput(AgreementVersionInput):
-    reason: Annotated[str, Field(min_length=1, max_length=2000)]
+    reason: Annotated[str, Field(min_length=1, max_length=255)]
 
 
 class RepaymentPolicyInput(AgreementVersionInput):
