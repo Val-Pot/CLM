@@ -2,8 +2,8 @@
 
 This module is intentionally independent of OIDC. Core credentials are accepted
 only by the login endpoint, exchanged server-to-server over HTTPS, and never
-forwarded to MCP. Only an existing active CLM identity mapping can receive a
-short-lived CLM token.
+forwarded to MCP. Mapped identities receive MCP access; an unmapped verified identity receives
+registration-only access so the first Project can atomically establish its CLM mapping.
 """
 from __future__ import annotations
 
