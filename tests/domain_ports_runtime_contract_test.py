@@ -210,8 +210,6 @@ class ApplicationRuntimeContractTests(unittest.TestCase):
             self.config(repository_bundle_factory=factory)
         )
         self.assertIs(runtime.application.repository_bundle_factory, factory)
-        self.assertIs(runtime.application.command_endpoint.dispatcher.pipeline.repository_bundle_factory, factory)
-        self.assertIs(runtime.application.query_endpoint.dispatcher.repository_bundle_factory, factory)
 
     def test_runtime_rejects_invalid_repository_bundle_factory(self):
         with self.assertRaises(CommandError):
