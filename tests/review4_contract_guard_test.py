@@ -82,7 +82,8 @@ class ContractLifecycleReview4Tests(unittest.TestCase):
         self.repositories.agreements.get_version_for_lifecycle.return_value = (
             "DRAFT", "DRAFT", b"r" * 32, b"t" * 32
         )
-        self.repositories.agreements.has_repayment_policy.return_value = False
+        self.repositories.agreements.get_repayment_policy.return_value = None
+        self.repositories.agreements.list_contribution_rules.return_value = []
 
         operation = SubmitOnboardingVersion(
             clock=lambda: "2026-12-29T00:00:00Z",
