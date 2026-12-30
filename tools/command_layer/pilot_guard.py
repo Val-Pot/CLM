@@ -28,6 +28,8 @@ PILOT_COMMANDS = frozenset({
     "project.repayment_policy.configure",
     "agreement.version.confirm", "agreement.version.publish",
     "work_item.create", "work_log.record", "contract.work.verify",
+    "shared_result_allocation.create", "shared_result_allocation.line.add",
+    "shared_result_allocation.confirm", "shared_result_allocation.withdraw",
     "contract.work.accept", "contract.work.recognize", "work_item.complete",
     "compensation_obligation.create", "project_income.record",
     "repayment.allocate_and_settle", "settlement.confirm", "settlement.cancel",

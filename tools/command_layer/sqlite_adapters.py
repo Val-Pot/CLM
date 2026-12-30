@@ -132,8 +132,10 @@ class SQLiteReadOnlySession:
             raise CommandError("NOT_FOUND", "read database does not exist")
         uri = f"file:{quote(str(path))}?mode=ro"
         connection = sqlite3.connect(uri, uri=True)
-        # Pin one SQLite read snapshot for the complete query operation. Without
-        # this, successive SELECTs in a read model can observe different commits.
+        # A read session may assemble one logical summary from several SELECTs.
+        # Start a deferred transaction before installing the read-only authorizer;
+        # after its first SELECT, SQLite pins a consistent WAL snapshot for all
+        # subsequent reads in this session.
         connection.execute("BEGIN")
         return cls(connection)
 
