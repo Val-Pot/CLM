@@ -4601,7 +4601,7 @@ class SQLiteReadOnboardingRepository(_ReadBase, OnboardingReadRepository):
         return tuple(self._all(
             """SELECT execution_handoff_id,agreement_version_id,status,created_at,created_by_user_id
                  FROM execution_handoffs WHERE project_id=? AND agreement_id=?
-                ORDER BY created_at,execution_handoff_id""", (project_id,agreement_id))
+                ORDER BY created_at,execution_handoff_id""", (project_id,agreement_id)))
 
 
 class SQLiteReadRepositoryBundle:
