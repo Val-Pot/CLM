@@ -3,6 +3,7 @@ import sqlite3
 import unittest
 from pathlib import Path
 
+from tools.command_layer.core import ActorContext, CommandError
 from tools.command_layer.domain_ports import (
     CandidateProfileRepository,
     CandidateProfileVersionRepository,
@@ -51,10 +52,14 @@ class PPAMDomainRepositoryBundleContractTests(unittest.TestCase):
             bundle = factory.for_write(uow)
             self.assertIsInstance(bundle.candidate_profile_versions, CandidateProfileVersionRepository)
             self.assertIsInstance(bundle.matching_aggregates, MatchingAggregateRepository)
-            with self.assertRaises(Exception):
+            with self.assertRaises(CommandError):
                 bundle.matching_aggregates.create_role_template(
-                    actor=object(), project_id=b"\x00" * 16,
-                    role_template_id=b"\x01" * 16, created_at="2026-12-30T00:00:00.000000Z",
+                    actor=ActorContext(b"\x01" * 16),
+                    role_template_id=b"\x02" * 16,
+                    role_template_version_id=b"\x03" * 16,
+                    role_template_code="FAIL_CLOSED_TEST",
+                    display_name="Fail closed",
+                    created_at="2026-12-30T00:00:00.000000Z",
                 )
 
 
