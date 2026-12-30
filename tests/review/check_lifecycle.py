@@ -910,9 +910,26 @@ class LifecycleChecks(unittest.TestCase):
         with self.assertRaises(CommandError):
             c.founder(api.AGREEMENT_PUBLISH, v1)
         v3 = draft(c, uid(433), '1500.00')
-        self.assertIsNotNone(c.db.execute(
-            'SELECT agreement_version_id FROM agreement_versions WHERE agreement_version_id=?', (v3['agreement_version_id'],)
-        ).fetchone())
+        rule(c, v3, 434)
+        terms(c, v3, '1500.00')
+        confirm(c, v3)
+        c.founder(api.AGREEMENT_PUBLISH, v3)
+        self.assertEqual(
+            c.db.execute(
+                'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
+                (v3['agreement_version_id'],),
+            ).fetchone()[0],
+            'PUBLISHED',
+        )
+        # The rejected stale draft remains in the audit history and is not
+        # silently rewritten to make the new version publishable.
+        self.assertEqual(
+            c.db.execute(
+                'SELECT status,version_no FROM agreement_versions WHERE agreement_version_id=?',
+                (v1['agreement_version_id'],),
+            ).fetchone(),
+            ('DRAFT', 1),
+        )
 
     def test_c6_work_item_without_accounting_rule_is_rejected(self):
         c = self.fixture(Pilot)
@@ -1063,6 +1080,17 @@ class LifecycleChecks(unittest.TestCase):
                 (first_id,),
             ).fetchone()[0],
             1,
+        )
+        # The surviving predecessor must not only remain in history: it must
+        # still be confirmable and publishable after the duplicate is removed.
+        confirm(c, first)
+        c.founder(api.AGREEMENT_PUBLISH, first)
+        self.assertEqual(
+            c.db.execute(
+                'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
+                (first_id,),
+            ).fetchone()[0],
+            'PUBLISHED',
         )
         successor = draft(c, uid(613), '1100.00')
         rule(c, successor, 614)
