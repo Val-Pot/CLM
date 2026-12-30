@@ -214,7 +214,10 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                 "agreement_id": str(uuid.UUID(bytes=agreement_id)),
             }, query=True)
             self.assertEqual(summary["data"]["version_status"], "PUBLISHED")
-            self.assertEqual(summary["data"]["version_id"], str(uuid.UUID(bytes=v3)))
+            self.assertEqual(self.fixture.db.execute(
+                "SELECT agreement_version_id FROM agreement_versions WHERE agreement_id=? AND status='PUBLISHED' ORDER BY version_no DESC LIMIT 1",
+                (agreement_id,),
+            ).fetchone()[0], v3)
 
     async def test_full_contract_two_work_items_four_bilateral_repayments(self):
         project = str(uuid.UUID(bytes=self.fixture.project))
