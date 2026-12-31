@@ -84,14 +84,30 @@ async def run():
         replayed = await call(candidate, "ppam.negotiation.propose", rate_args)
         assert replayed["eventCount"] == proposed["eventCount"] == 1, replayed
 
-        stale = await call(
+        countered = await call(
             project,
+            "ppam.negotiation.counterpropose",
+            {
+                "property_id": "p-rate",
+                "value": 32.0,
+                "expected_property_revision": 1,
+                "idempotency_key": "e2e-rate-counter-001",
+            },
+        )
+        counter_state = countered["properties"]["p-rate"]
+        assert counter_state["status"] == "COUNTERPROPOSED", countered
+        assert counter_state["activeProposalRevision"] == 2, countered
+        assert counter_state["activeValue"] == 32.0, countered
+
+        # The first offer was superseded: it must not be accepted after the counterproposal.
+        stale = await call(
+            candidate,
             "ppam.negotiation.accept",
             {
                 "property_id": "p-rate",
-                "proposal_revision": 9,
-                "expected_property_revision": 1,
-                "idempotency_key": "e2e-rate-stale-001",
+                "proposal_revision": 1,
+                "expected_property_revision": 2,
+                "idempotency_key": "e2e-rate-old-offer-001",
             },
         )
         assert stale.get("_error") is True, stale
@@ -102,12 +118,14 @@ async def run():
             "ppam.negotiation.accept",
             {
                 "property_id": "p-rate",
-                "proposal_revision": 1,
-                "expected_property_revision": 1,
-                "idempotency_key": "e2e-rate-accept-001",
+                "proposal_revision": 2,
+                "expected_property_revision": 2,
+                "idempotency_key": "e2e-rate-accept-002",
             },
         )
         assert accepted["properties"]["p-rate"]["status"] == "AGREED", accepted
+        assert accepted["properties"]["p-rate"]["agreedProposalRevision"] == 2, accepted
+        assert accepted["properties"]["p-rate"]["activeValue"] == 32.0, accepted
 
         hours = await call(
             project,
@@ -137,12 +155,14 @@ async def run():
             project,
             "ppam.negotiation.complete",
             {
-                "expected_session_revision": 4,
+                "expected_session_revision": 5,
                 "idempotency_key": "e2e-complete-001",
             },
         )
         assert completed["status"] == "COMPLETE", completed
-        assert completed["eventCount"] == 5, completed
+        assert completed["eventCount"] == 6, completed
+        assert completed["properties"]["p-rate"]["agreedProposalRevision"] == 2, completed
+        assert completed["properties"]["p-hours"]["activeValue"] == 20, completed
 
         draft = await call(
             project,
@@ -163,7 +183,8 @@ async def run():
         assert read_back["projectPrincipalId"] != read_back["candidatePrincipalId"], read_back
 
         print("PASS: real MCP client/server -> CLM auth/runtime -> Python PPAM adapter -> PHP 8.2 domain core")
-        print("PASS: two independent identities, PPAM authorization denial, negotiation, stale revision, idempotency, draft")
+        print("PASS: bilateral participation negotiation: project counterproposal, superseded-offer rejection, exact revision acceptance")
+        print("PASS: compensation and weekly-hours terms agreed independently; stale revision, idempotency, ACL and non-binding draft")
 
 
 
