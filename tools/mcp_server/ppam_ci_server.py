@@ -9,7 +9,6 @@ import os
 import uuid
 from typing import Any
 
-import httpx
 import uvicorn
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
@@ -17,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from tools.command_layer.core import ActorContext, CommandError
 from tools.mcp_server.auth import VerifiedExternalIdentity, VerifiedPrincipal
+from tools.mcp_server.ppam_internal_client import PPAMApplicationClient, PPAMClientError
 from tools.mcp_server.runtime import create_authenticated_streamable_http_app
 
 
@@ -77,7 +77,7 @@ def _reject_unknown_arguments(ctx: Context, allowed: set[str]) -> None:
 def _strict_tool_schemas(server: MCPServer) -> None:
     """Publish and validate closed input objects for every CI-only PPAM tool."""
     names = (
-        "ppam.negotiation.start", "ppam.negotiation.propose",
+        "ppam.ranking.get", "ppam.negotiation.start", "ppam.negotiation.propose",
         "ppam.negotiation.counterpropose", "ppam.negotiation.accept", "ppam.negotiation.complete",
         "ppam.negotiation.get", "ppam.draft.compose", "ppam.draft.get",
     )
@@ -92,17 +92,10 @@ def _strict_tool_schemas(server: MCPServer) -> None:
 
 
 class PPAMInternalClient:
+    """CI-only MCP adapter using the same signed client as the CLM application."""
+
     def __init__(self) -> None:
-        self.base_url = os.environ.get(
-            "PPAM_INTERNAL_URL", "http://127.0.0.1:8081/internal/v1"
-        ).rstrip("/")
-        self.service_token = os.environ.get("PPAM_CI_SERVICE_TOKEN", "")
-        if not self.service_token:
-            raise RuntimeError("PPAM_CI_SERVICE_TOKEN is required")
-        self.http = httpx.AsyncClient(
-            timeout=httpx.Timeout(3.0, connect=1.0),
-            limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
-        )
+        self.client = PPAMApplicationClient.from_environment()
 
     async def call(
         self,
@@ -119,59 +112,23 @@ class PPAMInternalClient:
         identity = state.get("clm_verified_identity") if isinstance(state, dict) else None
         if not isinstance(identity, VerifiedExternalIdentity):
             raise ToolError("FORBIDDEN: authenticated identity is unavailable")
-
-        envelope: dict[str, Any] = {
-            "schema_version": "1",
-            "request_id": str(uuid.uuid4()),
-            "verified_identity": {
-                "issuer": identity.issuer,
-                "subject": identity.subject,
-            },
-            "payload": payload,
-        }
-        if idempotency_key is not None:
-            if not idempotency_key or len(idempotency_key) > 128:
-                raise ToolError("INVALID_REQUEST: invalid idempotency key")
-            envelope["idempotency_key"] = idempotency_key
-
         try:
-            response = await self.http.post(
-                f"{self.base_url}/{path.lstrip('/')}",
-                json=envelope,
-                headers={
-                    "Authorization": f"Bearer {self.service_token}",
-                    "Content-Type": "application/json",
-                    "X-Request-ID": envelope["request_id"],
-                },
+            return await self.client.call(
+                path, payload, identity, idempotency_key=idempotency_key,
             )
-        except httpx.TimeoutException:
-            raise ToolError("SERVICE_UNAVAILABLE: PPAM request timed out") from None
-        except httpx.HTTPError:
-            raise ToolError("SERVICE_UNAVAILABLE: PPAM service unavailable") from None
-
-        try:
-            body = response.json()
-        except ValueError:
-            raise ToolError("INTERNAL_ERROR: PPAM returned an invalid response") from None
-        if not isinstance(body, dict) or body.get("schema_version") != "1":
-            raise ToolError("INTERNAL_ERROR: PPAM response contract mismatch")
-        if response.status_code >= 400 or body.get("ok") is not True:
-            error = body.get("error", {})
-            code = error.get("code", "INTERNAL_ERROR") if isinstance(error, dict) else "INTERNAL_ERROR"
+        except PPAMClientError as error:
             messages = {
                 "FORBIDDEN": "Request is not authorized",
                 "PPAM_IDENTITY_NOT_MAPPED": "Request is not authorized",
                 "SERVICE_UNAUTHENTICATED": "Service authentication failed",
                 "STATE_CONFLICT": "Request conflicts with the current state",
+                "IDEMPOTENCY_CONFLICT": "Idempotency key conflicts with an earlier command",
                 "DOMAIN_REJECTED": "PPAM rejected the domain operation",
                 "NOT_FOUND": "Requested PPAM object was not found",
                 "INVALID_REQUEST": "Request is invalid",
+                "OUTCOME_UNKNOWN": "PPAM command outcome is unknown; resolve state before retrying",
             }
-            raise ToolError(f"{code}: {messages.get(code, 'PPAM operation failed')}")
-        data = body.get("data")
-        if not isinstance(data, dict):
-            raise ToolError("INTERNAL_ERROR: PPAM response data is invalid")
-        return data
+            raise ToolError(f"{error.code}: {messages.get(error.code, 'PPAM operation failed')}") from None
 
 
 def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPServer:
@@ -179,11 +136,21 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
     internal = client or PPAMInternalClient()
     server = MCPServer("CLM MCP — PPAM CI Integration")
 
-    @server.tool(name="ppam.negotiation.start", description="CI-only PPAM negotiation start")
-    async def negotiation_start(idempotency_key: str, ctx: Context) -> dict[str, Any]:
-        _reject_unknown_arguments(ctx, {"idempotency_key"})
+    @server.tool(name="ppam.ranking.get", description="CI-only persisted PPAM ranking read")
+    async def ranking_get(run_id: str, ctx: Context) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {"run_id"})
+        return await internal.call("ranking/get", {"runId": run_id}, ctx)
+
+    @server.tool(name="ppam.negotiation.start", description="CI-only ranked PPAM negotiation start")
+    async def negotiation_start(
+        ranking_run_id: str, matching_run_id: str,
+        idempotency_key: str, ctx: Context,
+    ) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {"ranking_run_id", "matching_run_id", "idempotency_key"})
         return await internal.call(
-            "negotiations/start", {}, ctx, idempotency_key=idempotency_key
+            "negotiations/start",
+            {"rankingRunId": ranking_run_id, "matchingRunId": matching_run_id},
+            ctx, idempotency_key=idempotency_key,
         )
 
     @server.tool(name="ppam.negotiation.propose", description="CI-only PPAM contractual proposal")
@@ -261,9 +228,9 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
         )
 
     @server.tool(name="ppam.negotiation.get", description="CI-only PPAM negotiation state query")
-    async def negotiation_get(ctx: Context) -> dict[str, Any]:
-        _reject_unknown_arguments(ctx, set())
-        return await internal.call("negotiations/get", {}, ctx)
+    async def negotiation_get(session_id: str, ctx: Context) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {"session_id"})
+        return await internal.call("negotiations/get", {"sessionId": session_id}, ctx)
 
     @server.tool(name="ppam.draft.compose", description="CI-only PPAM non-binding draft composition")
     async def draft_compose(
@@ -281,9 +248,9 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
         )
 
     @server.tool(name="ppam.draft.get", description="CI-only PPAM draft query")
-    async def draft_get(ctx: Context) -> dict[str, Any]:
-        _reject_unknown_arguments(ctx, set())
-        return await internal.call("drafts/get", {}, ctx)
+    async def draft_get(draft_id: str, draft_version: int, ctx: Context) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {"draft_id", "draft_version"})
+        return await internal.call("drafts/get", {"draftId": draft_id, "draftVersion": draft_version}, ctx)
 
     _strict_tool_schemas(server)
     return server
