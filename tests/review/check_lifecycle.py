@@ -157,6 +157,19 @@ class LifecycleChecks(unittest.TestCase):
             c.db.execute('SELECT COUNT(*) FROM compensation_obligations').fetchone()[0],
             1,
         )
+        # A recognized source is consumed by this obligation and cannot be
+        # attached to another obligation, even for the same Executor.
+        with self.assertRaises(CommandError) as reused_source:
+            c.founder(api.OBLIGATION_CREATE, dict(
+                agreement_id=c.agreement, agreement_version_id=ref['agreement_version_id'],
+                obligation_id=uid(460), executor_participant_id=c.executor_pp,
+                principal='1.00', source_contribution_input_ids=[c.inputs[0]],
+            ))
+        self.assertEqual(reused_source.exception.code, 'DOMAIN_INVARIANT')
+        self.assertEqual(
+            c.db.execute('SELECT COUNT(*) FROM compensation_obligations').fetchone()[0],
+            1,
+        )
         # Optional acceptance still follows the complete economic lifecycle.
         pay(c, 1, '2.00')
         c.founder(api.AGREEMENT_CLOSE, dict(agreement_id=c.agreement))
