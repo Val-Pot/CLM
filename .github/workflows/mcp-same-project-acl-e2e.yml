@@ -6,20 +6,15 @@ on:
     paths:
       - '.github/workflows/mcp-same-project-acl-e2e.yml'
       - 'scripts/mcp_same_project_acl_e2e.py'
+      - 'scripts/mcp_same_project_acl_emulated_e2e.py'
+      - 'tools/mcp_server/core_auth.py'
+      - 'tools/mcp_server/core_auth_login.py'
       - 'tests/mcp/test_mcp_same_project_acl_smoke_contract.py'
       - 'docs/MCP_PROTOCOL_CONTRACT.md'
       - 'tools/command_layer/onboarding.py'
       - 'tools/mcp_server/project_onboarding_admin.py'
       - 'tools/mcp_server/onboarding_claim.py'
       - 'tools/mcp_server/server_pilot.py'
-  workflow_dispatch:
-    inputs:
-      endpoint:
-        description: "Public MCP endpoint"
-        required: true
-        type: string
-        default: "https://78.17.19.173/mcp"
-
 permissions:
   contents: read
 
@@ -48,11 +43,5 @@ jobs:
       - name: Validate scenario contract
         run: python -m unittest discover -s tests/mcp -p 'test_mcp_same_project_acl_smoke_contract.py' -v
 
-      - name: Exercise same-Project onboarding and ACL against deployed pilot
-        env:
-          MCP_ENDPOINT: ${{ inputs.endpoint || 'https://78.17.19.173/mcp' }}
-          CLM_TEST_FOUNDER_TOKEN: ${{ secrets.CLM_TEST_FOUNDER_TOKEN }}
-          CLM_TEST_FOUNDER_REGISTRATION_TOKEN: ${{ secrets.CLM_TEST_FOUNDER_REGISTRATION_TOKEN }}
-          CLM_TEST_CONTRIBUTOR_TOKEN: ${{ secrets.CLM_TEST_CONTRIBUTOR_TOKEN }}
-          CLM_TEST_CONTRIBUTOR_ONBOARDING_TOKEN: ${{ secrets.CLM_TEST_CONTRIBUTOR_ONBOARDING_TOKEN }}
-        run: python scripts/mcp_same_project_acl_e2e.py
+      - name: Exercise same-Project onboarding and ACL using Core Backend emulator
+        run: python scripts/mcp_same_project_acl_emulated_e2e.py
