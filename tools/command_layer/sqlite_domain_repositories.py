@@ -1725,6 +1725,21 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
             (project_id, agreement_id),
         )
 
+    def get_case_for_version_in_statuses(
+        self, project_id: bytes, agreement_id: bytes, version_id: bytes,
+        statuses: tuple[str, ...],
+    ) -> Any:
+        if not statuses:
+            return None
+        placeholders = ",".join("?" for _ in statuses)
+        return self._one(
+            f"""SELECT onboarding_case_id,status FROM onboarding_cases
+                WHERE project_id=? AND agreement_id=? AND current_version_id=?
+                  AND status IN ({placeholders})
+                ORDER BY created_at DESC LIMIT 1""",
+            (project_id, agreement_id, version_id, *statuses),
+        )
+
     def get_candidate(self, project_id: bytes, candidate_id: bytes) -> Any:
         return self._one(
             """SELECT linked_user_id,status FROM project_candidates
