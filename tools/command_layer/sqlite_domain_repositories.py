@@ -2118,13 +2118,16 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             (project_id, allocation_id),
         )
 
-    def get_latest_shared_result_allocation(self, project_id: bytes, work_item_id: bytes) -> Any:
+    def get_latest_shared_result_allocation(
+        self, project_id: bytes, work_item_id: bytes, rule_id: bytes,
+    ) -> Any:
         return self._one(
             """SELECT shared_result_allocation_id,allocation_version_no,status,agreement_contribution_rule_id
                  FROM shared_result_allocations
                 WHERE project_id=? AND work_item_id=?
+                  AND agreement_contribution_rule_id=?
                 ORDER BY allocation_version_no DESC LIMIT 1""",
-            (project_id, work_item_id),
+            (project_id, work_item_id, rule_id),
         )
 
     
