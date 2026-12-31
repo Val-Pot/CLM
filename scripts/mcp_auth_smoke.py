@@ -82,7 +82,7 @@ async def check(label: str, endpoint: str, token: str) -> bool:
             async with streamable_http_client(
                 endpoint,
                 http_client=http_client,
-            ) as (read_stream, write_stream, _get_session_id):
+            ) as (read_stream, write_stream):
                 async with ClientSession(read_stream, write_stream) as session:
                     await session.initialize()
                     tools = await session.list_tools()
