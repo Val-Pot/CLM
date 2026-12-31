@@ -95,6 +95,7 @@ async def run(*, include_counterproposal: bool = True):
                     "idempotency_key": "e2e-rate-counter-001",
                 },
             )
+            assert countered.get("_error") is not True, f"counterproposal failed through MCP bridge: {countered}"
             counter_state = countered["properties"]["p-rate"]
             assert counter_state["status"] == "COUNTERPROPOSED", countered
             assert counter_state["activeProposalRevision"] == 2, countered
@@ -137,7 +138,7 @@ async def run(*, include_counterproposal: bool = True):
             expected_event_count = 5
 
         accepted = await call(
-            project,
+            candidate if include_counterproposal else project,
             "ppam.negotiation.accept",
             {
                 "property_id": "p-rate",
@@ -149,7 +150,7 @@ async def run(*, include_counterproposal: bool = True):
         assert accepted["properties"]["p-rate"]["status"] == "AGREED", accepted
         if include_counterproposal:
             assert accepted["properties"]["p-rate"]["agreedProposalRevision"] == 2, accepted
-            assert accepted["properties"]["p-rate"]["activeValue"] == 32.0, accepted
+            assert accepted["properties"]["p-rate"]["agreedValue"] == 32.0, accepted
 
         hours = await call(
             project,
