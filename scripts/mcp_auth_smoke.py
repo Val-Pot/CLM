@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 import os
 import sys
 from urllib.parse import urlsplit, urlunsplit
@@ -75,8 +76,8 @@ async def check(label: str, endpoint: str, token: str) -> bool:
         async with streamable_http_client(
             endpoint,
             headers={"Authorization": f"Bearer {token}"},
-            timeout=15,
-            sse_read_timeout=30,
+            timeout=timedelta(seconds=15),
+            sse_read_timeout=timedelta(seconds=30),
         ) as (read_stream, write_stream, _get_session_id):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
