@@ -182,6 +182,8 @@ jobs:
         run: PYTHONPATH=. python -m unittest tests.mcp.test_server_pilot_registration_status -v
       - name: Compile Python sources
         run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp tests/acl tests/production_economic_application_contract_test.py tests/labor_compensation_domain_test.py tests/matching_aggregates_test.py
+      - name: Validate signed PPAM client, gateway and CI MCP contracts
+        run: PYTHONPATH=. python -m unittest tests.mcp.test_ppam_internal_client tests.mcp.test_ppam_gateway tests.mcp.test_ppam_ci_strict_arguments -v
       - name: Validate local MCP pilot authentication adapter
         run: PYTHONPATH=. python -m unittest tests.mcp.test_local_pilot_auth -v
       - name: Validate standalone local MCP pilot launcher and two-agent client path
