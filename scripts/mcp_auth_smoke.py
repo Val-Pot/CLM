@@ -94,8 +94,12 @@ async def check(label: str, endpoint: str, token: str) -> bool:
     except Exception as exc:
         # Keep credentials and response bodies out of CI logs while preserving
         # the concrete SDK/client error needed to diagnose future failures.
-        detail = str(exc).replace("\\n", " ")[:240]
-        print(f"FAIL {label}: {type(exc).__name__}: {detail}")
+        def describe(error: BaseException) -> str:
+            if isinstance(error, BaseExceptionGroup):
+                return "; ".join(describe(child) for child in error.exceptions[:3])
+            return f"{type(error).__name__}: {str(error).replace(chr(10), ' ')[:180]}"
+
+        print(f"FAIL {label}: {describe(exc)[:500]}")
         return False
 
 
