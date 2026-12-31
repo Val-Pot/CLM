@@ -178,6 +178,16 @@ class ConfirmAgreementVersion:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion cannot be confirmed before its repayment policy is configured")
         if not repositories.agreements.list_contribution_rules(version_id):
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion cannot be confirmed before at least one ContributionType accounting rule is configured")
+        repayment_policy = repositories.agreements.get_repayment_policy(version_id)
+        for contribution_rule in repositories.agreements.list_contribution_rules(version_id):
+            if contribution_rule[6] == 1 and (
+                contribution_rule[7] != repayment_policy[0]
+                or contribution_rule[8] != "CONTRACTUAL_VALUE"
+            ):
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "shared-result allocation rules must use the AgreementVersion repayment currency and CONTRACTUAL_VALUE role; conversion is unsupported",
+                )
         confirmation_hash = _confirmation_parameterized_hash(repositories, version_id, version[2], version[3])
         if confirmation_hash.hex() != expected_snapshot_hash.lower():
             raise CommandError("STATE_CONFLICT", "AgreementVersion conditions changed after they were read; reload the summary and obtain fresh consent")
@@ -243,6 +253,15 @@ class PublishAgreementVersion:
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
         if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only the current draft AgreementVersion can be published")
+        terminal_case = repositories.onboarding.get_case_for_version_in_statuses(
+            context.project_id, agreement_id, version_id,
+            ("WITHDRAWN", "REJECTED", "CANCELLED", "EXPIRED"),
+        )
+        if terminal_case is not None:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "a terminal onboarding case cannot authorize publication; a new onboarding agreement and fresh party consent are required",
+            )
         if not self.onboarding_activation:
             onboarding_case = (
                 repositories.onboarding.get_case_for_version(
