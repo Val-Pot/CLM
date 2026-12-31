@@ -46,7 +46,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check -r requirements-server-pilot.txt
 
       - name: Validate scenario contract
-        run: python -m unittest tests.mcp.test_mcp_same_project_acl_smoke_contract -v
+        run: python -m unittest discover -s tests/mcp -p 'test_mcp_same_project_acl_smoke_contract.py' -v
 
       - name: Exercise same-Project onboarding and ACL against deployed pilot
         env:
