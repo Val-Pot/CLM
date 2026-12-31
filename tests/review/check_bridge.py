@@ -138,6 +138,7 @@ def main():
         client.RANKING_RUN_ID = fixture_values.get('PPAM_CI_RANKING_RUN_ID', '')
         if not client.MATCHING_RUN_ID or not client.RANKING_RUN_ID:
             raise RuntimeError('Durable PPAM fixture did not return MatchingRun and RankingRun IDs.')
+        print('Using persisted PPAM MatchingRun and RankingRun fixture:', client.MATCHING_RUN_ID, client.RANKING_RUN_ID)
 
         php_port = port()
         service_token = secrets.token_hex(32)
