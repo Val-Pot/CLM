@@ -77,10 +77,15 @@ class PPAMApplicationGateway:
     async def get_matching_run(self, *, run_id: str, ctx) -> dict[str, Any]:
         return await self._call("matching/get", {"runId": run_id}, ctx)
 
+    async def get_ranking_run(self, *, run_id: str, ctx) -> dict[str, Any]:
+        return await self._call("ranking/get", {"runId": run_id}, ctx)
+
     async def start_negotiation(
-        self, *, matching_run_id: str, idempotency_key: str, ctx,
+        self, *, ranking_run_id: str, matching_run_id: str,
+        idempotency_key: str, ctx,
     ) -> dict[str, Any]:
         return await self._call("negotiations/start", {
+            "rankingRunId": ranking_run_id,
             "matchingRunId": matching_run_id,
         }, ctx, idempotency_key=idempotency_key)
 
