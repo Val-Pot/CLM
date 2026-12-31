@@ -977,8 +977,12 @@ class CreateSharedResultAllocation:
         if total <= 0:
             raise CommandError("DOMAIN_INVARIANT", "allocation total must be positive")
         reason = _text(payload["reason"], "reason", 2000)
-        latest = repositories.work.get_latest_shared_result_allocation(context.project_id, work_item_id)
-        current = repositories.work.get_current_confirmed_shared_result_allocation(context.project_id, work_item_id)
+        latest = repositories.work.get_latest_shared_result_allocation(
+            context.project_id, work_item_id, rule_id,
+        )
+        current = repositories.work.get_current_confirmed_shared_result_allocation_for_rule(
+            context.project_id, work_item_id, rule_id,
+        )
         if latest is None:
             if supersedes_id is not None:
                 raise CommandError("DOMAIN_INVARIANT", "first allocation cannot supersede another allocation")
