@@ -13,6 +13,10 @@ on:
       - 'tests/acl/**'
       - 'requirements-mcp-pilot.txt'
       - 'requirements-server-pilot.txt'
+  pull_request:
+    paths:
+      - '.github/workflows/mcp-auth-smoke.yml'
+      - 'scripts/mcp_auth_smoke.py'
       - 'scripts/check_mcp_contract_drift.py'
       - 'docs/MCP_PROTOCOL_CONTRACT.md'
       - 'tools/mcp_server/**'
@@ -20,10 +24,6 @@ on:
       - 'tests/acl/**'
       - 'requirements-mcp-pilot.txt'
       - 'requirements-server-pilot.txt'
-  pull_request:
-    paths:
-      - '.github/workflows/mcp-auth-smoke.yml'
-      - 'scripts/mcp_auth_smoke.py'
   workflow_dispatch:
     inputs:
       endpoint:
