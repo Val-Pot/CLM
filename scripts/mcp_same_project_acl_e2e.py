@@ -86,7 +86,7 @@ async def main() -> int:
             workspace_name="CLM same-project ACL scenario",
             project_description="Idempotent remote E2E project for Founder/Contributor ACL verification.",
         )
-        await register_project(
+        contributor_project = await register_project(
             client, contributor, CONTRIBUTOR_REGISTRATION_KEY, "Contributor auth smoke identity",
             workspace_name="CLM MCP auth smoke",
             project_description="Dedicated identity bootstrap for MCP authentication smoke tests.",
@@ -118,6 +118,11 @@ async def main() -> int:
         if claim.get("project_id") != founder_project or claim.get("role_code") != "CONTRIBUTOR":
             raise ScenarioFailure("claim returned an unexpected Project or role")
         print("PASS claim: Contributor created a pending request in Founder's Project")
+        await call(
+            client, "GET", f"/projects/{founder_project}/contribution-types",
+            contributor, expected={403},
+        )
+        print("PASS pending boundary: Contributor has no active Project access before approval")
 
         # A second claim must not create a second pending request.
         await call(
@@ -145,6 +150,11 @@ async def main() -> int:
         if decision.get("status") != "APPROVED" or not isinstance(participant_id, str):
             raise ScenarioFailure("Founder approval did not create an active Project participant")
         print("PASS approval: Founder approval created the Contributor ProjectParticipant")
+        await call(
+            client, "GET", f"/projects/{founder_project}/contribution-types",
+            contributor, expected={200},
+        )
+        print("PASS membership: Contributor can read the same Project's protected catalog after approval")
 
         # A terminal request cannot be approved twice; a claimed invitation cannot
         # be used to create another membership after activation.
@@ -174,6 +184,16 @@ async def main() -> int:
             client, "GET", f"/projects/{founder_project}/join-requests?status=ALL",
             contributor, expected={403},
         )
+        await call(
+            client, "POST", f"/projects/{contributor_project}/invitations", founder,
+            expected={403},
+            json_body={
+                "target_role_code": "CONTRIBUTOR",
+                "expires_at": expires,
+                "invitation_type": "PUBLIC",
+            },
+        )
+        print("PASS isolation: Founder cannot administer the Contributor's separate Project")
         print("PASS ACL: same-Project Contributor cannot issue invitations or inspect Founder join requests")
         print(
             "RESULT: same-Project onboarding lifecycle passed: registration, invitation, "
