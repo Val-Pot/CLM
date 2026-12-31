@@ -12,9 +12,11 @@ WorkItem, AgreementVersion and AgreementContributionRule. Allocation lines are
 scoped to a ProjectParticipant, ContributionInput and ContributionInputValue.
 
 The schema has lifecycle states `DRAFT`, `CONFIRMED`, `SUPERSEDED` and
-`WITHDRAWN`, a partial unique index limiting a WorkItem to one confirmed
-allocation, and triggers enforcing the rule/dimension/source relationships and
-immutability of confirmed history.
+`WITHDRAWN`, a partial unique index limiting each WorkItem and pinned ContributionRule to
+one confirmed allocation, and version uniqueness scoped by the same WorkItem/rule
+pair. Multiple independent shared-allocation rules may therefore have active
+allocation chains on one WorkItem. Triggers enforce the rule/dimension/source
+relationships and immutability of confirmed history.
 
 The Contribution recognition command already accepts
 `shared_result_allocation_line_id`. It requires the source rule to enable
@@ -109,7 +111,7 @@ of application-level closure. No MySQL DDL or MySQL test is part of this work.
 The following application path has been added after the initial gap analysis:
 
 - Shared-allocation rules may be created in an AgreementVersion draft.
-- WorkItems may be created under a published version containing one shared-allocation rule. The current schema's one-confirmed-allocation-per-WorkItem constraint is reflected by an application guard limiting a WorkItem to one shared-allocation rule.
+- WorkItems may be created under a published version containing multiple shared-allocation rules. Each allocation chain is pinned to its exact WorkItem and ContributionRule; the schema and application enforce at most one current confirmed allocation per WorkItem/rule pair, not per WorkItem globally.
 - A Founder can create a draft allocation pinned to the WorkItem's originating AgreementVersion and rule, add participant/input/value lines, confirm it, or withdraw a draft/current confirmed allocation that has not been consumed by recognized work. A withdrawn draft can be replaced with a new allocation version without superseding a nonexistent confirmed allocation.
 - Line creation checks that the input was logged on the exact WorkItem by the same participant, that its rule/value role/dimension match, and that the positive allocated amount does not exceed the source value.
 - Confirmation checks line presence, exact decimal totals, the full-allocation policy, source caps and replacement provenance. Replacements supersede the previous confirmed allocation in the same UnitOfWork. A confirmed allocation already consumed by recognized work cannot be superseded.
