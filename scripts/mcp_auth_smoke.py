@@ -7,6 +7,7 @@ import sys
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
+import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -72,22 +73,33 @@ async def check(label: str, endpoint: str, token: str) -> bool:
         return False
 
     try:
-        async with streamable_http_client(
-            endpoint,
+        # MCP SDK 2.4.1 accepts a configured httpx2 client; transport-level
+        # headers and timeout keyword arguments were removed from its API.
+        async with httpx2.AsyncClient(
             headers={"Authorization": f"Bearer {token}"},
-            timeout=15,
-            sse_read_timeout=30,
-        ) as (read_stream, write_stream, _get_session_id):
-            async with ClientSession(read_stream, write_stream) as session:
-                await session.initialize()
-                tools = await session.list_tools()
-                names = sorted(tool.name for tool in tools.tools)
-                print(f"PASS {label}: MCP initialize succeeded; tools/list returned {len(names)} tools")
-                for name in names:
-                    print(f"  tool: {name}")
-                return True
+            timeout=httpx2.Timeout(15.0, read=30.0),
+        ) as http_client:
+            async with streamable_http_client(
+                endpoint,
+                http_client=http_client,
+            ) as (read_stream, write_stream):
+                async with ClientSession(read_stream, write_stream) as session:
+                    await session.initialize()
+                    tools = await session.list_tools()
+                    names = sorted(tool.name for tool in tools.tools)
+                    print(f"PASS {label}: MCP initialize succeeded; tools/list returned {len(names)} tools")
+                    for name in names:
+                        print(f"  tool: {name}")
+                    return True
     except Exception as exc:
-        print(f"FAIL {label}: {type(exc).__name__}")
+        # Keep credentials and response bodies out of CI logs while preserving
+        # the concrete SDK/client error needed to diagnose future failures.
+        def describe(error: BaseException) -> str:
+            if isinstance(error, BaseExceptionGroup):
+                return "; ".join(describe(child) for child in error.exceptions[:3])
+            return f"{type(error).__name__}: {str(error).replace(chr(10), ' ')[:180]}"
+
+        print(f"FAIL {label}: {describe(exc)[:500]}")
         return False
 
 
