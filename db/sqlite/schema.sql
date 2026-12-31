@@ -651,7 +651,7 @@ CREATE TABLE IF NOT EXISTS shared_result_allocations (
   supersedes_allocation_id BLOB CHECK (supersedes_allocation_id IS NULL OR (typeof(supersedes_allocation_id)='blob' AND length(supersedes_allocation_id)=16)),
   PRIMARY KEY (shared_result_allocation_id),
   UNIQUE (project_id, shared_result_allocation_id),
-  UNIQUE (project_id, work_item_id, allocation_version_no),
+  UNIQUE (project_id, work_item_id, agreement_contribution_rule_id, allocation_version_no),
   UNIQUE (supersedes_allocation_id),
   FOREIGN KEY (project_id, work_item_id) REFERENCES work_items (project_id, work_item_id),
   FOREIGN KEY (agreement_version_id, agreement_contribution_rule_id) REFERENCES agreement_contribution_rules (agreement_version_id, agreement_contribution_rule_id),
@@ -660,8 +660,9 @@ CREATE TABLE IF NOT EXISTS shared_result_allocations (
   CHECK (supersedes_allocation_id IS NULL OR supersedes_allocation_id<>shared_result_allocation_id),
   CHECK ((status='CONFIRMED' AND confirmed_at IS NOT NULL) OR (status<>'CONFIRMED' AND confirmed_at IS NULL))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_shared_result_allocation_one_confirmed
-  ON shared_result_allocations(project_id,work_item_id) WHERE status='CONFIRMED';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_shared_result_allocation_one_confirmed_per_rule
+  ON shared_result_allocations(project_id,work_item_id,agreement_contribution_rule_id)
+  WHERE status='CONFIRMED';
 
 CREATE TABLE IF NOT EXISTS shared_result_allocation_lines (
   shared_result_allocation_line_id BLOB NOT NULL CHECK (typeof(shared_result_allocation_line_id)='blob' AND length(shared_result_allocation_line_id)=16),
