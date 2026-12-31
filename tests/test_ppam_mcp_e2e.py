@@ -150,7 +150,7 @@ async def run(*, include_counterproposal: bool = True):
         assert accepted["properties"]["p-rate"]["status"] == "AGREED", accepted
         if include_counterproposal:
             assert accepted["properties"]["p-rate"]["agreedProposalRevision"] == 2, accepted
-            assert accepted["properties"]["p-rate"]["activeValue"] == 32.0, accepted
+            assert accepted["properties"]["p-rate"]["agreedValue"] == 32.0, accepted
 
         hours = await call(
             project,
