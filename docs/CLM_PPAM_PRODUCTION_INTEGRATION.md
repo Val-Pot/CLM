@@ -56,11 +56,14 @@ project access.
 2. Rank one or more authorized MatchingRuns against an explicit, pilot-safe
    RankingProfile; missing preferred values score zero and the run must pin
    one requirement profile version.
-3. Start a negotiation from a persisted MatchingRun.
-4. Propose, counter-propose, accept, reject, withdraw and complete negotiation
+3. Read a persisted RankingRun through the private query boundary; the full
+   cross-candidate ranking is restricted to the project principal.
+4. Start a negotiation only for an eligible candidate pinned in a persisted
+   RankingRun, passing both rankingRunId and matchingRunId.
+5. Propose, counter-propose, accept, reject, withdraw and complete negotiation
    properties/session with expected revisions and idempotency keys.
-5. Read negotiation state.
-6. Compose and read the non-binding Agreement Draft.
+6. Read negotiation state.
+7. Compose and read the non-binding Agreement Draft.
 
 The gateway enforces exact command-field sets. Actor/principal identity fields
 cannot be added to command payloads.
@@ -86,10 +89,13 @@ cannot be added to command payloads.
 - Gateway route/payload mapping for Matching → Negotiation → Draft.
 - Fail-closed behavior when CLM request-local verified identity is absent.
 
-The PHP PPAM acceptance workflow separately tests the receiving HTTP boundary
-and durable lifecycle. A deployment-level two-service smoke test remains a
-release gate; this client block does not claim that the two production services
-have been deployed together.
+The PPAM acceptance workflow now runs the signed production HTTP application
+E2E against durable SQLite, including RankingRun read-back and a PHP HTTP
+process restart during negotiation. It also runs the independent multi-process
+lifecycle persistence and HTTP security suites. The real CLM MCP E2E remains a
+separate CI-only adapter proof; it is not represented as a single deployed
+CLM-MCP-to-production-HTTP test. A deployment-level two-service smoke test
+remains a release gate.
 
 ## Explicit non-goals
 
