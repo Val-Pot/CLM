@@ -44,9 +44,14 @@ async def check(label: str, endpoint: str, token: str) -> bool:
         return False
 
     try:
+        async def report_response(response):
+            request = response.request
+            print(f"HTTP {label}: {request.method} {request.url.path} -> {response.status_code}")
+
         async with AsyncClient(
             headers={"Authorization": f"Bearer {token}"},
             timeout=30.0,
+            event_hooks={"response": [report_response]},
         ) as http_client:
             async with streamable_http_client(
                 endpoint,
