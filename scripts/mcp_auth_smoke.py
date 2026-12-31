@@ -25,9 +25,9 @@ def describe_failure(exc: BaseException) -> str:
         if isinstance(message, str):
             # MCP error text is useful for diagnosing server-side failures, but
             # redact credential-shaped values and cap output before CI logging.
-            safe = re.sub(r"(?i)bearer\\s+[^\\s,;]+", "Bearer [REDACTED]", message)
-            safe = re.sub(r"eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+", "[REDACTED_JWT]", safe)
-            safe = re.sub(r"(?i)(token|secret|authorization)(\\s*[=:]\\s*)[^\\s,;]+", r"\\1\\2[REDACTED]", safe)
+            safe = re.sub(r"(?i)bearer\s+[^\s,;]+", "Bearer [REDACTED]", message)
+            safe = re.sub(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "[REDACTED_JWT]", safe)
+            safe = re.sub(r"(?i)(token|secret|authorization)(\s*[=:]\s*)[^\s,;]+", r"\1\2[REDACTED]", safe)
             safe = " ".join(safe.split())[:240]
             if isinstance(code, int):
                 return f"MCPError(code={code}, message={safe!r})"
