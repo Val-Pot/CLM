@@ -5,6 +5,7 @@ import asyncio
 import os
 import sys
 
+from httpx2 import AsyncClient
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -15,23 +16,29 @@ async def check(label: str, endpoint: str, token: str) -> bool:
         return False
 
     try:
-        async with streamable_http_client(
-            endpoint,
+        # MCP SDK 2.x accepts authentication and timeout configuration through
+        # its httpx2 client, not as transport keyword arguments.
+        async with AsyncClient(
             headers={"Authorization": f"Bearer {token}"},
-            timeout=15,
-            sse_read_timeout=30,
-        ) as (read_stream, write_stream, _get_session_id):
-            async with ClientSession(read_stream, write_stream) as session:
-                initialized = await session.initialize()
-                tools = await session.list_tools()
-                names = sorted(tool.name for tool in tools.tools)
-                print(f"PASS {label}: MCP initialize succeeded; tools/list returned {len(names)} tools")
-                for name in names:
-                    print(f"  tool: {name}")
-                return True
+            timeout=30.0,
+        ) as http_client:
+            async with streamable_http_client(
+                endpoint,
+                http_client=http_client,
+            ) as (read_stream, write_stream):
+                async with ClientSession(read_stream, write_stream) as session:
+                    await session.initialize()
+                    tools = await session.list_tools()
+                    names = sorted(tool.name for tool in tools.tools)
+                    print(
+                        f"PASS {label}: MCP initialize succeeded; "
+                        f"tools/list returned {len(names)} tools"
+                    )
+                    for name in names:
+                        print(f"  tool: {name}")
+                    return True
     except Exception as exc:
-        # Never print request headers, token values, or exception objects that may
-        # contain transport details. Report only the exception class.
+        # Do not print exception details: transport errors may contain request data.
         print(f"FAIL {label}: {type(exc).__name__}")
         return False
 
