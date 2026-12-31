@@ -89,13 +89,16 @@ cannot be added to command payloads.
 - Gateway route/payload mapping for Matching → Negotiation → Draft.
 - Fail-closed behavior when CLM request-local verified identity is absent.
 
-The PPAM acceptance workflow now runs the signed production HTTP application
-E2E against durable SQLite, including RankingRun read-back and a PHP HTTP
-process restart during negotiation. It also runs the independent multi-process
-lifecycle persistence and HTTP security suites. The real CLM MCP E2E remains a
-separate CI-only adapter proof; it is not represented as a single deployed
-CLM-MCP-to-production-HTTP test. A deployment-level two-service smoke test
-remains a release gate.
+The PPAM acceptance workflow now drives the real CLM MCP SDK client/server
+through the CI-only tool registry, the same signed PPAM client used by the CLM
+application gateway, the real `public/index.php` HTTP boundary, and durable
+SQLite. The fixture seeds PPAM-owned identity/membership and domain snapshots;
+matching and ranking are persisted before MCP negotiation begins. The flow
+covers ranking read, ranked negotiation start, bilateral proposal/counterproposal,
+revision conflicts, idempotent replay, completion and non-binding draft read-back.
+The signed HTTP application suite additionally restarts the PHP process during
+a persisted negotiation and resumes from SQLite. A deployment-level two-service
+smoke test remains a release gate.
 
 ## Explicit non-goals
 
