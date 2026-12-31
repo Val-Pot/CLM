@@ -1,5 +1,6 @@
 # SQLite-only agent server pilot; no MySQL dependency.
-mcp>=2.0,<3
+# Exact version verified by deployed authenticated MCP smoke run 52983443808.
+mcp==2.4.1
 uvicorn[standard]>=0.30,<1
 PyJWT[crypto]>=2.10,<3
 httpx>=0.27,<1
