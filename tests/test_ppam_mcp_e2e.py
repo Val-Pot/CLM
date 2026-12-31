@@ -185,7 +185,8 @@ async def run(*, include_counterproposal: bool = True):
         )
         assert completed["status"] == "COMPLETE", completed
         assert completed["eventCount"] == expected_event_count, completed
-        assert completed["properties"]["p-hours"]["activeValue"] == 20, completed
+        assert completed["properties"]["p-hours"]["status"] == "AGREED", completed
+        assert completed["properties"]["p-hours"]["agreedProposalRevision"] == 1, completed
         if include_counterproposal:
             assert completed["properties"]["p-rate"]["agreedProposalRevision"] == 2, completed
 
