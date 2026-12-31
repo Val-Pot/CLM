@@ -86,6 +86,7 @@ on:
       - 'tests/application_architecture_inventory_contract_test.py'
       - 'tests/sqlite_core_integrity_audit.py'
       - 'tests/sqlite_review_closure_relational_smoke.py'
+      - 'tests/sqlite_physical_spec_parity.py'
       - 'tests/sqlite_money_trigger_migration_test.py'
       - 'tests/test_sqlite_read_snapshot.py'
       - 'tests/contract_economics_domain_test.py'
