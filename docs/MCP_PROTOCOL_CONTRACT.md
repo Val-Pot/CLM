@@ -122,6 +122,26 @@ Client-provided actor IDs, user IDs, roles, grants, permissions, delegation fact
 
 Command tools perform one application command under its transaction and audit policy. Query tools use read-only query paths and independent query authorization. MCP transport must not automatically retry non-idempotent commands.
 
+### 6.1 Private PPAM application adapter (not an MCP tool surface)
+
+The CLM PPAM application gateway and its signed HTTP client are internal
+application adapters, not MCP protocol endpoints or tool registrations. They
+consume only the verified identity stored in request-local authentication
+state and call a fixed PPAM private HTTP route. They do not accept identity,
+actor or principal assertions from MCP tool arguments.
+
+The PPAM gateway may read a persisted RankingRun and may start negotiation
+only when both the selected RankingRun and MatchingRun identifiers are
+provided. PPAM independently verifies project membership, candidate
+eligibility and snapshot provenance. A successful CLM authentication does not
+grant PPAM project access.
+
+Changes to this internal adapter do not change the public MCP tool catalogue,
+schemas, or allow-list. The private adapter contract and its transport tests
+are maintained in `docs/CLM_PPAM_PRODUCTION_INTEGRATION.md` and
+`tests/mcp/test_ppam_gateway.py` / `tests/mcp/test_ppam_internal_client.py`.
+No PPAM operation is thereby approved for public MCP exposure.
+
 ## 7. Results and errors
 
 - Successful tools return the operation-specific structured DTO, plus SDK content representation as defined by the server implementation.

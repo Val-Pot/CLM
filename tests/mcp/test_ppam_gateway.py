@@ -68,8 +68,10 @@ class PPAMGatewayTests(unittest.IsolatedAsyncioTestCase):
             idempotency_key="ranking-1",
             ctx=ctx,
         )
+        await gateway.get_ranking_run(run_id="ranking-1", ctx=ctx)
         await gateway.start_negotiation(
-            matching_run_id="matching-1", idempotency_key="start-1", ctx=ctx
+            ranking_run_id="ranking-1", matching_run_id="matching-1",
+            idempotency_key="start-1", ctx=ctx
         )
         await gateway.negotiation_command(
             action="propose", session_id="session-1",
@@ -83,13 +85,15 @@ class PPAMGatewayTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             [call[0] for call in fake.calls],
-            ["matching/run", "matching/batch", "ranking/run", "negotiations/start",
+            ["matching/run", "matching/batch", "ranking/run", "ranking/get", "negotiations/start",
              "negotiations/propose", "drafts/compose"],
         )
         self.assertTrue(all(call[2] is identity for call in fake.calls))
         self.assertEqual(fake.calls[0][1]["roleAssignmentId"], "role-1")
-        self.assertEqual(fake.calls[4][1]["sessionId"], "session-1")
-        self.assertEqual(fake.calls[5][1]["draftVersion"], 1)
+        self.assertEqual(fake.calls[3][1], {"runId": "ranking-1"})
+        self.assertEqual(fake.calls[4][1], {"rankingRunId": "ranking-1", "matchingRunId": "matching-1"})
+        self.assertEqual(fake.calls[5][1]["sessionId"], "session-1")
+        self.assertEqual(fake.calls[6][1]["draftVersion"], 1)
 
     async def test_missing_verified_identity_fails_closed(self):
         fake = FakeClient()

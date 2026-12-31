@@ -64,77 +64,113 @@ async def checks():
             return await client.call(who, 'ppam.' + action, args)
 
         key = 'review-start'
-        started = await req(owner, 'negotiation.start', idempotency_key=key)
+        started = await req(owner, 'negotiation.start', ranking_run_id=client.RANKING_RUN_ID,
+                            matching_run_id=client.MATCHING_RUN_ID, idempotency_key=key)
+        session_id = started['sessionId']
         assert started['eventCount'] == 0, started
-        args = dict(property_id='p-rate', value=30, expected_property_revision=0, idempotency_key='offer-1')
+        args = dict(session_id=session_id, property_id='p-rate', value=30, expected_property_revision=0, idempotency_key='offer-1')
         first = await req(user, 'negotiation.propose', **args)
         assert first['eventCount'] == 1, first
-        view = await req(owner, 'negotiation.get')
+        view = await req(owner, 'negotiation.get', session_id=session_id)
         rate = view['properties']['p-rate']
         offered_value = rate.get('activeValue', rate.get('value'))
         proposer = rate.get('activeProposerPrincipalId', rate.get('proposerPrincipalId'))
         check('B4 owner sees offered rate before accepting', offered_value == 30 and proposer == 'candidate', rate)
 
-        extra = await req(owner, 'negotiation.get', unexpected='typo')
+        extra = await req(owner, 'negotiation.get', session_id=session_id, unexpected='typo')
         check('B5 unknown argument rejected', bool(extra.get('_error')), extra.get('message', 'accepted'))
 
         conflict = await req(user, 'negotiation.propose', **{**args, 'value': 31})
         check('B3 key conflict has a distinct code', 'IDEMPOTENCY_CONFLICT' in conflict.get('message', ''), conflict)
 
-        accepted = await req(owner, 'negotiation.accept', property_id='p-rate', proposal_revision=1,
+        accepted = await req(owner, 'negotiation.accept', session_id=session_id, property_id='p-rate', proposal_revision=1,
                              expected_property_revision=1, idempotency_key='accept-1')
         assert accepted['eventCount'] == 2, accepted
         replay = await req(user, 'negotiation.propose', **args)
         check('B3 delayed retry returns original result', replay == first, [first['revision'], replay['revision']])
 
-        hours = dict(property_id='p-hours', value=20, expected_property_revision=0, idempotency_key='offer-1')
+        hours = dict(session_id=session_id, property_id='p-hours', value=20, expected_property_revision=0, idempotency_key='offer-1')
         proposed = await req(owner, 'negotiation.propose', **hours)
         check('B3 another actor can use their own key', proposed.get('eventCount') == 3,
               proposed.get('message', proposed.get('revision')))
         assert proposed.get('eventCount') == 3, proposed
-        accepted = await req(user, 'negotiation.accept', property_id='p-hours', proposal_revision=1,
+        accepted = await req(user, 'negotiation.accept', session_id=session_id, property_id='p-hours', proposal_revision=1,
                              expected_property_revision=1, idempotency_key='accept-2')
         assert accepted['eventCount'] == 4, accepted
-        done = await req(owner, 'negotiation.complete', expected_session_revision=4, idempotency_key='complete-1')
+        done = await req(owner, 'negotiation.complete', session_id=session_id, expected_session_revision=4, idempotency_key='complete-1')
         assert done['eventCount'] == 5 and done['status'] == 'COMPLETE', done
 
-        draft_args = dict(draft_id='review-draft', draft_version=1, idempotency_key='compose-1')
+        draft_args = dict(session_id=session_id, draft_id='review-draft', draft_version=1, idempotency_key='compose-1')
         one = await req(owner, 'draft.compose', **draft_args)
         assert one['status'] == 'COMPLETE' and one['draftVersion'] == 1, one
         two = await req(owner, 'draft.compose', **{**draft_args, 'draft_version': 2})
-        read = await req(user, 'draft.get')
+        read = await req(user, 'draft.get', draft_id='review-draft', draft_version=1)
         check('B2 conflict leaves version 1 unchanged',
               'IDEMPOTENCY_CONFLICT' in two.get('message', '') and read.get('draftVersion') == 1,
               [two.get('message', two.get('draftVersion')), read.get('draftVersion')])
 
-        start_replay = await req(owner, 'negotiation.start', idempotency_key=key)
-        after = await req(user, 'negotiation.get')
-        after_draft = await req(user, 'draft.get')
+        start_replay = await req(owner, 'negotiation.start', ranking_run_id=client.RANKING_RUN_ID,
+                                 matching_run_id=client.MATCHING_RUN_ID, idempotency_key=key)
+        after = await req(user, 'negotiation.get', session_id=session_id)
+        after_draft = await req(user, 'draft.get', draft_id='review-draft', draft_version=1)
         check('B1 retrying start keeps all five events', start_replay == started and done == after,
               [(x['status'], x['eventCount']) for x in (done, after)] + [after_draft.get('status')])
     return len(problems)
 
 
 def main():
-    if not (ppam / 'tests/ci_http_server.php').is_file():
+    php = os.environ.get('PHP_BIN', 'php')
+    if not (ppam / 'tests/mcp_e2e_fixture.php').is_file():
         raise SystemExit('Run from a directory containing CLM and CLM-PPAM')
-    with tempfile.TemporaryDirectory() as sessions:
+
+    with tempfile.TemporaryDirectory() as root_dir:
+        db_path = str(Path(root_dir) / 'ppam.sqlite')
+        fixture = subprocess.run(
+            [php, str(ppam / 'tests/mcp_e2e_fixture.php'), db_path],
+            cwd=ppam, check=True, capture_output=True, text=True,
+        )
+        fixture_values = {}
+        for line in fixture.stdout.splitlines():
+            if '=' in line:
+                name, value = line.split('=', 1)
+                fixture_values[name] = value
+        client.MATCHING_RUN_ID = fixture_values.get('PPAM_CI_MATCHING_RUN_ID', '')
+        client.RANKING_RUN_ID = fixture_values.get('PPAM_CI_RANKING_RUN_ID', '')
+        if not client.MATCHING_RUN_ID or not client.RANKING_RUN_ID:
+            raise RuntimeError('Durable PPAM fixture did not return MatchingRun and RankingRun IDs.')
+        print('Using persisted PPAM MatchingRun and RankingRun fixture:', client.MATCHING_RUN_ID, client.RANKING_RUN_ID)
+
         php_port = port()
-        env = dict(os.environ, PYTHONPATH=str(clm), PYTHONDONTWRITEBYTECODE='1',
-                   PPAM_CI_SERVICE_TOKEN=secrets.token_hex(16),
-                   PPAM_INTERNAL_URL=f'http://127.0.0.1:{php_port}/internal/v1',
-                   NO_PROXY='127.0.0.1,localhost', no_proxy='127.0.0.1,localhost')
-        with serve([env.get('PHP_BIN', 'php'), '-d', f'session.save_path={sessions}', '-S',
-                    f'127.0.0.1:{php_port}', 'tests/ci_http_server.php'], ppam, env, php_port):
+        service_token = secrets.token_hex(32)
+        identity_secret = secrets.token_hex(32)
+        env = dict(
+            os.environ,
+            PYTHONPATH=str(clm),
+            PYTHONDONTWRITEBYTECODE='1',
+            PPAM_DB_PATH=db_path,
+            PPAM_SERVICE_TOKEN=service_token,
+            PPAM_IDENTITY_HMAC_SECRET=identity_secret,
+            PPAM_INTERNAL_URL=f'http://127.0.0.1:{php_port}',
+            NO_PROXY='127.0.0.1,localhost',
+            no_proxy='127.0.0.1,localhost',
+        )
+        with serve([
+            php, '-S', f'127.0.0.1:{php_port}', '-t',
+            str(ppam / 'public'), str(ppam / 'public/index.php'),
+        ], ppam, env, php_port):
             for attempt in ('original', 'additional'):
                 mcp_port = port()
                 client.MCP_URL = f'http://127.0.0.1:{mcp_port}/mcp'
                 env['CLM_PPAM_MCP_PORT'] = str(mcp_port)
-                with serve([sys.executable, '-B', '-m', 'tools.mcp_server.ppam_ci_server'], clm, env, mcp_port):
+                with serve(
+                    [sys.executable, '-B', '-m', 'tools.mcp_server.ppam_ci_server'],
+                    clm, env, mcp_port,
+                ):
                     if attempt == 'original':
                         asyncio.run(client.run(include_counterproposal=True))
                     else:
                         return int(asyncio.run(checks()) > 0)
+    return 0
 
 
 if __name__ == '__main__':
