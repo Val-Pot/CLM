@@ -6,7 +6,7 @@ import os
 import sys
 
 from mcp import ClientSession
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client.streamable_http import streamable_http_client
 
 
 async def check(label: str, endpoint: str, token: str) -> bool:
@@ -15,7 +15,7 @@ async def check(label: str, endpoint: str, token: str) -> bool:
         return False
 
     try:
-        async with streamablehttp_client(
+        async with streamable_http_client(
             endpoint,
             headers={"Authorization": f"Bearer {token}"},
             timeout=15,
