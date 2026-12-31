@@ -50,7 +50,7 @@ class CoreAuthLoginTests(unittest.TestCase):
         }))
         self.assertEqual(status, 200)
         self.assertEqual(payload["token_type"], "Bearer")
-        self.assertEqual(payload["scope"], "clm:mcp clm:register")
+        self.assertEqual(payload["scope"], "clm:mcp clm:onboarding clm:register")
         self.assertNotIn("u_hash", payload)
         self.assertNotIn("core", json.dumps(payload).lower())
         self.assertEqual(resolver.calls, [VerifiedExternalIdentity("https://core.example.test", "core-42")])
