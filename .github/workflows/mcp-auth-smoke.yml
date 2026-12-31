@@ -1,6 +1,11 @@
 name: CLM MCP Auth Smoke
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mcp-auth-smoke.yml'
+      - 'scripts/mcp_auth_smoke.py'
   workflow_dispatch:
     inputs:
       endpoint:
