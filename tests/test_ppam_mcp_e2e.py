@@ -1,4 +1,4 @@
-"""Real MCP client/server E2E against the CI-only PPAM PHP HTTP service."""
+"""Real CLM MCP client/server E2E against the durable PPAM private HTTP application."""
 from __future__ import annotations
 
 import asyncio
