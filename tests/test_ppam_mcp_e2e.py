@@ -12,6 +12,8 @@ from mcp.client.streamable_http import streamable_http_client
 
 
 MCP_URL = os.environ.get("PPAM_MCP_URL", "http://127.0.0.1:8765/mcp")
+MATCHING_RUN_ID = os.environ.get("PPAM_CI_MATCHING_RUN_ID", "")
+RANKING_RUN_ID = os.environ.get("PPAM_CI_RANKING_RUN_ID", "")
 
 
 def unpack(result):
@@ -58,18 +60,26 @@ async def run(*, include_counterproposal: bool = True):
         project = await connect(stack, "project-token")
         candidate = await connect(stack, "candidate-token")
         unknown = await connect(stack, "unmapped-ppam-token")
-        # CLM authenticates this identity, but PPAM's own identity mapping denies it.
-        denied = await call(unknown, "ppam.negotiation.get")
-        assert denied.get("_error") is True, denied
-        assert "FORBIDDEN" in denied.get("message", ""), denied
+        assert MATCHING_RUN_ID and RANKING_RUN_ID, "Durable PPAM fixture IDs must be provided by the workflow."
+        ranked = await call(project, "ppam.ranking.get", {"run_id": RANKING_RUN_ID})
+        assert ranked["runId"] == RANKING_RUN_ID, ranked
+        assert any(candidate["matchingRunId"] == MATCHING_RUN_ID for candidate in ranked["candidates"]), ranked
 
         started = await call(
             project,
             "ppam.negotiation.start",
-            {"idempotency_key": "e2e-start-001"},
+            {
+                "ranking_run_id": RANKING_RUN_ID,
+                "matching_run_id": MATCHING_RUN_ID,
+                "idempotency_key": "e2e-start-001",
+            },
         )
         assert started["status"] == "OPEN", started
         assert started["eventCount"] == 0, started
+        # CLM authenticates this identity, but PPAM's own project membership denies it.
+        denied = await call(unknown, "ppam.negotiation.get", {"session_id": started["sessionId"]})
+        assert denied.get("_error") is True, denied
+        assert "FORBIDDEN" in denied.get("message", ""), denied
 
         rate_args = {
             "property_id": "p-rate",
@@ -205,11 +215,11 @@ async def run(*, include_counterproposal: bool = True):
         assert len(draft["qualifications"]) == 1, draft
         assert "Non-binding PPAM draft" in draft["bindingNotice"], draft
 
-        read_back = await call(candidate, "ppam.draft.get")
+        read_back = await call(candidate, "ppam.draft.get", {"draft_id": "e2e-draft-001", "draft_version": 1})
         assert read_back["contentHash"] == draft["contentHash"], read_back
         assert read_back["projectPrincipalId"] != read_back["candidatePrincipalId"], read_back
 
-        print("PASS: real MCP client/server -> CLM auth/runtime -> Python PPAM adapter -> PHP 8.2 domain core")
+        print("PASS: real MCP client/server -> CLM auth/runtime -> signed PPAM client -> public/index.php -> durable SQLite")
         if include_counterproposal:
             print("PASS: bilateral participation negotiation: project counterproposal, superseded-offer rejection, exact revision acceptance")
         print("PASS: compensation and weekly-hours terms agreed independently; stale revision, idempotency, ACL and non-binding draft")
