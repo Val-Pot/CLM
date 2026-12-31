@@ -1,0 +1,56 @@
+name: CLM MCP Same-Project ACL E2E
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mcp-same-project-acl-e2e.yml'
+      - 'scripts/mcp_same_project_acl_e2e.py'
+      - 'tests/mcp/test_mcp_same_project_acl_smoke_contract.py'
+      - 'docs/MCP_PROTOCOL_CONTRACT.md'
+      - 'tools/command_layer/onboarding.py'
+      - 'tools/mcp_server/project_onboarding_admin.py'
+      - 'tools/mcp_server/onboarding_claim.py'
+      - 'tools/mcp_server/server_pilot.py'
+  workflow_dispatch:
+    inputs:
+      endpoint:
+        description: "Public MCP endpoint"
+        required: true
+        type: string
+        default: "https://78.17.19.173/mcp"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clm-mcp-same-project-acl-e2e
+  cancel-in-progress: false
+
+jobs:
+  same-project-onboarding-acl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-server-pilot.txt
+
+      - name: Install pinned MCP pilot dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-server-pilot.txt
+
+      - name: Validate scenario contract
+        run: python -m unittest tests.mcp.test_mcp_same_project_acl_smoke_contract -v
+
+      - name: Exercise same-Project onboarding and ACL against deployed pilot
+        env:
+          MCP_ENDPOINT: ${{ inputs.endpoint || 'https://78.17.19.173/mcp' }}
+          CLM_TEST_FOUNDER_TOKEN: ${{ secrets.CLM_TEST_FOUNDER_TOKEN }}
+          CLM_TEST_CONTRIBUTOR_TOKEN: ${{ secrets.CLM_TEST_CONTRIBUTOR_TOKEN }}
+        run: python scripts/mcp_same_project_acl_e2e.py
