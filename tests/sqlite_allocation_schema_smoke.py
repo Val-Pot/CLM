@@ -128,14 +128,29 @@ for table, parent, pairs in required_fks:
 indexes = {
     row[1]: row[4] for row in db.execute("PRAGMA index_list(shared_result_allocations)")
 }
-if "uq_shared_result_allocation_one_confirmed" not in indexes:
+if "uq_shared_result_allocation_one_confirmed_per_rule" not in indexes:
     raise SystemExit("missing one-confirmed Allocation partial unique index")
 idx_sql = db.execute(
     "SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
-    ("uq_shared_result_allocation_one_confirmed",),
+    ("uq_shared_result_allocation_one_confirmed_per_rule",),
 ).fetchone()[0]
 if "WHERE status='CONFIRMED'" not in idx_sql:
     raise SystemExit("Allocation active uniqueness predicate mismatch")
+
+# SQLite reports table-declared UNIQUE constraints as autoindexes; inspect index columns
+# rather than depending on an implementation-generated autoindex name.
+version_unique_found = False
+for row in db.execute("PRAGMA index_list(shared_result_allocations)"):
+    if row[2]:
+        index_name = row[1]
+        index_columns = [item[2] for item in db.execute(f"PRAGMA index_info({index_name})")]
+        if index_columns == [
+            "project_id", "work_item_id", "agreement_contribution_rule_id", "allocation_version_no"
+        ]:
+            version_unique_found = True
+            break
+if not version_unique_found:
+    raise SystemExit("missing per-WorkItem/per-rule allocation version uniqueness")
 
 trigger_names = {
     row[0] for row in db.execute(
