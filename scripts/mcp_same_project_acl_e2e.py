@@ -66,12 +66,14 @@ async def register_project(client, token: str, key: str, project_name: str, *,
 async def main() -> int:
     endpoint = os.environ.get("MCP_ENDPOINT", "").strip()
     founder = os.environ.get("CLM_TEST_FOUNDER_TOKEN", "")
+    founder_registration = os.environ.get("CLM_TEST_FOUNDER_REGISTRATION_TOKEN", "") or founder
     contributor = os.environ.get("CLM_TEST_CONTRIBUTOR_TOKEN", "")
+    contributor_onboarding = os.environ.get("CLM_TEST_CONTRIBUTOR_ONBOARDING_TOKEN", "") or contributor
     if not endpoint.startswith("https://") or not endpoint.endswith("/mcp"):
         print("FAIL configuration: MCP_ENDPOINT must be HTTPS and end in /mcp")
         return 2
-    if not founder or not contributor:
-        print("FAIL configuration: Founder and Contributor test tokens are required")
+    if not founder or not founder_registration or not contributor or not contributor_onboarding:
+        print("FAIL configuration: Founder/Contributor MCP and registration/onboarding test tokens are required")
         return 2
 
     base = endpoint[:-4]
@@ -80,7 +82,7 @@ async def main() -> int:
         # Both registrations are replay-safe. The Contributor's own project is
         # only an identity bootstrap; membership is created below in Founder's project.
         founder_project = await register_project(
-            client, founder, FOUNDER_REGISTRATION_KEY, "Founder ACL scenario project",
+            client, founder_registration, FOUNDER_REGISTRATION_KEY, "Founder ACL scenario project",
             workspace_name="CLM same-project ACL scenario",
             project_description="Idempotent remote E2E project for Founder/Contributor ACL verification.",
         )
@@ -107,7 +109,7 @@ async def main() -> int:
         print("PASS invitation: Founder issued a Project-scoped Contributor invitation")
 
         _, claim = await call(
-            client, "POST", "/onboarding/claim", contributor, expected={202},
+            client, "POST", "/onboarding/claim", contributor_onboarding, expected={202},
             json_body={"invitation_token": invitation_token},
         )
         request_id = claim.get("join_request_id")
@@ -119,7 +121,7 @@ async def main() -> int:
 
         # A second claim must not create a second pending request.
         await call(
-            client, "POST", "/onboarding/claim", contributor, expected={409},
+            client, "POST", "/onboarding/claim", contributor_onboarding, expected={409},
             json_body={"invitation_token": invitation_token},
         )
         print("PASS replay guard: duplicate invitation claim rejected with HTTP 409")
@@ -170,7 +172,7 @@ async def main() -> int:
         )
         await call(
             client, "GET", f"/projects/{founder_project}/join-requests?status=ALL",
-            contributor, expected={403},
+            contributor_onboarding, expected={403},
         )
         print("PASS ACL: same-Project Contributor cannot issue invitations or inspect Founder join requests")
         print(
