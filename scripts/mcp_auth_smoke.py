@@ -1,7 +1,8 @@
-"""Read-only authenticated MCP handshake smoke test for the deployed CLM pilot."""
+""""Read-only authenticated MCP handshake smoke test for the deployed CLM pilot."""
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import sys
@@ -23,11 +24,9 @@ def describe_failure(exc: BaseException) -> str:
         code = getattr(error, "code", None)
         message = getattr(error, "message", None)
         if isinstance(message, str):
-            # MCP error text is useful for diagnosing server-side failures, but
-            # redact credential-shaped values and cap output before CI logging.
-            safe = re.sub(r"(?i)bearer\s+[^\s,;]+", "Bearer [REDACTED]", message)
-            safe = re.sub(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", "[REDACTED_JWT]", safe)
-            safe = re.sub(r"(?i)(token|secret|authorization)(\s*[=:]\s*)[^\s,;]+", r"\1\2[REDACTED]", safe)
+            safe = re.sub(r"(?i)bearer\\s+[^\\s,;]+", "Bearer [REDACTED]", message)
+            safe = re.sub(r"eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+", "[REDACTED_JWT]", safe)
+            safe = re.sub(r"(?i)(token|secret|authorization)(\\s*[=:]\\s*)[^\\s,;]+", r"\\1\\2[REDACTED]", safe)
             safe = " ".join(safe.split())[:240]
             if isinstance(code, int):
                 return f"MCPError(code={code}, message={safe!r})"
@@ -47,6 +46,20 @@ async def check(label: str, endpoint: str, token: str) -> bool:
         async def report_response(response):
             request = response.request
             print(f"HTTP {label}: {request.method} {request.url.path} -> {response.status_code}")
+            if response.status_code in (401, 403):
+                # The CLM auth boundary emits a small JSON error envelope.
+                # Read and log only its two documented, non-secret fields.
+                try:
+                    payload = json.loads(await response.aread())
+                    if isinstance(payload, dict):
+                        error = payload.get("error")
+                        description = payload.get("error_description")
+                        if isinstance(error, str) and isinstance(description, str):
+                            safe_description = " ".join(description.split())[:160]
+                            if error in {"invalid_token", "insufficient_scope", "access_denied"}:
+                                print(f"AUTH {label}: {error}: {safe_description}")
+                except (ValueError, TypeError):
+                    pass
 
         async with AsyncClient(
             headers={"Authorization": f"Bearer {token}"},
