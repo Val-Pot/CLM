@@ -1,3 +1,4 @@
-# Local MCP pilot runtime and MCP SDK test-client dependencies
-mcp>=2.0,<3
+# Local MCP pilot runtime and MCP SDK test-client dependencies.
+# Exact version verified by deployed authenticated MCP smoke run 52983443808.
+mcp==2.4.1
 uvicorn>=0.30,<1
