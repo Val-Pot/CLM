@@ -7,10 +7,13 @@ CLM login boundary exchanges those identities for CLM-owned scoped credentials.
 from __future__ import annotations
 
 import asyncio
-import os
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 import httpx
 
