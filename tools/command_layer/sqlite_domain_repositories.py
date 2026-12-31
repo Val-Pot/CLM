@@ -1725,6 +1725,21 @@ class SQLiteOnboardingRepository(_WriteBase, OnboardingRepository):
             (project_id, agreement_id),
         )
 
+    def get_case_for_version_in_statuses(
+        self, project_id: bytes, agreement_id: bytes, version_id: bytes,
+        statuses: tuple[str, ...],
+    ) -> Any:
+        if not statuses:
+            return None
+        placeholders = ",".join("?" for _ in statuses)
+        return self._one(
+            f"""SELECT onboarding_case_id,status FROM onboarding_cases
+                WHERE project_id=? AND agreement_id=? AND current_version_id=?
+                  AND status IN ({placeholders})
+                ORDER BY created_at DESC LIMIT 1""",
+            (project_id, agreement_id, version_id, *statuses),
+        )
+
     def get_candidate(self, project_id: bytes, candidate_id: bytes) -> Any:
         return self._one(
             """SELECT linked_user_id,status FROM project_candidates
@@ -2103,13 +2118,16 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
             (project_id, allocation_id),
         )
 
-    def get_latest_shared_result_allocation(self, project_id: bytes, work_item_id: bytes) -> Any:
+    def get_latest_shared_result_allocation(
+        self, project_id: bytes, work_item_id: bytes, rule_id: bytes,
+    ) -> Any:
         return self._one(
             """SELECT shared_result_allocation_id,allocation_version_no,status,agreement_contribution_rule_id
                  FROM shared_result_allocations
                 WHERE project_id=? AND work_item_id=?
+                  AND agreement_contribution_rule_id=?
                 ORDER BY allocation_version_no DESC LIMIT 1""",
-            (project_id, work_item_id),
+            (project_id, work_item_id, rule_id),
         )
 
     
@@ -2643,6 +2661,12 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
             executor_participant_id=record["executor_participant_id"],
             currency=record["currency"], principal=record["principal"],
             created_at=record.get("created_at"),
+        )
+
+    def get_obligation_for_source(self, input_id: bytes) -> Any:
+        return self._one(
+            "SELECT obligation_id FROM obligation_sources WHERE contribution_input_id=?",
+            (input_id,),
         )
 
     def add_obligation_source(self, record: Any) -> None:

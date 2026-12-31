@@ -157,6 +157,19 @@ class LifecycleChecks(unittest.TestCase):
             c.db.execute('SELECT COUNT(*) FROM compensation_obligations').fetchone()[0],
             1,
         )
+        # A recognized source is consumed by this obligation and cannot be
+        # attached to another obligation, even for the same Executor.
+        with self.assertRaises(CommandError) as reused_source:
+            c.founder(api.OBLIGATION_CREATE, dict(
+                agreement_id=c.agreement, agreement_version_id=ref['agreement_version_id'],
+                obligation_id=uid(460), executor_participant_id=c.executor_pp,
+                principal='1.00', source_contribution_input_ids=[c.inputs[0]],
+            ))
+        self.assertEqual(reused_source.exception.code, 'DOMAIN_INVARIANT')
+        self.assertEqual(
+            c.db.execute('SELECT COUNT(*) FROM compensation_obligations').fetchone()[0],
+            1,
+        )
         # Optional acceptance still follows the complete economic lifecycle.
         pay(c, 1, '2.00')
         c.founder(api.AGREEMENT_CLOSE, dict(agreement_id=c.agreement))
@@ -240,7 +253,7 @@ class LifecycleChecks(unittest.TestCase):
         start(c)
         ref = draft(c, c.version, '1200.00')
         c.db.execute(
-            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('DELIVERABLE','QUANTITY',0,'Deliverable unit')"
+            "INSERT OR IGNORE INTO unit_codes(unit_code,dimension_kind,is_currency,description) VALUES('TST','CURRENCY',1,'Test currency')"
         )
         other_type = uid(44)
         c.db.execute(
@@ -248,8 +261,10 @@ class LifecycleChecks(unittest.TestCase):
             (other_type, 'OTHER_WORK', 'Other work'),
         )
         c.db.commit()
-        rule(c, ref, 42, shared_allocation=True)
-        rule(c, ref, 43, contribution_type_id=other_type, shared_allocation=True)
+        rule(c, ref, 42, shared_allocation=True, allocation_unit='TST',
+             allocation_role='CONTRACTUAL_VALUE')
+        rule(c, ref, 43, contribution_type_id=other_type, shared_allocation=True,
+             allocation_unit='TST', allocation_role='CONTRACTUAL_VALUE')
         terms(c, ref, '1200.00')
         c.founder(api.PROJECT_REPAYMENT_POLICY_CONFIGURE, dict(currency='TST', allocation_rate='0.50'))
         confirm(c, ref)
@@ -260,6 +275,39 @@ class LifecycleChecks(unittest.TestCase):
             (c.work_item,),
         ).fetchone()
         self.assertEqual(row, ('OPEN',))
+
+        # Allocation chains are independent per pinned ContributionRule:
+        # one WorkItem may carry multiple shared-result rules concurrently.
+        first_allocation = uid(450)
+        second_allocation = uid(451)
+        c.founder(api.ALLOCATION_CREATE, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'allocation_id': first_allocation, 'agreement_contribution_rule_id': uid(42),
+            'total_value': '10.00', 'unit_or_currency': 'TST',
+            'reason': 'First rule allocation', 'supersedes_allocation_id': None,
+        })
+        c.founder(api.ALLOCATION_CREATE, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'allocation_id': second_allocation, 'agreement_contribution_rule_id': uid(43),
+            'total_value': '20.00', 'unit_or_currency': 'TST',
+            'reason': 'Second rule allocation', 'supersedes_allocation_id': None,
+        })
+        with self.assertRaises(CommandError) as duplicate_rule_draft:
+            c.founder(api.ALLOCATION_CREATE, {
+                'agreement_id': c.agreement, 'work_item_id': c.work_item,
+                'allocation_id': uid(452), 'agreement_contribution_rule_id': uid(42),
+                'total_value': '11.00', 'unit_or_currency': 'TST',
+                'reason': 'Duplicate draft for first rule', 'supersedes_allocation_id': None,
+            })
+        self.assertEqual(duplicate_rule_draft.exception.code, 'STATE_CONFLICT')
+        self.assertEqual(
+            c.db.execute(
+                'SELECT agreement_contribution_rule_id,status FROM shared_result_allocations '
+                'WHERE work_item_id=? ORDER BY agreement_contribution_rule_id',
+                (c.work_item,),
+            ).fetchall(),
+            [(uid(42), 'DRAFT'), (uid(43), 'DRAFT')],
+        )
 
     def test_c6b_shared_result_allocation_runs_through_recognition_and_obligation(self):
         c = self.fixture(Pilot)
