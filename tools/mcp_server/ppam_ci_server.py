@@ -155,16 +155,18 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
 
     @server.tool(name="ppam.negotiation.propose", description="CI-only PPAM contractual proposal")
     async def negotiation_propose(
+        session_id: str,
         property_id: str,
         value: int | float,
         expected_property_revision: int,
         idempotency_key: str,
         ctx: Context,
     ) -> dict[str, Any]:
-        _reject_unknown_arguments(ctx, {"property_id", "value", "expected_property_revision", "idempotency_key"})
+        _reject_unknown_arguments(ctx, {"session_id", "property_id", "value", "expected_property_revision", "idempotency_key"})
         return await internal.call(
             "negotiations/propose",
             {
+                "sessionId": session_id,
                 "propertyId": property_id,
                 "value": value,
                 "expectedPropertyRevision": expected_property_revision,
@@ -175,16 +177,18 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
 
     @server.tool(name="ppam.negotiation.counterpropose", description="CI-only PPAM contractual counterproposal")
     async def negotiation_counterpropose(
+        session_id: str,
         property_id: str,
         value: int | float,
         expected_property_revision: int,
         idempotency_key: str,
         ctx: Context,
     ) -> dict[str, Any]:
-        _reject_unknown_arguments(ctx, {"property_id", "value", "expected_property_revision", "idempotency_key"})
+        _reject_unknown_arguments(ctx, {"session_id", "property_id", "value", "expected_property_revision", "idempotency_key"})
         return await internal.call(
             "negotiations/counterpropose",
             {
+                "sessionId": session_id,
                 "propertyId": property_id,
                 "value": value,
                 "expectedPropertyRevision": expected_property_revision,
@@ -195,16 +199,18 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
 
     @server.tool(name="ppam.negotiation.accept", description="CI-only PPAM proposal acceptance")
     async def negotiation_accept(
+        session_id: str,
         property_id: str,
         proposal_revision: int,
         expected_property_revision: int,
         idempotency_key: str,
         ctx: Context,
     ) -> dict[str, Any]:
-        _reject_unknown_arguments(ctx, {"property_id", "proposal_revision", "expected_property_revision", "idempotency_key"})
+        _reject_unknown_arguments(ctx, {"session_id", "property_id", "proposal_revision", "expected_property_revision", "idempotency_key"})
         return await internal.call(
             "negotiations/accept",
             {
+                "sessionId": session_id,
                 "propertyId": property_id,
                 "proposalRevision": proposal_revision,
                 "expectedPropertyRevision": expected_property_revision,
@@ -215,14 +221,15 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
 
     @server.tool(name="ppam.negotiation.complete", description="CI-only PPAM negotiation completion")
     async def negotiation_complete(
+        session_id: str,
         expected_session_revision: int,
         idempotency_key: str,
         ctx: Context,
     ) -> dict[str, Any]:
-        _reject_unknown_arguments(ctx, {"expected_session_revision", "idempotency_key"})
+        _reject_unknown_arguments(ctx, {"session_id", "expected_session_revision", "idempotency_key"})
         return await internal.call(
             "negotiations/complete",
-            {"expectedSessionRevision": expected_session_revision},
+            {"sessionId": session_id, "expectedSessionRevision": expected_session_revision},
             ctx,
             idempotency_key=idempotency_key,
         )
@@ -234,15 +241,16 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
 
     @server.tool(name="ppam.draft.compose", description="CI-only PPAM non-binding draft composition")
     async def draft_compose(
+        session_id: str,
         draft_id: str,
         draft_version: int,
         idempotency_key: str,
         ctx: Context,
     ) -> dict[str, Any]:
-        _reject_unknown_arguments(ctx, {"draft_id", "draft_version", "idempotency_key"})
+        _reject_unknown_arguments(ctx, {"session_id", "draft_id", "draft_version", "idempotency_key"})
         return await internal.call(
             "drafts/compose",
-            {"draftId": draft_id, "draftVersion": draft_version},
+            {"sessionId": session_id, "draftId": draft_id, "draftVersion": draft_version},
             ctx,
             idempotency_key=idempotency_key,
         )
