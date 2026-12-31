@@ -68,7 +68,7 @@ async def checks():
                             matching_run_id=client.MATCHING_RUN_ID, idempotency_key=key)
         session_id = started['sessionId']
         assert started['eventCount'] == 0, started
-        args = dict(property_id='p-rate', value=30, expected_property_revision=0, idempotency_key='offer-1')
+        args = dict(session_id=session_id, property_id='p-rate', value=30, expected_property_revision=0, idempotency_key='offer-1')
         first = await req(user, 'negotiation.propose', **args)
         assert first['eventCount'] == 1, first
         view = await req(owner, 'negotiation.get', session_id=session_id)
@@ -83,24 +83,24 @@ async def checks():
         conflict = await req(user, 'negotiation.propose', **{**args, 'value': 31})
         check('B3 key conflict has a distinct code', 'IDEMPOTENCY_CONFLICT' in conflict.get('message', ''), conflict)
 
-        accepted = await req(owner, 'negotiation.accept', property_id='p-rate', proposal_revision=1,
+        accepted = await req(owner, 'negotiation.accept', session_id=session_id, property_id='p-rate', proposal_revision=1,
                              expected_property_revision=1, idempotency_key='accept-1')
         assert accepted['eventCount'] == 2, accepted
         replay = await req(user, 'negotiation.propose', **args)
         check('B3 delayed retry returns original result', replay == first, [first['revision'], replay['revision']])
 
-        hours = dict(property_id='p-hours', value=20, expected_property_revision=0, idempotency_key='offer-1')
+        hours = dict(session_id=session_id, property_id='p-hours', value=20, expected_property_revision=0, idempotency_key='offer-1')
         proposed = await req(owner, 'negotiation.propose', **hours)
         check('B3 another actor can use their own key', proposed.get('eventCount') == 3,
               proposed.get('message', proposed.get('revision')))
         assert proposed.get('eventCount') == 3, proposed
-        accepted = await req(user, 'negotiation.accept', property_id='p-hours', proposal_revision=1,
+        accepted = await req(user, 'negotiation.accept', session_id=session_id, property_id='p-hours', proposal_revision=1,
                              expected_property_revision=1, idempotency_key='accept-2')
         assert accepted['eventCount'] == 4, accepted
-        done = await req(owner, 'negotiation.complete', expected_session_revision=4, idempotency_key='complete-1')
+        done = await req(owner, 'negotiation.complete', session_id=session_id, expected_session_revision=4, idempotency_key='complete-1')
         assert done['eventCount'] == 5 and done['status'] == 'COMPLETE', done
 
-        draft_args = dict(draft_id='review-draft', draft_version=1, idempotency_key='compose-1')
+        draft_args = dict(session_id=session_id, draft_id='review-draft', draft_version=1, idempotency_key='compose-1')
         one = await req(owner, 'draft.compose', **draft_args)
         assert one['status'] == 'COMPLETE' and one['draftVersion'] == 1, one
         two = await req(owner, 'draft.compose', **{**draft_args, 'draft_version': 2})
