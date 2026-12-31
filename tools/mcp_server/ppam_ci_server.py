@@ -78,7 +78,7 @@ def _strict_tool_schemas(server: MCPServer) -> None:
     """Publish and validate closed input objects for every CI-only PPAM tool."""
     names = (
         "ppam.negotiation.start", "ppam.negotiation.propose",
-        "ppam.negotiation.accept", "ppam.negotiation.complete",
+        "ppam.negotiation.counterpropose", "ppam.negotiation.accept", "ppam.negotiation.complete",
         "ppam.negotiation.get", "ppam.draft.compose", "ppam.draft.get",
     )
     for name in names:
@@ -197,6 +197,26 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
         _reject_unknown_arguments(ctx, {"property_id", "value", "expected_property_revision", "idempotency_key"})
         return await internal.call(
             "negotiations/propose",
+            {
+                "propertyId": property_id,
+                "value": value,
+                "expectedPropertyRevision": expected_property_revision,
+            },
+            ctx,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool(name="ppam.negotiation.counterpropose", description="CI-only PPAM contractual counterproposal")
+    async def negotiation_counterpropose(
+        property_id: str,
+        value: int | float,
+        expected_property_revision: int,
+        idempotency_key: str,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {"property_id", "value", "expected_property_revision", "idempotency_key"})
+        return await internal.call(
+            "negotiations/counterpropose",
             {
                 "propertyId": property_id,
                 "value": value,

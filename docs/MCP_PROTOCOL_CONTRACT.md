@@ -273,3 +273,27 @@ The remote deployed-pilot scenario remains a separate concern and is not claimed
 by this emulator-backed workflow. This workflow validates the integrated CLM
 application, Core login boundary, scopes, SQLite lifecycle, and ACL behavior
 without depending on manually provisioned bearer tokens.
+
+
+## 15. PPAM bilateral negotiation E2E (CI-only)
+
+The PPAM P6.2 integration workflow uses the shared CLM MCP runtime and a
+separate CI-only PHP service. The test registry includes
+`ppam.negotiation.counterpropose` solely to exercise the PPAM domain's
+counterproposal transition through the real MCP client/server path. It is not
+part of the production tool catalogue or production allow-list.
+
+The bilateral participation scenario verifies that:
+1. A candidate proposes a contractual compensation term.
+2. The project principal counterproposes the same property and advances its
+   proposal revision.
+3. The superseded proposal revision cannot be accepted.
+4. The candidate accepts the exact active counterproposal revision.
+5. The parties separately agree the weekly-hours term.
+6. The session completes only after all contractual properties are AGREED.
+7. Idempotent retry does not append a duplicate event, and the resulting PPAM
+   draft remains explicitly non-binding.
+
+The CI fixture uses two distinct authenticated identities and PPAM-owned
+authorization. It proves the integrated MCP-to-PHP domain path, not production
+identity mapping, legal acceptance, CLM Agreement creation, or economic effects.

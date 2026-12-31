@@ -132,7 +132,7 @@ def main():
                 env['CLM_PPAM_MCP_PORT'] = str(mcp_port)
                 with serve([sys.executable, '-B', '-m', 'tools.mcp_server.ppam_ci_server'], clm, env, mcp_port):
                     if attempt == 'original':
-                        asyncio.run(client.run())
+                        asyncio.run(client.run(include_counterproposal=True))
                     else:
                         return int(asyncio.run(checks()) > 0)
 
