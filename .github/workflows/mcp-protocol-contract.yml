@@ -46,7 +46,7 @@ jobs:
           python-version: "3.12"
 
       - name: Verify MCP contract and exact SDK pin
-        run: python -m unittest tests/mcp/test_mcp_protocol_contract_drift.py -v
+        run: python -m unittest discover -s tests/mcp -p 'test_mcp_protocol_contract_drift.py' -v
 
       - name: Reject implementation changes without contract and test updates
         env:
