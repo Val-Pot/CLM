@@ -1207,6 +1207,12 @@ class CreateCompensationObligation:
             raise CommandError("DOMAIN_INVARIANT", "obligation executor must be an Agreement Executor")
         source_facts = []
         for input_id in source_ids:
+            prior_obligation = repositories.compensation.get_obligation_for_source(input_id)
+            if prior_obligation is not None:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "a ContributionInput can fund only one CompensationObligation; source coverage cannot be reused",
+                )
             row = repositories.work.get_obligation_source_facts(context.project_id, version_id, input_id)
             recognized = repositories.contributions.has_active_contribution_for_input(context.project_id, input_id)
             if row is None:
