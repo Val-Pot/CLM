@@ -143,17 +143,17 @@ The normative application error mapping is maintained by the application/operati
 
 ## 9. Version and dependency policy
 
-The SDK version is part of the wire/client contract. The current dependency declaration `requirements-mcp-pilot.txt` uses a range (`mcp>=2.0,<3`), which is insufficient as the sole reproducibility guarantee for deployed and CI clients. The deployment lock/pin must be authoritative and shared by server and smoke client.
+The SDK version is part of the wire/client contract. The exact MCP SDK dependency is pinned to `mcp==2.4.1` in both `requirements-mcp-pilot.txt` and `requirements-server-pilot.txt`. This exact version was observed in the successful deployed authenticated smoke run 52983443808 (2026-12-31), where both Founder and Contributor completed `initialize` and `tools/list`.
 
 Required policy:
-1. Pin an exact MCP SDK version in the deployment dependency lock.
+1. Keep the exact shared pin `mcp==2.4.1` in both dependency manifests.
 2. Install that same exact version for server, protocol tests and smoke client.
 3. Upgrade only in a dedicated dependency change.
 4. In that change, run protocol conformance and client API compatibility tests before accepting the upgrade.
 5. Record the tested SDK version and supported MCP protocol version in this document.
 6. No client may depend on unverified function signatures, timeout parameter names, context-manager tuple shapes or return types.
 
-**Current verified client API for the deployed smoke-test environment must be recorded here after CI confirms the exact installed version.** Do not infer it from the broad requirements range.
+Verified deployed client API evidence: run 52983443808 installed `mcp==2.4.1`; the authenticated smoke client completed the SDK `initialize` handshake and `tools/list` for both Founder and Contributor. The test used the SDK `streamable_http_client` context manager and `ClientSession` interface. This verifies that exact client path, not every optional SDK API.
 
 ## 10. Required contract test suite
 
