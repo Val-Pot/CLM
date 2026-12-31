@@ -88,6 +88,7 @@ async def run(*, include_counterproposal: bool = True):
             "idempotency_key": "e2e-rate-propose-001",
         }
         proposed = await call(candidate, "ppam.negotiation.propose", rate_args)
+        assert proposed.get("_error") is not True, proposed
         assert proposed["properties"]["p-rate"]["status"] == "PROPOSED", proposed
 
         # Same key and exact payload must replay the same event, not append another.
