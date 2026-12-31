@@ -5,9 +5,18 @@ import asyncio
 import os
 import sys
 
-from httpx2 import AsyncClient
+from httpx2 import AsyncClient, HTTPStatusError
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+
+
+def describe_failure(exc: BaseException) -> str:
+    """Return safe diagnostic details without request headers or response bodies."""
+    if isinstance(exc, BaseExceptionGroup):
+        return "; ".join(describe_failure(item) for item in exc.exceptions)
+    if isinstance(exc, HTTPStatusError):
+        return f"HTTPStatusError(status={exc.response.status_code})"
+    return type(exc).__name__
 
 
 async def check(label: str, endpoint: str, token: str) -> bool:
@@ -16,8 +25,6 @@ async def check(label: str, endpoint: str, token: str) -> bool:
         return False
 
     try:
-        # MCP SDK 2.x accepts authentication and timeout configuration through
-        # its httpx2 client, not as transport keyword arguments.
         async with AsyncClient(
             headers={"Authorization": f"Bearer {token}"},
             timeout=30.0,
@@ -38,8 +45,7 @@ async def check(label: str, endpoint: str, token: str) -> bool:
                         print(f"  tool: {name}")
                     return True
     except Exception as exc:
-        # Do not print exception details: transport errors may contain request data.
-        print(f"FAIL {label}: {type(exc).__name__}")
+        print(f"FAIL {label}: {describe_failure(exc)}")
         return False
 
 
