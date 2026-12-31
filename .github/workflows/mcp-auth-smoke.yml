@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/workflows/mcp-auth-smoke.yml'
       - 'scripts/mcp_auth_smoke.py'
+  pull_request:
+    paths:
+      - '.github/workflows/mcp-auth-smoke.yml'
+      - 'scripts/mcp_auth_smoke.py'
   workflow_dispatch:
     inputs:
       endpoint:
@@ -41,7 +45,7 @@ jobs:
 
       - name: Test Founder and Contributor tokens
         env:
-          MCP_ENDPOINT: ${{ inputs.endpoint }}
+          MCP_ENDPOINT: ${{ inputs.endpoint || 'https://78.17.19.173/mcp' }}
           CLM_TEST_FOUNDER_TOKEN: ${{ secrets.CLM_TEST_FOUNDER_TOKEN }}
           CLM_TEST_CONTRIBUTOR_TOKEN: ${{ secrets.CLM_TEST_CONTRIBUTOR_TOKEN }}
         run: python scripts/mcp_auth_smoke.py
