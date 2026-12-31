@@ -137,13 +137,6 @@ idx_sql = db.execute(
 if "WHERE status='CONFIRMED'" not in idx_sql:
     raise SystemExit("Allocation active uniqueness predicate mismatch")
 
-version_indexes = {
-    row[1]: row[4] for row in db.execute("PRAGMA index_list(shared_result_allocations)")
-}
-version_index_sql = db.execute(
-    "SELECT sql FROM sqlite_master WHERE type='index' AND name=?",
-    ("sqlite_autoindex_shared_result_allocations_2",),
-).fetchone()
 # SQLite reports table-declared UNIQUE constraints as autoindexes; inspect index columns
 # rather than depending on an implementation-generated autoindex name.
 version_unique_found = False
