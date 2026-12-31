@@ -68,8 +68,6 @@ on:
       - 'tests/sqlite_physical_spec_parity.py'
       - 'tests/sqlite_allocation_schema_smoke.py'
       - 'tests/pd12_allocation_decimal_invariant_smoke.py'
-      - 'tests/sqlite_allocation_schema_smoke.py'
-      - 'tests/pd12_allocation_decimal_invariant_smoke.py'
       - 'tests/uuid_binary_codec_vectors.py'
       - '.github/workflows/sqlite-schema-check.yml'
       - 'config/acl/**'
