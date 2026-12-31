@@ -82,6 +82,7 @@ async def run(*, include_counterproposal: bool = True):
         assert "FORBIDDEN" in denied.get("message", ""), denied
 
         rate_args = {
+            "session_id": started["sessionId"],
             "property_id": "p-rate",
             "value": 30.0,
             "expected_property_revision": 0,
@@ -100,6 +101,7 @@ async def run(*, include_counterproposal: bool = True):
                 project,
                 "ppam.negotiation.counterpropose",
                 {
+                    "session_id": started["sessionId"],
                     "property_id": "p-rate",
                     "value": 32.0,
                     "expected_property_revision": 1,
@@ -117,6 +119,7 @@ async def run(*, include_counterproposal: bool = True):
                 candidate,
                 "ppam.negotiation.accept",
                 {
+                    "session_id": started["sessionId"],
                     "property_id": "p-rate",
                     "proposal_revision": 1,
                     "expected_property_revision": 2,
@@ -135,6 +138,7 @@ async def run(*, include_counterproposal: bool = True):
                 project,
                 "ppam.negotiation.accept",
                 {
+                    "session_id": started["sessionId"],
                     "property_id": "p-rate",
                     "proposal_revision": 9,
                     "expected_property_revision": 1,
@@ -152,6 +156,7 @@ async def run(*, include_counterproposal: bool = True):
             candidate if include_counterproposal else project,
             "ppam.negotiation.accept",
             {
+                "session_id": started["sessionId"],
                 "property_id": "p-rate",
                 "proposal_revision": accepted_revision,
                 "expected_property_revision": accepted_property_revision,
@@ -167,6 +172,7 @@ async def run(*, include_counterproposal: bool = True):
             project,
             "ppam.negotiation.propose",
             {
+                "session_id": started["sessionId"],
                 "property_id": "p-hours",
                 "value": 20,
                 "expected_property_revision": 0,
@@ -179,6 +185,7 @@ async def run(*, include_counterproposal: bool = True):
             candidate,
             "ppam.negotiation.accept",
             {
+                "session_id": started["sessionId"],
                 "property_id": "p-hours",
                 "proposal_revision": 1,
                 "expected_property_revision": 1,
@@ -191,6 +198,7 @@ async def run(*, include_counterproposal: bool = True):
             project,
             "ppam.negotiation.complete",
             {
+                "session_id": started["sessionId"],
                 "expected_session_revision": expected_session_revision,
                 "idempotency_key": "e2e-complete-001",
             },
@@ -206,6 +214,7 @@ async def run(*, include_counterproposal: bool = True):
             project,
             "ppam.draft.compose",
             {
+                "session_id": started["sessionId"],
                 "draft_id": "e2e-draft-001",
                 "draft_version": 1,
                 "idempotency_key": "e2e-draft-compose-001",
