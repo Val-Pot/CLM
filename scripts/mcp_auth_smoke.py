@@ -8,7 +8,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from mcp import ClientSession
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client.streamable_http import streamable_http_client
 
 
 # Stable UUIDv7 key: registration replays the same test project on every run.
@@ -72,7 +72,7 @@ async def check(label: str, endpoint: str, token: str) -> bool:
         return False
 
     try:
-        async with streamablehttp_client(
+        async with streamable_http_client(
             endpoint,
             headers={"Authorization": f"Bearer {token}"},
             timeout=15,
