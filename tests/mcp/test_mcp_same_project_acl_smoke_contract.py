@@ -19,6 +19,7 @@ class SameProjectAclSmokeContractTests(unittest.TestCase):
             '/invitations',
             '/join-requests?status=PENDING',
             '/join-requests/{request_id}/decision',
+            '/contribution-types',
             'expected={403}',
             'expected={409}',
             '"target_role_code": "CONTRIBUTOR"',
