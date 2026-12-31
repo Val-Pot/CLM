@@ -25,7 +25,7 @@ class PPAMStrictArgumentTests(unittest.TestCase):
     def test_each_ci_tool_publishes_closed_schema_and_forbids_extra_fields(self):
         server = create_ppam_ci_mcp_server(FakeClient())
         for name in (
-            "ppam.negotiation.start", "ppam.negotiation.propose",
+            "ppam.ranking.get", "ppam.negotiation.start", "ppam.negotiation.propose",
             "ppam.negotiation.accept", "ppam.negotiation.complete",
             "ppam.negotiation.get", "ppam.draft.compose", "ppam.draft.get",
         ):
