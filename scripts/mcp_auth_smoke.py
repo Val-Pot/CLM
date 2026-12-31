@@ -1,0 +1,65 @@
+"""Read-only authenticated MCP handshake smoke test for the deployed CLM pilot."""
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
+
+
+async def check(label: str, endpoint: str, token: str) -> bool:
+    if not token:
+        print(f"FAIL {label}: GitHub secret is empty or unavailable")
+        return False
+
+    try:
+        async with streamablehttp_client(
+            endpoint,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=15,
+            sse_read_timeout=30,
+        ) as (read_stream, write_stream, _get_session_id):
+            async with ClientSession(read_stream, write_stream) as session:
+                initialized = await session.initialize()
+                tools = await session.list_tools()
+                names = sorted(tool.name for tool in tools.tools)
+                print(f"PASS {label}: MCP initialize succeeded; tools/list returned {len(names)} tools")
+                for name in names:
+                    print(f"  tool: {name}")
+                return True
+    except Exception as exc:
+        # Never print request headers, token values, or exception objects that may
+        # contain transport details. Report only the exception class.
+        print(f"FAIL {label}: {type(exc).__name__}")
+        return False
+
+
+async def main() -> int:
+    endpoint = os.environ.get("MCP_ENDPOINT", "").strip()
+    if not endpoint.startswith("https://") or not endpoint.endswith("/mcp"):
+        print("FAIL configuration: endpoint must be an HTTPS URL ending in /mcp")
+        return 2
+
+    founder_ok = await check(
+        "Founder",
+        endpoint,
+        os.environ.get("CLM_TEST_FOUNDER_TOKEN", ""),
+    )
+    contributor_ok = await check(
+        "Contributor",
+        endpoint,
+        os.environ.get("CLM_TEST_CONTRIBUTOR_TOKEN", ""),
+    )
+    if founder_ok and contributor_ok:
+        print("RESULT: both bearer tokens passed the authenticated MCP handshake.")
+        print("NOTE: this smoke test does not yet prove Project-level ACL differences.")
+        return 0
+
+    print("RESULT: one or more authenticated MCP handshakes failed.")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))
