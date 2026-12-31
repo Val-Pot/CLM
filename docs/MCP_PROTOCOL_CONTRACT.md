@@ -28,6 +28,7 @@
 | MCP transport scope | `clm:mcp` |
 | Registration endpoint | `POST /registration/project` (separate HTTP application route, not an MCP tool) |
 | Registration scope | `clm:register` |
+| Invitation claim scope | `clm:onboarding` |
 | Identity mapping | Verified issuer + subject resolved by CLM SQLite identity mapping |
 | Actor context | Fresh per authenticated request |
 | Business tool exposure | Deny by default; production allow-list empty in catalogue |
@@ -67,7 +68,7 @@ The implementation must fail closed. Tokens must not be logged. The middleware r
 
 ### 3.3 Registration bootstrap route
 
-`POST /registration/project` is an independent registration route, not MCP protocol traffic. It requires `clm:register`, an `Idempotency-Key`, and the registration JSON contract defined by `tools/mcp_server/project_registration.py`. Its purpose is project/identity onboarding. A successful registration does not imply membership in another user's Project and does not prove Contributor ACL within that Project.
+`POST /onboarding/claim` is an independent invitation-claim route, not MCP protocol traffic. It requires `clm:onboarding` and creates only a pending join request; it never activates membership. Founder approval remains mandatory.\n\n`POST /registration/project` is an independent registration route, not MCP protocol traffic. It requires `clm:register`, an `Idempotency-Key`, and the registration JSON contract defined by `tools/mcp_server/project_registration.py`. Its purpose is project/identity onboarding. A successful registration does not imply membership in another user's Project and does not prove Contributor ACL within that Project.
 
 ## 4. MCP protocol lifecycle
 
