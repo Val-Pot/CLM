@@ -232,7 +232,8 @@ class HealthAndContributionTypesASGI:
 
 def build_server_pilot_app(database_path: Path, journal_path: Path, *,
                            token_verifier=None, allowed_host: str | None = None,
-                           max_projects_per_user: int | None = None):
+                           max_projects_per_user: int | None = None,
+                           core_adapter=None):
     if not database_path.is_file():
         raise FileNotFoundError(f"Database not found: {database_path}; run --init first.")
     if os.environ.get("CLM_PILOT_LOCAL_AUTH") == "1":
@@ -249,9 +250,16 @@ def build_server_pilot_app(database_path: Path, journal_path: Path, *,
     else:
         oidc_verifier = OIDCJWTAccessTokenVerifier(OIDCConfig.from_env())
     token_issuer = None
-    core_adapter = None
     verifier = oidc_verifier
-    if core_base_url:
+    if core_adapter is not None:
+        # Test composition: Core credentials are authenticated by the injected
+        # emulator; CLM still issues and verifies its own scoped bearer tokens.
+        if (not callable(getattr(token_verifier, "issue", None))
+                or not callable(getattr(token_verifier, "verify", None))):
+            raise ValueError("an injectable Core emulator requires a CLM token issuer/verifier")
+        token_issuer = token_verifier
+        verifier = token_issuer
+    elif core_base_url:
         token_issuer = CLMHMACAccessTokenVerifier.from_env()
         class _OIDCAndCLMTokenVerifier:
             def verify(self, token):
