@@ -26,7 +26,7 @@ class PPAMStrictArgumentTests(unittest.TestCase):
         server = create_ppam_ci_mcp_server(FakeClient())
         for name in (
             "ppam.ranking.get", "ppam.negotiation.start", "ppam.negotiation.propose",
-            "ppam.negotiation.accept", "ppam.negotiation.complete",
+            "ppam.negotiation.counterpropose", "ppam.negotiation.accept", "ppam.negotiation.complete",
             "ppam.negotiation.get", "ppam.draft.compose", "ppam.draft.get",
         ):
             with self.subTest(tool=name):
