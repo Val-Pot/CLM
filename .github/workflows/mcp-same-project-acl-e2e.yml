@@ -52,5 +52,7 @@ jobs:
         env:
           MCP_ENDPOINT: ${{ inputs.endpoint || 'https://78.17.19.173/mcp' }}
           CLM_TEST_FOUNDER_TOKEN: ${{ secrets.CLM_TEST_FOUNDER_TOKEN }}
+          CLM_TEST_FOUNDER_REGISTRATION_TOKEN: ${{ secrets.CLM_TEST_FOUNDER_REGISTRATION_TOKEN }}
           CLM_TEST_CONTRIBUTOR_TOKEN: ${{ secrets.CLM_TEST_CONTRIBUTOR_TOKEN }}
+          CLM_TEST_CONTRIBUTOR_ONBOARDING_TOKEN: ${{ secrets.CLM_TEST_CONTRIBUTOR_ONBOARDING_TOKEN }}
         run: python scripts/mcp_same_project_acl_e2e.py
