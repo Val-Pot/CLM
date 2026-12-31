@@ -261,10 +261,10 @@ class LifecycleChecks(unittest.TestCase):
             (other_type, 'OTHER_WORK', 'Other work'),
         )
         c.db.commit()
-        rule(c, ref, 42, shared_allocation=True, allocation_unit='TST',
-             allocation_role='CONTRACTUAL_VALUE')
+        rule(c, ref, 42, shared_allocation=True, allocation_unit='DELIVERABLE',
+             allocation_role='QUANTITY')
         rule(c, ref, 43, contribution_type_id=other_type, shared_allocation=True,
-             allocation_unit='TST', allocation_role='CONTRACTUAL_VALUE')
+             allocation_unit='DELIVERABLE', allocation_role='QUANTITY')
         terms(c, ref, '1200.00')
         c.founder(api.PROJECT_REPAYMENT_POLICY_CONFIGURE, dict(currency='TST', allocation_rate='0.50'))
         confirm(c, ref)
