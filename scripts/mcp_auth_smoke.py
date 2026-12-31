@@ -8,6 +8,7 @@ import sys
 from httpx2 import AsyncClient, HTTPStatusError
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.exceptions import MCPError
 
 
 def describe_failure(exc: BaseException) -> str:
@@ -16,6 +17,12 @@ def describe_failure(exc: BaseException) -> str:
         return "; ".join(describe_failure(item) for item in exc.exceptions)
     if isinstance(exc, HTTPStatusError):
         return f"HTTPStatusError(status={exc.response.status_code})"
+    if isinstance(exc, MCPError):
+        error = getattr(exc, "error", None)
+        code = getattr(error, "code", None)
+        if isinstance(code, int):
+            return f"MCPError(code={code})"
+        return "MCPError"
     return type(exc).__name__
 
 
