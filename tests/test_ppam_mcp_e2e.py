@@ -138,7 +138,7 @@ async def run(*, include_counterproposal: bool = True):
             expected_event_count = 5
 
         accepted = await call(
-            project,
+            candidate if include_counterproposal else project,
             "ppam.negotiation.accept",
             {
                 "property_id": "p-rate",
