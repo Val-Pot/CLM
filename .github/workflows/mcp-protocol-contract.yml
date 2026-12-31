@@ -1,0 +1,54 @@
+name: MCP Protocol Contract
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/MCP_PROTOCOL_CONTRACT.md'
+      - 'docs/mcp_tool_catalog.v1.json'
+      - 'tools/mcp_server/**'
+      - 'scripts/mcp_auth_smoke.py'
+      - 'scripts/check_mcp_contract_drift.py'
+      - 'requirements-mcp-pilot.txt'
+      - 'requirements-server-pilot.txt'
+      - 'tests/mcp/**'
+      - 'tests/acl/**'
+      - '.github/workflows/mcp-protocol-contract.yml'
+  pull_request:
+    paths:
+      - 'docs/MCP_PROTOCOL_CONTRACT.md'
+      - 'docs/mcp_tool_catalog.v1.json'
+      - 'tools/mcp_server/**'
+      - 'scripts/mcp_auth_smoke.py'
+      - 'scripts/check_mcp_contract_drift.py'
+      - 'requirements-mcp-pilot.txt'
+      - 'requirements-server-pilot.txt'
+      - 'tests/mcp/**'
+      - 'tests/acl/**'
+      - '.github/workflows/mcp-protocol-contract.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  contract-drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify MCP contract and exact SDK pin
+        run: python -m unittest tests/mcp/test_mcp_protocol_contract_drift.py -v
+
+      - name: Reject implementation changes without contract and test updates
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python scripts/check_mcp_contract_drift.py --base "$BASE_SHA"
