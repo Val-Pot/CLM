@@ -14,6 +14,10 @@ class PPAMBilateralNegotiationContractTests(unittest.TestCase):
         self.assertIn('"negotiations/counterpropose"', source)
         self.assertIn('"ppam.negotiation.counterpropose"', source)
 
+    def test_bridge_e2e_runs_counterproposal_path(self):
+        source = (ROOT / "tests" / "review" / "check_bridge.py").read_text(encoding="utf-8")
+        self.assertIn("client.run(include_counterproposal=True)", source)
+
     def test_contract_keeps_counterproposal_out_of_production_allowlist(self):
         source = CONTRACT.read_text(encoding="utf-8")
         self.assertIn("PPAM bilateral negotiation E2E (CI-only)", source)
