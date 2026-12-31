@@ -261,6 +261,39 @@ class LifecycleChecks(unittest.TestCase):
         ).fetchone()
         self.assertEqual(row, ('OPEN',))
 
+        # Allocation chains are independent per pinned ContributionRule:
+        # one WorkItem may carry multiple shared-result rules concurrently.
+        first_allocation = uid(450)
+        second_allocation = uid(451)
+        c.founder(api.ALLOCATION_CREATE, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'allocation_id': first_allocation, 'agreement_contribution_rule_id': uid(42),
+            'total_value': '10.00', 'unit_or_currency': 'DELIVERABLE',
+            'reason': 'First rule allocation', 'supersedes_allocation_id': None,
+        })
+        c.founder(api.ALLOCATION_CREATE, {
+            'agreement_id': c.agreement, 'work_item_id': c.work_item,
+            'allocation_id': second_allocation, 'agreement_contribution_rule_id': uid(43),
+            'total_value': '20.00', 'unit_or_currency': 'DELIVERABLE',
+            'reason': 'Second rule allocation', 'supersedes_allocation_id': None,
+        })
+        with self.assertRaises(CommandError) as duplicate_rule_draft:
+            c.founder(api.ALLOCATION_CREATE, {
+                'agreement_id': c.agreement, 'work_item_id': c.work_item,
+                'allocation_id': uid(452), 'agreement_contribution_rule_id': uid(42),
+                'total_value': '11.00', 'unit_or_currency': 'DELIVERABLE',
+                'reason': 'Duplicate draft for first rule', 'supersedes_allocation_id': None,
+            })
+        self.assertEqual(duplicate_rule_draft.exception.code, 'STATE_CONFLICT')
+        self.assertEqual(
+            c.db.execute(
+                'SELECT agreement_contribution_rule_id,status FROM shared_result_allocations '
+                'WHERE work_item_id=? ORDER BY agreement_contribution_rule_id',
+                (c.work_item,),
+            ).fetchall(),
+            [(uid(42), 'DRAFT'), (uid(43), 'DRAFT')],
+        )
+
     def test_c6b_shared_result_allocation_runs_through_recognition_and_obligation(self):
         c = self.fixture(Pilot)
         start(c)
