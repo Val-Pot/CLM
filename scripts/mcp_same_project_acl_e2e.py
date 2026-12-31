@@ -154,7 +154,7 @@ async def main() -> int:
             json_body={"decision": "APPROVE", "reason": "Duplicate approval must be rejected"},
         )
         await call(
-            client, "POST", "/onboarding/claim", contributor, expected={409},
+            client, "POST", "/onboarding/claim", contributor_onboarding, expected={409},
             json_body={"invitation_token": invitation_token},
         )
         print("PASS lifecycle guards: duplicate approval and post-activation claim rejected")
@@ -172,7 +172,7 @@ async def main() -> int:
         )
         await call(
             client, "GET", f"/projects/{founder_project}/join-requests?status=ALL",
-            contributor_onboarding, expected={403},
+            contributor, expected={403},
         )
         print("PASS ACL: same-Project Contributor cannot issue invitations or inspect Founder join requests")
         print(
