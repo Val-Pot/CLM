@@ -2663,6 +2663,12 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
             created_at=record.get("created_at"),
         )
 
+    def get_obligation_for_source(self, input_id: bytes) -> Any:
+        return self._one(
+            "SELECT obligation_id FROM obligation_sources WHERE contribution_input_id=?",
+            (input_id,),
+        )
+
     def add_obligation_source(self, record: Any) -> None:
         self._write(
             "INSERT INTO obligation_sources(obligation_id,contribution_input_id) VALUES(?,?)",
