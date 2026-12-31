@@ -16,9 +16,9 @@ class SameProjectAclSmokeContractTests(unittest.TestCase):
         required = (
             '"/registration/project"',
             '"/onboarding/claim"',
-            '"/invitations"',
-            '"/join-requests?status=PENDING"',
-            '"/join-requests/{request_id}/decision"',
+            '/invitations',
+            '/join-requests?status=PENDING',
+            '/join-requests/{request_id}/decision',
             'expected={403}',
             'expected={409}',
             '"target_role_code": "CONTRIBUTOR"',
