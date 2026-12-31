@@ -95,6 +95,7 @@ async def run(*, include_counterproposal: bool = True):
                     "idempotency_key": "e2e-rate-counter-001",
                 },
             )
+            assert countered.get("_error") is not True, f"counterproposal failed through MCP bridge: {countered}"
             counter_state = countered["properties"]["p-rate"]
             assert counter_state["status"] == "COUNTERPROPOSED", countered
             assert counter_state["activeProposalRevision"] == 2, countered
