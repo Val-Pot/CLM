@@ -236,7 +236,7 @@ A contract update without implementation/test evidence must be marked proposed, 
 External normative reference: https://modelcontextprotocol.io/specification/
 
 
-## 11. Same-Project onboarding and role-isolation E2E
+## 14. Same-Project onboarding and role-isolation E2E
 
 The remote scenario `scripts/mcp_same_project_acl_e2e.py` is the next-level acceptance check beyond independent bearer handshakes. It uses two verified identities and the public pilot routes; it never reads or writes the SQLite file directly.
 
