@@ -59,13 +59,13 @@ class PPAMApplicationClient:
 
     ALLOWED_ROUTES = frozenset({
         "matching/run", "matching/batch", "matching/get", "ranking/run",
-        "negotiations/start", "negotiations/get",
+        "negotiations/start", "negotiations/get", "ranking/get",
         "negotiations/propose", "negotiations/counterpropose",
         "negotiations/accept", "negotiations/reject",
         "negotiations/withdraw", "negotiations/complete",
         "drafts/compose", "drafts/get",
     })
-    QUERY_ROUTES = frozenset({"matching/get", "negotiations/get", "drafts/get"})
+    QUERY_ROUTES = frozenset({"matching/get", "ranking/get", "negotiations/get", "drafts/get"})
 
     def __init__(
         self,
