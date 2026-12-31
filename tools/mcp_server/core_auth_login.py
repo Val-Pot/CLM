@@ -106,7 +106,7 @@ class CLMHMACAccessTokenVerifier:
         )
 
     def issue(self, identity: VerifiedExternalIdentity, *, scopes=frozenset({"clm:mcp", "clm:register"})) -> str:
-        allowed_scopes = frozenset({"clm:mcp", "clm:register"})
+        allowed_scopes = frozenset({"clm:mcp", "clm:register", "clm:onboarding"})
         if not isinstance(scopes, (set, frozenset)) or not scopes or not scopes.issubset(allowed_scopes):
             raise ValueError("CLM token scopes are invalid")
         now = int(time.time())
@@ -134,7 +134,7 @@ class CLMHMACAccessTokenVerifier:
                     not isinstance(provider, str) or not provider or
                     not parsed_scopes or
                     len(set(parsed_scopes)) != len(parsed_scopes) or
-                    not set(parsed_scopes).issubset({"clm:mcp", "clm:register"})):
+                    not set(parsed_scopes).issubset({"clm:mcp", "clm:register", "clm:onboarding"})):
                 return None
             return VerifiedPrincipal(
                 identity=VerifiedExternalIdentity(provider, subject),
@@ -206,7 +206,8 @@ class CoreAuthLoginASGI:
             # transaction rejects them without changing data.
             try:
                 self.identity_resolver.resolve(identity)
-                scopes = frozenset({"clm:mcp", "clm:register"})
+                # Invitation claim creates only a pending request; Founder approval remains the activation boundary.
+                scopes = frozenset({"clm:mcp", "clm:register", "clm:onboarding"})
             except CommandError as mapping_error:
                 if mapping_error.code != "FORBIDDEN":
                     raise
