@@ -86,6 +86,7 @@ on:
       - 'tests/application_architecture_inventory_contract_test.py'
       - 'tests/sqlite_core_integrity_audit.py'
       - 'tests/sqlite_review_closure_relational_smoke.py'
+      - 'tests/sqlite_physical_spec_parity.py'
       - 'tests/sqlite_money_trigger_migration_test.py'
       - 'tests/test_sqlite_read_snapshot.py'
       - 'tests/contract_economics_domain_test.py'
@@ -154,6 +155,8 @@ jobs:
           PY
       - name: Run SQLite Core structural integrity audit
         run: PYTHONPATH=. python3 -m unittest tests.sqlite_core_integrity_audit -v
+      - name: Run physical specification parity audit
+        run: python3 tests/sqlite_physical_spec_parity.py
       - name: Run semantic constraint smoke tests
         run: python3 tests/sqlite_semantic_smoke.py
       - name: Verify versioned SQLite pilot compatibility migration

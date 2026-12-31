@@ -228,11 +228,18 @@ if "project_status_transitions" not in tables:
     errors.append("admitted ProjectStatusTransition table missing")
 
 if not re.search(
-    r"CREATE UNIQUE INDEX IF NOT EXISTS uq_shared_result_allocation_one_confirmed\s+"
-    r"ON shared_result_allocations\(project_id,work_item_id\) WHERE status='CONFIRMED'",
+    r"CREATE UNIQUE INDEX IF NOT EXISTS uq_shared_result_allocation_one_confirmed_per_rule\s+"
+    r"ON shared_result_allocations\(project_id,work_item_id,agreement_contribution_rule_id\)\s+"
+    r"WHERE status='CONFIRMED'",
     DDL,
 ):
-    errors.append("Allocation one-confirmed-per-WorkItem uniqueness missing")
+    errors.append("Allocation one-confirmed-per-WorkItem-and-rule uniqueness missing")
+
+if not re.search(
+    r"UNIQUE\s*\(project_id,\s*work_item_id,\s*agreement_contribution_rule_id,\s*allocation_version_no\)",
+    DDL,
+):
+    errors.append("Allocation version sequence uniqueness per WorkItem and rule missing")
 
 if errors:
     raise SystemExit("\n".join(errors))
