@@ -46,14 +46,15 @@ async def call(client: httpx.AsyncClient, method: str, path: str, token: str,
     return response.status_code, payload if isinstance(payload, dict) else {}
 
 
-async def register_project(client, token: str, key: str, project_name: str) -> str:
+async def register_project(client, token: str, key: str, project_name: str, *,
+                           workspace_name: str, project_description: str) -> str:
     _, payload = await call(
         client, "POST", "/registration/project", token, expected={200, 201},
         idempotency_key=uuid7_key(key),
         json_body={
-            "workspace_name": "CLM same-project ACL scenario",
+            "workspace_name": workspace_name,
             "project_name": project_name,
-            "project_description": "Idempotent remote E2E project for Founder/Contributor ACL verification.",
+            "project_description": project_description,
         },
     )
     project_id = payload.get("project_id")
@@ -80,9 +81,13 @@ async def main() -> int:
         # only an identity bootstrap; membership is created below in Founder's project.
         founder_project = await register_project(
             client, founder, FOUNDER_REGISTRATION_KEY, "Founder ACL scenario project",
+            workspace_name="CLM same-project ACL scenario",
+            project_description="Idempotent remote E2E project for Founder/Contributor ACL verification.",
         )
         await register_project(
-            client, contributor, CONTRIBUTOR_REGISTRATION_KEY, "Contributor identity bootstrap",
+            client, contributor, CONTRIBUTOR_REGISTRATION_KEY, "Contributor auth smoke identity",
+            workspace_name="CLM MCP auth smoke",
+            project_description="Dedicated identity bootstrap for MCP authentication smoke tests.",
         )
         print("PASS bootstrap: Founder project and separately mapped Contributor identity exist")
 
