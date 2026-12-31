@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
 
 from httpx2 import AsyncClient, HTTPStatusError
@@ -20,6 +21,17 @@ def describe_failure(exc: BaseException) -> str:
     if isinstance(exc, MCPError):
         error = getattr(exc, "error", None)
         code = getattr(error, "code", None)
+        message = getattr(error, "message", None)
+        if isinstance(message, str):
+            # MCP error text is useful for diagnosing server-side failures, but
+            # redact credential-shaped values and cap output before CI logging.
+            safe = re.sub(r"(?i)bearer\\s+[^\\s,;]+", "Bearer [REDACTED]", message)
+            safe = re.sub(r"eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+", "[REDACTED_JWT]", safe)
+            safe = re.sub(r"(?i)(token|secret|authorization)(\\s*[=:]\\s*)[^\\s,;]+", r"\\1\\2[REDACTED]", safe)
+            safe = " ".join(safe.split())[:240]
+            if isinstance(code, int):
+                return f"MCPError(code={code}, message={safe!r})"
+            return f"MCPError(message={safe!r})"
         if isinstance(code, int):
             return f"MCPError(code={code})"
         return "MCPError"
