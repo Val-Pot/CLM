@@ -84,6 +84,27 @@ class PPAMApplicationClientTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.aclose()
 
+    async def test_ranking_read_is_a_query_without_idempotency_key(self):
+        def handler(request):
+            body = json.loads(request.content)
+            self.assertEqual(request.url.path, "/internal/v1/ranking/get")
+            self.assertNotIn("idempotency_key", body)
+            return httpx.Response(200, json={
+                "schema_version": "1",
+                "request_id": body["request_id"],
+                "ok": True,
+                "data": {"runId": "ranking-001", "candidates": []},
+            })
+
+        client = self.client(handler)
+        try:
+            result = await client.call(
+                "ranking/get", {"runId": "ranking-001"}, self.identity,
+            )
+            self.assertEqual(result["runId"], "ranking-001")
+        finally:
+            await client.aclose()
+
     async def test_command_timeout_is_not_retried_and_is_outcome_unknown(self):
         calls = 0
 
