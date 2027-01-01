@@ -3850,7 +3850,8 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
         return self._one("SELECT allocated_value FROM shared_result_allocation_lines WHERE shared_result_allocation_line_id=?",(line_id,))
 
     
-    def sum_confirmed_allocation_value(self, project_id: bytes, value_id: bytes) -> Decimal:
+    def sum_confirmed_allocation_value(self, project_id: bytes, value_id: bytes, *,
+                                       excluding_allocation_id: bytes | None = None) -> Decimal:
         """Return the exact committed amount for one source value across all WorkItems."""
         rows = self._all(
             """SELECT l.allocated_value
@@ -3860,8 +3861,9 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
                   AND a.shared_result_allocation_id=l.shared_result_allocation_id
                 WHERE l.project_id=? AND l.contribution_input_value_id=?
                   AND a.status='CONFIRMED'
+                  AND (? IS NULL OR a.shared_result_allocation_id<>?)
                 ORDER BY l.shared_result_allocation_line_id""",
-            (project_id, value_id),
+            (project_id, value_id, excluding_allocation_id, excluding_allocation_id),
         )
         return sum((Decimal(row[0]) for row in rows), Decimal("0.00"))
 
