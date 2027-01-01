@@ -1157,14 +1157,30 @@ class ConfirmSharedResultAllocation:
         if not lines:
             raise CommandError("DOMAIN_INVARIANT", "allocation requires at least one line")
         total = Decimal("0.00")
+        proposed_by_value = {}
+        source_values = {}
         for line in lines:
             amount = _amount(line[4], "allocated_value")
             if amount <= 0 or line[5] != allocation[6]:
                 raise CommandError("DOMAIN_INVARIANT", "allocation line has an invalid amount or dimension")
             total += amount
             source_value = repositories.contributions.get_input_value(line[2], line[3])
-            if source_value is None or amount > _amount(source_value[0], "source value"):
-                raise CommandError("DOMAIN_INVARIANT", "allocation line exceeds its source value")
+            if source_value is None:
+                raise CommandError("DOMAIN_INVARIANT", "allocation source value is missing")
+            proposed_by_value[line[3]] = proposed_by_value.get(line[3], Decimal("0.00")) + amount
+            source_values[line[3]] = _amount(source_value[0], "source value")
+        # A ContributionInputValue may be split across WorkItems and rules.
+        # Recheck the aggregate at confirmation, inside the command UoW, so
+        # independently-created drafts cannot over-allocate the same result.
+        for value_id, proposed in proposed_by_value.items():
+            committed = repositories.contributions.sum_confirmed_allocation_value(
+                context.project_id, value_id,
+            )
+            if committed + proposed > source_values[value_id]:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "confirmed shared-result allocations across WorkItems cannot exceed the source value",
+                )
         header_total = _amount(allocation[5], "total_value")
         policy = repositories.agreements.get_repayment_policy(allocation[2])
         if policy is None:
