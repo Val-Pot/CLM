@@ -20,16 +20,26 @@ TRIGGERS = (
 
 
 def _schema_triggers(schema: str) -> list[str]:
-    """Extract complete trigger definitions without swallowing adjacent SQL."""
-    # Trigger bodies may contain CASE ... END; so the first END; is not
-    # necessarily the trigger terminator. In this schema the outer terminator
-    # is the END; line immediately followed by a new statement or EOF.
-    pattern = re.compile(
-        r"^[ \t]*CREATE[ \t]+TRIGGER\b.*?"
-        r"^[ \t]*END[ \t]*;(?=[ \t]*(?:\r?\n|$))",
-        re.IGNORECASE | re.DOTALL | re.MULTILINE,
-    )
-    return [match.group(0).strip() for match in pattern.finditer(schema)]
+    """Extract trigger statements using SQLite's own completeness parser.
+
+    A trigger may be formatted on one line or across many lines, and its body
+    may contain CASE expressions with their own END tokens. Regex-based END;
+    matching can therefore consume adjacent trigger definitions.
+    """
+    statements: list[str] = []
+    pending: list[str] = []
+    for line in schema.splitlines(keepends=True):
+        pending.append(line)
+        candidate = "".join(pending)
+        if not sqlite3.complete_statement(candidate):
+            continue
+        statement = candidate.strip()
+        pending.clear()
+        if re.match(r"CREATE\s+TRIGGER\b", statement, re.IGNORECASE):
+            statements.append(statement)
+    if "".join(pending).strip():
+        raise RuntimeError("Incomplete SQL statement while extracting schema triggers")
+    return statements
 
 
 def migration_statements(schema: str) -> dict[str, str]:
@@ -72,7 +82,9 @@ def _unique_index_columns(connection: sqlite3.Connection, table: str) -> set[tup
 
 
 def _execute_complete_statement(connection: sqlite3.Connection, statement: str) -> None:
-    """Execute a complete trigger statement already delimited by its outer END;."""
+    """Execute one complete trigger statement delimited by SQLite's parser."""
+    if not sqlite3.complete_statement(statement):
+        raise RuntimeError("Incomplete SQLite trigger statement")
     connection.execute(statement)
 
 
@@ -127,9 +139,6 @@ def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: s
             continue
         connection.execute(statement)
     connection.execute(new_index)
-    # Recreate every trigger defined by the canonical schema for this table.
-    # Some legacy databases may have had triggers added after their table was
-    # created; rebuilding the table drops those triggers automatically.
     canonical_triggers = [
         statement for statement in _schema_triggers(schema)
         if re.search(r"\bON\s+shared_result_allocations\b", statement, re.IGNORECASE)
@@ -183,8 +192,6 @@ def migrate(database: Path) -> Path | None:
             for name, statement in statements.items():
                 connection.execute(f"DROP TRIGGER IF EXISTS {name}")
                 connection.execute(statement)
-            # SQLite CREATE TABLE IF NOT EXISTS does not add a newly required
-            # composite UNIQUE parent key to an older project_participants table.
             connection.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS uq_project_participants_project_participant_user "
                 "ON project_participants(project_id,project_participant_id,user_id)"
@@ -233,7 +240,6 @@ def migrate(database: Path) -> Path | None:
             connection.execute("PRAGMA foreign_keys=ON")
         except Exception:
             connection.rollback()
-            # Keep the consistent pre-migration backup for diagnosis/recovery.
             raise
         return backup
     finally:
